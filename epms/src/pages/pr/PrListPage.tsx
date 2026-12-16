@@ -1,17 +1,17 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Search, Plus, Filter, Copy } from 'lucide-react'
-import { SortTh, sortParams, useSort, Checkbox, Select, TBody, THead, Table, Td, Th, Tr, Badge } from '@uniops/shell'
+import { SortTh, sortParams, useSort, Checkbox, Select, TBody, THead, Table, Td, Th, Tr, Badge, ClampText } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { StatusBadge } from '@/components/ui/badge'
 import { CurrentStepHint } from '@/components/ui/CurrentStepHint'
 import { Pagination } from '@/components/ui/Pagination'
-import { formatCAD, formatDate } from '@/lib/utils'
+import { formatAmount, formatDate } from '@/lib/utils'
 import { SkeletonRow } from '@/components/ui/skeleton'
 import { usePrs } from '@/hooks/usePrs'
 import { useQuery } from '@tanstack/react-query'
-import { userService } from '@/services/users'
+import { prService } from '@/services/pr'
 import { useRolePermissions, useScopedDepartments } from '@/hooks/useConfig'
 import { useAuthStore } from '@/stores/auth.store'
 
@@ -52,8 +52,8 @@ export default function PrListPage() {
   const [deptFilter, setDeptFilter] = useState('all')
   const [typeFilter, setTypeFilter] = useState('all')
   const [prepaidFilter, setPrepaidFilter] = useState('all')
-  // Requester filter: a pure requester is locked to their own PRs; anyone who can
-  // see others' PRs (Department Admin, procurement, finance, …) can pick one.
+  // Requester filter: for anyone who can see others' PRs by department or role
+  // (Department Admin, procurement, finance, …).
   const [requesterFilter, setRequesterFilter] = useState<string>('all')
   const [page, setPage] = useState(1)
   // Paged by the API, so the API sorts; a new order starts again at page 1.
@@ -63,7 +63,7 @@ export default function PrListPage() {
   const [selectedPrId, setSelectedPrId] = useState<string | null>(null)
   const navigate = useNavigate()
 
-  // Department + Requester filters both draw from the SAME server-computed scope
+  // The Department filter draws from the server-computed scope
   // (GET /config/me/scoped-departments), which mirrors the PR list's own
   // visibility. This replaces the old client-side guess (a hard-coded
   // company-wide role set + the viewer's single JWT department) that under-scoped
@@ -71,35 +71,21 @@ export default function PrListPage() {
   // GM to every requester.
   const { data: scopedDepts } = useScopedDepartments()
   const departments = scopedDepts?.items ?? []          // active-only, already scoped
-  const seesAllDepts = scopedDepts?.unrestricted ?? false
-  const scopedDeptIds = departments.map((d) => d.id)
 
-  // Requester picker options — active requesters via the non-admin /users/directory
-  // (GET /users is system_admin-only and would 403 for a requester who is also a
-  // Department Admin). Scoped to the caller's departments: all when unrestricted,
-  // otherwise exactly their scoped set (department_ids covers a Director's/GM's
-  // several departments — not just one).
-  const { data: usersData } = useQuery({
-    queryKey: ['pr-requester-picker', seesAllDepts, scopedDeptIds],
-    queryFn: () => userService.directory({
-      role: 'requester',
-      department_ids: seesAllDepts ? undefined : scopedDeptIds,
-    }),
-    // Only fire once scope is known: unrestricted → company-wide query is
-    // correct; restricted → require a non-empty scoped set (a restricted user
-    // with NO departments must offer NO requesters, never fall through to an
-    // unscoped query that returns everyone).
-    enabled: !isRequesterOnly && (seesAllDepts || scopedDeptIds.length > 0),
+  // Requester picker options: the people who raised the PRs this user may see,
+  // whatever their role or department (PRD §3.2.3, ISS-0387). It used to list
+  // the active users with the Requester role in the viewer's departments.
+  const { data: requesters = [] } = useQuery({
+    queryKey: ['prs', 'requesters'],
+    queryFn: prService.requesters,
+    enabled: !isRequesterOnly,
     staleTime: 60_000,
   })
-  const requesters = (usersData?.items ?? [])
-    .slice()
-    .sort((a, b) => a.full_name.localeCompare(b.full_name))
 
-  // A pure requester is pinned to their own PRs; otherwise honour the picker.
-  const createdByFilter = isRequesterOnly
-    ? (user?.id ?? undefined)
-    : requesterFilter !== 'all' ? requesterFilter : undefined
+  // The server decides which PRs a person sees. A Requester also sees the PRs
+  // they own as Service/Project Owner or hold a task on (PL-008), so the page
+  // adds no filter of its own for them (ISS-0360).
+  const createdByFilter = requesterFilter !== 'all' ? requesterFilter : undefined
 
   const { data, isLoading } = usePrs({
     search: search || undefined,
@@ -121,12 +107,10 @@ export default function PrListPage() {
     setSelectedPrId(null)
   }
 
-  // Requester is dropped for a pure requester — the list is already only their
-  // own PRs, so the column would repeat their name on every row.
   const columns = ([
     ['number', 'PR Number'],
     ['title', 'Title'],
-    ...(isRequesterOnly ? [] : [['created_by_name', 'Requester']]),
+    ['created_by_name', 'Requester'],
     ['vendor_name', 'Vendor'],
     ['amount', 'Amount (CAD)'],
     ['type', 'Type'],
@@ -140,9 +124,7 @@ export default function PrListPage() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold text-fg">
-          {isRequesterOnly ? 'My Purchase Requisitions' : 'Purchase Requisitions'}
-        </h1>
+        <h1 className="text-2xl font-semibold text-fg">Purchase Requisitions</h1>
         <div className="flex items-center gap-2">
           {selectedPrId && (
             <Button
@@ -229,18 +211,20 @@ export default function PrListPage() {
         </div>
       </div>
 
+      {/* Fits the card at desktop width (ISS-0322): <Table fit>, long names on
+          two lines, View pinned on the right when a narrower window scrolls. */}
       <div className="rounded-xl bg-surface shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
-          <Table>
+          <Table fit>
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 <Th className="w-10" />
                 {columns.map(([field, label]) => (
                   <SortTh key={field} label={label} sortKey={field} sort={sort} onSort={onSort}
                     align={field === 'amount' ? 'right' : 'left'}
-                    className="px-4 py-3 text-xs font-semibold text-fg-muted" />
+                    className="py-3 text-xs font-semibold text-fg-muted" />
                 ))}
-                <Th />
+                <Th pin="end" />
               </Tr>
             </THead>
             <TBody>
@@ -249,7 +233,7 @@ export default function PrListPage() {
                 <Tr><Td align="center" colSpan={colCount} className="text-sm text-fg-muted">No purchase requisitions found</Td></Tr>
               )}
               {prs.map((pr) => (
-                <Tr key={pr.id} className="bg-surface hover:bg-primary-50/60 transition-colors">
+                <Tr key={pr.id} className="group bg-surface hover:bg-primary-50/60 transition-colors">
                   <Td>
                     <Checkbox
                      
@@ -263,13 +247,11 @@ export default function PrListPage() {
                     <Link to={`/pr/${pr.id}`} className="font-medium text-primary-600 hover:underline whitespace-nowrap">{pr.number}</Link>
                   </Td>
                   <Td className="text-fg">
-                    <p className="line-clamp-2 max-w-52 break-words" title={pr.title}>{pr.title}</p>
+                    <p className="line-clamp-2 min-w-44 max-w-64 break-words" title={pr.title}>{pr.title}</p>
                   </Td>
-                  {!isRequesterOnly && (
-                    <Td className="text-fg-secondary max-w-40 truncate" title={pr.created_by_name ?? undefined}>{pr.created_by_name ?? '—'}</Td>
-                  )}
-                  <Td className="text-fg-secondary max-w-40 truncate">{pr.vendor_name}</Td>
-                  <Td className="amount text-fg">{formatCAD(pr.amount)}</Td>
+                  <Td className="text-fg-secondary"><ClampText className="max-w-40">{pr.created_by_name ?? '—'}</ClampText></Td>
+                  <Td className="text-fg-secondary"><ClampText className="max-w-40">{pr.vendor_name}</ClampText></Td>
+                  <Td className="amount text-fg">{formatAmount(pr.amount, pr.currency)}</Td>
                   <Td className="text-fg-muted whitespace-nowrap">{TYPE_LABELS[pr.type] ?? `Type ${pr.type}`}</Td>
                   <Td>
                     {pr.is_prepaid && (
@@ -283,7 +265,7 @@ export default function PrListPage() {
                     <CurrentStepHint current_step={pr.current_step} />
                   </Td>
                   <Td className="text-fg-muted whitespace-nowrap">{formatDate(pr.submitted_at ?? '')}</Td>
-                  <Td>
+                  <Td pin="end" className="group-hover:bg-primary-50">
                     <Link to={`/pr/${pr.id}`}><Button variant="ghost" size="sm">View</Button></Link>
                   </Td>
                 </Tr>

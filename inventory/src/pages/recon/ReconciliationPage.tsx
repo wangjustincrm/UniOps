@@ -9,20 +9,20 @@
 import { useEffect, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
-import { Download, Loader2, Search, X } from 'lucide-react'
-import { Button, Checkbox, Chip as ShellChip, ChoiceCard, Input, Select, SortTh, TBody, THead, Table, Th, Tr, nextSort, type Sort, Card } from '@uniops/shell'
+import { Download, Search, X } from 'lucide-react'
+import { Button, Checkbox, Chip, ChoiceCard, Input, Select, SortTh, TBody, THead, Table, Th, Tr, nextSort, type Sort, Card, SkeletonRow, Pagination } from '@uniops/shell'
 import { cn, formatDate } from '@/lib/utils'
 import { formatMoney, formatQty } from '@/lib/number'
 import { previousMonthEnd, todayToronto } from '@/lib/time'
 import { MATERIAL_CLASSES } from '@/pages/nc/ncApi'
-import { EmptyRow, ErrorBox, LoadingRows, Pager } from '@/pages/nc/NcUi'
+import { EmptyRow, ErrorBox } from '@/pages/nc/NcUi'
 import { useDebounced } from '@/pages/nc/useDebounced'
 import { usePageFor } from '@/pages/nc/usePageFor'
 import { WmsHistoryNote } from '@/components/WmsHistoryNote'
 import { RECON_COLUMN_SORTS, RECON_UNEXPLAINED_SORTS, reconApi, STATUSES, type ReconColumnSort, type ReconSort, type ReconStatus } from './reconApi'
 import { GlExtraTable, ReconRowView } from './ReconRows'
 import { exportReconciliation } from './exportRecon'
-import { ScrollTable, stickyHeadCls } from '@/components/ScrollTable'
+import { ScrollTable } from '@/components/ScrollTable'
 
 const PAGE_SIZE = 100
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
@@ -35,17 +35,6 @@ const SORTS: { key: ReconSort; label: string }[] = [
   { key: 'ia_ic', label: 'Largest unexplained IA−IC' },
   { key: 'gl_ia', label: 'Largest unexplained GL−IA' },
 ]
-
-function Chip({ active, onClick, children, title }: {
-  active: boolean
-  onClick: () => void
-  children: React.ReactNode
-  title?: string
-}) {
-  return (
-    <span title={title}><ShellChip pressed={active} onClick={onClick}>{children}</ShellChip></span>
-  )
-}
 
 function Tile({ label, value, sub, title }: { label: string; value: string; sub?: string; title?: string }) {
   return (
@@ -208,9 +197,8 @@ export default function ReconciliationPage() {
             WMS vs NC stock (IC) vs NC cost (IA) vs NC general ledger (GL), with each difference attributed to a cause
           </p>
         </div>
-        <Button variant="secondary" size="md" type="button" onClick={onExport} disabled={exporting || !data}
+        <Button variant="secondary" size="md" type="button" onClick={onExport} disabled={exporting || !data} loading={exporting} icon={<Download aria-hidden className="h-4 w-4" />}
          >
-          {exporting ? <Loader2 aria-hidden className="h-4 w-4 animate-spin" /> : <Download aria-hidden className="h-4 w-4" />}
           {exporting ? 'Exporting…' : 'Export'}
         </Button>
       </header>
@@ -233,9 +221,9 @@ export default function ReconciliationPage() {
               {MATERIAL_CLASSES.map((c) => <option key={c.code} value={c.code}>{c.code} {c.label}</option>)}
             </Select>
           </label>
-          <div className="flex h-9 w-64 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3">
+          <div className="flex h-9 w-64 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 transition-colors duration-150 focus-within:border-accent focus-within:shadow-focus">
             <Search aria-hidden className="h-4 w-4 shrink-0 text-fg-muted" />
-            <Input value={searchInput} onChange={(e) => setSearchInput(e.target.value)}
+            <Input bare value={searchInput} onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Material or name…" aria-label="Search" maxLength={100}
               className="w-full" />
             {searchInput && (
@@ -259,7 +247,7 @@ export default function ReconciliationPage() {
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Status">
             <span className="text-xs text-fg-muted">Status</span>
             {STATUSES.map((s) => (
-              <Chip key={s.key} active={status.includes(s.key)} onClick={() => toggleStatus(s.key)}>{s.label}</Chip>
+              <Chip key={s.key} pressed={status.includes(s.key)} onClick={() => toggleStatus(s.key)}>{s.label}</Chip>
             ))}
           </div>
           <label className="flex items-center gap-2 text-sm text-fg-secondary">
@@ -278,9 +266,9 @@ export default function ReconciliationPage() {
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Causes">
             <span className="text-xs text-fg-muted">Causes</span>
             {data.categories.map((c) => (
-              <Chip key={c.code} active={category.includes(c.code)} onClick={() => toggleCategory(c.code)} title={c.label}>
-                {c.label}
-              </Chip>
+              <span key={c.code} title={c.label}>
+                <Chip pressed={category.includes(c.code)} onClick={() => toggleCategory(c.code)}>{c.label}</Chip>
+              </span>
             ))}
             {category.length > 0 && (
               <Button variant="link" type="button" onClick={() => setParams({ cat: '' })}
@@ -293,7 +281,7 @@ export default function ReconciliationPage() {
       {data && (
         <div className="flex flex-col gap-1.5">
           <p className="text-xs text-fg-muted">
-            As of {formatDate(data.date)} · NC clock {data.nc_time_zone} · tolerance qty {data.tolerance.qty} / amount {data.tolerance.amount}
+            As of {formatDate(data.date)} · NC clock {data.nc_time_zone} · tolerance qty {data.tolerance.qty} / amount {formatMoney(data.tolerance.amount)}
             {!data.include_unposted && ' · posted GL vouchers only'}
           </p>
           <WmsHistoryNote info={data.wms_history} warn={!data.wms_live} />
@@ -336,37 +324,37 @@ export default function ReconciliationPage() {
 
       {!(q.isError && !data) && (
         <ScrollTable className={cn(q.isFetching && data && 'opacity-70')}>
-          <Table density="compact" className="min-w-full">
-            <THead className={stickyHeadCls}>
+          <Table fit density="compact" className="min-w-full">
+            <THead>
               <Tr>
                 <Th className="w-8" aria-label="Expand" />
-                <SortTh label="Material" sortKey="material" sort={shownSort} onSort={onColumnSort} className="px-3 py-2 text-left" />
-                <SortTh label="WMS" sortKey="wms" sort={shownSort} onSort={onColumnSort} align="right" className="px-3 py-2" />
+                <SortTh label="Material" sortKey="material" sort={shownSort} onSort={onColumnSort} className="py-2 text-left" />
+                <SortTh label="WMS" sortKey="wms" sort={shownSort} onSort={onColumnSort} align="right" className="py-2" />
                 <SortTh label="NC stock in WMS wh." title="NC stock in the warehouses WMS manages — click to sort"
-                  sortKey="ic_wms_qty" sort={shownSort} onSort={onColumnSort} align="right" className="px-3 py-2" />
+                  sortKey="ic_wms_qty" sort={shownSort} onSort={onColumnSort} align="right" className="py-2" />
                 <SortTh label="NC stock elsewhere" title="NC stock in external and production line-side warehouses — click to sort"
-                  sortKey="ic_elsewhere" sort={shownSort} onSort={onColumnSort} align="right" className="px-3 py-2" />
+                  sortKey="ic_elsewhere" sort={shownSort} onSort={onColumnSort} align="right" className="py-2" />
                 <SortTh label="NC total" title="All NC warehouses, including transient — click to sort"
-                  sortKey="ic_total" sort={shownSort} onSort={onColumnSort} align="right" className="px-3 py-2" />
-                <SortTh label="IA qty" sortKey="ia_qty" sort={shownSort} onSort={onColumnSort} align="right" className="px-3 py-2" />
-                <SortTh label="GL qty" sortKey="gl_qty" sort={shownSort} onSort={onColumnSort} align="right" className="px-3 py-2" />
+                  sortKey="ic_total" sort={shownSort} onSort={onColumnSort} align="right" className="py-2" />
+                <SortTh label="IA qty" sortKey="ia_qty" sort={shownSort} onSort={onColumnSort} align="right" className="py-2" />
+                <SortTh label="GL qty" sortKey="gl_qty" sort={shownSort} onSort={onColumnSort} align="right" className="py-2" />
                 {/* Difference headers sort by the UNEXPLAINED remainder,
                     largest first on the first click (PRD INV-056). */}
-                <SortTh label="IC−WMS" title="Sort by unexplained IC−WMS" sortKey="ic_wms" sort={shownSort} onSort={onColumnSort} align="right" className="px-3 py-2" />
-                <SortTh label="IA−IC" title="Sort by unexplained IA−IC" sortKey="ia_ic" sort={shownSort} onSort={onColumnSort} align="right" className="px-3 py-2" />
-                <SortTh label="GL−IA qty" title="Sort by unexplained GL−IA quantity" sortKey="gl_ia_qty" sort={shownSort} onSort={onColumnSort} align="right" className="px-3 py-2" />
-                {showAmt && <SortTh label="IA amount" sortKey="ia_amount" sort={shownSort} onSort={onColumnSort} align="right" className="px-3 py-2" />}
-                {showAmt && <SortTh label="GL amount" sortKey="gl_amount" sort={shownSort} onSort={onColumnSort} align="right" className="px-3 py-2" />}
+                <SortTh label="IC−WMS" title="Sort by unexplained IC−WMS" sortKey="ic_wms" sort={shownSort} onSort={onColumnSort} align="right" className="py-2" />
+                <SortTh label="IA−IC" title="Sort by unexplained IA−IC" sortKey="ia_ic" sort={shownSort} onSort={onColumnSort} align="right" className="py-2" />
+                <SortTh label="GL−IA qty" title="Sort by unexplained GL−IA quantity" sortKey="gl_ia_qty" sort={shownSort} onSort={onColumnSort} align="right" className="py-2" />
+                {showAmt && <SortTh label="IA amount" sortKey="ia_amount" sort={shownSort} onSort={onColumnSort} align="right" className="py-2" />}
+                {showAmt && <SortTh label="GL amount" sortKey="gl_amount" sort={shownSort} onSort={onColumnSort} align="right" className="py-2" />}
                 {showAmt && (
-                  <SortTh label="GL−IA amount" title="Sort by unexplained GL−IA amount" sortKey="gl_ia" sort={shownSort} onSort={onColumnSort} align="right" className="px-3 py-2" />
+                  <SortTh label="GL−IA amount" title="Sort by unexplained GL−IA amount" sortKey="gl_ia" sort={shownSort} onSort={onColumnSort} align="right" className="py-2" />
                 )}
-                <SortTh label="Status" sortKey="status" sort={shownSort} onSort={onColumnSort} className="px-3 py-2 text-left" />
+                <SortTh label="Status" sortKey="status" sort={shownSort} onSort={onColumnSort} className="py-2 text-left" />
                 <Th>Causes</Th>
-                <Th aria-label="Trace" />
+                <Th pin="end" aria-label="Trace" />
               </Tr>
             </THead>
             <TBody>
-              {q.isLoading && <LoadingRows cols={cols} />}
+              {q.isLoading && Array.from({ length: 6 }, (_, i) => <SkeletonRow key={i} cols={cols} />)}
               {data && data.items.length === 0 && (
                 <EmptyRow cols={cols}>
                   {search ? `Nothing matches "${search}".` : 'No materials match these filters on this date.'}
@@ -382,7 +370,7 @@ export default function ReconciliationPage() {
         </ScrollTable>
       )}
 
-      <Pager page={page} pageSize={PAGE_SIZE} total={data?.total ?? 0} busy={q.isFetching} onPage={setPage} />
+      <Pagination page={page} pageSize={PAGE_SIZE} total={data?.total ?? 0} busy={q.isFetching} onPageChange={setPage} className="" />
 
       {data && (
         <div className="grid gap-4 md:grid-cols-2">

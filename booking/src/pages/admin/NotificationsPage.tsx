@@ -9,9 +9,8 @@
  * Banner warns that resend duplicates emails for already-sent logs.
  */
 import { useState } from 'react'
-import { SortTh, useSort, sortParams, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone, Card } from '@uniops/shell'
+import { SortTh, useSort, sortParams, Input, LoadingState, Pagination, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
 import {
-  Loader2,
   AlertCircle,
   X as XIcon,
   Info,
@@ -61,36 +60,37 @@ interface RowProps {
 }
 
 function NotifRow({ log, resendingId, onResend }: RowProps) {
-  const { display: recipDisp, full: recipFull } = truncateRecipients(log.recipients)
-  const errorTrunc = log.error && log.error.length > 80 ? log.error.slice(0, 80) + '…' : log.error
+  // ISS-0322: recipients and error wrap to two lines (full text on hover)
+  // instead of being cut to a fixed number of characters.
+  const { full: recipFull } = truncateRecipients(log.recipients)
   const isResending = resendingId === log.id
   const typeFmt = TYPE_LABELS[log.notif_type] ?? log.notif_type.replace(/_/g, ' ')
 
-  const tdCls = 'px-3 py-3 text-sm'
+  const tdCls = 'py-3 text-sm'
 
   return (
-    <Tr className="hover:bg-surface-subtle transition-colors">
+    <Tr className="group hover:bg-surface-subtle transition-colors">
       <Td className={cn(tdCls, 'text-fg-muted whitespace-nowrap text-xs')}>{formatDateTime(log.created_at)}</Td>
-      <Td className={cn(tdCls, 'text-fg-secondary')}>{typeFmt}</Td>
+      <Td className={cn(tdCls, 'text-fg-secondary')}><ClampText>{typeFmt}</ClampText></Td>
       <Td className={cn(tdCls, 'text-fg-secondary max-w-[160px]')}>
-        <span title={recipFull}>{recipDisp || '—'}</span>
+        <ClampText title={recipFull}>{recipFull || '—'}</ClampText>
       </Td>
       <Td className={tdCls}><NotifStatusBadge status={log.status} /></Td>
       <Td className={cn(tdCls, 'text-fg-muted text-center')}>{log.retry_count}</Td>
       <Td className={cn(tdCls, 'text-danger-fg max-w-[180px] text-xs')}>
-        {errorTrunc ? <span title={log.error ?? undefined}>{errorTrunc}</span> : '—'}
+        {log.error ? <ClampText title={log.error}>{log.error}</ClampText> : '—'}
       </Td>
       <Td className={cn(tdCls, 'text-fg-muted whitespace-nowrap text-xs')}>
         {log.sent_at ? formatDateTime(log.sent_at) : '—'}
       </Td>
-      <Td className={tdCls}>
+      <Td pin="end" className={cn(tdCls, 'group-hover:bg-surface-subtle')}>
         <Button variant="secondary" size="xs"
           type="button"
           disabled={isResending}
           onClick={() => onResend(log.id)}
          
+          loading={isResending} icon={<RefreshCw className="h-3 w-3" />}
         >
-          {isResending ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
           Resend
         </Button>
       </Td>
@@ -126,7 +126,6 @@ export default function NotificationsPage() {
   const resendMut = useAdminResendNotification()
 
   const total = data?.total ?? 0
-  const totalPages = Math.ceil(total / PAGE_SIZE)
   const currentPage = Math.floor(offset / PAGE_SIZE) + 1
 
   function handleResend(id: string) {
@@ -145,7 +144,7 @@ export default function NotificationsPage() {
     })
   }
 
-  const thCls = 'px-3 py-3 text-xs font-semibold text-fg-muted text-left'
+  const thCls = 'py-3 text-xs font-semibold text-fg-muted text-left'
 
   return (
     <div className="h-full overflow-y-auto">
@@ -205,10 +204,7 @@ export default function NotificationsPage() {
 
         {/* Content */}
         {isLoading && (
-          <div className="flex items-center justify-center py-16 text-sm text-fg-muted">
-            <Loader2 className="h-5 w-5 animate-spin mr-2" />
-            Loading notifications…
-          </div>
+          <LoadingState label="Loading notifications…" />
         )}
         {!isLoading && error && (
           <div className="flex items-center gap-2 rounded-md border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-fg">
@@ -218,8 +214,9 @@ export default function NotificationsPage() {
         )}
         {!isLoading && !error && (
           <>
-            <Card className="overflow-x-auto">
-              <Table className="text-left">
+            <Card className="overflow-hidden">
+              <TableScroll scroll="x" bare>
+              <Table fit className="text-left">
                 <THead>
                   <Tr>
                     <SortTh label="Created" sortKey="created_at" sort={sort} onSort={onSort} className={thCls} />
@@ -229,7 +226,7 @@ export default function NotificationsPage() {
                     <SortTh label="Retries" sortKey="retry_count" sort={sort} onSort={onSort} align="center" className={cn(thCls, 'text-center')} />
                     <SortTh label="Error" sortKey="error" sort={sort} onSort={onSort} className={thCls} />
                     <SortTh label="Sent At" sortKey="sent_at" sort={sort} onSort={onSort} className={thCls} />
-                    <Th className={thCls}>Actions</Th>
+                    <Th pin="end" className={thCls}>Actions</Th>
                   </Tr>
                 </THead>
                 <TBody>
@@ -251,32 +248,13 @@ export default function NotificationsPage() {
                   )}
                 </TBody>
               </Table>
+              </TableScroll>
             </Card>
 
             {/* Pagination */}
             {total > PAGE_SIZE && (
-              <div className="flex items-center justify-between text-sm text-fg-secondary">
-                <span>{total} total</span>
-                <div className="flex items-center gap-2">
-                  <Button variant="secondary" size="xs"
-                    type="button"
-                    disabled={offset === 0}
-                    onClick={() => setOffset((o) => Math.max(0, o - PAGE_SIZE))}
-                   
-                  >
-                    Previous
-                  </Button>
-                  <span>Page {currentPage} of {totalPages}</span>
-                  <Button variant="secondary" size="xs"
-                    type="button"
-                    disabled={offset + PAGE_SIZE >= total}
-                    onClick={() => setOffset((o) => o + PAGE_SIZE)}
-                   
-                  >
-                    Next
-                  </Button>
-                </div>
-              </div>
+              <Pagination page={currentPage} pageSize={PAGE_SIZE} total={total}
+                onPageChange={(p) => setOffset((p - 1) * PAGE_SIZE)} className="" />
             )}
           </>
         )}

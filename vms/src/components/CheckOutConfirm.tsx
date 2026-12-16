@@ -4,7 +4,7 @@
  * and optional notes. Caller wires the actual mutation.
  */
 import { useState } from 'react'
-import { CheckCircle2, Loader2 } from 'lucide-react'
+import { CheckCircle2 } from 'lucide-react'
 import type { Visit, Visitor, UserBrief, CheckOutPayload } from '@/services/api'
 import { StatusBadge, AccessAreaBadge } from '@/components/StatusBadge'
 import { formatDateTime } from '@/lib/utils'
@@ -38,6 +38,26 @@ export function CheckOutConfirm({
       size="full"
       className="max-w-md"
       bodyClassName="p-0"
+      footer={<>
+        <Button variant="secondary" size="sm" type="button"
+          onClick={onCancel}
+          disabled={isPending}
+        >
+          Cancel
+        </Button>
+        <Button size="sm" type="button"
+          onClick={() => onConfirm({
+            badge_returned: badgeReturned,
+            ppe_returned:   ppeReturned,
+            notes: notes.trim() || null,
+          })}
+          disabled={isPending}
+          loading={isPending}
+          icon={<CheckCircle2 className="h-4 w-4" />}
+        >
+          Confirm departure
+        </Button>
+      </>}
     >
         {/* Visit summary */}
         <div className="space-y-2 border-b border-line-subtle px-5 py-3 text-sm">
@@ -111,31 +131,6 @@ export function CheckOutConfirm({
               {error.message}
             </p>
           )}
-        </div>
-
-        {/* Actions */}
-        <div className="flex justify-end gap-2 border-t border-line-subtle px-5 py-3">
-          <Button variant="secondary" size="sm"
-            onClick={onCancel}
-            disabled={isPending}
-           
-          >
-            Cancel
-          </Button>
-          <Button size="sm"
-            onClick={() => onConfirm({
-              badge_returned: badgeReturned,
-              ppe_returned:   ppeReturned,
-              notes: notes.trim() || null,
-            })}
-            disabled={isPending}
-           
-          >
-            {isPending
-              ? <Loader2 className="h-4 w-4 animate-spin" />
-              : <CheckCircle2 className="h-4 w-4" />}
-            Confirm departure
-          </Button>
         </div>
     </Modal>
   )

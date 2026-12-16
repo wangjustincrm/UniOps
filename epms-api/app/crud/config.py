@@ -194,14 +194,14 @@ _DEFAULT_EMAIL_TEMPLATES: dict = {
     "po_approval_request": _DEFAULT_EMAIL_TEMPLATE(
         "Action Required: Approve PO {po_number}",
         "Hi {recipient_name},\n\nPurchase Order <b>{po_number}</b> requires your approval.\n\n"
-        "<b>Vendor:</b> {vendor}\n<b>Amount:</b> CAD {amount}\n\n"
+        "<b>Vendor:</b> {vendor}\n<b>Amount:</b> {currency} {amount}\n\n"
         "<a href=\"{link}\">Review &amp; Approve PO</a>\n\n{company_name}",
     ),
     # ── PO sign-off (NC-imported POs) ────────────────────────────────────────
     "po_signature_request": _DEFAULT_EMAIL_TEMPLATE(
         "Action Required: Sign PO {po_number}",
         "Hi {recipient_name},\n\nPurchase Order <b>{po_number}</b> is waiting for your signature.\n\n"
-        "<b>Vendor:</b> {vendor}\n<b>Amount:</b> CAD {amount}\n\n"
+        "<b>Vendor:</b> {vendor}\n<b>Amount:</b> {currency} {amount}\n\n"
         "<a href=\"{link}\">Review &amp; Sign</a>\n\n{company_name}",
     ),
     "po_signoff_returned": _DEFAULT_EMAIL_TEMPLATE(
@@ -223,7 +223,7 @@ _DEFAULT_EMAIL_TEMPLATES: dict = {
     "po_place_order": _DEFAULT_EMAIL_TEMPLATE(
         "Action Required: Place Order — {po_number}",
         "Hi {recipient_name},\n\nPurchase Order <b>{po_number}</b> has been fully approved and is ready to be placed with the vendor.\n\n"
-        "<b>Vendor:</b> {vendor}\n<b>Amount:</b> CAD {amount}\n\n"
+        "<b>Vendor:</b> {vendor}\n<b>Amount:</b> {currency} {amount}\n\n"
         "<a href=\"{link}\">Place Order</a>\n\n{company_name}",
     ),
     # ── GR ────────────────────────────────────────────────────────────────────
@@ -315,11 +315,15 @@ _DEFAULT_EMAIL_TEMPLATES: dict = {
         "<a href=\"{link}\">Review PO</a>\n\n{company_name}",
     ),
     # ── PA ────────────────────────────────────────────────────────────────────
+    # 2026-12-15 (ISS-0413): {gr_number} printed the PO number. The goods are
+    # named by PO; the GR line shows the invoice's GR number(s).
     "create_pa_reminder": _DEFAULT_EMAIL_TEMPLATE(
-        "Action Required: Create Payment Application for {gr_number}",
-        "Hi {recipient_name},\n\nInvoice <b>{invoice_number}</b> has been received and GR <b>{gr_number}</b> is complete.\n"
+        "Action Required: Create Payment Application for {po_number}",
+        "Hi {recipient_name},\n\nInvoice <b>{invoice_number}</b> has been received and the goods for "
+        "PO <b>{po_number}</b> have been received.\n"
         "Please create a Payment Application to proceed with vendor payment.\n\n"
-        "<b>Vendor:</b> {vendor}\n<b>Invoice Amount:</b> CAD {amount}\n\n"
+        "<b>Vendor:</b> {vendor}\n<b>Goods Receipt:</b> {gr_number}\n"
+        "<b>Invoice Amount:</b> {currency} {amount}\n\n"
         "<a href=\"{link}\">Create Payment Application</a>\n\n{company_name}",
     ),
     "confirm_receipt": _DEFAULT_EMAIL_TEMPLATE(
@@ -332,7 +336,16 @@ _DEFAULT_EMAIL_TEMPLATES: dict = {
     "pa_approval_request": _DEFAULT_EMAIL_TEMPLATE(
         "Action Required: Approve PA {pa_number}",
         "Hi {recipient_name},\n\nPayment Application <b>{pa_number}</b> requires your approval.\n\n"
-        "<b>Amount:</b> CAD {amount}\n\n<a href=\"{link}\">Review &amp; Approve PA</a>\n\n{company_name}",
+        "<b>Amount:</b> {currency} {amount}\n\n<a href=\"{link}\">Review &amp; Approve PA</a>\n\n{company_name}",
+    ),
+    # process_pa (Payment Officer pool): §3.9.2 "Payment ready to process —
+    # PA number, amount, link". It used the generic task_assigned template,
+    # which has no amount (ISS-0420).
+    "pa_process_request": _DEFAULT_EMAIL_TEMPLATE(
+        "Action Required: Process Payment {pa_number}",
+        "Hi {recipient_name},\n\nPayment Application <b>{pa_number}</b> has been fully approved and is ready "
+        "to be paid.\n\n<b>Vendor:</b> {vendor}\n<b>Amount:</b> {currency} {amount}\n\n"
+        "<a href=\"{link}\">Process Payment</a>\n\n{company_name}",
     ),
     "pa_approved": _DEFAULT_EMAIL_TEMPLATE(
         "Your PA {pa_number} has been approved",
@@ -370,7 +383,7 @@ _DEFAULT_EMAIL_TEMPLATES: dict = {
     "match_invoice_assigned": _DEFAULT_EMAIL_TEMPLATE(
         "Invoice {invoice_number} assigned to you for PO matching",
         "Hi {recipient_name},\n\nYou have been assigned to match invoice <b>{invoice_number}</b> "
-        "from {vendor} (CAD {amount}) to its purchase order(s).\n\n"
+        "from {vendor} ({currency} {amount}) to its purchase order(s).\n\n"
         "<a href=\"{link}\">Open Invoice &amp; Match to PO</a>\n\n{company_name}",
     ),
     "match_review_request": _DEFAULT_EMAIL_TEMPLATE(
@@ -384,7 +397,7 @@ _DEFAULT_EMAIL_TEMPLATES: dict = {
     "exception_resolution_request": _DEFAULT_EMAIL_TEMPLATE(
         "Invoice {invoice_number} is outside match tolerance",
         "Hi {recipient_name},\n\nInvoice <b>{invoice_number}</b> from {vendor} "
-        "(CAD {amount}) could not be matched within tolerance. Please review the "
+        "({currency} {amount}) could not be matched within tolerance. Please review the "
         "allocation and either resolve the exception or return the invoice.\n\n"
         "<a href=\"{link}\">Open Invoice</a>\n\n{company_name}",
     ),
@@ -398,6 +411,50 @@ _DEFAULT_EMAIL_TEMPLATES: dict = {
 # that differs was edited by a customer and must never be overwritten. Do not
 # reuse this dict for anything else — it exists solely for that one comparison.
 _SUPERSEDED_EMAIL_TEMPLATE_DEFAULTS: dict = {
+    # 2026-12-11 (ISS-0386): the currency was written into the text as CAD.
+    "po_approval_request": _DEFAULT_EMAIL_TEMPLATE(
+        "Action Required: Approve PO {po_number}",
+        "Hi {recipient_name},\n\nPurchase Order <b>{po_number}</b> requires your approval.\n\n"
+        "<b>Vendor:</b> {vendor}\n<b>Amount:</b> CAD {amount}\n\n"
+        "<a href=\"{link}\">Review &amp; Approve PO</a>\n\n{company_name}",
+    ),
+    "po_signature_request": _DEFAULT_EMAIL_TEMPLATE(
+        "Action Required: Sign PO {po_number}",
+        "Hi {recipient_name},\n\nPurchase Order <b>{po_number}</b> is waiting for your signature.\n\n"
+        "<b>Vendor:</b> {vendor}\n<b>Amount:</b> CAD {amount}\n\n"
+        "<a href=\"{link}\">Review &amp; Sign</a>\n\n{company_name}",
+    ),
+    "po_place_order": _DEFAULT_EMAIL_TEMPLATE(
+        "Action Required: Place Order — {po_number}",
+        "Hi {recipient_name},\n\nPurchase Order <b>{po_number}</b> has been fully approved and is ready to be placed with the vendor.\n\n"
+        "<b>Vendor:</b> {vendor}\n<b>Amount:</b> CAD {amount}\n\n"
+        "<a href=\"{link}\">Place Order</a>\n\n{company_name}",
+    ),
+    "create_pa_reminder": _DEFAULT_EMAIL_TEMPLATE(
+        "Action Required: Create Payment Application for {gr_number}",
+        "Hi {recipient_name},\n\nInvoice <b>{invoice_number}</b> has been received and GR <b>{gr_number}</b> is complete.\n"
+        "Please create a Payment Application to proceed with vendor payment.\n\n"
+        "<b>Vendor:</b> {vendor}\n<b>Invoice Amount:</b> CAD {amount}\n\n"
+        "<a href=\"{link}\">Create Payment Application</a>\n\n{company_name}",
+    ),
+    "pa_approval_request": _DEFAULT_EMAIL_TEMPLATE(
+        "Action Required: Approve PA {pa_number}",
+        "Hi {recipient_name},\n\nPayment Application <b>{pa_number}</b> requires your approval.\n\n"
+        "<b>Amount:</b> CAD {amount}\n\n<a href=\"{link}\">Review &amp; Approve PA</a>\n\n{company_name}",
+    ),
+    "match_invoice_assigned": _DEFAULT_EMAIL_TEMPLATE(
+        "Invoice {invoice_number} assigned to you for PO matching",
+        "Hi {recipient_name},\n\nYou have been assigned to match invoice <b>{invoice_number}</b> "
+        "from {vendor} (CAD {amount}) to its purchase order(s).\n\n"
+        "<a href=\"{link}\">Open Invoice &amp; Match to PO</a>\n\n{company_name}",
+    ),
+    "exception_resolution_request": _DEFAULT_EMAIL_TEMPLATE(
+        "Invoice {invoice_number} is outside match tolerance",
+        "Hi {recipient_name},\n\nInvoice <b>{invoice_number}</b> from {vendor} "
+        "(CAD {amount}) could not be matched within tolerance. Please review the "
+        "allocation and either resolve the exception or return the invoice.\n\n"
+        "<a href=\"{link}\">Open Invoice</a>\n\n{company_name}",
+    ),
     # Reworded 2026-08-13 (63b3e0d): the old copy read as "approve or reject a
     # payment", which is what caused AP to refuse the task. See
     # match_review_request above for the current default.
@@ -445,6 +502,20 @@ _SUPERSEDED_EMAIL_TEMPLATE_DEFAULTS: dict = {
         "for your approval.\n\n"
         "<a href=\"{link}\">Review &amp; Approve</a>\n\n{company_name}",
     ),
+}
+
+# Further superseded copies of keys that already have an entry above (the
+# dict holds one per key). Same rule: only a verbatim match is upgraded.
+_OLDER_SUPERSEDED_EMAIL_TEMPLATE_DEFAULTS: dict[str, list] = {
+    # 2026-12-15 (ISS-0413): the {currency} copy of 2026-12-11, which still said
+    # "GR {gr_number} is complete" with the PO number in {gr_number}.
+    "create_pa_reminder": [_DEFAULT_EMAIL_TEMPLATE(
+        "Action Required: Create Payment Application for {gr_number}",
+        "Hi {recipient_name},\n\nInvoice <b>{invoice_number}</b> has been received and GR <b>{gr_number}</b> is complete.\n"
+        "Please create a Payment Application to proceed with vendor payment.\n\n"
+        "<b>Vendor:</b> {vendor}\n<b>Invoice Amount:</b> {currency} {amount}\n\n"
+        "<a href=\"{link}\">Create Payment Application</a>\n\n{company_name}",
+    )],
 }
 
 _P = lambda **kw: {k: kw.get(k, False) for k in PERMISSION_KEYS}  # noqa: E731
@@ -590,6 +661,11 @@ async def get_or_create(db: AsyncSession) -> CompanyConfig:
             for k, old_default in _SUPERSEDED_EMAIL_TEMPLATE_DEFAULTS.items()
             if k in existing and existing[k] == old_default
         }
+        upgrades.update({
+            k: _DEFAULT_EMAIL_TEMPLATES[k]
+            for k, olds in _OLDER_SUPERSEDED_EMAIL_TEMPLATE_DEFAULTS.items()
+            if k in existing and existing[k] in olds
+        })
         if missing or upgrades:
             cfg.email_templates = {**existing, **missing, **upgrades}
             flag_modified(cfg, "email_templates")
@@ -613,11 +689,19 @@ _JSONB_FIELDS = frozenset({
 })
 
 
+CLEARABLE_FIELDS = frozenset({"logo_data_url", "logo_file_name", "password_expiry_days"})
+
+
 async def update(
     db: AsyncSession, cfg: CompanyConfig, payload: ConfigUpdate, actor_id: uuid.UUID
 ) -> CompanyConfig:
-    fields = payload.model_dump(exclude_none=True)
+    # Only what the caller sent. None is skipped (as before), except for the
+    # fields where blank is a setting of its own: no logo, never expire
+    # (PORTAL.md PWD-002, §5.2; ISS-0420).
+    fields = payload.model_dump(exclude_unset=True)
     for field, value in fields.items():
+        if value is None and field not in CLEARABLE_FIELDS:
+            continue
         if field == "notification_settings" and isinstance(value, dict):
             # 浅合并:Portal 与 EPMS 两个客户端 PATCH 同一个 /config,各自只提交
             # 自己那几个键。整块替换会让 Portal 保存通知表单时把 EPMS 写的

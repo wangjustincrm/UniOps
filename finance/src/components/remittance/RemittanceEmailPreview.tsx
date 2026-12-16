@@ -9,7 +9,7 @@
  * a batch can cover dozens of payees, and each body is a full HTML document.
  */
 import { useState } from 'react'
-import { ArrowLeft, ChevronLeft, ChevronRight, Loader2, Send } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, ChevronRight, Send } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { RenderedEmail } from '@/services/remittance'
 
@@ -118,8 +118,7 @@ export function RemittanceEmailPreview({ emails, sending, onBack, onConfirm }: {
           <ArrowLeft className="h-4 w-4" />
           Back
         </Button>
-        <Button size="md" type="button" onClick={onConfirm} disabled={sending || readyCount === 0}>
-          {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+        <Button size="md" type="button" onClick={onConfirm} disabled={sending || readyCount === 0} loading={sending} icon={<Send className="h-4 w-4" />}>
           {sending ? 'Sending…' : `Confirm & Send (${readyCount})`}
         </Button>
       </div>

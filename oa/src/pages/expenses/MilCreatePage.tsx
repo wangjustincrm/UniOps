@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useReplaceTab, Button, Checkbox, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Card } from '@uniops/shell'
+import { useReplaceTab, Button, Checkbox, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Card, TableScroll } from '@uniops/shell'
 import { oaRoutes } from '@/app/routes'
 import { useQuery } from '@tanstack/react-query'
 import { Plus, Trash2, AlertTriangle } from 'lucide-react'
@@ -9,6 +9,9 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner'
 import { api } from '@/lib/api'
 import { CardField } from '@/components/LineCardField'
 import { LINE_TABLE_QUERY, useMediaQuery } from '@/lib/useMediaQuery'
+import {
+  emptyTripFields, isBlankTrip, lineMessage, missingTripFields, useJumpToFirstInvalid, type TripField,
+} from '@/lib/lineValidation'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -31,6 +34,7 @@ interface TripItem {
   budget_account_id: string | null
   budget_account_code: string | null
   budget_account_name: string | null
+  _emptyWhenSaved?: TripField[]   // see CheckedTrip in lib/lineValidation
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -106,6 +110,10 @@ export default function MilCreatePage({ editClaimId }: EditableFormProps = {}) {
         budget_account_id: t.budget_account_id,
         budget_account_code: t.budget_account_code,
         budget_account_name: t.budget_account_name,
+        _emptyWhenSaved: emptyTripFields({
+          trip_date: t.trip_date, from_location: t.from_location, to_location: t.to_location,
+          purpose: t.purpose, distance_km: String(t.distance_km),
+        }),
       })))
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -154,12 +162,33 @@ export default function MilCreatePage({ editClaimId }: EditableFormProps = {}) {
   const isOverMaxKm = totalKm > maxKm
 
   const createMutation = useSaveClaim(editClaimId, (id) => replaceTab(`/expenses/${id}`))
+  // A missing trip or vehicle is named above the form's end, in the page
+  // (ISS-0339: was the browser's alert()).
+  const [formError, setFormError] = useState<string | null>(null)
+  // Set by a save refused for missing trip fields; from then on the red
+  // outlines and messages follow the form, as on General Expense.
+  const [showTripErrors, setShowTripErrors] = useState(false)
+  const jumpToFirstInvalid = useJumpToFirstInvalid()
+  // Blank trips are left out of the save; every other trip is saved or the
+  // save is refused — never dropped (ISS-0390).
+  const keptTrips = trips.filter((t) => !isBlankTrip(t))
+  const tripMissing = (t: TripItem): TripField[] =>
+    showTripErrors && !isBlankTrip(t) ? missingTripFields(t) : []
+  const tripIssues = trips.flatMap((t, idx) => {
+    const missing = tripMissing(t)
+    return missing.length ? [lineMessage(`Trip ${idx + 1}`, missing)] : []
+  })
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    const validTrips = trips.filter((t) => t.from_location && t.to_location && t.distance_km)
-    if (validTrips.length === 0) return alert('Add at least one trip')
-    if (!vehicleDesc.trim()) return alert('Vehicle description is required')
+    setFormError(null)
+    if (keptTrips.length === 0) return setFormError('Add at least one trip')
+    if (!vehicleDesc.trim()) return setFormError('Vehicle description is required')
+    if (keptTrips.some((t) => missingTripFields(t).length)) {
+      setShowTripErrors(true)
+      jumpToFirstInvalid()
+      return
+    }
 
     createMutation.mutate({
       claim_type: 'MIL',
@@ -170,8 +199,8 @@ export default function MilCreatePage({ editClaimId }: EditableFormProps = {}) {
       vehicle_description: vehicleDesc,
       vehicle_owned_by: vehicleOwnedBy,
       line_items: [],
-      trip_items: validTrips.map((t) => ({
-        trip_number: t.trip_number,
+      trip_items: keptTrips.map((t, i) => ({
+        trip_number: i + 1,
         trip_date: t.trip_date,
         from_location: t.from_location,
         to_location: t.to_location,
@@ -190,12 +219,13 @@ export default function MilCreatePage({ editClaimId }: EditableFormProps = {}) {
   // One trip's controls, used by both the desktop table row and the phone
   // card (ISS-0255), so both share one set of handlers.
   const wide = useMediaQuery(LINE_TABLE_QUERY)
-  const renderTrip = (trip: TripItem, idx: number) => ({
+  const renderTrip = (trip: TripItem, idx: number, missing = tripMissing(trip)) => ({
     date: (
       <Input inputSize="sm"
         type="date"
         value={trip.trip_date}
         onChange={(e) => updateTrip(idx, { trip_date: e.target.value })}
+        error={missing.includes('trip_date')}
         className="w-full"
       />
     ),
@@ -204,6 +234,7 @@ export default function MilCreatePage({ editClaimId }: EditableFormProps = {}) {
         type="text"
         value={trip.from_location}
         onChange={(e) => updateTrip(idx, { from_location: e.target.value })}
+        error={missing.includes('from_location')}
         placeholder="Starting location"
         className="w-full"
       />
@@ -213,6 +244,7 @@ export default function MilCreatePage({ editClaimId }: EditableFormProps = {}) {
         type="text"
         value={trip.to_location}
         onChange={(e) => updateTrip(idx, { to_location: e.target.value })}
+        error={missing.includes('to_location')}
         placeholder="Destination"
         className="w-full"
       />
@@ -222,6 +254,7 @@ export default function MilCreatePage({ editClaimId }: EditableFormProps = {}) {
         type="text"
         value={trip.purpose}
         onChange={(e) => updateTrip(idx, { purpose: e.target.value })}
+        error={missing.includes('purpose')}
         placeholder="Business reason"
         className="w-full"
       />
@@ -241,13 +274,14 @@ export default function MilCreatePage({ editClaimId }: EditableFormProps = {}) {
         min="0"
         value={trip.distance_km}
         onChange={(e) => updateTrip(idx, { distance_km: e.target.value })}
+        error={missing.includes('distance_km')}
         placeholder="0.0"
         className="w-full text-right font-mono"
       />
     ),
     amount: (
       <div className="rounded bg-surface-subtle px-2 py-1.5 text-xs text-right font-mono text-fg-secondary">
-        {parseFloat(trip.amount) > 0 ? `$${parseFloat(trip.amount).toFixed(2)}` : '—'}
+        {parseFloat(trip.amount) > 0 ? formatAmount(parseFloat(trip.amount)) : '—'}
       </div>
     ),
     remove: trips.length > 1 ? (
@@ -277,7 +311,7 @@ export default function MilCreatePage({ editClaimId }: EditableFormProps = {}) {
           <h1 className="text-2xl font-semibold text-fg">
             {editing ? `Edit ${editing.claim_number}` : 'New Mileage Claim'}
           </h1>
-          <p className="mt-0.5 text-sm text-fg-muted">Personal vehicle reimbursement at ${currentRate}/km</p>
+          <p className="mt-0.5 text-sm text-fg-muted">Personal vehicle reimbursement at {formatAmount(currentRate, 'CAD', { decimals: 4 })}/km</p>
         </div>
         <div className="flex shrink-0 gap-2">
           <Button type="button" variant="secondary" size="sm" className="whitespace-nowrap"
@@ -354,15 +388,15 @@ export default function MilCreatePage({ editClaimId }: EditableFormProps = {}) {
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-line-subtle px-5 py-3">
           <h2 className="text-sm font-semibold text-fg-secondary">Trip Log</h2>
-          <span className="text-xs text-fg-muted">Rate: ${parseFloat(currentRate).toFixed(4)}/km</span>
+          <span className="text-xs text-fg-muted">Rate: {formatAmount(currentRate, 'CAD', { decimals: 4 })}/km</span>
         </div>
 
         {/* A table from lg up; below that each trip is a card with its fields
             stacked full width (ISS-0255). Both use the same renderTrip()
             controls, so state and handlers are shared. */}
         {wide && (
-        <div className="overflow-x-auto">
-          <Table density="compact">
+        <TableScroll scroll="x" bare>
+          <Table density="compact" fit>
             <THead>
               <Tr>
                 <Th className="w-8">#</Th>
@@ -373,7 +407,7 @@ export default function MilCreatePage({ editClaimId }: EditableFormProps = {}) {
                 <Th align="center" className="w-20">Round Trip</Th>
                 <Th align="right" className="w-24">km</Th>
                 <Th align="right" className="w-28">Amount</Th>
-                <Th className="w-8" />
+                <Th pin="end" className="w-8" />
               </Tr>
             </THead>
             <TBody>
@@ -389,7 +423,7 @@ export default function MilCreatePage({ editClaimId }: EditableFormProps = {}) {
                     <Td align="center">{f.roundTrip}</Td>
                     <Td>{f.km}</Td>
                     <Td>{f.amount}</Td>
-                    <Td>{f.remove}</Td>
+                    <Td pin="end">{f.remove}</Td>
                   </Tr>
                 )
               })}
@@ -402,11 +436,11 @@ export default function MilCreatePage({ editClaimId }: EditableFormProps = {}) {
                 <Td align="right" className="text-xs font-mono font-semibold text-primary-700">
                   {formatAmount(totalAmount)}
                 </Td>
-                <Td />
+                <Td pin="end" className="bg-surface-subtle" />
               </Tr>
             </TFoot>
           </Table>
-        </div>
+        </TableScroll>
         )}
 
         {/* Phone / tablet: one card per trip */}
@@ -456,12 +490,26 @@ export default function MilCreatePage({ editClaimId }: EditableFormProps = {}) {
         </div>
       </Card>
 
-      {/* Error */}
-      {createMutation.isError && (
-        <div className="rounded-lg border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-fg">
-          {(createMutation.error as Error).message}
+      {/* Missing trip fields — one message per trip, live until fixed */}
+      {tripIssues.length > 0 && (
+        <div role="alert" data-line-issues className="flex items-start gap-2 rounded-lg border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-fg">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <p className="font-medium">Complete these trips before saving:</p>
+            <ul className="mt-1 list-disc pl-5">
+              {tripIssues.map((m) => <li key={m}>{m}</li>)}
+            </ul>
+          </div>
         </div>
       )}
+
+      {/* Error */}
+      {(formError || createMutation.isError) && (
+        <div role="alert" className="rounded-lg border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-fg">
+          {formError ?? (createMutation.error as Error).message}
+        </div>
+      )}
+      {createMutation.dialog}
     </form>
   )
 }

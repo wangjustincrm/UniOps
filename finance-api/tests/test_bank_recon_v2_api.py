@@ -38,7 +38,7 @@ JUL = lambda d: date(2026, 7, d)  # noqa: E731
 
 
 def _h(role="finance_manager"):
-    tok = jwt.encode({"sub": str(uuid.uuid4()), "role": role, "name": "Test Preparer",
+    tok = jwt.encode({"type": "access", "sub": str(uuid.uuid4()), "role": role, "name": "Test Preparer",
                       "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                      settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     return {"Authorization": f"Bearer {tok}"}
@@ -972,7 +972,7 @@ async def test_an_open_period_still_reports_live_figures(client, db_session):
     has no signed-off truth to preserve, and freezing it would hide the very
     number the reconciliation exists to drive to zero."""
     from app.models.bank import BankAccount
-    from app.models.bank_recon import BankReconciliation
+    from app.models.bank_recon import IMPORTED, BankReconciliation, BankStatement
     from app.models.nc_bank_account import NcBankAccount
 
     nc = NcBankAccount(nc_pk="NCSNAP2", code="5555", name="Open test", currency="CAD")
@@ -980,15 +980,69 @@ async def test_an_open_period_still_reports_live_figures(client, db_session):
                        ledger_account_code="100201", nc_bank_account_code="5555")
     db_session.add_all([nc, acct])
     await db_session.flush()
+    db_session.add(BankStatement(
+        bank_account_id=acct.id, period_start=date(2026, 8, 1),
+        period_end=date(2026, 8, 31), status=IMPORTED, verified=True,
+        opening_balance=D("0"), closing_balance=D("-42.00"), currency="CAD"))
     db_session.add(BankReconciliation(
         bank_account_id=acct.id, period_start=date(2026, 8, 1),
         period_end=date(2026, 8, 31), currency="CAD",
-        difference=D("-42.00"),
         snapshot={"summary": {"difference": "0.00"}}))   # must be ignored while open
     await db_session.flush()
 
     r = await client.get(f"/finance/v1/bank-recon/{acct.id}/reconciliations", headers=_h())
     assert r.json()[0]["difference"] == "-42.00"
+
+
+async def test_the_period_list_agrees_with_the_cards_of_an_open_period(client, db_session):
+    """ISS-0341: the list printed the figure the last opening had stored, in no
+    currency at all, while the cards work it out — RBC USD July read
+    -CA$5,035.89 in the list and US$0.00 in its own cards."""
+    from app.models.bank_recon import IMPORTED, BankReconciliation, BankStatement
+
+    nc = NcBankAccount(nc_pk="NCLIST1", code="4444", name="List test", currency="USD")
+    acct = BankAccount(name="List USD", bank_name="T", currency="USD",
+                       ledger_account_code="100201", nc_bank_account_code="4444")
+    db_session.add_all([nc, acct])
+    await db_session.flush()
+    db_session.add(BankStatement(
+        bank_account_id=acct.id, period_start=date(2026, 7, 1),
+        period_end=date(2026, 7, 31), status=IMPORTED, verified=True,
+        opening_balance=D("12.00"), closing_balance=D("15.00"), currency="USD"))
+    rec = BankReconciliation(
+        bank_account_id=acct.id, period_start=date(2026, 7, 1), period_end=date(2026, 7, 31),
+        currency="USD", difference=D("-5035.89"), statement_closing=D("1.00"))
+    db_session.add(rec)
+    await db_session.flush()
+
+    row = (await client.get(f"/finance/v1/bank-recon/{acct.id}/reconciliations",
+                            headers=_h())).json()[0]
+    await db_session.refresh(rec)
+    assert rec.difference == D("-5035.89")      # reading the list writes nothing
+
+    card = (await client.get(f"/finance/v1/bank-recon/reconciliations/{row['id']}",
+                             headers=_h())).json()
+    assert row["currency"] == card["summary"]["currency"] == "USD"
+    for key, value in (("difference", "15.00"), ("statement_closing", "15.00")):
+        assert row[key] == card["summary"][key] == value
+
+
+async def test_the_period_list_still_loads_for_an_account_without_a_ledger_side(
+        client, db_session):
+    """No NC link = nothing to work out; the stored figure is all there is."""
+    from app.models.bank_recon import BankReconciliation
+
+    acct = BankAccount(name="Unlinked USD", bank_name="T", currency="USD",
+                       ledger_account_code="100201")
+    db_session.add(acct)
+    await db_session.flush()
+    db_session.add(BankReconciliation(
+        bank_account_id=acct.id, period_start=date(2026, 7, 1),
+        period_end=date(2026, 7, 31), currency="USD", difference=D("-7.00")))
+    await db_session.flush()
+    r = await client.get(f"/finance/v1/bank-recon/{acct.id}/reconciliations", headers=_h())
+    assert r.status_code == 200, r.text
+    assert (r.json()[0]["difference"], r.json()[0]["currency"]) == ("-7.00", "USD")
 
 
 # ── a foreign-currency account ────────────────────────────────────────────────
@@ -1244,7 +1298,7 @@ async def test_a_re_read_keeps_its_lines_even_when_the_description_changes(
 # ── who may reconcile: its own Access Control keys ────────────────────────────
 
 def _h_as(user_id, role):
-    tok = jwt.encode({"sub": str(user_id), "role": role, "name": "Perm Test",
+    tok = jwt.encode({"type": "access", "sub": str(user_id), "role": role, "name": "Perm Test",
                       "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                      settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     return {"Authorization": f"Bearer {tok}"}

@@ -135,6 +135,17 @@ class ConfigUpdate(BaseModel):
     delivery_address: str | None = None
     timezone: str | None = None
 
+    @field_validator("name", "delivery_address")
+    @classmethod
+    def _not_blank(cls, v: str | None, info) -> str | None:
+        # Both are needed: the company name everywhere, the delivery address as
+        # the default on POs (PORTAL.md §5.2, EPMS PO-007; ISS-0431). Leaving
+        # the field out (None) still means "unchanged".
+        if v is not None and not v.strip():
+            label = "Company name" if info.field_name == "name" else "Delivery address"
+            raise ValueError(f"{label} is required.")
+        return v
+
     @field_validator("timezone")
     @classmethod
     def _valid_timezone(cls, v: str | None) -> str | None:

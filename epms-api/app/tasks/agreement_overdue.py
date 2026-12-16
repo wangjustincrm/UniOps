@@ -20,6 +20,7 @@ from app.db import session as session_module
 from app.models.agreement import PurchaseAgreement
 from app.models.agreement_schedule import AgreementPaymentSchedule
 from app.models.task import Task
+from app.services.task_titles import task_title
 from app.models.user import User
 from app.services.email import send_email
 from app.services.notification import _build_email_html, _smtp_kwargs, send_admin_alert
@@ -172,7 +173,7 @@ async def _ensure_chase_task(db, agr: PurchaseAgreement, owner: User, count: int
         document_number=agr.number,
         assigned_role=owner.role or "dept_manager",
         assigned_user_id=owner.id,
-        title=f"Chase missing invoice: {agr.number}",
+        title=task_title("Chase Missing Invoice", agr.number),
         description=(
             f"{count} billing period(s) on agreement {agr.number} are past their "
             f"expected invoice date. Please chase the vendor for the invoice(s), "

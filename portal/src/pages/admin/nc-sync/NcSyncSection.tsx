@@ -11,13 +11,13 @@
  */
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, DatabaseZap, Loader2 } from 'lucide-react'
+import { AlertTriangle, DatabaseZap } from 'lucide-react'
 import { financeApi } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
 import { NcPurchaseSyncSection } from '../NcPurchaseSyncSection'
 import { ScheduleCard, type ScheduleEndpoint } from './ScheduleCard'
 
-import { Button, Input, Radio, Tabs } from '@uniops/shell'
+import { Button, Input, Radio, Spinner, Tabs } from '@uniops/shell'
 const FULL_CONFIRM = 'FULL RELOAD'
 
 type Tab = 'purchase' | 'jv' | 'mdm'
@@ -74,7 +74,9 @@ function JvRunSummary({ run, label }: { run: NcSyncRun; label: string }) {
           {run.unmapped_cc_count > 0 && `, ${Number(run.unmapped_cc_count).toLocaleString()} unmapped CC lines`}
         </>
       )}
-      {run.watermark_to && <> · watermark {run.watermark_to}</>}
+      {/* NC's own wall-clock text ("2026-10-29 22:37:44", no zone): printed
+          as written, in the YYYY-MMM-DD HH:mm format (UI-DATE-002, ISS-0307). */}
+      {run.watermark_to && <> · watermark {formatDateTime(run.watermark_to)}</>}
       {run.error && <div className="mt-1 text-danger-fg">{run.error}</div>}
     </div>
   )
@@ -129,7 +131,7 @@ function JvManualSync() {
       {status.last_run && !running && <JvRunSummary run={status.last_run} label="Last sync" />}
       {running ? (
         <div className="flex items-center gap-2 rounded-lg border border-line px-3 py-3 text-sm text-fg-secondary">
-          <Loader2 className="h-4 w-4 animate-spin" />
+          <Spinner className="text-current" />
           Sync in progress ({running.mode})…
         </div>
       ) : (
@@ -166,8 +168,7 @@ function JvManualSync() {
           )}
           {err && <div className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-fg">{err}</div>}
           <div className="flex justify-end border-t border-line-subtle pt-3">
-            <Button size="md" onClick={start} disabled={!canStart}>
-              {starting ? <Loader2 className="h-4 w-4 animate-spin" /> : <DatabaseZap className="h-4 w-4" />}
+            <Button size="md" onClick={start} disabled={!canStart} loading={starting} icon={<DatabaseZap className="h-4 w-4" />}>
               Start Sync
             </Button>
           </div>

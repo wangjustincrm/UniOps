@@ -44,6 +44,11 @@ export interface CarrierBody {
   default_cost_center_id: string | null
 }
 
+export interface ShipmentBilledInvoice {
+  id: string
+  invoice_number: string | null
+}
+
 export interface FreightShipment {
   id: string
   carrier_id: string
@@ -67,8 +72,12 @@ export interface FreightShipment {
   created_by: string
   created_by_name: string | null
   created_at: string
+  /** The latest finalised invoice that billed it. */
   invoice_id: string | null
   invoice_number: string | null
+  /** Every finalised invoice that billed it, oldest first (ISS-0294). */
+  billed_invoices?: ShipmentBilledInvoice[]
+  /** Sum of all its lines on those invoices, before tax. */
   billed_amount: Money | null
   /** Files kept on the shipment (scanned label + supporting documents). */
   attachment_count: number
@@ -152,6 +161,14 @@ export interface FreightLine {
   cost_center_name: string | null
   department_name: string | null
   match_status: MatchStatus
+  /** FRT-007: a person changed the line. Shown next to the status, which keeps
+   *  what the matcher found (Billed before stays undecided) — ISS-0420 A6. */
+  set_by_hand?: boolean
+  /**
+   * Billed before (duplicate_billing): display text, not a date — every other
+   * finalised invoice that billed the shipment and the total there, e.g.
+   * "X, Z ($15.00)" (ISS-0294).
+   */
   previously_billed_on: string | null
   /** The matched shipment's project details when it is project related. */
   shipment_project_info: string | null
@@ -250,7 +267,9 @@ export interface FreightInvoiceCreateBody {
   lines: FreightLineIn[]
 }
 
-/** Any field sent marks the line "manual" server-side (crud.update_line). */
+/** Any field sent marks the line set by hand server-side; a cost center or a
+ *  shipment / line link is also a decision ("manual"), an amount or tax alone
+ *  keeps the matcher's status (crud.update_line, ISS-0420 A6). */
 export interface FreightLineUpdateBody {
   cost_center_id?: string
   shipment_id?: string

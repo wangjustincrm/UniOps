@@ -17,8 +17,8 @@
 // packaging (CP), semi-finished powder (CW/CS) — none of which are finished
 // goods, so the default would have offered an empty list.
 import { useState } from 'react'
-import { AlertTriangle, Loader2 } from 'lucide-react'
-import { Button, Checkbox, Drawer, FormField, Input } from '@uniops/shell'
+import { AlertTriangle } from 'lucide-react'
+import { ActionMessages, Button, Checkbox, Drawer, FormField, Input, useActionMessages } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { MaterialPicker } from '@/pages/consignment/MaterialPicker'
 import { SupplierPicker } from './SupplierPicker'
@@ -65,17 +65,18 @@ function optionalNumber(raw: string): string | null {
 }
 
 export function SupplyRowDrawer({
-  row, onClose, onSaved, notifyError,
+  row, onClose, onSaved,
 }: {
   /** null = adding a new row. */
   row: MaterialSupplier | null
   onClose: () => void
   onSaved: (message: string) => void
-  notifyError: (message: string) => void
 }) {
   const isEdit = !!row
   const [form, setForm] = useState<FormState>(() => initialState(row))
-  const [error, setError] = useState<string | null>(null)
+  // Scrolls a new message into view: it sits under a form longer than the
+  // drawer (ISS-0408).
+  const msgs = useActionMessages()
   const [saving, setSaving] = useState(false)
   // The picked material's own unit, and the supplier's name. Both are
   // display-only, and both answer a question the form could not otherwise
@@ -108,8 +109,8 @@ export function SupplyRowDrawer({
 
   async function handleSubmit() {
     const problem = validate()
-    if (problem) { setError(problem); return }
-    setError(null)
+    msgs.clear()
+    if (problem) { msgs.error(problem); return }
     setSaving(true)
     try {
       const body: BulkRow = {
@@ -137,8 +138,7 @@ export function SupplyRowDrawer({
       // is already set for the material. The backend words both cases;
       // passing it through beats a generic failure nobody can act on.
       const message = err instanceof ApiError ? err.message : 'Could not save this row.'
-      setError(message)
-      notifyError(message)
+      msgs.error(message)
     } finally {
       setSaving(false)
     }
@@ -154,13 +154,12 @@ export function SupplyRowDrawer({
       closeOnEscape={false}
       className="max-w-md"
       footer={<>
-        <Button type="button" variant="secondary" size="sm" className="min-h-[44px]"
+        <Button type="button" variant="secondary" size="sm"
           onClick={onClose} disabled={saving}>
           Cancel
         </Button>
-        <Button type="button" size="sm" className="min-h-[44px]"
-          onClick={() => { void handleSubmit() }} disabled={saving}>
-          {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+        <Button type="button" size="sm"
+          onClick={() => { void handleSubmit() }} disabled={saving} loading={saving}>
           {isEdit ? 'Save' : 'Add'}
         </Button>
       </>}
@@ -260,11 +259,7 @@ export function SupplyRowDrawer({
               onChange={(e) => set('notes', e.target.value)} disabled={saving} />
           </FormField>
 
-          {error && (
-            <p role="alert" className="flex items-start gap-1.5 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> {error}
-            </p>
-          )}
+          <ActionMessages {...msgs.props} />
         </div>
 
     </Drawer>

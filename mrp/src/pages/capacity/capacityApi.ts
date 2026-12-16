@@ -46,7 +46,7 @@ export interface CapacityRuleBody {
 export type CapacityRuleUpdateBody = CapacityRuleBody
 
 // Display labels shared by CapacityRulesPage's table and RuleDrawer's form
-// (scope_type/constraint_type selects, plus toast/warning copy) — kept here
+// (scope_type/constraint_type selects, plus result/warning copy) — kept here
 // so both stay in sync with one source of truth instead of two ad hoc maps.
 export const SCOPE_TYPE_LABEL: Record<CapacityScopeType, string> = {
   factory: 'Factory',

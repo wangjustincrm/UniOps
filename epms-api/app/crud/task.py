@@ -16,6 +16,7 @@ from app.models.pa import PaymentApplication
 from app.models.po import PurchaseOrder
 from app.models.pr import PurchaseRequest
 from app.models.task import Task
+from app.services.task_titles import fit_title, task_title
 
 # Import-reconstruction backfills only synthesize follow-on tasks for reasonably
 # recent documents. PMS carries years of history; without a floor the backfills
@@ -460,7 +461,7 @@ async def _backfill_create_po_tasks(db: AsyncSession) -> None:
                 document_id=pr.id,
                 document_number=pr.number,
                 assigned_role="procurement_officer",
-                title=f"Create PO: {pr.number} — {pr.title}",
+                title=fit_title(f"Create PO: {pr.number} — ", pr.title),
                 description=f"PR {pr.number} has been fully approved. Please create a Purchase Order.",
                 amount=pr.amount,
                 vendor=pr.vendor_name,
@@ -495,7 +496,7 @@ async def _backfill_place_order_tasks(db: AsyncSession) -> None:
                 document_id=po.id,
                 document_number=po.number,
                 assigned_role="procurement_officer",
-                title=f"Place Order: {po.number} — {po.title}",
+                title=fit_title(f"Place Order: {po.number} — ", po.title),
                 description=f"PO {po.number} has been approved. Please place the order with the vendor.",
                 amount=po.total,
                 vendor=po.vendor_name,
@@ -593,7 +594,7 @@ async def _backfill_create_pa_tasks(db: AsyncSession) -> None:
             document_number=po.number,
             assigned_role=assigned_role,
             assigned_user_id=assigned_user_id,
-            title=f"Create Payment Application for {po.number}",
+            title=task_title("Create Payment Application", po.number),
             description=f"Invoices matched to PO {po.number} await a Payment Application.",
             amount=po.total,
             vendor=po.vendor_name,
@@ -719,8 +720,13 @@ async def get_for_role(
         from app.core.delegation import active_delegator_ids, delegated_broadcast_roles
         delegator_ids = await active_delegator_ids(db, user_id)
         deleg_roles = await delegated_broadcast_roles(db, delegator_ids)
+        # A primary-only Finance BP cannot approve as Finance BP (ISS-0391): no
+        # approval tasks of that pool. Its payment / settlement tasks stay.
+        from app.core.access_scope import approver_role_codes
+        approve_roles = await approver_role_codes(db, role, user_id, broadcast_roles)
         clauses = [
-            and_(Task.assigned_user_id.is_(None), Task.assigned_role.in_(broadcast_roles)),
+            and_(Task.assigned_user_id.is_(None), Task.assigned_role.in_(broadcast_roles),
+                 or_(Task.type.notlike("approve%"), Task.assigned_role.in_(approve_roles))),
             Task.assigned_user_id == user_id,
         ]
         if delegator_ids:

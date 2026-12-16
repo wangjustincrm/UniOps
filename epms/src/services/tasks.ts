@@ -44,6 +44,8 @@ export interface ApiTask {
   description?: string
   due_date?: string
   amount?: number
+  // The document's currency (ISS-0315); null for non-EPMS documents = CAD.
+  currency?: string | null
   vendor?: string
   is_completed: boolean
   created_at: string

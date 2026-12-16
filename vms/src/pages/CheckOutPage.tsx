@@ -13,7 +13,7 @@
 import { useState } from 'react'
 import { BackLink } from '@/components/BackLink'
 import {
-  Keyboard, Camera, Loader2, AlertCircle, ArrowLeft, Search,
+  Keyboard, Camera, AlertCircle, ArrowLeft, Search,
 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useCheckOutVisit, useVisitor, useUserBrief, type Visit } from '@/services/api'
@@ -107,7 +107,7 @@ export default function CheckOutPage() {
         Back
       </BackLink>
 
-      <h1 className="mt-2 text-2xl font-semibold text-fg">Check out</h1>
+      <h1 className="mt-2 text-2xl font-semibold text-fg">Check Out</h1>
       <p className="mt-1 text-sm text-fg-muted">
         Scan the QR code on the visitor badge — or paste the visit ID — to record their departure.
       </p>
@@ -129,7 +129,7 @@ export default function CheckOutPage() {
         {mode === 'scan' ? (
           <QrScanner onDecode={onDecoded} />
         ) : (
-          <form
+          <form data-enter-submits
             onSubmit={(e) => { e.preventDefault(); void lookupVisit(input) }}
             className={cn(cardClass({ inset: true }), 'p-4')}
           >
@@ -148,8 +148,8 @@ export default function CheckOutPage() {
                 type="submit"
                 disabled={lookingUp || !input.trim()}
                
+                loading={lookingUp} icon={<Search className="h-4 w-4" />}
               >
-                {lookingUp ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
                 Look up
               </Button>
             </div>

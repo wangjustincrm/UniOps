@@ -13,13 +13,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { AlertCircle, ArrowLeft, Loader2, Printer } from 'lucide-react'
+import { AlertCircle, ArrowLeft, Printer } from 'lucide-react'
 import {
-  useVisit, useVisitor, useUserBrief, usePrintBadge, useBadgeConfig,
+  useVisit, useVisitor, useUserBrief, usePrintBadge, useBadgeConfig, useAreaRules,
 } from '@/services/api'
 import { BadgePreview } from '@/components/BadgePreview'
 
-import { Button } from '@uniops/shell'
+import { Button, Spinner } from '@uniops/shell'
 /** Printed badge size as a fraction of the designed size (140mm wide).
  *  0.7 is what operators were setting by hand in the print dialog. */
 const BADGE_PRINT_SCALE = 0.7
@@ -35,6 +35,26 @@ export default function BadgePrintPage() {
   const { data: host }                               = useUserBrief(visit?.host_id)
   const print                                        = usePrintBadge(visitId)
   const { data: badgeConfig } = useBadgeConfig()
+  const { data: areaRules, isLoading: rulesLoading } = useAreaRules()
+
+  // A visit that may not get a badge (VMS-CI-010, §6.2) — the same rules the
+  // server's print-badge applies — shows neither the badge nor Print, even
+  // when the page is opened by its URL (ISS-0420 A36). Only a visit that may
+  // print keeps the manual Print button for a slow or stuck check-in call.
+  const blockReason = (() => {
+    if (!visit) return null
+    if (visit.status === 'pending_approval') return 'This visit is pending approval. Its badge can be printed once it is approved.'
+    if (visit.status === 'cancelled' || visit.status === 'checked_out' || visit.status === 'no_show') {
+      const label = visit.status === 'checked_out' ? 'checked out' : visit.status === 'no_show' ? 'a no-show' : 'cancelled'
+      return `This visit is ${label}, so no badge can be printed for it.`
+    }
+    const rule = areaRules?.[visit.access_area]
+    if (rule?.requires_health_declaration && visit.health_decl_status !== 'passed') {
+      return 'Every visitor needs a passing health declaration before this badge can be printed.'
+    }
+    return null
+  })()
+  const mayPrint = !!visit && !rulesLoading && blockReason === null
 
   // Track whether we've already called print-badge for this page visit.
   // (Without this guard, React 19's StrictMode dev double-mount would
@@ -49,13 +69,13 @@ export default function BadgePrintPage() {
 
   // Phase 1: once visit + visitor + host are loaded → call the API.
   useEffect(() => {
-    if (!visit || !visitor || printCalled.current) return
+    if (!visit || !visitor || !mayPrint || printCalled.current) return
     printCalled.current = true
     mutate(
       { template_used: 'standard', reprint_reason: reprintReason },
       { onSuccess: () => setReadyToPrint(true) },
     )
-  }, [visit, visitor, reprintReason, mutate])
+  }, [visit, visitor, mayPrint, reprintReason, mutate])
 
   // Phase 2: once the API write has succeeded → open the browser print dialog.
   useEffect(() => {
@@ -82,7 +102,7 @@ export default function BadgePrintPage() {
         {/* Manual print is always available once the badge layout has rendered
             — even if the check-in API is slow or stuck, the operator can still
             print the badge. */}
-        {visit && visitor && (
+        {visit && visitor && mayPrint && (
           <Button size="sm"
             onClick={() => window.print()}
            
@@ -105,7 +125,7 @@ export default function BadgePrintPage() {
       )}
       {loading && (
         <div className="no-print mb-4 flex items-center gap-2 rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-sm text-warning-fg">
-          <Loader2 className="h-4 w-4 animate-spin" />
+          <Spinner className="text-current" />
           {vLoading ? 'Loading visit…' : 'Recording check-in…'}
         </div>
       )}
@@ -114,11 +134,17 @@ export default function BadgePrintPage() {
           {error.message}
         </div>
       )}
+      {blockReason && (
+        <div className="no-print mb-4 flex items-start gap-2 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>{blockReason}</p>
+        </div>
+      )}
 
       {/* Two identical copies per visitor, side-by-side in a row — cut the pair
           out and fold along the centre to cover both faces of the badge holder.
           Each visitor's pair gets its own page (see the @media print block). */}
-      {visit && visitor && (
+      {visit && visitor && mayPrint && (
         <>
           {[visitor, ...additionalVisitors].map((v) => (
             <div key={v.id} className="badge-pair">

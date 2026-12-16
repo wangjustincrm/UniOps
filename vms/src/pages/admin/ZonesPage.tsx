@@ -10,8 +10,8 @@
  * retired, not deleted.
  */
 import { useState } from 'react'
-import { Loader2, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
-import { Button, Checkbox, Input, MenuItem, Modal, TBody, THead, Table, Td, Th, Tr, Badge, Card } from '@uniops/shell'
+import { Pencil, Plus, Search, Trash2, X } from 'lucide-react'
+import { Button, Checkbox, Input, MenuItem, Modal, TBody, THead, Table, Td, Th, Tr, Badge, Card, ClampText, TableActions, TableScroll, useConfirmDialog } from '@uniops/shell'
 import {
   useCreateZone, useDeleteZone, useUpdateZone, useUserDirectory, useZones,
   type UserBrief, type Zone,
@@ -24,12 +24,14 @@ export default function ZonesPage() {
   const [editing, setEditing] = useState<Zone | 'new' | null>(null)
   const busy = update.isPending || remove.isPending
   const actionError = update.error ?? remove.error
+  const dlg = useConfirmDialog()
 
   return (
     <div className="max-w-5xl">
+      {dlg.dialog}
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h2 className="text-base font-semibold text-fg">Access zones</h2>
+          <h2 className="text-base font-semibold text-fg">Access Zones</h2>
           <p className="mt-0.5 max-w-3xl text-xs text-fg-muted">
             The zones a visit can be booked for. A zone with <span className="font-medium">zone managers</span> needs
             approval — any one of its managers approves at the “Zone Manager” step of the VMS visit
@@ -50,8 +52,9 @@ export default function ZonesPage() {
         </p>
       )}
 
-      <Card inset className="mt-4 overflow-x-auto">
-        <Table density="compact">
+      <Card inset className="mt-4 overflow-hidden">
+        <TableScroll scroll="x" bare>
+        <Table density="compact" fit>
           <THead>
             <Tr>
               <Th>Zone</Th>
@@ -59,7 +62,10 @@ export default function ZonesPage() {
               <Th>Zone managers (approval)</Th>
               <Th>Visits</Th>
               <Th>Status</Th>
-              <Th />
+              {/* Fixed width + start-aligned buttons: Edit and Retire / Reactivate sit at
+                  the same place on every row whether or not the row also has a Delete
+                  button (ISS-0306 point 10). */}
+              <Th pin="end" className="w-44"><span className="sr-only">Actions</span></Th>
             </Tr>
           </THead>
           <TBody>
@@ -69,7 +75,7 @@ export default function ZonesPage() {
             {zones?.map((z) => (
               <Tr key={z.id} className={`border-t border-line-subtle ${z.is_active ? '' : 'text-fg-muted'}`}>
                 <Td>
-                  <p className="font-medium">{z.name}</p>
+                  <ClampText className="font-medium">{z.name}</ClampText>
                   <p className="font-mono text-2xs text-fg-muted">{z.code}</p>
                 </Td>
                 <Td>{z.gmp_grade ? 'Yes' : '—'}</Td>
@@ -92,8 +98,8 @@ export default function ZonesPage() {
                 </Td>
                 <Td className="text-fg-secondary">{z.visit_count}</Td>
                 <Td>{z.is_active ? 'Active' : 'Retired'}</Td>
-                <Td>
-                  <div className="flex justify-end gap-1">
+                <Td pin="end" className="w-44">
+                  <TableActions className="gap-1 whitespace-nowrap">
                     <Button variant="subtle" size="icon-xs" onClick={() => setEditing(z)} disabled={busy} title="Edit" aria-label="Edit"
                      >
                       <Pencil className="h-3.5 w-3.5" />
@@ -108,17 +114,24 @@ export default function ZonesPage() {
                       <Button variant="subtle" size="icon-xs" aria-label="Delete zone"
                         disabled={busy}
                         title="Delete (only zones no visit has used)"
-                        onClick={() => { if (confirm(`Delete zone “${z.name}”?`)) remove.mutate(z.id) }}
+                        onClick={() => dlg.ask({
+                          title: 'Delete zone', tone: 'danger',
+                          message: `Delete zone “${z.name}”?`,
+                          confirmLabel: 'Delete zone',
+                          // A failure shows above the table, as before.
+                          onConfirm: () => remove.mutate(z.id),
+                        })}
                         className="text-danger-fg hover:bg-danger-soft">
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
                     )}
-                  </div>
+                  </TableActions>
                 </Td>
               </Tr>
             ))}
           </TBody>
         </Table>
+        </TableScroll>
       </Card>
 
       {editing && (
@@ -172,6 +185,12 @@ function ZoneModal({ zone, onClose }: { zone: Zone | null; onClose: () => void }
       closeOnEscape={false}
       size="full"
       className="max-w-lg"
+      footer={<>
+        <Button variant="secondary" size="md" type="button" onClick={onClose} disabled={save.isPending}>Cancel</Button>
+        <Button size="md" type="button" onClick={onSave} disabled={save.isPending || !name.trim()} loading={save.isPending}>
+          {zone ? 'Save changes' : 'Add zone'}
+        </Button>
+      </>}
     >
       <div>
         {zone && (
@@ -234,14 +253,6 @@ function ZoneModal({ zone, onClose }: { zone: Zone | null; onClose: () => void }
         )}
 
         {save.error && <p className="mt-3 text-xs text-danger-fg">{save.error.message}</p>}
-
-        <div className="mt-5 flex justify-end gap-2">
-          <Button variant="secondary" size="md" onClick={onClose} disabled={save.isPending}>Cancel</Button>
-          <Button size="md" onClick={onSave} disabled={save.isPending || !name.trim()}>
-            {save.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {zone ? 'Save changes' : 'Add zone'}
-          </Button>
-        </div>
       </div>
     </Modal>
   )

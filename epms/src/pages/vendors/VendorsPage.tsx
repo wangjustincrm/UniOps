@@ -18,12 +18,12 @@ import {
   PRESET_PAYMENT_TERMS, MAX_NET_DAYS, customDaysToTerms, formatPaymentTerms, isPresetTerms, netDays,
 } from '@/lib/paymentTerms'
 import { ErpVendorImportDrawer } from './ErpVendorImportDrawer'
-import { FileInput, Modal, Radio, Segmented, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Badge } from '@uniops/shell'
+import { FileInput, Modal, Radio, Segmented, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Badge, ClampText, Pagination, errorText } from '@uniops/shell'
 
 type VendorSortKey =
   | 'code' | 'erp_id' | 'name' | 'category' | 'contact'
   | 'payment_terms' | 'currency' | 'status'
-const VENDOR_TH = 'px-4 py-3 text-left text-xs font-semibold text-fg-muted whitespace-nowrap'
+const VENDOR_TH = 'py-3 text-left text-xs font-semibold text-fg-muted whitespace-nowrap'
 
 // Select value for "Custom (Net N days)"; the day count lives in customDays.
 const CUSTOM_TERMS = '__custom'
@@ -387,8 +387,6 @@ function VendorForm({ form, onChange, onSave, onCancel, title, errors, categorie
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
-const PAGE_SIZE_OPTIONS = [10, 20, 50, 100]
-
 export default function VendorsPage() {
   const createVendor = useCreateVendor()
   const updateVendor = useUpdateVendor()
@@ -504,8 +502,7 @@ export default function VendorsPage() {
     setMode({ edit: vendor.id })
   }
 
-  const asMessage = (err: unknown) =>
-    err instanceof Error ? err.message : 'Failed to save vendor'
+  const asMessage = (err: unknown) => errorText(err, 'Failed to save vendor', (e) => e instanceof Error)
 
   // On edit only a CHANGED name / ERP ID is checked, so a vendor that already
   // has a twin does not warn on every contact-detail edit.
@@ -740,10 +737,11 @@ export default function VendorsPage() {
 
       {/* Table */}
       <div className="rounded-xl bg-surface shadow-sm overflow-hidden">
+        {/* ISS-0322: scrolls sideways only on a narrow window; the actions stay pinned */}
         <div className="overflow-x-auto">
-          <Table>
+          <Table fit>
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 <SortTh label="POID" sortKey="code" sort={sort} onSort={onSort} className={VENDOR_TH} />
                 <SortTh label="ERP ID" sortKey="erp_id" sort={sort} onSort={onSort} className={VENDOR_TH} />
                 <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} className={VENDOR_TH} />
@@ -752,7 +750,7 @@ export default function VendorsPage() {
                 <SortTh label="Payment Terms" sortKey="payment_terms" sort={sort} onSort={onSort} className={VENDOR_TH} />
                 <SortTh label="Currency" sortKey="currency" sort={sort} onSort={onSort} className={VENDOR_TH} />
                 <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className={VENDOR_TH} />
-                {canWrite && <Th className={VENDOR_TH} />}
+                {canWrite && <Th pin="end" className={VENDOR_TH} />}
               </Tr>
             </THead>
             <TBody>
@@ -773,7 +771,7 @@ export default function VendorsPage() {
                 <Tr
                   key={vendor.id}
                   className={cn(
-                    'border-b border-line-subtle hover:bg-primary-50/40 transition-colors',
+                    'group border-b border-line-subtle hover:bg-primary-50/40 transition-colors',
                     i % 2 === 1 ? 'bg-surface-subtle/60' : 'bg-surface',
                     !vendor.is_active && 'opacity-60'
                   )}
@@ -791,10 +789,10 @@ export default function VendorsPage() {
                   </Td>
 
                   {/* Name */}
-                  <Td className="text-fg font-medium max-w-52">
-                    <p className="truncate">{vendor.name}</p>
+                  <Td className="text-fg font-medium">
+                    <ClampText className="min-w-40 max-w-56">{vendor.name}</ClampText>
                     {vendor.notes && (
-                      <p className="text-xs text-fg-muted truncate">{vendor.notes}</p>
+                      <p className="max-w-56 text-xs text-fg-muted truncate" title={vendor.notes ?? undefined}>{vendor.notes}</p>
                     )}
                   </Td>
 
@@ -839,7 +837,7 @@ export default function VendorsPage() {
 
                   {/* Actions */}
                   {canWrite && (
-                    <Td>
+                    <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle', 'group-hover:bg-primary-50')}>
                       <div className="flex items-center justify-end gap-1">
                         {/* No delete (ISS-0268): vendors have no delete in the PRD
                             (EPMS §3.10, Portal "There is no delete"); deactivate
@@ -882,59 +880,8 @@ export default function VendorsPage() {
             </TBody>
           </Table>
         </div>
-        {/* Pagination footer */}
-        <div className="border-t border-line bg-surface-subtle px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-sm text-fg-muted">
-            <span>Rows per page:</span>
-            <Select selectSize="sm"
-              value={pageSize}
-              onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1) }}
-             
-            >
-              {PAGE_SIZE_OPTIONS.map((n) => (
-                <option key={n} value={n}>{n}</option>
-              ))}
-            </Select>
-            <span className="text-fg-muted">
-              {total === 0 ? '0' : `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)}`} of {total}
-            </span>
-          </div>
-          <div className="flex items-center gap-1">
-            <Button variant="secondary" size="icon-sm"
-              onClick={() => setPage(1)}
-              disabled={page === 1}
-              className="text-sm"
-            >«</Button>
-            <Button variant="secondary" size="icon-sm"
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={page === 1}
-              className="text-sm"
-            >‹</Button>
-            {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-              const start = Math.max(1, Math.min(page - 2, totalPages - 4))
-              const p = start + i
-              return (
-                <Button
-                  key={p}
-                  size="icon-sm"
-                  variant={p === page ? 'primary' : 'secondary'}
-                  aria-current={p === page ? 'page' : undefined}
-                  onClick={() => setPage(p)}
-                >{p}</Button>
-              )
-            })}
-            <Button variant="secondary" size="icon-sm"
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              disabled={page === totalPages}
-              className="text-sm"
-            >›</Button>
-            <Button variant="secondary" size="icon-sm"
-              onClick={() => setPage(totalPages)}
-              disabled={page === totalPages}
-              className="text-sm"
-            >»</Button>
-          </div>
-        </div>
+        <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} onPageSizeChange={setPageSize}
+          className="border-t border-line bg-surface-subtle px-4 py-3" />
       </div>
       {showErpImport && <ErpVendorImportDrawer vendorCategories={vendorCategories} onClose={() => setShowErpImport(false)} />}
     </div>

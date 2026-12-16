@@ -587,6 +587,8 @@ _PA_CHILD = ChildSchema(
 _GR_CHILD = ChildSchema(
     table_label="Line Items", model=GrLineItem, fk_field="gr_id",
     qty_field="qty_received", allow_add=False,
+    # The New GR form's own limits (schemas/gr.py GrLineItemIn) — ISS-0381.
+    non_negative=("qty_ordered", "qty_received", "actual_qty"),
     note=("Server recomputes line totals on save, then re-derives the PO's received "
           "quantities and the GR value on matched invoices. Received qty counts toward "
           "the PO unless Actual Qty is set."),

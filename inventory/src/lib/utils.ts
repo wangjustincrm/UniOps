@@ -1,7 +1,7 @@
 import { type ClassValue, clsx } from 'clsx'
 import { twMerge } from 'tailwind-merge'
 import {
-  currentMonthISO, displayTimeZone, formatDate, formatDateTime, formatTime, isoDateInZone,
+  currentMonthISO, displayTimeZone, formatDate, formatDateTime, formatMoney, formatTime, isoDateInZone,
   setDisplayTimeZone, timeZoneAbbrev, toLocalDate, todayISO, wallClockToISO, zonedParts,
 } from '@uniops/shell'
 
@@ -17,11 +17,16 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
-export function formatAmount(amount: number | string, currency = 'CAD'): string {
+// Money on screen has ONE format, in @uniops/shell (formatMoney): "CA$1,234.00"
+// (ISS-0307). Inventory's own amounts go through lib/number formatMoney, which
+// keeps the API's decimal strings exact and borrows the prefix from here.
+export function formatAmount(
+  amount: number | string,
+  currency = 'CAD',
+  opts?: { decimals?: number; compact?: boolean },
+): string {
   const n = typeof amount === 'string' ? parseFloat(amount) : amount
   if (isNaN(n)) return '—'
-  return new Intl.NumberFormat('en-CA', {
-    style: 'currency', currency, minimumFractionDigits: 2,
-  }).format(n)
+  return formatMoney(n, currency || 'CAD', opts)
 }
 

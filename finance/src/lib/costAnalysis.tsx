@@ -11,11 +11,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, Loader2, RefreshCw } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, RefreshCw } from 'lucide-react'
 import { financeApi } from '@/lib/api'
 import { cn, currentMonthISO, formatDateTime } from '@/lib/utils'
 
-import { TBody, Table, Td, Tr, Button, Badge, Card, cardClass } from '@uniops/shell'
+import { TBody, Table, Td, Tr, Button, Badge, Card, cardClass, ClampText, TableScroll } from '@uniops/shell'
 export interface SyncRun {
   id: string; status: string; started_at: string | null; finished_at: string | null
   counts: Record<string, number> | null; tie_out_ok: boolean | null
@@ -94,11 +94,12 @@ export function OpenPeriodBadge() {
   )
 }
 
-export function useSyncStatus() {
+export function useSyncStatus(enabled = true) {
   return useQuery({
     queryKey: ['cost-analysis-status'],
     queryFn: () => financeApi.get<SyncStatus>('/cost-analysis/status'),
     refetchInterval: (q) => (q.state.data?.current_run ? 3000 : false),
+    enabled,
   })
 }
 
@@ -141,8 +142,7 @@ export function SyncBar() {
       )}
       {data.can_sync && data.configured && (
         <Button variant="secondary" size="xs" onClick={() => sync.mutate()} disabled={running}
-                className="ml-auto">
-          {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                className="ml-auto" loading={running} icon={<RefreshCw className="h-3.5 w-3.5" />}>
           {running ? 'Syncing…' : 'Sync now'}
         </Button>
       )}
@@ -192,17 +192,19 @@ export function traceLink(code: string, from: string, to: string): string {
 
 function EvidenceTable({ rows }: { rows: Evidence[] }) {
   return (
-    <Table density="compact" className="mt-1">
+    <TableScroll scroll="x" bare className="mt-1">
+    <Table density="compact" fit>
       <TBody>
         {rows.map((e, i) => (
           <Tr key={i}>
-            <Td className="w-1/2 pr-3 text-fg-muted">{e.label}</Td>
+            <Td className="w-1/2 pr-3 text-fg-muted"><ClampText>{e.label}</ClampText></Td>
             <Td className="pr-3 font-mono tabular-nums text-fg">{e.value}</Td>
             <Td className="font-mono text-2xs text-fg-muted">{e.ref ?? ''}</Td>
           </Tr>
         ))}
       </TBody>
     </Table>
+    </TableScroll>
   )
 }
 

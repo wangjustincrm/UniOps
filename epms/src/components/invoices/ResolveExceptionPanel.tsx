@@ -75,7 +75,7 @@ export function ResolveExceptionPanel({ inv, onClose }: { inv: ApiInvoice; onClo
 
       {resolution === 'credit_note_requested' && (
         <p className="text-xs text-fg-muted">
-          The invoice stays in Exception and the task stays open as "Awaiting credit note" until
+          The invoice stays in Exception and the task stays open as "Awaiting Credit Note" until
           the credit arrives and you accept or edit the invoice.
         </p>
       )}
@@ -87,7 +87,7 @@ export function ResolveExceptionPanel({ inv, onClose }: { inv: ApiInvoice; onClo
             : 'Failed to resolve exception'}
         </p>
       )}
-      <div className="flex justify-end gap-2">
+      <div data-assistant-clear className="flex justify-end gap-2">
         <Button variant="secondary" size="sm" onClick={onClose} disabled={resolveExceptionMutation.isPending}>Cancel</Button>
         <Button size="sm" onClick={handleResolve} disabled={resolveExceptionMutation.isPending}>
           {resolveExceptionMutation.isPending ? 'Submitting…' : 'Submit Resolution'}

@@ -155,7 +155,15 @@ async def get_badge_history(
         raise HTTPException(status_code=404, detail="Visit not found")
 
     rows = await badge_crud.list_badge_prints(db, visit_id)
-    return [BadgePrintResponse.model_validate(r) for r in rows]
+    # Who printed (VMS-LB-009, ISS-0406).
+    names = dict((await db.execute(
+        select(User.id, User.full_name).where(User.id.in_({r.printed_by for r in rows}))
+    )).tuples().all())
+    return [
+        BadgePrintResponse.model_validate(r)
+        .model_copy(update={"printed_by_name": names.get(r.printed_by)})
+        for r in rows
+    ]
 
 
 # ── Templates ──────────────────────────────────────────────────────────────--

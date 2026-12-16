@@ -358,6 +358,17 @@ async def test_freight_pa_snapshot_and_visibility(admin_client, world):
     assert held["pa_status"] == pa["status"]
 
 
+async def test_freight_pa_line_shows_the_invoice_date_as_the_pages_do(admin_client, world):
+    """ISS-0307: the PA line text written when the PA is created carries the
+    invoice date in the display format (UI-DATE-002, 2026-OCT-10), not ISO."""
+    inv = await _matched_invoice(admin_client, world)
+    pa_id = (await admin_client.post("/api/v1/freight/pa", json={"invoice_ids": [inv["id"]]})).json()["id"]
+    descs = [li["description"] for li in (await admin_client.get(f"/api/v1/pa/{pa_id}")).json()["line_items"]]
+    assert len(descs) == 1, descs
+    assert "invoice 00004E4F77416 (2026-OCT-10) · " in descs[0], descs
+    assert "2026-10-10" not in descs[0]
+
+
 async def test_freight_pa_amounts_are_not_editable(admin_client, world):
     inv = await _matched_invoice(admin_client, world)
     pa_id = (await admin_client.post("/api/v1/freight/pa", json={"invoice_ids": [inv["id"]]})).json()["id"]
@@ -556,7 +567,7 @@ async def test_ap_assigns_a_courier_invoice_and_the_assignee_matches_it(test_eng
         r = await admin_client.post(f"/api/v1/invoices/{inv['id']}/assign-match", json={"user_id": me})
         assert r.status_code == 200, r.text
         tasks = await open_tasks()
-        assert [t.title for t in tasks] == [f"Match courier invoice {inv['internal_ref']} to shipments"]
+        assert [t.title for t in tasks] == [f"Match Courier Invoice — {inv['internal_ref']}"]  # ISS-0272
 
         # The task links to the invoice page; it must open for the assignee.
         assert (await who.get(f"/api/v1/invoices/{inv['id']}")).status_code == 200

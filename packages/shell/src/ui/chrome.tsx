@@ -7,7 +7,9 @@
  */
 import { THEMES, useTheme } from '../theme/theme'
 import React, { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, NavLink, useLocation } from 'react-router-dom'
+import { useAnchorRect } from './popover'
 import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, LogOut, Menu, User, Check } from 'lucide-react'
 import { cn } from '../lib/cn'
 
@@ -253,9 +255,16 @@ export function UserMenu({ name, subtitle, items = [], onSignOut }: UserMenuProp
   const [open, setOpen] = useState(false)
   const { choice, system, setTheme } = useTheme()
   const ref = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const rect = useAnchorRect(open, buttonRef)
   useEffect(() => {
     if (!open) return
-    const onDoc = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    // The panel is portalled to <body>, so a click inside it is outside `ref`.
+    const onDoc = (e: MouseEvent) => {
+      const t = e.target as Node
+      if (!ref.current?.contains(t) && !menuRef.current?.contains(t)) setOpen(false)
+    }
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
     document.addEventListener('mousedown', onDoc)
     document.addEventListener('keydown', onKey)
@@ -267,7 +276,7 @@ export function UserMenu({ name, subtitle, items = [], onSignOut }: UserMenuProp
   ]
   return (
     <div ref={ref} className="relative">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}
+      <button ref={buttonRef} type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}
         className="flex h-9 items-center gap-2 rounded-lg px-2 text-sm transition-colors hover:bg-surface-sunken">
         <span className="flex h-7 w-7 items-center justify-center rounded-full bg-accent-soft text-xs font-medium text-accent-fg">
           {initials(name) || <User className="h-4 w-4" />}
@@ -278,8 +287,14 @@ export function UserMenu({ name, subtitle, items = [], onSignOut }: UserMenuProp
         </span>
         <ChevronDown aria-hidden className="h-4 w-4 text-fg-faint" />
       </button>
-      {open && (
-        <div role="menu" className="absolute right-0 z-40 mt-1 w-56 rounded-lg border border-line-subtle bg-surface p-1 shadow-md animate-[modal-in_120ms_var(--ease-standard)]">
+      {/* Rendered into <body> with position: fixed (the project rule for dropdowns,
+          see popover.tsx). Inside the topbar it was painted under later page
+          content such as sticky table headers and filter bars (z-10 to z-30),
+          ISS-0277. z-40 keeps it above page content and below dialogs (z-50). */}
+      {open && rect && typeof document !== 'undefined' && createPortal(
+        <div ref={menuRef} role="menu"
+          style={{ position: 'fixed', top: rect.bottom + 4, right: Math.max(8, (document.documentElement.clientWidth || window.innerWidth) - rect.right) }}
+          className="z-40 w-56 rounded-lg border border-line-subtle bg-surface p-1 shadow-md animate-[modal-in_120ms_var(--ease-standard)]">
           {THEMES.length > 1 && (
             <div role="group" aria-label="Theme" className="mb-1 border-b border-line-subtle pb-1">
               <p className="px-2.5 pb-1 pt-1.5 text-2xs font-medium text-fg-muted">Theme</p>
@@ -306,7 +321,8 @@ export function UserMenu({ name, subtitle, items = [], onSignOut }: UserMenuProp
               </button>
             )
           })}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   )

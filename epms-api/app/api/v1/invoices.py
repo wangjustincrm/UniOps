@@ -8,8 +8,9 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 
+from app.core.currency import same_currency
 from app.core.deps import BearerToken, CurrentUserPayload, SessionDep, require_permission
-from app.core.access_scope import build_scope, is_agreement_visible
+from app.core.access_scope import build_scope, is_agreement_visible, scope_is_requester
 from uniops_authz import has_permission
 
 from app.core.ontology import sees_agreement_invoices, sees_freight_invoices
@@ -51,6 +52,7 @@ from app.schemas.invoice import (
 )
 from app.schemas.po import PoListResponse, PoResponse
 from app.services.notification import queue_task_notification
+from app.services.task_titles import task_title
 from app.services import finance_client
 from app.services.invoice_chain import build_chain
 from app.services import finance_sync
@@ -145,6 +147,59 @@ async def _require_invoice_match_access(db, user: dict, inv) -> None:
     if (not is_uploader and not await _is_ap(db, user)
             and not await _has_open_match_task(db, caller_id, inv.id)):
         raise HTTPException(status_code=403, detail="Not allowed to match this invoice")
+
+
+async def _match_po_condition(db, user: dict, inv):
+    """ISS-0173 (Cassie, 07/12/2026, option C): which POs a caller may allocate
+    this invoice to. AP, and any role whose PO scope is unrestricted, keep every
+    same-vendor PO (None = no extra filter). Everyone else — an assignee or the
+    invoice's own uploader — gets their own POs (their PO scope: own PRs, POs
+    they created, POs on their tasks) plus their department's POs, "department"
+    meaning what `is_pr_in_departments` means: the PR is charged to one of the
+    department's cost centers or was raised by one of its members. POs this
+    invoice is already allocated to stay, so a re-match never loses them."""
+    if await _is_ap(db, user):
+        return None
+    scope = await build_scope(db, user)
+    if scope["po_subq"] is None:
+        return None
+    from sqlalchemy import or_
+    from app.models.cost_center import CostCenter
+    from app.models.invoice_allocation import InvoicePoAllocation
+    conds = [PurchaseOrder.id.in_(scope["po_subq"]),
+             PurchaseOrder.id.in_(select(InvoicePoAllocation.po_id)
+                                  .where(InvoicePoAllocation.invoice_id == inv.id))]
+    if inv.po_id is not None:
+        conds.append(PurchaseOrder.id == inv.po_id)
+    dept_id = (await db.execute(
+        select(User.department_id).where(User.id == uuid.UUID(user["sub"]))
+    )).scalar_one_or_none()
+    if dept_id is not None:
+        conds.append(PurchaseOrder.pr_id.in_(select(PurchaseRequest.id).where(or_(
+            PurchaseRequest.cost_center_id.in_(
+                select(CostCenter.id).where(CostCenter.department_id == dept_id)),
+            PurchaseRequest.created_by.in_(
+                select(User.id).where(User.department_id == dept_id)),
+        ))))
+    return or_(*conds)
+
+
+async def _require_match_pos_allowed(db, user: dict, inv, po_ids) -> None:
+    """The match POST's half of _match_po_condition: refuse a PO the caller's
+    candidate list would not show them (ISS-0173)."""
+    po_ids = {p for p in po_ids if p is not None}
+    if not po_ids:
+        return
+    cond = await _match_po_condition(db, user, inv)
+    if cond is None:
+        return
+    allowed = set((await db.execute(
+        select(PurchaseOrder.id).where(PurchaseOrder.id.in_(po_ids), cond)
+    )).scalars().all())
+    if po_ids - allowed:
+        raise HTTPException(status_code=403, detail=(
+            "You can match this invoice only to your own POs or your department's POs — "
+            "ask AP to match it"))
 
 
 async def _is_agreement_owner(db, user: dict, inv) -> bool:
@@ -252,7 +307,7 @@ def build_exception_task(inv, reason: str | None, actor_id: uuid.UUID | None) ->
         # 角色池(无指派人)——与 review_match 同理,这样才能命中共享邮箱。
         assigned_role="ap_clerk",
         created_by=actor_id,
-        title=f"Resolve match exception — {inv.internal_ref}",
+        title=task_title("Resolve Match Exception", inv.internal_ref),
         description=(
             f"Invoice {inv.internal_ref} could not be matched within tolerance: "
             f"{reason} Please resolve the exception or return "
@@ -422,7 +477,7 @@ async def _create_or_renotify_create_pa(db, po, pr, invoice) -> None:
         type="create_pa", priority="normal", document_type="po",
         document_id=po.id, document_number=po.number,
         assigned_role=assigned_role, assigned_user_id=assigned_user_id,
-        title=f"Create Payment Application for {po.number}",
+        title=task_title("Create Payment Application", po.number),
         description=(f"Invoice {invoice.internal_ref} has been matched to PO {po.number}. "
                      f"Please create a Payment Application to proceed with vendor payment."),
         vendor=po.vendor_name, amount=po.total,
@@ -473,7 +528,7 @@ async def _create_or_renotify_confirm_receipt(db, po, pr, invoice, physical: boo
         type="confirm_receipt", priority="normal",
         document_type="po", document_id=po.id, document_number=po.number,
         assigned_role=assigned_role, assigned_user_id=assigned_user_id,
-        title=f"Confirm goods receipt for {po.number}",
+        title=task_title("Confirm Goods Receipt", po.number),
         description=(f"Invoice {invoice.internal_ref} has been matched to PO {po.number} "
                      f"but goods/service is not received yet. Please confirm receipt and create a GR."),
         vendor=po.vendor_name, amount=po.total,
@@ -525,7 +580,7 @@ async def list_invoices(
     # "uploaded_by == me" and hiding everyone else's invoices from a
     # requester-base user who also holds an unrestricted role (e.g. requester +
     # procurement_manager). task_user_id was already gated; own_uploads was not.
-    own_uploads = scope["user_id"] if (scope["role"] == "requester" and scope["restrict"]) else None
+    own_uploads = scope["user_id"] if (scope_is_requester(scope) and scope["restrict"]) else None  # ISS-0282
     task_uid = uuid.UUID(user["sub"]) if scope["restrict"] else None
     po_subq = scope["po_subq"]
     # Listing scoped TO ONE AGREEMENT follows the agreement's own read gate, not
@@ -1098,6 +1153,66 @@ def _invoice_money_fields_changed(inv, body: InvoiceUpdate, prev_gr_ids) -> list
     return moved
 
 
+# ── After an edit of the figures: shared by Edit (PATCH) and Tax Lines (PUT) ──
+# INV-3WM-005: "If a later edit changes the total or variance of an accepted
+# invoice, the acceptance is revoked (note included) and the invoice returns
+# to exception." Both routes that change an invoice's figures go through these
+# three helpers, so the rule lives once (rematch_from_existing) — ISS-0425.
+
+def accepted_numbers_of(inv) -> tuple[Decimal, Decimal | None] | None:
+    """(total_amount, variance) of an invoice whose exception was ACCEPTED,
+    taken BEFORE the edit lands (the edit mutates the same row) — see
+    invoice_crud.rematch_from_existing. None when there is no acceptance."""
+    if inv.status == "matched" and inv.exception_resolution == "accepted":
+        return (inv.total_amount, inv.variance)
+    return None
+
+
+async def rematch_after_edit(db, result, user, *, prev_status: str,
+                             accepted_numbers) -> Invoice:
+    """Re-run the match against the invoice's current allocations; an accepted
+    exception whose total or variance moved is revoked there (INV-3WM-005)."""
+    try:
+        result = await invoice_crud.rematch_from_existing(
+            db, result, matched_by=uuid.UUID(user["sub"]), accepted_numbers=accepted_numbers)
+    except invoice_crud.AllocationImbalance as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    if result.status != prev_status:
+        # An edit moved the match outcome (e.g. revoked an accepted
+        # exception, or cleared allocations that no longer balance).
+        await _audit_invoice(db, result, user, "rematch_on_edit",
+                             {**_match_target(result), "status": result.status},
+                             before={"status": prev_status})
+    return result
+
+
+async def after_edit_outcome(db, result, *, prev_status: str, actor_id: uuid.UUID) -> None:
+    """Tasks that follow the status an edit left the invoice in."""
+    # An edit can MATCH the invoice: rematch_from_existing calls crud.match()
+    # directly, and match() is where the status is set — every piece of
+    # "the invoice just became matched" bookkeeping lives in the API layer
+    # instead (the match and match-review endpoints), so this route ran none
+    # of it. Same fix as resolve_exception above.
+    #
+    # Gated on the TRANSITION, not on the state. An already-matched invoice
+    # stays matched across an edit, and _create_or_renotify_create_pa re-fires
+    # the "please raise a Payment Application" email whenever it finds an open
+    # task — running that on every edit of a matched invoice would mail the
+    # requester again for each keystroke-level correction. Only a genuine
+    # unmatched/exception -> matched crossing is news.
+    if result.status == "matched" and prev_status != "matched":
+        await _close_open_match_tasks(db, result.id, actor_id)
+        await _on_invoice_matched(db, result)
+
+    # Same call the match and match-review endpoints make, for the same reason:
+    # an edit can land the invoice in "exception" (rematch_from_existing revokes
+    # an acceptance whose numbers moved), and an invoice sitting in exception
+    # with nobody told is the worst of the three outcomes. Also closes a stale
+    # exception task when the edit takes the invoice back OUT of exception.
+    await _sync_exception_task(db, result, result, actor_id)
+    await attach_receipts_task.sync_for_invoice(db, result)
+
+
 @router.patch("/{invoice_id}", response_model=InvoiceResponse)
 async def update_invoice(
     invoice_id: uuid.UUID,
@@ -1160,16 +1275,13 @@ async def update_invoice(
             sent.line_total = Decimal(str(stored.get("line_total") or 0))
 
     prev_status = inv.status
+    currency_changed = body.currency is not None and not same_currency(body.currency, inv.currency)
     caller_id = uuid.UUID(user["sub"])
     # Snapshot BEFORE the edit lands: crud.update mutates this same row, so
     # rematch_from_existing cannot tell "the figures moved" from "only a note
     # changed" unless it is handed the earlier pair. Only meaningful when there
     # is an accepted exception to preserve — see rematch_from_existing.
-    accepted_numbers = (
-        (inv.total_amount, inv.variance)
-        if inv.status == "matched" and inv.exception_resolution == "accepted"
-        else None
-    )
+    accepted_numbers = accepted_numbers_of(inv)
 
     # INV-004: a new number must not be another invoice's. Compared by key, so
     # re-saving the form unchanged (or re-casing the number) is not "a change"
@@ -1189,41 +1301,16 @@ async def update_invoice(
 
     # Re-run match against current allocations so variance/status reflect edits.
     if prev_po_id is not None or inv.gr_ids:
-        try:
-            result = await invoice_crud.rematch_from_existing(
-                db, result, matched_by=caller_id, accepted_numbers=accepted_numbers)
-        except invoice_crud.AllocationImbalance as exc:
-            raise HTTPException(status_code=422, detail=str(exc))
-        if result.status != prev_status:
-            # An edit moved the match outcome (e.g. revoked an accepted
-            # exception, or cleared allocations that no longer balance).
-            await _audit_invoice(db, result, user, "rematch_on_edit",
-                                 {**_match_target(result), "status": result.status},
-                                 before={"status": prev_status})
+        result = await rematch_after_edit(db, result, user, prev_status=prev_status,
+                                          accepted_numbers=accepted_numbers)
 
-    # An edit can MATCH the invoice: rematch_from_existing calls crud.match()
-    # directly, and match() is where the status is set — every piece of
-    # "the invoice just became matched" bookkeeping lives in the API layer
-    # instead (the match and match-review endpoints), so this route ran none
-    # of it. Same fix as resolve_exception above.
-    #
-    # Gated on the TRANSITION, not on the state. An already-matched invoice
-    # stays matched across an edit, and _create_or_renotify_create_pa re-fires
-    # the "please raise a Payment Application" email whenever it finds an open
-    # task — running that on every edit of a matched invoice would mail the
-    # requester again for each keystroke-level correction. Only a genuine
-    # unmatched/exception -> matched crossing is news.
-    if result.status == "matched" and prev_status != "matched":
-        await _close_open_match_tasks(db, result.id, caller_id)
-        await _on_invoice_matched(db, result)
+    if currency_changed and (po := await invoice_crud.matched_po_in_other_currency(db, result)):
+        raise HTTPException(status_code=422, detail=(
+            f"This invoice is matched to {po.number}, which is in {po.currency or 'CAD'}. An invoice can only be "
+            f"matched to purchase orders in its own currency. To change the currency to {result.currency}, "
+            "unmatch it from the purchase order first."))
 
-    # Same call the match and match-review endpoints make, for the same reason:
-    # an edit can land the invoice in "exception" (rematch_from_existing revokes
-    # an acceptance whose numbers moved), and an invoice sitting in exception
-    # with nobody told is the worst of the three outcomes. Also closes a stale
-    # exception task when the edit takes the invoice back OUT of exception.
-    await _sync_exception_task(db, result, result, caller_id)
-    await attach_receipts_task.sync_for_invoice(db, result)
+    await after_edit_outcome(db, result, prev_status=prev_status, actor_id=caller_id)
 
     # Sync the (possibly rematched) invoice to finance once: draft if still
     # unmatched/exception, posted if matched. Fail-open.
@@ -1253,6 +1340,10 @@ async def match_invoice(
         raise HTTPException(status_code=403, detail="Not allowed to match this invoice")
     if inv.status not in ("unmatched", "exception"):
         raise HTTPException(status_code=409, detail=f"Invoice already in status '{inv.status}'")
+    if body.agreement_id is None:
+        await _require_match_pos_allowed(
+            db, user, inv,
+            [a.po_id for a in body.allocations or []] + [body.po_id, body.reference_po_id])
     require_review = not (is_ap or is_uploader)
     from app.crud.invoice import (
         AgreementMatchInvalid,
@@ -1403,7 +1494,7 @@ async def match_invoice(
                 # 只发派单者一人,并跳过 AP 共享邮箱分支(它只在无指派人时才查)。
                 assigned_role="ap_clerk",
                 created_by=caller_id,
-                title=f"Confirm invoice match — {inv.internal_ref}",
+                title=task_title("Confirm Invoice Match", inv.internal_ref),
                 description=review_description,
                 vendor=inv.vendor_name, amount=inv.total_amount,
             )
@@ -1471,12 +1562,16 @@ async def list_match_candidates(
         raise HTTPException(status_code=404, detail="Invoice not found")
     await _require_invoice_match_access(db, user, inv)
 
-    pos = list((await db.execute(
-        select(PurchaseOrder)
-        .where(PurchaseOrder.vendor_id == inv.vendor_id,
-               PurchaseOrder.status.in_(_MATCHABLE_PO_STATUSES))
-        .order_by(PurchaseOrder.number)
-    )).scalars().all())
+    stmt = (select(PurchaseOrder)
+            .where(PurchaseOrder.vendor_id == inv.vendor_id,
+                   PurchaseOrder.status.in_(_MATCHABLE_PO_STATUSES))
+            .order_by(PurchaseOrder.number))
+    po_cond = await _match_po_condition(db, user, inv)
+    if po_cond is not None:
+        stmt = stmt.where(po_cond)
+    # The server refuses a PO in another currency (ISS-0376), so none is offered.
+    pos = [p for p in (await db.execute(stmt)).scalars().all()
+           if same_currency(p.currency, inv.currency)]
 
     # 每条 PO line 被【其他发票】累计分摊的税前额 —— 前端据此显示真实 Remaining。
     # 排除当前发票自身(重匹配时它的旧分摊会整体重建,不应占额度)。
@@ -1695,7 +1790,7 @@ async def decline_match(
     else:
         task.assigned_user_id = None
         task.assigned_role = "ap_clerk"
-    task.title = f"Match invoice {inv.internal_ref} to PO (assignment declined)"
+    task.title = task_title("Match Invoice", inv.internal_ref, "assignment declined")
     await _audit_invoice(db, inv, user, "decline_match", {"note": body.note.strip()})
     task.description = (
         f"{caller_name or 'The assignee'} declined this match assignment: {body.note.strip()} "
@@ -1757,7 +1852,7 @@ async def assign_match(
     # was matched to an agreement and then knocked back to exception, or AP
     # pre-linked it. No lookup, no guess.
     if inv.match_route == "freight":
-        title = f"Match courier invoice {inv.internal_ref} to shipments"
+        title = task_title("Match Courier Invoice", inv.internal_ref)
         description = (
             f"You have been assigned to match courier invoice {inv.internal_ref} "
             f"({inv.vendor_name}, {inv.currency} {inv.total_amount}). Open the invoice, "
@@ -1769,7 +1864,7 @@ async def assign_match(
             select(PurchaseAgreement.number).where(
                 PurchaseAgreement.id == inv.agreement_id))).scalar_one_or_none()
         agr_label = f"agreement {agr_number}" if agr_number else "its agreement"
-        title = f"Match invoice {inv.internal_ref} to {agr_label}"
+        title = task_title("Match Invoice", inv.internal_ref, agr_number or "agreement")
         description = (
             f"You have been assigned to match invoice {inv.internal_ref} "
             f"({inv.vendor_name}, {inv.currency} {inv.total_amount}) to {agr_label}. "
@@ -1778,7 +1873,7 @@ async def assign_match(
             f"open the invoice and claim them."
         )
     else:
-        title = f"Match invoice {inv.internal_ref} to PO"
+        title = task_title("Match Invoice", inv.internal_ref)
         description = (
             f"You have been assigned to match invoice {inv.internal_ref} "
             f"({inv.vendor_name}, {inv.currency} {inv.total_amount}) to its purchase order(s). "
@@ -1876,7 +1971,7 @@ async def match_review(
             document_number=inv.internal_ref,
             assigned_role="assigned", assigned_user_id=prev_assignee,
             created_by=reviewer_id,
-            title=f"Re-match invoice {inv.internal_ref}",
+            title=task_title("Re-match Invoice", inv.internal_ref),
             description=(
                 f"Your match of invoice {inv.internal_ref} was rejected: {body.note} "
                 f"Please match it again."
@@ -1967,7 +2062,7 @@ async def resolve_exception(
                 exc_task.completed_at = datetime.now(timezone.utc)
                 exc_task.completed_by = caller_id
             elif body.resolution == "credit_note_requested":
-                exc_task.title = f"Awaiting credit note — {inv.internal_ref}"
+                exc_task.title = task_title("Awaiting Credit Note", inv.internal_ref)
                 exc_task.description = (
                     f"A credit note was requested from the vendor for invoice "
                     f"{inv.internal_ref}: {body.note} When it arrives, accept or "

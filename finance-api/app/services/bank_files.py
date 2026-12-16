@@ -17,6 +17,7 @@ import uuid
 import httpx
 
 from app.core.config import settings
+from app.services.service_token import mint_service_token
 
 log = logging.getLogger(__name__)
 
@@ -51,10 +52,14 @@ async def store(data: bytes, filename: str, content_type: str, doc_type: str,
 
 async def fetch(storage_key: uuid.UUID, bearer_token: str) -> httpx.Response:
     """Stream one stored document back. Raises — a download that silently returns
-    nothing is worse than an error."""
+    nothing is worse than an error.
+
+    file-api is called with finance-api's own service token (ISS-0312): file-api
+    no longer accepts a user's token for download. `bearer_token` stays in the
+    signature for existing callers but is no longer sent."""
     async with httpx.AsyncClient(timeout=30.0) as client:
         resp = await client.get(f"{settings.file_server_url}/files/{storage_key}",
-                                headers={"Authorization": f"Bearer {bearer_token}"})
+                                headers={"Authorization": f"Bearer {mint_service_token()}"})
     if not resp.is_success:
         raise RuntimeError(f"File server returned {resp.status_code} for {storage_key}")
     return resp

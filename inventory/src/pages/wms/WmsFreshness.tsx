@@ -11,21 +11,16 @@
 // and it is precisely then that the header must not look reassuring.
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react'
-import { Button } from '@uniops/shell'
+import { AlertTriangle, RefreshCw } from 'lucide-react'
+import { ActionMessages, Button, useActionMessages } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { PERM_ADMIN, usePermissions } from '@/hooks/usePermissions'
 import { formatDateTimeToronto } from '@/lib/time'
 import { freshness, relativeAge, syncApi } from './syncApi'
-import type { useToasts } from '@/hooks/useToasts'
 
-/** The tooltip's absolute times, on the plant's clock like the rest of this
- *  module. The strip itself says "6 min ago", which needs no timezone at all;
- *  this is what somebody checks when the relative age is not precise enough. */
-const formatDateTime = (iso: string) => formatDateTimeToronto(iso)
-
-export function WmsFreshness({ toasts }: { toasts: ReturnType<typeof useToasts> }) {
+export function WmsFreshness() {
+  const msgs = useActionMessages()
   const queryClient = useQueryClient()
   const [syncing, setSyncing] = useState(false)
   // mrp-api's POST /admin/wms-sync accepts mrp.param.write OR inventory.admin;
@@ -62,9 +57,9 @@ export function WmsFreshness({ toasts }: { toasts: ReturnType<typeof useToasts> 
       if (result.skipped) {
         // The service refuses to replace a real snapshot with an empty
         // extract; saying "synced" here would be a lie about the data.
-        toasts.error('WMS returned no rows — the previous snapshot was kept.')
+        msgs.error('WMS returned no rows — the previous snapshot was kept.')
       } else {
-        toasts.success(`WMS synced — ${result.lots.toLocaleString('en-US')} batches.`)
+        msgs.success(`WMS synced — ${result.lots.toLocaleString('en-US')} batches.`)
       }
       await queryClient.invalidateQueries({ queryKey: ['wms-sync-status'] })
       // The numbers on screen came from the old snapshot; leaving them there
@@ -79,11 +74,11 @@ export function WmsFreshness({ toasts }: { toasts: ReturnType<typeof useToasts> 
       })
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
-        toasts.error('A sync is already running — it will finish shortly.')
+        msgs.error('A sync is already running — it will finish shortly.')
       } else if (err instanceof ApiError && err.status === 503) {
-        toasts.error('WMS connection is not configured.')
+        msgs.error('WMS connection is not configured.')
       } else {
-        toasts.error(err instanceof ApiError ? err.message : 'WMS sync failed.')
+        msgs.error(err instanceof ApiError ? err.message : 'WMS sync failed.')
       }
       await queryClient.invalidateQueries({ queryKey: ['wms-sync-status'] })
     } finally {
@@ -103,42 +98,46 @@ export function WmsFreshness({ toasts }: { toasts: ReturnType<typeof useToasts> 
   }[level]
 
   return (
-    <div className="flex items-center gap-2">
-      <span
-        className={cn('flex items-center gap-1.5 text-xs', tone)}
-        title={[
-          status.last_success_at
-            ? `Snapshot taken ${formatDateTime(status.last_success_at)}`
-            : 'The mirror has never been synced.',
-          status.last_synced_at && status.last_synced_at !== status.last_success_at
-            ? `Last attempt ${formatDateTime(status.last_synced_at)} (${status.status})`
-            : null,
-          `${status.row_count.toLocaleString('en-US')} batches in the last snapshot`,
-          schedule,
-          status.last_error,
-        ].filter(Boolean).join('\n')}
-      >
-        {(level === 'stale' || level === 'error') && (
-          <AlertTriangle aria-hidden className="h-3.5 w-3.5 shrink-0" />
-        )}
-        {status.running
-          ? 'Syncing from WMS…'
-          : level === 'error'
-            ? `WMS data ${age ? `from ${age}` : 'never synced'} — last sync failed`
-            : `WMS data ${age ?? 'never synced'}`}
-      </span>
-      {canSync && (
-        <Button
-          variant="secondary" size="sm" onClick={handleSync}
-          disabled={syncing || status.running}
-          title="Fetch the current warehouse snapshot now"
+    <>
+      <div className="flex items-center gap-2">
+        <span
+          className={cn('flex items-center gap-1.5 text-xs', tone)}
+          title={[
+            status.last_success_at
+              ? `Snapshot taken ${formatDateTimeToronto(status.last_success_at)}`
+              : 'The mirror has never been synced.',
+            status.last_synced_at && status.last_synced_at !== status.last_success_at
+              ? `Last attempt ${formatDateTimeToronto(status.last_synced_at)} (${status.status})`
+              : null,
+            `${status.row_count.toLocaleString('en-US')} batches in the last snapshot`,
+            schedule,
+            status.last_error,
+          ].filter(Boolean).join('\n')}
         >
-          {syncing || status.running
-            ? <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />
-            : <RefreshCw aria-hidden className="h-3.5 w-3.5" />}
-          Refresh
-        </Button>
-      )}
-    </div>
+          {(level === 'stale' || level === 'error') && (
+            <AlertTriangle aria-hidden className="h-3.5 w-3.5 shrink-0" />
+          )}
+          {status.running
+            ? 'Syncing from WMS…'
+            : level === 'error'
+              ? `WMS data ${age ? `from ${age}` : 'never synced'} — last sync failed`
+              : `WMS data ${age ?? 'never synced'}`}
+        </span>
+        {canSync && (
+          <Button
+            variant="secondary" size="sm" onClick={handleSync}
+            disabled={syncing || status.running}
+            title="Fetch the current warehouse snapshot now"
+            loading={syncing || status.running}
+            icon={<RefreshCw aria-hidden className="h-3.5 w-3.5" />}
+          >
+            Refresh
+          </Button>
+        )}
+      </div>
+      {/* The sync result, on its own line under the Refresh row (the parent
+          row wraps), and kept until closed. */}
+      <ActionMessages {...msgs.props} className="w-full" />
+    </>
   )
 }

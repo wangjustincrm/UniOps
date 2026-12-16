@@ -2,16 +2,16 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, Clock, ArrowRight, Check, Inbox, RefreshCw, Search, ChevronDown, ChevronRight } from 'lucide-react'
-import { cn, formatCAD, formatDate, formatDateTime, isoDateInZone, todayISO } from '@/lib/utils'
+import { cn, formatAmount, formatDate, formatDateTime, isoDateInZone, todayISO } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useTasks } from '@/hooks/useTasks'
-import { TASK_TYPE_LABELS, isEpmsInboxTask, isRetitledTask, overBudgetJustification, taskCardLabel, taskGroupType, taskHref } from '@/lib/taskTypes'
+import { TASK_TYPE_LABELS, isEpmsInboxTask, overBudgetJustification, showsTaskDescription, taskCardLabel, taskGroupType, taskHref } from '@/lib/taskTypes'
 import type { TaskType } from '@/lib/taskTypes'
 import type { ApiTask } from '@/services/tasks'
 import { groupTasks } from '@/lib/groupTasks'
 
-import { Segmented, Select, Badge, Card } from '@uniops/shell'
+import { Segmented, Select, Badge, Card, EmptyState } from '@uniops/shell'
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 type TabValue = 'all' | 'urgent' | 'normal' | 'completed'
@@ -147,7 +147,7 @@ function FullTaskCard({ task }: FullTaskCardProps) {
           >
             {task.document_number}
             {task.vendor ? ` · ${task.vendor}` : ''}
-            {task.amount ? ` · ${formatCAD(task.amount)}` : ''}
+            {task.amount ? ` · ${formatAmount(task.amount, task.currency ?? 'CAD')}` : ''}
           </p>
 
           {step && (
@@ -161,7 +161,7 @@ function FullTaskCard({ task }: FullTaskCardProps) {
               so there is no document page to open and read. Every other task
               type has a boilerplate description ("Step 5/6: ...") that would
               only add noise here. */}
-          {(REASON_IN_CARD.has(task.document_type) || isRetitledTask(task)) && task.description && (
+          {(REASON_IN_CARD.has(task.document_type) || showsTaskDescription(task)) && task.description && (
             <p
               className={cn(
                 'mt-2 whitespace-pre-line text-xs leading-relaxed',
@@ -221,19 +221,6 @@ function FullTaskCard({ task }: FullTaskCardProps) {
           </Button>
         </div>
       </div>
-    </div>
-  )
-}
-
-// ─── Empty state ──────────────────────────────────────────────────────────────
-
-function EmptyState({ tab }: { tab: TabValue }) {
-  const msg = EMPTY_MESSAGES[tab]
-  return (
-    <div className="flex flex-col items-center justify-center py-16 text-center">
-      <Inbox className="h-10 w-10 text-fg-faint mb-3" />
-      <p className="text-base font-medium text-fg-muted">{msg.heading}</p>
-      <p className="mt-1 text-sm text-fg-muted">{msg.sub}</p>
     </div>
   )
 }
@@ -425,7 +412,7 @@ export default function TaskInboxPage() {
 
       {/* ── Task list (grouped by type) ── */}
       {tabFiltered.length === 0 ? (
-        <EmptyState tab={activeTab} />
+        <EmptyState icon={<Inbox />} title={EMPTY_MESSAGES[activeTab].heading} description={EMPTY_MESSAGES[activeTab].sub} />
       ) : visible.length === 0 ? (
         <p className="py-12 text-center text-sm text-fg-muted">No tasks match this search.</p>
       ) : (

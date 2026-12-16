@@ -111,6 +111,12 @@
   --color-accent-fg:     var(--color-primary-700);
   --color-accent-soft:   var(--color-primary-50);
   --color-accent-line:   var(--color-primary-200);
+  /* Filled accent (primary button, current page, Assistant): defaults to the
+     accent with white text. A light theme may set light fills + dark text. */
+  --color-accent-fill:        var(--color-accent);
+  --color-accent-fill-hover:  var(--color-accent-hover);
+  --color-accent-fill-active: var(--color-accent-active);
+  --color-fg-on-accent-fill:  var(--color-fg-on-accent);
   --color-success-fg:    var(--color-success-700);
   --color-success-soft:  var(--color-success-50);
   --color-success-line:  var(--color-success-200);

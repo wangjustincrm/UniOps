@@ -1,14 +1,14 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useId } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Plus, Save, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge, statusLabel } from '@/components/ui/badge'
-import { Checkbox, Modal, Select, SortTh, TBody, THead, Table, TableMessage, Td, Textarea, Th, Tr, useSortableRows, Badge, Card } from '@uniops/shell'
+import { Checkbox, Modal, Select, SortTh, TBody, THead, Table, TableMessage, TableScroll, Td, Textarea, Th, Tr, useSortableRows, Badge, Card } from '@uniops/shell'
 import { cn, formatDate, todayISO } from '@/lib/utils'
 import { usePlans, useCreatePlan, useDeletePlan, useAvailableFiscalYears } from '@/hooks/useBudget'
 import { useCostCenters } from '@/hooks/useCostCenters'
 import { useAuthStore } from '@/stores/auth.store'
-import { useConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { useConfirmDialog } from '@uniops/shell'
 import type { DocumentStatus } from '@/types'
 
 const STATUS_FILTER = [
@@ -96,7 +96,7 @@ export default function BudgetPlanListPage() {
   })
 
   return (
-    <div className="flex flex-col gap-6 p-6">
+    <div className="flex flex-col gap-6">
       {/* Header */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
@@ -141,7 +141,9 @@ export default function BudgetPlanListPage() {
 
       {/* Plans table */}
       <Card className="overflow-hidden">
-        <Table>
+        {/* ISS-0322: scrolls sideways only on a narrow window; the actions column stays pinned */}
+        <TableScroll scroll="x" bare>
+        <Table fit>
           <THead>
             <Tr>
               <SortTh label="Cost Center" sortKey="cost_center" sort={sort} onSort={onSort} />
@@ -151,7 +153,7 @@ export default function BudgetPlanListPage() {
               <SortTh label="Submitted" sortKey="submitted_at" sort={sort} onSort={onSort} />
               <SortTh label="Approved" sortKey="approved_at" sort={sort} onSort={onSort} />
               <SortTh label="Last Updated" sortKey="updated_at" sort={sort} onSort={onSort} />
-              <Th className="w-24"></Th>
+              <Th pin="end" className="w-24"></Th>
             </Tr>
           </THead>
           <TBody>
@@ -166,7 +168,7 @@ export default function BudgetPlanListPage() {
                 return (
                   <Tr key={p.id}
                     className={cn(
-                      'border-b border-line-subtle cursor-pointer',
+                      'group border-b border-line-subtle cursor-pointer',
                       isSuperseded ? 'bg-surface-subtle/60 text-fg-muted hover:bg-surface-sunken' : 'hover:bg-surface-subtle',
                     )}
                     onClick={() => navigate(`/budget/plans/${p.id}`)}
@@ -194,7 +196,7 @@ export default function BudgetPlanListPage() {
                     <Td>{p.submitted_at ? formatDate(p.submitted_at) : '—'}</Td>
                     <Td>{p.approved_at ? formatDate(p.approved_at) : '—'}</Td>
                     <Td className="text-fg-muted">{formatDate(p.updated_at)}</Td>
-                    <Td className="text-right">
+                    <Td pin="end" className={cn('text-right', isSuperseded && 'bg-surface-subtle group-hover:bg-surface-sunken')}>
                       <div className="flex items-center justify-end gap-3">
                         {p.status === 'draft' && canCreate && (
                           <Button variant="danger-ghost" size="icon-xs"
@@ -222,6 +224,7 @@ export default function BudgetPlanListPage() {
             )}
           </TBody>
         </Table>
+        </TableScroll>
       </Card>
 
       {confirmDlg.dialog}
@@ -247,6 +250,7 @@ function CreatePlanModal({ onClose }: { onClose: () => void }) {
   const createMut = useCreatePlan()
   const { data: ccData } = useCostCenters({ active_only: true })
   const costCenters = ccData ?? []
+  const formId = useId()
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -264,15 +268,21 @@ function CreatePlanModal({ onClose }: { onClose: () => void }) {
     <Modal
       open
       onClose={onClose}
-      // Backdrop closes, Escape did not: kept.
-      closeOnBackdrop
+      // A form: no backdrop close, no Escape (ISS-0348).
       closeOnEscape={false}
       size="full"
       className="max-w-md"
       title="New Budget Plan"
       bodyClassName="p-0"
+      footer={<>
+        <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+        <Button type="submit" form={formId} disabled={createMut.isPending || yearOptions.length === 0}>
+          <Save className="h-4 w-4" />
+          {createMut.isPending ? 'Creating…' : 'Create & Open'}
+        </Button>
+      </>}
     >
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4 p-5">
+        <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-4 p-5">
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-medium text-fg-secondary">Cost Center <span className="text-danger-fg">*</span></label>
             <Select value={ccId} onChange={(e) => setCcId(e.target.value)} required
@@ -284,12 +294,12 @@ function CreatePlanModal({ onClose }: { onClose: () => void }) {
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-medium text-fg-secondary">Fiscal Year <span className="text-danger-fg">*</span></label>
             <Select value={year} onChange={(e) => setYear(Number(e.target.value))}
-             >
+              disabled={yearOptions.length === 0}>
               {yearOptions.map((y) => <option key={y} value={y}>FY {y}</option>)}
             </Select>
             {yearOptions.length === 0 && (
               <p className="text-2xs text-warning-fg">
-                No fiscal years configured — ask an admin to add at least one year in Portal → Budget Config.
+                No fiscal year is configured. Ask your administrator.
               </p>
             )}
           </div>
@@ -303,13 +313,6 @@ function CreatePlanModal({ onClose }: { onClose: () => void }) {
             Creating a plan will seed every active Account × 12 months with amount = 0.
             You can then enter monthly amounts in the grid editor.
           </p>
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-line-subtle">
-            <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={createMut.isPending}>
-              <Save className="h-4 w-4" />
-              {createMut.isPending ? 'Creating…' : 'Create & Open'}
-            </Button>
-          </div>
         </form>
     </Modal>
   )

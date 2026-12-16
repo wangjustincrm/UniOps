@@ -5,10 +5,10 @@
  */
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Loader2 } from 'lucide-react'
+import { AlertTriangle } from 'lucide-react'
 import { financeApi } from '@/lib/api'
 
-import { Button, Modal, TBody, THead, Table, Td, Th, Tr } from '@uniops/shell'
+import { Button, ClampText, Modal, Stat, TBody, THead, Table, TableScroll, Td, Th, Tr } from '@uniops/shell'
 export interface CoaSyncStatus {
   can_sync: boolean
   configured: boolean
@@ -59,31 +59,38 @@ export function CoaSyncModal({ onClose, onSynced }:
   }
 
   return (
-    // No backdrop / Escape close (as before). The close button does what the
+    // No backdrop close (as before). The close button and Escape do what the
     // dialog's own buttons do: Close (refresh) after a sync, Cancel before it.
-    <Modal open onClose={result ? onSynced : onClose} busy={busy !== null} closeOnEscape={false}
+    <Modal open onClose={result ? onSynced : onClose} busy={busy !== null}
       title="Sync Chart of Accounts from NC"
       description="NC is the source of truth. Accounts NC no longer returns are deactivated, never deleted."
-      size="full" className="max-w-3xl">
+      size="full" className="max-w-3xl"
+      footer={result ? (
+        <Button type="button" size="md" onClick={onSynced}>Close</Button>
+      ) : preview ? (<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="md" disabled={busy === 'apply'}
+                onClick={runApply} loading={busy === 'apply'}>
+          Apply
+        </Button>
+      </>) : (
+        <Button type="button" size="md" disabled={busy === 'preview'}
+                onClick={runPreview} loading={busy === 'preview'}>
+          Preview changes
+        </Button>
+      )}>
 
         {err && (
           <div className="mb-3 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-fg">{err}</div>
         )}
 
-        {!preview && !result && (
-          <Button size="md" disabled={busy === 'preview'}
-                  onClick={runPreview}>
-            {busy === 'preview' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Preview changes'}
-          </Button>
-        )}
-
         {preview && !result && (
           <>
             <div className="mb-3 grid grid-cols-4 gap-2 text-sm">
-              <Stat label="New" value={preview.accounts.to_insert} />
-              <Stat label="Updated" value={preview.accounts.to_update} />
-              <Stat label="Deactivated" value={preview.accounts.to_deactivate} />
-              <Stat label="Unchanged" value={preview.accounts.unchanged} />
+              <Stat size="sm" label="New" value={preview.accounts.to_insert} />
+              <Stat size="sm" label="Updated" value={preview.accounts.to_update} />
+              <Stat size="sm" label="Deactivated" value={preview.accounts.to_deactivate} />
+              <Stat size="sm" label="Unchanged" value={preview.accounts.unchanged} />
             </div>
             <p className="mb-3 text-sm text-fg-secondary">
               Aux dimensions: +{preview.aux_items.to_insert} / −{preview.aux_items.to_delete}
@@ -101,8 +108,8 @@ export function CoaSyncModal({ onClose, onSynced }:
             )}
 
             {preview.accounts.updates.length > 0 && (
-              <div className="mb-3 max-h-64 overflow-y-auto rounded-lg border border-line">
-                <Table density="compact" className="text-left">
+              <TableScroll bare maxHeight="max-h-64" className="mb-3 rounded-lg border border-line">
+                <Table density="compact" fit className="text-left">
                   <THead>
                     <Tr><Th>Account</Th><Th>Field</Th>
                         <Th>Before</Th><Th>After</Th></Tr>
@@ -111,15 +118,15 @@ export function CoaSyncModal({ onClose, onSynced }:
                     {preview.accounts.updates.flatMap((u) =>
                       Object.entries(u.changes).map(([f, [before, after]]) => (
                         <Tr key={`${u.code}-${f}`}>
-                          <Td className="font-mono">{u.code}{u.reactivated ? ' (reactivated)' : ''}</Td>
-                          <Td>{f}</Td>
-                          <Td className="text-fg-muted">{String(before)}</Td>
-                          <Td className="font-medium">{String(after)}</Td>
+                          <Td className="whitespace-nowrap font-mono">{u.code}{u.reactivated ? ' (reactivated)' : ''}</Td>
+                          <Td className="whitespace-nowrap">{f}</Td>
+                          <Td className="text-fg-muted"><ClampText>{String(before)}</ClampText></Td>
+                          <Td className="font-medium"><ClampText>{String(after)}</ClampText></Td>
                         </Tr>
                       )))}
                   </TBody>
                 </Table>
-              </div>
+              </TableScroll>
             )}
 
             {preview.accounts.deactivations.length > 0 && (
@@ -127,55 +134,35 @@ export function CoaSyncModal({ onClose, onSynced }:
                 <p className="mb-1 text-xs font-medium text-fg-secondary">
                   Accounts to be deactivated (not deleted — historical postings keep resolving):
                 </p>
-                <div className="max-h-64 overflow-y-auto rounded-lg border border-line">
-                  <Table density="compact" className="text-left">
+                <TableScroll bare maxHeight="max-h-64" className="rounded-lg border border-line">
+                  <Table density="compact" fit className="text-left">
                     <THead>
                       <Tr><Th>Code</Th><Th>Name</Th></Tr>
                     </THead>
                     <TBody>
                       {preview.accounts.deactivations.map((d) => (
                         <Tr key={d.code}>
-                          <Td className="font-mono">{d.code}</Td>
-                          <Td>{d.name}</Td>
+                          <Td className="whitespace-nowrap font-mono">{d.code}</Td>
+                          <Td><ClampText>{d.name}</ClampText></Td>
                         </Tr>
                       ))}
                     </TBody>
                   </Table>
-                </div>
+                </TableScroll>
               </div>
             )}
-
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-              <Button size="md" disabled={busy === 'apply'}
-                      onClick={runApply}>
-                {busy === 'apply' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Apply'}
-              </Button>
-            </div>
           </>
         )}
 
         {result && (
-          <>
-            <div className="mb-4 rounded-lg bg-success-soft px-3 py-2 text-sm text-success-fg">
-              Synced. Accounts: +{result.accounts_inserted} / ~{result.accounts_updated} /
-              −{result.accounts_deactivated}. Aux: +{result.aux_items_inserted} /
-              −{result.aux_items_deleted}.
-            </div>
-            <div className="flex justify-end">
-              <Button size="md" onClick={onSynced}>Close</Button>
-            </div>
-          </>
+          <div className="rounded-lg bg-success-soft px-3 py-2 text-sm text-success-fg">
+            Synced. Accounts: +{result.accounts_inserted} / ~{result.accounts_updated} /
+            −{result.accounts_deactivated}. Aux: +{result.aux_items_inserted} /
+            −{result.aux_items_deleted}.
+          </div>
         )}
     </Modal>
   )
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="rounded-lg border border-line p-2 text-center">
-      <div className="text-lg font-semibold text-fg">{value}</div>
-      <div className="text-xs text-fg-muted">{label}</div>
-    </div>
-  )
-}
+

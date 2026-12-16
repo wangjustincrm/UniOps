@@ -16,11 +16,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, Loader2, PackageSearch } from 'lucide-react'
+import { ChevronDown, PackageSearch } from 'lucide-react'
 import { cn, formatDate } from '@/lib/utils'
 import { consignmentApi, type LotHistoryItem } from './consignmentApi'
 
-import { Button, Input, MenuItem } from '@uniops/shell'
+import { Button, Input, MenuItem, Spinner } from '@uniops/shell'
 const MAX_RENDERED = 200
 
 export function LotCombo({
@@ -130,7 +130,7 @@ export function LotCombo({
           <div className="overflow-y-auto">
             {isLoading ? (
               <div className="flex items-center gap-1.5 px-3 py-4 text-xs text-fg-muted">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading batches from WMS…
+                <Spinner className="h-3.5 w-3.5" /> Loading batches from WMS…
               </div>
             ) : !shown.length ? (
               <div className="flex flex-col items-center gap-1 py-6 text-fg-muted">

@@ -135,8 +135,10 @@ async def test_broadcast_roles_union_minus_personal(test_engine):
     minus the personal-routed roles (director/supervisor)."""
     sf = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
     async with sf() as db:
-        d1 = await _insert_user(db, role="finance_bp")
+        d1 = await _insert_user(db, role="finance_manager")
         d2 = await _insert_user(db, role="director")  # personal role — must be excluded
+        # Finance BP approves only as an additional role (ISS-0391).
+        d3 = await _insert_user(db, role="finance_bp")
         await db.execute(text(
             "INSERT INTO role_defs (code, is_active) VALUES (:r, true) "
             "ON CONFLICT (code) DO NOTHING"), {"r": "procurement_manager"})
@@ -144,8 +146,8 @@ async def test_broadcast_roles_union_minus_personal(test_engine):
             "INSERT INTO user_roles (user_id, role_code) VALUES (:u, :r)"),
             {"u": d1, "r": "procurement_manager"})
         await db.commit()
-        got = await delegated_broadcast_roles(db, {d1, d2})
-        assert got == {"finance_bp", "procurement_manager"}
+        got = await delegated_broadcast_roles(db, {d1, d2, d3})
+        assert got == {"finance_manager", "procurement_manager"}
 
 
 @pytest.mark.asyncio

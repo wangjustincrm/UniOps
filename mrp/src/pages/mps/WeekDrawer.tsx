@@ -5,7 +5,7 @@
 // for a Planned cell (AdjustDrawer) — clicking a week COLUMN HEADER opens
 // this, no right-click anywhere. Copies AdjustDrawer's skeleton verbatim:
 // `createPortal` to document.body, `fixed inset-0 z-[90] flex justify-end
-// bg-black/40`, Cancel/Save, `min-h-[44px]` touch targets.
+// bg-black/40`, Cancel/Save in the Shell sizes.
 //
 // A "maintenance week" is a `max_output_qty=0` capacity exception, scoped
 // factory-wide (design §8: no product_family/line capacity this phase) —
@@ -23,13 +23,13 @@
 // what the NEXT generate/recalculate sees — a released run is a frozen
 // snapshot, and an already-open (draft) run's existing lines don't move
 // just because a week's ceiling changed under them. Saving therefore never
-// calls recalculate itself; it offers it, via a toast with a
-// "Recalculate now" action button (see useToasts.ts's `ToastAction`) — the
+// calls recalculate itself; it offers it, via a result message with a
+// "Recalculate now" action button (the Shell's `ActionMessageAction`) — the
 // planner decides when to apply it, so a hand adjustment they just made
 // elsewhere in the same run doesn't get silently swept away. `onRecalculate`
 // is OPTIONAL for exactly the same reason the toolbar's own Recalculate
 // button is disabled on a released run (mps.py's `recalculate_run` 409s):
-// the page passes `undefined` for a released run, and the success toast
+// the page passes `undefined` for a released run, and the success message
 // simply omits the action rather than offering a button that would error.
 //
 // **No production apportionment happens here, or anywhere in this file.**
@@ -86,18 +86,13 @@
 // governs the week, at its own single source. The checkbox still shows the
 // TRUE state of the max_output_qty row so nothing is misrepresented while
 // it is disabled.
-import { useState, type FormEvent } from 'react'
-import { AlertTriangle, Info, Loader2, Wrench } from 'lucide-react'
-import { Button, FormField, Checkbox, Textarea, Drawer } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
-import type { ToastAction } from '@/hooks/useToasts'
+import { useId, useState, type FormEvent } from 'react'
+import { AlertTriangle, Info, Wrench } from 'lucide-react'
+import { Button, FormField, Checkbox, Textarea, Drawer, Spinner, errorText, type ActionMessageAction } from '@uniops/shell'
+import { ApiError, isApiError } from '@/lib/api'
 import type { WeekGridEntry } from './mpsApi'
 import { capacityApi, findExistingException, type CapacityException } from '../capacity/capacityApi'
 import { findSkuClosure } from '../capacity/closedWeek'
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
 
 /** `week.label` is `'Aug W1 · Aug 3–9'` (short label + day range) when the
  *  server provides one — split it so the drawer can show both, same
@@ -134,7 +129,7 @@ function formatQty(n: number): string {
 
 export function WeekDrawer({
   week, existingException, skuClosure, existingExceptionLoading, existingExceptionError,
-  canWrite, onClose, onSaved, onRecalculate, notifySuccess, notifyError,
+  canWrite, onClose, onSaved, onRecalculate, notifySuccess,
 }: {
   week: WeekGridEntry
   /** The current `/capacity/exceptions` row for this exact week + factory
@@ -173,14 +168,13 @@ export function WeekDrawer({
    *  drawer here uses. */
   onSaved: () => void
   /** Bound to the page's own Recalculate handler — wired into the success
-   *  toast's action button rather than called directly (see header
+   *  message's action button rather than called directly (see header
    *  comment: marking a week never recalculates by itself).
-   *  `undefined` on a released run (recalculate 409s there) — the toast
+   *  `undefined` on a released run (recalculate 409s there) — the message
    *  then omits the action button entirely instead of offering one that
    *  would error (round-1 fix #5a). */
   onRecalculate?: () => void
-  notifySuccess: (message: string, action?: ToastAction) => void
-  notifyError: (message: string) => void
+  notifySuccess: (message: string, action?: ActionMessageAction, topic?: string) => void
 }) {
   // A non-zero ACTIVE exception at this slot is a legitimate capacity
   // override (e.g. a planner de-rated this week to 20000 via Week
@@ -202,6 +196,7 @@ export function WeekDrawer({
   const [reason, setReason] = useState(existingException?.reason ?? '')
   const [reasonError, setReasonError] = useState<string | undefined>()
   const [submitting, setSubmitting] = useState(false)
+  const formId = useId()
   const [submitError, setSubmitError] = useState<string | null>(null)
 
   const dataUnready = existingExceptionLoading || !!existingExceptionError
@@ -288,13 +283,15 @@ export function WeekDrawer({
         // one — the page omits it for a released run, where recalculate
         // would just 409.
         onRecalculate ? { label: 'Recalculate now', onClick: onRecalculate } : undefined,
+        // One message per week: unmarking replaces the "marked" message, so
+        // the page never shows both (ISS-0354).
+        `week:${week.week_start}`,
       )
       onSaved()
       onClose()
     } catch (err2) {
-      const msg = errMsg(err2, 'Could not save this week exception — please retry.')
+      const msg = errorText(err2, 'Could not save this week exception — please retry.', isApiError)
       setSubmitError(msg)
-      notifyError(msg)
     } finally {
       setSubmitting(false)
     }
@@ -311,12 +308,22 @@ export function WeekDrawer({
       closeOnEscape={false}
       className="max-w-md"
       bodyClassName="flex min-h-0 flex-col overflow-hidden p-0"
+      footer={<>
+        <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={submitting}>
+          {canWrite && !readOnlySlot ? 'Cancel' : 'Close'}
+        </Button>
+        {canWrite && !readOnlySlot && (
+          <Button type="submit" form={formId} size="sm" loading={submitting} disabled={formDisabled}>
+            Save Changes
+          </Button>
+        )}
+      </>}
     >
-        <form onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
+        <form id={formId} onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
           <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
             {existingExceptionLoading && (
               <p role="status" className="flex items-center gap-2 text-sm text-fg-muted">
-                <Loader2 className="h-4 w-4 animate-spin" /> Loading this week's current state…
+                <Spinner /> Loading this week's current state…
               </p>
             )}
 
@@ -351,7 +358,7 @@ export function WeekDrawer({
               </p>
             )}
 
-            <label className="flex min-h-[44px] cursor-pointer items-start gap-2 text-sm text-fg-secondary">
+            <label className="flex cursor-pointer items-start gap-2 text-sm text-fg-secondary">
               <Checkbox
                
                 checked={maintenance}
@@ -403,18 +410,6 @@ export function WeekDrawer({
               <p role="alert" className="flex items-center gap-1.5 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
                 <AlertTriangle className="h-4 w-4 shrink-0" /> {submitError}
               </p>
-            )}
-          </div>
-
-          <div className="flex justify-end gap-2 border-t border-line px-5 py-4">
-            <Button type="button" variant="secondary" size="sm" className="min-h-[44px]" onClick={onClose} disabled={submitting}>
-              {canWrite && !readOnlySlot ? 'Cancel' : 'Close'}
-            </Button>
-            {canWrite && !readOnlySlot && (
-              <Button type="submit" size="sm" className="min-h-[44px]" disabled={formDisabled}>
-                {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Save Changes
-              </Button>
             )}
           </div>
         </form>

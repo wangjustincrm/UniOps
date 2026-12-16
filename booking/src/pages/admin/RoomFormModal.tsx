@@ -5,8 +5,8 @@
  * uploads it and appends the returned id to image_file_ids. Existing ids are
  * preserved on edit so removing and re-saving does not wipe existing images.
  */
-import { useState, useEffect, useRef } from 'react'
-import { Loader2, AlertCircle, ImagePlus, Trash2 } from 'lucide-react'
+import { useState, useEffect, useId, useRef } from 'react'
+import { AlertCircle, ImagePlus, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
   useAdminCreateRoom,
@@ -24,7 +24,7 @@ import { ApiError } from '@/lib/api'
 import { AuthImage } from '@/components/AuthImage'
 
 import { Checkbox, FileInput, Input, Select, Textarea, Button, Modal } from '@uniops/shell'
-// ── File-api base URL for thumbnail rendering ─────────────────────────────────
+// ── File-api base URL (image upload goes straight to file-api) ────────────────
 
 const FILE_API_BASE = (import.meta.env.VITE_FILE_API_URL as string | undefined) ?? ''
 
@@ -74,15 +74,25 @@ function nullify(v: string | undefined): string | null {
 
 export function RoomFormModal({ room, onClose, onSaved }: Props) {
   const isEdit = !!room
+  const formId = useId()
   const [form, setForm] = useState<RoomCreate>(room ? roomToForm(room) : EMPTY_FORM)
   const [error, setError] = useState<string | null>(null)
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
   // Stable doc_id for file-api uploads: for edit use the room id;
   // for new rooms, generate a client-side UUID once per modal session so all
   // images uploaded before save share the same doc_id.
   const docIdRef = useRef<string>(room?.id ?? crypto.randomUUID())
+  // Thumbnails of images picked in this session, from the local file itself:
+  // they are not on the room yet, so booking-api's room image endpoint does not
+  // serve them until the room is saved (ISS-0312).
+  const [localPreviews, setLocalPreviews] = useState<Record<string, string>>({})
+  const localPreviewsRef = useRef<Record<string, string>>({})
+  useEffect(() => () => {
+    Object.values(localPreviewsRef.current).forEach((u) => URL.revokeObjectURL(u))
+  }, [])
 
   useEffect(() => {
     setForm(room ? roomToForm(room) : EMPTY_FORM)
@@ -122,6 +132,10 @@ export function RoomFormModal({ room, onClose, onSaved }: Props) {
         ...prev,
         image_file_ids: [...(prev.image_file_ids ?? []), ...ids],
       }))
+      const next = { ...localPreviewsRef.current }
+      ids.forEach((id, i) => { next[id] = URL.createObjectURL(files[i]) })
+      localPreviewsRef.current = next
+      setLocalPreviews(next)
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Image upload failed.')
     } finally {
@@ -136,19 +150,42 @@ export function RoomFormModal({ room, onClose, onSaved }: Props) {
     }))
   }
 
+  // The message is at the top of the form, which may be scrolled out of view.
+  function showError(message: string) {
+    setError(message)
+    formRef.current?.scrollTo({ top: 0 })
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setError(null)
 
+    // `required` lets spaces through; the server refuses them too (BK-ROOM-02).
+    const name = form.name.trim()
+    const code = form.code.trim()
+    if (!name || !code) {
+      showError(!name && !code ? 'Name and Code are required.' : !name ? 'Name is required.' : 'Code is required.')
+      return
+    }
+
     const payload: RoomCreate = {
       ...form,
+      name,
+      code,
       floor: nullify(form.floor as string | undefined),
       area: nullify(form.area as string | undefined),
       open_time_start: nullify(form.open_time_start as string | undefined),
       open_time_end: nullify(form.open_time_end as string | undefined),
       owner_department: nullify(form.owner_department as string | undefined),
       notes: nullify(form.notes as string | undefined),
-      advance_booking_days: form.advance_booking_days || undefined,
+      // null, not undefined: an undefined field is not sent, so an emptied box
+      // kept the old value (ISS-0395). Blank = system default (BK-ROOM-04).
+      advance_booking_days: form.advance_booking_days || null,
+    }
+
+    if (payload.open_time_start && payload.open_time_end && payload.open_time_start >= payload.open_time_end) {
+      showError('Open Time Start must be earlier than Open Time End.')
+      return
     }
 
     try {
@@ -162,11 +199,11 @@ export function RoomFormModal({ room, onClose, onSaved }: Props) {
       }
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
-        setError('Room code already exists. Choose a different code.')
+        showError('Room code already exists. Choose a different code.')
       } else if (err instanceof Error) {
-        setError(err.message)
+        showError(err.message)
       } else {
-        setError('An unexpected error occurred.')
+        showError('An unexpected error occurred.')
       }
     }
   }
@@ -181,9 +218,26 @@ export function RoomFormModal({ room, onClose, onSaved }: Props) {
       size="full"
       className="max-w-2xl"
       bodyClassName="flex min-h-0 flex-col p-0"
+      footer={<>
+        <Button variant="secondary" size="sm"
+          type="button"
+          onClick={onClose}
+          disabled={isPending}
+        >
+          Cancel
+        </Button>
+        <Button size="sm"
+          type="submit"
+          form={formId}
+          disabled={isPending}
+          loading={isPending}
+        >
+          {isEdit ? 'Save Changes' : 'Create Room'}
+        </Button>
+      </>}
     >
         {/* Scrollable body */}
-        <form id="room-form" onSubmit={handleSubmit} className="overflow-y-auto flex-1 px-6 py-4 space-y-4">
+        <form ref={formRef} id={formId} onSubmit={handleSubmit} className="overflow-y-auto flex-1 px-6 py-4 space-y-4">
           {error && (
             <div className="flex items-center gap-2 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
               <AlertCircle className="h-4 w-4 shrink-0" />
@@ -356,15 +410,24 @@ export function RoomFormModal({ room, onClose, onSaved }: Props) {
             <label className="block text-xs font-medium text-fg-secondary mb-1">Room Images</label>
 
             {/* Thumbnail grid with per-image remove */}
-            {(form.image_file_ids ?? []).length > 0 && FILE_API_BASE && (
+            {(form.image_file_ids ?? []).length > 0 && (
               <div className="flex flex-wrap gap-2 mb-2">
                 {(form.image_file_ids ?? []).map((fid) => (
                   <div key={fid} className="relative group">
-                    <AuthImage
-                      src={`${FILE_API_BASE}/files/v1/files/${fid}`}
-                      alt="Room image"
-                      className="h-20 w-28 rounded-lg object-cover border border-line"
-                    />
+                    {localPreviews[fid] ? (
+                      <img
+                        src={localPreviews[fid]}
+                        alt="Room image"
+                        className="h-20 w-28 rounded-lg object-cover border border-line"
+                      />
+                    ) : room ? (
+                      <AuthImage
+                        roomId={room.id}
+                        fileId={fid}
+                        alt="Room image"
+                        className="h-20 w-28 rounded-lg object-cover border border-line"
+                      />
+                    ) : null}
                     <Button variant="danger" size="icon-xs"
                       type="button"
                       onClick={() => removeImage(fid)}
@@ -396,11 +459,8 @@ export function RoomFormModal({ room, onClose, onSaved }: Props) {
               size="xs"
               onClick={() => fileInputRef.current?.click()}
               disabled={uploading || !FILE_API_BASE}
+              loading={uploading} icon={<ImagePlus className="h-3.5 w-3.5" />}
             >
-              {uploading
-                ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                : <ImagePlus className="h-3.5 w-3.5" />
-              }
               {uploading ? 'Uploading…' : 'Add Images'}
             </Button>
 
@@ -417,28 +477,6 @@ export function RoomFormModal({ room, onClose, onSaved }: Props) {
             )}
           </div>
         </form>
-
-        {/* Footer */}
-        <div className="flex justify-end gap-2 px-6 py-4 border-t border-line shrink-0">
-          <Button variant="secondary" size="sm"
-            type="button"
-            onClick={onClose}
-            disabled={isPending}
-           
-          >
-            Cancel
-          </Button>
-          <Button size="sm"
-            type="submit"
-            form="room-form"
-            disabled={isPending}
-            onClick={handleSubmit}
-           
-          >
-            {isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {isEdit ? 'Save Changes' : 'Create Room'}
-          </Button>
-        </div>
     </Modal>
   )
 

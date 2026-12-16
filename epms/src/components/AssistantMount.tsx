@@ -133,29 +133,69 @@ export function bottomBarLift(
 }
 
 /**
+ * The lift that also clears the buttons of a form, which are not pinned to the
+ * window but scroll with the page (ISS-0272: the button sat on the end of
+ * "Submit Resolution" on the Resolve Exception form). A row counts only while
+ * it is under the button where the button would sit; it then rises above that
+ * row, and on above the next one if it would land on that. `rows` are the
+ * rectangles of the rows marked data-assistant-clear.
+ */
+export function clearRowsLift(
+  rows: { top: number; bottom: number; left: number; right: number; height: number }[],
+  lift: number,
+  viewport: { width: number; height: number },
+): number {
+  // Same box as above: 48px square, 24px from the right and above the lift.
+  const left = viewport.width - 24 - 48
+  const right = viewport.width - 24
+  let out = lift
+  for (;;) {
+    const bottom = viewport.height - out - 24
+    const top = bottom - 48
+    // Nowhere left to go: covering a row beats leaving the window.
+    if (top < 0) return lift
+    const under = rows.find((r) => r.height > 0 && r.right > left && r.left < right
+      && r.bottom > top && r.top < bottom)
+    if (!under) return out
+    // A row under the button starts above its bottom edge, so this always rises.
+    out = Math.ceil(viewport.height - under.top)
+  }
+}
+
+/**
  * Keeps --assistant-lift on <html> equal to the height of whatever bottom bar
  * is on screen. Read from the DOM rather than wired through every page so the
  * pages that own the bars need no change; the bars are Tailwind's
- * `fixed bottom-0`.
+ * `fixed bottom-0`. The buttons of a form carry data-assistant-clear instead:
+ * they move with the page, so scrolling is measured too.
  */
 function useBottomBarLift() {
   useEffect(() => {
     let frame = 0
+    let last = -1
     const measure = () => {
       frame = 0
-      const bars = Array.from(document.querySelectorAll<HTMLElement>('.fixed.bottom-0'))
-        .map((el) => el.getBoundingClientRect())
-      const lift = bottomBarLift(bars, { width: window.innerWidth, height: window.innerHeight })
+      const rects = (selector: string) =>
+        Array.from(document.querySelectorAll<HTMLElement>(selector)).map((el) => el.getBoundingClientRect())
+      const viewport = { width: window.innerWidth, height: window.innerHeight }
+      const lift = clearRowsLift(
+        rects('[data-assistant-clear]'), bottomBarLift(rects('.fixed.bottom-0'), viewport), viewport)
+      if (lift === last) return
+      last = lift
       document.documentElement.style.setProperty('--assistant-lift', `${lift}px`)
     }
     const schedule = () => { if (!frame) frame = requestAnimationFrame(measure) }
     measure()
     const observer = new MutationObserver(schedule)
-    observer.observe(document.body, { childList: true, subtree: true })
+    // `hidden`: how a tab is put away when another one is opened.
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] })
     window.addEventListener('resize', schedule)
+    // Capture: the page scrolls inside its tab, and scroll events do not bubble.
+    window.addEventListener('scroll', schedule, { capture: true, passive: true })
     return () => {
       observer.disconnect()
       window.removeEventListener('resize', schedule)
+      window.removeEventListener('scroll', schedule, { capture: true })
       if (frame) cancelAnimationFrame(frame)
       document.documentElement.style.removeProperty('--assistant-lift')
     }
@@ -173,8 +213,8 @@ export function AssistantMount() {
   // it could make would 401.
   if (!isAuthenticated) return null
 
-  // The button sits 24px above a bottom bar when one is shown, else 24px
-  // above the window edge as before.
+  // The button sits 24px above a bottom bar, or above the form buttons it
+  // would cover, else 24px above the window edge as before.
   return (
     <Assistant
       ask={ask}

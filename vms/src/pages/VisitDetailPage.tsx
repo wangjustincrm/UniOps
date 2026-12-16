@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import {
-  AlertCircle, ArrowLeft, Calendar, Check, Clock, Eye, HardHat, Loader2, LogOut, Pencil, Printer, RotateCw, Send, ShieldAlert, ShieldCheck, ThumbsDown, ThumbsUp, Undo2, Users, X,
+  AlertCircle, ArrowLeft, Calendar, Check, Clock, Eye, HardHat, Pencil, RotateCw, Send, ShieldAlert, ShieldCheck, ThumbsDown, ThumbsUp, Undo2, Users,
 } from 'lucide-react'
 import {
   useVisit, useVisitor, useUserBrief, useCancelVisit, useVerifyVisitorId,
@@ -17,9 +17,10 @@ import { HealthDeclView } from '@/components/HealthDeclView'
 import { VisitAttachments } from '@/components/VisitAttachments'
 import { EditVisitModal } from '@/components/EditVisitModal'
 import { formatDateTime } from '@/lib/utils'
+import { vmsRoleLabel } from '@/lib/vmsRoles'
+import { PURPOSES, healthDeclLabel } from '@/lib/visitOptions'
 
-import { Button, Checkbox, Modal, Textarea, Badge, cardClass } from '@uniops/shell'
-import { cn } from '@/lib/utils'
+import { Button, Checkbox, Modal, Spinner, Textarea, Badge, useConfirmDialog, DetailHeader, DetailBackButton, DocAction, Card as ShellCard, CardHeader, CardTitle, CardContent } from '@uniops/shell'
 function getRole(): string | null {
   try {
     for (const key of ['vms-auth', 'portal-auth']) {
@@ -29,6 +30,11 @@ function getRole(): string | null {
     }
     return null
   } catch { return null }
+}
+
+/** Stored codes as the words VMS shows elsewhere (New Visit purpose list, VMS.md VMS-PR-004). Display only. */
+function purposeLabel(code: string): string {
+  return PURPOSES.find((p) => p.value === code)?.label ?? code.replace(/_/g, ' ')
 }
 
 export default function VisitDetailPage() {
@@ -43,6 +49,7 @@ export default function VisitDetailPage() {
   const { data: healthDecls }   = useHealthDeclarations(visitId)
   const { data: myTasks }       = useMyVmsTasks()
   const cancel                  = useCancelVisit(visitId)
+  const dlg                     = useConfirmDialog()
   const verifyId                = useVerifyVisitorId()
   const checkOut                = useCheckOutVisit(visitId)
   const action                  = useVisitAction(visitId ?? '')
@@ -131,10 +138,13 @@ export default function VisitDetailPage() {
     isGmpZone && visit.health_decl_status !== 'failed' && !healthPassed && 'every visitor needs a passing health declaration',
   ].filter(Boolean) as string[]
 
-  const onCancel = () => {
-    if (!confirm('Cancel this visit? Its approval tasks are closed and the Host is notified if it is not you.')) return
-    cancel.mutate(undefined, { onSuccess: () => navigate('/') })
-  }
+  // A failure shows under the buttons, as before.
+  const onCancel = () => dlg.ask({
+    title: 'Cancel visit', tone: 'danger',
+    message: 'Cancel this visit? Its approval tasks are closed and the Host is notified if it is not you.',
+    confirmLabel: 'Cancel visit', cancelLabel: 'Keep visit',
+    onConfirm: () => cancel.mutate(undefined, { onSuccess: () => navigate('/') }),
+  })
 
   const goPrint = (reason?: string) => {
     const qs = reason ? `?reason=${encodeURIComponent(reason)}` : ''
@@ -150,50 +160,96 @@ export default function VisitDetailPage() {
 
   return (
     <div className="max-w-3xl">
-      <BackLink to="/" className="inline-flex items-center gap-1 text-xs text-fg-muted hover:text-fg-secondary">
-        <ArrowLeft className="h-3 w-3" />
-        Back
-      </BackLink>
-
-      <div className="mt-2 flex items-start justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-fg">
-            {visitor ? `${visitor.first_name} ${visitor.last_name}` : `Visit #${visit.id.slice(0, 8)}`}
-            {visit.additional_visitors.length > 0 && (
-              <span className="ml-2 text-sm font-medium text-fg-muted">
-                + {visit.additional_visitors.length} {visit.additional_visitors.length === 1 ? 'companion' : 'companions'}
-              </span>
-            )}
-          </h1>
-          {visitor && (
-            <p className="mt-0.5 text-sm text-fg-muted">{visitor.company_name}</p>
+      {dlg.dialog}
+      <DetailHeader
+        back={<BackLink to="/"><DetailBackButton>Back to Today’s Visits</DetailBackButton></BackLink>}
+        title={<>
+          {visitor ? `${visitor.first_name} ${visitor.last_name}` : `Visit #${visit.id.slice(0, 8)}`}
+          {visit.additional_visitors.length > 0 && (
+            <span className="ml-2 text-sm font-medium text-fg-muted">
+              + {visit.additional_visitors.length} {visit.additional_visitors.length === 1 ? 'companion' : 'companions'}
+            </span>
           )}
-        </div>
-        <div className="flex items-center gap-2">
+        </>}
+        status={<>
           {isVisitOverdue(visit) && <OverdueBadge />}
           <StatusBadge status={visit.status} />
           <AccessAreaBadge area={visit.access_area} />
-        </div>
-      </div>
+        </>}
+        subtitle={visitor && visitor.company_name}
+        actions={<>
+          {!isPendingApproval && !isClosed && isFirstPrint && (
+            <DocAction action="check-in" variant="primary"
+              onClick={() => goPrint()}
+              disabled={!canPrint}
+              title={canPrint ? undefined : `Before printing: ${printBlockers.join('; ')}`}
+            >
+              Print badge &amp; check in
+            </DocAction>
+          )}
+
+          {isCheckedIn && (
+            <>
+              <DocAction action="check-out" variant="primary"
+                onClick={() => setShowCheckoutModal(true)}
+              >
+                Check out
+              </DocAction>
+              <DocAction action="print"
+                onClick={() => setShowReprintModal(true)}
+              >
+                Reprint badge
+              </DocAction>
+            </>
+          )}
+
+          {canEdit && !returnedForEdit && (
+            <DocAction action="edit"
+              onClick={() => setShowEdit(true)}
+            >
+              Edit visit
+            </DocAction>
+          )}
+
+          {isCancellable && canManage && (
+            <DocAction action="cancel"
+              onClick={onCancel}
+              disabled={cancel.isPending}
+              loading={cancel.isPending}
+            >
+              Cancel visit
+            </DocAction>
+          )}
+        </>}
+        error={cancel.error?.message}
+      >
+        {isPendingApproval && !myTaskForThisVisit && !awaitingSubmit && !returnedForEdit ? (
+          <p className="rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-sm text-warning-fg">
+            Awaiting approval — badge cannot print yet.
+          </p>
+        ) : !canPrint && !isPendingApproval && !isClosed && isFirstPrint && printBlockers.length > 0 ? (
+          <p className="text-xs text-fg-muted">Before printing: {printBlockers.join('; ')}.</p>
+        ) : null}
+      </DetailHeader>
 
       <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
-        <Card title="Schedule" icon={<Calendar className="h-4 w-4" />}>
+        <InfoCard title="Schedule" icon={<Calendar className="h-4 w-4" />}>
           <Row label="Planned arrival"   value={formatDateTime(visit.planned_arrival)} />
           <Row label="Planned departure" value={formatDateTime(visit.planned_departure)} />
           <Row label="Actual arrival"    value={formatDateTime(visit.actual_arrival) ?? '—'} />
           <Row label="Actual departure"  value={formatDateTime(visit.actual_departure) ?? '—'} />
-        </Card>
+        </InfoCard>
 
-        <Card title="Visit" icon={<Clock className="h-4 w-4" />}>
-          <Row label="Purpose"  value={visit.visit_purpose.replace(/_/g, ' ')} />
+        <InfoCard title="Visit" icon={<Clock className="h-4 w-4" />}>
+          <Row label="Purpose"  value={purposeLabel(visit.visit_purpose)} />
           <Row label="Host"     value={host?.full_name ?? '—'} />
-          <Row label="Health declaration" value={visit.health_decl_status?.replace(/_/g, ' ') ?? '—'} />
+          <Row label="Health declaration" value={visit.health_decl_status ? healthDeclLabel(visit.health_decl_status) : '—'} />
           <Row label="Vehicle plate" value={visit.vehicle_plate ?? '—'} />
-        </Card>
+        </InfoCard>
       </div>
 
       {visit.ppe_requested && visit.ppe_requested.items.length > 0 && (
-        <Card title="PPE requested by Host" icon={<HardHat className="h-4 w-4" />} className="mt-4">
+        <InfoCard title="PPE requested by Host" icon={<HardHat className="h-4 w-4" />} className="mt-4">
           {visit.ppe_requested.items.map((item) => {
             const allVisitors = [visitor, ...visit.additional_visitors].filter(
               (v): v is NonNullable<typeof v> => v != null,
@@ -232,11 +288,11 @@ export default function VisitDetailPage() {
               ? `Janitor notified ${formatDateTime(visit.ppe_notified_at)}.`
               : 'Janitor will be emailed once the visit is approved.'}
           </p>
-        </Card>
+        </InfoCard>
       )}
 
       {visit.additional_visitors.length > 0 && (
-        <Card title="Companions" icon={<Users className="h-4 w-4" />} className="mt-4">
+        <InfoCard title="Companions" icon={<Users className="h-4 w-4" />} className="mt-4">
           <ul className="divide-y divide-line-subtle text-sm">
             {visit.additional_visitors.map((v) => (
               <li key={v.id} className="flex flex-wrap justify-between gap-2 py-2">
@@ -250,13 +306,13 @@ export default function VisitDetailPage() {
               </li>
             ))}
           </ul>
-        </Card>
+        </InfoCard>
       )}
 
       {visit.notes && (
-        <Card title="Notes" className="mt-4">
+        <InfoCard title="Notes" className="mt-4">
           <p className="whitespace-pre-line text-sm text-fg-secondary">{visit.notes}</p>
-        </Card>
+        </InfoCard>
       )}
 
       {/* Attachments (S2-E / PRD §6.5.6) */}
@@ -266,7 +322,7 @@ export default function VisitDetailPage() {
 
       {/* Badge prints */}
       {prints && prints.length > 0 && (
-        <Card title="Badge prints" className="mt-4">
+        <InfoCard title="Badge prints" className="mt-4">
           <ul className="space-y-1 text-sm">
             {prints.map((p, idx) => (
               <li key={p.id} className="flex flex-wrap justify-between gap-2 py-1.5">
@@ -276,11 +332,14 @@ export default function VisitDetailPage() {
                     <span className="ml-2 text-xs text-fg-muted">({p.reprint_reason})</span>
                   )}
                 </span>
-                <span className="text-xs text-fg-muted">{formatDateTime(p.printed_at)}</span>
+                <span className="text-xs text-fg-muted">
+                  {formatDateTime(p.printed_at)}
+                  {p.printed_by_name && ` by ${p.printed_by_name}`}
+                </span>
               </li>
             ))}
           </ul>
-        </Card>
+        </InfoCard>
       )}
 
       {/* Training + PPE compliance gate (GMP / Lab only) */}
@@ -391,7 +450,7 @@ export default function VisitDetailPage() {
                     passport, etc.). Required before the badge can print (PRD VMS-CI-005).
                   </p>
                 </div>
-                {pending && <Loader2 className="ml-auto h-4 w-4 animate-spin" />}
+                {pending && <Spinner className="ml-auto text-current" />}
               </label>
             )
           })}
@@ -402,17 +461,22 @@ export default function VisitDetailPage() {
       {awaitingSubmit && (
         <div className="mt-6 rounded-lg border border-warning-line bg-warning-soft p-4 text-sm text-warning-fg">
           <p className="font-semibold">Not sent for approval yet</p>
-          <p className="mt-0.5 text-xs">
-            The approval service did not accept this visit when it was created. It is saved, but nobody
-            has been asked to approve it and the badge cannot print until it is submitted.
-          </p>
+          {/* The reason when it is known (PRD 2.1.5, ISS-0406); after a failed Submit it is below. */}
+          {!(visit.approval_submit_error && submit.error) && (
+            <p className="mt-0.5 text-xs">
+              {visit.approval_submit_error
+                ?? 'The approval service did not accept this visit when it was created.'}
+              {' '}The visit is saved, but nobody has been asked to approve it and the badge cannot print
+              until it is submitted.
+            </p>
+          )}
           {canManage && (
             <Button size="sm"
               onClick={() => submit.mutate()}
               disabled={submit.isPending}
               className="mt-3"
+              loading={submit.isPending} icon={<Send className="h-4 w-4" />}
             >
-              {submit.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
               Submit for approval
             </Button>
           )}
@@ -444,8 +508,8 @@ export default function VisitDetailPage() {
                 onClick={() => submit.mutate()}
                 disabled={submit.isPending}
                
+                loading={submit.isPending} icon={<Send className="h-4 w-4" />}
               >
-                {submit.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                 Submit for approval
               </Button>
             </div>
@@ -473,7 +537,7 @@ export default function VisitDetailPage() {
         <div className="mt-6 rounded-lg border border-primary-200 bg-primary-50/40 p-4">
           <p className="flex items-center gap-1.5 text-sm font-semibold text-primary-700">
             <ShieldCheck className="h-4 w-4" />
-            This visit needs your approval ({myTaskForThisVisit.assigned_role.replace(/_/g, ' ')})
+            This visit needs your approval ({vmsRoleLabel(myTaskForThisVisit.assigned_role)})
           </p>
           <p className="mt-0.5 text-xs text-fg-secondary">
             Review the visitor + host + access area, then approve, return for
@@ -505,79 +569,8 @@ export default function VisitDetailPage() {
               Reject
             </Button>
           </div>
-          {action.error && (
-            <p className="mt-2 text-xs text-danger-fg">{action.error.message}</p>
-          )}
         </div>
       )}
-
-      {/* Actions */}
-      <div className="mt-6 flex flex-wrap items-center gap-3">
-        {isPendingApproval && !myTaskForThisVisit && !awaitingSubmit && !returnedForEdit && (
-          <p className="rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-sm text-warning-fg">
-            Awaiting approval — badge cannot print yet.
-          </p>
-        )}
-
-        {!isPendingApproval && !isClosed && isFirstPrint && (
-          <Button size="md"
-            onClick={() => goPrint()}
-            disabled={!canPrint}
-            title={canPrint ? undefined : `Before printing: ${printBlockers.join('; ')}`}
-           
-          >
-            <Printer className="h-4 w-4" />
-            Print badge &amp; check in
-          </Button>
-        )}
-
-        {isCheckedIn && (
-          <>
-            <Button size="md"
-              onClick={() => setShowCheckoutModal(true)}
-             
-            >
-              <LogOut className="h-4 w-4" />
-              Check out
-            </Button>
-            <Button variant="secondary" size="md"
-              onClick={() => setShowReprintModal(true)}
-             
-            >
-              <RotateCw className="h-4 w-4" />
-              Reprint badge
-            </Button>
-          </>
-        )}
-
-        {canEdit && !returnedForEdit && (
-          <Button variant="secondary" size="md"
-            onClick={() => setShowEdit(true)}
-           
-          >
-            <Pencil className="h-4 w-4" />
-            Edit visit
-          </Button>
-        )}
-
-        {isCancellable && canManage && (
-          <Button variant="danger-outline" size="md"
-            onClick={onCancel}
-            disabled={cancel.isPending}
-           
-          >
-            {cancel.isPending
-              ? <Loader2 className="h-4 w-4 animate-spin" />
-              : <X className="h-4 w-4" />}
-            Cancel visit
-          </Button>
-        )}
-      </div>
-
-      {!canPrint && !isPendingApproval && !isClosed && isFirstPrint && printBlockers.length > 0 && (
-        <p className="mt-2 text-xs text-fg-muted">Before printing: {printBlockers.join('; ')}.</p>
-      )}
-      {cancel.error && <p className="mt-2 text-xs text-danger-fg">{cancel.error.message}</p>}
 
       {showEdit && <EditVisitModal visit={visit} onClose={() => setShowEdit(false)} />}
 
@@ -627,6 +620,19 @@ export default function VisitDetailPage() {
           closeOnEscape={false}
           size="full"
           className="max-w-md"
+          footer={<>
+            <Button variant="secondary" size="sm" type="button"
+              onClick={() => { setShowReprintModal(false); setReprintReason('') }}
+            >
+              Cancel
+            </Button>
+            <Button size="sm" type="button"
+              onClick={onReprintSubmit}
+              disabled={!reprintReason.trim()}
+            >
+              Reprint
+            </Button>
+          </>}
         >
           <div>
             <p className="mt-1 text-xs text-fg-muted">
@@ -640,21 +646,6 @@ export default function VisitDetailPage() {
               className="mt-3 w-full"
               autoFocus
             />
-            <div className="mt-4 flex justify-end gap-2">
-              <Button variant="secondary" size="sm"
-                onClick={() => { setShowReprintModal(false); setReprintReason('') }}
-               
-              >
-                Cancel
-              </Button>
-              <Button size="sm"
-                onClick={onReprintSubmit}
-                disabled={!reprintReason.trim()}
-               
-              >
-                Reprint
-              </Button>
-            </div>
           </div>
         </Modal>
       )}
@@ -670,6 +661,30 @@ export default function VisitDetailPage() {
           closeOnEscape={false}
           size="full"
           className="max-w-md"
+          footer={<>
+            <Button variant="secondary" size="sm" type="button"
+              onClick={() => { setApprovalKind(null); setApprovalComment(''); action.reset() }}
+              disabled={action.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={approvalKind === 'approve' ? 'success' : approvalKind === 'reject' ? 'danger' : 'warning'}
+              onClick={() => action.mutate(
+                { action: approvalKind, comment: approvalComment.trim() || undefined },
+                { onSuccess: () => { setApprovalKind(null); setApprovalComment('') } },
+              )}
+              disabled={
+                action.isPending
+                || (approvalKind !== 'approve' && !approvalComment.trim())
+              }
+              loading={action.isPending}
+            >
+              Confirm
+            </Button>
+          </>}
         >
           <div>
             <p className="mt-1 text-xs text-fg-muted">
@@ -689,30 +704,9 @@ export default function VisitDetailPage() {
               className="mt-3 w-full"
               autoFocus
             />
-            <div className="mt-4 flex justify-end gap-2">
-              <Button variant="secondary" size="sm"
-                onClick={() => { setApprovalKind(null); setApprovalComment(''); action.reset() }}
-                disabled={action.isPending}
-               
-              >
-                Cancel
-              </Button>
-              <Button
-                size="sm"
-                variant={approvalKind === 'approve' ? 'success' : approvalKind === 'reject' ? 'danger' : 'warning'}
-                onClick={() => action.mutate(
-                  { action: approvalKind, comment: approvalComment.trim() || undefined },
-                  { onSuccess: () => { setApprovalKind(null); setApprovalComment('') } },
-                )}
-                disabled={
-                  action.isPending
-                  || (approvalKind !== 'approve' && !approvalComment.trim())
-                }
-              >
-                {action.isPending && <Loader2 className="h-3 w-3 animate-spin" />}
-                Confirm
-              </Button>
-            </div>
+            {action.error && (
+              <p className="mt-3 text-xs text-danger-fg">{action.error.message}</p>
+            )}
           </div>
         </Modal>
       )}
@@ -722,19 +716,15 @@ export default function VisitDetailPage() {
 
 // ── Bits ────────────────────────────────────────────────────────────────────-
 
-function Card({
+/** A titled block of the visit: the Shell card with its title row. */
+function InfoCard({
   title, icon, children, className,
-}: { title?: string; icon?: React.ReactNode; children: React.ReactNode; className?: string }) {
+}: { title: string; icon?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
-    <div className={cn(cardClass({ inset: true }), 'p-4', className)}>
-      {title && (
-        <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-fg-muted">
-          {icon}
-          {title}
-        </div>
-      )}
-      <div className="divide-y divide-line-subtle">{children}</div>
-    </div>
+    <ShellCard inset className={className}>
+      <CardHeader><CardTitle icon={icon}>{title}</CardTitle></CardHeader>
+      <CardContent className="divide-y divide-line-subtle py-3">{children}</CardContent>
+    </ShellCard>
   )
 }
 

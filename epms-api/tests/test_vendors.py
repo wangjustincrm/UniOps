@@ -61,6 +61,8 @@ async def test_create_vendor_duplicate_code(admin_client):
     # mdm (the owner) enforces exact-code uniqueness
     resp = await admin_client.post(URL, json=_payload(code="VND-DUP-01"))
     assert resp.status_code == 409
+    # Plain words, not mdm-api's "mdm-api error 409: Partner code ..." (ISS-0420)
+    assert resp.json()["detail"] == "A vendor with POID 'VND-DUP-01' already exists."
 
 
 @pytest.mark.asyncio

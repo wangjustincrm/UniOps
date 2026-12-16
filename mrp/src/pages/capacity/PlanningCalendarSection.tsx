@@ -14,17 +14,13 @@
 // a planner assume flipping this dropdown reshapes an existing plan.
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Loader2 } from 'lucide-react'
-import { Button, Radio, Select, Card } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { AlertTriangle } from 'lucide-react'
+import { Button, Radio, Select, Card, errorText } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import {
   capacityApi, WEEK_CALENDAR_MODES, WEEK_CALENDAR_MODE_DESCRIPTION, WEEK_START_DOWS,
   WEEK_START_DOW_LABEL, type WeekCalendarMode, type WeekStartDow,
 } from './capacityApi'
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
 
 const MODE_LABEL: Record<WeekCalendarMode, string> = {
   iso_thursday: 'ISO / Thursday (default)',
@@ -69,7 +65,7 @@ export function PlanningCalendarSection({ canWrite }: { canWrite: boolean }) {
       await queryClient.invalidateQueries({ queryKey: ['mrp-params'] })
     },
     onError: (err) => {
-      setSubmitError(errMsg(err, 'Could not save the planning calendar mode — please retry.'))
+      setSubmitError(errorText(err, 'Could not save the planning calendar mode — please retry.', isApiError))
     },
   })
 
@@ -107,7 +103,7 @@ export function PlanningCalendarSection({ canWrite }: { canWrite: boolean }) {
     },
     onError: (err) => {
       setDowNote(null)
-      setDowError(errMsg(err, 'Could not save the week start day — please retry.'))
+      setDowError(errorText(err, 'Could not save the week start day — please retry.', isApiError))
     },
   })
 
@@ -130,7 +126,7 @@ export function PlanningCalendarSection({ canWrite }: { canWrite: boolean }) {
         {WEEK_CALENDAR_MODES.map((mode) => (
           <label
             key={mode}
-            className="flex min-h-[44px] cursor-pointer items-start gap-2 rounded-md border border-line px-3 py-2 text-sm has-[:checked]:border-primary-300 has-[:checked]:bg-primary-50"
+            className="flex cursor-pointer items-start gap-2 rounded-md border border-line px-3 py-2 text-sm has-[:checked]:border-primary-300 has-[:checked]:bg-primary-50"
           >
             <Radio
              
@@ -152,11 +148,11 @@ export function PlanningCalendarSection({ canWrite }: { canWrite: boolean }) {
       {canWrite && (
         <div className="mt-3 flex items-center gap-2">
           <Button
-            type="button" size="sm" className="min-h-[44px]"
+            type="button" size="sm"
             onClick={handleSave}
             disabled={selected === null || selected === currentMode || mutation.isPending}
+            loading={mutation.isPending}
           >
-            {mutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Save
           </Button>
           {savedNote && <p role="status" className="text-xs text-success-fg">{savedNote}</p>}
@@ -187,7 +183,6 @@ export function PlanningCalendarSection({ canWrite }: { canWrite: boolean }) {
               setDowNote(null)
             }}
             disabled={!canWrite || paramsQuery.isLoading || dowMutation.isPending}
-            className="min-h-[44px]"
           >
             {WEEK_START_DOWS.map((dow) => (
               <option key={dow} value={dow}>{WEEK_START_DOW_LABEL[dow]}</option>
@@ -196,11 +191,11 @@ export function PlanningCalendarSection({ canWrite }: { canWrite: boolean }) {
 
           {canWrite && (
             <Button
-              type="button" size="sm" className="min-h-[44px]"
+              type="button" size="sm"
               onClick={handleSaveDow}
               disabled={selectedDow === null || selectedDow === currentDow || dowMutation.isPending}
+              loading={dowMutation.isPending}
             >
-              {dowMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               Save
             </Button>
           )}

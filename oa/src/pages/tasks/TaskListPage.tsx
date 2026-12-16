@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Segmented, Select, Badge, type BadgeTone } from '@uniops/shell'
+import { Button, Segmented, Select, Badge, type BadgeTone, EmptyState } from '@uniops/shell'
 import {
   CheckCircle2, Clock, AlertTriangle, ArrowRight,
-  Inbox, Receipt, RotateCcw, Banknote, RefreshCw,
+  Inbox, Receipt, RotateCcw, Banknote, RefreshCw, ChevronDown, ChevronRight,
 } from 'lucide-react'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { api } from '@/lib/api'
@@ -193,20 +193,10 @@ function TaskCard({ task }: { task: OaTaskItem }) {
 
 // ── Empty state ───────────────────────────────────────────────────────────────
 
-function EmptyState({ tab }: { tab: Tab }) {
-  const messages: Record<Tab, { heading: string; sub: string }> = {
-    all: { heading: 'All caught up', sub: 'No pending OA items.' },
-    action: { heading: 'Nothing needs your action', sub: 'No approvals, revisions, or payments pending.' },
-    mine: { heading: 'No submissions in progress', sub: 'Your submitted items will appear here.' },
-  }
-  const { heading, sub } = messages[tab]
-  return (
-    <div className="flex flex-col items-center justify-center py-16 text-center">
-      <Inbox className="h-10 w-10 text-fg-faint mb-3" />
-      <p className="text-base font-medium text-fg-muted">{heading}</p>
-      <p className="mt-1 text-sm text-fg-muted">{sub}</p>
-    </div>
-  )
+const EMPTY_MESSAGES: Record<Tab, { title: string; description: string }> = {
+  all: { title: 'All caught up', description: 'No pending OA items.' },
+  action: { title: 'Nothing needs your action', description: 'No approvals, revisions, or payments pending.' },
+  mine: { title: 'No submissions in progress', description: 'Your submitted items will appear here.' },
 }
 
 // ── Page ──────────────────────────────────────────────────────────────────────
@@ -214,6 +204,14 @@ function EmptyState({ tab }: { tab: Tab }) {
 export default function TaskListPage() {
   const [tab, setTab] = useState<Tab>('all')
   const [docTypeFilter, setDocTypeFilter] = useState('all')
+  // Group headers collapse, as in the EPMS Task Inbox (EPMS.md: "group headers
+  // collapse"). Keys of the collapsed groups; all open by default.
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+  const toggleGroup = (key: string) => setCollapsed((s) => {
+    const next = new Set(s)
+    if (next.has(key)) next.delete(key); else next.add(key)
+    return next
+  })
 
   const { data, isLoading } = useQuery<OaTaskListResponse>({
     queryKey: ['oa-tasks'],
@@ -325,7 +323,7 @@ export default function TaskListPage() {
             key: t.value,
             label: <>{t.label}
               {t.value === 'action' && actionCount > 0 && (
-                <span className="ml-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-2xs font-semibold text-fg-on-accent">
+                <span className="ml-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-fill px-1 text-2xs font-semibold text-fg-on-accent-fill">
                   {actionCount}
                 </span>
               )}
@@ -361,24 +359,38 @@ export default function TaskListPage() {
           ))}
         </div>
       ) : filtered.length === 0 ? (
-        <EmptyState tab={tab} />
+        <EmptyState icon={<Inbox />} {...EMPTY_MESSAGES[tab]} />
       ) : (
         <div className="flex flex-col gap-6">
-          {groups.map(group => (
+          {groups.map(group => {
+            const isCollapsed = collapsed.has(group.key)
+            return (
             <section key={group.key}>
-              <div className="mb-2 flex items-center gap-2">
+              <Button
+                variant="subtle"
+                size="sm"
+                onClick={() => toggleGroup(group.key)}
+                aria-expanded={!isCollapsed}
+                className="-ml-2 mb-2 gap-2 px-2"
+              >
+                {isCollapsed
+                  ? <ChevronRight className="h-4 w-4 text-fg-muted" />
+                  : <ChevronDown className="h-4 w-4 text-fg-muted" />}
                 <h3 className="text-sm font-semibold text-fg-secondary">{group.label}</h3>
                 <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-surface-sunken px-1.5 text-2xs font-semibold text-fg-muted">
                   {group.items.length}
                 </span>
-              </div>
-              <div className="flex flex-col gap-3">
-                {group.items.map(task => (
-                  <TaskCard key={task.id} task={task} />
-                ))}
-              </div>
+              </Button>
+              {!isCollapsed && (
+                <div className="flex flex-col gap-3">
+                  {group.items.map(task => (
+                    <TaskCard key={task.id} task={task} />
+                  ))}
+                </div>
+              )}
             </section>
-          ))}
+            )
+          })}
         </div>
       )}
     </div>

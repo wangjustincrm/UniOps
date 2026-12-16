@@ -5,7 +5,7 @@
  * equipment (comma-separated), room_type, open_time_start, open_time_end
  */
 import { useState, useRef } from 'react'
-import { Upload, Loader2, AlertCircle, CheckCircle2, FileSpreadsheet } from 'lucide-react'
+import { Upload, AlertCircle, CheckCircle2, FileSpreadsheet } from 'lucide-react'
 import { useAdminImportRooms } from '@/services/api'
 
 import { Button, ChoiceCard, FileInput, Modal, Badge } from '@uniops/shell'
@@ -59,6 +59,23 @@ export function RoomImportModal({ onClose }: Props) {
       size="full"
       className="max-w-lg"
       bodyClassName="p-0"
+      footer={<>
+        <Button variant="secondary" size="sm"
+          type="button"
+          onClick={onClose}
+        >
+          Close
+        </Button>
+        <Button size="sm"
+          type="button"
+          onClick={handleUpload}
+          disabled={!file || importMut.isPending}
+          loading={importMut.isPending}
+          icon={<Upload className="h-3.5 w-3.5" />}
+        >
+          Upload
+        </Button>
+      </>}
     >
         <div className="px-6 py-4 space-y-4">
           {/* Template hint */}
@@ -130,30 +147,6 @@ export function RoomImportModal({ onClose }: Props) {
               )}
             </div>
           )}
-        </div>
-
-        {/* Footer */}
-        <div className="flex justify-end gap-2 px-6 py-4 border-t border-line">
-          <Button variant="secondary" size="sm"
-            type="button"
-            onClick={onClose}
-           
-          >
-            Close
-          </Button>
-          <Button size="sm"
-            type="button"
-            onClick={handleUpload}
-            disabled={!file || importMut.isPending}
-           
-          >
-            {importMut.isPending ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Upload className="h-3.5 w-3.5" />
-            )}
-            Upload
-          </Button>
         </div>
     </Modal>
   )

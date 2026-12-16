@@ -7,7 +7,7 @@
  * would point the assistant at whatever id happened to be in the URL.
  */
 import { describe, it, expect } from 'vitest'
-import { bottomBarLift, deriveContext } from './AssistantMount'
+import { bottomBarLift, clearRowsLift, deriveContext } from './AssistantMount'
 
 const ID = '7c1f2a3b-4d5e-4f60-8a91-b2c3d4e5f607'
 
@@ -88,5 +88,57 @@ describe('bottomBarLift (ISS-0227)', () => {
 
   it('ignores a hidden bar', () => {
     expect(bottomBarLift([{ top: 0, right: 0, height: 0 }], desktop)).toBe(0)
+  })
+})
+
+describe('clearRowsLift (ISS-0272)', () => {
+  // The width it was reported at. The button's box at rest: x 1464-1512, y 728-776.
+  const desktop = { width: 1536, height: 800 }
+  const row = (top: number, right = 1480, height = 32, left = 300) =>
+    ({ top, bottom: top + height, left, right, height })
+
+  it('stays put when no form button is under it', () => {
+    expect(clearRowsLift([], 0, desktop)).toBe(0)
+  })
+
+  it('rises above the Resolve Exception buttons when they are under it', () => {
+    const lift = clearRowsLift([row(735)], 0, desktop)
+    expect(lift).toBe(65)
+    // 24px above the row, like above a review bar.
+    expect(desktop.height - lift - 24).toBeLessThan(735)
+  })
+
+  it('also when only a corner of the row is under it', () => {
+    expect(clearRowsLift([row(770)], 0, desktop)).toBe(30)
+    expect(clearRowsLift([row(700)], 0, desktop)).toBe(100)
+  })
+
+  it('stays put while the row is above it or below the window edge', () => {
+    expect(clearRowsLift([row(600)], 0, desktop)).toBe(0)
+    expect(clearRowsLift([row(780)], 0, desktop)).toBe(0)
+    expect(clearRowsLift([row(1200)], 0, desktop)).toBe(0)
+  })
+
+  it('ignores a row that ends left of it (a page with a right column)', () => {
+    expect(clearRowsLift([row(735, 1160)], 0, desktop)).toBe(0)
+  })
+
+  it('ignores a row of a tab that is not on screen', () => {
+    expect(clearRowsLift([{ top: 0, bottom: 0, left: 0, right: 0, height: 0 }], 0, desktop)).toBe(0)
+  })
+
+  it('goes on above the next row when it would land on that', () => {
+    // Match Invoice: "Match to agreement", then "Cancel" under it.
+    expect(clearRowsLift([row(735), row(690)], 0, desktop)).toBe(110)
+    expect(clearRowsLift([row(690), row(735)], 0, desktop)).toBe(110)
+  })
+
+  it('starts from the review bar when one is shown', () => {
+    expect(clearRowsLift([row(735)], 61, desktop)).toBe(61)
+    expect(clearRowsLift([row(660)], 61, desktop)).toBe(140)
+  })
+
+  it('never leaves the window', () => {
+    expect(clearRowsLift([row(10, 1480, 780)], 0, desktop)).toBe(0)
   })
 })

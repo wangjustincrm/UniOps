@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { collectionNotesWithLines, serviceAcceptanceNotes, serviceHasIssues } from './grNotes'
+import { collectionNotesWithLines, linesNotedAtCollection, serviceAcceptanceNotes, serviceHasIssues } from './grNotes'
 
 describe('service Has Issues on GR Detail (ISS-0179)', () => {
   it('is read back from the acceptance notes Confirm Service Completion wrote', () => {
@@ -14,6 +14,19 @@ describe('service Has Issues on GR Detail (ISS-0179)', () => {
     expect(serviceHasIssues({ gr_type: 'service', collection_notes: ok })).toBe(false)
     expect(serviceHasIssues({ gr_type: 'service', collection_notes: null })).toBe(false)
     expect(serviceHasIssues({ gr_type: 'physical', collection_notes: 'x — Issues noted: y' })).toBe(false)
+  })
+})
+
+describe('the Service Completion Date is kept in the notes (ISS-0385)', () => {
+  it('leads the notes in the YYYY-MMM-DD form', () => {
+    expect(serviceAcceptanceNotes('Pump serviced and tested', null, '2026-12-10'))
+      .toBe('Service completed on 2026-DEC-10. Pump serviced and tested')
+  })
+
+  it('keeps the Has Issues marker readable after the date', () => {
+    const notes = serviceAcceptanceNotes('Pump serviced', 'one seal leaks', '2026-12-10')
+    expect(notes).toBe('Service completed on 2026-DEC-10. Pump serviced — Issues noted: one seal leaks')
+    expect(serviceHasIssues({ gr_type: 'service', collection_notes: notes })).toBe(true)
   })
 })
 
@@ -37,5 +50,25 @@ describe('Collect Goods line conditions go into the collection notes (ISS-0185, 
     expect(collectionNotesWithLines('', [
       { description: 'pump', condition: 'good', notes: 'old note', recordedCondition: 'damaged' },
     ])).toBe('Line conditions at collection: pump: Good')
+  })
+})
+
+describe('GR Detail Issues counts the lines noted at collection (ISS-0272)', () => {
+  const physical = (collection_notes: string | null) => ({ gr_type: 'physical', collection_notes })
+
+  it('counts each line the Collect Goods page noted as Discrepancy or Damaged', () => {
+    const notes = collectionNotesWithLines('Picked up at dock 3', [
+      { description: 'test tape', condition: 'discrepancy', notes: 'box torn; one roll short', recordedCondition: 'good' },
+      { description: 'pump: 2"', condition: 'good', notes: '', recordedCondition: 'damaged' },
+      { description: 'glue', condition: 'damaged', notes: '', recordedCondition: 'good' },
+    ])
+    expect(linesNotedAtCollection(physical(notes!))).toBe(2)
+  })
+
+  it('is 0 when nothing was noted, only Good was noted, or for a service GR', () => {
+    expect(linesNotedAtCollection(physical(null))).toBe(0)
+    expect(linesNotedAtCollection(physical('Damaged box at the door'))).toBe(0)
+    expect(linesNotedAtCollection(physical('Line conditions at collection: pump: Good'))).toBe(0)
+    expect(linesNotedAtCollection({ gr_type: 'service', collection_notes: 'Line conditions at collection: x: Damaged' })).toBe(0)
   })
 })

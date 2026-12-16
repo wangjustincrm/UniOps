@@ -9,11 +9,15 @@ import { RecordEditForm } from './data-maintenance/RecordEditForm'
 import { DeleteConfirm } from './data-maintenance/DeleteConfirm'
 import { Button } from '@uniops/shell'
 
+// EPMS and OA both list "Payment Application" under the key "pa", so a key alone
+// does not name one entry.
+const entityId = (e: EntitySchema) => `${e.system}:${e.key}`
+
 export default function DataMaintenance() {
   const { user } = useAuthStore()
   const perms = useRolePermissions().data?.permissions
   const { data: entities, isLoading } = useAdminEntities()
-  const [activeKey, setActiveKey] = useState<string>('')
+  const [activeId, setActiveId] = useState<string>('')
   const [editing, setEditing] = useState<Record<string, unknown> | null>(null)
   const [deleting, setDeleting] = useState<Record<string, unknown> | null>(null)
 
@@ -26,7 +30,7 @@ export default function DataMaintenance() {
 
   if (isLoading) return <p className="p-6 text-fg-muted">Loading…</p>
 
-  const active: EntitySchema | undefined = entities?.find((e) => e.key === (activeKey || entities[0]?.key))
+  const active: EntitySchema | undefined = entities?.find((e) => entityId(e) === activeId) ?? entities?.[0]
   const systems = Array.from(new Set((entities ?? []).map((e) => e.system)))
 
   return (
@@ -41,9 +45,9 @@ export default function DataMaintenance() {
           <div key={sys} className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-medium text-fg-muted">{sys.toUpperCase()}</span>
             {entities!.filter((e) => e.system === sys).map((e) => (
-              <Button key={e.key} size="sm" variant={active?.key === e.key ? 'primary' : 'subtle'}
-                aria-pressed={active?.key === e.key} onClick={() => setActiveKey(e.key)}
-                className={active?.key === e.key ? undefined : 'bg-surface-sunken'}>
+              <Button key={e.key} size="sm" variant={active === e ? 'primary' : 'subtle'}
+                aria-pressed={active === e} onClick={() => setActiveId(entityId(e))}
+                className={active === e ? undefined : 'bg-surface-sunken'}>
                 {e.label}
               </Button>
             ))}

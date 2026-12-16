@@ -27,6 +27,8 @@ import uuid
 
 from psycopg2.extras import register_uuid
 
+from app.services.task_titles import task_title
+
 # uuid.UUID -> Postgres uuid. service.py registers this too, but this module is
 # also reached on its own (the failed-run path opens its own connection), and an
 # unregistered adapter fails at INSERT time with "can't adapt type 'UUID'".
@@ -112,8 +114,8 @@ def _vendor_gap_text(gap) -> tuple[str, str]:
     code = gap.get("supplier_code") or "(none)"
     name = gap.get("supplier_name")
     who = f"{code} ({name})" if name else code
-    title = (f"NC order {number} was not imported — ERP supplier {who} "
-             f"has no vendor in EPMS")
+    title = task_title("Import ERP Vendor", number, f"ERP supplier {who} "
+                       f"has no vendor in EPMS")
     lines = [
         f"The NC purchase sync skipped {number}: its ERP supplier {who} has no "
         f"matching vendor in EPMS, so the order cannot be mirrored.",
@@ -138,7 +140,7 @@ def _vendor_gap_text(gap) -> tuple[str, str]:
 
 
 def _collision_text(number) -> tuple[str, str]:
-    title = f"NC order {number} was not imported — no free document number"
+    title = task_title("Resolve NC Sync Error", number, "no free document number")
     body = (
         f"The NC purchase sync skipped {number}: every candidate document number "
         f"({number}, {number}-2, {number}-3, ...) is already held by another "
@@ -205,7 +207,7 @@ def record_run_failure(cur, run_id, message, created_by) -> None:
         "This task closes on its own after the next successful run."
     )
     _upsert_task(cur, existing, task_type=FAILURE_TASK, number=RUN_FAILURE_KEY,
-                 title="NC purchase sync run failed", description=body,
+                 title=task_title("Resolve NC Sync Error", None, "NC purchase sync run failed"), description=body,
                  run_id=run_id, created_by=created_by, priority="urgent")
 
 

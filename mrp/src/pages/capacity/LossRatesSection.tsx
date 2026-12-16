@@ -12,9 +12,9 @@
 // of that buys packaging nobody needs.
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Loader2 } from 'lucide-react'
-import { Button, Input, Card } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { AlertTriangle } from 'lucide-react'
+import { Button, Input, Card, errorText } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { capacityApi } from './capacityApi'
 
 const RAW_KEY = 'raw_material_loss_rate'
@@ -28,10 +28,6 @@ function asPercent(value: unknown): string {
   // system does not know yet.
   if (typeof value !== 'number') return ''
   return String(Math.round(value * 10000) / 100)
-}
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
 }
 
 export function LossRatesSection({ canWrite }: { canWrite: boolean }) {
@@ -69,7 +65,7 @@ export function LossRatesSection({ canWrite }: { canWrite: boolean }) {
     },
     onError: (err) => {
       setNote(null)
-      setError(errMsg(err, 'Could not save the loss rate — please retry.'))
+      setError(errorText(err, 'Could not save the loss rate — please retry.', isApiError))
     },
   })
 
@@ -104,11 +100,11 @@ export function LossRatesSection({ canWrite }: { canWrite: boolean }) {
           <span className="text-sm text-fg-muted">%</span>
           {canWrite && (
             <Button
-              type="button" size="sm" className="min-h-[44px]"
+              type="button" size="sm"
               disabled={!dirty || mutation.isPending}
               onClick={() => save(key)}
+              loading={mutation.isPending}
             >
-              {mutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               Save
             </Button>
           )}

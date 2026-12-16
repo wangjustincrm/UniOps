@@ -1,14 +1,16 @@
 import { useState } from 'react'
 import {
   FileText, ShoppingCart, PackageCheck, Receipt, CreditCard,
-  PiggyBank, Store, Download, Loader2, AlertCircle,
+  PiggyBank, Store, Download, AlertCircle,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn, todayISO } from '@/lib/utils'
 import { downloadCsv } from '@/lib/api'
 import { useVendors } from '@/hooks/useVendors'
 import { useCostCenters } from '@/hooks/useCostCenters'
-import { useConfig } from '@/hooks/useConfig'
+import { useConfig, useRolePermissions } from '@/hooks/useConfig'
+import { useAuthStore } from '@/stores/auth.store'
+import { dateRangeParams, visibleReports, type ReportKey } from '@/lib/reportCentre'
 
 import { Checkbox, Input, Select, Card } from '@uniops/shell'
 // ─── Shared filter state types ────────────────────────────────────────────────
@@ -153,10 +155,9 @@ function ReportCard({
             <AlertCircle className="h-3.5 w-3.5 shrink-0" />{error}
           </span>
         ) : <span />}
-        <Button size="sm" onClick={onDownload} disabled={loading} className="ml-auto">
-          {loading
-            ? <><Loader2 className="h-3.5 w-3.5 animate-spin" />Exporting…</>
-            : <><Download className="h-3.5 w-3.5" />Export CSV</>}
+        <Button size="sm" onClick={onDownload} disabled={loading} loading={loading}
+          icon={<Download className="h-3.5 w-3.5" />} className="ml-auto">
+          {loading ? 'Exporting…' : 'Export CSV'}
         </Button>
       </div>
     </Card>
@@ -177,7 +178,7 @@ function PrReport() {
   const handleDownload = async () => {
     setLoading(true); setError(null)
     try {
-      const params: Params = { ...dates, status: status || undefined, cost_center_id: costCenterId || undefined }
+      const params: Params = { ...dateRangeParams(dates), status: status || undefined, cost_center_id: costCenterId || undefined }
       await downloadCsv('/reports/pr', params, `pr-report-${todayISO()}.csv`)
     } catch (e) { setError((e as Error).message) }
     finally { setLoading(false) }
@@ -213,7 +214,7 @@ function PoReport() {
   const handleDownload = async () => {
     setLoading(true); setError(null)
     try {
-      const params: Params = { ...dates, status: status || undefined, po_type: poType ? Number(poType) : undefined, vendor_id: vendorId || undefined }
+      const params: Params = { ...dateRangeParams(dates), status: status || undefined, po_type: poType ? Number(poType) : undefined, vendor_id: vendorId || undefined }
       await downloadCsv('/reports/po', params, `po-report-${todayISO()}.csv`)
     } catch (e) { setError((e as Error).message) }
     finally { setLoading(false) }
@@ -253,7 +254,7 @@ function GrReport() {
   const handleDownload = async () => {
     setLoading(true); setError(null)
     try {
-      const params: Params = { ...dates, status: status || undefined, gr_type: grType || undefined }
+      const params: Params = { ...dateRangeParams(dates), status: status || undefined, gr_type: grType || undefined }
       await downloadCsv('/reports/gr', params, `gr-report-${todayISO()}.csv`)
     } catch (e) { setError((e as Error).message) }
     finally { setLoading(false) }
@@ -289,7 +290,7 @@ function InvoiceReport() {
   const handleDownload = async () => {
     setLoading(true); setError(null)
     try {
-      const params: Params = { ...dates, status: status || undefined, vendor_id: vendorId || undefined }
+      const params: Params = { ...dateRangeParams(dates), status: status || undefined, vendor_id: vendorId || undefined }
       await downloadCsv('/reports/invoices', params, `invoice-report-${todayISO()}.csv`)
     } catch (e) { setError((e as Error).message) }
     finally { setLoading(false) }
@@ -323,7 +324,7 @@ function PaReport() {
   const handleDownload = async () => {
     setLoading(true); setError(null)
     try {
-      const params: Params = { ...dates, status: status || undefined, pa_type: paType || undefined, vendor_id: vendorId || undefined }
+      const params: Params = { ...dateRangeParams(dates), status: status || undefined, pa_type: paType || undefined, vendor_id: vendorId || undefined }
       await downloadCsv('/reports/pa', params, `pa-report-${todayISO()}.csv`)
     } catch (e) { setError((e as Error).message) }
     finally { setLoading(false) }
@@ -415,22 +416,34 @@ function VendorReport() {
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
+const REPORT_CARDS: Record<ReportKey, React.ComponentType> = {
+  pr: PrReport,
+  po: PoReport,
+  gr: GrReport,
+  invoices: InvoiceReport,
+  pa: PaReport,
+  budget: BudgetReport,
+  vendors: VendorReport,
+}
+
 export default function ReportCentrePage() {
+  // Only the cards this person may use (ISS-0361).
+  const role = useAuthStore((s) => s.user?.role)
+  const permsQuery = useRolePermissions()
+  const cards = permsQuery.isLoading ? [] : visibleReports(role, permsQuery.data?.permissions)
+
   return (
-    <div className="flex flex-col gap-6 p-6 max-w-5xl mx-auto">
+    <div className="flex flex-col gap-6 max-w-5xl">
       <div>
         <h1 className="text-xl font-semibold text-fg">Report Centre</h1>
-        <p className="text-sm text-fg-muted mt-1">Export data as CSV for each module. Apply filters to narrow the export scope.</p>
+        <p className="text-sm text-fg-muted mt-1">Export data as CSV for each module. Apply filters to narrow the export scope. Each file contains the records you can open in EPMS.</p>
       </div>
 
       <div className={cn('grid gap-5', 'grid-cols-1 lg:grid-cols-2')}>
-        <PrReport />
-        <PoReport />
-        <GrReport />
-        <InvoiceReport />
-        <PaReport />
-        <BudgetReport />
-        <VendorReport />
+        {cards.map((key) => {
+          const ReportPanel = REPORT_CARDS[key]
+          return <ReportPanel key={key} />
+        })}
       </div>
     </div>
   )

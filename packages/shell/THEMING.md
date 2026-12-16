@@ -10,8 +10,8 @@
 | id | 显示名 | 说明 |
 |---|---|---|
 | `uniops` | UniOps | 默认主题(青绿主色),定义在 `tokens.css` 的 `@theme` |
-| `crm` | CRM | Canada Royal Milk:牛奶白底色、Logo 石板海军蓝(`#202C5C`,取自最新版 Logo)作侧栏和主色色阶、枫叶红(`#C20F2F` 提亮为 `#E8475F`)只作侧栏当前项指示条;信息色改青蓝以区别于海军蓝。`themes/crm.css` |
-| `fresh` | Fresh | 清新：用户给定的雾青 `#75C1C4` + 冷灰 `#B2BBBE`。主色色阶以雾青为 400(按钮 600 `#2F7C80`、链接 700 `#286C70`),冷灰为中性 300;**浅雾青侧栏**(`#A6D6D8` 底、深色字、白色圆角选中块);圆角整体大一档、阴影更柔;登录页品牌区保持深青(`hero`)。`themes/fresh.css` |
+| `crm` | CRM | Canada Royal Milk:牛奶白底色、Logo 石板海军蓝(`#202C5C`,取自最新版 Logo)作侧栏和主色色阶、枫叶红(`#C20F2F` 提亮为 `#E8475F`)只作侧栏当前项指示条;中性灰为不带蓝调的冷灰(灰字 600 `#4E5561`),和海军蓝链接分得开;信息色为天蓝(`#0369A1`,浅底 `#F0F9FF`),比海军蓝亮，不用青色;`primary-50` 稍加海军蓝，浅主色卡片不像禁用(ISS-0303)。`themes/crm.css` |
+| `fresh` | Fresh | 清新：用户给定的雾青 `#75C1C4` + 冷灰 `#B2BBBE`。主色色阶以雾青为 400(焦点环 600 `#2F7C80`、链接 700 `#286C70`;主按钮、助手按钮等实心强调色用侧栏同色 `#A6D6D8` 配深青字 900 `#1C484A`(悬停 300 `#8ED0D2`)),冷灰为中性 300;**浅雾青侧栏**(`#A6D6D8` 底、深青字 800、白色圆角选中块);卡片、输入框、顶栏带一点雾青，不是纯白;圆角整体大一档、阴影更柔;登录页品牌区保持深青(`hero`)。`themes/fresh.css` |
 
 ---
 
@@ -54,6 +54,8 @@
 
 做法：先定 600(品牌色本身，白字够对比),再向两端各铺 4~5 档，亮度均匀递进。
 
+**实心强调色**(ccent-fill、ccent-fill-hover、ccent-fill-active、g-on-accent-fill):主按钮、分页当前页、助手圆形按钮和提问气泡用这一组。默认等于 ccent + g-on-accent(深色底白字);浅色侧栏的主题(如 Fresh)可以改成浅底深字，g-on-accent-fill 在 ccent-fill 和 ccent-fill-hover 上都要 ≥ 4.5:1。焦点环、开关、描边按钮仍用 ccent,在白底上 ≥ 3:1。(ISS-0278)
+
 ### 2.2 中性灰 `neutral-50 … 900`
 
 决定整站的"冷暖"。文字三档必须达标：
@@ -63,7 +65,7 @@
 | `fg` 正文 | 900 | 白底、canvas 上 ≥ 4.5:1 |
 | `fg-secondary` 次要文字 | 600 | 白底、浅灰底(surface-subtle)上 ≥ 4.5:1 |
 | `fg-muted` 弱化文字 | 500 | **白底和浅灰底上都 ≥ 4.5:1**(最容易不达标的一档) |
-| `fg-faint` 图标、占位 | 400 | 白底上 ≥ 3:1;不能用于正文 |
+| `fg-faint` 图标、占位 | 400 | 白底上 ≥ 3:1;不能用于正文和按钮文字(行内删除按钮 `danger-ghost` 平时用 `fg-muted`,悬停变红,ISS-0307) |
 | `line-subtle / line / line-strong` | 100 / 200 / 300 | 只用于线和框 |
 | `surface-subtle / sunken / strong` | 50 / 100 / 200 | 悬停行、内嵌底、轨道 |
 
@@ -106,7 +108,7 @@
 4. 验收(全部要过):
    - `node scripts/theme-contrast.mjs <id>` —— 所有文字/底色组合 ≥ WCAG AA,输出全 `ok`
    - `cd packages/shell && npx vitest run`
-   - `node scripts/ui-guard.mjs`
+   - `node scripts/ui-guard.mjs` —— 其中 `hand-accent-fill` 一项统计页面里手写的实心强调色(同一个 class 里有 `bg-primary-600/700` 和 `text-white`),只许减少;请改用 `<Button>` 或 `bg-accent-fill` / `hover:bg-accent-fill-hover` / `text-fg-on-accent-fill`,它们跟主题走(ISS-0302)
    - 本地打开各模块，用户菜单切到新主题，至少看：登录页、各模块首页/看板、一个长列表(状态徽章)、
      一个详情页(卡片、提示框)、一个表单(输入框报错/警示状态)、一个弹窗、侧栏选中项、打印预览(Ctrl+P)
 5. 单独一个 `feat(shell): theme <id>` 提交，发布(8 个前端都要重建)。

@@ -351,23 +351,40 @@ async def test_service_po_confirmed_before_place_order_ends_fully_received(admin
 
 
 @pytest.mark.asyncio
-async def test_service_gr_reject_only_after_acknowledge(admin_client, test_engine):
-    """GR-S-005 (ISS-0121, ISS-0179): a service GR can be rejected only in
-    collection_pending; from pending_ack the refusal is a 409 with a message
-    (the confirm page now offers Reject only in collection_pending). Reject
-    sets rejected and closes the GR's tasks."""
+def _linked_lines(po):
+    # Lines linked to the PO line, so a confirmed GR counts on it (and a
+    # rejected one visibly does not).
+    return [{"po_line_id": po["line_items"][0]["id"], "description": "Hydraulic Pump",
+             "qty_ordered": "2", "qty_received": "2", "unit": "EA", "unit_price": "350.00",
+             "condition": "good"}]
+
+
+async def _po_received_qty(engine, po_id):
+    from app.models.po import PoLineItem
+    factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    async with factory() as db:
+        line = (await db.execute(_select(PoLineItem).where(
+            PoLineItem.po_id == _uuid.UUID(po_id)))).scalar_one()
+        return float(line.received_qty)
+
+
+@pytest.mark.asyncio
+async def test_service_gr_reject_from_pending_ack(admin_client, test_engine):
+    """ISS-0121, product decision 18/11/2026: a service GR is confirmed in one
+    step from pending_ack and never reaches collection_pending, so Reject
+    Service is allowed from pending_ack too (GR-S-005 to be updated). Notes are
+    required; the GR becomes rejected, its tasks close, and nothing is counted
+    on the PO (the invoice cannot be matched and paid against it)."""
     po, _ = await _make_issued_po(admin_client, test_engine, "VND-GR-SVC-REJ", po_type=4)
-    gr = await _create_gr(admin_client, po["id"])
+    gr = await _create_gr(admin_client, po["id"], line_items=_linked_lines(po))
     assert gr["status"] == "pending_ack"
+    assert await _open_requester_tasks(test_engine, gr["id"])   # the owner's confirm task
 
-    r = await admin_client.post(f"{GR_URL}/{gr['id']}/action",
-                                json={"action": "reject", "collection_notes": "Not done at all"})
-    assert r.status_code == 409
-    assert "collection_pending" in r.json()["detail"]
-
-    r = await admin_client.post(f"{GR_URL}/{gr['id']}/action", json={"action": "acknowledge"})
-    assert r.json()["status"] == "collection_pending"
-    assert await _open_requester_tasks(test_engine, gr["id"])   # confirm_service_gr
+    # Notes are required.
+    for notes in (None, "   "):
+        r = await admin_client.post(f"{GR_URL}/{gr['id']}/action",
+                                    json={"action": "reject", "collection_notes": notes})
+        assert r.status_code == 409 and "Notes are required" in r.json()["detail"]
 
     r = await admin_client.post(f"{GR_URL}/{gr['id']}/action",
                                 json={"action": "reject", "collection_notes": "Not done at all"})
@@ -375,6 +392,46 @@ async def test_service_gr_reject_only_after_acknowledge(admin_client, test_engin
     assert r.json()["status"] == "rejected"
     assert r.json()["collection_notes"] == "Not done at all"
     assert await _open_requester_tasks(test_engine, gr["id"]) == []
+    assert await _po_received_qty(test_engine, po["id"]) == 0.0
+
+    # A rejected GR cannot be confirmed afterwards; the vendor's redo is a new GR.
+    r = await admin_client.post(f"{GR_URL}/{gr['id']}/action", json={"action": "confirm"})
+    assert r.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_service_gr_reject_after_acknowledge_still_works(admin_client, test_engine):
+    """GR-S-005 as before: rejecting from collection_pending is unchanged."""
+    po, _ = await _make_issued_po(admin_client, test_engine, "VND-GR-SVC-REJ2", po_type=4)
+    gr = await _create_gr(admin_client, po["id"], line_items=_linked_lines(po))
+    r = await admin_client.post(f"{GR_URL}/{gr['id']}/action", json={"action": "acknowledge"})
+    assert r.json()["status"] == "collection_pending"
+    r = await admin_client.post(f"{GR_URL}/{gr['id']}/action",
+                                json={"action": "reject", "collection_notes": "Not done at all"})
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "rejected"
+    assert await _open_requester_tasks(test_engine, gr["id"]) == []
+    assert await _po_received_qty(test_engine, po["id"]) == 0.0
+
+
+@pytest.mark.asyncio
+async def test_physical_or_finished_gr_cannot_be_rejected(admin_client, test_engine):
+    """Reject stays a service-GR action, and only while it awaits confirmation."""
+    po, _ = await _make_issued_po(admin_client, test_engine, "VND-GR-PHY-REJ", po_type=3)
+    gr = await _create_gr(admin_client, po["id"])
+    assert gr["gr_type"] == "physical"
+    r = await admin_client.post(f"{GR_URL}/{gr['id']}/action",
+                                json={"action": "reject", "collection_notes": "Wrong goods"})
+    assert r.status_code == 409
+
+    po2, _ = await _make_issued_po(admin_client, test_engine, "VND-GR-SVC-DONE", po_type=4)
+    svc = await _create_gr(admin_client, po2["id"], line_items=_linked_lines(po2))
+    r = await admin_client.post(f"{GR_URL}/{svc['id']}/action", json={"action": "confirm"})
+    assert r.json()["status"] == "confirmed"
+    r = await admin_client.post(f"{GR_URL}/{svc['id']}/action",
+                                json={"action": "reject", "collection_notes": "Too late"})
+    assert r.status_code == 409
+    assert await _po_received_qty(test_engine, po2["id"]) == 2.0
 
 
 # ── GR on a PO with no linked PR (imported POs) ────────────────────────────────

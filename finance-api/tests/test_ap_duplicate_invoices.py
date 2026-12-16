@@ -464,7 +464,7 @@ async def test_task_failure_does_not_poison_the_transaction(db_session, seeded):
 # ── API ──────────────────────────────────────────────────────────────────────
 
 def _h(role="ap_clerk"):
-    tok = jwt.encode({"sub": str(uuid.uuid4()), "role": role, "full_name": "Test Clerk",
+    tok = jwt.encode({"type": "access", "sub": str(uuid.uuid4()), "role": role, "full_name": "Test Clerk",
                       "exp": datetime.now(timezone.utc).timestamp() + 3600},
                      settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     return {"Authorization": f"Bearer {tok}"}

@@ -16,7 +16,7 @@
  * header), so each page renders its own heading in `children` instead.
  */
 import { useState, type ReactNode } from 'react'
-import { useSidebarCollapsed } from '@uniops/shell'
+import { usePortalSidebarCollapsed } from '@/lib/sidebarCollapsed'
 import { useAuthStore } from '@/store/auth'
 import { EPMS_URL, OA_URL, VMS_URL, FINANCE_URL, BOOKING_URL, encodeSession } from '@/lib/api'
 import { useRolePermissions } from '@/hooks/useRolePermissions'
@@ -33,14 +33,16 @@ export function PortalPageLayout({ activeKey, children }: PortalPageLayoutProps)
   const auth = useAuthStore()
   const perms = useRolePermissions().data?.permissions
   const [mobileOpen, setMobileOpen] = useState(false)
-  const [collapsed, toggleCollapsed] = useSidebarCollapsed('portal.sidebar.collapsed')
+  const [collapsed, toggleCollapsed] = usePortalSidebarCollapsed()
 
   const session = auth.token && auth.user
     ? encodeSession(auth.token, auth.refreshToken ?? '', auth.user)
     : ''
 
   const epmsHref = session ? `${EPMS_URL}/dashboard#__session=${session}` : EPMS_URL
-  const oaHref   = session ? `${OA_URL}/pa#__session=${session}`           : OA_URL
+  // OA lands on its Task Inbox (/tasks); /pa is the retired Payment Application
+  // route (PORTAL.md PL-006, ISS-0306 point 6).
+  const oaHref   = session ? `${OA_URL}/tasks#__session=${session}`        : OA_URL
   const vmsHref  = session ? `${VMS_URL}/#__session=${session}`            : VMS_URL
   // Land on Finance root — matches PortalHome (the Finance app redirects to the
   // first page the user can access rather than deep-linking to a gated route).

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ChangeEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Loader2, CreditCard, AlertTriangle, ArrowLeft } from 'lucide-react'
+import { CreditCard, AlertTriangle, ArrowLeft } from 'lucide-react'
 import { BackLink } from '@/components/BackLink'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -10,9 +10,9 @@ import {
   useCreateFreightPa, useFreightAccess, useFreightCarriers, useFreightInvoice, useFreightInvoiceDetails,
   useFreightInvoices,
 } from '@/hooks/useFreight'
-import { TH_CLS, cents, errorMessage, num } from '@/pages/freight/freightUi'
+import { cents, num } from '@/pages/freight/freightUi'
 
-import { Checkbox, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
+import { Checkbox, Select, TBody, THead, Table, TableScroll, Td, Textarea, Th, Tr, Card, LoadingState, errorText } from '@uniops/shell'
 /** New PA → Freight payment (/pa/new?source=freight[&invoice=<id>]): matched
  *  courier invoices of one carrier, split over cost centres, become one draft
  *  Freight PA. Gated like the API on epms.freight.manage. */
@@ -30,7 +30,7 @@ export function FreightPaCreate({ preselectInvoiceId }: { preselectInvoiceId: st
         </div>
       </div>
       {isLoading ? (
-        <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-fg-faint" /></div>
+        <LoadingState />
       ) : access?.manage ? (
         <FreightPaForm preselectInvoiceId={preselectInvoiceId} />
       ) : (
@@ -107,7 +107,7 @@ function FreightPaForm({ preselectInvoiceId }: { preselectInvoiceId: string | nu
       { invoice_ids: selectedIds, title: title.trim() || null, notes: notes.trim() || null },
       {
         onSuccess: (pa) => navigate(`/pa/${pa.id}`),
-        onError: (e) => setError(errorMessage(e, 'Could not create the PA')),
+        onError: (e) => setError(errorText(e, 'Could not create the PA', (e) => e instanceof Error)),
       },
     )
   }
@@ -127,23 +127,25 @@ function FreightPaForm({ preselectInvoiceId }: { preselectInvoiceId: string | nu
         {!carrierId ? (
           <div className="py-16 text-center text-sm text-fg-muted">Choose a carrier to see its invoices ready for payment</div>
         ) : isPending ? (
-          <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-fg-faint" /></div>
+          <LoadingState />
         ) : ready.length === 0 ? (
           <div className="py-16 text-center">
             <p className="text-sm font-medium text-fg-muted">Nothing ready to pay</p>
             <p className="text-xs text-fg-muted mt-1">Finalise the matching on a courier invoice first (Invoices page)</p>
           </div>
         ) : (
+          // ISS-0322: on a narrow window the invoice table scrolls sideways (Tax and Total stay reachable) instead of being cut off
+          <TableScroll scroll="x" bare>
           <Table density="compact">
             <THead>
-              <Tr className="bg-surface-subtle">
-                <Th className={cn(TH_CLS, 'w-10')}>
+              <Tr>
+                <Th className="w-10">
                   <Checkbox aria-label="Select all"
                     checked={ready.length > 0 && ready.every((i) => selected.has(i.id))}
                     onChange={(e) => setSelected(e.target.checked ? new Set(ready.map((i) => i.id)) : new Set())} />
                 </Th>
                 {['Invoice #', 'Invoice Date', 'Due Date', 'Amount', 'Tax', 'Total'].map((h) => (
-                  <Th key={h} className={cn(TH_CLS, ['Amount', 'Tax', 'Total'].includes(h) && 'text-right')}>{h}</Th>
+                  <Th key={h} align={['Amount', 'Tax', 'Total'].includes(h) ? 'right' : undefined}>{h}</Th>
                 ))}
               </Tr>
             </THead>
@@ -171,6 +173,7 @@ function FreightPaForm({ preselectInvoiceId }: { preselectInvoiceId: string | nu
               })}
             </TBody>
           </Table>
+          </TableScroll>
         )}
       </Card>
 
@@ -180,11 +183,11 @@ function FreightPaForm({ preselectInvoiceId }: { preselectInvoiceId: string | nu
           {selectedIds.length === 0 ? (
             <p className="text-xs text-fg-muted">Tick one or more invoices.</p>
           ) : details.isLoading ? (
-            <div className="flex justify-center py-4"><Loader2 className="h-5 w-5 animate-spin text-fg-faint" /></div>
+            <LoadingState className="py-4" />
           ) : (
             <Table density="compact">
               <THead>
-                <Tr className="text-fg-muted">
+                <Tr>
                   <Th>Cost center</Th>
                   <Th align="right">Amount</Th>
                   <Th align="right">Tax</Th>
@@ -231,7 +234,7 @@ function FreightPaForm({ preselectInvoiceId }: { preselectInvoiceId: string | nu
               className="w-full resize-none" />
           </div>
           {error && <p className="rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg">{error}</p>}
-          <Button onClick={submit} disabled={createPa.isPending || selectedIds.length === 0 || currencies.size > 1} className="gap-2">
+          <Button data-assistant-clear onClick={submit} disabled={createPa.isPending || selectedIds.length === 0 || currencies.size > 1} className="gap-2">
             <CreditCard className="h-4 w-4" />
             {createPa.isPending ? 'Creating…' : 'Create Freight PA'}
           </Button>

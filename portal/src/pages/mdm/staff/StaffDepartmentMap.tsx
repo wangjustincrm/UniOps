@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { SortTh, useSortableRows, Select, TBody, THead, Table, Td, Tr, Card } from '@uniops/shell'
+import { SortTh, useSortableRows, Select, TBody, THead, Table, Td, Tr, Card, ClampText, TableScroll } from '@uniops/shell'
 import { mdmApi } from '@/lib/api'
 import { StaffShell, useStaffPerm, type Department } from './shared'
 
@@ -8,8 +8,10 @@ interface MapRow {
   adp_department: string; employees: number; department_id: string | null
   choose_per_employee: boolean; mapped: boolean
 }
-type Key = 'adp_department' | 'employees' | 'mapped'
+type Key = 'adp_department' | 'employees' | 'department'
 const CHOOSE = '__choose__'
+const CHOOSE_LABEL = 'Choose per employee'
+const UNMAPPED_LABEL = 'Unmapped'
 
 export default function StaffDepartmentMap() {
   const qc = useQueryClient()
@@ -23,10 +25,13 @@ export default function StaffDepartmentMap() {
   const { data: depts } = useQuery<{ items: Department[] }>({
     queryKey: ['portal-departments'], queryFn: () => mdmApi.get('/departments'),
   })
+  // The text the row's select shows: what the column sorts by (EPMS.md UI-SORT-002).
+  const departmentText = (r: MapRow) => (r.choose_per_employee ? CHOOSE_LABEL
+    : depts?.items.find((d) => d.id === r.department_id)?.name ?? UNMAPPED_LABEL)
   const { rows, sort, onSort } = useSortableRows<MapRow, Key>(data?.items ?? [], {
     adp_department: (r) => r.adp_department,
     employees: (r) => r.employees,
-    mapped: (r) => (r.mapped ? 1 : 0),
+    department: departmentText,
   })
 
   const save = async (row: MapRow, value: string) => {
@@ -53,25 +58,25 @@ export default function StaffDepartmentMap() {
       {error && <p className="mb-3 text-sm text-danger-fg">{error}</p>}
       {notice && <p className="mb-3 text-sm text-primary-700">{notice}</p>}
       <Card className="overflow-hidden">
-        <div className="max-h-[calc(100vh-280px)] overflow-auto">
-          <Table>
+        <TableScroll bare maxHeight="max-h-[calc(100vh-280px)]">
+          <Table fit>
             <THead><Tr>
               <SortTh label="ADP Department" sortKey="adp_department" sort={sort} onSort={onSort} />
               <SortTh label="Employees" sortKey="employees" sort={sort} onSort={onSort} />
-              <SortTh label="UniOps Department" sortKey="mapped" sort={sort} onSort={onSort} />
+              <SortTh label="UniOps Department" sortKey="department" sort={sort} onSort={onSort} />
             </Tr></THead>
             <TBody>
               {rows.map((r) => (
                 <Tr key={r.adp_department}>
-                  <Td>{r.adp_department || '(empty)'}</Td>
+                  <Td><ClampText>{r.adp_department || '(empty)'}</ClampText></Td>
                   <Td>{r.employees}</Td>
                   <Td>
                     <Select disabled={!can('employee.edit') || busy}
                       aria-label={`UniOps department for ${r.adp_department || 'empty'}`}
                       value={r.choose_per_employee ? CHOOSE : r.department_id ?? ''}
                       onChange={(e) => save(r, e.target.value)}>
-                      <option value="">Unmapped</option>
-                      <option value={CHOOSE}>Choose per employee</option>
+                      <option value="">{UNMAPPED_LABEL}</option>
+                      <option value={CHOOSE}>{CHOOSE_LABEL}</option>
                       {depts?.items.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                     </Select>
                   </Td>
@@ -80,7 +85,7 @@ export default function StaffDepartmentMap() {
             </TBody>
           </Table>
           {!data?.items.length && <p className="py-8 text-center text-sm text-fg-muted">ADP departments appear here once a roster has been uploaded.</p>}
-        </div>
+        </TableScroll>
       </Card>
     </StaffShell>
   )

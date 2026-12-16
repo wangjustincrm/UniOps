@@ -195,3 +195,29 @@ async def test_pending_step_without_delegation_or_person(test_engine, workflow):
         ("submit", 0, uuid.uuid4(), None, T0)])
     await _open_task(test_engine, cid2, None, role="finance_bp")
     assert (await _status(cid2, owner2))[0]["approver_name"] is None
+
+
+@pytest.mark.asyncio
+async def test_cancelled_draft_has_no_pending_step(test_engine, workflow):
+    """ISS-0327: a draft cancelled by its creator. The engine leaves
+    approval_step_idx at 0; step 1 must not read "current" (Send reminder)."""
+    cid, owner = await _seed(test_engine, status="cancelled", step_idx=0, events=[
+        ("cancel", 0, uuid.uuid4(), None, T0),
+    ])
+    steps = await _status(cid, owner)
+    assert [s["state"] for s in steps] == ["waiting"] * 4
+
+
+@pytest.mark.asyncio
+async def test_cancelled_after_return_keeps_earlier_approvals(test_engine, workflow):
+    """Returned at step 2 after step 1 approved, then cancelled: step 1 stays
+    approved, nothing is pending."""
+    admin = uuid.uuid4()
+    cid, owner = await _seed(test_engine, status="cancelled", step_idx=0, events=[
+        ("submit", 0, uuid.uuid4(), None, T0),
+        ("approve", 0, admin, "ok", T0 + timedelta(minutes=1)),
+        ("return", 1, admin, "fix it", T0 + timedelta(minutes=2)),
+        ("cancel", 0, uuid.uuid4(), None, T0 + timedelta(minutes=3)),
+    ])
+    steps = await _status(cid, owner)
+    assert [s["state"] for s in steps] == ["approved", "waiting", "waiting", "waiting"]

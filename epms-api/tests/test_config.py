@@ -73,6 +73,31 @@ async def test_update_security_settings(admin_client):
 
 
 @pytest.mark.asyncio
+async def test_blank_clears_expiry_logo_and_tagline(admin_client):
+    """ISS-0420: blank Password Expiry means never (PWD-002), Remove logo removes
+    it, an emptied tagline stays empty (§5.2). Other fields sent as null are
+    still ignored, and a field not sent is left alone."""
+    await admin_client.patch(CONFIG_URL, json={
+        "name": "Clear Corp", "tagline": "Old line", "password_expiry_days": 45,
+        "logo_data_url": "data:image/png;base64,AAAA", "logo_file_name": "logo.png",
+    })
+    r = await admin_client.patch(CONFIG_URL, json={
+        "password_expiry_days": None, "logo_data_url": None, "logo_file_name": None,
+        "tagline": "", "name": None,
+    })
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["password_expiry_days"] is None
+    assert data["logo_data_url"] is None
+    assert data["logo_file_name"] is None
+    assert data["tagline"] == ""
+    assert data["name"] == "Clear Corp"          # null on a required field: ignored
+
+    r = await admin_client.patch(CONFIG_URL, json={"mfa_enabled": True})
+    assert r.json()["password_expiry_days"] is None   # not sent: unchanged
+
+
+@pytest.mark.asyncio
 async def test_update_workflow_config(admin_client):
     # over_budget_mode lives on BudgetAdminConfig — see test_update_budget_admin_config.
     r = await admin_client.patch(CONFIG_URL, json={
@@ -147,6 +172,23 @@ async def test_partial_update_preserves_other_fields(admin_client):
     data = r.json()
     assert data["name"] == "PreserveTest Corp"   # still preserved
     assert data["tagline"] == "New tagline"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field,label", [
+    ("name", "Company name is required."),
+    ("delivery_address", "Delivery address is required."),
+])
+@pytest.mark.parametrize("blank", ["", "   "])
+async def test_blank_name_or_delivery_address_refused(admin_client, field, label, blank):
+    """ISS-0431: both are required (PORTAL §5.2, EPMS PO-007); blank is refused, nothing saved."""
+    await admin_client.patch(CONFIG_URL, json={"name": "Keep Corp", "delivery_address": "1 Keep St"})
+    r = await admin_client.patch(CONFIG_URL, json={field: blank})
+    assert r.status_code == 422
+    assert label in r.text
+    data = (await admin_client.patch(CONFIG_URL, json={"tagline": "t"})).json()
+    assert data["name"] == "Keep Corp"
+    assert data["delivery_address"] == "1 Keep St"
 
 
 # ── Per-module taglines ──────────────────────────────────────────────────────

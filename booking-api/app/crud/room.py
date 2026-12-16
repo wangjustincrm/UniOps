@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, time, timezone
 
 from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
@@ -11,6 +11,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.room import MeetingRoom
 from app.models.booking import Booking
 from app.schemas.room import RoomCreate, RoomUpdate
+
+
+def opening_hours_error(start: time | None, end: time | None) -> str | None:
+    """Message when a room's own opening hours cannot work (ISS-0407); None if fine.
+    A blank side follows the module default (BK-ROOM-04)."""
+    if start is not None and end is not None and start >= end:
+        return "Open Time Start must be earlier than Open Time End."
+    return None
 
 
 async def create_room(db: AsyncSession, data: RoomCreate) -> MeetingRoom:
@@ -73,7 +81,8 @@ async def change_room_status(
     """Update room status and count affected future confirmed bookings."""
     room.status = status
     if notes is not None:
-        room.notes = notes
+        # The box opens with the room's current note, so empty = cleared (ISS-0407).
+        room.notes = notes or None
     await db.flush()
 
     now = datetime.now(timezone.utc)

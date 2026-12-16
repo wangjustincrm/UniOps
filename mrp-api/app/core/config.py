@@ -62,6 +62,10 @@ class Settings(BaseSettings):
     IDENTITY_API_URL: str = "http://localhost:8009"
     IDENTITY_API_TIMEOUT_SECONDS: float = 10.0
 
+    # ── AI Assistant ─────────────────────────────────────────────────────────
+    # Whether this service answers POST /assistant-data/answer/{name} at all.
+    ASSISTANT_ANSWERS_ENABLED: bool = False
+
     # ── WMS (Flux) Oracle read-only connection ──────────────────────────────────
     # The Flux WMS Oracle server is <=11g — python-oracledb's thin mode refuses
     # to connect to it (DPY-3010), so mrp-api's WMS sync must use thick mode via

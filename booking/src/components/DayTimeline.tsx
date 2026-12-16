@@ -8,8 +8,7 @@
  *   day        — "YYYY-MM-DD" string; used to detect today + filter bookings
  */
 import type { BookingSlimOut } from '@/lib/types'
-import { cn, formatTime, todayISO, zonedParts } from '@/lib/utils'
-import { zonedToISO } from '@/lib/tz'
+import { cn, formatTime, todayISO, wallClockToISO, zonedParts } from '@/lib/utils'
 
 interface Props {
   openStart: string | null | undefined
@@ -37,8 +36,8 @@ export function DayTimeline({ openStart, openEnd, bookings, day }: Props) {
   if (spanMin <= 0) return null
 
   // Filter bookings that overlap this day (the plant's day, not the browser's)
-  const dayStart = new Date(zonedToISO(day, '00:00'))
-  const dayEnd   = new Date(new Date(zonedToISO(day, '23:59')).getTime() + 59_000)
+  const dayStart = new Date(wallClockToISO(day, '00:00'))
+  const dayEnd   = new Date(new Date(wallClockToISO(day, '23:59')).getTime() + 59_000)
   const dayBookings = bookings.filter((b) => {
     const s = new Date(b.starts_at)
     const e = new Date(b.ends_at)
@@ -114,13 +113,15 @@ export function DayTimeline({ openStart, openEnd, bookings, day }: Props) {
               title={tooltip}
               className={cn(
                 'absolute top-0.5 bottom-0.5 rounded-sm',
-                'bg-primary-700/70 hover:bg-primary-700/90 transition-colors',
+                // Filled accent + its own text colour (ISS-0302): in Fresh the fill
+                // is light, so white text would not read.
+                'bg-accent-fill hover:bg-accent-fill-hover transition-colors',
               )}
               style={{ left: `${left}%`, width: `${Math.max(width, 0.5)}%` }}
             >
               {width > 8 && (
                 <span className="absolute inset-0 flex items-center px-1 overflow-hidden">
-                  <span className="text-2xs text-white font-medium truncate leading-none">
+                  <span className="text-2xs text-fg-on-accent-fill font-medium truncate leading-none">
                     {b.title}
                   </span>
                 </span>
@@ -138,12 +139,6 @@ export function DayTimeline({ openStart, openEnd, bookings, day }: Props) {
             <div className="absolute -top-0.5 -translate-x-1/2 h-1.5 w-1.5 rounded-full bg-danger-solid" />
           </div>
         )}
-      </div>
-
-      {/* Open hours label */}
-      <div className="mt-1 flex justify-between text-2xs text-fg-muted">
-        <span>{openStart?.slice(0, 5) ?? '08:00'}</span>
-        <span>{openEnd?.slice(0, 5) ?? '20:00'}</span>
       </div>
     </div>
   )

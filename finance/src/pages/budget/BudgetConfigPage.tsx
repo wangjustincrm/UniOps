@@ -2,15 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  Check, Loader2, CheckCircle2, AlertCircle,
+  Check,
   Gauge, ShieldAlert, Layers, ExternalLink,
   Calendar, Plus, X, Search, Pencil, Trash2, Building2,
   Wallet, Upload, Download,
 } from 'lucide-react'
-import { SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, Card } from '@uniops/shell'
+import { ActionMessage, SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
+import { canOpenBudgetConfig } from '@/lib/budgetConfigAccess'
 import { epmsApi, mdmApi, budgetApi, budgetUpload, EPMS_URL, encodeSession } from '@/lib/api'
-import { cn, todayISO } from '@/lib/utils'
+import { cn, formatAmount, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -86,26 +87,11 @@ function SectionCard({
   )
 }
 
-function Toast({ ok, msg }: { ok: boolean; msg: string }) {
-  return (
-    <div className={cn(
-      'flex items-center gap-2 rounded-lg px-3 py-2 text-sm',
-      ok ? 'bg-success-soft text-success-fg' : 'bg-danger-soft text-danger-fg',
-    )}>
-      {ok ? <CheckCircle2 className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
-      {msg}
-    </div>
-  )
-}
-
 function SaveButton({ loading, label = 'Save Changes' }: { loading: boolean; label?: string }) {
   return (
     <Button size="md"
       type="submit"
-      disabled={loading}
-     
-    >
-      {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+      disabled={loading} loading={loading} icon={<Check className="h-4 w-4" />}>
       {loading ? 'Saving…' : label}
     </Button>
   )
@@ -209,16 +195,16 @@ function CompanyConfigSection() {
 
   useEffect(() => {
     if (!cfg?.budget_admin_config) return
-    // Merge stored partial onto defaults so legacy rows missing the new
-    // available_fiscal_years field still render a sensible editor state.
+    // Merge stored partial onto defaults. The year list is shown as stored:
+    // an empty (or missing) list is the real "no fiscal years" state that
+    // blocks plan creation (BCFG-001, ISS-0420), not a cue to show defaults.
     const stored = cfg.budget_admin_config
     setForm({
       ...DEFAULT_BUDGET_ADMIN_CONFIG,
       ...stored,
-      available_fiscal_years:
-        Array.isArray(stored.available_fiscal_years) && stored.available_fiscal_years.length > 0
-          ? [...stored.available_fiscal_years].sort((a, b) => a - b)
-          : DEFAULT_AVAILABLE_FISCAL_YEARS,
+      available_fiscal_years: Array.isArray(stored.available_fiscal_years)
+        ? [...stored.available_fiscal_years].sort((a, b) => a - b)
+        : [],
     })
   }, [cfg?.budget_admin_config])
 
@@ -264,7 +250,6 @@ function CompanyConfigSection() {
           ? `Budget Config saved. ${moved} over-budget PR(s) already in approval were updated.`
           : 'Budget Config saved.',
       })
-      setTimeout(() => setToast(null), 3500)
     } catch (err: any) {
       setToast({ ok: false, msg: err.message ?? 'Save failed' })
     }
@@ -391,7 +376,7 @@ function CompanyConfigSection() {
       {/* Save */}
       <div className="flex items-center gap-3">
         <SaveButton loading={save.isPending} />
-        {toast && <Toast {...toast} />}
+        {toast && <ActionMessage tone={toast.ok ? 'success' : 'error'} onDismiss={() => setToast(null)}>{toast.msg}</ActionMessage>}
       </div>
     </form>
   )
@@ -427,7 +412,7 @@ function DecompositionSettingsSection() {
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
-const CC_MANAGE_ROLES = new Set(['system_admin', 'finance_manager', 'ap_clerk'])
+// Who opens the page: lib/budgetConfigAccess (shared with the Finance menu).
 
 // ── 期初 (opening balance) import section ─────────────────────────────────────
 
@@ -579,10 +564,7 @@ function OpeningBalanceSection() {
           <Button size="xs"
             type="button"
             disabled={!ccId || busy}
-            onClick={() => fileRef.current?.click()}
-           
-          >
-            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+            onClick={() => fileRef.current?.click()} loading={busy} icon={<Upload className="h-3.5 w-3.5" />}>
             {busy ? 'Importing…' : 'Import CSV'}
           </Button>
           <FileInput
@@ -597,15 +579,13 @@ function OpeningBalanceSection() {
           </span>
         </div>
 
-        {error && <Toast ok={false} msg={error} />}
+        {error && <ActionMessage tone="error" onDismiss={() => setError(null)}>{error}</ActionMessage>}
         {result && (
-          <Toast
-            ok={result.errors.length === 0}
-            msg={
-              `${result.rows_created} created · ${result.rows_updated} updated` +
-              (result.errors.length > 0 ? ` · ${result.errors.length} error(s): ${result.errors.slice(0, 3).join('; ')}` : '')
-            }
-          />
+          // Errors here mean the import was done in part: a warning, not a failure.
+          <ActionMessage tone={result.errors.length === 0 ? 'success' : 'warning'} onDismiss={() => setResult(null)}>
+            {`${result.rows_created} created · ${result.rows_updated} updated` +
+              (result.errors.length > 0 ? ` · ${result.errors.length} error(s): ${result.errors.slice(0, 3).join('; ')}` : '')}
+          </ActionMessage>
         )}
 
         {/* Current opening preview */}
@@ -613,12 +593,12 @@ function OpeningBalanceSection() {
           <div className="rounded-lg border border-line overflow-hidden">
             <div className="flex items-center justify-between bg-surface-subtle px-3 py-2 text-xs text-fg-secondary">
               <span>{openingItems.length} opening row{openingItems.length !== 1 ? 's' : ''} for this scope</span>
-              <span className="font-mono font-medium">Total: {openingTotal.toLocaleString('en-CA', { style: 'currency', currency: 'CAD' })}</span>
+              <span className="font-mono font-medium">Total: {formatAmount(openingTotal, 'CAD')}</span>
             </div>
-            <div className="max-h-56 overflow-y-auto">
-              <Table density="compact">
-                <THead className="sticky top-0">
-                  <Tr className="text-fg-muted">
+            <TableScroll bare maxHeight="max-h-56">
+              <Table density="compact" fit>
+                <THead>
+                  <Tr>
                     <Th>Account</Th>
                     <Th>Month</Th>
                     <Th align="right">Amount</Th>
@@ -628,18 +608,20 @@ function OpeningBalanceSection() {
                   {openingItems.map((r) => (
                     <Tr key={`${r.account_id}-${r.month}`}>
                       <Td>
-                        <span className="font-mono text-fg-muted mr-1">{r.account_code}</span>
-                        <span className="text-fg-secondary">{r.account_name}</span>
+                        <ClampText className="min-w-40" title={`${r.account_code ?? ''} ${r.account_name ?? ''}`.trim()}>
+                          <span className="font-mono text-fg-muted mr-1">{r.account_code}</span>
+                          <span className="text-fg-secondary">{r.account_name}</span>
+                        </ClampText>
                       </Td>
-                      <Td className="text-fg-secondary">{OPENING_MONTHS[r.month - 1] ?? r.month}</Td>
-                      <Td align="right" className="font-mono text-fg-secondary">
-                        {Number(r.amount).toLocaleString('en-CA', { style: 'currency', currency: 'CAD' })}
+                      <Td className="whitespace-nowrap text-fg-secondary">{OPENING_MONTHS[r.month - 1] ?? r.month}</Td>
+                      <Td align="right" className="whitespace-nowrap font-mono text-fg-secondary">
+                        {formatAmount(Number(r.amount), 'CAD')}
                       </Td>
                     </Tr>
                   ))}
                 </TBody>
               </Table>
-            </div>
+            </TableScroll>
           </div>
         )}
       </div>
@@ -653,7 +635,15 @@ export default function BudgetConfigPage() {
   if (!user) return <Navigate to="/login" replace />
   // Page now hosts Cost Centers management (open to finance roles) plus the
   // existing admin-only sections (gated below at section level).
-  if (!CC_MANAGE_ROLES.has(user.role)) return <Navigate to="/" replace />
+  // Without one of those roles the page says so instead of silently sending the
+  // user elsewhere (ISS-0306); the menu already hides it from them.
+  if (!canOpenBudgetConfig(user.role)) {
+    return (
+      <PortalChromeLayout activeKey="portal:/budget/config" title="Budget Config">
+        <p className="text-sm text-fg-muted">You don't have access to Budget Config.</p>
+      </PortalChromeLayout>
+    )
+  }
   const isAdmin = user.role === 'system_admin'
 
   // Deep-link to Catalog page (Catalog CRUD lives in EPMS frontend).
@@ -811,7 +801,7 @@ function CostCentersSection() {
         </div>
       </div>
 
-      {error && <div className="mb-3"><Toast ok={false} msg={error} /></div>}
+      {error && <div className="mb-3"><ActionMessage tone="error" onDismiss={() => setError('')}>{error}</ActionMessage></div>}
 
       <div className="mb-3 flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-2 flex-1 flex-wrap">
@@ -876,14 +866,15 @@ function CostCentersSection() {
         ) : !filtered.length ? (
           <div className="py-10 text-center text-sm text-fg-muted">No cost centers found.</div>
         ) : (
-          <Table density="compact">
+          <TableScroll scroll="x" bare>
+          <Table density="compact" fit>
             <THead>
-              <Tr className="bg-surface-subtle">
-                <SortTh label="Cost Center" sortKey="name" sort={ccSort.sort} onSort={ccSort.onSort} className="px-4 py-2.5 text-left text-2xs font-semibold text-fg-muted" />
-                <SortTh label="Code" sortKey="code" sort={ccSort.sort} onSort={ccSort.onSort} className="px-4 py-2.5 text-left text-2xs font-semibold text-fg-muted" />
-                <SortTh label="Department" sortKey="department" sort={ccSort.sort} onSort={ccSort.onSort} className="px-4 py-2.5 text-left text-2xs font-semibold text-fg-muted" />
-                <SortTh label="Status" sortKey="status" sort={ccSort.sort} onSort={ccSort.onSort} className="px-4 py-2.5 text-left text-2xs font-semibold text-fg-muted w-24" />
-                <Th className="w-24" />
+              <Tr>
+                <SortTh label="Cost Center" sortKey="name" sort={ccSort.sort} onSort={ccSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+                <SortTh label="Code" sortKey="code" sort={ccSort.sort} onSort={ccSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+                <SortTh label="Department" sortKey="department" sort={ccSort.sort} onSort={ccSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+                <SortTh label="Status" sortKey="status" sort={ccSort.sort} onSort={ccSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted w-24" />
+                <Th pin="end" className="w-24" />
               </Tr>
             </THead>
             <TBody>
@@ -894,18 +885,18 @@ function CostCentersSection() {
                     <Td className="font-medium text-fg">
                       <div className="flex items-center gap-2.5">
                         <Building2 className="h-4 w-4 text-primary-600 shrink-0" />
-                        {cc.name}
+                        <ClampText className="min-w-40">{cc.name}</ClampText>
                       </div>
                     </Td>
-                    <Td><Badge size="sm" className="font-mono">{cc.code}</Badge></Td>
-                    <Td className="text-xs text-fg-secondary">{dept ? dept.name : cc.department_name || <span className="text-fg-faint">—</span>}</Td>
+                    <Td className="whitespace-nowrap"><Badge size="sm" className="font-mono">{cc.code}</Badge></Td>
+                    <Td className="text-xs text-fg-secondary">{dept ? <ClampText className="min-w-32">{dept.name}</ClampText> : cc.department_name ? <ClampText className="min-w-32">{cc.department_name}</ClampText> : <span className="text-fg-faint">—</span>}</Td>
                     <Td>
                       <Badge size="sm" variant={cc.is_active ? 'success' : 'neutral'}>
                         {cc.is_active ? 'Active' : 'Inactive'}
                       </Badge>
                     </Td>
-                    <Td>
-                      <div className="flex items-center justify-end gap-1">
+                    <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
+                      <TableActions align="end" className="gap-1">
                         {deleteConfirm === cc.id ? (
                           <>
                             <Button aria-label="Confirm delete" variant="subtle" size="icon-xs" onClick={() => { deleteMut.mutate(cc.id); setDeleteConfirm(null) }} className="text-danger-fg hover:bg-danger-soft"><Check className="h-3.5 w-3.5" /></Button>
@@ -917,13 +908,14 @@ function CostCentersSection() {
                             <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" onClick={() => { setDeleteConfirm(cc.id); setMode('none') }}><Trash2 className="h-3.5 w-3.5" /></Button>
                           </>
                         )}
-                      </div>
+                      </TableActions>
                     </Td>
                   </Tr>
                 )
               })}
             </TBody>
           </Table>
+          </TableScroll>
         )}
         <div className="border-t border-line bg-surface-subtle px-4 py-2 text-2xs text-fg-muted">
           {filtered.length} of {ccs.length} cost center{ccs.length !== 1 ? 's' : ''}

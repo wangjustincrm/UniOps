@@ -36,7 +36,7 @@ export const MODULES: readonly ModuleInfo[] = [
   { key: 'vms', label: 'VMS', icon: UserCheck,
     description: 'Visitor appointments, badge printing, on-site tracking',
     summary: 'Visitors, badges, on-site tracking' },
-  { key: 'booking', label: 'Meeting rooms', icon: CalendarClock,
+  { key: 'booking', label: 'Meeting Rooms', icon: CalendarClock,
     description: 'Find and book meeting rooms',
     summary: 'Find and book a room' },
   { key: 'mrp', label: 'MRP', icon: Network,

@@ -1,0 +1,53 @@
+# Entities finance-api registers only so its own entities' links can reach them:
+# a ledger line reports its cost centre, department and budget account. Not
+# served at the top level here (see app/api/v1/assistant_data.py) — they belong
+# to EPMS's settings and to budget-api. Same columns, labels and keys as
+# epms-api/app/ontology/settings.yaml and budget-api/app/ontology/budget.yaml,
+# minus their links onwards.
+version: 1
+
+entities:
+
+  cost_center:
+    table: cost_centers
+    label: "Cost centre — what spending is charged to"
+    perm_key: view_system_settings
+    scope: permission_only
+    date_field: created_at
+    fields:
+      code: {kind: text, label: "Cost centre code"}
+      name: {kind: text, label: "Cost centre name", enumerate: true}
+      is_active: {kind: bool, label: "Active"}
+      created_at: {kind: datetime, label: "Created"}
+    metrics:
+      count: {fn: count, field: "*", label: "Cost centres"}
+
+  department:
+    table: departments
+    label: "Department — the org unit itself"
+    perm_key: view_system_settings
+    scope: permission_only
+    date_field: created_at
+    fields:
+      code: {kind: text, label: "Department code"}
+      name: {kind: text, label: "Department name", enumerate: true}
+      is_active: {kind: bool, label: "Active"}
+      created_at: {kind: datetime, label: "Created"}
+    metrics:
+      count: {fn: count, field: "*", label: "Departments"}
+
+  budget_account:
+    table: budget_accounts
+    label: "Budget account — the category spending is planned under"
+    perm_key: [finance.budget.view_all, finance.budget.view_dept]
+    scope: permission_only
+    date_field: created_at
+    fields:
+      code: {kind: text, label: "Account code"}
+      name: {kind: text, label: "Account name", enumerate: true}
+      description: {kind: text, label: "Description"}
+      is_active: {kind: bool, label: "Active"}
+      sort_order: {kind: int, label: "Sort order"}
+      created_at: {kind: datetime, label: "Created"}
+    metrics:
+      count: {fn: count, field: "*", label: "Accounts"}

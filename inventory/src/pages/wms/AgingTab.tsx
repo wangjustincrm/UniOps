@@ -13,15 +13,16 @@
 // still shown, underneath, as the secondary figure it is.
 import { useMemo, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { AlertTriangle, ChevronLeft, ChevronRight, Info } from 'lucide-react'
-import { Button, ChoiceCard, SortTh, TBody, THead, Table, Td, Tr, sortParams, useSort } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { AlertTriangle, Info } from 'lucide-react'
+import { ChoiceCard, ClampText, SortTh, TBody, THead, Table, Td, Tr, sortParams, useSort, Pagination, errorText } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import {
   AGING_BUCKET_ORDER, formatDateOnly, inventoryApi, qty,
   type AgingBucketKey, type BatchSortKey,
 } from './inventoryApi'
-import { ScrollTable, stickyHeadCls } from '@/components/ScrollTable'
+import { ScrollTable } from '@/components/ScrollTable'
+import { useUrlParams } from '@/hooks/useUrlFilters'
 
 const PAGE_SIZE = 25
 
@@ -55,17 +56,15 @@ const CARD_STYLE: Record<AgingBucketKey, { idle: string; active: string }> = {
   },
 }
 
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
-
 export function AgingTab({
   erpClassCode, includeByproducts,
 }: {
   erpClassCode: string
   includeByproducts: boolean
 }) {
-  const [selected, setSelected] = useState<AgingBucketKey>('expired')
+  const [searchParams, setParams] = useUrlParams()
+  const rawBand = searchParams.get('band')
+  const selected: AgingBucketKey = AGING_BUCKET_ORDER.find((key) => key === rawBand) ?? 'expired'
   const [page, setPage] = useState(1)
   // Earliest expiry first is the default order; shown as the active sort.
   const [sort, onSort] = useSort<BatchSortKey>({ key: 'expiry_date', dir: 'asc' })
@@ -110,14 +109,13 @@ export function AgingTab({
   const byKey = new Map(buckets.map((b) => [b.key, b]))
   const items = lotsQuery.data?.items ?? []
   const total = lotsQuery.data?.total ?? 0
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
     <div className="flex flex-col gap-3">
       {agingQuery.isError && (
         <p role="alert" className="flex items-start gap-1.5 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg">
           <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          {errMsg(agingQuery.error, 'Could not load the shelf-life summary.')}
+          {errorText(agingQuery.error, 'Could not load the shelf-life summary.', isApiError)}
         </p>
       )}
 
@@ -129,7 +127,7 @@ export function AgingTab({
             <ChoiceCard
               key={key}
               selected={active}
-              onClick={() => setSelected(key)}
+              onClick={() => setParams({ band: key === 'expired' ? '' : key })}
               // Each bucket keeps its own colour; ChoiceCard supplies the tile.
               className={cn('items-stretch gap-0 rounded-lg p-3 shadow-none', active ? CARD_STYLE[key].active : CARD_STYLE[key].idle)}
             >
@@ -170,22 +168,22 @@ export function AgingTab({
       {lotsQuery.isError && (
         <p role="alert" className="flex items-start gap-1.5 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg">
           <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          {errMsg(lotsQuery.error, 'Could not load the stock in this band.')}
+          {errorText(lotsQuery.error, 'Could not load the stock in this band.', isApiError)}
         </p>
       )}
 
       <ScrollTable>
-        <Table density="compact" className="min-w-full">
-          <THead className={stickyHeadCls}>
+        <Table fit density="compact" className="min-w-full">
+          <THead>
             <Tr>
-              <SortTh label="Material" sortKey="material_code" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              <SortTh label="Supplier batch" sortKey="supplier_batch" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              <SortTh label="Qty" sortKey="qty" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Lots" sortKey="lots" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Produced" sortKey="production_date" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              <SortTh label="Expiry" sortKey="expiry_date" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              <SortTh label="Days" sortKey="days_to_expiry" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Quality" sortKey="quality_status" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
+              <SortTh label="Material" sortKey="material_code" sort={sort} onSort={onSort} className="py-2 text-left" />
+              <SortTh label="Supplier batch" sortKey="supplier_batch" sort={sort} onSort={onSort} className="py-2 text-left" />
+              <SortTh label="Qty" sortKey="qty" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Lots" sortKey="lots" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Produced" sortKey="production_date" sort={sort} onSort={onSort} className="py-2 text-left" />
+              <SortTh label="Expiry" sortKey="expiry_date" sort={sort} onSort={onSort} className="py-2 text-left" />
+              <SortTh label="Days" sortKey="days_to_expiry" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Quality" sortKey="quality_status" sort={sort} onSort={onSort} className="py-2 text-left" />
             </Tr>
           </THead>
           <TBody>
@@ -203,27 +201,30 @@ export function AgingTab({
                
               >
                 <Td>
-                  <span className="font-mono text-xs">{lot.material_code}</span>
-                  {lot.material_name && (
-                    <span className="ml-1.5 text-xs text-fg-muted">{lot.material_name}</span>
-                  )}
+                  <ClampText className="min-w-40"
+                    title={lot.material_name ? `${lot.material_code} ${lot.material_name}` : lot.material_code}>
+                    <span className="whitespace-nowrap font-mono text-xs">{lot.material_code}</span>
+                    {lot.material_name && (
+                      <span className="ml-1.5 text-xs text-fg-muted">{lot.material_name}</span>
+                    )}
+                  </ClampText>
                 </Td>
                 <Td className="font-mono text-xs">
                   {lot.supplier_batch ?? (
                     <span className="font-sans text-fg-muted">no supplier batch</span>
                   )}
                 </Td>
-                <Td align="right" className="font-mono">
+                <Td align="right" className="whitespace-nowrap font-mono">
                   {qty(lot.qty)}
                   {lot.base_uom && (
                     <span className="ml-1 font-sans text-xs text-fg-muted">{lot.base_uom}</span>
                   )}
                 </Td>
                 <Td align="right" className="font-mono text-xs text-fg-muted">{lot.lots}</Td>
-                <Td className="text-xs text-fg-secondary">
+                <Td className="whitespace-nowrap text-xs text-fg-secondary">
                   {formatDateOnly(lot.production_date)}
                 </Td>
-                <Td className="text-xs text-fg-secondary">
+                <Td className="whitespace-nowrap text-xs text-fg-secondary">
                   {formatDateOnly(lot.expiry_date)}
                   {lot.expiry_spans_dates && (
                     <span
@@ -233,7 +234,7 @@ export function AgingTab({
                   )}
                 </Td>
                 <Td className={cn(
-                  'px-3 py-2 text-right font-mono text-xs',
+                  'py-2 text-right font-mono text-xs',
                   lot.days_to_expiry !== null && lot.days_to_expiry < 0 && 'text-danger-fg',
                   lot.days_to_expiry !== null && lot.days_to_expiry >= 0 && lot.days_to_expiry < 30
                     && 'text-warning-fg',
@@ -249,25 +250,11 @@ export function AgingTab({
         </Table>
       </ScrollTable>
 
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-2xs text-fg-muted">
-          {total.toLocaleString('en-US')} batch(es) in this band
-          {asOf && <> · shelf life measured from {formatDateOnly(asOf)}</>}
-        </span>
-        <div className="flex items-center gap-1">
-          <Button variant="subtle" size="icon-sm" type="button" onClick={() => setPage((p) => Math.max(1, p - 1))}
-            disabled={page <= 1 || lotsQuery.isFetching} aria-label="Previous page"
-           >
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          <span className="text-2xs text-fg-muted">Page {page} of {pageCount}</span>
-          <Button variant="subtle" size="icon-sm" type="button" onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
-            disabled={page >= pageCount || lotsQuery.isFetching} aria-label="Next page"
-           >
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-        </div>
-      </div>
+      {asOf && (
+        <p className="text-2xs text-fg-muted">Shelf life measured from {formatDateOnly(asOf)}</p>
+      )}
+      <Pagination page={page} pageSize={PAGE_SIZE} total={total} noun="batch(es) in this band" busy={lotsQuery.isFetching}
+        onPageChange={setPage} className="" />
     </div>
   )
 }

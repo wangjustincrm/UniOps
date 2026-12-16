@@ -7,7 +7,8 @@ from sqlalchemy import delete as sa_delete, func, literal_column, or_, select, t
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.plant_time import plant_today
-from app.crud._numbering import next_number
+from uniops_numbering import next_number
+from app.models.number_counter import FinanceNumberCounter
 from app.models.ap_invoice import ApInvoice, ApInvoiceTaxLine, VOID
 
 _ZERO = Decimal("0")
@@ -23,7 +24,7 @@ async def _next_number(db: AsyncSession) -> str:
     # Shared allocator also takes a per-prefix advisory lock for concurrency.
     # Date = the plant's day (Company Settings → Time Zone).
     today = plant_today().strftime("%Y%m%d")
-    return await next_number(db, ApInvoice.ap_invoice_number, f"AP-{today}-", width=4)
+    return await next_number(db, ApInvoice.ap_invoice_number, f"AP-{today}-", width=4, counter=FinanceNumberCounter)
 
 
 async def get_by_source(db: AsyncSession, *, source: str,

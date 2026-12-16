@@ -10,13 +10,12 @@
 import { useState, useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 import {
-  Loader2,
   AlertCircle,
   Download,
   X as XIcon,
   Repeat,
 } from 'lucide-react'
-import { SortTh, useSort, sortParams, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Modal, Badge, type BadgeTone, Card } from '@uniops/shell'
+import { SortTh, useSort, sortParams, Input, LoadingState, Pagination, Select, TBody, THead, Table, Td, Th, Tr, Button, Modal, Badge, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
 import { cn, formatDate, formatTime } from '@/lib/utils'
 import {
   useAdminRoomList,
@@ -88,10 +87,35 @@ function ForceCancelDialog({ booking, onConfirm, onClose, isPending }: ForceCanc
       onClose={onClose}
       busy={isPending}
       title="Force Cancel Booking"
-      // Closes by Keep / the close button only, as before.
-      closeOnEscape={false}
+      // Closes by Keep, the close button or Escape (= Keep).
       size="full"
       className="max-w-sm"
+      footer={<>
+        <Button variant="secondary" size="sm"
+          type="button"
+          onClick={onClose}
+          disabled={isPending}
+        >
+          Keep
+        </Button>
+        {isSeries && (
+          <Button variant="danger-outline" size="sm"
+            type="button"
+            onClick={() => onConfirm(false)}
+            disabled={isPending}
+          >
+            This occurrence
+          </Button>
+        )}
+        <Button variant="danger" size="sm"
+          type="button"
+          onClick={() => onConfirm(isSeries)}
+          disabled={isPending}
+          loading={isPending}
+        >
+          {isSeries ? 'Cancel series' : 'Force cancel'}
+        </Button>
+      </>}
     >
       <div className="space-y-4">
         <p className="text-sm text-fg-secondary">
@@ -99,35 +123,6 @@ function ForceCancelDialog({ booking, onConfirm, onClose, isPending }: ForceCanc
             ? `"${booking.title}" booked by ${booking.organizer_name} is part of a recurring series. Cancel only this occurrence, or the whole series? Cancelling the series keeps past and in-progress occurrences.`
             : `Cancel "${booking.title}" booked by ${booking.organizer_name}? This cannot be undone.`}
         </p>
-        <div className="flex justify-end gap-2 pt-1">
-          <Button variant="secondary" size="sm"
-            type="button"
-            onClick={onClose}
-            disabled={isPending}
-           
-          >
-            Keep
-          </Button>
-          {isSeries && (
-            <Button variant="danger-outline" size="sm"
-              type="button"
-              onClick={() => onConfirm(false)}
-              disabled={isPending}
-             
-            >
-              This occurrence
-            </Button>
-          )}
-          <Button variant="danger" size="sm"
-            type="button"
-            onClick={() => onConfirm(isSeries)}
-            disabled={isPending}
-           
-          >
-            {isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {isSeries ? 'Cancel series' : 'Force cancel'}
-          </Button>
-        </div>
       </div>
     </Modal>
   )
@@ -187,7 +182,6 @@ export default function AllBookingsPage() {
   const items = data?.items ?? []
 
   const total = data?.total ?? 0
-  const totalPages = Math.ceil(total / PAGE_SIZE)
   const currentPage = Math.floor(offset / PAGE_SIZE) + 1
 
   function handleCancelConfirm(series: boolean) {
@@ -227,8 +221,8 @@ export default function AllBookingsPage() {
     }
   }
 
-  const thCls = 'px-4 py-3 text-xs font-semibold text-fg-muted text-left'
-  const tdCls = 'px-4 py-3 text-sm'
+  const thCls = 'py-3 text-xs font-semibold text-fg-muted text-left'
+  const tdCls = 'py-3 text-sm'
 
   return (
     <div className="h-full overflow-y-auto">
@@ -241,8 +235,8 @@ export default function AllBookingsPage() {
             onClick={handleExport}
             disabled={exporting}
            
+            loading={exporting} icon={<Download className="h-4 w-4" />}
           >
-            {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
             Export CSV
           </Button>
         </div>
@@ -320,10 +314,7 @@ export default function AllBookingsPage() {
 
         {/* Content */}
         {isLoading && (
-          <div className="flex items-center justify-center py-16 text-sm text-fg-muted">
-            <Loader2 className="h-5 w-5 animate-spin mr-2" />
-            Loading bookings…
-          </div>
+          <LoadingState label="Loading bookings…" />
         )}
         {!isLoading && error && (
           <div className="flex items-center gap-2 rounded-md border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-fg">
@@ -333,8 +324,9 @@ export default function AllBookingsPage() {
         )}
         {!isLoading && !error && (
           <>
-            <Card className="overflow-x-auto">
-              <Table className="text-left">
+            <Card className="overflow-hidden">
+              <TableScroll scroll="x" bare>
+              <Table fit className="text-left">
                 <THead>
                   <Tr>
                     <SortTh label="Title" sortKey="title" sort={sort} onSort={onSort} className={thCls} />
@@ -343,7 +335,7 @@ export default function AllBookingsPage() {
                     <SortTh label="Date / Time" sortKey="starts_at" sort={sort} onSort={onSort} className={thCls} />
                     <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className={thCls} />
                     <SortTh label="Sync" sortKey="sync_status" sort={sort} onSort={onSort} className={thCls} />
-                    <Th className={thCls}>Actions</Th>
+                    <Th pin="end" className={thCls}>Actions</Th>
                   </Tr>
                 </THead>
                 <TBody>
@@ -355,10 +347,10 @@ export default function AllBookingsPage() {
                     </Tr>
                   ) : (
                     items.map((b) => (
-                      <Tr key={b.id} className="hover:bg-surface-subtle transition-colors">
+                      <Tr key={b.id} className="group hover:bg-surface-subtle transition-colors">
                         <Td className={tdCls}>
                           <div className="flex items-center gap-1.5">
-                            <span className="font-medium text-fg">{b.title}</span>
+                            <ClampText className="font-medium text-fg">{b.title}</ClampText>
                             {b.series_id && (
                               <span title={b.rrule ?? 'Recurring'}>
                                 <Repeat className="h-3.5 w-3.5 text-fg-muted" />
@@ -367,10 +359,12 @@ export default function AllBookingsPage() {
                           </div>
                         </Td>
                         <Td className={tdCls}>
-                          <span className="font-medium">{b.room_name}</span>
-                          <span className="ml-1 text-xs text-fg-muted">({b.room_code})</span>
+                          <ClampText title={`${b.room_name} (${b.room_code})`}>
+                            <span className="font-medium">{b.room_name}</span>
+                            <span className="ml-1 text-xs text-fg-muted">({b.room_code})</span>
+                          </ClampText>
                         </Td>
-                        <Td className={cn(tdCls, 'text-fg-secondary')}>{b.organizer_name}</Td>
+                        <Td className={cn(tdCls, 'text-fg-secondary')}><ClampText>{b.organizer_name}</ClampText></Td>
                         <Td className={cn(tdCls, 'whitespace-nowrap')}>
                           <div className="text-fg-secondary">{formatDate(b.starts_at)}</div>
                           <div className="text-xs text-fg-muted">{fmtTime(b.starts_at)}–{fmtTime(b.ends_at)}</div>
@@ -381,7 +375,7 @@ export default function AllBookingsPage() {
                         <Td className={tdCls}>
                           <SyncBadge syncStatus={b.sync_status} />
                         </Td>
-                        <Td className={tdCls}>
+                        <Td pin="end" className={cn(tdCls, 'group-hover:bg-surface-subtle')}>
                           {b.status === 'confirmed' && (
                             <Button variant="danger-outline" size="xs"
                               type="button"
@@ -398,32 +392,13 @@ export default function AllBookingsPage() {
                   )}
                 </TBody>
               </Table>
+              </TableScroll>
             </Card>
 
             {/* Pagination */}
             {total > PAGE_SIZE && (
-              <div className="flex items-center justify-between text-sm text-fg-secondary">
-                <span>{total} total</span>
-                <div className="flex items-center gap-2">
-                  <Button variant="secondary" size="xs"
-                    type="button"
-                    disabled={offset === 0}
-                    onClick={() => setOffset((o) => Math.max(0, o - PAGE_SIZE))}
-                   
-                  >
-                    Previous
-                  </Button>
-                  <span>Page {currentPage} of {totalPages}</span>
-                  <Button variant="secondary" size="xs"
-                    type="button"
-                    disabled={offset + PAGE_SIZE >= total}
-                    onClick={() => setOffset((o) => o + PAGE_SIZE)}
-                   
-                  >
-                    Next
-                  </Button>
-                </div>
-              </div>
+              <Pagination page={currentPage} pageSize={PAGE_SIZE} total={total}
+                onPageChange={(p) => setOffset((p - 1) * PAGE_SIZE)} className="" />
             )}
           </>
         )}

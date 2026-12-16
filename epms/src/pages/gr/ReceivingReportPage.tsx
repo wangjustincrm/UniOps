@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Download, Loader2, PackageSearch, Search } from 'lucide-react'
-import { ChipGroup, Input, Select, SortTh, TBody, THead, Table, Td, Tr, sortParams, type Sort, useSort, Card } from '@uniops/shell'
+import { Download, PackageSearch, Search } from 'lucide-react'
+import { ChipGroup, Input, Select, SortTh, TBody, THead, Table, Td, Tr, sortParams, useSort, Card } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Pagination } from '@/components/ui/Pagination'
 import { cn, formatDate, todayISO, toLocalDate } from '@/lib/utils'
@@ -143,8 +143,8 @@ export default function ReceivingReportPage() {
             Service confirmations and ERP-imported orders are excluded.
           </p>
         </div>
-        <Button onClick={handleExport} disabled={exporting || total === 0} className="gap-2">
-          {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+        <Button onClick={handleExport} disabled={exporting || total === 0} loading={exporting}
+          icon={<Download className="h-4 w-4" />} className="gap-2">
           {exporting ? 'Exporting…' : 'Export Excel'}
         </Button>
       </div>
@@ -154,7 +154,7 @@ export default function ReceivingReportPage() {
         <div className="flex flex-wrap items-center gap-1.5">
           <ChipGroup label="Period" items={PRESETS.map((p) => ({ key: p.value, label: p.label }))} value={preset} onChange={(k) => applyPreset(k as Preset)} />
           {preset === 'custom' && (
-            <span className="px-3 py-1 rounded-full text-xs font-medium bg-primary-600 text-white">
+            <span className="px-3 py-1 rounded-full text-xs font-medium bg-accent-fill text-fg-on-accent-fill">
               Custom
             </span>
           )}
@@ -208,7 +208,7 @@ export default function ReceivingReportPage() {
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-muted" />
               <Input
                 type="text"
-                placeholder="Item, material ID, PO#, supplier…"
+                placeholder="Item, PO#, supplier…"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="pl-9"
@@ -252,21 +252,21 @@ export default function ReceivingReportPage() {
             <Table className="whitespace-nowrap">
               <THead>
                 <Tr>
-                  <Th label="Material ID" sortKey="material_id" sort={sort} onSort={onSort} />
-                  <Th label="Description" sortKey="description" sort={sort} onSort={onSort} />
-                  <Th label="Manufacturer / Supplier" sortKey="supplier" sort={sort} onSort={onSort} />
-                  <Th label="PO Number" sortKey="po_number" sort={sort} onSort={onSort} />
-                  <Th label="UoM" sortKey="unit" sort={sort} onSort={onSort} />
-                  <Th label="Quantity" sortKey="quantity" sort={sort} onSort={onSort} align="right" />
-                  <Th label="Department" sortKey="department" sort={sort} onSort={onSort} />
-                  <Th label="Requested By" sortKey="requested_by" sort={sort} onSort={onSort} />
-                  <Th label="Date Ordered" sortKey="date_ordered" sort={sort} onSort={onSort} />
-                  <Th label="Arrival Date" sortKey="arrival_date" sort={sort} onSort={onSort} />
-                  <Th label="Left Warehouse" sortKey="left_warehouse_date" sort={sort} onSort={onSort} />
-                  <Th label="Warehouse Receiver" sortKey="warehouse_receiver" sort={sort} onSort={onSort} />
-                  <Th label="Person Accepting" sortKey="person_accepting" sort={sort} onSort={onSort} />
-                  <Th label="Lead Time" sortKey="lead_time_days" sort={sort} onSort={onSort} align="right" />
-                  <Th label="GR Number" sortKey="gr_number" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3" label="Material ID" sortKey="material_id" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3" label="Description" sortKey="description" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3" label="Manufacturer / Supplier" sortKey="supplier" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3" label="PO Number" sortKey="po_number" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3" label="UoM" sortKey="unit" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3" label="Quantity" sortKey="quantity" sort={sort} onSort={onSort} align="right" />
+                  <SortTh className="px-3 py-3" label="Department" sortKey="department" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3" label="Requested By" sortKey="requested_by" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3" label="Date Ordered" sortKey="date_ordered" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3" label="Arrival Date" sortKey="arrival_date" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3" label="Left Warehouse" sortKey="left_warehouse_date" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3" label="Warehouse Receiver" sortKey="warehouse_receiver" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3" label="Person Accepting" sortKey="person_accepting" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3" label="Lead Time" sortKey="lead_time_days" sort={sort} onSort={onSort} align="right" />
+                  <SortTh className="px-3 py-3" label="GR Number" sortKey="gr_number" sort={sort} onSort={onSort} />
                 </Tr>
               </THead>
               <TBody>
@@ -306,26 +306,6 @@ function Stat({ label, value }: { label: string; value: string }) {
     <span className="whitespace-nowrap">
       {label} <span className="ml-1 font-semibold text-fg">{value}</span>
     </span>
-  )
-}
-
-function Th({ label, sortKey, sort, onSort, align = 'left' }: {
-  label: string
-  sortKey: SortKey
-  sort: Sort<SortKey> | null
-  onSort: (key: SortKey) => void
-  align?: 'left' | 'right'
-}) {
-  return (
-    // Sticky on the th rather than the thead: the row itself cannot carry the
-    // background, and a transparent sticky header lets rows show through it.
-    // The inset shadow draws the bottom rule, which a border on a sticky cell
-    // scrolls away from.
-    <SortTh
-      label={label} sortKey={sortKey} sort={sort} onSort={onSort} align={align}
-      // THead locks the header row and draws its rule; only the padding is local.
-      className="px-3 py-3"
-    />
   )
 }
 

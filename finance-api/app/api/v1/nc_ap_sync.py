@@ -22,6 +22,7 @@ from app.db.base import get_db
 from app.models.mirrors import CompanyConfig
 from app.models.nc_ap import RUNNING, NcApSyncRun
 from app.services import nc_ap_sync as svc
+from app.services.nc_errors import shown_error
 from app.tasks import nc_ap_sync_scheduler as sched
 
 router = APIRouter(prefix="/nc-ap-sync", tags=["nc-ap-sync"])
@@ -40,7 +41,7 @@ class IntervalIn(BaseModel):
     minutes: int
 
 
-def _run_out(r: NcApSyncRun | None) -> dict | None:
+def _run_out(r: NcApSyncRun | None, user: dict | None = None) -> dict | None:
     if r is None:
         return None
     return {
@@ -51,7 +52,7 @@ def _run_out(r: NcApSyncRun | None) -> dict | None:
         "bills_seen": r.bills_seen, "bills_upserted": r.bills_upserted,
         "lines_upserted": r.lines_upserted, "lines_deleted": r.lines_deleted,
         "tie_out_ok": r.tie_out_ok, "tie_out": r.tie_out,
-        "error": r.error,
+        "error": shown_error(r.error, user),   # ISS-0420
     }
 
 
@@ -88,8 +89,8 @@ async def status(user: CurrentUser, db: AsyncSession = Depends(get_db)):
     return {
         "can_sync": user.get("role") == "system_admin",
         "configured": svc.nc_configured(),
-        "current_run": _run_out(current),
-        "last_run": _run_out(last),
+        "current_run": _run_out(current, user),
+        "last_run": _run_out(last, user),
         "interval_minutes": interval,
         "next_due_at": next_due_at,
     }
@@ -102,7 +103,7 @@ async def runs(user: CurrentUser, limit: int = 20, db: AsyncSession = Depends(ge
     rows = (await db.execute(
         select(NcApSyncRun).order_by(NcApSyncRun.started_at.desc()).limit(limit)
     )).scalars().all()
-    return {"runs": [_run_out(r) for r in rows]}
+    return {"runs": [_run_out(r, user) for r in rows]}
 
 
 @router.post("", status_code=202)

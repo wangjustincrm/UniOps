@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { useReplaceTab, FileInput, Select, Textarea, MenuItem } from '@uniops/shell'
+import { useReplaceTab, FileInput, Select, Textarea, MenuItem, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, Search, Upload, X, Paperclip } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -20,8 +20,9 @@ import { BudgetAccountCascade } from '@/components/budget/BudgetAccountCascade'
 import { RecurringFields, EMPTY_RECURRING_FIELDS, type RecurringFieldsValue } from '@/components/agreements/RecurringFields'
 import { MilestoneEditor } from '@/components/agreements/MilestoneEditor'
 import { ATTACHMENT_RULE, partitionUploads } from '@/lib/uploadLimits'
-import { errorMessage } from '@/lib/submitFailure'
-import { useNoticeDialog } from '@/components/ui/ConfirmDialog'
+import { useNoticeDialog } from '@uniops/shell'
+import { useAuthStore } from '@/stores/auth.store'
+import { canSubmitDocument } from '@/lib/documentActions'
 
 // Matches epms-api/app/crud/agreement.py EDITABLE_STATUSES = ("draft", "returned").
 const EDITABLE_STATUSES = ['draft', 'returned']
@@ -40,6 +41,10 @@ export default function AgreementEditPage() {
   useDocTabTitle(agreement?.number && `Edit ${agreement.number}`)
   const updateAgreement = useUpdateAgreement()
   const queryClient = useQueryClient()
+  // Save & Submit only for the creator or a System Admin (ISS-0228): the
+  // Owner or another editor may still Save Draft.
+  const { user } = useAuthStore()
+  const maySubmit = !!agreement && canSubmitDocument(agreement, user ?? {})
   const { data: deptData } = useDepartments()
   const departments = (deptData?.items ?? []).filter((d) => d.is_active)
   const taxCodes = useTaxCodes()
@@ -368,7 +373,7 @@ export default function AgreementEditPage() {
       try {
         await updateAgreement.mutateAsync({ id: id!, body })
       } catch (err) {
-        setSaveError(errorMessage(err, 'Failed to update agreement'))
+        setSaveError(errorText(err, 'Failed to update agreement', (e) => e instanceof Error))
         return
       }
       if (attachments.length > 0) {
@@ -391,7 +396,7 @@ export default function AgreementEditPage() {
         try {
           await agreementService.action(id!, { action: 'submit' })
         } catch (err) {
-          setSaveError(`Saved, but not submitted: ${errorMessage(err, 'the submission was refused')}`)
+          setSaveError(`Saved, but not submitted: ${errorText(err, 'the submission was refused', (e) => e instanceof Error)}`)
           return
         }
         // The detail tab is kept alive and does not refetch on show, so
@@ -777,7 +782,7 @@ export default function AgreementEditPage() {
             <Link to={`/agreements/${id}`}>
               <Button variant="ghost">Cancel</Button>
             </Link>
-            <div className="flex items-center gap-3">
+            <div data-assistant-clear className="flex items-center gap-3">
               {milestonesLoading && (
                 <p className="text-xs text-fg-muted">Loading stages before Save can be used…</p>
               )}
@@ -789,9 +794,15 @@ export default function AgreementEditPage() {
               >
                 Save Draft
               </Button>
-              <Button onClick={() => handleSave(true)} disabled={isSubmitting || milestonesLoading}>
-                {isSubmitting ? 'Submitting…' : 'Save & Submit'}
-              </Button>
+              {maySubmit ? (
+                <Button onClick={() => handleSave(true)} disabled={isSubmitting || milestonesLoading}>
+                  {isSubmitting ? 'Submitting…' : 'Save & Submit'}
+                </Button>
+              ) : (
+                <p className="text-xs text-fg-muted">
+                  Only the person who created this agreement or a System Admin can submit it.
+                </p>
+              )}
             </div>
           </div>
         </div>

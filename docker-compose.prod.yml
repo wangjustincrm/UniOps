@@ -42,6 +42,10 @@ services:
     image: ${REGISTRY}/uniops-epms-api:${TAG:-latest}
     build: { context: ., dockerfile: epms-api/Dockerfile }
     environment:
+      # Whether the assistant may ask this service by name (assistant-api in use).
+      ASSISTANT_ANSWERS_ENABLED: ${ASSISTANT_ANSWERS_ENABLED:-false}
+      # Set, epms-api passes /assistant/* on to it: for a stack without the edge proxy.
+      ASSISTANT_API_URL: ${ASSISTANT_API_URL:-}
       # The AI assistant (ask in words, answered from the ontology). Falls back
       # to the shared key, but should have its own in production: they draw on
       # the same account quota, and an assistant busy enough to exhaust it would
@@ -79,6 +83,8 @@ services:
       IDENTITY_API_URL: http://identity-api:8009
       MDM_API_URL: http://mdm-api:8002
       MDM_API_TIMEOUT_SECONDS: "30"
+      # PDF of an OA claim approved by an Approval Workflows save (ISS-0420).
+      EXPENSE_API_URL: http://expense-api:8006
       # NC65 read-only connection for the NC Purchase Sync page — reuses the same
       # NC65_* .env values finance-api already uses (connectivity is proven by
       # Finance's NC sync). Missing values = feature hidden. Cutover is set in the
@@ -188,6 +194,8 @@ services:
     image: ${REGISTRY}/uniops-finance-api:${TAG:-latest}
     build: { context: ., dockerfile: finance-api/Dockerfile }
     environment:
+      # Whether the assistant may ask this service by name (assistant-api in use).
+      ASSISTANT_ANSWERS_ENABLED: ${ASSISTANT_ANSWERS_ENABLED:-false}
       <<: *db-env
       SERVICE_NAME: finance-core
       PORT: "8004"
@@ -231,8 +239,10 @@ services:
   expense-api:
     <<: *api-common
     image: ${REGISTRY}/uniops-expense-api:${TAG:-latest}
-    build: { context: ./expense-api }
+    build: { context: ., dockerfile: expense-api/Dockerfile }
     environment:
+      # Whether the assistant may ask this service by name (assistant-api in use).
+      ASSISTANT_ANSWERS_ENABLED: ${ASSISTANT_ANSWERS_ENABLED:-false}
       <<: *db-env
       REDIS_HOST: ${REDIS_HOST}
       # NOTE: expense-api's Settings (app/core/config.py) currently has no
@@ -265,6 +275,8 @@ services:
     image: ${REGISTRY}/uniops-budget-api:${TAG:-latest}
     build: { context: ., dockerfile: budget-api/Dockerfile }
     environment:
+      # Whether the assistant may ask this service by name (assistant-api in use).
+      ASSISTANT_ANSWERS_ENABLED: ${ASSISTANT_ANSWERS_ENABLED:-false}
       <<: *db-env
       APP_NAME: Budget API
       APP_VERSION: 0.1.0
@@ -284,11 +296,40 @@ services:
       retries: 5
       start_period: 20s
 
+  # The AI assistant of every module. Opt-in: started with `--profile assistant`, in use
+  # once ASSISTANT_ANSWERS_ENABLED=true and the panels' requests reach it (ASSISTANT_UPSTREAM
+  # at the edge, or ASSISTANT_API_URL at epms-api). Reached by containers only.
+  assistant-api:
+    <<: *api-common
+    profiles: ["assistant"]
+    image: ${REGISTRY}/uniops-assistant-api:${TAG:-latest}
+    build: { context: ., dockerfile: assistant-api/Dockerfile }
+    environment:
+      <<: *db-env
+      ENVIRONMENT: production
+      DEBUG: "false"
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS}
+      ANTHROPIC_API_KEY: ${ASSISTANT_ANTHROPIC_API_KEY:-${ANTHROPIC_API_KEY:-}}
+      EPMS_API_URL: http://epms-api:8000
+      BUDGET_API_URL: http://budget-api:8007
+      FINANCE_API_URL: http://finance-api:8004
+      MRP_API_URL: http://mrp-api:8011
+      MDM_API_URL: http://mdm-api:8002
+      EXPENSE_API_URL: http://expense-api:8006
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8014
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8014/health').status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
   mrp-api:
     <<: *api-common
     image: ${REGISTRY}/uniops-mrp-api:${TAG:-latest}
     build: { context: ., dockerfile: mrp-api/Dockerfile }
     environment:
+      # Whether the assistant may ask this service by name (assistant-api in use).
+      ASSISTANT_ANSWERS_ENABLED: ${ASSISTANT_ANSWERS_ENABLED:-false}
       <<: *db-env
       APP_NAME: UniOps MRP API
       APP_VERSION: 0.1.0
@@ -608,6 +649,10 @@ services:
     image: caddy:2-alpine
     profiles: ["edge"]
     restart: unless-stopped
+    environment:
+      # Where the AI assistant's paths go (see Caddyfile): epms-api as before, or
+      # assistant-api:8014.
+      ASSISTANT_UPSTREAM: ${ASSISTANT_UPSTREAM:-epms-api:8000}
     ports:
       - "80:80"
       - "443:443"

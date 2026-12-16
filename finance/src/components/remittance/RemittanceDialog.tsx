@@ -29,7 +29,7 @@ export function RemittanceDialog({ scope, open, onClose, onSent, title, descript
       onClose={onClose}
       title={title ?? 'Send Remittance Advice'}
       description={title ? description : (description ?? 'Choose the recipients, preview the emails, then confirm to send.')}
-      closeOnBackdrop
+      // Recipients are being chosen: no backdrop close, no Escape (ISS-0348).
       closeOnEscape={false}
       size="full"
       className="max-w-3xl"

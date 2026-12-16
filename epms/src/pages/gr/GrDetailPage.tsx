@@ -3,7 +3,7 @@ import { useParams, Link, useNavigate } from 'react-router-dom'
 import { useDocTabTitle } from '@/components/BackLink'
 import { NotFoundState } from '@/components/shared/NotFoundState'
 import {
-  ArrowLeft, CheckCircle2, Clock, Truck, Paperclip,
+  CheckCircle2, Clock, Truck, Paperclip,
   AlertTriangle, Package, ExternalLink, X, RotateCcw,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -17,10 +17,10 @@ import { type GrStatus, type ApiGr, type ApiGrLineItem, type GrDamageResolution 
 import { useGrAttachments, useDeleteGrAttachment, useRegenerateGrPdf } from '@/hooks/useGrAttachments'
 import { grAttachmentService } from '@/services/grAttachments'
 import { canCancelGr } from '@/lib/documentActions'
-import { serviceHasIssues } from '@/lib/grNotes'
-import { useConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { linesNotedAtCollection, serviceHasIssues } from '@/lib/grNotes'
+import { errorText, useConfirmDialog } from '@uniops/shell'
 
-import { Input, Modal, Radio, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, type BadgeTone, Card } from '@uniops/shell'
+import { Input, Modal, Radio, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, type BadgeTone, Card, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
 // Statuses the backend accepts for POST /gr/{id}/attachments/regenerate-pdf
 // (anything from the acknowledge step onward, excluding cancelled).
 const GR_PDF_REGENERATABLE_STATUSES: GrStatus[] = ['collection_pending', 'collected', 'confirmed', 'discrepancy']
@@ -164,8 +164,7 @@ function AcknowledgeModal({
     <Modal
       open
       onClose={onCancel}
-      // Closed only by its buttons, as before (the header X runs Cancel).
-      closeOnEscape={false}
+      // Closed by its buttons; the header X and Escape run Cancel.
       title="Acknowledge Receipt"
       footer={<>
         <Button variant="secondary" onClick={onCancel}>Cancel</Button>
@@ -219,6 +218,9 @@ export default function GrDetailPage() {
   // A service confirmed with Has Issues: the issue is kept only in the
   // acceptance notes, so Issues and the line condition say so (ISS-0179).
   const serviceIssues = serviceHasIssues(gr)
+  // Lines Collect Goods noted as Discrepancy / Damaged are kept only in the
+  // collection notes (GR-C-002), so Issues reads them back from there (ISS-0272).
+  const notedAtCollection = linesNotedAtCollection(gr)
 
   const isRequesterRole = user?.role === 'requester' || user?.role === 'dept_manager' || user?.role === 'procurement_officer' || user?.role === 'procurement_manager' || user?.role === 'system_admin'
 
@@ -253,44 +255,30 @@ export default function GrDetailPage() {
   return (
     <div className="flex flex-col gap-6">
       {/* Header */}
-      <div className="flex items-start justify-between flex-wrap gap-4">
-        <div className="flex items-start gap-4">
-          <Link to="/gr" className="mt-1 text-fg-muted hover:text-fg-secondary transition-colors">
-            <ArrowLeft className="h-5 w-5" />
-          </Link>
-          <div>
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-2xl font-semibold text-fg font-mono">{gr.number}</h1>
-              <GrStatusBadge status={gr.status} />
-            </div>
-            <p className="mt-1 text-sm text-fg-muted">
-              {gr.title} · {gr.vendor_name} · Received {formatDate(gr.received_at)}
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
+      <DetailHeader
+        back={<Link to="/gr"><DetailBackButton>Back to GR List</DetailBackButton></Link>}
+        title={gr.number}
+        status={<GrStatusBadge status={gr.status} />}
+        subtitle={<>{gr.title} · {gr.vendor_name} · Received {formatDate(gr.received_at)}</>}
+        actions={<>
           {canAcknowledge && (
-            <Button onClick={() => setShowAckModal(true)} className="gap-2">
-              <CheckCircle2 className="h-4 w-4" />
+            <DocAction action="confirm" onClick={() => setShowAckModal(true)}>
               Acknowledge Receipt
-            </Button>
+            </DocAction>
           )}
           {canConfirmService && (
-            <Button onClick={() => navigate(`/gr/${gr.id}/service-confirm`)} className="gap-2">
-              <CheckCircle2 className="h-4 w-4" />
+            <DocAction action="confirm" onClick={() => navigate(`/gr/${gr.id}/service-confirm`)}>
               Confirm Service Completion
-            </Button>
+            </DocAction>
           )}
           {canCollect && (
-            <Button onClick={() => navigate(`/gr/${gr.id}/collect`)} variant="secondary" className="gap-2 border-warning-400 text-warning-fg hover:bg-warning-soft">
-              <Truck className="h-4 w-4" />
+            <DocAction action="collect" onClick={() => navigate(`/gr/${gr.id}/collect`)}>
               Confirm Collection
-            </Button>
+            </DocAction>
           )}
           {canCancel && (
-            <Button
-              variant="secondary"
-              className="gap-2 border-danger-line text-danger-fg hover:bg-danger-soft"
+            <DocAction
+              action="cancel"
               disabled={grCancel.isPending}
               onClick={() => confirmDlg.ask({
                 title: 'Cancel GR',
@@ -302,34 +290,32 @@ export default function GrDetailPage() {
                 onConfirm: () => grCancel.mutate({ action: 'cancel' }),
               })}
             >
-              <X className="h-4 w-4" />
               Cancel GR
-            </Button>
+            </DocAction>
           )}
           {canFlagDiscrepancy && (
-            <Button
-              variant="secondary"
-              className="gap-2 border-danger-line text-danger-fg hover:bg-danger-soft"
+            <DocAction
+              action="flag"
               disabled={grCancel.isPending}
               onClick={() => confirmDlg.ask({
                 title: 'Flag Discrepancy',
                 subtitle: gr.number,
-                message: `Flag ${gr.number} as Discrepancy? Its open tasks will be closed; nothing else changes.`,
+                // ISS-0092: flagging closes the GR's other open tasks, but an
+                // open Report Goods Damage task stays until the vendor outcome
+                // is recorded (GR-P-004) — the old text said all tasks close.
+                message: `Flag ${gr.number} as Discrepancy? Its other open tasks will be closed. An open Report Goods Damage task stays open until the vendor's return or credit is recorded.`,
                 confirmLabel: 'Flag Discrepancy',
                 onConfirm: () => grCancel.mutate({ action: 'discrepancy' }),
               })}
             >
-              <AlertTriangle className="h-4 w-4" />
               Flag Discrepancy
-            </Button>
+            </DocAction>
           )}
-          {grCancel.isError && (
-            <span className="text-xs text-danger-fg">
-              {grCancel.error instanceof Error ? grCancel.error.message : 'Could not cancel the GR'}
-            </span>
-          )}
-        </div>
-      </div>
+        </>}
+        error={grCancel.isError
+          ? (grCancel.error instanceof Error ? grCancel.error.message : 'Could not cancel the GR')
+          : undefined}
+      />
 
       {/* Discrepancy warning */}
       {gr.status === 'discrepancy' && (
@@ -433,10 +419,11 @@ export default function GrDetailPage() {
                   </div>
                   <div>
                     <p className="text-xs text-fg-muted">Issues</p>
-                    <p className={cn('text-lg font-semibold mt-0.5', hasDiscrepancy ? 'text-danger-fg' : serviceIssues ? 'text-warning-fg' : 'text-success-fg')}>
+                    <p className={cn('text-lg font-semibold mt-0.5', hasDiscrepancy ? 'text-danger-fg' : serviceIssues || notedAtCollection ? 'text-warning-fg' : 'text-success-fg')}>
                       {hasDiscrepancy
                         ? `${gr.line_items.filter((l) => l.condition !== 'good').length} line(s)`
-                        : serviceIssues ? 'Service has issues' : 'None'}
+                        : serviceIssues ? 'Service has issues'
+                        : notedAtCollection ? `${notedAtCollection} line(s) noted at collection` : 'None'}
                     </p>
                   </div>
                 </div>
@@ -454,7 +441,7 @@ export default function GrDetailPage() {
                 <div className="overflow-x-auto">
                   <Table>
                     <THead>
-                      <Tr className="bg-surface-subtle">
+                      <Tr>
                         <Th className="w-8">#</Th>
                         <Th>Description</Th>
                         <Th align="right" className="w-24">Ordered</Th>
@@ -534,7 +521,13 @@ export default function GrDetailPage() {
                       </Button>
                       <Button variant="danger-ghost" size="icon-xs" aria-label="Remove"
                         type="button"
-                        onClick={() => deleteAttachment.mutate(att.id)}
+                        onClick={() => {
+                          // A refused delete says why, in the box above (E4).
+                          setDownloadError(null)
+                          deleteAttachment.mutate(att.id, {
+                            onError: (e) => setDownloadError(errorText(e, 'The file could not be deleted.', (x) => x instanceof Error)),
+                          })
+                        }}
                        
                       >
                         <X className="h-3.5 w-3.5" />

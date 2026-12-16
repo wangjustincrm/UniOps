@@ -3,13 +3,14 @@ import { DropdownPortal, useAnchorRect } from '@/components/ui/DropdownPortal'
 import { useParams, Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { useReplaceTab, Checkbox, Select, Textarea, MenuItem, Badge } from '@uniops/shell'
+import { useReplaceTab, Checkbox, Select, Textarea, MenuItem, Badge, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, X, Calendar, Search, Receipt, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { FormField } from '@/components/ui/form-field'
 import { PrLineItems, lineItemsTotal, validateLineItems } from '@/components/pr/PrLineItems'
+import { draftLineErrors } from '@/components/pr/linePrice'
 import { BudgetAccountSelect } from '@/components/budget/BudgetAccountSelect'
 import { useConfig } from '@/hooks/useConfig'
 import { formatAmount, cn } from '@/lib/utils'
@@ -24,7 +25,7 @@ import { useTaxCodes } from '@/hooks/useTaxCodes'
 import type { ApiVendor } from '@/services/vendors'
 import { PaymentTermsField } from '@/components/po/PaymentTermsField'
 import { formatPaymentTerms } from '@/lib/paymentTerms'
-import { clearSubmitFailure, errorMessage, peekSubmitFailure } from '@/lib/submitFailure'
+import { clearSubmitFailure, peekSubmitFailure } from '@/lib/submitFailure'
 
 const TYPE_LABELS: Record<number, string> = {
   1: 'Type 1 — Raw Mat./Packaging',
@@ -155,8 +156,9 @@ export default function PoEditPage() {
 
   const handleSave = async (andSubmit: boolean) => {
     const mode = andSubmit ? 'submitted' : 'draft'
-    if (andSubmit) {
-      const lineErrs = validateLineItems(lineItems)
+    {
+      // A draft too: a described line without a price is refused (ISS-0387).
+      const lineErrs = andSubmit ? validateLineItems(lineItems) : draftLineErrors(lineItems)
       if (Object.keys(lineErrs).length > 0) { setLineErrors(lineErrs); return }
     }
     setSubmitError(null)
@@ -210,7 +212,7 @@ export default function PoEditPage() {
       }
       replaceTab(`/po/${id}`)
     } catch (err) {
-      setSubmitError(errorMessage(err, 'The purchase order could not be saved'))
+      setSubmitError(errorText(err, 'The purchase order could not be saved', (e) => e instanceof Error))
     } finally {
       setIsSubmitting(false)
     }
@@ -358,17 +360,22 @@ export default function PoEditPage() {
                 placeholder={config?.delivery_address || 'e.g., Technical Warehouse, Building A'} />
             </FormField>
           </div>
+        </div>
 
-          {/* Line Items */}
-          <div className="rounded-xl bg-surface shadow-sm p-6">
-            <PrLineItems
-              procurementType={procurementType}
-              items={lineItems}
-              onChange={setLineItems}
-              errors={lineErrors}
-            />
-          </div>
+        {/* Line Items — across the full page width (under the sidebar too) so
+            its columns are not squeezed and the placeholders are not cut, as
+            on New PR (ISS-0306). */}
+        <div className="lg:col-span-12 rounded-xl bg-surface shadow-sm p-6">
+          <PrLineItems
+            procurementType={procurementType}
+            items={lineItems}
+            onChange={setLineItems}
+            errors={lineErrors}
+            currency={currency}
+          />
+        </div>
 
+        <div className="lg:col-span-9 flex flex-col gap-6">
           {/* Currency, Tax & Total */}
           <div className="rounded-xl bg-surface shadow-sm p-6 flex flex-col gap-4">
             <div className="flex items-center gap-2">
@@ -465,7 +472,7 @@ export default function PoEditPage() {
               isUploading={uploadAttachment.isPending}
               isDeleting={deleteAttachment.isPending}
               onUpload={(file) => uploadAttachment.mutateAsync(file)}
-              onDelete={(attId) => deleteAttachment.mutate(attId)}
+              onDelete={(attId) => deleteAttachment.mutateAsync(attId)}
               onDownload={(att) => { void poAttachmentService.download(id!, att.id, att.filename) }}
             />
           </div>
@@ -478,7 +485,7 @@ export default function PoEditPage() {
             {submitError && (
               <p role="alert" className="flex-1 mx-4 text-sm text-danger-fg">{submitError}</p>
             )}
-            <div className="flex items-center gap-3">
+            <div data-assistant-clear className="flex items-center gap-3">
               <Button variant="secondary" onClick={() => handleSave(false)} disabled={isSubmitting}>
                 Save Draft
               </Button>
@@ -489,8 +496,9 @@ export default function PoEditPage() {
           </div>
         </div>
 
-        {/* Sidebar */}
-        <div className="lg:col-span-3">
+        {/* Sidebar — in the first row beside the main column, so the
+            full-width Line Items card can run under it. */}
+        <div className="lg:col-span-3 lg:col-start-10 lg:row-start-1">
           <div className="rounded-xl bg-surface shadow-sm p-5 sticky top-6">
             <h3 className="text-sm font-semibold text-fg-secondary mb-3">PO Info</h3>
             <dl className="flex flex-col gap-2 text-xs">

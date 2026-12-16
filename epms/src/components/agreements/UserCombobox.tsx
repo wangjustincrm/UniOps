@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { DropdownPortal, useAnchorRect } from '@/components/ui/DropdownPortal'
 import { userService, type ApiUserBrief } from '@/services/users'
 
-import { Input, Button, MenuItem } from '@uniops/shell'
+import { Input, Button, MenuItem, usePickerKeys } from '@uniops/shell'
 /**
  * Type-to-search picker for a person, replacing a bare `<select>` of the whole
  * directory.
@@ -47,7 +47,7 @@ export function UserCombobox(props: {
 
   // `enabled: open` — the directory is not fetched until the field is actually
   // used, so a form with this on it costs nothing to render.
-  const { data } = useQuery({
+  const { data, isFetching } = useQuery({
     queryKey: ['users', 'directory', query],
     queryFn: () => userService.directory({ search: query || undefined }),
     enabled: open,
@@ -61,6 +61,16 @@ export function UserCombobox(props: {
   // person the page's list doesn't carry).
   const selected =
     knownUsers?.find((u) => u.id === value) ?? results.find((u) => u.id === value) ?? null
+
+  // Enter picks the highlighted person, arrows move it (ISS-0336).
+  const pick = (u: ApiUserBrief) => { onChange(u.id); setOpen(false); setQuery('') }
+  const keys = usePickerKeys(results, pick, {
+    open: open && !selected && !isFetching,
+    // Nothing typed yet: Enter picks nobody (it used to take the first person).
+    arrowsFirst: !query.trim(),
+    onOpen: () => { setOpen(true); if (selected) setQuery('') },
+    onClose: () => setOpen(false),
+  })
 
   return (
     <div ref={anchorRef} className="flex flex-col gap-1.5">
@@ -77,6 +87,8 @@ export function UserCombobox(props: {
           value={selected ? selected.full_name : query}
           onFocus={() => { setOpen(true); if (selected) setQuery('') }}
           onChange={(e) => { setQuery(e.target.value); onChange(''); setOpen(true) }}
+          onKeyDown={keys.onKeyDown}
+          onClick={keys.onClick}
           error={invalid}
           className="pl-9 pr-9"
         />
@@ -92,13 +104,14 @@ export function UserCombobox(props: {
         )}
       </div>
       {open && !selected && rect && (
-        <DropdownPortal anchorRect={rect} onClose={() => setOpen(false)}>
-          {results.map((u) => (
+        <DropdownPortal panelRef={keys.listRef} anchorRect={rect} onClose={() => setOpen(false)}>
+          {results.map((u, i) => (
             <MenuItem
               key={u.id}
+              active={i === keys.active}
               type="button"
               className="justify-between"
-              onClick={() => { onChange(u.id); setOpen(false); setQuery('') }}
+              onClick={() => pick(u)}
             >
               <span>{u.full_name}</span>
               {u.department_name && <span className="text-xs text-fg-muted">{u.department_name}</span>}

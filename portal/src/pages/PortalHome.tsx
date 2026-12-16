@@ -3,19 +3,20 @@ import { useQuery } from '@tanstack/react-query'
 import {
   UserCheck,
   ArrowRight, CheckCircle2, AlertCircle,
-  Briefcase, CreditCard, Activity, Cloud,
+  Briefcase, CreditCard, Activity, Cloud, ChevronDown, ChevronRight,
 } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
 import { epmsApi, oaApi, EPMS_URL, OA_URL, VMS_URL, FINANCE_URL, BOOKING_URL, INVENTORY_URL, encodeSession } from '@/lib/api'
-import { cn, formatAmount, timeAgo } from '@/lib/utils'
+import { cn, timeAgo } from '@/lib/utils'
 import { groupTasks } from '@/lib/groupTasks'
+import { usePortalSidebarCollapsed } from '@/lib/sidebarCollapsed'
 import { MODULE, type ModuleKey } from '@/lib/modules'
 import { useRolePermissions } from '@/hooks/useRolePermissions'
 import { PortalSidebar } from '@/components/layout/PortalSidebar'
 import { TopHeader } from '@/components/layout/TopHeader'
 import { FINANCE_ACCESS_PERMS, BOOKING_ACCESS_PERMS, MRP_URL } from '@/components/layout/navConfig'
 
-import { Button, useSidebarCollapsed, Badge, Card, cardClass } from '@uniops/shell'
+import { Button, Badge, Card, cardClass, formatMoney } from '@uniops/shell'
 // ── Config ────────────────────────────────────────────────────────────────────
 
 const EPMS_API = (import.meta.env.VITE_EPMS_API_URL as string | undefined) || 'http://localhost:8000'
@@ -32,9 +33,17 @@ interface EpmsTask {
   document_number: string
   title: string
   amount: number | null
+  // The document's currency (ISS-0315); null for non-EPMS documents.
+  currency?: string | null
   vendor: string | null
+  description?: string | null
   created_at: string
 }
+
+// Task types whose stored description is what the person needs to act: where
+// to collect the goods (PRD 3.13.4, ISS-0400). Same list as the EPMS Task Inbox
+// (epms/src/lib/taskTypes.ts DESCRIPTION_IN_CARD).
+const EPMS_DESCRIPTION_IN_ROW = new Set(['collect_goods'])
 
 interface OaTask {
   id: string
@@ -67,6 +76,8 @@ interface UnifiedTask {
   groupKey: string
   /** Human label for the group header. */
   groupLabel: string
+  /** A line under the title (e.g. where to collect the goods). */
+  note?: string | null
 }
 
 // ── Hooks ─────────────────────────────────────────────────────────────────────
@@ -285,6 +296,7 @@ const MODULE_HEADING: Record<UnifiedTask['module'], string> = {
 }
 
 // EPMS engine task types → display labels (inlined; portal has no taskTypes.ts).
+// Names as in EPMS.md 3.7.1, one for every type the EPMS Task Inbox knows (ISS-0405).
 const EPMS_TYPE_LABELS: Record<string, string> = {
   create_pr: 'Create Purchase Request',
   create_po: 'Create Purchase Order',
@@ -293,19 +305,26 @@ const EPMS_TYPE_LABELS: Record<string, string> = {
   approve_pr: 'Approve Purchase Request',
   approve_po: 'Approve Purchase Order',
   approve_pa: 'Approve Payment Application',
+  sign_po: 'Sign Purchase Order',
   place_order: 'Place Order',
   confirm_settlement: 'Confirm Settlement',
-  review_match: 'Review Invoice Match',
-  match_invoice: 'Match Invoice',
+  review_match: 'Confirm Invoice Match',
+  match_invoice: 'Match Invoice to PO',
+  resolve_exception: 'Resolve Match Exception',
+  attach_receipts: 'Attach Invoice Receipts',
+  chase_agreement_invoice: 'Chase Missing Invoice',
   process_pa: 'Process Payment Application',
   approve_agr: 'Approve Agreement',
   revise_agr: 'Revise Agreement',
   revise_pr: 'Revise Purchase Request',
   revise_po: 'Revise Purchase Order',
+  revise_po_signoff: 'Revise PO Sign-off',
   revise_pa: 'Revise Payment Application',
   acknowledge_gr: 'Acknowledge Goods Receipt',
   collect_goods: 'Collect Goods',
   confirm_service_gr: 'Confirm Service Receipt',
+  confirm_receipt: 'Confirm Goods Receipt',
+  confirm_period: 'Confirm Service Period',
   gr_damage_report: 'Report Goods Damage',
   approve_budget_plan: 'Approve Budget Plan',
   revise_budget_plan: 'Revise Budget Plan',
@@ -343,12 +362,14 @@ const VMS_DOC_LABELS: Record<string, string> = {
 // keys fall to the end.
 const GROUP_ORDER = [
   // EPMS
-  'approve_pr', 'approve_po', 'approve_pa', 'approve_budget_plan',
+  'approve_pr', 'approve_po', 'approve_pa', 'approve_agr', 'sign_po', 'approve_budget_plan',
   'process_pa', 'place_order',
   'create_pr', 'create_po', 'create_pa', 'create_prepayment_pa',
-  'acknowledge_gr', 'collect_goods', 'confirm_service_gr', 'gr_damage_report',
-  'review_match', 'match_invoice', 'confirm_settlement',
-  'revise_pr', 'revise_po', 'revise_pa', 'revise_budget_plan',
+  'acknowledge_gr', 'collect_goods', 'confirm_service_gr', 'confirm_receipt', 'confirm_period', 'gr_damage_report',
+  'review_match', 'match_invoice', 'resolve_exception', 'attach_receipts', 'chase_agreement_invoice',
+  'confirm_settlement',
+  'import_erp_vendor', 'resolve_nc_sync_error',
+  'revise_pr', 'revise_po', 'revise_pa', 'revise_agr', 'revise_po_signoff', 'revise_budget_plan',
   // Expense (OA my-actions statuses)
   'submitted', 'in_review', 'approved',
   // Expense rows only the EPMS feed carried (see oaTaskLabel)
@@ -402,13 +423,15 @@ function TaskRow({ task }: { task: UnifiedTask }) {
         </div>
         <p className="text-sm font-medium text-fg truncate">{task.title}</p>
         <p className="mt-0.5 font-mono text-2xs text-fg-muted">{task.docNumber}</p>
+        {task.note && <p className="mt-0.5 text-xs text-fg-muted line-clamp-2">{task.note}</p>}
       </div>
 
       {/* Amount */}
       {task.amount != null && (
         <div className="shrink-0 text-right">
           <p className="text-sm font-mono font-semibold text-fg">
-            {formatAmount(task.amount, task.currency)}
+            {/* Currency before the number, "CA$226.00" (ISS-0307 money rule). */}
+            {formatMoney(task.amount, task.currency)}
           </p>
         </div>
       )}
@@ -564,7 +587,16 @@ export default function PortalHome() {
   const hasInventoryAccess =
     role === 'system_admin' || !!perms?.['inventory.view']
   const [mobileOpen, setMobileOpen] = useState(false)
-  const [collapsed, toggleCollapsed] = useSidebarCollapsed('portal.sidebar.collapsed')
+  const [collapsed, toggleCollapsed] = usePortalSidebarCollapsed()
+  // Task Inbox groups the user folded away: a module ("EXPENSE") or one of its
+  // type groups ("EXPENSE:approved"). All open on load, like the EPMS Task
+  // Inbox (EPMS.md: "group headers collapse"; ISS-0223 / ISS-0306, 30/11).
+  const [foldedGroups, setFoldedGroups] = useState<Set<string>>(new Set())
+  const toggleGroup = (key: string) => setFoldedGroups((s) => {
+    const next = new Set(s)
+    if (next.has(key)) next.delete(key); else next.add(key)
+    return next
+  })
 
   const epmsHealth = useHealthCheck(EPMS_API, '/api/v1/health', 'epms')
   const oaHealth   = useHealthCheck(OA_API,   '/health',        'oa')
@@ -573,7 +605,9 @@ export default function PortalHome() {
   const oaStatuses = useOaClaimStatuses(epmsTasks.data?.items)
 
   const epmsHref = session ? `${EPMS_URL}/dashboard#__session=${session}` : EPMS_URL
-  const oaHref   = session ? `${OA_URL}/pa#__session=${session}`           : OA_URL
+  // OA lands on its Task Inbox (/tasks); /pa is the retired Payment Application
+  // route (PORTAL.md PL-006, ISS-0306 point 6).
+  const oaHref   = session ? `${OA_URL}/tasks#__session=${session}`        : OA_URL
   const vmsHref  = session ? `${VMS_URL}/#__session=${session}`            : VMS_URL
   // Land on Finance root; the Finance app redirects to the first page the user
   // can access (don't deep-link to /finance/ap which needs view_finance).
@@ -698,12 +732,15 @@ export default function PortalHome() {
         docNumber: t.document_number,
         dedupKey,
         amount: t.amount,
-        currency: 'CAD',
+        // The EPMS task feed carries each document's currency (ISS-0315);
+        // OA claims and VMS come without one and stay CAD.
+        currency: t.currency ?? 'CAD',
         urgent: t.priority === 'urgent',
         href: selfHref ?? withSession(`${base}${path}`),
         createdAt: t.created_at,
         groupKey,
         groupLabel,
+        note: EPMS_DESCRIPTION_IN_ROW.has(t.type) ? t.description : null,
       }
     })
 
@@ -836,7 +873,7 @@ export default function PortalHome() {
                     <div className="flex items-center gap-2">
                       <h2 className="text-base font-semibold text-fg">My Task Inbox</h2>
                       {taskCount > 0 && (
-                        <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary-600 px-1.5 text-2xs font-semibold text-white">
+                        <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-accent-fill px-1.5 text-2xs font-semibold text-fg-on-accent-fill">
                           {taskCount > 99 ? '99+' : taskCount}
                         </span>
                       )}
@@ -872,33 +909,60 @@ export default function PortalHome() {
                           GROUP_ORDER,
                         )
                         const style = MODULE_STYLE[mod]
+                        const modFolded = foldedGroups.has(mod)
                         return (
                           <div key={mod} className="space-y-3">
-                            {/* Module header */}
-                            <div className="flex items-center gap-2 border-b border-line pb-1.5">
-                              <span className={cn('text-xs font-semibold', style.badge)}>
-                                {MODULE_HEADING[mod]}
-                              </span>
-                              <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-surface-sunken px-1.5 text-2xs font-semibold text-fg-muted">
-                                {modTasks.length}
-                              </span>
+                            {/* Module header: click folds the whole module (chevron, as EPMS). */}
+                            <div className="border-b border-line pb-1">
+                              <Button
+                                variant="subtle"
+                                size="sm"
+                                onClick={() => toggleGroup(mod)}
+                                aria-expanded={!modFolded}
+                                className="-ml-2 gap-2 px-2"
+                              >
+                                {modFolded
+                                  ? <ChevronRight className="h-4 w-4 text-fg-muted" />
+                                  : <ChevronDown className="h-4 w-4 text-fg-muted" />}
+                                <span className={cn('text-xs font-semibold', style.badge)}>
+                                  {MODULE_HEADING[mod]}
+                                </span>
+                                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-surface-sunken px-1.5 text-2xs font-semibold text-fg-muted">
+                                  {modTasks.length}
+                                </span>
+                              </Button>
                             </div>
-                            {/* Type sub-groups */}
-                            {groups.map((group) => (
-                              <section key={group.key}>
-                                <div className="mb-1.5 flex items-center gap-2 pl-0.5">
-                                  <h3 className="text-xs font-semibold text-fg-secondary">{group.label}</h3>
-                                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-surface-sunken px-1 text-2xs font-semibold text-fg-muted">
-                                    {group.items.length}
-                                  </span>
-                                </div>
-                                <div className="space-y-2">
-                                  {group.items.map((task) => (
-                                    <TaskRow key={task.id} task={task} />
-                                  ))}
-                                </div>
-                              </section>
-                            ))}
+                            {/* Type sub-groups, each folds on its own (EPMS TaskInboxPage). */}
+                            {!modFolded && groups.map((group) => {
+                              const groupKey = `${mod}:${group.key}`
+                              const groupFolded = foldedGroups.has(groupKey)
+                              return (
+                                <section key={group.key}>
+                                  <Button
+                                    variant="subtle"
+                                    size="sm"
+                                    onClick={() => toggleGroup(groupKey)}
+                                    aria-expanded={!groupFolded}
+                                    className="-ml-2 mb-1.5 gap-2 px-2"
+                                  >
+                                    {groupFolded
+                                      ? <ChevronRight className="h-4 w-4 text-fg-muted" />
+                                      : <ChevronDown className="h-4 w-4 text-fg-muted" />}
+                                    <h3 className="text-xs font-semibold text-fg-secondary">{group.label}</h3>
+                                    <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-surface-sunken px-1 text-2xs font-semibold text-fg-muted">
+                                      {group.items.length}
+                                    </span>
+                                  </Button>
+                                  {!groupFolded && (
+                                    <div className="space-y-2">
+                                      {group.items.map((task) => (
+                                        <TaskRow key={task.id} task={task} />
+                                      ))}
+                                    </div>
+                                  )}
+                                </section>
+                              )
+                            })}
                           </div>
                         )
                       })}

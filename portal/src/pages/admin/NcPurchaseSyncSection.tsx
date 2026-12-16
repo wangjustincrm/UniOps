@@ -7,11 +7,11 @@
  */
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, DatabaseZap, Loader2 } from 'lucide-react'
+import { AlertTriangle, DatabaseZap } from 'lucide-react'
 import { epmsApi } from '@/lib/api'
 import { formatDate, formatDateTime } from '@/lib/utils'
 
-import { Input, Radio, Button } from '@uniops/shell'
+import { Input, Radio, Button, Spinner } from '@uniops/shell'
 
 const FULL_CONFIRM = 'FULL RELOAD'
 
@@ -115,7 +115,8 @@ function RunSummary({ run, label }: { run: NcPurchaseSyncRun; label: string }) {
       <span className="font-medium text-fg-secondary">{label}:</span>{' '}
       {run.mode} · {run.status}
       {run.started_at && ` · ${localTime(run.started_at)}`}
-      {run.watermark_to && <> · watermark {run.watermark_to}</>}
+      {/* NC modifiedtime, zone-less wall clock: same format, not shifted (UI-DATE-002, ISS-0307). */}
+      {run.watermark_to && <> · watermark {formatDateTime(run.watermark_to)}</>}
       {run.status !== 'running' && <RunCounters run={run} />}
       {run.error && <div className="mt-1 text-danger-fg">{run.error}</div>}
     </div>
@@ -221,7 +222,7 @@ export function NcPurchaseSyncSection() {
             {running ? (
               <div className="rounded-lg border border-line px-3 py-3 text-sm">
                 <div className="flex items-center gap-2 text-fg-secondary">
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <Spinner className="text-current" />
                   Sync in progress ({running.mode})…
                 </div>
                 <RunCounters run={running} />
@@ -267,8 +268,7 @@ export function NcPurchaseSyncSection() {
                 {err && <div className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-fg">{err}</div>}
 
                 <div className="flex justify-end border-t border-line-subtle pt-3">
-                  <Button size="md" onClick={start} disabled={!canStart}>
-                    {starting ? <Loader2 className="h-4 w-4 animate-spin" /> : <DatabaseZap className="h-4 w-4" />}
+                  <Button size="md" onClick={start} disabled={!canStart} loading={starting} icon={<DatabaseZap className="h-4 w-4" />}>
                     Start Sync
                   </Button>
                 </div>

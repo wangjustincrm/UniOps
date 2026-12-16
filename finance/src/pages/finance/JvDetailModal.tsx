@@ -6,15 +6,18 @@
  */
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { BookOpen, Check, Loader2, RotateCcw, Send, Undo2 } from 'lucide-react'
+import { BookOpen, Check, RotateCcw, Send, Undo2 } from 'lucide-react'
 import { financeApi } from '@/lib/api'
-import { cn, formatDate, formatDateTime } from '@/lib/utils'
+import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
+import { sourceDocTypeLabel } from '@/lib/sourceDocType'
+import { ncVoucherStateLabel } from '@/lib/ncVoucherState'
 
-import { TBody, TFoot, THead, Table, Td, Th, Tr, Modal as ShellModal, Button, Badge, type BadgeTone } from '@uniops/shell'
+import { TBody, TFoot, THead, Table, Td, Th, Tr, Modal as ShellModal, Button, Badge, type BadgeTone, ClampText, TableScroll, useConfirmDialog, LoadingState } from '@uniops/shell'
 
-function money(v: string | null | undefined) {
+// "CA$1,234.00": the currency before the number (ISS-0307); default = book currency.
+function money(v: string | null | undefined, ccy?: string | null) {
   const n = Number(v ?? 0)
-  return n ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''
+  return n ? formatAmount(n, ccy || 'CAD') : ''
 }
 
 export interface JvHeader {
@@ -84,14 +87,16 @@ export function JvDetailModal({ jvId, canAct, onClose, onActed }: {
   const qc = useQueryClient()
   const [busy, setBusy] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const dlg = useConfirmDialog()
 
   const { data, isLoading } = useQuery({
     queryKey: ['jv-detail', jvId],
     queryFn: () => financeApi.get<JvDetail>(`/journal-vouchers/${jvId}`),
   })
 
-  const act = async (action: string, confirmText?: string) => {
-    if (confirmText && !window.confirm(confirmText)) return
+  // The question opens above this modal (both are stacked; it mounts later).
+  const act = async (action: string, ask?: { title: string; message: string; confirmLabel: string }) => {
+    if (ask && !(await dlg.confirm(ask))) return
     setBusy(action); setErr(null)
     try {
       await financeApi.post(`/journal-vouchers/${jvId}/${action}`, {})
@@ -102,14 +107,50 @@ export function JvDetailModal({ jvId, canAct, onClose, onActed }: {
 
   const v = data?.voucher
   const multiCurrency = data?.lines.some((l) => l.currency !== 'CAD') ?? false
+  // Same conditions as the buttons below: no empty footer bar when none applies.
+  const hasActions = canAct && !!v && (
+    (v.status === 'draft' && !v.nc_source_pk) || v.status === 'reviewed'
+    || (v.status === 'posted' && !v.nc_source_pk))
 
   // `stacked`: this modal is opened FROM list overlays (AccountVouchersModal,
   // UnallocatedLinesModal) and has to sit above the one that launched it. Both
   // portal to document.body, so mount order alone would decide the winner; the
   // explicit higher layer says what is meant: the voucher is the child overlay.
   return (
-    <ShellModal open onClose={onClose} title={<span className="inline-flex items-center gap-2">{v ? `${v.voucher_word} · ${v.jv_number}` : 'Journal Voucher'}{v && <JvStatusBadge status={v.status} />}</span>} icon={<BookOpen className="h-4 w-4" />} closeOnBackdrop closeOnEscape={false} stacked size="full" className="max-w-6xl">
-      {isLoading && <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>}
+    <ShellModal open onClose={onClose} title={<span className="inline-flex items-center gap-2">{v ? `${v.voucher_word} · ${v.jv_number}` : 'Journal Voucher'}{v && <JvStatusBadge status={v.status} />}</span>} icon={<BookOpen className="h-4 w-4" />} closeOnBackdrop stacked size="full" className="max-w-6xl"
+      footer={hasActions && v ? (<>
+        {v.status === 'draft' && !v.nc_source_pk && (
+          <Button type="button" size="md" onClick={() => act('review')} disabled={!!busy} loading={busy === 'review'} icon={<Check className="h-4 w-4" />}>
+            Review
+          </Button>
+        )}
+        {v.status === 'reviewed' && (
+          <>
+            <Button type="button" variant="secondary" size="md" onClick={() => act('unreview')} disabled={!!busy} loading={busy === 'unreview'} icon={<Undo2 className="h-4 w-4" />}>
+              Unreview
+            </Button>
+            <Button type="button" size="md" onClick={() => act('post')} disabled={!!busy} loading={busy === 'post'} icon={<Send className="h-4 w-4" />}>
+              Post
+            </Button>
+          </>
+        )}
+        {v.status === 'posted' && !v.nc_source_pk && (
+          <>
+            <Button type="button" variant="secondary" size="md" onClick={() => act('unpost')} disabled={!!busy} loading={busy === 'unpost'} icon={<Undo2 className="h-4 w-4" />}>
+              Unpost
+            </Button>
+            <Button type="button" variant="danger-outline" size="md"
+              onClick={() => act('reverse', {
+                title: 'Reverse voucher', confirmLabel: 'Reverse',
+                message: 'Create a posted red-flush voucher that offsets this one, and mark it reversed?',
+              })}
+              disabled={!!busy} loading={busy === 'reverse'} icon={<RotateCcw className="h-4 w-4" />}>
+              Reverse
+            </Button>
+          </>
+        )}
+      </>) : undefined}>
+      {isLoading && <LoadingState className="py-10" />}
 
       {v && (
         <>
@@ -118,7 +159,7 @@ export function JvDetailModal({ jvId, canAct, onClose, onActed }: {
             <div className="text-xs text-fg-muted md:col-span-2"><span className="font-medium text-fg-secondary">Summary:</span> {v.summary || '—'}</div>
             <div className="text-xs text-fg-muted md:col-span-3">
               <span className="font-medium text-fg-secondary">Source:</span>{' '}
-              {v.source_doc_type ? `${v.source_doc_type} · ${v.source_doc_number ?? v.source_doc_id}` : (v.nc_source_pk ? `NC65 import · ${v.nc_source_pk}` : '—')}
+              {v.source_doc_type ? `${sourceDocTypeLabel(v.source_doc_type)} · ${v.source_doc_number ?? v.source_doc_id}` : (v.nc_source_pk ? `NC65 import · ${v.nc_source_pk}` : '—')}
             </div>
             {/* NC-sourced vouchers have NO UniOps lifecycle stamps — their
                 status mirrors NC's tally and the crud verbs reject any
@@ -145,7 +186,7 @@ export function JvDetailModal({ jvId, canAct, onClose, onActed }: {
                   v.nc_num != null ? `No. ${v.nc_num}` : null,
                   v.nc_voucher_kind_label,
                   v.nc_voucher_state && v.nc_voucher_state !== 'normal'
-                    ? v.nc_voucher_state.toUpperCase() : null,
+                    ? ncVoucherStateLabel(v.nc_voucher_state) : null,
                   v.nc_attachment_count ? `${v.nc_attachment_count} attachment(s)` : null,
                 ].filter(Boolean).join(' · ')}
               </div>
@@ -154,8 +195,8 @@ export function JvDetailModal({ jvId, canAct, onClose, onActed }: {
 
           {err && <div className="mb-3 rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-fg">{err}</div>}
 
-          <div className="overflow-x-auto rounded-lg border border-line">
-            <Table density="compact">
+          <TableScroll scroll="x" bare className="rounded-lg border border-line">
+            <Table density="compact" fit>
               <THead>
                 <Tr>
                   <Th className="w-8">#</Th>
@@ -173,11 +214,13 @@ export function JvDetailModal({ jvId, canAct, onClose, onActed }: {
                   <Tr key={l.line_no} className={cn('border-t border-line-subtle align-top', i % 2 && 'bg-surface-subtle/40')}>
                     <Td className="font-mono text-xs text-fg-muted">{l.line_no}</Td>
                     <Td>
-                      <span className="font-mono text-xs">{l.account_code ?? '—'}</span>
-                      {l.account_name && <span className="ml-1 text-fg-secondary">{l.account_name}</span>}
+                      <ClampText title={[l.account_code ?? '—', l.account_name].filter(Boolean).join(' ')}>
+                        <span className="font-mono text-xs">{l.account_code ?? '—'}</span>
+                        {l.account_name && <span className="ml-1 text-fg-secondary">{l.account_name}</span>}
+                      </ClampText>
                     </Td>
                     <Td>
-                      {l.summary && <div className="text-fg-secondary">{l.summary}</div>}
+                      {l.summary && <ClampText className="text-fg-secondary">{l.summary}</ClampText>}
                       <div className="mt-0.5 flex flex-wrap gap-1">
                         {/* UniOps' own mapping — only for lines NC gave no
                             auxiliaries (internal vouchers); on NC lines the
@@ -200,56 +243,25 @@ export function JvDetailModal({ jvId, canAct, onClose, onActed }: {
                           </span>
                         ))}
                     </Td>
-                    {multiCurrency && <Td align="right" className="font-mono">{money(l.orig_debit)}</Td>}
-                    {multiCurrency && <Td align="right" className="font-mono">{money(l.orig_credit)}</Td>}
-                    <Td align="right" className="font-mono">{money(l.local_debit)}</Td>
-                    <Td align="right" className="font-mono">{money(l.local_credit)}</Td>
+                    {multiCurrency && <Td align="right" className="font-mono whitespace-nowrap">{money(l.orig_debit, l.currency)}</Td>}
+                    {multiCurrency && <Td align="right" className="font-mono whitespace-nowrap">{money(l.orig_credit, l.currency)}</Td>}
+                    <Td align="right" className="font-mono whitespace-nowrap">{money(l.local_debit)}</Td>
+                    <Td align="right" className="font-mono whitespace-nowrap">{money(l.local_credit)}</Td>
                   </Tr>
                 ))}
               </TBody>
               <TFoot>
                 <Tr className="border-t-2 bg-surface-subtle font-semibold">
                   <Td colSpan={multiCurrency ? 6 : 4}>Totals (CAD)</Td>
-                  <Td align="right" className="font-mono">{money(v.total_local_debit)}</Td>
-                  <Td align="right" className="font-mono">{money(v.total_local_credit)}</Td>
+                  <Td align="right" className="font-mono whitespace-nowrap">{money(v.total_local_debit)}</Td>
+                  <Td align="right" className="font-mono whitespace-nowrap">{money(v.total_local_credit)}</Td>
                 </Tr>
               </TFoot>
             </Table>
-          </div>
-
-          {canAct && (
-            <div className="mt-4 flex justify-end gap-2 border-t border-line-subtle pt-3">
-              {v.status === 'draft' && !v.nc_source_pk && (
-                <Button size="md" onClick={() => act('review')} disabled={!!busy}>
-                  {busy === 'review' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Review
-                </Button>
-              )}
-              {v.status === 'reviewed' && (
-                <>
-                  <Button variant="secondary" size="md" onClick={() => act('unreview')} disabled={!!busy}>
-                    {busy === 'unreview' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Undo2 className="h-4 w-4" />} Unreview
-                  </Button>
-                  <Button size="md" onClick={() => act('post')} disabled={!!busy}>
-                    {busy === 'post' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Post
-                  </Button>
-                </>
-              )}
-              {v.status === 'posted' && !v.nc_source_pk && (
-                <>
-                  <Button variant="secondary" size="md" onClick={() => act('unpost')} disabled={!!busy}>
-                    {busy === 'unpost' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Undo2 className="h-4 w-4" />} Unpost
-                  </Button>
-                  <Button variant="danger-outline" size="md"
-                    onClick={() => act('reverse', 'Create a posted red-flush voucher that offsets this one, and mark it reversed?')}
-                    disabled={!!busy} >
-                    {busy === 'reverse' ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />} Reverse
-                  </Button>
-                </>
-              )}
-            </div>
-          )}
+          </TableScroll>
         </>
       )}
+      {dlg.dialog}
     </ShellModal>
   )
 }

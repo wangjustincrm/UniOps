@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from tests.test_invoice_assign import (
     INV_URL, _client_for_user, _make_invoice, _make_po, _make_user, _make_vendor,
-    _open_match_task,
+    _give_po_to, _open_match_task,
 )
 from tests.test_invoice_exception_task import _exception_task
 
@@ -31,6 +31,7 @@ async def _assigned_variance_match(admin_client, *, code, number, amount="900.00
                               lines=[{"description": "L", "quantity": "1",
                                       "unit_price": amount, "line_total": amount}])
     assignee = await _make_user()
+    await _give_po_to(po["id"], assignee)  # ISS-0173: own POs only
     await admin_client.post(f"{INV_URL}/{inv['id']}/assign-match", json={"user_id": str(assignee)})
     async with await _client_for_user(assignee) as c:
         r = await c.post(f"{INV_URL}/{inv['id']}/match", json={"allocations": [

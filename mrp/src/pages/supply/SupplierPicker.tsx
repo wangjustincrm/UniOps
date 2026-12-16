@@ -9,10 +9,10 @@
 // panel gets clipped by the page's scroll containers.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, Loader2, Search, X } from 'lucide-react'
+import { ChevronDown, Search, X } from 'lucide-react'
 import { mdmApi } from '@/lib/api'
 
-import { Button, DropdownPortal, Input, MenuItem, PickerTrigger } from '@uniops/shell'
+import { Button, DropdownPortal, Input, MenuItem, PickerTrigger, Spinner } from '@uniops/shell'
 export interface PartnerOption {
   code: string
   name: string
@@ -64,7 +64,7 @@ export function SupplierPicker({
             setAnchor(e.currentTarget.getBoundingClientRect())
             setOpen((v) => !v)
           }}
-          className="flex h-11 flex-1 items-center justify-between gap-2"
+          className="flex flex-1 items-center justify-between gap-2"
         >
           <span className={value ? 'font-mono text-xs' : 'text-fg-muted'}>
             {value || 'Search suppliers…'}
@@ -90,7 +90,7 @@ export function SupplierPicker({
                 placeholder="Code or name…"
                 className="w-full"
               />
-              {searchQuery.isFetching && <Loader2 className="h-3.5 w-3.5 animate-spin text-fg-muted" />}
+              {searchQuery.isFetching && <Spinner className="h-3.5 w-3.5" />}
             </div>
             <div className="max-h-64 overflow-y-auto py-1">
               {options.length === 0 && !searchQuery.isFetching && (

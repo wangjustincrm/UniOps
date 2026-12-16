@@ -13,14 +13,14 @@ import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Check, FileText, HandCoins, Loader2, Plus, Send, Trash2, X,
+  Check, FileText, HandCoins, Plus, Send, Trash2, X,
 } from 'lucide-react'
-import { SortTh, sortParams, useSort, useSortableRows, Input, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal as ShellModal, Badge, type BadgeTone } from '@uniops/shell'
+import { ActionMessage, SortTh, sortParams, useSort, useSortableRows, Input, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal, createStatusBadge, ClampText, TableActions, TableScroll, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, mdmApi } from '@/lib/api'
-import { cn, formatDate, todayISO } from '@/lib/utils'
+import { paymentMethodLabel } from '@/lib/codeLabels'
+import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
-import { ListPager } from '@/components/ListPager'
 
 const PAGE_SIZE = 50
 /** GET /ar/invoices sort keys (finance-api ar._INVOICE_SORT). */
@@ -42,19 +42,20 @@ interface AgingRow {
 
 const STATUSES = ['draft', 'posted', 'partially_paid', 'paid', 'void'] as const
 
-function fmtMoney(v: string, ccy?: string): string {
-  const s = Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-  return ccy ? `${s} ${ccy}` : s
+// On screen an amount carries its currency before the number, "CA$1,234.00"
+// (ISS-0307); no currency given = the company currency, CAD.
+function fmtMoney(v: string, ccy?: string | null): string {
+  return formatAmount(Number(v), ccy || 'CAD')
 }
-function StatusPill({ status }: { status: string }) {
-  // void is the lighter of two greys (draft is the other) → outline; paid was already the dark fill
-  const tone: Record<string, BadgeTone> = {
-    draft: 'neutral', posted: 'blue',
-    partially_paid: 'warning', paid: 'dark',
-    void: 'outline',
-  }
-  return <Badge variant={tone[status] ?? 'neutral'}>{status.replace('_', ' ')}</Badge>
-}
+// void is the lighter of two greys (draft is the other) → outline; paid was already the dark fill.
+// Capitalised words on screen, not codes.
+const { StatusBadge: StatusPill, statusLabel } = createStatusBadge({
+  draft: { label: 'Draft', tone: 'neutral' },
+  posted: { label: 'Posted', tone: 'blue' },
+  partially_paid: { label: 'Partially Paid', tone: 'warning' },
+  paid: { label: 'Paid', tone: 'dark' },
+  void: { label: 'Void', tone: 'outline' },
+})
 
 export default function AccountsReceivablePage() {
   const { user } = useAuthStore()
@@ -99,7 +100,7 @@ export default function AccountsReceivablePage() {
     d90_plus: (r) => Number(r.d90_plus), total: (r) => Number(r.total),
   })
 
-  const flash = (kind: 'ok' | 'err', text: string) => { setBanner({ kind, text }); setTimeout(() => setBanner(null), 5000) }
+  const flash = (kind: 'ok' | 'err', text: string) => { setBanner({ kind, text }) }
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['ar-invoices'] })
     qc.invalidateQueries({ queryKey: ['ar-aging'] })
@@ -124,7 +125,7 @@ export default function AccountsReceivablePage() {
       title="Accounts Receivable"
       subtitle="Customer invoices, revenue recognition, receipts, and aging"
     >
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-7xl">
         <div className="mb-4 flex items-center gap-2">
           {([['invoices', 'Invoices'], ['aging', 'Aging']] as const).map(([t, label]) => (
             <Button key={t} onClick={() => setTab(t)}
@@ -135,10 +136,9 @@ export default function AccountsReceivablePage() {
         </div>
 
         {banner && (
-          <div className={cn('mb-3 rounded-md px-3 py-2 text-sm',
-            banner.kind === 'err' ? 'bg-danger-soft text-danger-fg' : 'bg-success-soft text-success-fg')}>
+          <ActionMessage tone={banner.kind === 'err' ? 'error' : 'success'} onDismiss={() => setBanner(null)} className="mb-3">
             {banner.text}
-          </div>
+          </ActionMessage>
         )}
 
         {tab === 'invoices' ? (
@@ -147,7 +147,7 @@ export default function AccountsReceivablePage() {
               <Select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
                       className="w-44">
                 <option value="">All statuses</option>
-                {STATUSES.map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
+                {STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
               </Select>
               {canManage && (
                 <Button size="md" onClick={() => setNewInvoice(true)} className={cn('ml-auto')}>
@@ -156,8 +156,8 @@ export default function AccountsReceivablePage() {
               )}
             </div>
 
-            <div className="overflow-hidden rounded-lg border border-line">
-              <Table density="compact">
+            <TableScroll scroll="x" bare className="rounded-lg border border-line">
+              <Table density="compact" fit>
                 <THead>
                   <Tr>
                     <SortTh label="Invoice" sortKey="invoice_number" sort={sort} onSort={onSort} className="px-3 py-2 w-40" />
@@ -167,13 +167,13 @@ export default function AccountsReceivablePage() {
                     <SortTh label="Total" sortKey="total_amount" sort={sort} onSort={onSort} align="right" className="px-3 py-2 w-32" />
                     <SortTh label="Outstanding" sortKey="outstanding" sort={sort} onSort={onSort} align="right" className="px-3 py-2 w-32" />
                     <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="px-3 py-2 w-28" />
-                    <Th className="w-32" />
+                    <Th pin="end" className="w-32" />
                   </Tr>
                 </THead>
                 <TBody>
                   {isFetching && (
                     <Tr><Td align="center" colSpan={8} className="text-fg-muted">
-                      <Loader2 className="mx-auto h-5 w-5 animate-spin" /></Td></Tr>
+                      <LoadingState className="py-0" /></Td></Tr>
                   )}
                   {!isFetching && invoices.length === 0 && (
                     <Tr><Td align="center" colSpan={8} className="text-fg-muted">No invoices.</Td></Tr>
@@ -183,16 +183,16 @@ export default function AccountsReceivablePage() {
                     const open = inv.status === 'posted' || inv.status === 'partially_paid'
                     return (
                       <Tr key={inv.id} className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
-                        <Td className="font-mono text-xs">{inv.invoice_number}</Td>
-                        <Td>{inv.customer_name}</Td>
-                        <Td className="text-xs text-fg-secondary">{formatDate(inv.invoice_date)}</Td>
-                        <Td className="text-xs text-fg-secondary">{formatDate(inv.due_date)}</Td>
+                        <Td className="whitespace-nowrap font-mono text-xs">{inv.invoice_number}</Td>
+                        <Td><ClampText className="min-w-40">{inv.customer_name}</ClampText></Td>
+                        <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(inv.invoice_date)}</Td>
+                        <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(inv.due_date)}</Td>
                         <Td align="right" className="font-mono">{fmtMoney(inv.total_amount, inv.currency)}</Td>
-                        <Td align="right" className="font-mono">{open ? fmtMoney(String(outstanding)) : '—'}</Td>
+                        <Td align="right" className="font-mono">{open ? fmtMoney(String(outstanding), inv.currency) : '—'}</Td>
                         <Td><StatusPill status={inv.status} /></Td>
-                        <Td>
+                        <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
                           {canManage && (
-                            <div className="flex justify-end gap-1.5">
+                            <TableActions align="end" className="gap-1.5">
                               {inv.status === 'draft' && (
                                 <>
                                   <Button aria-label="Post (recognize revenue)" variant="subtle" size="icon-xs" onClick={() => post.mutate(inv.id)} title="Post (recognize revenue)"
@@ -208,7 +208,7 @@ export default function AccountsReceivablePage() {
                                        >
                                   <HandCoins className="h-4 w-4" /></Button>
                               )}
-                            </div>
+                            </TableActions>
                           )}
                         </Td>
                       </Tr>
@@ -216,12 +216,12 @@ export default function AccountsReceivablePage() {
                   })}
                 </TBody>
               </Table>
-            </div>
-            <ListPager page={page} pageSize={PAGE_SIZE} total={invTotal} noun="invoices" onPage={setPage} />
+            </TableScroll>
+            <Pagination page={page} pageSize={PAGE_SIZE} total={invTotal} noun="invoices" onPageChange={setPage} className="mt-3" />
           </>
         ) : (
-          <div className="overflow-hidden rounded-lg border border-line">
-            <Table density="compact">
+          <TableScroll scroll="x" bare className="rounded-lg border border-line">
+            <Table density="compact" fit>
               <THead>
                 <Tr>
                   <SortTh label="Customer" sortKey="customer" sort={agingSort.sort} onSort={agingSort.onSort} className="px-3 py-2" />
@@ -240,19 +240,19 @@ export default function AccountsReceivablePage() {
                 )}
                 {agingSort.rows.map((r, i) => (
                   <Tr key={`${r.customer_id}-${r.currency}`} className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
-                    <Td>{r.customer_name}</Td>
+                    <Td><ClampText className="min-w-40">{r.customer_name}</ClampText></Td>
                     <Td className="text-xs text-fg-muted">{r.currency}</Td>
-                    <Td align="right" className="font-mono">{fmtMoney(r.current)}</Td>
-                    <Td align="right" className="font-mono">{fmtMoney(r.d1_30)}</Td>
-                    <Td align="right" className="font-mono">{fmtMoney(r.d31_60)}</Td>
-                    <Td align="right" className="font-mono">{fmtMoney(r.d61_90)}</Td>
-                    <Td className={cn('px-3 py-2 text-right font-mono', Number(r.d90_plus) > 0 && 'text-danger-fg')}>{fmtMoney(r.d90_plus)}</Td>
+                    <Td align="right" className="font-mono">{fmtMoney(r.current, r.currency)}</Td>
+                    <Td align="right" className="font-mono">{fmtMoney(r.d1_30, r.currency)}</Td>
+                    <Td align="right" className="font-mono">{fmtMoney(r.d31_60, r.currency)}</Td>
+                    <Td align="right" className="font-mono">{fmtMoney(r.d61_90, r.currency)}</Td>
+                    <Td className={cn('px-3 py-2 text-right font-mono', Number(r.d90_plus) > 0 && 'text-danger-fg')}>{fmtMoney(r.d90_plus, r.currency)}</Td>
                     <Td align="right" className="font-mono font-semibold">{fmtMoney(r.total, r.currency)}</Td>
                   </Tr>
                 ))}
               </TBody>
             </Table>
-          </div>
+          </TableScroll>
         )}
       </div>
 
@@ -337,7 +337,15 @@ function InvoiceModal({ onClose, onSaved, onError }: {
   const total = (Number(amount) || 0) + taxTotal
 
   return (
-    <Modal title="New AR invoice" onClose={onClose} wide>
+    // A form: closes by its buttons only, no backdrop, no Escape (ISS-0348).
+    <Modal open onClose={onClose} title="New AR invoice" closeOnEscape={false}
+      size="full" className="max-w-2xl"
+      footer={<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="md" onClick={save} disabled={busy} loading={busy} icon={<FileText className="h-4 w-4" />}>
+          Create Draft
+        </Button>
+      </>}>
       <div className="grid grid-cols-2 gap-3">
         <label className="col-span-2 flex flex-col gap-1 text-sm">
           <span className="text-fg-secondary">Customer</span>
@@ -408,14 +416,8 @@ function InvoiceModal({ onClose, onSaved, onError }: {
       </div>
 
       <div className="mt-4 flex items-center justify-end gap-6 border-t border-line-subtle pt-3 text-sm">
-        <span className="text-fg-muted">Tax: <span className="font-mono">{fmtMoney(String(taxTotal))}</span></span>
+        <span className="text-fg-muted">Tax: <span className="font-mono">{fmtMoney(String(taxTotal), currency)}</span></span>
         <span className="font-semibold">Total: <span className="font-mono">{fmtMoney(String(total), currency)}</span></span>
-      </div>
-      <div className="mt-4 flex justify-end gap-2">
-        <Button variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-        <Button size="md" onClick={save} disabled={busy}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />} Create Draft
-        </Button>
       </div>
     </Modal>
   )
@@ -454,7 +456,15 @@ function ReceiptModal({ invoice, onClose, onSaved, onError }: {
   }
 
   return (
-    <Modal title={`Record receipt — ${invoice.invoice_number}`} onClose={onClose}>
+    // A form: closes by its buttons only, no backdrop, no Escape (ISS-0348).
+    <Modal open onClose={onClose} title={`Record receipt — ${invoice.invoice_number}`} closeOnEscape={false}
+      size="full" className="max-w-md"
+      footer={<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="md" onClick={save} disabled={busy} loading={busy} icon={<Check className="h-4 w-4" />}>
+          Record
+        </Button>
+      </>}>
       <div className="mb-3 rounded-md bg-surface-subtle px-3 py-2 text-sm">
         {invoice.customer_name} · outstanding <span className="font-mono">{fmtMoney(outstanding, invoice.currency)}</span>
       </div>
@@ -472,7 +482,7 @@ function ReceiptModal({ invoice, onClose, onSaved, onError }: {
           <label className="flex flex-col gap-1 text-sm">
             <span className="text-fg-secondary">Method</span>
             <Select value={method} onChange={(e) => setMethod(e.target.value)}>
-              {['bank_transfer', 'cheque', 'cash', 'card', 'other'].map((m) => <option key={m} value={m}>{m.replace('_', ' ')}</option>)}
+              {['bank_transfer', 'cheque', 'cash', 'card', 'other'].map((m) => <option key={m} value={m}>{paymentMethodLabel(m)}</option>)}
             </Select>
           </label>
         </div>
@@ -488,25 +498,6 @@ function ReceiptModal({ invoice, onClose, onSaved, onError }: {
           <Input value={reference} onChange={(e) => setReference(e.target.value)} />
         </label>
       </div>
-      <div className="mt-5 flex justify-end gap-2">
-        <Button variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-        <Button size="md" onClick={save} disabled={busy}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Record
-        </Button>
-      </div>
     </Modal>
-  )
-}
-
-// ── shared modal shell ───────────────────────────────────────────────────────────
-function Modal({ title, children, onClose, wide }: {
-  title: string; children: React.ReactNode; onClose: () => void; wide?: boolean
-}) {
-  // Backdrop click closes, Escape does not — as before.
-  return (
-    <ShellModal open onClose={onClose} title={title} closeOnBackdrop closeOnEscape={false}
-      size="full" className={wide ? 'max-w-2xl' : 'max-w-md'}>
-      {children}
-    </ShellModal>
   )
 }

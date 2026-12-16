@@ -51,10 +51,11 @@ def _in(days: int) -> date:
 # ── the boundary that decides whether somebody may use it ────────────────
 
 
-def test_a_lot_expiring_today_is_expired_not_nearly_expired():
-    """Shelf life ran out at the start of the day. A screen calling it "usable
-    for 0 more days" invites somebody to use it."""
-    assert bucket_for(TODAY, TODAY) == "expired"
+def test_a_lot_expiring_today_is_not_expired_yet():
+    """FR-STK-02: a lot whose expiry is today still counts as available, so
+    Aging must not call it expired while Batches and Materials call it
+    available (ISS-0397)."""
+    assert bucket_for(TODAY, TODAY) == "under_30"
     assert bucket_for(_in(-1), TODAY) == "expired"
     assert bucket_for(_in(1), TODAY) == "under_30"
 
@@ -200,11 +201,10 @@ def test_bounds_tile_the_line_without_gaps_or_overlaps():
         assert upper == lower, f"{upper} does not meet {lower}"
 
 
-def test_expired_bounds_include_a_lot_expiring_today():
-    """The boundary the frontend got wrong first: `expired` is expiry <= today,
-    so its exclusive upper bound is TOMORROW."""
-    _lower, upper = bucket_bounds("expired", TODAY)
-    assert upper == _in(1)
+def test_a_lot_expiring_today_is_in_the_first_band_that_is_not_expired():
+    """`expired` ends before today and `under_30` starts with it."""
+    assert bucket_bounds("expired", TODAY) == (None, TODAY)
+    assert bucket_bounds("under_30", TODAY) == (TODAY, _in(30))
 
 
 def test_unknown_bucket_is_rejected_rather_than_silently_unbounded():
@@ -289,7 +289,7 @@ def test_no_expiry_batches_are_counted_too():
 def test_the_three_soonest_bands_are_exactly_the_ninety_day_warning():
     """★ The bands and the summary's 90-day tile must describe the same window.
 
-    `under_30 + 30_to_60 + 60_to_90` is `(today, today+90)`, which is precisely
+    `under_30 + 30_to_60 + 60_to_90` is `[today, today+90)`, which is precisely
     what the summary counts as "expiring soon". Splitting 60-90 out of the old
     60-180 band was what made them line up, and this pins it: the two are
     derived from the same thresholds, so a future change to one has to move the
@@ -298,7 +298,7 @@ def test_the_three_soonest_bands_are_exactly_the_ninety_day_warning():
     soon = ("under_30", "30_to_60", "60_to_90")
     lower, _ = bucket_bounds(soon[0], TODAY)
     _, upper = bucket_bounds(soon[-1], TODAY)
-    assert lower == _in(1), "the window opens the day after today, since today is expired"
+    assert lower == TODAY, "the window opens today, which is still available"
     assert upper == _in(90), "and closes at exactly the 90-day horizon"
 
     # And the three tile without a gap between them.

@@ -1,11 +1,16 @@
+import { ApprovalButtonIcon } from '@/components/shared/ApprovalButtonIcon'
+import { actionRecordedText, recordedAction, rememberActionRecorded } from '@/lib/actionRecorded'
+import { NotFoundState } from '@/components/shared/NotFoundState'
 import { useState, useRef, useEffect } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { ArrowLeft, CheckCircle2, XCircle, RotateCcw, MessageSquare, Pencil, ChevronDown, SearchX } from 'lucide-react'
+import { CheckCircle2, XCircle, RotateCcw, MessageSquare, ChevronDown, SearchX } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { StatusBadge } from '@/components/ui/badge'
+import { StatusBadge, statusLabel } from '@/components/ui/badge'
+import { useNotEditableNotice } from '@/hooks/useNotEditable'
+import { notEditableText } from '@/lib/notEditable'
 import { ApprovalTimeline } from '@/components/pr/ApprovalTimeline'
-import { formatAmount, formatDate, formatQty, cn } from '@/lib/utils'
+import { formatAmount, formatDate, formatDateTime, formatQty, cn } from '@/lib/utils'
 import type { ApprovalStep, CurrentStep, DocumentStatus, WorkflowNodeDef } from '@/types'
 import { useAuthStore } from '@/stores/auth.store'
 import { useConfig, useRolePermissions } from '@/hooks/useConfig'
@@ -25,9 +30,9 @@ import { AttachmentsEditor } from '@/components/shared/AttachmentsEditor'
 import { DocumentChainTree } from '@/components/shared/DocumentChainTree'
 import { generatePrHtml } from '@/lib/pr-document'
 import { downloadPdf } from '@/lib/pdf-utils'
-import { useConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { useConfirmDialog } from '@uniops/shell'
 
-import { Alert, FormField, Modal, Tabs, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, MenuItem, Card } from '@uniops/shell'
+import { Alert, FormField, Modal, Tabs, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, MenuItem, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
 const TYPE_LABELS: Record<number, string> = {
   1: 'Raw Mat./Pack.',
   2: 'Consumables',
@@ -155,7 +160,7 @@ function ApprovalModal({ action, prNumber, onConfirm, onClose, isPending, error 
       footer={<>
         <Button variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
         <Button variant={config.variant} size="sm" disabled={!canSubmit || isPending || sent} onClick={handleConfirmClick}>
-          {config.icon}
+          <ApprovalButtonIcon action={action} />
           {isPending || sent ? 'Working…' : config.label}
         </Button>
       </>}
@@ -196,7 +201,11 @@ export default function PrDetailPage() {
   const moreRef = useRef<HTMLDivElement>(null)
   useCloseOnEscape(moreOpen, () => setMoreOpen(false))
 
-  const { data: pr, isLoading } = usePr(id ?? '')
+  const { data: pr, isLoading, isError } = usePr(id ?? '')
+  // The result of this viewer's approve / return / reject (ISS-0387).
+  const [actedMsg, setActedMsg] = useState<string | null>(null)
+  // Sent here by an Edit page the PR can no longer use (PRD §3.2.2 Guard).
+  const cameFromRefusedEdit = useNotEditableNotice()
   useDocTabTitle(pr?.number)
   const { data: events } = usePrEvents(id ?? '')
   const prAction = usePrAction(id ?? '')
@@ -263,7 +272,14 @@ export default function PrDetailPage() {
       // expected_step: a decision is for the step on screen; once the PR has
       // moved on the server refuses it rather than applying it to the next one.
       { action: apiAction, comment: comment || undefined, expected_step: pr.approval_step_idx ?? 0 },
-      { onSuccess: () => setPendingAction(null) }
+      {
+        onSuccess: () => {
+          setPendingAction(null)
+          const msg = actionRecordedText(action, pr.number)
+          setActedMsg(msg)
+          rememberActionRecorded(pr.id, msg)
+        },
+      }
     )
   }
 
@@ -275,6 +291,21 @@ export default function PrDetailPage() {
 
   if (isLoading) {
     return <div className="flex items-center justify-center py-24 text-sm text-fg-muted">Loading…</div>
+  }
+
+  // A delegate may no longer see the PR once their step is done: the refetch
+  // fails (or, after a reload, finds nothing). Say the action was recorded
+  // instead of "Not Found" or the stale "Awaiting action" (ISS-0387).
+  const recordedMsg = actedMsg ?? (!pr ? recordedAction(id) : null)
+  if ((!pr || (isError && actedMsg)) && recordedMsg) {
+    return (
+      <NotFoundState
+        title="Action recorded"
+        message={<>{recordedMsg} The requisition is no longer open to you: it has left your step.</>}
+        backTo="/tasks"
+        backLabel="Back to Task Inbox"
+      />
+    )
   }
 
   if (!pr) {
@@ -304,39 +335,37 @@ export default function PrDetailPage() {
 
   return (
     <div className={cn('flex flex-col gap-6', canApprove && 'pb-16')}>
+      {actedMsg && <Alert tone="success">{actedMsg}</Alert>}
+      {cameFromRefusedEdit && <Alert tone="warning">{notEditableText('PR', statusLabel(pr.status))}</Alert>}
       {/* Page header */}
-      <Card inset className="px-6 py-4">
-        <div className="flex items-center gap-3 mb-3">
+      <DetailHeader
+        back={
           <BackLink to="/pr">
-            <Button variant="ghost" size="sm">
-              <ArrowLeft className="h-4 w-4" />
-              Back to PR List
-            </Button>
+            <DetailBackButton>Back to PR List</DetailBackButton>
           </BackLink>
-        </div>
-        <div className="flex items-start justify-between flex-wrap gap-4">
-          <div>
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-xl font-semibold text-fg">{pr.number}</h1>
-              <StatusBadge status={pr.status} />
-            </div>
-            <p className="mt-1 text-fg-secondary">{pr.title} — {pr.vendor_name || '—'}</p>
-            <p className="mt-0.5 text-sm text-fg-muted">Submitted {formatDate(pr.submitted_at ?? '')}</p>
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
+        }
+        title={pr.number}
+        status={<StatusBadge status={pr.status} />}
+        subtitle={
+          <>
+            <p>{pr.title} — {pr.vendor_name || '—'}</p>
+            <p className="mt-0.5 text-fg-muted">Submitted {formatDate(pr.submitted_at ?? '')}</p>
+          </>
+        }
+        error={actionError}
+        actions={
+          <>
             {['draft', 'returned', 'submitted', 'in_review'].includes(pr.status) && !isCurrentApprover && isRequesterOrAdmin && (
               <>
                 {['draft', 'returned'].includes(pr.status) ? (
                   <Link to={`/pr/${pr.id}/edit`}>
-                    <Button variant="secondary" size="sm">
-                      <Pencil className="h-3.5 w-3.5" />
+                    <DocAction action="edit">
                       Edit
-                    </Button>
+                    </DocAction>
                   </Link>
                 ) : (
-                  <Button
-                    variant="secondary"
-                    size="sm"
+                  <DocAction
+                    action="recall"
                     onClick={() => confirmDlg.ask({
                       title: 'Recall PR',
                       subtitle: pr.number,
@@ -354,17 +383,14 @@ export default function PrDetailPage() {
                     })}
                     disabled={prAction.isPending}
                   >
-                    <Pencil className="h-3.5 w-3.5" />
                     Recall to Edit
-                  </Button>
+                  </DocAction>
                 )}
                 {/* The engine cancels a PR only while draft / returned / submitted
                     (valid_cancel, PRD §3.3.3); on in_review it always refused. */}
                 {['draft', 'returned', 'submitted'].includes(pr.status) && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="border-danger-line text-danger-fg hover:bg-danger-soft"
+                <DocAction
+                  action="withdraw"
                   onClick={() => confirmDlg.ask({
                     title: 'Withdraw PR',
                     subtitle: pr.number,
@@ -378,7 +404,7 @@ export default function PrDetailPage() {
                   disabled={prAction.isPending}
                 >
                   Withdraw
-                </Button>
+                </DocAction>
                 )}
               </>
             )}
@@ -386,22 +412,17 @@ export default function PrDetailPage() {
             {pr.status === 'approved' && !pr.po_id &&
               (user?.role === 'procurement_officer' || user?.role === 'procurement_manager' || user?.role === 'system_admin') && (
               <Link to={`/po/new?prId=${pr.id}`}>
-                <Button size="sm">Create PO</Button>
+                <DocAction action="create" variant="primary">Create PO</DocAction>
               </Link>
             )}
             {pr.po_id && (
               <Link to={`/po/${pr.po_id}`}>
-                <Button variant="secondary" size="sm">View PO: {pr.po_number}</Button>
+                <DocAction action="open">View PO: {pr.po_number}</DocAction>
               </Link>
             )}
-          </div>
-        </div>
-        {actionError && (
-          <div role="alert" className="mt-3 rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
-            {actionError}
-          </div>
-        )}
-      </Card>
+          </>
+        }
+      />
 
       {/* Main content + timeline */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -418,6 +439,8 @@ export default function PrDetailPage() {
                 <dl className="grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2 text-sm">
                   {([
                     ['Procurement Type', TYPE_LABELS[pr.type] ?? `Type ${pr.type}`],
+                    // PRD 3.2.4 lists the created date (ISS-0400).
+                    ['Created', formatDate(pr.created_at)],
                     ['Vendor', pr.vendor_name || '—'],
                     ['Department', pr.department_name || '—'],
                     ['Cost Center', pr.cost_center_name || '—'],
@@ -497,7 +520,7 @@ export default function PrDetailPage() {
                   <div className="overflow-x-auto">
                     <Table>
                       <THead>
-                        <Tr className="bg-surface-subtle">
+                        <Tr>
                           <Th className="w-10">#</Th>
                           <Th>Description</Th>
                           {hasMaterial && (
@@ -581,7 +604,7 @@ export default function PrDetailPage() {
                 isUploading={uploadAttachment.isPending}
                 isDeleting={deleteAttachment.isPending}
                 onUpload={(file) => uploadAttachment.mutateAsync(file)}
-                onDelete={(attId) => deleteAttachment.mutate(attId)}
+                onDelete={(attId) => deleteAttachment.mutateAsync(attId)}
                 onDownload={(att) => {
                   setDownloadError(null)
                   prAttachmentService.download(id!, att.id, att.filename).catch(() => {
@@ -604,7 +627,8 @@ export default function PrDetailPage() {
                     const line = historyLine(ev, workflowSteps)
                     return (
                       <li key={ev.id} className="flex gap-3 text-sm">
-                        <span className="text-xs text-fg-muted whitespace-nowrap pt-0.5">{formatDate(ev.created_at)}</span>
+                        {/* Date and time, as the PRD's "timestamp" (ISS-0400). */}
+                        <span className="text-xs text-fg-muted whitespace-nowrap pt-0.5">{formatDateTime(ev.created_at)}</span>
                         <div>
                           <span className="font-medium text-fg capitalize">{line.action}</span>
                           <span className="text-fg-muted ml-1">{line.role}</span>

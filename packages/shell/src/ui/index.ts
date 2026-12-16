@@ -8,11 +8,16 @@ export { FormField } from './form-field'
 export { Badge, createStatusBadge, type BadgeTone, type StatusDef } from './badge'
 export { Pagination } from './Pagination'
 export {
-  TableScroll, Table, THead, TBody, TFoot, Tr, Th, Td, TableMessage, thClass, useTableDensity,
-  type TableScrollProps, type TableProps, type TrProps, type ThProps, type TdProps,
+  TableScroll, Table, THead, TBody, TFoot, Tr, Th, Td, TableMessage, thClass, useTableDensity, useTableFit, ClampText, TableActions,
+  type TableScrollProps, type TableProps, type TrProps, type ThProps, type TdProps, type ClampTextProps, type TableActionsProps,
   CellButton, type CellButtonProps,
 } from './table'
 export { Modal, Drawer, ConfirmDialog, Overlay, type ModalProps, type DrawerProps, type ConfirmDialogProps } from './overlay'
+export {
+  useConfirmDialog, useNoticeDialog, NoticeDialog, ActionMessage, ActionMessages, useActionMessages,
+  type ActionMessageAction, type ActionMessageItem,
+  type AskOptions, type ConfirmOptions, type NoticeOptions,
+} from './dialogs'
 export { PageHeader, PageBody, Section, Toolbar, Eyebrow, type PageHeaderProps } from './page'
 export { Alert, EmptyState, Spinner, LoadingState, type AlertProps, type EmptyStateProps } from './feedback'
 export { Amount, formatAmount, DocNumber, Stat, DescriptionList, Tabs, Segmented, ChipGroup, Chip, type TabItem } from './data'
@@ -27,3 +32,5 @@ export {
 export { AuthLayout, AuthHeading, type AuthLayoutProps, type AuthModule } from './auth'
 export { DropdownPortal, useAnchorRect, ContextMenu } from './popover'
 export { MenuItem, ChoiceCard, DisclosureButton, type MenuItemProps, type ChoiceCardProps, type DisclosureButtonProps } from './choice'
+export { installFormEnterGuard, blockFormEnter, enterSubmitsForm, usePickerKeys, type PickerKeys, type PickerKeysOptions } from './form-keys'
+export { DetailHeader, DetailBackButton, DocAction, docActionIcon, type DetailHeaderProps, type DocActionProps, type DocActionKind } from './detail-header'

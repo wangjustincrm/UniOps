@@ -70,7 +70,10 @@ function InvoiceBillingPeriodPanelBody({
     .filter((r) => r.schedule_type === 'period' && r.status !== 'waived' && r.id !== invoice.schedule_id)
     .sort((a, b) => a.sequence - b.sequence)
 
-  const invoiceTotal = Number(invoice.total_amount)
+  // Pre-tax, as the period's expected amount and the server's check (AGR-021,
+  // agreement_schedule.py): the total with tax read every taxed invoice as
+  // over by the tax (ISS-0401).
+  const invoicePreTax = Number(invoice.amount)
 
   if (linked && !changing) {
     const others = (currentRow?.invoices ?? []).filter((i) => i.id !== invoice.id)
@@ -205,9 +208,9 @@ function InvoiceBillingPeriodPanelBody({
                   {/* The difference is shown, not hidden: assigning across a
                       gap this large is a decision worth seeing the size of. */}
                   {expected !== null && existing.length === 0 &&
-                    Math.round(expected * 100) !== Math.round(invoiceTotal * 100) && (
+                    Math.round(expected * 100) !== Math.round(invoicePreTax * 100) && (
                     <span className="shrink-0 text-2xs font-medium text-warning-fg">
-                      {formatAmount(invoiceTotal - expected, invoice.currency)} vs invoice
+                      {formatAmount(invoicePreTax - expected, invoice.currency)} vs invoice
                     </span>
                   )}
                 </label>

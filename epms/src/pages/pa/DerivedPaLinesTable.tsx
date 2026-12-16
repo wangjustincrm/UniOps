@@ -1,5 +1,5 @@
 import { CircleDot } from 'lucide-react'
-import { formatAmount, formatQty } from '@/lib/utils'
+import { formatAmount, formatQty, formatUnitPrice } from '@/lib/utils'
 import { derivedLinesTotal, type DerivedPaLine } from '@/lib/paLinesFromInvoices'
 
 import { TBody, THead, Table, Td, Th, Tr } from '@uniops/shell'
@@ -22,7 +22,7 @@ export function DerivedPaLinesTable({ lines, currency, fromInvoiceLines = false 
       <div className="rounded-lg border border-line overflow-hidden">
         <Table density="compact">
           <THead>
-            <Tr className="bg-surface-subtle">
+            <Tr>
               <Th>Description</Th>
               <Th align="right" className="w-20">Qty</Th>
               <Th align="right" className="w-24">Unit Price</Th>
@@ -39,7 +39,7 @@ export function DerivedPaLinesTable({ lines, currency, fromInvoiceLines = false 
                   </div>
                 </Td>
                 <Td align="right" className="font-mono text-fg-muted">{formatQty(l.qty)} {l.unit}</Td>
-                <Td align="right" className="font-mono text-fg-muted">{l.unit_price}</Td>
+                <Td align="right" className="font-mono text-fg-muted">{formatUnitPrice(Number(l.unit_price), currency)}</Td>
                 <Td align="right" className="font-mono font-semibold text-fg">
                   {formatAmount(l.line_total, currency)}
                 </Td>

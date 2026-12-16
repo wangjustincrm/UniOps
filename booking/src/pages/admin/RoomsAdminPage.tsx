@@ -14,7 +14,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  Loader2,
   AlertCircle,
   Plus,
   Upload,
@@ -23,7 +22,7 @@ import {
   X as XIcon,
   CheckCircle2,
 } from 'lucide-react'
-import { SortTh, useSortableRows, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Button, Modal, Badge, type BadgeTone, Card } from '@uniops/shell'
+import { SortTh, useSortableRows, Input, LoadingState, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Button, Modal, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 import {
   useAdminRoomList,
@@ -69,13 +68,14 @@ interface StatusChangeDialogProps {
 function StatusChangeDialog({ room, onClose }: StatusChangeDialogProps) {
   const navigate = useNavigate()
   const [status, setStatus] = useState<string>(room.status)
-  const [notes, setNotes] = useState('')
+  // Starts from the note the room has now: what is applied replaces it (ISS-0407).
+  const [notes, setNotes] = useState(room.notes ?? '')
   const [affectedWarning, setAffectedWarning] = useState<number | null>(null)
   const mut = useAdminSetRoomStatus(room.id)
 
   async function handleApply() {
     try {
-      const res = await mut.mutateAsync({ status, notes: notes || undefined })
+      const res = await mut.mutateAsync({ status, notes: notes.trim() })
       if (res.affected_future_bookings > 0) {
         setAffectedWarning(res.affected_future_bookings)
       } else {
@@ -96,6 +96,28 @@ function StatusChangeDialog({ room, onClose }: StatusChangeDialogProps) {
       closeOnEscape={false}
       size="full"
       className="max-w-sm"
+      footer={affectedWarning !== null ? (
+        <>
+          <Button variant="secondary" size="sm" type="button" onClick={onClose}>
+            Close
+          </Button>
+          <Button size="sm" type="button" onClick={() => navigate(`/admin/bookings?room_id=${room.id}`)}>
+            View Bookings
+          </Button>
+        </>
+      ) : (
+        <>
+          <Button variant="secondary" size="sm" type="button" onClick={onClose} disabled={mut.isPending}>
+            Cancel
+          </Button>
+          <Button size="sm" type="button" onClick={handleApply}
+            disabled={mut.isPending || (status === 'maintenance' && !notes.trim())}
+            loading={mut.isPending}
+          >
+            Apply
+          </Button>
+        </>
+      )}
     >
       <div className="space-y-4">
         <p className="text-sm text-fg-secondary">
@@ -117,22 +139,6 @@ function StatusChangeDialog({ room, onClose }: StatusChangeDialogProps) {
                   All Bookings
                 </Button>.
               </span>
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" size="sm"
-                type="button"
-                onClick={onClose}
-               
-              >
-                Close
-              </Button>
-              <Button size="sm"
-                type="button"
-                onClick={() => navigate(`/admin/bookings?room_id=${room.id}`)}
-               
-              >
-                View Bookings
-              </Button>
             </div>
           </div>
         ) : (
@@ -169,26 +175,6 @@ function StatusChangeDialog({ room, onClose }: StatusChangeDialogProps) {
                 {mut.error.message}
               </p>
             )}
-
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" size="sm"
-                type="button"
-                onClick={onClose}
-                disabled={mut.isPending}
-               
-              >
-                Cancel
-              </Button>
-              <Button size="sm"
-                type="button"
-                onClick={handleApply}
-                disabled={mut.isPending || (status === 'maintenance' && !notes.trim())}
-               
-              >
-                {mut.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Apply
-              </Button>
-            </div>
           </>
         )}
       </div>
@@ -231,15 +217,15 @@ export default function RoomsAdminPage() {
     void refetch()
   }
 
-  const thCls = 'px-4 py-3 text-xs font-semibold text-fg-muted text-left'
-  const tdCls = 'px-4 py-3 text-sm'
+  const thCls = 'py-3 text-xs font-semibold text-fg-muted text-left'
+  const tdCls = 'py-3 text-sm'
 
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-4">
         {/* Header */}
         <div className="flex items-center justify-between">
-          <h1 className="text-2xl font-semibold text-fg">Rooms</h1>
+          <h1 className="text-2xl font-semibold text-fg">Rooms Admin</h1>
           <div className="flex items-center gap-2">
             <Button variant="secondary" size="sm"
               type="button"
@@ -310,10 +296,7 @@ export default function RoomsAdminPage() {
 
         {/* Content */}
         {isLoading && (
-          <div className="flex items-center justify-center py-16 text-sm text-fg-muted">
-            <Loader2 className="h-5 w-5 animate-spin mr-2" />
-            Loading rooms…
-          </div>
+          <LoadingState label="Loading rooms…" />
         )}
 
         {!isLoading && error && (
@@ -324,8 +307,9 @@ export default function RoomsAdminPage() {
         )}
 
         {!isLoading && !error && (
-          <Card className="overflow-x-auto">
-            <Table className="text-left">
+          <Card className="overflow-hidden">
+            <TableScroll scroll="x" bare>
+            <Table fit className="text-left">
               <THead>
                 <Tr>
                   <SortTh label="Code" sortKey="code" sort={sorted.sort} onSort={sorted.onSort} className={thCls} />
@@ -334,7 +318,7 @@ export default function RoomsAdminPage() {
                   <SortTh label="Cap." sortKey="capacity" sort={sorted.sort} onSort={sorted.onSort} className={thCls} />
                   <SortTh label="Type" sortKey="type" sort={sorted.sort} onSort={sorted.onSort} className={thCls} />
                   <SortTh label="Status" sortKey="status" sort={sorted.sort} onSort={sorted.onSort} className={thCls} />
-                  <Th className={thCls}>Actions</Th>
+                  <Th pin="end" align="right" className="py-3 text-xs font-semibold text-fg-muted">Actions</Th>
                 </Tr>
               </THead>
               <TBody>
@@ -348,12 +332,12 @@ export default function RoomsAdminPage() {
                   sorted.rows.map((room) => (
                     <Tr
                       key={room.id}
-                      className="hover:bg-surface-subtle transition-colors"
+                      className="group hover:bg-surface-subtle transition-colors"
                     >
-                      <Td className={cn(tdCls, 'font-mono text-xs text-fg-secondary')}>{room.code}</Td>
-                      <Td className={cn(tdCls, 'font-medium text-fg')}>{room.name}</Td>
-                      <Td className={cn(tdCls, 'text-fg-muted max-w-[180px] truncate')} title={locationStr(room)}>
-                        {locationStr(room) || '—'}
+                      <Td className={cn(tdCls, 'font-mono text-xs text-fg-secondary whitespace-nowrap')}>{room.code}</Td>
+                      <Td className={cn(tdCls, 'font-medium text-fg')}><ClampText>{room.name}</ClampText></Td>
+                      <Td className={cn(tdCls, 'text-fg-muted max-w-[180px]')}>
+                        <ClampText title={locationStr(room)}>{locationStr(room) || '—'}</ClampText>
                       </Td>
                       <Td className={tdCls}>{room.capacity}</Td>
                       <Td className={tdCls}>
@@ -362,8 +346,8 @@ export default function RoomsAdminPage() {
                       <Td className={tdCls}>
                         <RoomStatusBadge status={room.status} />
                       </Td>
-                      <Td className={tdCls}>
-                        <div className="flex items-center gap-1.5">
+                      <Td pin="end" className={cn(tdCls, 'group-hover:bg-surface-subtle')}>
+                        <TableActions align="end" className="gap-1.5">
                           <Button variant="outline" size="xs"
                             type="button"
                             onClick={() => setFormTarget(room)}
@@ -380,13 +364,14 @@ export default function RoomsAdminPage() {
                             <ShieldAlert className="h-3 w-3" />
                             Status
                           </Button>
-                        </div>
+                        </TableActions>
                       </Td>
                     </Tr>
                   ))
                 )}
               </TBody>
             </Table>
+            </TableScroll>
           </Card>
         )}
       </div>

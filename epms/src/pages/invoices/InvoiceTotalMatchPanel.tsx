@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { formatAmount } from '@/lib/utils'
+import { withinOneCent } from '@/lib/money'
 import type { ApiInvoice, AllocationInput } from '@/services/invoices'
 import type { ApiPo } from '@/services/po'
 
@@ -28,7 +29,7 @@ export function InvoiceTotalMatchPanel({ invoice, pos, onSubmit, submitting }: P
   const allocatedSum = useMemo(
     () => Object.values(assign).reduce((s, n) => s + n, 0), [assign])
   const unallocated = total - allocatedSum
-  const balanced = Math.abs(unallocated) < 0.01
+  const balanced = withinOneCent(unallocated, 0)
 
   const poRemaining = (po: ApiPo) => {
     const otherInvoices = Number(po.already_allocated_total ?? 0)
@@ -121,7 +122,7 @@ export function InvoiceTotalMatchPanel({ invoice, pos, onSubmit, submitting }: P
         </Card>
       </div>
 
-      <div className="flex justify-end">
+      <div data-assistant-clear className="flex justify-end">
         <Button onClick={submit} disabled={!canSubmit || submitting}>
           {submitting ? 'Matching...' : 'Confirm total-amount match'}
         </Button>

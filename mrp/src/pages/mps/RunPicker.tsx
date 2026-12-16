@@ -74,7 +74,6 @@ export function RunPicker({
           setAnchor(e.currentTarget.getBoundingClientRect())
           setOpen((v) => !v)
         }}
-        className="min-h-[44px]"
       >
         <span className="font-mono">{selected ? selected.run_no : 'Select a plan'}</span>
         {selected && <Badge variant={statusVariant(selected)}>{statusLabel(selected)}</Badge>}
@@ -124,7 +123,6 @@ export function SetActiveButton({
   activeGroup,
   onActivate,
   pending,
-  disabled,
 }: {
   run: MpsRunSummary | null
   /** `horizon_start_month` of the plan currently in force, or null when
@@ -132,7 +130,6 @@ export function SetActiveButton({
   activeGroup: string | null
   onActivate: () => void
   pending: boolean
-  disabled?: boolean
 }) {
   if (!run || run.is_default || run.status === 'draft') return null
 
@@ -142,11 +139,10 @@ export function SetActiveButton({
       type="button"
       size="sm"
       variant="secondary"
-      className="min-h-[44px]"
       // Rendered disabled rather than hidden when the group is wrong: a
       // button that vanishes reads as a broken page, and the planner needs
       // to know the rule, not just be blocked by it.
-      disabled={disabled || pending || wrongGroup}
+      disabled={pending || wrongGroup}
       title={wrongGroup
         ? 'The plan group only moves forward — versions can be switched within a group, never across one.'
         : 'Make this the plan purchasing works from'}

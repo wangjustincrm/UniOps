@@ -57,7 +57,7 @@ from app.main import app
 
 
 def _h():
-    tok = jwt.encode({"sub": str(uuid.uuid4()), "role": "finance_manager",
+    tok = jwt.encode({"type": "access", "sub": str(uuid.uuid4()), "role": "finance_manager",
                       "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                      settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     return {"Authorization": f"Bearer {tok}"}

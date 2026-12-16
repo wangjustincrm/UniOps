@@ -1,8 +1,20 @@
 import { useState, useEffect } from 'react'
 import { Routes, Route } from 'react-router-dom'
-import { TabStoreProvider, TabBar, TabHost, TabRouterSync, Sidebar as ShellSidebar, Topbar, UserMenu, useSidebarCollapsed } from '@uniops/shell'
+import { TabStoreProvider, TabHost, TabRouterSync, TabStrip, withTabRefresh, Sidebar as ShellSidebar, Topbar, UserMenu, roleLabel, useSidebarCollapsed } from '@uniops/shell'
 import type { TabMeta } from '@uniops/shell'
 import { mrpRoutes } from '@/app/routes'
+
+// List, detail and report tabs re-read their data when the user comes back to
+// them and get a Refresh button beside the tab bar, as in every module
+// (TabQueryScope in @uniops/shell, ISS-0299; EPMS.md UI-TAB-004). Create / edit
+// forms, imports and settings pages are left out on purpose: a refetch there
+// could re-seed a form from the server and wipe what was typed.
+// Sales Forecast, Production Plan, Capacity Rules and Supply Parameters are
+// editable grids, so they are not refreshed under the user's edits.
+const REFRESHABLE_ROUTES = [
+  '/consignment-stock', '/bom-explorer', '/purchase-suggestions',
+]
+const tabRoutes = withTabRefresh(mrpRoutes, REFRESHABLE_ROUTES)
 import { TrendingUp, PackageSearch, Network, User, SlidersHorizontal, CalendarRange, Truck, ShoppingCart, Boxes } from 'lucide-react'
 import { signOut } from '@/lib/signOut'
 import { useBranding } from '@/hooks/useBranding'
@@ -82,7 +94,6 @@ function Sidebar({ mobileOpen, onClose }: { mobileOpen: boolean; onClose: () => 
 
 function Header({ onMobileMenuToggle }: { onMobileMenuToggle: () => void }) {
   const { user } = getStoredSession()
-  const roleLabel = (user?.role ?? '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
   return (
     <Topbar
       onMobileMenu={onMobileMenuToggle}
@@ -90,7 +101,7 @@ function Header({ onMobileMenuToggle }: { onMobileMenuToggle: () => void }) {
       end={
         <UserMenu
           name={user?.full_name ?? 'User'}
-          subtitle={roleLabel}
+          subtitle={roleLabel(user?.role)}
           items={[{ label: 'Portal Home', icon: <User />, href: `${PORTAL_URL}/` }]}
           onSignOut={signOut}
         />
@@ -161,9 +172,9 @@ export default function AppLayout() {
         <div className="flex flex-1 flex-col overflow-hidden min-w-0">
           <Header onMobileMenuToggle={() => setMobileOpen(v => !v)} />
           <TabRouterSync routes={mrpRoutes} />
-          <TabBar />
+          <TabStrip />
           <main className="relative flex-1 overflow-hidden">
-            <TabHost routes={mrpRoutes} pageClassName="mx-auto max-w-[1440px] p-6" />
+            <TabHost routes={tabRoutes} pageClassName="mx-auto max-w-[1440px] p-6" />
           </main>
         </div>
       </div>

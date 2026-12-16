@@ -135,6 +135,13 @@
   --color-accent-fg:     var(--color-primary-700);
   --color-accent-soft:   var(--color-primary-50);
   --color-accent-line:   var(--color-primary-200);
+  /* Filled accent: primary button, current page, Assistant button and question
+     bubble. Same as accent here; a light theme can make the fills light with
+     dark text while focus rings, switches and outlines keep the darker accent. */
+  --color-accent-fill:        var(--color-accent);
+  --color-accent-fill-hover:  var(--color-accent-hover);
+  --color-accent-fill-active: var(--color-accent-active);
+  --color-fg-on-accent-fill:  var(--color-fg-on-accent);
 
   /* Status quads: fg (text on surface/soft), soft (tinted fill), line, solid */
   --color-success-fg:    var(--color-success-700);
@@ -345,5 +352,22 @@
     height: auto !important;
     max-height: none !important;
     overflow: visible !important;
+  }
+}
+
+/* Room for the Assistant launcher (Assistant.tsx: fixed bottom-6 right-6, 48px,
+   so it covers the lowest 72px). It sat on the last row of a page scrolled to
+   its end (ISS-0306: Portal Data Maintenance Edit / Delete, OA Travel pager).
+   While the launcher is mounted, the page's scroll box — [data-print-page]:
+   TabHost's active tab, Portal's <main> — ends with 5rem of room. Unlayered,
+   so it wins over a page's own p-* utility. --assistant-clearance is the same
+   room for a layout whose content overflows a fixed-height wrapper, where the
+   scroll box's own padding does not add space after it. */
+@media screen {
+  html[data-assistant-launcher] {
+    --assistant-clearance: 5rem;
+  }
+  html[data-assistant-launcher] [data-print-page] {
+    padding-bottom: var(--assistant-clearance);
   }
 }

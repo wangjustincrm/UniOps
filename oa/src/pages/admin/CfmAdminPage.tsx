@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus, Trash2, Check, Loader2 } from 'lucide-react'
+import { Plus, Trash2, Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { api } from '@/lib/api'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
+import { formProblems, isBlankForm, type FormProblem, type StoredForm } from '@/lib/customForms'
+import { useJumpToFirstInvalid } from '@/lib/lineValidation'
 
-import { Button, DisclosureButton, Input, Select, Switch, Textarea, Card } from '@uniops/shell'
+import { ActionMessage, Button, DisclosureButton, Input, Select, Switch, Textarea, Card, LoadingState } from '@uniops/shell'
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface CfmField {
@@ -33,7 +35,13 @@ interface CustomForm {
   effective_workflow_key?: string | null
   fields: CfmField[]
   is_active: boolean
+  // Client-only: the code the form is stored under; absent until it is saved.
+  saved_code?: string
 }
+
+const ADMIN_FORMS_KEY = ['custom-forms-admin']
+const fetchForms = () => api.get<CustomForm[]>('/api/v1/expenses/custom-forms')
+const formUrl = (code: string) => `/api/v1/expenses/custom-forms/${encodeURIComponent(code)}`
 
 const CURRENCIES = ['CAD', 'USD']
 
@@ -124,12 +132,21 @@ function FieldEditor({ field, onChange, onRemove }: {
 
 // ── Form editor ───────────────────────────────────────────────────────────────
 
-function FormEditor({ form, onChange, onRemove }: {
+function FormEditor({ form, problem, refusedSaves, onChange, onRemove }: {
   form: CustomForm
+  problem: FormProblem
+  /** How many saves were refused: each one opens a form with a problem. */
+  refusedSaves: number
   onChange: (f: CustomForm) => void
   onRemove: () => void
 }) {
   const [open, setOpen] = useState(true)
+  // A refused save opens a form with a problem; it can be closed again.
+  const [seenRefusals, setSeenRefusals] = useState(refusedSaves)
+  if (refusedSaves !== seenRefusals) {
+    setSeenRefusals(refusedSaves)
+    if (problem.name || problem.code) setOpen(true)
+  }
 
   const updateField = (i: number, f: CfmField) =>
     onChange({ ...form, fields: form.fields.map((fi, idx) => idx === i ? f : fi) })
@@ -164,7 +181,9 @@ function FormEditor({ form, onChange, onRemove }: {
               <label className="mb-1 block text-xs font-medium text-fg-secondary">Form Name</label>
               <Input value={form.name} onChange={e => onChange({ ...form, name: e.target.value })}
                 placeholder="e.g. Conference & Training"
+                error={!!problem.name}
                 className="w-full" />
+              {problem.name && <p className="mt-1 text-xs text-danger-fg">{problem.name}</p>}
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-fg-secondary">
@@ -173,7 +192,9 @@ function FormEditor({ form, onChange, onRemove }: {
               <Input value={form.code}
                 onChange={e => onChange({ ...form, code: e.target.value.toUpperCase().replace(/\s+/g, '_') })}
                 placeholder="e.g. CONF"
+                error={!!problem.code}
                 className="w-full font-mono" />
+              {problem.code && <p className="mt-1 text-xs text-danger-fg">{problem.code}</p>}
               {form.code && (
                 <p className="mt-1 text-2xs text-fg-muted">
                   Action key: <span className="font-mono">cfm_{form.code.toLowerCase()}</span>
@@ -234,61 +255,90 @@ function FormEditor({ form, onChange, onRemove }: {
 export default function CfmAdminPage() {
   const qc = useQueryClient()
   const { data: loaded, isLoading } = useQuery<CustomForm[]>({
-    queryKey: ['custom-forms-admin'],
-    queryFn: () => api.get<CustomForm[]>('/api/v1/expenses/custom-forms'),
+    queryKey: ADMIN_FORMS_KEY,
+    queryFn: fetchForms,
   })
 
   const [forms, setForms] = useState<CustomForm[]>([])
-  const [originalCodes, setOriginalCodes] = useState<Set<string>>(new Set())
+  // Every form on the server, also one just removed from the list above.
+  const [stored, setStored] = useState<StoredForm[]>([])
   const [initialised, setInitialised] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
+  // Counts the saves refused for a missing or used code or name; from the
+  // first one on the messages follow the forms until everything is right.
+  const [refusedSaves, setRefusedSaves] = useState(0)
+  const jumpToFirstInvalid = useJumpToFirstInvalid()
+  const problems = formProblems(forms, stored)
+  const hasProblems = problems.some((p) => p.name || p.code)
+  const showProblems = refusedSaves > 0 && hasProblems
 
+  const seed = (list: CustomForm[]) => {
+    setForms(list.map((f) => ({ ...f, saved_code: f.code })))
+    setStored(list.map(({ code, name }) => ({ code, name })))
+  }
   if (loaded && !initialised) {
-    setForms(loaded)
-    setOriginalCodes(new Set(loaded.map((f) => f.code)))
+    seed(loaded)
     setInitialised(true)
   }
 
-  // Sync local edits to the dedicated custom-forms table: upsert each form,
-  // and deactivate (not delete — CFM-005) any form removed from the list.
+  // Sync local edits to the dedicated custom-forms table: update the stored
+  // forms, create the new ones, and deactivate (not delete — CFM-005) any form
+  // removed from the list. Only a form loaded from the server is updated; a
+  // new one is always created, so it can never replace a stored form that has
+  // its code (ISS-0375).
   const mutation = useMutation({
     mutationFn: async () => {
-      const currentCodes = new Set(forms.map((f) => f.code))
       for (const f of forms) {
-        if (!f.code || !f.name) continue
+        if (isBlankForm(f)) continue
         const body = {
           name: f.name, description: f.description ?? '', default_currency: f.default_currency,
           fields: f.fields.map(toSavedField), is_active: f.is_active,
         }
-        if (originalCodes.has(f.code)) {
-          await api.patch(`/api/v1/expenses/custom-forms/${f.code}`, body)
+        if (f.saved_code === f.code) {
+          await api.patch(formUrl(f.code), body)
         } else {
           await api.post('/api/v1/expenses/custom-forms', { code: f.code, ...body })
+          // Stored from here on: if a later form fails, saving again must not
+          // create this one a second time.
+          setForms(prev => prev.map(p => p === f ? { ...f, saved_code: f.code } : p))
+          setStored(prev => [...prev, { code: f.code, name: f.name }])
         }
       }
-      for (const code of originalCodes) {
-        if (!currentCodes.has(code)) {
-          await api.patch(`/api/v1/expenses/custom-forms/${code}`, { is_active: false })
+      for (const { code } of stored) {
+        if (!forms.some((f) => f.code === code)) {
+          await api.patch(formUrl(code), { is_active: false })
         }
       }
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['custom-forms-admin'] })
-      qc.invalidateQueries({ queryKey: ['custom-forms-active'] })
-      setOriginalCodes(new Set(forms.map((f) => f.code)))
-      // Re-seed from the refetch so a new form shows its effective workflow.
-      setInitialised(false)
+    onSuccess: async () => {
       setSaved(true)
-      setTimeout(() => setSaved(false), 2500)
+      setRefusedSaves(0)
+      qc.invalidateQueries({ queryKey: ['custom-forms-active'] })
+      // Show what is stored now (a new form gets its workflow). The list must
+      // be fetched first: the cached one is from before the save.
+      try {
+        seed(await qc.fetchQuery({ queryKey: ADMIN_FORMS_KEY, queryFn: fetchForms, staleTime: 0 }))
+      } catch {
+        // Saved; only the refresh failed. The forms stay as entered.
+      }
     },
     onError: (e: any) => setError(e.message || 'Save failed'),
   })
 
+  const handleSave = () => {
+    setError('')
+    setSaved(false)
+    if (hasProblems) {
+      setRefusedSaves(n => n + 1)
+      jumpToFirstInvalid()
+      return
+    }
+    mutation.mutate()
+  }
+
   if (isLoading) return (
-    <div className="flex items-center justify-center py-16">
-      <Loader2 className="h-6 w-6 animate-spin text-fg-muted" />
-    </div>
+    <LoadingState />
   )
 
   return (
@@ -308,6 +358,7 @@ export default function CfmAdminPage() {
         )}
         {forms.map((form, i) => (
           <FormEditor key={i} form={form}
+            problem={showProblems ? problems[i] : {}} refusedSaves={refusedSaves}
             onChange={nf => setForms(prev => prev.map((f, idx) => idx === i ? nf : f))}
             onRemove={() => setForms(prev => prev.filter((_, idx) => idx !== i))} />
         ))}
@@ -317,17 +368,21 @@ export default function CfmAdminPage() {
         </Button>
       </div>
 
+      {showProblems && (
+        <ErrorBanner message="Nothing was saved. Correct the form names and codes marked in red, then save again." />
+      )}
       {error && <ErrorBanner message={error} />}
 
       <div className="flex items-center gap-3 border-t border-line-subtle pt-4">
-        <Button size="md" onClick={() => { setError(''); mutation.mutate() }}
+        <Button size="md" onClick={handleSave}
           disabled={mutation.isPending}
+          loading={mutation.isPending}
+          icon={<Check className="h-4 w-4" />}
          >
-          {mutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
           Save Forms
         </Button>
-        {saved && <span className="flex items-center gap-1.5 text-sm text-success-fg"><Check className="h-4 w-4" /> Saved</span>}
       </div>
+      {saved && <ActionMessage tone="success" onDismiss={() => setSaved(false)}>Forms saved.</ActionMessage>}
     </div>
   )
 }

@@ -8,11 +8,9 @@
 // previous day at UTC-4).
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Pencil, Plus, Trash2 } from 'lucide-react'
-import { Button, Card, CardContent, CardHeader, CardTitle, Input, Label, SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr } from '@uniops/shell'
-import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { ActionMessages, useActionMessages, Button, Card, CardContent, ConfirmDialog, CardHeader, CardTitle, ClampText, Input, Label, SortTh, useSortableRows, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, errorText } from '@uniops/shell'
 import { formatDate } from '@/lib/utils'
-import type { useToasts } from '@/hooks/useToasts'
 import { settingsApi, type NoBatchMaterial } from './settingsApi'
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
@@ -27,11 +25,11 @@ interface FormState {
 
 const EMPTY: FormState = { editing: null, code: '', since: '', note: '' }
 
-function EntryForm({ initial, existing, onDone, toasts }: {
+function EntryForm({ initial, existing, onDone, msgs }: {
   initial: FormState
   existing: Set<string>
   onDone: () => void
-  toasts: ReturnType<typeof useToasts>
+  msgs: ReturnType<typeof useActionMessages>
 }) {
   const queryClient = useQueryClient()
   const [f, setF] = useState(initial)
@@ -42,7 +40,7 @@ function EntryForm({ initial, existing, onDone, toasts }: {
     mutationFn: () => settingsApi.putNoBatchMaterial(code, f.since, f.note.trim() || null),
     onMutate: () => setError(null),
     onSuccess: () => {
-      toasts.success(`${code} saved.`)
+      msgs.success(`${code} saved.`)
       onDone()
     },
     onError: (err) => setError(err instanceof Error ? err.message : 'Save failed.'),
@@ -89,8 +87,7 @@ function EntryForm({ initial, existing, onDone, toasts }: {
         <Button type="button" variant="secondary" size="sm" onClick={onDone} disabled={save.isPending}>
           Cancel
         </Button>
-        <Button type="submit" size="sm" disabled={save.isPending}>
-          {save.isPending && <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />}
+        <Button type="submit" size="sm" disabled={save.isPending} loading={save.isPending}>
           {f.editing ? 'Save' : 'Add'}
         </Button>
       </div>
@@ -98,10 +95,10 @@ function EntryForm({ initial, existing, onDone, toasts }: {
   )
 }
 
-export function NoBatchMaterialsCard({ canAdmin, toasts }: {
+export function NoBatchMaterialsCard({ canAdmin }: {
   canAdmin: boolean
-  toasts: ReturnType<typeof useToasts>
 }) {
+  const msgs = useActionMessages()
   const queryClient = useQueryClient()
   const q = useQuery({ queryKey: ['inv-no-batch'], queryFn: settingsApi.noBatchMaterials })
   const [form, setForm] = useState<FormState | null>(null)
@@ -110,10 +107,9 @@ export function NoBatchMaterialsCard({ canAdmin, toasts }: {
   const del = useMutation({
     mutationFn: (code: string) => settingsApi.deleteNoBatchMaterial(code),
     onSuccess: (_d, code) => {
-      toasts.success(`${code} removed.`)
+      msgs.success(`${code} removed.`)
       setDeleting(null)
     },
-    onError: (err) => toasts.error(err instanceof Error ? err.message : 'Delete failed.'),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['inv-no-batch'] }),
   })
 
@@ -122,28 +118,26 @@ export function NoBatchMaterialsCard({ canAdmin, toasts }: {
   const { rows, sort, onSort } = useSortableRows(q.data, {
     code: (m) => m.material_code, since: (m) => m.since_date, note: (m) => m.note,
   })
-  const th = 'px-3 py-2 font-medium'
+  const th = 'py-2 font-medium'
 
   return (
     <Card>
-      <CardHeader className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <CardTitle>Materials not tracked by batch in NC</CardTitle>
-          <p className="mt-0.5 text-xs text-fg-muted">
-            From the since date on, these are compared by material only and never expanded by batch.
-          </p>
-        </div>
-        {canAdmin && !form && (
-          <Button size="sm" variant="secondary" onClick={() => setForm(EMPTY)}>
-            <Plus aria-hidden className="h-3.5 w-3.5" /> Add material
-          </Button>
-        )}
+      <CardHeader actions={canAdmin && !form && (
+        <Button size="sm" variant="secondary" onClick={() => setForm(EMPTY)}>
+          <Plus aria-hidden className="h-3.5 w-3.5" /> Add material
+        </Button>
+      )}>
+        <CardTitle>Materials not tracked by batch in NC</CardTitle>
+        <p className="mt-0.5 text-xs text-fg-muted">
+          From the since date on, these are compared by material only and never expanded by batch.
+        </p>
       </CardHeader>
       <CardContent className="space-y-4">
+        <ActionMessages {...msgs.props} />
         {form && (
           <EntryForm
             key={form.editing ?? '__new'}
-            initial={form} existing={existing} toasts={toasts}
+            initial={form} existing={existing} msgs={msgs}
             onDone={() => setForm(null)}
           />
         )}
@@ -151,25 +145,25 @@ export function NoBatchMaterialsCard({ canAdmin, toasts }: {
         {q.isError && <p className="text-sm text-danger-fg">Could not load the list: {(q.error as Error).message}</p>}
         {q.data && items.length === 0 && <p className="text-sm text-fg-muted">No materials on the list.</p>}
         {items.length > 0 && (
-          <div className="overflow-x-auto rounded-lg border border-line">
-            <Table density="compact">
+          <TableScroll scroll="x" bare className="rounded-lg border border-line">
+            <Table fit density="compact">
               <THead>
-                <Tr className="text-left text-xs text-fg-muted">
+                <Tr>
                   <SortTh label="Material code" sortKey="code" sort={sort} onSort={onSort} className={th} />
                   <SortTh label="Since" sortKey="since" sort={sort} onSort={onSort} className={th} />
                   <SortTh label="Note" sortKey="note" sort={sort} onSort={onSort} className={th} />
-                  {canAdmin && <Th />}
+                  {canAdmin && <Th pin="end" />}
                 </Tr>
               </THead>
               <TBody>
                 {rows.map((m) => (
                   <Tr key={m.material_code}>
-                    <Td className="font-mono text-xs">{m.material_code}</Td>
-                    <Td className="tabular-nums">{formatDate(m.since_date)}</Td>
-                    <Td className="text-fg-secondary">{m.note || '—'}</Td>
+                    <Td className="whitespace-nowrap font-mono text-xs">{m.material_code}</Td>
+                    <Td className="whitespace-nowrap tabular-nums">{formatDate(m.since_date)}</Td>
+                    <Td className="text-fg-secondary"><ClampText className="min-w-40">{m.note || '—'}</ClampText></Td>
                     {canAdmin && (
-                      <Td>
-                        <div className="flex justify-end gap-1">
+                      <Td pin="end">
+                        <TableActions align="end" className="gap-1">
                           <Button
                             size="icon-sm" variant="ghost" aria-label={`Edit ${m.material_code}`}
                             onClick={() => setForm({ editing: m.material_code, code: m.material_code, since: m.since_date, note: m.note ?? '' })}
@@ -183,32 +177,35 @@ export function NoBatchMaterialsCard({ canAdmin, toasts }: {
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
-                        </div>
+                        </TableActions>
                       </Td>
                     )}
                   </Tr>
                 ))}
               </TBody>
             </Table>
-          </div>
+          </TableScroll>
         )}
       </CardContent>
       {deleting && (
         <ConfirmDialog
+          stacked
           title="Remove material"
           confirmLabel="Remove"
-          danger
-          busy={del.isPending}
-          onCancel={() => { if (!del.isPending) setDeleting(null) }}
-          onConfirm={() => { if (!del.isPending) del.mutate(deleting.material_code) }}
-        >
-          <p>
-            Remove <span className="font-mono">{deleting.material_code}</span> (since {formatDate(deleting.since_date)}) from the list?
-          </p>
-          <p className="text-fg-muted">
-            Its WMS-vs-NC difference will no longer be explained as "NC does not track batches".
-          </p>
-        </ConfirmDialog>
+          onClose={() => setDeleting(null)}
+          // A refusal shows in the dialog, which stays open.
+          onConfirm={() => del.mutateAsync(deleting.material_code)}
+          failureFallback="Delete failed."
+          formatError={(e, fallback) => errorText(e, fallback, (x) => x instanceof Error)}
+          message={<div className="space-y-2">
+            <p>
+              Remove <span className="font-mono">{deleting.material_code}</span> (since {formatDate(deleting.since_date)}) from the list?
+            </p>
+            <p className="text-fg-muted">
+              Its WMS-vs-NC difference will no longer be explained as "NC does not track batches".
+            </p>
+          </div>}
+        />
       )}
     </Card>
   )

@@ -88,7 +88,9 @@ def test_every_rule_card_is_derived_or_pinned_by_a_test_that_exists():
             if name:
                 assert name in _defined_tests(path), f"{where}: no {name} in {file}"
     # Every card was looked at; only the files of unmounted trees were not.
-    assert all("/tests/" in u or u.endswith(".test.ts") for u in unchecked)
+    # A front-end test is .test.ts or .test.tsx (assistant.answer_tables_sort_and_fold
+    # points at packages/shell/src/assistant/table.test.tsx; found 26/11).
+    assert all("/tests/" in u or u.endswith((".test.ts", ".test.tsx")) for u in unchecked), unchecked
 
 
 def test_rule_ids_are_unique_and_areas_match_their_files():
@@ -485,7 +487,9 @@ def test_pr_line_prices_may_be_zero_or_negative():
     with pytest.raises(ValidationError):
         PrLineItemIn(**base, qty=Decimal("0"), unit_price=Decimal("1"))
     page = _src("epms/src/pages/pr/PrCreatePage.tsx")
-    assert "estimatedAmount === 0" in page and "At least one line must have a price" in page
+    # The text lives in linePrice.ts since ISS-0387 (shared by New PR and Edit PR).
+    assert "estimatedAmount === 0" in page and "NO_PRICE_AT_ALL" in page
+    assert "'At least one line must have a price'" in _src("epms/src/components/pr/linePrice.ts")
     # The form keeps a typed 0: `value={item.unitPrice || ''}` emptied the box (ISS-0083).
     lines = _src("epms/src/components/pr/PrLineItems.tsx")
     assert "item.unitPrice || ''" not in lines
@@ -511,8 +515,13 @@ def test_decomposition_factors_are_required_on_submit_only():
 def test_pr_list_filters():
     page = _src("epms/src/pages/pr/PrListPage.tsx")
     for text in ("Search by PR#, title, vendor, budget code", "All Departments",
-                 "{!isRequesterOnly && (", "My Purchase Requisitions", "prepaidFilter"):
+                 "{!isRequesterOnly && (", "['created_by_name', 'Requester']", "prepaidFilter"):
         assert text in page, text
+    # ISS-0360: the page pins nobody to their own PRs — the server's scope
+    # decides (PL-008: Service/Project Owner too).
+    assert "My Purchase Requisitions" not in page
+    assert "created_by: createdByFilter" in page
+    assert "const createdByFilter = requesterFilter !== 'all' ? requesterFilter : undefined" in page
 
 
 def test_a_pr_is_copied_from_the_list():

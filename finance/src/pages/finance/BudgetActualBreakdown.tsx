@@ -11,12 +11,12 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronRight, Loader2, Maximize2, Minimize2, X } from 'lucide-react'
+import { ChevronRight, Maximize2, Minimize2, X } from 'lucide-react'
 import { financeApi } from '@/lib/api'
-import { cn } from '@/lib/utils'
+import { cn, formatAmount } from '@/lib/utils'
 import type { Scope } from './BudgetActualRollup'
 
-import { TBody, THead, Table, Td, Th, Tr, Button, Badge } from '@uniops/shell'
+import { TBody, THead, Table, Td, Th, Tr, Button, Badge, ClampText, LoadingState, Spinner } from '@uniops/shell'
 interface Metrics {
   plan_period: string; actual_period: string
   variance_period: string; variance_period_pct: string | null
@@ -31,9 +31,10 @@ interface AcctRow extends Metrics {
 }
 interface Resp { accounts: AcctRow[]; totals: Metrics }
 
+// Book currency, whole dollars: "CA$1,234" (ISS-0307).
 function money(v: string) {
   const n = Number(v)
-  return n ? n.toLocaleString(undefined, { maximumFractionDigits: 0 }) : '—'
+  return n ? formatAmount(n, 'CAD', { decimals: 0 }) : '—'
 }
 const pct = (v: string | null) => (v === null ? '—' : `${v}%`)
 
@@ -105,7 +106,7 @@ export function BudgetActualBreakdown({ fiscalYear, window: win, windowLabel, sc
           {windowLabel} {fiscalYear} · by budget account
         </span>
         <span className="ml-auto flex items-center gap-1 text-xs text-fg-muted">
-          {isFetching && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+          {isFetching && <Spinner className="h-3.5 w-3.5" />}
           <Button variant="subtle" size="xs" onClick={() => setTall((v) => !v)} aria-label={tall ? 'Shrink' : 'Expand'}
                   className="ml-1">
             {tall ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
@@ -118,13 +119,14 @@ export function BudgetActualBreakdown({ fiscalYear, window: win, windowLabel, sc
       </header>
 
       <div ref={bodyRef} className="flex-1 overflow-auto">
-        <Table density="compact" className="min-w-[56rem]">
+        {/* ISS-0322: fit table; this div stays the scroll box (bodyRef, locked header). */}
+        <Table density="compact" fit className="min-w-[56rem]">
           {/* Both rows live in <thead> so they stay pinned together — the
               total is the claim this panel makes (it equals the roll-up row
               that was clicked), so it has to stay on screen while the reader
               scrolls the rows that make it up. */}
-          <THead className="sticky top-0 z-10">
-            <Tr className="bg-surface-subtle/95 text-xs font-medium text-fg-secondary backdrop-blur">
+          <THead>
+            <Tr>
               <Th>Budget account</Th>
               <Th align="right">Plan {windowLabel}</Th>
               <Th align="right">Actual {windowLabel}</Th>
@@ -156,7 +158,7 @@ export function BudgetActualBreakdown({ fiscalYear, window: win, windowLabel, sc
           <TBody>
             {!data && (
               <Tr><Td align="center" colSpan={8}>
-                <Loader2 className="mx-auto h-4 w-4 animate-spin text-fg-muted" /></Td></Tr>
+                <LoadingState className="py-0" /></Td></Tr>
             )}
             {data && rows.length === 0 && (
               <Tr><Td align="center" colSpan={8} className="text-xs text-fg-muted">
@@ -180,8 +182,8 @@ export function BudgetActualBreakdown({ fiscalYear, window: win, windowLabel, sc
                               isOpen && 'rotate-90')} />
                           </Button>
                         ) : <span className="w-3.5" />}
-                        <span className="font-mono text-xs text-fg-muted">{a.code}</span>
-                        <span className="text-fg">{a.name}</span>
+                        <span className="whitespace-nowrap font-mono text-xs text-fg-muted">{a.code}</span>
+                        <ClampText className="min-w-32 text-fg">{a.name}</ClampText>
                         {expandable && (
                           <span className="text-xs text-fg-muted">({a.children.length})</span>
                         )}
@@ -193,8 +195,10 @@ export function BudgetActualBreakdown({ fiscalYear, window: win, windowLabel, sc
                     <Tr key={c.cost_center_id}
                         className="bg-surface-subtle/40 text-fg-secondary">
                       <Td className="border-l-2 border-primary-200 pl-9 pr-3">
-                        <span className="font-mono text-xs">{c.cost_center_code}</span>
-                        <span className="ml-1.5 text-xs">{c.cost_center_name}</span>
+                        <ClampText className="min-w-32" title={`${c.cost_center_code ?? ''} ${c.cost_center_name ?? ''}`.trim()}>
+                          <span className="font-mono text-xs">{c.cost_center_code}</span>
+                          <span className="ml-1.5 text-xs">{c.cost_center_name}</span>
+                        </ClampText>
                       </Td>
                       <Cells m={c} small />
                     </Tr>

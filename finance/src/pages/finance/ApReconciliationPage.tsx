@@ -22,11 +22,11 @@
 import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { AlertTriangle, CalendarX2, CheckCircle2, Download, Loader2, Scale } from 'lucide-react'
-import { Badge, Button, Checkbox, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, useSortableRows } from '@uniops/shell'
+import { AlertTriangle, CalendarX2, CheckCircle2, Download, Scale } from 'lucide-react'
+import { Badge, Button, Checkbox, ClampText, SortTh, TBody, THead, Table, TableScroll, Td, Th, Tr, sortParams, useSort, useSortableRows, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
-import { cn, formatDate, formatDateTime } from '@/lib/utils'
+import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
 const PAGE = 200
@@ -37,31 +37,38 @@ interface MirrorState {
   tie_out?: { nc?: Record<string, string>; local?: Record<string, string>; diffs?: Record<string, unknown> }
   stale: boolean
 }
+interface CcyAmount { currency: string; amount: string }
 interface CategoryRow {
   category: string
   invoices: number
-  our_total: string
-  our_outstanding: string
-  nc_open: string
+  /** One total per currency — they are never added together (FIN-RL-06). */
+  our_totals: { currency: string; total: string; outstanding: string }[]
+  nc_open_totals: CcyAmount[]
 }
 interface SummaryResp { categories: CategoryRow[]; mirror: MirrorState }
 
 interface NcSide {
+  /** The NC bill's own currency: money_cr and money_bal are in it. */
+  currency: string; currency_differs: boolean
   bill_no: string | null; money_cr: string | null; money_bal: string | null
   lines: number | null; supplier_agrees: boolean | null
-  /** NC billed minus what we recorded. Positive = NC is higher. */
+  /** NC billed minus what we recorded. Positive = NC is higher. Null when the
+   *  currencies differ: there is nothing to subtract. */
   amount_gap: string | null
   amount_differs: boolean
   /** NC's line is negative under our number — a credit note, not a smaller bill. */
   is_credit: boolean
 }
 interface AltSide { bill_no: string | null; invoice_no: string | null; money_cr: string | null; money_bal: string | null; bill_date: string | null; day_gap: number | null }
+/** NC has our invoice number under another supplier: a hint, not a match. */
+interface OtherSupplier { bill_no: string; supplier_code: string; supplier_name: string | null; approved: boolean }
 interface ItemRow {
   id: string
   ap_invoice_number: string | null
   vendor_invoice_number: string | null
   vendor_name: string | null
   vendor_erp_id: string | null
+  currency: string
   total_amount: string | null
   paid_amount: string | null
   invoice_date: string | null
@@ -73,6 +80,7 @@ interface ItemRow {
   unapproved_bill_no: string | null
   nc: NcSide | null
   nc_amount_match: AltSide | null
+  other_supplier: OtherSupplier | null
 }
 interface ItemsResp { total: number; items: ItemRow[] }
 /** GET /ap-recon/items sort keys (finance-api ap_reconciliation.ITEM_SORT). */
@@ -85,6 +93,7 @@ interface AnomalyRow {
   ap_invoice_number: string | null
   vendor_name: string | null
   vendor_invoice_number: string | null
+  currency: string | null
   total_amount: string | null
   invoice_date: string | null
   due_date: string | null
@@ -98,6 +107,9 @@ interface GapRow {
   ap_invoice_number: string | null
   vendor_invoice_number: string | null
   vendor_name: string | null
+  currency: string
+  nc_currency: string
+  currency_differs: boolean
   total_amount: string | null
   invoice_date: string | null
   status: string | null
@@ -107,14 +119,16 @@ interface GapRow {
   nc_money_cr: string
   nc_money_bal: string
   nc_lines: number | null
-  amount_gap: string
+  /** Null when NC billed in another currency. */
+  amount_gap: string | null
   is_credit: boolean
 }
 interface GapsResp {
   total: number
   drafts_excluded: number
-  nc_billed_more: { invoices: number; amount: string }
-  nc_billed_less: { invoices: number; amount: string }
+  nc_billed_more: { invoices: number; amounts: CcyAmount[] }
+  nc_billed_less: { invoices: number; amounts: CcyAmount[] }
+  different_currency: number
   items: GapRow[]
 }
 
@@ -126,7 +140,7 @@ const CATEGORIES: { key: string; label: string; help: string; tone: 'bad' | 'war
     key: 'missing_in_nc',
     label: 'Missing in NC',
     tone: 'bad',
-    help: 'We hold the invoice and NC has no bill for it under any number we can find. These are real liabilities NC’s books do not carry yet — chase finance to key them.',
+    help: 'We hold the invoice and NC has no bill for it under any number we can find. A bill with the same number from another supplier is not counted: it is shown below the invoice number, so check if NC booked it on the wrong supplier. These are real liabilities NC’s books do not carry yet — chase finance to key them.',
   },
   {
     key: 'in_nc_unapproved',
@@ -160,11 +174,21 @@ const CATEGORIES: { key: string; label: string; help: string; tone: 'bad' | 'war
   },
 ]
 
-function money(v: string | null | undefined) {
+// "CA$1,234.00": the currency before the number (ISS-0307).
+function money(v: string | null | undefined, ccy?: string | null) {
   if (v === null || v === undefined) return '—'
   const n = Number(v)
-  if (!Number.isFinite(n) || n === 0) return n === 0 ? '0.00' : '—'
-  return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  if (!Number.isFinite(n)) return '—'
+  return formatAmount(n, ccy || 'CAD')
+}
+/** One amount per line and currency; a dash when there is nothing to total. */
+function CcyTotals({ rows }: { rows: CcyAmount[] }) {
+  if (rows.length === 0) return <>—</>
+  return <>{rows.map((r) => <div key={r.currency} className="whitespace-nowrap">{money(r.amount, r.currency)}</div>)}</>
+}
+function otherSupplierText(o: OtherSupplier) {
+  const who = o.supplier_name ? `${o.supplier_name} (${o.supplier_code})` : o.supplier_code
+  return `Same number in NC under another supplier: ${who}, bill ${o.bill_no}${o.approved ? '' : ', not approved'}`
 }
 function csvEscape(v: unknown) {
   const s = v === null || v === undefined ? '' : String(v)
@@ -219,7 +243,7 @@ export default function ApReconciliationPage() {
     ap_invoice_number: (r) => r.ap_invoice_number, vendor: (r) => r.vendor_name,
     invoice: (r) => r.vendor_invoice_number, po: (r) => r.po_number,
     ours: (r) => Number(r.total_amount ?? NaN), nc_billed: (r) => Number(r.nc_money_cr),
-    difference: (r) => Number(r.amount_gap), nc_bill: (r) => r.nc_bill_no,
+    difference: (r) => Number(r.amount_gap ?? NaN), nc_bill: (r) => r.nc_bill_no,
     // The cell reads "credit note" / "open · <bal>" / "settled"
     state: (r) => (r.is_credit ? 'credit note' : r.category === 'in_nc_open' ? 'open' : 'settled'),
   })
@@ -251,16 +275,20 @@ export default function ApReconciliationPage() {
       all.push(...page.items)
       if (all.length >= page.total || page.items.length === 0) break
     }
-    const head = ['AP No', 'Vendor', 'Vendor code', 'Our invoice no', 'Amount',
+    const head = ['AP No', 'Vendor', 'Vendor code', 'Our invoice no', 'Amount', 'Currency',
                   'Invoice date', 'Due date', 'Status', 'PO', 'Category',
-                  'NC bill', 'NC billed', 'NC open', 'NC billed minus ours',
-                  'NC invoice no (amount match)', 'Day gap']
+                  'NC bill', 'NC billed', 'NC open', 'NC currency', 'NC billed minus ours',
+                  'NC invoice no (amount match)', 'Day gap',
+                  'Same number under another supplier in NC']
     const body = all.map((r) => [
       r.ap_invoice_number, r.vendor_name, r.vendor_erp_id, r.vendor_invoice_number,
-      r.total_amount, r.invoice_date, r.due_date, r.status, r.po_number, r.category,
+      r.total_amount, r.currency, r.invoice_date, r.due_date, r.status, r.po_number, r.category,
       r.nc?.bill_no ?? '', r.nc?.money_cr ?? '', r.nc?.money_bal ?? '',
-      r.nc?.amount_gap ?? '',
+      r.nc?.currency ?? '', r.nc?.amount_gap ?? '',
       r.nc_amount_match?.invoice_no ?? '', r.nc_amount_match?.day_gap ?? '',
+      r.other_supplier
+        ? [r.other_supplier.supplier_code, r.other_supplier.supplier_name, r.other_supplier.bill_no].filter(Boolean).join(' / ')
+        : '',
     ])
     const csv = [head, ...body].map((row) => row.map(csvEscape).join(',')).join('\n')
     const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }))
@@ -277,7 +305,7 @@ export default function ApReconciliationPage() {
     <PortalChromeLayout
       activeKey="portal:/finance/ap-recon"
       title="AP Reconciliation"
-      subtitle="Our payables against NC’s books — balances are NC’s, not ours (CAD)"
+      subtitle="Our payables against NC’s books — balances are NC’s, not ours"
     >
       <div className="mx-auto max-w-7xl">
         {/* Freshness first. A daily sync means a stale page is normal, and a
@@ -317,12 +345,12 @@ export default function ApReconciliationPage() {
         </div>
 
         {loadingSummary && !summary ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+          <LoadingState className="py-10" />
         ) : (
-          <div className="mb-5 overflow-x-auto rounded-lg border border-line">
-            <Table density="compact" className="min-w-[640px]">
+          <TableScroll scroll="x" bare className="mb-5 rounded-lg border border-line">
+            <Table density="compact" fit className="min-w-[640px]">
               <THead>
-                <Tr className="bg-surface-subtle text-xs text-fg-muted">
+                <Tr>
                   <Th>Category</Th>
                   <Th align="right">Invoices</Th>
                   <Th align="right">Our total</Th>
@@ -351,24 +379,26 @@ export default function ApReconciliationPage() {
                         )}
                       </Td>
                       <Td align="right" className="font-mono tabular-nums">{n.toLocaleString()}</Td>
-                      <Td align="right" className="font-mono tabular-nums">{money(r?.our_total)}</Td>
-                      <Td align="right" className="font-mono tabular-nums">{money(r?.nc_open)}</Td>
+                      <Td align="right" className="font-mono tabular-nums">
+                        <CcyTotals rows={(r?.our_totals ?? []).map((t) => ({ currency: t.currency, amount: t.total }))} />
+                      </Td>
+                      <Td align="right" className="font-mono tabular-nums"><CcyTotals rows={r?.nc_open_totals ?? []} /></Td>
                     </Tr>
                   )
                 })}
               </TBody>
             </Table>
-          </div>
+          </TableScroll>
         )}
 
         {active && (
           <p className="mb-3 max-w-3xl text-xs leading-relaxed text-fg-muted">{active.help}</p>
         )}
 
-        <div className="overflow-x-auto rounded-lg border border-line">
-          <Table density="compact" className="min-w-[900px]">
+        <TableScroll scroll="x" bare className="rounded-lg border border-line">
+          <Table density="compact" fit className="min-w-[900px]">
             <THead>
-              <Tr className="bg-surface-subtle text-xs text-fg-muted">
+              <Tr>
                 <SortTh label="AP No." sortKey="ap_invoice_number" sort={itemSort} onSort={onItemSort} className="px-3 py-2 font-medium text-left" />
                 <SortTh label="Vendor" sortKey="vendor_name" sort={itemSort} onSort={onItemSort} className="px-3 py-2 font-medium text-left" />
                 <SortTh label="Our invoice no." sortKey="vendor_invoice_number" sort={itemSort} onSort={onItemSort} className="px-3 py-2 font-medium text-left" />
@@ -397,7 +427,7 @@ export default function ApReconciliationPage() {
             <TBody>
               {loadingItems && !items ? (
                 <Tr><Td align="center" colSpan={11}>
-                  <Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" />
+                  <LoadingState className="py-0" />
                 </Td></Tr>
               ) : itemsError ? (
                 // A failed request must never read as "nothing here" — that is
@@ -412,23 +442,28 @@ export default function ApReconciliationPage() {
                 </Td></Tr>
               ) : items!.items.map((r) => (
                 <Tr key={r.id} className="hover:bg-surface-subtle/60">
-                  <Td className="font-mono text-xs">{r.ap_invoice_number ?? '—'}</Td>
-                  <Td>{r.vendor_name ?? '—'}</Td>
-                  <Td className="font-mono text-xs">{r.vendor_invoice_number ?? '—'}</Td>
-                  <Td align="right" className="font-mono tabular-nums">{money(r.total_amount)}</Td>
-                  <Td className="text-xs text-fg-secondary">{day(r.invoice_date)}</Td>
-                  <Td className="text-xs text-fg-secondary">{day(r.due_date)}</Td>
-                  <Td className="font-mono text-xs text-fg-muted">
+                  <Td className="whitespace-nowrap font-mono text-xs">{r.ap_invoice_number ?? '—'}</Td>
+                  <Td><ClampText className="min-w-40">{r.vendor_name ?? '—'}</ClampText></Td>
+                  <Td className="font-mono text-xs">
+                    <span className="whitespace-nowrap">{r.vendor_invoice_number ?? '—'}</span>
+                    {r.other_supplier && (
+                      <ClampText lines={3} className="min-w-40 font-sans text-2xs text-warning-fg">{otherSupplierText(r.other_supplier)}</ClampText>
+                    )}
+                  </Td>
+                  <Td align="right" className="font-mono tabular-nums">{money(r.total_amount, r.currency)}</Td>
+                  <Td className="whitespace-nowrap text-xs text-fg-secondary">{day(r.invoice_date)}</Td>
+                  <Td className="whitespace-nowrap text-xs text-fg-secondary">{day(r.due_date)}</Td>
+                  <Td className="whitespace-nowrap font-mono text-xs text-fg-muted">
                     {r.po_number ?? (r.unapproved_bill_no
                       ? <span className="text-warning-fg">{r.unapproved_bill_no}</span>
                       : '—')}
                   </Td>
                   {category === 'invoice_no_mismatch' ? (
                     <>
-                      <Td className="font-mono text-xs text-warning-fg">
+                      <Td className="whitespace-nowrap font-mono text-xs text-warning-fg">
                         {r.nc_amount_match?.invoice_no ?? '—'}
                       </Td>
-                      <Td className="font-mono text-xs text-fg-muted">
+                      <Td className="whitespace-nowrap font-mono text-xs text-fg-muted">
                         {r.nc_amount_match?.bill_no ?? '—'}
                       </Td>
                       {/* A small gap means the same invoice keyed wrong; a large
@@ -441,37 +476,30 @@ export default function ApReconciliationPage() {
                     </>
                   ) : (
                     <>
-                      <Td className="font-mono text-xs text-fg-muted">{r.nc?.bill_no ?? '—'}</Td>
+                      <Td className="whitespace-nowrap font-mono text-xs text-fg-muted">{r.nc?.bill_no ?? '—'}</Td>
                       <Td align="right" className="font-mono tabular-nums">
-                        {money(r.nc?.money_cr)}
+                        {money(r.nc?.money_cr, r.nc?.currency)}
                         {r.nc?.amount_differs && (
                           <div className={cn('text-2xs', r.nc.is_credit ? 'text-fg-muted' : 'text-warning-fg')}>
                             {r.nc.is_credit
                               ? 'credit note'
-                              : <>{Number(r.nc.amount_gap) > 0 ? '+' : ''}{money(r.nc.amount_gap)} vs ours</>}
+                              : r.nc.currency_differs
+                                ? 'different currency'
+                                : <>{Number(r.nc.amount_gap) > 0 ? '+' : ''}{money(r.nc.amount_gap, r.currency)} vs ours</>}
                           </div>
                         )}
                       </Td>
-                      <Td align="right" className="font-mono tabular-nums">{money(r.nc?.money_bal)}</Td>
+                      <Td align="right" className="font-mono tabular-nums">{money(r.nc?.money_bal, r.nc?.currency)}</Td>
                     </>
                   )}
                 </Tr>
               ))}
             </TBody>
           </Table>
-        </div>
+        </TableScroll>
 
-        <div className="mt-3 flex items-center gap-3 text-sm text-fg-muted">
-          <span>{(items?.total ?? 0).toLocaleString()} invoices</span>
-          <div className="ml-auto flex gap-2">
-            <Button variant="secondary" size="sm" disabled={offset === 0}
-                    onClick={() => setOffset(Math.max(0, offset - PAGE))}
-                   >Prev</Button>
-            <Button variant="secondary" size="sm" disabled={offset + PAGE >= (items?.total ?? 0)}
-                    onClick={() => setOffset(offset + PAGE)}
-                   >Next</Button>
-          </div>
-        </div>
+        <Pagination page={Math.floor(offset / PAGE) + 1} pageSize={PAGE} total={items?.total ?? 0} noun="invoices"
+                    onPageChange={(p) => setOffset((p - 1) * PAGE)} className="mt-3" />
 
         {/* The mirror image of the invoice-number check: there the money agreed
             and the number did not; here the number agrees and the money does
@@ -496,20 +524,24 @@ export default function ApReconciliationPage() {
                 {gaps && gaps.nc_billed_more.invoices > gaps.nc_billed_less.invoices * 3 && (
                   <span className="text-fg-secondary">
                     <strong>NC is higher in {gaps.nc_billed_more.invoices} of {gaps.total}</strong>,
-                    by {money(gaps.nc_billed_more.amount)} in total. That is a direction, not keying
+                    by {gaps.nc_billed_more.amounts.map((a) => money(a.amount, a.currency)).join(' and ')} in total. That is a direction, not keying
                     noise: freight, deposits and environmental fees printed on an invoice fall
                     outside our amount-plus-tax fields, while finance keys the paper total into NC.
                   </span>
+                )}
+                {gaps && gaps.different_currency > 0 && (
+                  <> {gaps.different_currency} {gaps.different_currency === 1 ? 'was' : 'were'} billed
+                    in another currency, so there is no difference to show.</>
                 )}
                 {gaps && gaps.drafts_excluded > 0 && (
                   <> {gaps.drafts_excluded} draft{gaps.drafts_excluded === 1 ? '' : 's'} also
                     differ and are excluded — a draft can still be edited.</>
                 )}
               </p>
-              <div className="mt-3 overflow-x-auto rounded-lg border border-line">
-                <Table density="compact" className="min-w-[860px]">
+              <TableScroll scroll="x" bare className="mt-3 rounded-lg border border-line">
+                <Table density="compact" fit className="min-w-[860px]">
                   <THead>
-                    <Tr className="bg-surface-subtle text-xs text-fg-muted">
+                    <Tr>
                       <SortTh label="AP No." sortKey="ap_invoice_number" sort={gapSort.sort} onSort={gapSort.onSort} className="px-3 py-2 font-medium text-left" />
                       <SortTh label="Vendor" sortKey="vendor" sort={gapSort.sort} onSort={gapSort.onSort} className="px-3 py-2 font-medium text-left" />
                       <SortTh label="Invoice no." sortKey="invoice" sort={gapSort.sort} onSort={gapSort.onSort} className="px-3 py-2 font-medium text-left" />
@@ -528,31 +560,33 @@ export default function ApReconciliationPage() {
                       </Td></Tr>
                     ) : gapSort.rows.map((r) => (
                       <Tr key={r.id} className="hover:bg-surface-subtle/60">
-                        <Td className="font-mono text-xs">{r.ap_invoice_number ?? '—'}</Td>
-                        <Td>{r.vendor_name ?? '—'}</Td>
-                        <Td className="font-mono text-xs">{r.vendor_invoice_number ?? '—'}</Td>
+                        <Td className="whitespace-nowrap font-mono text-xs">{r.ap_invoice_number ?? '—'}</Td>
+                        <Td><ClampText className="min-w-40">{r.vendor_name ?? '—'}</ClampText></Td>
+                        <Td className="whitespace-nowrap font-mono text-xs">{r.vendor_invoice_number ?? '—'}</Td>
                         {/* Every one of these carries a PO — so the money that
                             went missing is money against a purchase order. */}
-                        <Td className="font-mono text-xs text-fg-muted">{r.po_number ?? '—'}</Td>
-                        <Td align="right" className="font-mono tabular-nums">{money(r.total_amount)}</Td>
-                        <Td align="right" className="font-mono tabular-nums">{money(r.nc_money_cr)}</Td>
+                        <Td className="whitespace-nowrap font-mono text-xs text-fg-muted">{r.po_number ?? '—'}</Td>
+                        <Td align="right" className="font-mono tabular-nums">{money(r.total_amount, r.currency)}</Td>
+                        <Td align="right" className="font-mono tabular-nums">{money(r.nc_money_cr, r.nc_currency)}</Td>
                         <Td className={cn('px-3 py-2 text-right font-mono tabular-nums font-semibold',
                                           r.is_credit ? 'text-fg-muted' : 'text-danger-fg')}>
-                          {Number(r.amount_gap) > 0 ? '+' : ''}{money(r.amount_gap)}
+                          {r.currency_differs
+                            ? <span className="font-sans text-xs">different currency</span>
+                            : <>{Number(r.amount_gap) > 0 ? '+' : ''}{money(r.amount_gap, r.currency)}</>}
                         </Td>
-                        <Td className="font-mono text-xs text-fg-muted">
+                        <Td className="whitespace-nowrap font-mono text-xs text-fg-muted">
                           {r.nc_bill_no ?? '—'}
                           {(r.nc_lines ?? 1) > 1 && (
                             <span className="ml-1 text-2xs text-fg-muted">{r.nc_lines} lines</span>
                           )}
                         </Td>
-                        <Td className="text-xs">
+                        <Td className="whitespace-nowrap text-xs">
                           {r.is_credit ? (
                             <Badge size="sm">
                               credit note
                             </Badge>
                           ) : r.category === 'in_nc_open' ? (
-                            <span className="text-fg-secondary">open · {money(r.nc_money_bal)}</span>
+                            <span className="text-fg-secondary">open · {money(r.nc_money_bal, r.nc_currency)}</span>
                           ) : (
                             // Already paid at NC's figure — nothing left to
                             // correct on the money, only on our record.
@@ -563,7 +597,7 @@ export default function ApReconciliationPage() {
                     ))}
                   </TBody>
                 </Table>
-              </div>
+              </TableScroll>
             </>
           )}
         </div>
@@ -588,10 +622,10 @@ export default function ApReconciliationPage() {
                 so a September invoice read as December moves real money into a month it will
                 never be paid in.
               </p>
-              <div className="mt-3 overflow-x-auto rounded-lg border border-line">
-                <Table density="compact" className="min-w-[720px]">
+              <TableScroll scroll="x" bare className="mt-3 rounded-lg border border-line">
+                <Table density="compact" fit className="min-w-[720px]">
                   <THead>
-                    <Tr className="bg-surface-subtle text-xs text-fg-muted">
+                    <Tr>
                       <SortTh label="AP No." sortKey="ap_invoice_number" sort={anomalySort.sort} onSort={anomalySort.onSort} className="px-3 py-2 font-medium text-left" />
                       <SortTh label="Vendor" sortKey="vendor" sort={anomalySort.sort} onSort={anomalySort.onSort} className="px-3 py-2 font-medium text-left" />
                       <SortTh label="Invoice no." sortKey="invoice" sort={anomalySort.sort} onSort={anomalySort.onSort} className="px-3 py-2 font-medium text-left" />
@@ -608,18 +642,18 @@ export default function ApReconciliationPage() {
                       </Td></Tr>
                     ) : anomalySort.rows.map((r) => (
                       <Tr key={r.id}>
-                        <Td className="font-mono text-xs">{r.ap_invoice_number ?? '—'}</Td>
-                        <Td>{r.vendor_name ?? '—'}</Td>
-                        <Td className="font-mono text-xs">{r.vendor_invoice_number ?? '—'}</Td>
-                        <Td align="right" className="font-mono tabular-nums">{money(r.total_amount)}</Td>
-                        <Td className="text-xs text-warning-fg">{day(r.invoice_date)}</Td>
-                        <Td className="text-xs text-fg-secondary">{day(r.due_date)}</Td>
-                        <Td className="text-xs text-fg-muted">{anomalyReason(r.reason)}</Td>
+                        <Td className="whitespace-nowrap font-mono text-xs">{r.ap_invoice_number ?? '—'}</Td>
+                        <Td><ClampText className="min-w-40">{r.vendor_name ?? '—'}</ClampText></Td>
+                        <Td className="whitespace-nowrap font-mono text-xs">{r.vendor_invoice_number ?? '—'}</Td>
+                        <Td align="right" className="font-mono tabular-nums">{money(r.total_amount, r.currency)}</Td>
+                        <Td className="whitespace-nowrap text-xs text-warning-fg">{day(r.invoice_date)}</Td>
+                        <Td className="whitespace-nowrap text-xs text-fg-secondary">{day(r.due_date)}</Td>
+                        <Td className="text-xs text-fg-muted"><ClampText>{anomalyReason(r.reason)}</ClampText></Td>
                       </Tr>
                     ))}
                   </TBody>
                 </Table>
-              </div>
+              </TableScroll>
             </>
           )}
         </div>

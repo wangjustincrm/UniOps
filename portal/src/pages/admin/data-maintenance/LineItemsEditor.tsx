@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import type { ChildSchema } from '@/services/adminApi'
 
-import { Button, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr } from '@uniops/shell'
+import { Button, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, TableScroll } from '@uniops/shell'
 export interface LineRow { id?: string; [k: string]: unknown }
 
 interface Props {
@@ -38,13 +38,13 @@ export function LineItemsEditor({ child, rows, onChange }: Props) {
            >+ Add row</Button>
         )}
       </div>
-      <div className="overflow-x-auto">
-        <Table density="compact">
+      <TableScroll scroll="x" bare>
+        <Table fit density="compact">
           <THead>
-            <Tr className="text-left text-xs text-fg-muted">
+            <Tr>
               {editable.map((f) => <Th key={f.name}>{f.label}</Th>)}
               <Th>Line Total</Th>
-              <Th />
+              <Th pin="end" />
             </Tr>
           </THead>
           <TBody>
@@ -67,7 +67,7 @@ export function LineItemsEditor({ child, rows, onChange }: Props) {
                   </Td>
                 ))}
                 <Td className="tabular-nums">{lineTotal(r).toFixed(2)}</Td>
-                <Td>
+                <Td pin="end">
                   <Button type="button" variant="danger-ghost" size="xs" onClick={() => delRow(i)}>Delete</Button>
                 </Td>
               </Tr>
@@ -84,7 +84,7 @@ export function LineItemsEditor({ child, rows, onChange }: Props) {
             </Tr>
           </TFoot>
         </Table>
-      </div>
+      </TableScroll>
       <p className="px-3 py-1 text-2xs text-fg-muted">{child.note ?? 'Server recomputes line totals, subtotal, tax and total on save.'}</p>
     </div>
   )

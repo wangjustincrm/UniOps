@@ -29,7 +29,7 @@ from app.services import remittance_template as tpl
 
 
 def _token(role="finance_manager"):
-    return jwt.encode({"sub": str(uuid.uuid4()), "role": role,
+    return jwt.encode({"type": "access", "sub": str(uuid.uuid4()), "role": role,
                        "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                       settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
 
@@ -1918,7 +1918,7 @@ async def test_ap_clerk_as_an_additional_role_may_send_remittance(client, db_ses
     db_session.add(batch)
     await db_session.flush()
 
-    token = jwt.encode({"sub": str(user_id), "role": "requester",
+    token = jwt.encode({"type": "access", "sub": str(user_id), "role": "requester",
                         "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                        settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     r = await client.get(f"/finance/v1/payments/batches/{batch.id}/remittance/preview",
@@ -1934,7 +1934,7 @@ async def test_system_admin_as_an_additional_role_may_not_send_remittance(client
     await db_session.execute(sa.text(
         "INSERT INTO user_roles (user_id, role_code) VALUES (:u, 'system_admin')"),
         {"u": str(user_id)})
-    token = jwt.encode({"sub": str(user_id), "role": "requester",
+    token = jwt.encode({"type": "access", "sub": str(user_id), "role": "requester",
                         "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                        settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     r = await client.post("/finance/v1/payments/remittance/selection/preview",

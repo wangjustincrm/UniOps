@@ -19,7 +19,7 @@ export const vmsRoutes: RouteDef[] = [
   { path: '/', element: <VisitListPage scope="today" />, tab: { title: 'Today’s Visits', icon: 'CalendarCheck', keyStrategy: 'static' } },
   { path: '/all', element: <VisitListPage scope="all" />, tab: { title: 'All Visits', icon: 'ListChecks', keyStrategy: 'static' } },
   { path: '/active', element: <ActiveVisitsPage />, tab: { title: 'On-Site Now', icon: 'UserCheck', keyStrategy: 'static' } },
-  { path: '/new', element: <VisitCreatePage />, tab: { title: 'New Visit', icon: 'Plus', keyStrategy: 'static' } },
+  { path: '/new', element: <VisitCreatePage />, tab: { title: 'New Visit', icon: 'Plus', keyStrategy: 'static', guardUnsaved: true } },
   { path: '/check-out', element: <CheckOutPage />, tab: { title: 'Check Out', icon: 'ScanLine', keyStrategy: 'static' } },
   { path: '/audit-log', element: <AuditLogPage />, tab: { title: 'Audit Log', icon: 'FileSearch', keyStrategy: 'static' } },
   { path: '/reports', element: <ReportsPage />, tab: { title: 'Reports', icon: 'FileDown', keyStrategy: 'static' } },

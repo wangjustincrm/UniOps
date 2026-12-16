@@ -10,7 +10,9 @@ import { api, mdmApi } from '@/lib/api'
 import { ReceiptScanButton } from '@/components/ReceiptScanButton'
 import { AccountPicker, useBudgetAccounts, type BudgetAccount } from '@/components/BudgetAccountPicker'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
-import { isBlankLine, lineMessage, missingFields, useJumpToFirstInvalid, type LineField } from '@/lib/lineValidation'
+import { descriptionTooLong, isBlankLine, lineMessage, missingFields, useJumpToFirstInvalid, type LineField } from '@/lib/lineValidation'
+import { TRV_CATEGORIES, categoryTotals, splitCategory, withCategory } from '@/lib/trvCategories'
+import { ATTACHMENT_ACCEPT } from '@/lib/attachments'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -63,16 +65,6 @@ interface TrvLineItem {
 }
 
 // ── Constants ─────────────────────────────────────────────────────────────────
-
-const TRV_CATEGORIES = [
-  { key: 'Transportation', label: 'Transportation', mealKey: null },
-  { key: 'Hotel',          label: 'Hotel / Accommodation', mealKey: null },
-  { key: 'Meals-Breakfast',label: 'Meals — Breakfast', mealKey: 'meal_breakfast_limit' },
-  { key: 'Meals-Lunch',    label: 'Meals — Lunch',     mealKey: 'meal_lunch_limit' },
-  { key: 'Meals-Dinner',   label: 'Meals — Dinner',    mealKey: 'meal_dinner_limit' },
-  { key: 'Incidental',     label: 'Incidental',        mealKey: 'meal_incidental_limit' },
-  { key: 'Other',          label: 'Other',             mealKey: null },
-]
 
 // Country of travel. Only Canada vs. abroad changes anything today: lines
 // abroad carry no Canadian sales tax. The list is for the record on the claim;
@@ -135,7 +127,7 @@ function OverLimitBadge({ amount, limit }: { amount: number; limit: number }) {
   return (
     <Badge variant="warning" size="sm">
       <AlertTriangle className="h-2.5 w-2.5" />
-      Over limit (${limit.toFixed(2)})
+      Over limit ({formatAmount(limit)})
     </Badge>
   )
 }
@@ -187,7 +179,7 @@ function CategorySection({
         </span>
         {limit && (
           <span className="text-xs font-normal text-fg-muted">
-            Limit ${limit.toFixed(2)} {category === 'Incidental' ? 'per line' : 'per meal'}
+            Limit {formatAmount(limit)} {category === 'Incidental' ? 'per line' : 'per meal'}
           </span>
         )}
       </DisclosureButton>
@@ -309,6 +301,7 @@ function CategorySection({
                     <Input value={li.description}
                       onChange={e => onUpdate(li.line_number, { description: e.target.value })}
                       placeholder="e.g. Taxi to airport"
+                      error={missingOf(li).includes('description')}
                       className="mt-0.5 w-full"
                     />
                   </div>
@@ -357,7 +350,7 @@ function CategorySection({
                     </div>
                     <div>
                       <label className="text-2xs font-medium text-fg-muted">
-                        Daily rate (net) {limit && <span className="normal-case text-fg-muted">(max {limit.toFixed(2)})</span>}
+                        Daily rate (net) {limit && <span className="normal-case text-fg-muted">(max {formatAmount(limit)})</span>}
                       </label>
                       <Input type="number" min="0" max={limit ?? undefined} step="0.01" value={li.daily_rate}
                         onChange={e => setRange({ daily_rate: e.target.value })}
@@ -437,7 +430,7 @@ function CategorySection({
                     <label className="mt-0.5 flex cursor-pointer items-center gap-1.5 self-start rounded border border-dashed border-line-strong px-2 py-1.5 text-xs font-medium text-fg-muted hover:border-primary-400 hover:text-primary-700 transition-colors w-fit">
                       <Upload className="h-3.5 w-3.5" />
                       Attach receipt
-                      <FileInput accept="image/*,.pdf" className="hidden"
+                      <FileInput accept={`image/*,${ATTACHMENT_ACCEPT}`} className="hidden"
                         onChange={(e) => {
                           const f = e.target.files?.[0]
                           if (f) onUpdate(li.line_number, { _file: f, _fileScanned: false })
@@ -462,7 +455,7 @@ function CategorySection({
             )
           })}
 
-          <Button variant="link" onClick={onAdd} className="self-start">
+          <Button type="button" variant="link" onClick={onAdd} className="self-start">
             <Plus className="h-4 w-4" /> Add {label} row
           </Button>
         </div>
@@ -514,14 +507,13 @@ export default function TrvCreatePage({ editClaimId }: EditableFormProps = {}) {
     setNotes(editing.notes ?? '')
     setTravelApplicationId(editing.travel_application_id ?? '')
     setLines(editing.line_items.map((li, i) => {
-      const m = /^\[([^\]]+)\]\s*(.*)$/.exec(li.description)
-      const known = m && TRV_CATEGORIES.some(c => c.key === m[1])
+      const { category, description } = splitCategory(li.description)
       return {
         id: li.id,
         line_number: i + 1,
         expense_date: li.expense_date,
-        category: known ? m![1] : 'Other',
-        description: known ? m![2] : li.description,
+        category,
+        description,
         budget_account_id: li.budget_account_id,
         budget_account_code: li.budget_account_code,
         budget_account_name: li.budget_account_name,
@@ -655,13 +647,17 @@ export default function TrvCreatePage({ editClaimId }: EditableFormProps = {}) {
     const k = linesByCategory(l.category).findIndex(x => x.line_number === l.line_number) + 1
     return `${cat?.label ?? l.category}, line ${k}`
   }
+  const tooLongOf = (l: TrvLineItem) => descriptionTooLong(l.description, `[${l.category}] `)
+  // 'description' is outlined when it is too long; an empty one is allowed.
   const missingOf = (l: TrvLineItem): LineField[] =>
-    showLineErrors && !isBlankLine(l) ? missingFields(l, REQUIRED) : []
+    showLineErrors && !isBlankLine(l)
+      ? [...missingFields(l, REQUIRED), ...(tooLongOf(l) ? ['description' as const] : [])] : []
   // In page order: category sections, then lines within each.
   const lineIssues = showLineErrors
     ? TRV_CATEGORIES.flatMap(c => linesByCategory(c.key).flatMap(l => {
-        const missing = missingOf(l)
-        return missing.length ? [lineMessage(whereOf(l), missing)] : []
+        if (!missingOf(l).length) return []
+        const tooLong = tooLongOf(l)
+        return [lineMessage(whereOf(l), missingFields(l, REQUIRED), tooLong ? [tooLong] : [])]
       }))
     : []
 
@@ -695,7 +691,7 @@ export default function TrvCreatePage({ editClaimId }: EditableFormProps = {}) {
     if (!destination.trim()) { setError('Travel destination is required'); return }
     if (!purpose.trim()) { setError('Travel purpose is required'); return }
     if (keptLines.length === 0) { setError('Add at least one expense line'); return }
-    if (keptLines.some(l => missingFields(l, REQUIRED).length)) {
+    if (keptLines.some(l => missingFields(l, REQUIRED).length || tooLongOf(l))) {
       // Named per line in the list above the Save button; fields outlined.
       setShowLineErrors(true); setError(''); jumpToFirstInvalid(); return
     }
@@ -716,7 +712,7 @@ export default function TrvCreatePage({ editClaimId }: EditableFormProps = {}) {
       if (!(rate > 0)) { setError(`${name}: enter the daily rate`); return }
       const limit = cat?.mealKey && policy ? Number(policy[cat.mealKey as keyof Policy]) : null
       if (limit != null && rate > limit) {
-        setError(`${name}: the daily rate may not exceed the policy limit of ${limit.toFixed(2)}`); return
+        setError(`${name}: the daily rate may not exceed the policy limit of ${formatAmount(limit)}`); return
       }
       if (l._file && !l.invoice_amount) { setError(`${name}: enter the amount on the attached invoice`); return }
       if (l.invoice_amount && (parseFloat(l.total_amount) || 0) > parseFloat(l.invoice_amount)) {
@@ -740,7 +736,7 @@ export default function TrvCreatePage({ editClaimId }: EditableFormProps = {}) {
         id: l.id ?? null,
         line_number: i + 1,
         expense_date: l.expense_date,
-        description: `[${l.category}] ${l.description}`.trim(),
+        description: withCategory(l.category, l.description),
         budget_account_id: l.budget_account_id,
         budget_account_code: l.budget_account_code,
         budget_account_name: l.budget_account_name,
@@ -798,10 +794,9 @@ export default function TrvCreatePage({ editClaimId }: EditableFormProps = {}) {
           onChange={e => {
             const id = e.target.value; setTravelApplicationId(id)
             const app = eligibleApps.find(a => a.id === id)
-            // Never guess the payee: with several travelers and the filer not
-            // among them, the filer has to choose.
-            const only = app?.claimants.length === 1 ? app.claimants[0] : undefined
-            setClaimantId((only ?? app?.claimants.find(c => c.is_self))?.id ?? '')
+            // Never guess the payee (TRV-GATE-004): with several travelers the
+            // filer has to choose, also when one of them is the filer (ISS-0390).
+            setClaimantId(app?.claimants.length === 1 ? app.claimants[0].id : '')
             if (app) {
               if (app.travel_destination) setDestination(app.travel_destination)
               if (app.travel_from_date) setFromDate(app.travel_from_date)
@@ -908,8 +903,19 @@ export default function TrvCreatePage({ editClaimId }: EditableFormProps = {}) {
           className="w-full resize-none" />
       </div>
 
-      {/* Summary */}
+      {/* Summary — totals per category and of the claim (TRV-007) */}
       <Card className="p-4 space-y-1.5 text-sm">
+        {keptLines.length > 0 && (
+          <div className="space-y-1.5 border-b border-line-subtle pb-2">
+            <p className="text-xs font-medium text-fg-muted">Total per category (tax included)</p>
+            {categoryTotals(keptLines).map(c => (
+              <div key={c.key} className="flex justify-between text-fg-secondary">
+                <span>{c.label}</span>
+                <span className="font-mono">{formatAmount(c.total, currency)}</span>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="flex justify-between text-fg-muted">
           <span>Subtotal (net)</span>
           <span className="font-mono">{formatAmount(totalNet, currency)}</span>
@@ -940,6 +946,7 @@ export default function TrvCreatePage({ editClaimId }: EditableFormProps = {}) {
       <Button type="submit" size="sm" disabled={mutation.isPending} className="self-start">
         {mutation.isPending ? 'Saving…' : editing ? 'Save Changes' : 'Save Draft'}
       </Button>
+      {save.dialog}
     </form>
   )
 }

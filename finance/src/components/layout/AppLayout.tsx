@@ -10,9 +10,29 @@ import { globalSignOut } from '@/lib/signOut'
 import { useBranding } from '@/hooks/useBranding'
 import { useRolePermissions } from '@/hooks/useRolePermissions'
 import { useAuthStore } from '@/store/auth'
-import { TabStoreProvider, TabBar, TabHost, TabRouterSync, deriveTabMeta, Button, Sidebar as ShellSidebar, Topbar, UserMenu, useSidebarCollapsed } from '@uniops/shell'
+import { TabStoreProvider, TabHost, TabRouterSync, TabStrip, withTabRefresh, deriveTabMeta, Button, Sidebar as ShellSidebar, Topbar, UserMenu, roleLabel, useSidebarCollapsed } from '@uniops/shell'
 import type { TabMeta } from '@uniops/shell'
 import { financeRoutes } from '@/app/routes'
+import { BUDGET_CONFIG_ROLES, FACTOR_LIBRARY_ROLES } from '@/lib/budgetConfigAccess'
+import { useSyncStatus } from '@/lib/costAnalysis'
+
+// List, detail and report tabs re-read their data when the user comes back to
+// them and get a Refresh button beside the tab bar, as in every module
+// (TabQueryScope in @uniops/shell, ISS-0299; EPMS.md UI-TAB-004). Create / edit
+// forms, imports and settings pages are left out on purpose: a refetch there
+// could re-seed a form from the server and wipe what was typed.
+const REFRESHABLE_ROUTES = [
+  '/finance/ap', '/finance/ap-recon', '/finance/ap-ledger-health', '/finance/ap-duplicate-invoices',
+  '/finance/ap-cash-flow', '/finance/ar', '/finance/gl', '/finance/journal-vouchers', '/finance/account-balance',
+  '/finance/budget-actual', '/finance/jv-lines', '/finance/jv-validation', '/finance/payments',
+  '/finance/payment-batches', '/finance/bank', '/finance/qbo',
+  '/budget/dashboard', '/budget/plans', '/budget/plans/:id',
+  '/finance/analysis/anomalies', '/finance/analysis/trace', '/finance/analysis/trace/:material',
+  '/finance/analysis/margin', '/finance/analysis/chain', '/finance/analysis/chain/:material',
+  '/finance/analysis/batches', '/finance/analysis/batches/:material',
+  '/finance/analysis/standard', '/finance/analysis/standard/:material',
+]
+const tabRoutes = withTabRefresh(financeRoutes, REFRESHABLE_ROUTES)
 
 const PORTAL_URL = (import.meta.env.VITE_PORTAL_URL as string | undefined) || 'http://localhost:5174'
 
@@ -23,7 +43,10 @@ const PORTAL_URL = (import.meta.env.VITE_PORTAL_URL as string | undefined) || 'h
 // subledgers, the GL reporting spine (General), the voucher workbench, budgeting,
 // banking, and setup. Order matters — the first item a user can see is also the
 // module landing page (see `firstVisible` below), so AP stays first.
-interface NavItem { label: string; href: string; icon: LucideIcon; permission?: string }
+// `roles` (optional) narrows an item further to users whose PRIMARY role is one
+// of these, for pages that gate on the role themselves rather than on a key.
+/** needsNc: hidden when the server reports no NC connection (FR-FA-11). */
+interface NavItem { label: string; href: string; icon: LucideIcon; permission?: string; roles?: readonly string[]; needsNc?: boolean }
 interface NavSection { title: string; items: NavItem[] }
 
 const NAV: NavSection[] = [
@@ -69,8 +92,11 @@ const NAV: NavSection[] = [
       // plans it compares against even though the page itself lives under /finance.
       { label: 'Budget Actual', href: '/finance/budget-actual', icon: Target, permission: 'view_finance' },
       { label: 'Account Catalog', href: '/budget/catalog', icon: FolderTree, permission: 'view_finance' },
-      { label: 'Factor Library', href: '/budget/factors', icon: FlaskConical, permission: 'view_finance' },
-      { label: 'Budget Config', href: '/budget/config', icon: SlidersHorizontal, permission: 'view_finance' },
+      // Same rule as the page (BFAC-LIB-006, FactorLibraryPage), like Budget Config.
+      { label: 'Factor Library', href: '/budget/factors', icon: FlaskConical, permission: 'view_finance', roles: FACTOR_LIBRARY_ROLES },
+      // The page opens only for these primary roles (BUDGET.md §4.6, BudgetConfigPage
+      // BUDGET_CONFIG_ROLES), so the menu shows it to them only (ISS-0306).
+      { label: 'Budget Config', href: '/budget/config', icon: SlidersHorizontal, permission: 'view_finance', roles: BUDGET_CONFIG_ROLES },
     ],
   },
   {
@@ -82,14 +108,16 @@ const NAV: NavSection[] = [
   },
   {
     // Unit costs and margins: its own Access Control key, not view_finance.
+    // Built entirely on the NC cost mirror, so the whole section is hidden
+    // when no NC connection is configured (FR-FA-11, ISS-0420).
     title: 'AI Financial Analysis',
     items: [
-      { label: 'Gross Margin', href: '/finance/analysis/margin', icon: PieChart, permission: 'finance.analysis.view' },
-      { label: 'Cost Anomalies', href: '/finance/analysis/anomalies', icon: Activity, permission: 'finance.analysis.view' },
-      { label: 'Cost Chain', href: '/finance/analysis/chain', icon: Network, permission: 'finance.analysis.view' },
-      { label: 'Batch Cost', href: '/finance/analysis/batches', icon: Boxes, permission: 'finance.analysis.view' },
-      { label: 'Standard Cost', href: '/finance/analysis/standard', icon: Ruler, permission: 'finance.analysis.view' },
-      { label: 'Material Cost Trace', href: '/finance/analysis/trace', icon: GitBranch, permission: 'finance.analysis.view' },
+      { label: 'Gross Margin', href: '/finance/analysis/margin', icon: PieChart, permission: 'finance.analysis.view', needsNc: true },
+      { label: 'Cost Anomalies', href: '/finance/analysis/anomalies', icon: Activity, permission: 'finance.analysis.view', needsNc: true },
+      { label: 'Cost Chain', href: '/finance/analysis/chain', icon: Network, permission: 'finance.analysis.view', needsNc: true },
+      { label: 'Batch Cost', href: '/finance/analysis/batches', icon: Boxes, permission: 'finance.analysis.view', needsNc: true },
+      { label: 'Standard Cost', href: '/finance/analysis/standard', icon: Ruler, permission: 'finance.analysis.view', needsNc: true },
+      { label: 'Material Cost Trace', href: '/finance/analysis/trace', icon: GitBranch, permission: 'finance.analysis.view', needsNc: true },
     ],
   },
   {
@@ -107,8 +135,10 @@ const NAV: NavSection[] = [
   },
 ]
 
-/** Visible when the role is system_admin or holds the item's permission. */
+/** Visible when the role is system_admin or holds the item's permission; an
+ *  item with `roles` additionally needs one of those primary roles. */
 function isNavItemVisible(item: NavItem, userRole: string | null, perms: Record<string, boolean> | undefined): boolean {
+  if (item.roles && !(userRole && item.roles.includes(userRole))) return false
   if (userRole === 'system_admin') return true
   if (item.permission) return !!perms?.[item.permission]
   return true
@@ -125,11 +155,16 @@ function Sidebar({ mobileOpen, onClose }: { mobileOpen: boolean; onClose: () => 
   const perms = useRolePermissions().data?.permissions
   const userRole = useAuthStore((s) => s.user?.role ?? null)
 
+  // FR-FA-11: hide the NC-backed pages only on a definite "not configured";
+  // while the status loads or if it fails, they stay (the page says why).
+  const canViewAnalysis = userRole === 'system_admin' || !!perms?.['finance.analysis.view']
+  const ncConfigured = useSyncStatus(canViewAnalysis).data?.configured
   const sections = NAV
     .map((section) => ({
       title: section.title,
       items: section.items
         .filter((item) => isNavItemVisible(item, userRole, perms))
+        .filter((item) => !(item.needsNc && ncConfigured === false))
         .map(({ label, href, icon: Icon }) => ({ label, href, icon: <Icon className="h-4 w-4" /> })),
     }))
     .filter((section) => section.items.length > 0)
@@ -153,7 +188,6 @@ function Sidebar({ mobileOpen, onClose }: { mobileOpen: boolean; onClose: () => 
 
 function Header({ onMobileMenuToggle }: { onMobileMenuToggle: () => void }) {
   const user = useAuthStore((s) => s.user)
-  const roleLabel = (user?.role ?? '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
   return (
     <Topbar
       onMobileMenu={onMobileMenuToggle}
@@ -161,7 +195,7 @@ function Header({ onMobileMenuToggle }: { onMobileMenuToggle: () => void }) {
       end={
         <UserMenu
           name={user?.full_name ?? 'User'}
-          subtitle={roleLabel}
+          subtitle={roleLabel(user?.role)}
           items={[{ label: 'Portal Home', icon: <User />, href: `${PORTAL_URL}/` }]}
           onSignOut={globalSignOut}
         />
@@ -265,9 +299,9 @@ export default function AppLayout() {
         <div className="flex flex-1 flex-col overflow-hidden min-w-0">
           <Header onMobileMenuToggle={() => setMobileOpen((v) => !v)} />
           <TabRouterSync routes={financeRoutes} />
-          <TabBar />
+          <TabStrip />
           <main className="relative flex-1 overflow-hidden">
-            <TabHost routes={financeRoutes} pageClassName="h-full" />
+            <TabHost routes={tabRoutes} pageClassName="h-full" />
           </main>
         </div>
       </div>

@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent } from 'react'
-import { Paperclip, Upload, X, Eye, Download, Loader2, ScanLine } from 'lucide-react'
+import { Paperclip, Upload, X, Eye, Download, ScanLine } from 'lucide-react'
 import { ATTACHMENT_RULE, partitionUploads } from '@/lib/uploadLimits'
 import { formatBytes, formatDate } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -7,8 +7,7 @@ import {
   useDeleteShipmentAttachment, useShipmentAttachments, useUploadShipmentAttachment,
 } from '@/hooks/useFreight'
 import { shipmentAttachmentService, type ShipmentAttachment } from '@/services/freight'
-import { errorMessage } from './freightUi'
-import { useConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { useConfirmDialog, errorText } from '@uniops/shell'
 
 import { FileInput, Badge } from '@uniops/shell'
 export function ShippingLabelBadge() {
@@ -37,8 +36,8 @@ function AddFilesButton({ onFiles, disabled, busy, label = 'Add files' }: {
         }}
       />
       <Button type="button" variant="secondary" size="sm" className="gap-1.5"
-        disabled={disabled || busy} onClick={() => input.current?.click()}>
-        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+        disabled={disabled || busy} loading={busy} icon={<Upload className="h-4 w-4" />}
+        onClick={() => input.current?.click()}>
         {busy ? 'Uploading…' : label}
       </Button>
     </>
@@ -68,7 +67,7 @@ export function ShipmentAttachmentsPanel({ shipmentId, editable }: { shipmentId:
       try {
         await upload.mutateAsync({ file })
       } catch (e) {
-        setError(`${file.name}: ${errorMessage(e, 'upload failed')}`)
+        setError(`${file.name}: ${errorText(e, 'upload failed', (e) => e instanceof Error)}`)
         return
       }
     }
@@ -85,12 +84,12 @@ export function ShipmentAttachmentsPanel({ shipmentId, editable }: { shipmentId:
       confirmLabel: 'Remove',
       onConfirm: () => {
         setError(null)
-        remove.mutate(a.id, { onError: (e) => setError(errorMessage(e, 'Could not remove the file')) })
+        remove.mutate(a.id, { onError: (e) => setError(errorText(e, 'Could not remove the file', (e) => e instanceof Error)) })
       },
     })
   }
 
-  const run = (p: Promise<void>) => p.catch((e) => setError(errorMessage(e, 'Could not open the file')))
+  const run = (p: Promise<void>) => p.catch((e) => setError(errorText(e, 'Could not open the file', (e) => e instanceof Error)))
 
   return (
     <div className="flex flex-col gap-2">

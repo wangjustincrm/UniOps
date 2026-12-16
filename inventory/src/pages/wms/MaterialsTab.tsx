@@ -7,23 +7,20 @@
 // The on-order figure expands into the PO lines behind it. A number nobody can
 // take apart is a number nobody trusts, and "600 kg on order" raises exactly one
 // question: from whom, and when.
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
-  AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Search, X,
+  AlertTriangle, ChevronDown, ChevronUp, Search, X,
 } from 'lucide-react'
-import { SortTh, sortParams, useSort, Checkbox, Input, TBody, THead, Table, Td, Th, Tr, Button } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { SortTh, sortParams, useSort, Checkbox, ClampText, Input, TBody, THead, Table, Td, Th, Tr, Button, Pagination, errorText } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { formatDateOnly, inventoryApi, isPositiveQty, qty, type MaterialSortKey } from './inventoryApi'
 import { isZero } from '@/lib/number'
-import { ScrollTable, stickyHeadCls } from '@/components/ScrollTable'
+import { ScrollTable } from '@/components/ScrollTable'
+import { useUrlParams, useUrlSearch } from '@/hooks/useUrlFilters'
 
 const PAGE_SIZE = 25
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
 
 /** The PO lines behind one material's on-order figure. */
 function OpenPoLines({ materialCode }: { materialCode: string }) {
@@ -39,7 +36,7 @@ function OpenPoLines({ materialCode }: { materialCode: string }) {
     return (
       <p role="alert" className="flex items-start gap-1.5 px-3 py-2 text-xs text-danger-fg">
         <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-        {errMsg(query.error, 'Could not load the purchase orders behind this figure.')}
+        {errorText(query.error, 'Could not load the purchase orders behind this figure.', isApiError)}
       </p>
     )
   }
@@ -49,7 +46,7 @@ function OpenPoLines({ materialCode }: { materialCode: string }) {
   }
 
   return (
-    <Table density="compact" className="min-w-full">
+    <Table fit density="compact" className="min-w-full">
       <THead>
         <Tr>
           <Th>PO</Th>
@@ -63,9 +60,11 @@ function OpenPoLines({ materialCode }: { materialCode: string }) {
       <TBody>
         {lines.map((line, i) => (
           <Tr key={`${line.po_number}-${i}`}>
-            <Td className="font-mono">{line.po_number}</Td>
-            <Td className="text-fg-secondary">{line.vendor_name}</Td>
-            <Td align="right" className="font-mono text-fg-muted">
+            <Td className="whitespace-nowrap font-mono">{line.po_number}</Td>
+            <Td className="text-fg-secondary">
+              <ClampText className="min-w-32">{line.vendor_name}</ClampText>
+            </Td>
+            <Td align="right" className="whitespace-nowrap font-mono text-fg-muted">
               {qty(line.ordered)} {line.unit}
             </Td>
             <Td align="right" className="font-mono text-fg-muted">
@@ -76,7 +75,7 @@ function OpenPoLines({ materialCode }: { materialCode: string }) {
             </Td>
             <Td>
               {line.expected_arrival ? (
-                <span className="text-fg-secondary">
+                <span className="whitespace-nowrap text-fg-secondary">
                   {formatDateOnly(line.expected_arrival)}
                   {line.arrival_is_from_header && (
                     // Whose date it is. The ERP's line date is authoritative;
@@ -107,21 +106,16 @@ export function MaterialsTab({
   erpClassCode: string
   includeByproducts: boolean
 }) {
-  const [searchInput, setSearchInput] = useState('')
-  const [search, setSearch] = useState('')
-  const [onlyWithStock, setOnlyWithStock] = useState(false)
+  const { input: searchInput, setInput: setSearchInput, search } = useUrlSearch()
+  const [searchParams, setParams] = useUrlParams()
+  const onlyWithStock = searchParams.get('stock') === '1'
   const [page, setPage] = useState(1)
   const [expanded, setExpanded] = useState<string | null>(null)
   const [sort, onSort] = useSort<MaterialSortKey>()
 
-  useEffect(() => {
-    const timer = setTimeout(() => { setSearch(searchInput); setPage(1) }, 300)
-    return () => clearTimeout(timer)
-  }, [searchInput])
-
   // Back to page 1 when the filters change — adjusted during render (React's
   // "storing information from previous renders"), not in an effect.
-  const resetKey = JSON.stringify([erpClassCode, onlyWithStock, includeByproducts, sort])
+  const resetKey = JSON.stringify([search, erpClassCode, onlyWithStock, includeByproducts, sort])
   const [prevResetKey, setPrevResetKey] = useState(resetKey)
   if (prevResetKey !== resetKey) {
     setPrevResetKey(resetKey)
@@ -145,16 +139,13 @@ export function MaterialsTab({
 
   const items = query.data?.items ?? []
   const total = query.data?.total ?? 0
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
-  const from = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1
-  const to = Math.min(page * PAGE_SIZE, total)
 
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex h-10 flex-1 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 sm:max-w-md">
+        <div className="flex h-10 flex-1 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 sm:max-w-md transition-colors duration-150 focus-within:border-accent focus-within:shadow-focus">
           <Search aria-hidden className="h-4 w-4 shrink-0 text-fg-muted" />
-          <Input
+          <Input bare
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Search material code or name…"
@@ -171,7 +162,7 @@ export function MaterialsTab({
 
         <label className="flex items-center gap-2 text-xs text-fg-secondary">
           <Checkbox checked={onlyWithStock}
-            onChange={(e) => setOnlyWithStock(e.target.checked)}
+            onChange={(e) => setParams({ stock: e.target.checked ? '1' : '' })}
             />
           Hide materials with no stock and nothing on order
         </label>
@@ -184,22 +175,22 @@ export function MaterialsTab({
       {query.isError && (
         <p role="alert" className="flex items-start gap-1.5 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg">
           <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          {errMsg(query.error, 'Could not load material stock.')}
+          {errorText(query.error, 'Could not load material stock.', isApiError)}
         </p>
       )}
 
       <ScrollTable>
-        <Table density="compact" className="min-w-full">
-          <THead className={stickyHeadCls}>
+        <Table fit density="compact" className="min-w-full">
+          <THead>
             <Tr>
-              <SortTh label="Material" sortKey="material_code" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              <SortTh label="On hand" sortKey="on_hand" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Available" sortKey="available" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="On hold" sortKey="on_hold" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Expired" sortKey="expired_qty" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Next expiry" sortKey="next_expiry" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              <SortTh label="On order" sortKey="in_transit" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Arriving" sortKey="earliest_arrival" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
+              <SortTh label="Material" sortKey="material_code" sort={sort} onSort={onSort} className="py-2 text-left" />
+              <SortTh label="On hand" sortKey="on_hand" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Available" sortKey="available" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="On hold" sortKey="on_hold" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Expired" sortKey="expired_qty" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Next expiry" sortKey="next_expiry" sort={sort} onSort={onSort} className="py-2 text-left" />
+              <SortTh label="On order" sortKey="in_transit" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Arriving" sortKey="earliest_arrival" sort={sort} onSort={onSort} className="py-2 text-left" />
             </Tr>
           </THead>
           <TBody>
@@ -217,22 +208,25 @@ export function MaterialsTab({
               return [
                 <Tr key={row.material_code}>
                   <Td>
-                    <span className="font-mono text-xs">{row.material_code}</span>
-                    {row.material_name && (
-                      <span className="ml-1.5 text-xs text-fg-muted">{row.material_name}</span>
-                    )}
-                    {row.base_uom && (
-                      <span className="ml-1.5 text-2xs text-fg-muted">{row.base_uom}</span>
-                    )}
+                    <ClampText className="min-w-40"
+                      title={[row.material_code, row.material_name, row.base_uom].filter(Boolean).join(' ')}>
+                      <span className="whitespace-nowrap font-mono text-xs">{row.material_code}</span>
+                      {row.material_name && (
+                        <span className="ml-1.5 text-xs text-fg-muted">{row.material_name}</span>
+                      )}
+                      {row.base_uom && (
+                        <span className="ml-1.5 text-2xs text-fg-muted">{row.base_uom}</span>
+                      )}
+                    </ClampText>
                   </Td>
-                  <Td align="right" className="font-mono">{qty(row.on_hand)}</Td>
-                  <Td align="right" className="font-mono text-success-fg">{qty(row.available)}</Td>
-                  <Td align="right" className="font-mono text-fg-muted">{qty(row.on_hold)}</Td>
-                  <Td className={cn('px-3 py-2 text-right font-mono',
+                  <Td align="right" className="whitespace-nowrap font-mono">{qty(row.on_hand)}</Td>
+                  <Td align="right" className="whitespace-nowrap font-mono text-success-fg">{qty(row.available)}</Td>
+                  <Td align="right" className="whitespace-nowrap font-mono text-fg-muted">{qty(row.on_hold)}</Td>
+                  <Td className={cn('whitespace-nowrap py-2 text-right font-mono',
                     isPositiveQty(row.expired_qty) ? 'text-danger-fg' : 'text-fg-muted')}>
                     {qty(row.expired_qty)}
                   </Td>
-                  <Td className="text-xs">
+                  <Td className="whitespace-nowrap text-xs">
                     {row.next_expiry ? (
                       <span className={cn(
                         row.days_to_next_expiry !== null && row.days_to_next_expiry < 0 && 'text-danger-fg',
@@ -290,25 +284,11 @@ export function MaterialsTab({
         </Table>
       </ScrollTable>
 
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-2xs text-fg-muted">
-          {from}–{to} of {total.toLocaleString('en-US')}
-          {query.data && <> · expiry checked against {formatDateOnly(query.data.as_of)}</>}
-        </span>
-        <div className="flex items-center gap-1">
-          <Button variant="subtle" size="icon-sm" type="button" onClick={() => setPage((p) => Math.max(1, p - 1))}
-            disabled={page <= 1 || query.isFetching} aria-label="Previous page"
-           >
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          <span className="text-2xs text-fg-muted">Page {page} of {pageCount}</span>
-          <Button variant="subtle" size="icon-sm" type="button" onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
-            disabled={page >= pageCount || query.isFetching} aria-label="Next page"
-           >
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-        </div>
-      </div>
+      {query.data && (
+        <p className="text-2xs text-fg-muted">Expiry checked against {formatDateOnly(query.data.as_of)}</p>
+      )}
+      <Pagination page={page} pageSize={PAGE_SIZE} total={total} busy={query.isFetching}
+        onPageChange={setPage} className="" />
     </div>
   )
 }

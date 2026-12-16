@@ -16,6 +16,9 @@ class PartCreate(BaseModel):
     unit_price: Decimal = Field(default=Decimal("0"), ge=0)
     unit: str = Field(min_length=1, max_length=50)
     image_data_url: str | None = None
+    # PRD 3.5 lists Active/Inactive among a part's fields; Add Part's choice is
+    # saved (ISS-0412 ①: it used to be dropped, every new part was Active).
+    is_active: bool = True
 
 
 class PartUpdate(BaseModel):
@@ -57,7 +60,9 @@ class PartCsvRow(BaseModel):
     supplier: str
     supplier_part_no: str
     supplier_item_id: str | None = None
-    unit_price: Decimal = Decimal("0")
+    # None = no unitPrice column, or a blank cell: an existing part keeps its
+    # price, a new part gets 0 (ISS-0412 ③).
+    unit_price: Decimal | None = None
     unit: str
 
 

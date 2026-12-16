@@ -10,8 +10,8 @@
  * handlers (not during render) for new question ids.
  */
 import { useMemo, useState } from 'react'
-import { Input, Select, Button, cardClass } from '@uniops/shell'
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Loader2, Plus, RotateCcw, X } from 'lucide-react'
+import { Input, Select, Textarea, Button, cardClass } from '@uniops/shell'
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Plus, RotateCcw, X } from 'lucide-react'
 import {
   useHealthQuestionsAdmin, useSetHealthQuestions,
   type HealthQuestionEntry, type HealthQuestionsTemplateFull,
@@ -87,7 +87,7 @@ export default function HealthQuestionsPage() {
     <div className="max-w-3xl">
       <div className="flex items-start justify-between">
         <div>
-          <h2 className="text-base font-semibold text-fg">Health questionnaire</h2>
+          <h2 className="text-base font-semibold text-fg">Health Questionnaire</h2>
           <p className="mt-0.5 text-xs text-fg-muted">
             Edit the yes/no questions that drive the health declaration form for
             GMP / Lab visits. Question text is snapshotted into each declaration
@@ -98,10 +98,8 @@ export default function HealthQuestionsPage() {
           onClick={onSave}
           disabled={!canSave || save.isPending}
          
+          loading={save.isPending} icon={<CheckCircle2 className="h-4 w-4" />}
         >
-          {save.isPending
-            ? <Loader2 className="h-4 w-4 animate-spin" />
-            : <CheckCircle2 className="h-4 w-4" />}
           Save
         </Button>
       </div>
@@ -169,18 +167,20 @@ export default function HealthQuestionsPage() {
               cn(cardClass({ inset: true }), 'p-3', dupSet.has(q.id) ? 'border-danger-line' : 'border-line')
             }
           >
-            <div className="grid grid-cols-1 gap-2 md:grid-cols-[180px_1fr_120px_auto]">
+            <div className="grid grid-cols-1 items-start gap-2 md:grid-cols-[180px_1fr_120px_auto]">
               <Input inputSize="sm"
                 value={q.id}
                 onChange={(e) => updateQuestion(idx, { id: e.target.value })}
                 placeholder="id"
                 className="font-mono"
               />
-              <Input
+              {/* Tall enough for the whole question; a question stays one paragraph. */}
+              <Textarea
                 value={q.text}
-                onChange={(e) => updateQuestion(idx, { text: e.target.value })}
+                onChange={(e) => updateQuestion(idx, { text: e.target.value.replace(/\s*\n\s*/g, ' ') })}
                 placeholder="Question text"
-               
+                rows={Math.max(3, Math.ceil(q.text.length / 40))}
+                className="resize-y"
               />
               <Select
                 value={q.fail_on}

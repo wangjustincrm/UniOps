@@ -62,7 +62,7 @@ export function PlanningRulesPanel({ run }: { run: MpsRunDetail }) {
         className="shrink-0 self-start"
       >
         <Info aria-hidden className="h-3.5 w-3.5" />
-        <span className="[writing-mode:vertical-rl]">Planning rules</span>
+        <span className="lg:[writing-mode:vertical-rl]">Planning rules</span>
       </Button>
     )
   }
@@ -72,7 +72,7 @@ export function PlanningRulesPanel({ run }: { run: MpsRunDetail }) {
   const leadWeeks = run.production_lead_weeks
 
   return (
-    <Card inset as="aside" className="w-72 shrink-0 self-start">
+    <Card inset as="aside" className="w-full shrink-0 self-start lg:w-72">
       <div className="flex items-center justify-between border-b border-line px-3 py-2">
         <h2 className="flex items-center gap-1.5 text-xs font-semibold text-fg">
           <Info aria-hidden className="h-3.5 w-3.5 text-fg-muted" />

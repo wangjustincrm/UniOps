@@ -12,26 +12,31 @@
 //
 // The lot number is still searchable — somebody reading a Flux screen may paste
 // one, and finding nothing would be worse than a match they cannot see.
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
-  AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, MapPin,
+  AlertTriangle, ChevronDown, ChevronUp, MapPin,
   Search, X,
 } from 'lucide-react'
-import { SortTh, sortParams, useSort, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { SortTh, sortParams, useSort, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, ClampText, type BadgeTone, Pagination, errorText } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import {
   formatDateOnly, inventoryApi, qty,
   type AgingBucketKey, type BatchFilters, type BatchSortKey,
 } from './inventoryApi'
 import { InventorySummary } from './InventorySummary'
-import { ScrollTable, stickyHeadCls } from '@/components/ScrollTable'
+import { useUrlParams, useUrlSearch } from '@/hooks/useUrlFilters'
+import { ScrollTable } from '@/components/ScrollTable'
 
 const PAGE_SIZE = 25
 
-const thL = 'px-3 py-2 text-left'
-const thR = 'px-3 py-2'
+const STATUSES = ['available', 'hold', 'expired']
+const EXPIRING = /^(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/
+
+// ISS-0322: no own px — the fit table's header padding lines up with its cells
+const thL = 'py-2 text-left'
+const thR = 'py-2'
 
 // `inbound_date` is deliberately NOT a column here any more: a batch's lots
 // arrive on different days, so one date on the summary row describes only part
@@ -67,10 +72,6 @@ const QUALITY_TONE: Record<string, BadgeTone> = {
   Mixed: 'neutral',
 }
 
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
-
 /** Where one batch physically sits — the expander under a batch row.
  *
  *  The WMS lot number is what the warehouse system calls a pile of stock; the
@@ -96,7 +97,7 @@ function BatchLocations({
     return (
       <p role="alert" className="flex items-start gap-1.5 px-3 py-2 text-xs text-danger-fg">
         <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-        {errMsg(query.error, 'Could not load where this batch is stored.')}
+        {errorText(query.error, 'Could not load where this batch is stored.', isApiError)}
       </p>
     )
   }
@@ -112,7 +113,7 @@ function BatchLocations({
   }
 
   return (
-    <Table density="compact" className="min-w-full">
+    <Table fit density="compact" className="min-w-full">
       <THead>
         <Tr>
           <Th>Location</Th>
@@ -121,7 +122,7 @@ function BatchLocations({
           <Th align="right">Qty</Th>
           <Th>Produced</Th>
           <Th
-            title="Dates before 2025-02-03 were carried over by WMS's opening-stock import — WMS has no movements before that day.">
+            title="Dates before 2025-FEB-03 were carried over by WMS's opening-stock import — WMS has no movements before that day.">
             Received
           </Th>
           <Th>Expiry</Th>
@@ -133,20 +134,20 @@ function BatchLocations({
           <Tr key={`${row.location_id}|${row.trace_id ?? ''}|${row.lot_no}`}
            >
             <Td>
-              <span className="inline-flex items-center gap-1 font-mono">
+              <span className="inline-flex items-center gap-1 whitespace-nowrap font-mono">
                 <MapPin aria-hidden className="h-3 w-3 text-fg-muted" />
                 {row.location_id}
               </span>
             </Td>
             <Td className="text-fg-muted">{row.zone_id ?? '—'}</Td>
-            <Td className="font-mono text-fg-muted">{row.trace_id ?? '—'}</Td>
-            <Td align="right" className="font-mono font-medium">
+            <Td className="whitespace-nowrap font-mono text-fg-muted">{row.trace_id ?? '—'}</Td>
+            <Td align="right" className="whitespace-nowrap font-mono font-medium">
               {qty(row.qty)}
               {uom && <span className="ml-1 font-sans text-fg-muted">{uom}</span>}
             </Td>
-            <Td className="text-fg-secondary">{formatDateOnly(row.production_date)}</Td>
-            <Td className="text-fg-secondary">{formatDateOnly(row.inbound_date)}</Td>
-            <Td className="text-fg-secondary">{formatDateOnly(row.expiry_date)}</Td>
+            <Td className="whitespace-nowrap text-fg-secondary">{formatDateOnly(row.production_date)}</Td>
+            <Td className="whitespace-nowrap text-fg-secondary">{formatDateOnly(row.inbound_date)}</Td>
+            <Td className="whitespace-nowrap text-fg-secondary">{formatDateOnly(row.expiry_date)}</Td>
             <Td className="text-fg-secondary">{row.quality_status_label ?? '—'}</Td>
           </Tr>
         ))}
@@ -161,9 +162,10 @@ export function BatchesTab({
   erpClassCode: string
   includeByproducts: boolean
 }) {
-  const [searchInput, setSearchInput] = useState('')
-  const [search, setSearch] = useState('')
-  const [status, setStatus] = useState('')
+  const { input: searchInput, setInput: setSearchInput, search } = useUrlSearch()
+  const [searchParams, setParams] = useUrlParams()
+  const rawStatus = searchParams.get('status') ?? ''
+  const status = STATUSES.includes(rawStatus) ? rawStatus : ''
   const [page, setPage] = useState(1)
   // Earliest expiry first is the API's default; shown as the active sort.
   const [sort, onSort] = useSort<BatchSortKey>({ key: 'expiry_date', dir: 'asc' })
@@ -171,19 +173,11 @@ export function BatchesTab({
   // Set by clicking the "expiring soon" tile. Held as the exact window the
   // server used rather than as a flag, so the rows shown are the same set the
   // tile counted rather than a window rebuilt here.
-  const [expiringWindow, setExpiringWindow] =
-    useState<{ after: string; before: string } | null>(null)
-
-  // Debounced: the box drives a server-side query, and one request per
-  // keystroke would have the table flickering through half-typed answers.
-  useEffect(() => {
-    const timer = setTimeout(() => { setSearch(searchInput); setPage(1) }, 300)
-    return () => clearTimeout(timer)
-  }, [searchInput])
+  const [, expiringAfter, expiringBefore] = EXPIRING.exec(searchParams.get('expiring') ?? '') ?? []
 
   // Back to page 1 when the filters change — adjusted during render (React's
   // "storing information from previous renders"), not in an effect.
-  const resetKey = JSON.stringify([erpClassCode, status, sort, expiringWindow, includeByproducts])
+  const resetKey = JSON.stringify([search, erpClassCode, status, sort, expiringAfter, expiringBefore, includeByproducts])
   const [prevResetKey, setPrevResetKey] = useState(resetKey)
   if (prevResetKey !== resetKey) {
     setPrevResetKey(resetKey)
@@ -195,10 +189,10 @@ export function BatchesTab({
     mapped_status: status || undefined,
     erp_class_code: erpClassCode || undefined,
     include_byproducts: includeByproducts,
-    expiring_after: expiringWindow?.after,
-    expiring_before: expiringWindow?.before,
+    expiring_after: expiringAfter,
+    expiring_before: expiringBefore,
     ...sortParams(sort),
-  }), [search, status, erpClassCode, sort, expiringWindow,
+  }), [search, status, erpClassCode, sort, expiringAfter, expiringBefore,
        includeByproducts])
 
   const batchQuery = useQuery({
@@ -210,9 +204,6 @@ export function BatchesTab({
   const items = batchQuery.data?.items ?? []
   const total = batchQuery.data?.total ?? 0
   const totalLots = batchQuery.data?.total_lots ?? 0
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
-  const from = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1
-  const to = Math.min(page * PAGE_SIZE, total)
 
   return (
     <div className="flex flex-col gap-3">
@@ -221,14 +212,14 @@ export function BatchesTab({
         asOf={batchQuery.data?.as_of}
         warningDays={batchQuery.data?.expiry_warning_days ?? 90}
         isLoading={batchQuery.isLoading}
-        expiringFilterActive={expiringWindow !== null}
-        onToggleExpiring={setExpiringWindow}
+        expiringFilterActive={expiringAfter !== undefined}
+        onToggleExpiring={(w) => setParams({ expiring: w ? `${w.after}..${w.before}` : '' })}
       />
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex h-10 flex-1 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 sm:max-w-md">
+        <div className="flex h-10 flex-1 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 sm:max-w-md transition-colors duration-150 focus-within:border-accent focus-within:shadow-focus">
           <Search aria-hidden className="h-4 w-4 shrink-0 text-fg-muted" />
-          <Input
+          <Input bare
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Search material, name, supplier batch or NC QC batch…"
@@ -247,7 +238,7 @@ export function BatchesTab({
           Status
           <Select selectSize="sm"
             value={status}
-            onChange={(e) => setStatus(e.target.value)}
+            onChange={(e) => setParams({ status: e.target.value })}
             aria-label="Filter by stock status"
            
           >
@@ -271,13 +262,13 @@ export function BatchesTab({
         // single most repeated bug in this project.
         <p role="alert" className="flex items-start gap-1.5 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg">
           <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          {errMsg(batchQuery.error, 'Could not load inventory.')}
+          {errorText(batchQuery.error, 'Could not load inventory.', isApiError)}
         </p>
       )}
 
       <ScrollTable>
-        <Table density="compact" className="min-w-full">
-          <THead className={stickyHeadCls}>
+        <Table fit density="compact" className="min-w-full">
+          <THead>
             <Tr>
               <SortTh label="Material" sortKey="material_code" sort={sort} onSort={onSort} className={thL} />
               <SortTh label="Supplier batch" sortKey="supplier_batch" sort={sort} onSort={onSort} className={thL} />
@@ -314,10 +305,13 @@ export function BatchesTab({
                 lot.aging_bucket === 'expired' && 'bg-danger-50/40',
               )}>
                 <Td>
-                  <span className="font-mono text-xs">{lot.material_code}</span>
-                  {lot.material_name && (
-                    <span className="ml-1.5 text-xs text-fg-muted">{lot.material_name}</span>
-                  )}
+                  <ClampText className="min-w-40"
+                    title={lot.material_name ? `${lot.material_code} ${lot.material_name}` : lot.material_code}>
+                    <span className="whitespace-nowrap font-mono text-xs">{lot.material_code}</span>
+                    {lot.material_name && (
+                      <span className="ml-1.5 text-xs text-fg-muted">{lot.material_name}</span>
+                    )}
+                  </ClampText>
                 </Td>
                 <Td className="text-xs">
                   <Button variant="link"
@@ -339,13 +333,13 @@ export function BatchesTab({
                 <Td className="font-mono text-xs text-fg-secondary">
                   {lot.qc_batches || <span className="font-sans text-fg-muted">—</span>}
                 </Td>
-                <Td align="right" className="font-mono">
+                <Td align="right" className="whitespace-nowrap font-mono">
                   {qty(lot.qty)}
                   {lot.base_uom && (
                     <span className="ml-1 font-sans text-xs text-fg-muted">{lot.base_uom}</span>
                   )}
                 </Td>
-                <Td className="text-xs text-fg-secondary">
+                <Td className="whitespace-nowrap text-xs text-fg-secondary">
                   {formatDateOnly(lot.production_date)}
                   {lot.production_spans_dates && (
                     <span
@@ -354,7 +348,7 @@ export function BatchesTab({
                     >+</span>
                   )}
                 </Td>
-                <Td className="text-xs text-fg-secondary">
+                <Td className="whitespace-nowrap text-xs text-fg-secondary">
                   {formatDateOnly(lot.expiry_date)}
                   {lot.expiry_spans_dates && (
                     // The batch's lots do not share one date, so the date shown
@@ -416,25 +410,11 @@ export function BatchesTab({
         </Table>
       </ScrollTable>
 
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-2xs text-fg-muted">
-          {from}–{to} of {total.toLocaleString('en-US')}
-          {batchQuery.data && <> · expiry checked against {formatDateOnly(batchQuery.data.as_of)}</>}
-        </span>
-        <div className="flex items-center gap-1">
-          <Button variant="subtle" size="icon-sm" type="button" onClick={() => setPage((p) => Math.max(1, p - 1))}
-            disabled={page <= 1 || batchQuery.isFetching} aria-label="Previous page"
-           >
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          <span className="text-2xs text-fg-muted">Page {page} of {pageCount}</span>
-          <Button variant="subtle" size="icon-sm" type="button" onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
-            disabled={page >= pageCount || batchQuery.isFetching} aria-label="Next page"
-           >
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-        </div>
-      </div>
+      {batchQuery.data && (
+        <p className="text-2xs text-fg-muted">Expiry checked against {formatDateOnly(batchQuery.data.as_of)}</p>
+      )}
+      <Pagination page={page} pageSize={PAGE_SIZE} total={total} busy={batchQuery.isFetching}
+        onPageChange={setPage} className="" />
     </div>
   )
 }

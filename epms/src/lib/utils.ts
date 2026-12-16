@@ -1,7 +1,7 @@
 import { type ClassValue, clsx } from 'clsx'
 import { twMerge } from 'tailwind-merge'
 import {
-  currentMonthISO, displayTimeZone, formatDate, formatDateTime, formatTime, isoDateInZone,
+  currentMonthISO, displayTimeZone, formatDate, formatDateTime, formatMoney, formatTime, isoDateInZone,
   setDisplayTimeZone, timeZoneAbbrev, toLocalDate, todayISO, wallClockToISO, zonedParts,
 } from '@uniops/shell'
 
@@ -17,18 +17,18 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
+// Money on screen has ONE format for every UniOps app, in @uniops/shell
+// (formatMoney, ISS-0307): the currency as a symbol BEFORE the number —
+// "CA$1,234.00", "US$1,234.00", "€", "£", "CN¥" (CNY and RMB), any other code
+// "JPY 1,234.00". These helpers keep their names so the call sites stay as
+// they are; they only pick the decimals. Printed PDFs and exports are not
+// covered (they keep their own format).
+
+/** A CAD amount, "CA$1,234.00" (was en-CA, which printed a bare "$"). */
 export function formatCAD(amount: number): string {
-  return new Intl.NumberFormat('en-CA', {
-    style: 'currency',
-    currency: 'CAD',
-    minimumFractionDigits: 2,
-  }).format(amount)
+  return formatMoney(amount, 'CAD')
 }
 
-/** Format a monetary amount for the given currency.
- *  Handles built-in codes plus any valid ISO 4217 code (e.g. GBP, JPY, SGD).
- *  Custom codes that aren't valid ISO 4217 fall back to "CODE 1,234.56" format.
- */
 /** How many decimals a unit price may show — matches the NUMERIC(15,5) columns. */
 const PRICE_DP = 5
 
@@ -45,47 +45,17 @@ const PRICE_DP = 5
  * not more accurate, only unpayable.
  */
 export function formatUnitPrice(amount: number, currency: string): string {
-  // Deliberately the same construction as formatAmount below, differing in one
-  // argument: maximumFractionDigits. Anything else — a hand-placed symbol, a
-  // different locale — and the two would disagree about spacing or symbol in
-  // adjacent columns of the same table ("CA$100.00" beside "CA$ 0.944").
-  if (currency === 'RMB') {
-    return '¥ ' + new Intl.NumberFormat('zh-CN', {
-      minimumFractionDigits: 2, maximumFractionDigits: PRICE_DP,
-    }).format(amount)
-  }
-  try {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency,
-      minimumFractionDigits: 2,
-      maximumFractionDigits: PRICE_DP,
-    }).format(amount)
-  } catch {
-    const num = new Intl.NumberFormat('en-US', {
-      minimumFractionDigits: 2, maximumFractionDigits: PRICE_DP,
-    }).format(amount)
-    return `${currency} ${num}`
-  }
+  // The same formatMoney as formatAmount below, differing only in the number
+  // of decimals — so the two agree about the symbol in adjacent columns of the
+  // same table ("CA$100.00" beside "CA$0.944").
+  const n = Number(amount)
+  const frac = Number.isFinite(n) ? Math.abs(n).toFixed(PRICE_DP).split('.')[1].replace(/0+$/, '') : ''
+  return formatMoney(amount, currency, { decimals: Math.max(2, frac.length) })
 }
 
+/** Any amount with its currency, two decimals: "CA$1,234.00", "US$5.00". */
 export function formatAmount(amount: number, currency: string): string {
-  // RMB is a colloquial code (ISO code is CNY); handle it explicitly
-  if (currency === 'RMB') {
-    return '¥\u00A0' + new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount)
-  }
-  // Try Intl with the currency code directly — works for all ISO 4217 codes
-  try {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency,
-      minimumFractionDigits: 2,
-    }).format(amount)
-  } catch {
-    // Fallback for non-ISO custom codes: "CODE 1,234.56"
-    const num = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount)
-    return `${currency}\u00A0${num}`
-  }
+  return formatMoney(amount, currency)
 }
 
 /** Today at the plant, YYYY-MM-DD (was the UTC date: tomorrow after 19:00/20:00). */
@@ -93,13 +63,10 @@ export function todayISODate(): string {
   return todayISO()
 }
 
+/** A CAD amount in the dashboards' short form: "CA$11K", "CA$1.2M"; below
+ *  1,000 the full amount (BUDGET.md BDASH-004a). */
 export function formatCADCompact(amount: number): string {
-  const abs = Math.abs(amount)
-  const sign = amount < 0 ? '-' : ''
-  if (abs >= 1_000_000) return `${sign}CA$${(abs / 1_000_000).toFixed(1)}M`
-  if (abs >= 1_000) return `${sign}CA$${(abs / 1_000).toFixed(0)}K`
-  // Not formatCAD: its en-CA locale prints "$0.00", next to "CA$11K" cards.
-  return formatAmount(amount, 'CAD')
+  return formatMoney(amount, 'CAD', { compact: true })
 }
 
 /** A quantity as entered: the NUMERIC(15,4) columns come back as "3.0000";
@@ -117,3 +84,56 @@ export function formatBytes(b: number): string {
   return `${(b / (1024 * 1024)).toFixed(1)} MB`
 }
 
+/** A dashboard KPI value as the server writes an amount, "CAD 1,234.56"
+ *  (epms-api crud/dashboard.py _fmt), shown in the screen money format
+ *  ("CA$1,234.56", ISS-0307). Any other value — a count, "—", "Healthy" —
+ *  comes back unchanged. */
+export function kpiValueText(value: string | number): string | number {
+  if (typeof value !== 'string') return value
+  const m = /^([A-Z]{3}) (-?[\d,]+(?:\.\d+)?)$/.exec(value.trim())
+  return m ? formatMoney(m[2].replace(/,/g, ''), m[1]) : value
+}
+
+// ── Printed documents and emails ─────────────────────────────────────────────
+// The PO / PR PDFs made in the browser (lib/po-document.ts, pr-document.ts)
+// and the vendor order e-mail (lib/email-template.ts) keep the format they
+// had before the screen money rule (ISS-0307 covers screens only; PDFs and
+// e-mails are not changed): Intl en-US currency style, "CA$1,234.00",
+// "$1,234.00" for USD, "¥ 1,234.00" for RMB, "XYZ 1,234.00" for other codes.
+
+export function formatUnitPriceForPrint(amount: number, currency: string): string {
+  if (currency === 'RMB') {
+    return '¥ ' + new Intl.NumberFormat('zh-CN', {
+      minimumFractionDigits: 2, maximumFractionDigits: PRICE_DP,
+    }).format(amount)
+  }
+  try {
+    return new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: PRICE_DP,
+    }).format(amount)
+  } catch {
+    const num = new Intl.NumberFormat('en-US', {
+      minimumFractionDigits: 2, maximumFractionDigits: PRICE_DP,
+    }).format(amount)
+    return `${currency} ${num}`
+  }
+}
+
+export function formatAmountForPrint(amount: number, currency: string): string {
+  if (currency === 'RMB') {
+    return '¥\u00A0' + new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount)
+  }
+  try {
+    return new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency,
+      minimumFractionDigits: 2,
+    }).format(amount)
+  } catch {
+    const num = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount)
+    return `${currency}\u00A0${num}`
+  }
+}

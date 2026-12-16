@@ -13,13 +13,12 @@ import {
   Layers, Plus, Pencil, Trash2, X, Check, Search,
   ChevronDown, ChevronRight, AlertCircle,
 } from 'lucide-react'
-import { Button, Checkbox, Input, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card } from '@uniops/shell'
+import { Button, Checkbox, Input, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card, ClampText, TableActions, TableScroll, useConfirmDialog } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { budgetApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
-
-const MANAGE_ROLES = new Set(['system_admin', 'finance_manager', 'finance_bp'])
+import { canOpenFactorLibrary } from '@/lib/budgetConfigAccess'
 
 interface FactorTemplateValue {
   id: string
@@ -50,7 +49,7 @@ const BLANK_TEMPLATE: TemplateFormData = { factor_code: '', factor_name: '', des
 export default function FactorLibraryPage() {
   const { user } = useAuthStore()
   if (!user) return <Navigate to="/login" replace />
-  if (!MANAGE_ROLES.has(user.role)) return <Navigate to="/" replace />
+  if (!canOpenFactorLibrary(user.role)) return <Navigate to="/" replace />
 
   return (
     <PortalChromeLayout
@@ -222,15 +221,16 @@ function FactorLibrary() {
               : 'No templates match the current filters.'}
           </div>
         ) : (
-          <Table density="compact">
+          <TableScroll scroll="x" bare>
+          <Table density="compact" fit>
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 <Th className="w-8" />
                 <SortTh label="Code" sortKey="code" sort={tplSort.sort} onSort={tplSort.onSort} className="px-3 py-2.5 text-left text-2xs font-semibold text-fg-muted" />
                 <SortTh label="Name" sortKey="name" sort={tplSort.sort} onSort={tplSort.onSort} className="px-3 py-2.5 text-left text-2xs font-semibold text-fg-muted" />
                 <SortTh label="Values" sortKey="values" sort={tplSort.sort} onSort={tplSort.onSort} align="center" className="px-3 py-2.5 text-2xs font-semibold text-fg-muted w-20" />
                 <SortTh label="Status" sortKey="status" sort={tplSort.sort} onSort={tplSort.onSort} className="px-3 py-2.5 text-left text-2xs font-semibold text-fg-muted w-24" />
-                <Th className="w-24" />
+                <Th pin="end" className="w-24" />
               </Tr>
             </THead>
             <TBody>
@@ -245,11 +245,11 @@ function FactorLibrary() {
                           {isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
                         </Button>
                       </Td>
-                      <Td><Badge size="sm" className="font-mono">{t.factor_code}</Badge></Td>
+                      <Td className="whitespace-nowrap"><Badge size="sm" className="font-mono">{t.factor_code}</Badge></Td>
                       <Td className="font-medium text-fg">
-                        <div className="flex flex-col">
-                          <span>{t.factor_name}</span>
-                          {t.description && <span className="text-2xs text-fg-muted">{t.description}</span>}
+                        <div className="flex min-w-40 flex-col">
+                          <ClampText>{t.factor_name}</ClampText>
+                          {t.description && <ClampText className="text-2xs text-fg-muted">{t.description}</ClampText>}
                         </div>
                       </Td>
                       <Td align="center">
@@ -262,8 +262,8 @@ function FactorLibrary() {
                           {t.is_active ? 'Active' : 'Inactive'}
                         </Badge>
                       </Td>
-                      <Td>
-                        <div className="flex items-center justify-end gap-1">
+                      <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
+                        <TableActions align="end" className="gap-1">
                           {deleteConfirm === t.id ? (
                             <>
                               <Button aria-label="Confirm delete" variant="subtle" size="icon-xs" onClick={() => { deleteMut.mutate(t.id); setDeleteConfirm(null) }} className="text-danger-fg hover:bg-danger-soft" title="Confirm delete"><Check className="h-3.5 w-3.5" /></Button>
@@ -275,7 +275,7 @@ function FactorLibrary() {
                               <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" onClick={() => { setDeleteConfirm(t.id); setMode('none') }} title="Delete template (does not affect accounts that copied from it)"><Trash2 className="h-3.5 w-3.5" /></Button>
                             </>
                           )}
-                        </div>
+                        </TableActions>
                       </Td>
                     </Tr>
                     {isOpen && (
@@ -290,6 +290,7 @@ function FactorLibrary() {
               })}
             </TBody>
           </Table>
+          </TableScroll>
         )}
         <div className="border-t border-line bg-surface-subtle px-4 py-2 text-2xs text-fg-muted">
           {filtered.length} of {templates.length} template{templates.length !== 1 ? 's' : ''}
@@ -419,9 +420,11 @@ function TemplateValuesEditor({
     onSuccess: () => qc.invalidateQueries({ queryKey: ['factor-templates'] }),
     onError: (e: any) => onError(e.message),
   })
+  const dlg = useConfirmDialog()
 
   return (
     <div className="flex flex-col gap-2">
+      {dlg.dialog}
       <p className="text-2xs font-semibold text-fg-muted">
         Values ({template.values.length})
       </p>
@@ -441,7 +444,13 @@ function TemplateValuesEditor({
               {v.is_active ? 'Active' : 'Inactive'}
             </Button>
             <Button variant="danger-ghost" size="icon-xs" aria-label="Remove"
-              onClick={() => { if (confirm(`Delete value "${v.value_code}"?`)) deleteValueMut.mutate(v.id) }}
+              onClick={() => dlg.ask({
+                title: 'Delete value', tone: 'danger',
+                message: `Delete value "${v.value_code}"?`,
+                confirmLabel: 'Delete',
+                // A failure shows in the page's error line, as before.
+                onConfirm: () => deleteValueMut.mutate(v.id),
+              })}
              
             >
               <Trash2 className="h-3 w-3" />

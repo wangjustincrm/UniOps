@@ -133,8 +133,21 @@ export function ManualCreditModal({ onClose, onCreated }: Props) {
       icon={<Mail />}
       title="Record Manual Credit"
       description="For a credit the vendor confirmed in writing but will not issue a credit note for"
-      // The two views keep their own scroll area and footer, as before.
+      // The form view keeps its own scroll area; the buttons sit in the footer.
       bodyClassName="flex min-h-0 flex-col overflow-hidden p-0"
+      footer={partial ? (
+        <Button type="button" size="md" onClick={() => onCreated(partial.credit)}>
+          OK
+        </Button>
+      ) : <>
+        <p className="mr-auto text-xs text-fg-muted">Goes to Pending Review — it is not netted off any payment until approved.</p>
+        <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={busy}>
+          Cancel
+        </Button>
+        <Button type="button" size="sm" onClick={() => void submit()} disabled={busy || create.isPending}>
+          {busy ? 'Recording…' : 'Record Credit'}
+        </Button>
+      </>}
     >
 
         {partial ? (
@@ -153,12 +166,6 @@ export function ManualCreditModal({ onClose, onCreated }: Props) {
                   Open the credit from the Pending Review list and add the file again — it cannot be approved without its evidence.
                 </p>
               </div>
-            </div>
-            <div className="flex justify-end">
-              <Button size="md"
-                      onClick={() => onCreated(partial.credit)}>
-                OK
-              </Button>
             </div>
           </div>
         ) : (
@@ -313,25 +320,11 @@ export function ManualCreditModal({ onClose, onCreated }: Props) {
                 it the refusal landed below the fold and the click looked like it
                 did nothing (ISS-0115). */}
             {error && (
-              <div className="mx-6 mt-3 flex items-center gap-2 rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg" role="alert">
+              <div className="mx-6 my-3 flex items-center gap-2 rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg" role="alert">
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                 {error}
               </div>
             )}
-
-            <div className="flex items-center justify-between border-t border-line-subtle px-6 py-3">
-              <p className="text-xs text-fg-muted">Goes to Pending Review — it is not netted off any payment until approved.</p>
-              <div className="flex gap-2">
-                <Button variant="secondary" size="sm" onClick={onClose} disabled={busy}
-                       >
-                  Cancel
-                </Button>
-                <Button size="sm" onClick={() => void submit()} disabled={busy || create.isPending}
-                       >
-                  {busy ? 'Recording…' : 'Record Credit'}
-                </Button>
-              </div>
-            </div>
           </>
         )}
     </Modal>

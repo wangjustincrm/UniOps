@@ -8,14 +8,14 @@
  * JSONB array with no foreign key, so only the server can resolve it.
  */
 import { Link } from 'react-router-dom'
-import { Ban, Check, CircleDashed, EyeOff, Loader2, Minus } from 'lucide-react'
+import { Ban, Check, CircleDashed, EyeOff, Minus } from 'lucide-react'
 
 import { useInvoiceChain } from '@/hooks/useInvoices'
 import { cn, formatDate } from '@/lib/utils'
 import { dueInfo, type DueTone } from '@/lib/dueDate'
 import type { ChainStep, ChainStepKey, ChainStepRef, ChainStepState } from '@/services/invoices'
 
-import { Drawer, Badge } from '@uniops/shell'
+import { Drawer, Badge, LoadingState } from '@uniops/shell'
 const STEP_TITLES: Record<ChainStepKey, string> = {
   match_po: 'Match PO',
   link_gr: 'Link GR',
@@ -164,9 +164,7 @@ export function InvoiceChainDrawer({
       </>}
     >
           {isLoading && (
-            <div className="flex items-center gap-2 text-sm text-fg-muted">
-              <Loader2 className="h-4 w-4 animate-spin" /> Loading…
-            </div>
+            <LoadingState className="justify-start py-0" />
           )}
           {isError && (
             <p className="text-sm text-danger-fg">Could not load this invoice's status.</p>

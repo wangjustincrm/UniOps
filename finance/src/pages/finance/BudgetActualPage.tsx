@@ -9,11 +9,10 @@
 import { useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2 } from 'lucide-react'
-import { SortTh, useSortableRows, Input, TBody, TFoot, THead, Table, Td, Th, Tr, Button, Badge, cardClass } from '@uniops/shell'
+import { SortTh, useSortableRows, Input, TBody, TFoot, THead, Table, Td, Th, Tr, Button, Badge, cardClass, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
-import { cn, currentMonthISO } from '@/lib/utils'
+import { cn, currentMonthISO, formatAmount } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { AccountVouchersModal } from './AccountVouchersModal'
 import { BudgetActualRollup, type Scope } from './BudgetActualRollup'
@@ -43,16 +42,29 @@ interface Unmapped {
   account_code: string; nc_cc_code: string | null
   income_expense_code: string | null; income_expense_name: string | null
   actual: string; line_count: number
+  /** What keeps the line off the grid (ISS-0402): no cost center and/or no budget account. */
+  missing?: ('cost_center' | 'budget_account')[]
 }
+const MISSING_LABEL: Record<string, string> = { cost_center: 'Cost center', budget_account: 'Budget account' }
 interface GridResp { period: string; categories: Category[]; unmapped: Unmapped[] }
 
+// Book (local) currency, CAD; shown as "CA$1,234.00" (ISS-0307).
 function money(v: string | number) {
   const n = Number(v)
-  return n ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'
+  return n ? formatAmount(n, 'CAD') : '—'
 }
 function thisMonth() { return currentMonthISO() }   // the plant's month, not UTC
 
-interface Drill { accountCode: string; dimsValues?: string | null; title: string }
+interface Drill { accountCode: string; dimsValues?: string | null; title: string; vouchersPath?: string }
+
+/** The drill of one Exceptions row: exactly the lines counted in it (ISS-0402). */
+function exceptionVouchersPath(u: Unmapped, period: string) {
+  const q = new URLSearchParams({ period, account_code: u.account_code,
+                                  missing: (u.missing ?? ['cost_center']).join(',') })
+  if (u.nc_cc_code != null) q.set('nc_cc_code', u.nc_cc_code)
+  if (u.income_expense_code != null) q.set('income_expense_code', u.income_expense_code)
+  return `/gl/budget-actual-grid/exception-vouchers?${q.toString()}`
+}
 
 export default function BudgetActualPage() {
   const { user } = useAuthStore()
@@ -163,7 +175,7 @@ export default function BudgetActualPage() {
         </div>
 
         {isFetching && !data ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+          <LoadingState className="py-10" />
         ) : (
           <div className="space-y-5">
             {(data?.categories ?? []).map((cat) => (
@@ -176,16 +188,16 @@ export default function BudgetActualPage() {
                     {cat.tie_ok ? 'Tied to NC' : 'Tie-out OFF'}
                   </Badge>
                 </div>
-                <div className="overflow-x-auto">
-                  <Table density="compact">
+                <TableScroll scroll="x" bare>
+                  <Table density="compact" fit>
                     <THead>
-                      <Tr className="text-xs text-fg-muted">
+                      <Tr>
                         <Th>Cost Center</Th>
                         <Th>Income / Expense</Th>
                         <Th align="right">Budget</Th>
                         <Th align="right">Actual</Th>
                         <Th align="right">Variance</Th>
-                        <Th className="w-20"></Th>
+                        <Th pin="end" className="w-20"></Th>
                       </Tr>
                     </THead>
                     <TBody>
@@ -197,19 +209,19 @@ export default function BudgetActualPage() {
                             className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
                           <Td>
                             {r.cost_center_code
-                              ? <><span className="font-mono text-xs">{r.cost_center_code}</span><span className="ml-1 text-fg-secondary">{r.cost_center_name}</span></>
+                              ? <ClampText className="min-w-32" title={`${r.cost_center_code} ${r.cost_center_name ?? ''}`.trim()}><span className="font-mono text-xs">{r.cost_center_code}</span><span className="ml-1 text-fg-secondary">{r.cost_center_name}</span></ClampText>
                               : <span className="text-fg-muted">(no cost center)</span>}
                           </Td>
                           <Td>
                             {r.income_expense_code
-                              ? <><span className="font-mono text-xs">{r.income_expense_code}</span><span className="ml-1 text-fg-secondary">{r.income_expense_name}</span></>
+                              ? <ClampText className="min-w-32" title={`${r.income_expense_code} ${r.income_expense_name ?? ''}`.trim()}><span className="font-mono text-xs">{r.income_expense_code}</span><span className="ml-1 text-fg-secondary">{r.income_expense_name}</span></ClampText>
                               : <span className="text-fg-muted">—</span>}
                           </Td>
                           <Td align="right" className="font-mono text-fg-secondary">{money(r.budget)}</Td>
                           <Td align="right" className="font-mono">{money(r.actual)}</Td>
                           <Td className={cn('px-3 py-2 text-right font-mono',
                             Number(r.variance) < 0 && 'text-danger-fg')}>{money(r.variance)}</Td>
-                          <Td align="right">
+                          <Td align="right" pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
                             <Button variant="link" size="xs" onClick={() => openDetailDrill(cat.account_code, r)}>Vouchers</Button>
                           </Td>
                         </Tr>
@@ -229,7 +241,7 @@ export default function BudgetActualPage() {
                             <Td align="right">—</Td>
                             <Td align="right" className="font-mono">{money(x.actual)}</Td>
                             <Td align="right">—</Td>
-                            <Td></Td>
+                            <Td pin="end" className="bg-surface-subtle"></Td>
                           </Tr>
                         ))}
                     </TBody>
@@ -237,54 +249,59 @@ export default function BudgetActualPage() {
                       <Tr className="bg-surface-subtle font-semibold">
                         <Td colSpan={3}>Category total</Td>
                         <Td align="right" className="font-mono">{money(cat.category_actual_total)}</Td>
-                        <Td colSpan={2}></Td>
+                        <Td></Td>
+                        <Td pin="end" className="bg-surface-subtle"></Td>
                       </Tr>
                     </TFoot>
                   </Table>
-                </div>
+                </TableScroll>
               </div>
             ))}
 
             {unmapped.length > 0 && (
               <div className="overflow-hidden rounded-lg border border-warning-line">
                 <div className="bg-warning-soft px-3 py-2 text-sm font-semibold text-warning-fg">
-                  Exceptions — {includeUnposted ? 'lines' : 'posted lines'} with no cost center ({unmapped.length}). Fix in NC or add to the mapping.
+                  Exceptions — {includeUnposted ? 'lines' : 'posted lines'} with no cost center or no budget account ({unmapped.reduce((n, u) => n + u.line_count, 0)}). Fix in NC or add to the mapping.
                 </div>
-                <Table density="compact">
+                <TableScroll scroll="x" bare>
+                <Table density="compact" fit>
                   <THead>
-                    <Tr className="text-xs text-fg-muted">
+                    <Tr>
                       <SortTh label="Account" sortKey="account" sort={unmappedSort.sort} onSort={unmappedSort.onSort} className="px-3 py-2 font-medium text-left" />
                       <SortTh label="NC Cost Center" sortKey="nc_cc" sort={unmappedSort.sort} onSort={unmappedSort.onSort} className="px-3 py-2 font-medium text-left" />
                       <SortTh label="Income / Expense" sortKey="income_expense" sort={unmappedSort.sort} onSort={unmappedSort.onSort} className="px-3 py-2 font-medium text-left" />
+                      <Th className="px-3 py-2 font-medium text-left">Missing</Th>
                       <SortTh label="Actual" sortKey="actual" sort={unmappedSort.sort} onSort={unmappedSort.onSort} align="right" className="px-3 py-2 font-medium" />
                       <SortTh label="Lines" sortKey="lines" sort={unmappedSort.sort} onSort={unmappedSort.onSort} align="right" className="px-3 py-2 font-medium" />
-                      <Th className="w-20"></Th>
+                      <Th pin="end" className="w-20"></Th>
                     </Tr>
                   </THead>
                   <TBody>
                     {unmapped.map((u, i) => (
                       <Tr key={`${u.account_code}-${u.nc_cc_code}-${i}`}
                           className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
-                        <Td className="font-mono text-xs">{u.account_code}</Td>
-                        <Td className="font-mono text-xs">{u.nc_cc_code ?? '—'}</Td>
+                        <Td className="whitespace-nowrap font-mono text-xs">{u.account_code}</Td>
+                        <Td className="whitespace-nowrap font-mono text-xs">{u.nc_cc_code ?? '—'}</Td>
                         <Td>
                           {u.income_expense_code
-                            ? <><span className="font-mono text-xs">{u.income_expense_code}</span><span className="ml-1 text-fg-secondary">{u.income_expense_name}</span></>
+                            ? <ClampText className="min-w-32" title={`${u.income_expense_code} ${u.income_expense_name ?? ''}`.trim()}><span className="font-mono text-xs">{u.income_expense_code}</span><span className="ml-1 text-fg-secondary">{u.income_expense_name}</span></ClampText>
                             : <span className="text-fg-muted">—</span>}
                         </Td>
+                        <Td className="whitespace-nowrap text-xs">{(u.missing ?? ['cost_center']).map((m) => MISSING_LABEL[m] ?? m).join(', ')}</Td>
                         <Td align="right" className="font-mono">{money(u.actual)}</Td>
                         <Td align="right" className="font-mono text-fg-muted">{u.line_count}</Td>
-                        <Td align="right">
-                          <Button variant="link" size="xs" 
+                        <Td align="right" pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
+                          <Button variant="link" size="xs"
                                   onClick={() => setDrill({
-                                    accountCode: u.account_code, dimsValues: 'cost_center:none',
-                                    title: `Vouchers — ${u.account_code} · no cost center · ${period}`,
+                                    accountCode: u.account_code, vouchersPath: exceptionVouchersPath(u, period),
+                                    title: `Vouchers — ${u.account_code}${u.income_expense_code ? ` · ${u.income_expense_code}` : ''} · no ${(u.missing ?? ['cost_center']).map((m) => MISSING_LABEL[m]?.toLowerCase() ?? m).join(' / ')} · ${period}`,
                                   })}>Vouchers</Button>
                         </Td>
                       </Tr>
                     ))}
                   </TBody>
                 </Table>
+                </TableScroll>
               </div>
             )}
           </div>
@@ -295,7 +312,7 @@ export default function BudgetActualPage() {
 
       {drill && (
         <AccountVouchersModal accountCode={drill.accountCode} period={period}
-                              dimsValues={drill.dimsValues} title={drill.title}
+                              dimsValues={drill.dimsValues} vouchersPath={drill.vouchersPath} title={drill.title}
                               includeUnposted={includeUnposted}
                               onClose={() => setDrill(null)} onOpenJv={(id) => setJvId(id)} />
       )}

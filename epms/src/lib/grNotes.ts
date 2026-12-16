@@ -1,4 +1,5 @@
 import type { GrLineCondition } from '@/services/gr'
+import { formatDate } from '@/lib/utils'
 
 // ─── Notes the GR pages write into collection_notes ───────────────────────────
 //
@@ -11,8 +12,13 @@ import type { GrLineCondition } from '@/services/gr'
 // (ISS-0179).
 const ISSUES_MARKER = ' — Issues noted: '
 
-export function serviceAcceptanceNotes(acceptanceNotes: string, issueDetails: string | null): string {
-  const notes = acceptanceNotes.trim()
+// The Service Completion Date has no column of its own, so it leads the notes:
+// "Service completed on 2026-DEC-10. <notes>" (ISS-0385, owner decision 11/12/2026).
+export function serviceAcceptanceNotes(
+  acceptanceNotes: string, issueDetails: string | null, completionDate?: string | null,
+): string {
+  const lead = completionDate ? `Service completed on ${formatDate(completionDate)}. ` : ''
+  const notes = `${lead}${acceptanceNotes.trim()}`
   return issueDetails ? `${notes}${ISSUES_MARKER}${issueDetails.trim()}` : notes
 }
 
@@ -39,6 +45,19 @@ export interface CollectedLine {
   recordedCondition: GrLineCondition
 }
 
+const LINES_MARKER = 'Line conditions at collection: '
+
+// GR Detail → Value Summary → Issues: how many lines the Collect Goods page
+// noted as Discrepancy or Damaged, read back from the collection notes, so a
+// GR collected with a noted problem does not read "None" (ISS-0272).
+export function linesNotedAtCollection(gr: { gr_type: string; collection_notes?: string | null }): number {
+  if (gr.gr_type !== 'physical' || !gr.collection_notes) return 0
+  const at = gr.collection_notes.indexOf(LINES_MARKER)
+  if (at < 0) return 0
+  const tail = gr.collection_notes.slice(at + LINES_MARKER.length)
+  return tail.match(/: (?:Discrepancy|Damaged)(?= — |; |$)/g)?.length ?? 0
+}
+
 export function collectionNotesWithLines(generalNotes: string, lines: CollectedLine[]): string | undefined {
   const marked = lines
     .filter((l) => l.condition !== 'good' || l.condition !== l.recordedCondition)
@@ -48,7 +67,7 @@ export function collectionNotesWithLines(generalNotes: string, lines: CollectedL
     })
   const parts = [
     generalNotes.trim(),
-    marked.length ? `Line conditions at collection: ${marked.join('; ')}` : '',
+    marked.length ? `${LINES_MARKER}${marked.join('; ')}` : '',
   ].filter(Boolean)
   return parts.length ? parts.join(' · ') : undefined
 }

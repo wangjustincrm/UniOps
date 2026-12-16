@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from fastapi.responses import Response
 from openpyxl import Workbook
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,6 +40,9 @@ Db = Annotated[AsyncSession, Depends(get_db)]
 _NUMBER = r"^\d{6}$"
 PayType = Literal["hourly", "salaried"]
 PAY_TYPE_LABEL = {"hourly": "Hourly", "salaried": "Salaried"}
+# As the Staff page shows them (portal staff/shared.tsx); ISS-0420.
+STATUS_LABEL = {"active": "Active", "on_leave": "On Leave", "left": "Left"}
+SOURCE_LABEL = {"adp": "ADP", "non_adp": "Non-ADP"}
 PREVIEW_MAX_AGE = timedelta(hours=24)
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -55,6 +58,15 @@ _OPEN_TODOS = (
     .where(NcTodo.employee_id == Employee.id, NcTodo.status == "open")
     .correlate(Employee).scalar_subquery()
 )
+# EPMS.md UI-SORT-002: a column sorts by what its cell shows (ISS-0405). The
+# words are the Portal's NC_STATE_LABEL; a person without a user shows nothing
+# and stays last.
+_USER_SHOWN = case((User.is_active.is_(True), "yes"), (User.is_active.is_(False), "inactive"))
+_NC_SHOWN = case({
+    "unknown": "not checked", "in_step": "in step", "not_in_nc": "not in nc",
+    "different_department": "different department", "different_status": "different status",
+    "different_code": "different code",
+}, value=Employee.nc_state, else_=Employee.nc_state)
 STAFF_SORTABLE = {
     "employee_number": Employee.employee_number,
     "display_name": func.lower(Employee.display_name),
@@ -64,18 +76,25 @@ STAFF_SORTABLE = {
     "department": func.lower(Department.name),
     "status": Employee.status,
     "source": Employee.source,
-    "user": func.lower(User.email),
-    "nc_state": Employee.nc_state,
+    "user": _USER_SHOWN,
+    "nc_state": _NC_SHOWN,
     "hire_date": Employee.hire_date,
     "pay_type": Employee.pay_type,
     "is_manager": Employee.is_manager,
 }
+# NCT-001: created by the import or the user; what the NC read-back found by
+# itself (nc_readback.evaluate) comes from neither.
+_TODO_CREATED_BY = case(
+    (NcTodo.import_id.is_not(None), "ADP import"),
+    (NcTodo.created_by.is_(None), "NC check"),
+    else_=User.full_name)
 TODO_SORTABLE = {
     "employee_number": Employee.employee_number,
     "display_name": func.lower(Employee.display_name),
     "type": NcTodo.type,
     "status": NcTodo.status,
     "created_at": NcTodo.created_at,
+    "created_by": func.lower(_TODO_CREATED_BY),
     "closed_at": NcTodo.closed_at,
 }
 
@@ -237,7 +256,8 @@ async def export_staff(db: Db, _: ViewDep, filters: Annotated[dict, Depends(_fil
         "UniOps Department", "Status", "Source", "Hire Date", "Pay Type", "Manager", "User", "NC State",
     ], [[
         r["employee_number"], r["display_name"], r["payroll_name"], r["work_email"], r["job_title"],
-        r["adp_department"], r["department_name"], r["status"], r["source"],
+        r["adp_department"], r["department_name"],
+        STATUS_LABEL.get(r["status"], r["status"]), SOURCE_LABEL.get(r["source"], r["source"]),
         r["hire_date"] and date.fromisoformat(r["hire_date"]), PAY_TYPE_LABEL.get(r["pay_type"]),
         "Yes" if r["is_manager"] else None,
         r["user"]["email"] if r["user"] else None, r["nc_state"],
@@ -358,8 +378,10 @@ async def upload_roster(db: Db, payload: ImportDep, file: UploadFile = File(...)
 
 @router.get("/imports")
 async def list_imports(db: Db, _: ImportDep):
-    q = select(AdpImport).where(AdpImport.status == "applied").order_by(AdpImport.applied_at.desc())
-    return {"items": [_import_view(i, full=False) for i in (await db.execute(q)).scalars()]}
+    q = (select(AdpImport, User.full_name).outerjoin(User, User.id == AdpImport.uploaded_by)
+         .where(AdpImport.status == "applied").order_by(AdpImport.applied_at.desc()))
+    return {"items": [_import_view(i, full=False) | {"uploaded_by": by}      # IMP-013
+                      for i, by in (await db.execute(q)).all()]}
 
 
 @router.get("/imports/current")
@@ -507,8 +529,9 @@ async def set_department_map(body: DepartmentMapUpdate, db: Db, payload: EditDep
 
 def _todo_query(status_, type_, search):
     q = (
-        select(NcTodo, Employee.employee_number, Employee.display_name)
+        select(NcTodo, Employee.employee_number, Employee.display_name, _TODO_CREATED_BY)
         .join(Employee, Employee.id == NcTodo.employee_id)
+        .outerjoin(User, User.id == NcTodo.created_by)
     )
     if status_:
         q = q.where(NcTodo.status == status_)
@@ -520,13 +543,14 @@ def _todo_query(status_, type_, search):
     return q
 
 
-def _todo_row(todo: NcTodo, number: str, name: str) -> dict:
+def _todo_row(todo: NcTodo, number: str, name: str, created_by: str | None = None) -> dict:
     created = todo.created_at if todo.created_at.tzinfo else todo.created_at.replace(tzinfo=timezone.utc)
     age = datetime.now(timezone.utc) - created
     return {
         "id": str(todo.id), "employee_id": str(todo.employee_id), "employee_number": number,
         "display_name": name, "type": todo.type, "status": todo.status, "target": todo.target,
         "from_import": todo.import_id is not None, "created_at": todo.created_at,
+        "created_by": created_by,
         "closed_at": todo.closed_at, "closed_how": todo.closed_how, "close_reason": todo.close_reason,
         "overdue": todo.status == "open" and age.days >= settings.nc_todo_overdue_days,
     }
@@ -562,12 +586,13 @@ async def export_todos(
     rows = [_todo_row(*r) for r in (await db.execute(q)).all()]
     return _xlsx("NC To-do", [
         "Employee No.", "Name", "To-do", "NC Department", "Person Category", "Old Code", "New Code",
-        "Details", "Status", "Created",
+        "Details", "Status", "Created", "Created By",
     ], [[
         r["employee_number"], r["display_name"], r["type"],
         " ".join(filter(None, [r["target"].get("nc_department_code"), r["target"].get("nc_department_name")])),
         r["target"].get("person_category"), r["target"].get("old_code"), r["target"].get("new_code"),
         r["target"].get("description"), r["status"], to_plant(r["created_at"]).date().isoformat(),
+        r["created_by"],
     ] for r in rows], f"nc-todo-{plant_today().isoformat()}.xlsx")
 
 
@@ -679,6 +704,12 @@ async def get_employee(employee_id: uuid.UUID, db: Db, _: ViewDep):
         .outerjoin(User, User.id == EmployeeHistory.changed_by)
         .where(EmployeeHistory.employee_id == employee.id)
         .order_by(EmployeeHistory.created_at.desc()))).all()
+    # History stores the department's id; people read its name (ISS-0405).
+    by_id = {str(i): n for i, n in names.items()}
+
+    def shown(field: str, value: str | None) -> str | None:
+        return by_id.get(value, value) if field == "department_id" and value else value
+
     return {
         **_staff_row(employee, department_name, user, len(open_todos)),
         "notes": employee.notes,
@@ -687,7 +718,8 @@ async def get_employee(employee_id: uuid.UUID, db: Db, _: ViewDep):
         "todos": [_todo_row(t, employee.employee_number, employee.display_name) for t in open_todos],
         "differences": differences(employee, user, department_name, names.get(user.department_id)) if user else [],
         "history": [{
-            "field": h.field, "old_value": h.old_value, "new_value": h.new_value, "reason": h.reason,
+            "field": h.field, "old_value": shown(h.field, h.old_value),
+            "new_value": shown(h.field, h.new_value), "reason": h.reason,
             "from_import": h.import_id is not None, "by": by, "at": h.created_at,
         } for h, by in history],
     }

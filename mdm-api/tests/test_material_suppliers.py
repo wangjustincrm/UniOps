@@ -12,7 +12,20 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 
+from app.models.business_partner import BusinessPartner
+from app.models.material import Material
 from app.models.material_supplier import MaterialSupplier
+
+
+async def _master(db_session, materials=(), suppliers=(), customers=()):
+    """The codes a paste may use: it refuses everything else (ISS-0396)."""
+    db_session.add_all([Material(code=c, name=f"Material {c}") for c in materials])
+    db_session.add_all([
+        BusinessPartner(code=c, name=f"Partner {c}", category="raw", contact_name="x",
+                        contact_email="x@example.com", is_supplier=c in suppliers,
+                        is_customer=c in customers)
+        for c in (*suppliers, *customers)])
+    await db_session.commit()
 
 
 @pytest.mark.anyio
@@ -164,7 +177,8 @@ async def test_delete_removes_row(client: AsyncClient, db_session):
 
 
 @pytest.mark.anyio
-async def test_bulk_creates_and_updates_by_natural_key(client):
+async def test_bulk_creates_and_updates_by_natural_key(client, db_session):
+    await _master(db_session, ["CR0001", "CR0002"], ["SUP-A", "SUP-B"])
     first = await client.post("/mdm/v1/material-suppliers/bulk", json={"rows": [
         {"material_code": "CR0001", "partner_code": "SUP-A", "lead_time_days": 30},
         {"material_code": "CR0002", "partner_code": "SUP-B", "lead_time_days": 45, "moq": "500"},
@@ -185,7 +199,8 @@ async def test_bulk_creates_and_updates_by_natural_key(client):
 
 
 @pytest.mark.anyio
-async def test_a_bad_row_is_reported_without_losing_the_good_ones(client):
+async def test_a_bad_row_is_reported_without_losing_the_good_ones(client, db_session):
+    await _master(db_session, ["CR0010", "CR0011"], ["SUP-A", "SUP-B", "SUP-C"])
     r = await client.post("/mdm/v1/material-suppliers/bulk", json={"rows": [
         {"material_code": "CR0010", "partner_code": "SUP-A", "lead_time_days": 30},
         {"material_code": "", "partner_code": "SUP-B", "lead_time_days": 10},
@@ -203,9 +218,10 @@ async def test_a_bad_row_is_reported_without_losing_the_good_ones(client):
 
 
 @pytest.mark.anyio
-async def test_a_second_primary_for_one_material_is_a_row_error_not_a_500(client):
+async def test_a_second_primary_for_one_material_is_a_row_error_not_a_500(client, db_session):
     """★每个物料最多一个主供应商由部分唯一索引保证 —— 粘贴里撞上它必须是
     可读的行级错误，而不是把整批打成 500。"""
+    await _master(db_session, ["CR0020"], ["SUP-A", "SUP-B"])
     await client.post("/mdm/v1/material-suppliers/bulk", json={"rows": [
         {"material_code": "CR0020", "partner_code": "SUP-A", "is_primary": True},
     ]})
@@ -255,3 +271,95 @@ async def test_a_blank_supplier_is_refused(client: AsyncClient):
     r = await client.patch(f"/mdm/v1/material-suppliers/{created['id']}",
                            json={"partner_code": "   "})
     assert r.status_code == 422, r.text
+
+
+# ── Paste: blank Primary and codes that do not exist (ISS-0396 point 3) ───
+
+
+async def _rows(client, code):
+    items = (await client.get(f"/mdm/v1/material-suppliers?material_code={code}")).json()["items"]
+    return {i["partner_code"]: i for i in items}
+
+
+async def _paste(client, *rows):
+    r = await client.post("/mdm/v1/material-suppliers/bulk", json={"rows": [
+        {"material_code": m, "partner_code": p, **rest} for m, p, rest in rows]})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+@pytest.mark.anyio
+async def test_a_blank_primary_cell_leaves_the_primary_supplier_as_it_is(client, db_session):
+    await _master(db_session, ["CR0030"], ["SUP-A", "SUP-B"])
+    body = await _paste(client, ("CR0030", "SUP-A", {"is_primary": True, "lead_time_days": 5}),
+                        ("CR0030", "SUP-B", {"is_primary": None}))
+    assert (body["created"], body["errors"]) == (2, [])
+    rows = await _rows(client, "CR0030")
+    assert (rows["SUP-A"]["is_primary"], rows["SUP-B"]["is_primary"]) == (True, False)
+
+    # Blank: sent as null or not sent at all. Everything else is updated.
+    for rest in ({"is_primary": None, "lead_time_days": 7}, {"lead_time_days": 8}):
+        assert (await _paste(client, ("CR0030", "SUP-A", rest)))["updated"] == 1
+        row = (await _rows(client, "CR0030"))["SUP-A"]
+        assert (row["is_primary"], row["lead_time_days"]) == (True, rest["lead_time_days"])
+
+    # An explicit "no" still takes it away, so the primary can be moved.
+    body = await _paste(client, ("CR0030", "SUP-A", {"is_primary": False}),
+                        ("CR0030", "SUP-B", {"is_primary": True}))
+    assert (body["updated"], body["errors"]) == (2, [])
+    rows = await _rows(client, "CR0030")
+    assert (rows["SUP-A"]["is_primary"], rows["SUP-B"]["is_primary"]) == (False, True)
+
+
+@pytest.mark.anyio
+async def test_unknown_codes_and_products_are_refused_row_by_row(client, db_session):
+    await _master(db_session, ["CR0031", "CP0031", "S0031", "CF0031"], ["SUP-A"], ["CUST-1"])
+    body = await _paste(
+        client,
+        ("CR0031", "SUP-A", {}),
+        ("CRNOPE", "SUP-A", {}),
+        ("CR0031", "NOBODY", {}),
+        ("CR0031", "CUST-1", {}),
+        ("S0031", "SUP-A", {}),
+        ("CF0031", "SUP-A", {}),
+        ("CP0031", "SUP-A", {}),
+    )
+    assert body["created"] == 2
+    assert {e["row"]: e["message"] for e in body["errors"]} == {
+        2: "material CRNOPE does not exist",
+        3: "supplier NOBODY does not exist",
+        4: "CUST-1 is not a supplier",
+        5: "S0031 is not a purchased material (only CR and CP codes are bought)",
+        6: "CF0031 is not a purchased material (only CR and CP codes are bought)",
+    }
+    stored = (await db_session.execute(
+        select(MaterialSupplier.material_code, MaterialSupplier.partner_code))).all()
+    assert sorted(map(tuple, stored)) == [("CP0031", "SUP-A"), ("CR0031", "SUP-A")]
+
+
+# ── The right reason for a second primary supplier (ISS-0408 point 2) ─────
+
+
+@pytest.mark.anyio
+async def test_a_second_primary_names_the_current_primary_supplier(client: AsyncClient):
+    async def add(partner, **rest):
+        return await client.post("/mdm/v1/material-suppliers", json={
+            "material_code": "CR0040", "partner_code": partner, **rest})
+
+    assert (await add("SUP-A", is_primary=True)).status_code == 201
+    second = (await add("SUP-B")).json()
+
+    reason = ("CR0040 already has a primary supplier (SUP-A). A material can have only one: "
+              "clear Primary on SUP-A first.")
+    added = await add("SUP-C", is_primary=True)
+    assert (added.status_code, added.json()["detail"]) == (409, reason)
+    edited = await client.patch(f"/mdm/v1/material-suppliers/{second['id']}",
+                                json={"is_primary": True, "lead_time_days": 9})
+    assert (edited.status_code, edited.json()["detail"]) == (409, reason)
+
+    # Nothing of the refused change was kept, and the pair keeps its own reason.
+    rows = await _rows(client, "CR0040")
+    assert (rows["SUP-B"]["is_primary"], rows["SUP-B"]["lead_time_days"]) == (False, None)
+    again = await add("SUP-A", is_primary=True)
+    assert again.status_code == 409
+    assert "already exists" in again.json()["detail"]

@@ -475,7 +475,7 @@ export function MatchPanel({ inv, onClose }: { inv: ApiInvoice; onClose: () => v
               {markDirect.error instanceof Error ? markDirect.error.message : 'Could not match the invoice'}
             </p>
           )}
-          <div className="flex justify-end gap-2">
+          <div data-assistant-clear className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => handleMarkDirect(false)} disabled={markDirect.isPending}>
               {markDirect.isPending ? 'Matching…' : 'Match for Direct PA'}
             </Button>
@@ -506,7 +506,7 @@ export function MatchPanel({ inv, onClose }: { inv: ApiInvoice; onClose: () => v
             </p>
           ) : matchablePOs.length === 0 ? (
             <p className={cn(cardClass({ inset: true }), 'px-3 py-4 text-center text-xs text-fg-muted')}>
-              No open purchase orders found for this vendor.
+              No open purchase orders in {inv.currency} found for this vendor. An invoice can only be matched to purchase orders in its own currency.
             </p>
           ) : (
             <InvoiceAllocationPanel
@@ -651,7 +651,7 @@ export function MatchPanel({ inv, onClose }: { inv: ApiInvoice; onClose: () => v
             </div>
           )}
 
-          <div className="flex justify-end">
+          <div data-assistant-clear className="flex justify-end">
             <Button onClick={handleMatchAgreement} disabled={!canSubmitAgreement || matchInvoiceMutation.isPending}>
               {matchInvoiceMutation.isPending ? 'Matching...' : 'Match to agreement'}
             </Button>
@@ -684,7 +684,7 @@ export function MatchPanel({ inv, onClose }: { inv: ApiInvoice; onClose: () => v
                 {declineMutation.error instanceof Error ? declineMutation.error.message : 'Decline failed'}
               </p>
             )}
-            <div className="flex justify-end gap-2">
+            <div data-assistant-clear className="flex justify-end gap-2">
               <Button variant="secondary" size="sm" onClick={() => setDeclining(false)}>Back</Button>
               <Button size="sm" disabled={!declineNote.trim() || declineMutation.isPending} onClick={handleDecline}>
                 {declineMutation.isPending ? 'Declining…' : 'Decline & Notify Assigner'}
@@ -701,7 +701,7 @@ export function MatchPanel({ inv, onClose }: { inv: ApiInvoice; onClose: () => v
         )
       )}
 
-      <div className="flex justify-end">
+      <div data-assistant-clear className="flex justify-end">
         <Button variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
       </div>
     </div>

@@ -9,11 +9,11 @@
  */
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom'
-import { Search, X, Loader2 } from 'lucide-react'
+import { Search, X } from 'lucide-react'
 import { directoryService } from '@/services/api'
 import type { DirectoryUserOut } from '@/lib/types'
 
-import { Button, Input, MenuItem } from '@uniops/shell'
+import { Button, Input, MenuItem, Spinner, usePickerKeys } from '@uniops/shell'
 interface Props {
   value: DirectoryUserOut[]
   onChange: (users: DirectoryUserOut[])  => void
@@ -131,9 +131,17 @@ export function AttendeePicker({ value, onChange, excludeUserId }: Props) {
     onChange(value.filter((u) => u.id !== id))
   }
 
+  // Enter picks the highlighted match, arrows move it (ISS-0336). Not while a
+  // search is still running: the list would still be the last query's.
+  const keys = usePickerKeys(results, select, {
+    open: open && !!dropPos && !loading && query === debouncedQuery,
+    onOpen: () => { if (debouncedQuery.length >= 2) { updatePos(); setOpen(true) } },
+    onClose: () => setOpen(false),
+  })
+
   const dropdown = open && dropPos ? createPortal(
     <div
-      ref={overlayRef}
+      ref={(el) => { overlayRef.current = el; keys.listRef.current = el }}
       className="z-[9999] overflow-hidden rounded-lg border border-line bg-surface shadow-lg"
       style={{
         position: 'fixed',
@@ -146,16 +154,17 @@ export function AttendeePicker({ value, onChange, excludeUserId }: Props) {
     >
       {loading && (
         <div className="flex items-center gap-2 px-3 py-2 text-xs text-fg-muted">
-          <Loader2 className="h-3 w-3 animate-spin" />
+          <Spinner className="h-3 w-3" />
           Searching…
         </div>
       )}
       {!loading && results.length === 0 && debouncedQuery.length >= 2 && (
         <p className="px-3 py-2 text-xs text-fg-muted">No matches.</p>
       )}
-      {results.map((u) => (
+      {results.map((u, i) => (
         <MenuItem
           key={u.id}
+          active={i === keys.active}
           onMouseDown={(e) => e.preventDefault()} // prevent blur before click
           onClick={() => select(u)}
           className="block border-b border-line-subtle last:border-0"
@@ -200,6 +209,8 @@ export function AttendeePicker({ value, onChange, excludeUserId }: Props) {
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={keys.onKeyDown}
+          onClick={keys.onClick}
           onFocus={() => { if (debouncedQuery.length >= 2) { updatePos(); setOpen(true) } }}
           placeholder={value.length > 0 ? 'Add more attendees…' : 'Search by name or email…'}
           className="pl-8 pr-3"

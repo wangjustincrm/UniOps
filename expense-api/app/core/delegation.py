@@ -91,7 +91,9 @@ async def delegated_broadcast_roles(
     # tasks to the delegate on behalf of someone no longer treated as holding
     # the role.
     rows = (await db.execute(sa.text(
-        "SELECT role FROM users WHERE id = ANY(:ids) AND is_active "
+        # A primary-only Finance BP approves nothing as Finance BP, so neither
+        # does their stand-in (PORTAL.md 4.2, ISS-0391).
+        "SELECT role FROM users WHERE id = ANY(:ids) AND is_active AND role <> 'finance_bp' "
         "UNION "
         "SELECT ur.role_code FROM user_roles ur "
         " JOIN users u ON u.id = ur.user_id "

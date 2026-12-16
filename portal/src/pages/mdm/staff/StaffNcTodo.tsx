@@ -2,14 +2,14 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, RefreshCw } from 'lucide-react'
-import { Button, Checkbox, Input, Pagination, Segmented, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Card } from '@uniops/shell'
+import { Button, Checkbox, Input, Pagination, Segmented, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Card, CardHeader, CardTitle, ClampText, TableScroll } from '@uniops/shell'
 import { mdmApi, mdmDownload } from '@/lib/api'
 import { formatDate, cn } from '@/lib/utils'
 import {
   NC_STATE_LABEL, STATUS_LABEL, StaffShell, TODO_LABEL, targetText, useStaffPerm, type NcTodoRow,
 } from './shared'
 
-type SortKey = 'employee_number' | 'display_name' | 'type' | 'status' | 'created_at' | 'closed_at'
+type SortKey = 'employee_number' | 'display_name' | 'type' | 'status' | 'created_at' | 'created_by' | 'closed_at'
 
 interface Report {
   ran_at: string | null
@@ -128,8 +128,8 @@ export default function StaffNcTodo() {
             )}
           </div>
           <Card className="overflow-hidden">
-            <div className="max-h-[calc(100vh-340px)] overflow-auto">
-              <Table>
+            <TableScroll bare maxHeight="max-h-[calc(100vh-340px)]">
+              <Table fit>
                 <THead><Tr>
                   {closeable && <Th />}
                   <SortTh label="No." sortKey="employee_number" sort={sort} onSort={onSort} />
@@ -137,6 +137,7 @@ export default function StaffNcTodo() {
                   <SortTh label="To-do" sortKey="type" sort={sort} onSort={onSort} />
                   <Th>What to do in NC</Th>
                   <SortTh label="Created" sortKey="created_at" sort={sort} onSort={onSort} />
+                  <SortTh label="Created by" sortKey="created_by" sort={sort} onSort={onSort} />
                   <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} />
                   <SortTh label="Closed" sortKey="closed_at" sort={sort} onSort={onSort} />
                 </Tr></THead>
@@ -147,18 +148,19 @@ export default function StaffNcTodo() {
                         {t.status === 'open' && <Checkbox aria-label={`Select ${t.display_name}`} checked={picked.has(t.id)} onChange={() => toggle(t.id)} />}
                       </Td>}
                       <Td className="font-mono text-xs">{t.employee_number}</Td>
-                      <Td><Link className="text-primary-700 hover:underline" to={`/mdm/staff/${t.employee_id}`}>{t.display_name}</Link></Td>
+                      <Td><ClampText className="min-w-32" title={t.display_name}><Link className="text-primary-700 hover:underline" to={`/mdm/staff/${t.employee_id}`}>{t.display_name}</Link></ClampText></Td>
                       <Td className="whitespace-nowrap">{TODO_LABEL[t.type] ?? t.type}</Td>
-                      <Td>{targetText(t)}</Td>
+                      <Td><ClampText className="min-w-40">{targetText(t)}</ClampText></Td>
                       <Td className="whitespace-nowrap">{formatDate(t.created_at)}{t.overdue && <span className="ml-1 text-xs font-medium text-warning-fg">overdue</span>}</Td>
+                      <Td><ClampText className="min-w-28">{t.created_by ?? '—'}</ClampText></Td>
                       <Td>{t.status === 'open' ? 'Open' : `Closed (${t.closed_how})`}</Td>
-                      <Td title={t.close_reason ?? undefined}>{t.closed_at ? formatDate(t.closed_at) : '—'}{t.close_reason ? ` · ${t.close_reason}` : ''}</Td>
+                      <Td title={t.close_reason ?? undefined}><ClampText className="min-w-28">{t.closed_at ? formatDate(t.closed_at) : '—'}{t.close_reason ? ` · ${t.close_reason}` : ''}</ClampText></Td>
                     </Tr>
                   ))}
                 </TBody>
               </Table>
               {!data?.items.length && <p className="py-8 text-center text-sm text-fg-muted">No to-dos.</p>}
-            </div>
+            </TableScroll>
             <Pagination page={page} pageSize={pageSize} total={data?.total ?? 0}
               onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1) }} />
           </Card>
@@ -171,23 +173,23 @@ export default function StaffNcTodo() {
               {report.differences.length} different, {report.not_in_nc.length} not in NC, {report.not_in_uniops.length} in NC only.
             </p>
           )}
-          <Section title={`Differences (${report?.differences.length ?? 0})`}
+          <TodoTable title={`Differences (${report?.differences.length ?? 0})`}
             head={['No.', 'Name', 'Status', 'Difference', 'UniOps department', 'NC code', 'NC department']}
             rows={(report?.differences ?? []).map((d) => [
               d.employee_number, <Link key="n" className="text-primary-700 hover:underline" to={`/mdm/staff/${d.employee_id}`}>{d.display_name}</Link>,
               STATUS_LABEL[d.status], NC_STATE_LABEL[d.nc_state], d.department ? `${d.department_code} ${d.department}` : '—',
               d.nc_person_code ?? '—', d.nc_department_code ? `${d.nc_department_code} ${d.nc_department_name ?? ''}` : '—',
             ])} />
-          <Section title={`Not in NC (${report?.not_in_nc.length ?? 0}) — add in NC if needed`}
+          <TodoTable title={`Not in NC (${report?.not_in_nc.length ?? 0}) — add in NC if needed`}
             head={['No.', 'Name', 'Job title', 'UniOps department']}
             rows={(report?.not_in_nc ?? []).map((e) => [
               e.employee_number, <Link key="n" className="text-primary-700 hover:underline" to={`/mdm/staff/${e.employee_id}`}>{e.display_name}</Link>,
               e.job_title ?? '—', e.department ? `${e.department_code} ${e.department}` : '—',
             ])} />
-          <Section title={`In NC, not in UniOps (${report?.not_in_uniops.length ?? 0})`}
+          <TodoTable title={`In NC, not in UniOps (${report?.not_in_uniops.length ?? 0})`}
             head={['NC code', 'Name', 'NC department']}
             rows={(report?.not_in_uniops ?? []).map((p) => [p.code, p.name ?? '(no name)', `${p.department_code ?? ''} ${p.department_name ?? ''}`])} />
-          <Section title={`Active users with no employee (${unlinked?.items.length ?? 0})`}
+          <TodoTable title={`Active users with no employee (${unlinked?.items.length ?? 0})`}
             head={['Name', 'Email', 'ERP code']}
             rows={(unlinked?.items ?? []).map((u) => [u.full_name, u.email, u.erp_person_code ?? '—'])} />
         </div>
@@ -196,19 +198,20 @@ export default function StaffNcTodo() {
   )
 }
 
-function Section({ title, head, rows }: { title: string; head: string[]; rows: React.ReactNode[][] }) {
+/** One to-do list: the Shell card with its title row, then the table. */
+function TodoTable({ title, head, rows }: { title: string; head: string[]; rows: React.ReactNode[][] }) {
   return (
     <Card as="section" className="overflow-hidden">
-      <h2 className="px-4 pt-4 text-sm font-semibold text-fg">{title}</h2>
-      <div className="mt-2 max-h-96 overflow-auto">
-        <Table>
+      <CardHeader className="py-3"><CardTitle>{title}</CardTitle></CardHeader>
+      <TableScroll bare maxHeight="max-h-96">
+        <Table fit>
           <THead><Tr>{head.map((h) => <Th key={h}>{h}</Th>)}</Tr></THead>
           <TBody>
-            {rows.map((r, i) => <Tr key={i}>{r.map((c, j) => <Td key={j}>{c}</Td>)}</Tr>)}
+            {rows.map((r, i) => <Tr key={i}>{r.map((c, j) => <Td key={j}><ClampText>{c}</ClampText></Td>)}</Tr>)}
           </TBody>
         </Table>
         {!rows.length && <p className="py-6 text-center text-sm text-fg-muted">Nothing here.</p>}
-      </div>
+      </TableScroll>
     </Card>
   )
 }

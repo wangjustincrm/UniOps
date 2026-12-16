@@ -20,7 +20,7 @@ from app.main import app
 
 
 def _h(role="ap_clerk", sub=None):
-    token = jwt.encode({"sub": str(sub or uuid.uuid4()), "role": role,
+    token = jwt.encode({"type": "access", "sub": str(sub or uuid.uuid4()), "role": role,
                         "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                        settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     return {"Authorization": f"Bearer {token}"}

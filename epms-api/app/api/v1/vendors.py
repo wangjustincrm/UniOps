@@ -31,15 +31,26 @@ WriteDep = Annotated[dict, Depends(require_permission("vendor_master"))]
 # (vendor_master matrix permission) then forwards writes to mdm /partners —
 # the single writer of business_partners. Reads stay local (shared DB).
 def _partner_payload(body) -> dict:
-    """Map a Vendor create/CSV row to an mdm PartnerCreate payload (supplier)."""
-    data = body.model_dump(exclude_none=True)
+    """Map a Vendor create/CSV row to an mdm PartnerCreate payload (supplier).
+    mode="json": the payload is posted as JSON, which a Decimal is not (ISS-0362)."""
+    data = body.model_dump(mode="json", exclude_none=True)
     data["is_supplier"] = True
     return data
 
 
-def _mdm_http(exc: MdmError) -> HTTPException:
+def _vendor_error(exc: MdmError, poid: str | None = None) -> str:
+    """The text a user reads for a refused vendor write. A repeated POID
+    (VND-001) is said in plain words — mdm-api's own "mdm-api error 409:
+    Partner code 'X' already exists" is internal wording (ISS-0420)."""
+    if exc.status == 409:
+        return (f"A vendor with POID '{poid}' already exists." if poid
+                else "A vendor with this POID already exists.")
+    return str(exc)
+
+
+def _mdm_http(exc: MdmError, poid: str | None = None) -> HTTPException:
     code = exc.status if exc.status in (403, 404, 409, 422) else 502
-    return HTTPException(status_code=code, detail=str(exc))
+    return HTTPException(status_code=code, detail=_vendor_error(exc, poid))
 
 
 @router.get("", response_model=VendorListResponse)
@@ -72,7 +83,7 @@ async def create_vendor(body: VendorCreate, db: SessionDep, _: WriteDep, token: 
         try:
             created = await mdm.create_partner(_partner_payload(body))
         except MdmError as e:
-            raise _mdm_http(e)
+            raise _mdm_http(e, body.code)
     # mdm committed to the shared table; read it back through the EPMS view
     vendor = await vendor_crud.get_by_id(db, uuid.UUID(created["id"]))
     return vendor
@@ -109,13 +120,26 @@ async def export_vendors(db: SessionDep, _: CurrentUserPayload):
 
 # ── CSV import ─────────────────────────────────────────────────────────────────
 
+# CSV column → VendorCsvRow field.
+_CSV_FIELDS = {
+    "code": "code", "erpId": "erp_id", "name": "name", "category": "category",
+    "contactName": "contact_name", "contactEmail": "contact_email",
+    "remittanceEmail": "remittance_email", "phone": "phone", "address": "address",
+    "paymentTerms": "payment_terms", "currency": "currency", "notes": "notes",
+    "isActive": "is_active",
+}
+
+
 @router.post("/import", response_model=VendorImportResult)
 async def import_vendors(file: UploadFile, db: SessionDep, _: WriteDep, token: BearerToken):
     """
     Upload a CSV to upsert vendors. Updates existing by code, creates new ones.
 
     Required columns: code, name, category
-    Optional columns: contactName, contactEmail, remittanceEmail, phone, address, paymentTerms, currency, notes, isActive
+    Optional columns: erpId, contactName, contactEmail, remittanceEmail, phone, address, paymentTerms, currency, notes, isActive
+
+    On an existing vendor only the columns in the file with a filled-in cell are
+    changed; the defaults (net30, CAD, active) are for new vendors (ISS-0378).
     """
     if not file.filename or not file.filename.lower().endswith(".csv"):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="File must be a .csv")
@@ -138,22 +162,13 @@ async def import_vendors(file: UploadFile, db: SessionDep, _: WriteDep, token: B
     parse_errors: list[str] = []
     for i, raw in enumerate(reader, start=2):
         try:
-            is_active_raw = raw.get("isActive", "true").strip().lower()
-            rows.append(VendorCsvRow(
-                code=raw["code"].strip(),
-                erp_id=raw.get("erpId", "").strip() or None,
-                name=raw["name"].strip(),
-                category=raw["category"].strip(),
-                contact_name=raw.get("contactName", "").strip(),
-                contact_email=raw.get("contactEmail", "").strip(),
-                remittance_email=raw.get("remittanceEmail", "").strip(),
-                phone=raw.get("phone", "").strip() or None,
-                address=raw.get("address", "").strip() or None,
-                payment_terms=raw.get("paymentTerms", "net30").strip() or "net30",
-                currency=raw.get("currency", "CAD").strip() or "CAD",
-                notes=raw.get("notes", "").strip() or None,
-                is_active=is_active_raw not in ("false", "0", "no", "inactive"),
-            ))
+            # Only what the row says: a field left out stays unset, so an
+            # update sends nothing for it and a create takes the schema default.
+            cells = {field: (raw.get(col) or "").strip() for col, field in _CSV_FIELDS.items()}
+            given: dict = {f: v for f, v in cells.items() if v or f in ("code", "name", "category")}
+            if "is_active" in given:
+                given["is_active"] = given["is_active"].lower() not in ("false", "0", "no", "inactive")
+            rows.append(VendorCsvRow(**given))
         except Exception as e:
             parse_errors.append(f"Row {i}: {e}")
 
@@ -165,13 +180,13 @@ async def import_vendors(file: UploadFile, db: SessionDep, _: WriteDep, token: B
             try:
                 existing = await mdm.find_partner_by_code(row.code)
                 if existing:
-                    await mdm.update_partner(existing["id"], row.model_dump(exclude_none=True))
+                    await mdm.update_partner(existing["id"], row.model_dump(mode="json", exclude_unset=True))
                     updated += 1
                 else:
                     await mdm.create_partner(_partner_payload(row))
                     created += 1
             except MdmError as e:
-                write_errors.append(f"{row.code}: {e}")
+                write_errors.append(f"{row.code}: {_vendor_error(e, row.code)}")
 
     return VendorImportResult(created=created, updated=updated,
                               errors=parse_errors + write_errors)
@@ -216,11 +231,16 @@ async def update_vendor(vendor_id: uuid.UUID, body: VendorUpdate, db: SessionDep
                         _: WriteDep, token: BearerToken):
     if await vendor_crud.get_by_id(db, vendor_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vendor not found")
+    data = body.model_dump(mode="json", exclude_none=True)
+    # The form sends null for an emptied Max Prepayment %: back to the
+    # system-wide cap (VND-006), not "unchanged".
+    if "max_prepayment_pct" in body.model_fields_set:
+        data["max_prepayment_pct"] = data.get("max_prepayment_pct")
     async with MdmClient(bearer_token=token) as mdm:
         try:
-            await mdm.update_partner(str(vendor_id), body.model_dump(exclude_none=True))
+            await mdm.update_partner(str(vendor_id), data)
         except MdmError as e:
-            raise _mdm_http(e)
+            raise _mdm_http(e, data.get("code"))
     return await vendor_crud.get_by_id(db, vendor_id)
 
 
@@ -251,7 +271,7 @@ async def import_vendors_from_erp(
             # "0000415" would falsely match an unrelated vendor whose internal code
             # is "415" and wrongly block the import.
             if await vendor_crud.get_by_erp_id(db, code):
-                errors.append(ErpVendorImportError(erp_supplier_code=code, reason=f"vendor already exists for erp_id={code}"))
+                errors.append(ErpVendorImportError(erp_supplier_code=code, reason=f"A vendor with ERP ID '{code}' already exists."))
                 continue
             try:
                 await mdm.create_partner({
@@ -268,6 +288,6 @@ async def import_vendors_from_erp(
                 })
                 created += 1
             except MdmError as e:
-                errors.append(ErpVendorImportError(erp_supplier_code=code, reason=str(e)))
+                errors.append(ErpVendorImportError(erp_supplier_code=code, reason=_vendor_error(e, code)))
 
     return ErpVendorImportResponse(created=created, errors=errors)

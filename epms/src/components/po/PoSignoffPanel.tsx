@@ -11,7 +11,7 @@
  */
 import { useState } from 'react'
 import {
-  PenLine, Check, Undo2, MessageSquarePlus, Loader2, AlertTriangle, Clock,
+  PenLine, Check, Undo2, MessageSquarePlus, AlertTriangle, Clock,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn, formatDateTime } from '@/lib/utils'
@@ -21,7 +21,7 @@ import {
 } from '@/hooks/usePos'
 import type { PoSignoffState, PoSignoffStatus, PoSignoffStep } from '@/services/po'
 
-import { Textarea, Badge, Card } from '@uniops/shell'
+import { Textarea, Badge, Card, Spinner } from '@uniops/shell'
 export const STATUS_LABELS: Record<PoSignoffStatus, { label: string; className: string }> = {
   draft:      { label: 'Not started',       className: 'bg-surface-sunken text-fg-secondary' },
   submitted:  { label: 'Awaiting signature', className: 'bg-warning-soft text-warning-fg' },
@@ -116,13 +116,13 @@ function Composer({ title, placeholder, required, confirmLabel, isPending, onCan
         <Button
           size="sm"
           disabled={blocked}
-          // Guarded twice: disabled stops the obvious double-click, and the
+          loading={isPending}
+// Guarded twice: disabled stops the obvious double-click, and the
           // re-check inside stops the one that lands before React re-renders.
           onClick={() => { if (blocked) return; onConfirm(text.trim()) }}
           className="gap-1.5"
         >
-          {isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-          {confirmLabel}
+{confirmLabel}
         </Button>
         <Button variant="subtle" size="xs"
           type="button"
@@ -155,7 +155,7 @@ export function PoSignoffPanel({ poId, source }: { poId: string; source: string 
   if (isLoading) {
     return (
       <Card inset className="px-6 py-5">
-        <Loader2 className="h-4 w-4 animate-spin text-fg-muted" />
+        <Spinner />
       </Card>
     )
   }

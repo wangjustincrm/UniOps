@@ -430,8 +430,10 @@ async def test_approve_makes_it_available(db_session, pending_credit):
 
 
 @pytest.mark.anyio
-async def test_uploader_may_approve_their_own_credit(db_session):
-    """Self-review is allowed by design — no SoD gate in Phase A."""
+async def test_crud_approve_checks_status_only(db_session):
+    """crud.approve only enforces the status transition. Who may approve is
+    the API route's job: since ISS-0239 the recorder may not (System Admin
+    excepted) — see test_recorder_cannot_approve_own_credit below."""
     from app.crud import vendor_credit as crud
     me = uuid.uuid4()
     vc = await crud.create(db_session, payload=_create_payload(),
@@ -502,7 +504,7 @@ async def test_rejected_document_number_can_be_re_uploaded(db_session, pending_c
 
 
 def _h(role="ap_clerk", sub=None):
-    token = jwt.encode({"sub": str(sub or uuid.uuid4()), "role": role,
+    token = jwt.encode({"type": "access", "sub": str(sub or uuid.uuid4()), "role": role,
                         "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                        settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     return {"Authorization": f"Bearer {token}"}
@@ -641,6 +643,69 @@ async def test_approve_allows_non_admin_role_granted_the_permission(client, db_s
                           json={}, headers=_h("ap_clerk"))
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "available"
+
+
+async def _grant_manage_to_ap_clerk(db_session):
+    await db_session.execute(sa.text(
+        "INSERT INTO permission_defs (key, module, label, sort) "
+        "VALUES ('epms.vendor_credit.manage', 'epms', 'epms.vendor_credit.manage', 0) "
+        "ON CONFLICT (key) DO NOTHING"))
+    await db_session.execute(sa.text(
+        "INSERT INTO role_permissions (role_code, permission_key) "
+        "VALUES ('ap_clerk', 'epms.vendor_credit.manage') ON CONFLICT DO NOTHING"))
+    await db_session.commit()
+
+
+@pytest.mark.anyio
+async def test_recorder_cannot_approve_own_credit(client, db_session):
+    """ISS-0239: the person who recorded a credit cannot approve it, even with
+    Manage Vendor Credits; the credit stays pending_review."""
+    await _grant_manage_to_ap_clerk(db_session)
+    me = uuid.uuid4()
+    created = (await client.post("/finance/v1/vendor-credits",
+                                 json=_api_body(), headers=_h("ap_clerk", sub=me))).json()
+    r = await client.post(f"/finance/v1/vendor-credits/{created['id']}/approve",
+                          json={}, headers=_h("ap_clerk", sub=me))
+    assert r.status_code == 403, r.text
+    assert "another person" in r.json()["detail"]
+    detail = await client.get(f"/finance/v1/vendor-credits/{created['id']}", headers=_h())
+    assert detail.json()["status"] == "pending_review"
+
+
+@pytest.mark.anyio
+async def test_another_holder_approves_after_recorder_is_refused(client, db_session):
+    await _grant_manage_to_ap_clerk(db_session)
+    me = uuid.uuid4()
+    created = (await client.post("/finance/v1/vendor-credits",
+                                 json=_api_body(), headers=_h("ap_clerk", sub=me))).json()
+    r = await client.post(f"/finance/v1/vendor-credits/{created['id']}/approve",
+                          json={}, headers=_h("ap_clerk"))
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "available"
+
+
+@pytest.mark.anyio
+async def test_system_admin_may_approve_own_credit(client):
+    me = uuid.uuid4()
+    created = (await client.post("/finance/v1/vendor-credits",
+                                 json=_api_body(), headers=_h("system_admin", sub=me))).json()
+    r = await client.post(f"/finance/v1/vendor-credits/{created['id']}/approve",
+                          json={}, headers=_h("system_admin", sub=me))
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "available"
+
+
+@pytest.mark.anyio
+async def test_recorder_may_still_reject_own_credit(client, db_session):
+    """Only Approve is limited; Reject is not (Cassie, 2026-12-04)."""
+    await _grant_manage_to_ap_clerk(db_session)
+    me = uuid.uuid4()
+    created = (await client.post("/finance/v1/vendor-credits",
+                                 json=_api_body(), headers=_h("ap_clerk", sub=me))).json()
+    r = await client.post(f"/finance/v1/vendor-credits/{created['id']}/reject",
+                          json={"note": "Entered twice"}, headers=_h("ap_clerk", sub=me))
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "void"
 
 
 @pytest.mark.anyio

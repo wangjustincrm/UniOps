@@ -98,10 +98,12 @@ function Tree<T extends Box>({ nodes, open, onToggle, card, onDropOn }: {
         const dragged = e.dataTransfer.getData('text/plain')
         if (dragged && dragged !== node.id) onDropOn?.(dragged, node.id, zone(e, stacked))
       }}
-      className={cn('relative rounded-lg', over?.id === node.id && over.where === 'inside' && 'ring-2 ring-primary-700')}>
+      className={cn('relative rounded-lg', over?.id === node.id && over.where === 'inside' && 'ring-2 ring-accent')}>
       {card(node)}
+      {/* Drop marker in the theme accent (THEMING.md §2.1: rings and markers use
+          accent, >= 3:1 on white), not a fixed primary-700 (ISS-0302). */}
       {over?.id === node.id && over.where !== 'inside' && (
-        <span className={cn('pointer-events-none absolute rounded bg-primary-700', stacked
+        <span className={cn('pointer-events-none absolute rounded bg-accent', stacked
           ? cn('inset-x-0 h-1', over.where === 'before' ? '-top-1' : '-bottom-1')
           : cn('inset-y-0 w-1', over.where === 'before' ? '-left-1.5' : '-right-1.5'))} />
       )}
@@ -323,7 +325,8 @@ export default function OrgChart() {
   return (
     <PortalPageLayout activeKey="portal:/mdm/org-chart">
       <style>{LINES}</style>
-      <div className="p-6">
+      {/* No own padding: PortalPageLayout's <main> already pads (ISS-0306, 30/11). */}
+      <div>
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <h1 className="mr-2 text-lg font-semibold text-fg">Org Chart</h1>
           <Segmented size="md" items={[{ key: 'units' as const, label: 'Departments' }, { key: 'people' as const, label: 'Reporting Lines' }]}

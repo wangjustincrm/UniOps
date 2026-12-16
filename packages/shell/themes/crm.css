@@ -10,16 +10,20 @@
  * - Maple red appears only as the active-item bar in the sidebar. Never on
  *   buttons, text or status: it sits too close to danger red and would read
  *   as "error".
- * - Neutrals are a cool, faintly blue "milk" grey; canvas is near-white.
- * - Info moves from blue to a cyan-teal so it stays distinct from the navy
- *   accent (Badge "blue" / Alert info).
+ * - Neutrals are a plain cool grey without the blue cast, so grey text reads
+ *   clearly apart from the navy links next to it (ISS-0303: #475268 text vs
+ *   #3D4D82 links were almost the same); canvas is near-white.
+ * - Info is a sky blue (Badge "blue", Alert info, info cards): lighter and
+ *   brighter than the navy accent, not the cyan-teal used before (ISS-0303).
+ * - primary-50 (accent-soft) carries a little more navy so accent-soft cards
+ *   do not look disabled.
  * Checked with: node scripts/theme-contrast.mjs crm
  */
 :root[data-theme="crm"] {
   color-scheme: light;
 
   /* ── Primary — slate navy (logo wordmark) ─────────────────────── */
-  --color-primary-50:  #EFF1F7;
+  --color-primary-50:  #E7EBF6;
   --color-primary-100: #DEE2EE;
   --color-primary-200: #BDC5DC;
   --color-primary-300: #96A2C4;
@@ -30,32 +34,32 @@
   --color-primary-800: #273464;
   --color-primary-900: #202C5C;   /* logo navy */
 
-  /* ── Neutral — cool milk grey ─────────────────────────────────── */
-  --color-neutral-50:  #F5F7FB;
-  --color-neutral-100: #EBEFF6;
-  --color-neutral-200: #D7DEE9;
-  --color-neutral-300: #B2BCCC;
-  --color-neutral-400: #8490A4;
-  --color-neutral-500: #5D697E;
-  --color-neutral-600: #475268;
-  --color-neutral-700: #333D53;
-  --color-neutral-800: #222A3E;
-  --color-neutral-900: #131A2C;
+  /* ── Neutral — plain cool grey (no blue cast, ISS-0303) ───────── */
+  --color-neutral-50:  #F6F7F9;
+  --color-neutral-100: #EDEEF1;
+  --color-neutral-200: #DCDFE4;
+  --color-neutral-300: #B9BEC7;
+  --color-neutral-400: #8A909B;
+  --color-neutral-500: #646B77;
+  --color-neutral-600: #4E5561;
+  --color-neutral-700: #3A404B;
+  --color-neutral-800: #262B34;
+  --color-neutral-900: #161A21;
 
-  /* ── Info — cyan-teal (distinct from the navy accent) ─────────── */
-  --color-info-50:  #ECFAFC;
-  --color-info-100: #CFF2F7;
-  --color-info-200: #A2E3EE;
-  --color-info-300: #67CBDD;
-  --color-info-400: #2FAEC6;
-  --color-info-500: #1591AB;
-  --color-info-600: #0E7590;
-  --color-info-700: #0E5E74;
-  --color-info-800: #114D5E;
-  --color-info-900: #123F4D;
+  /* ── Info — sky blue (distinct from the navy accent, ISS-0303) ── */
+  --color-info-50:  #F0F9FF;
+  --color-info-100: #E0F2FE;
+  --color-info-200: #BAE6FD;
+  --color-info-300: #7DD3FC;
+  --color-info-400: #38BDF8;
+  --color-info-500: #0EA5E9;
+  --color-info-600: #0284C7;
+  --color-info-700: #0369A1;
+  --color-info-800: #075985;
+  --color-info-900: #0C4A6E;
 
   /* ── Surfaces — milk white ────────────────────────────────────── */
-  --color-canvas: #F6F8FC;
+  --color-canvas: #F7F8FA;
 
   /* ── Accent: button navy, links one step deeper ───────────────── */
   --color-accent-fg: var(--color-primary-700);

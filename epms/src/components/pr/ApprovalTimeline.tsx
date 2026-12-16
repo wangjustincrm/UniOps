@@ -11,6 +11,7 @@ const CHANNEL_TONE: Record<string, BadgeTone> = {
 
 const ACTION_TONE: Record<string, BadgeTone> = {
   Approved: 'success',
+  Signed: 'success',   // PO sign-off (ISS-0235)
   Returned: 'warning',
   Rejected: 'danger',
 }
@@ -49,7 +50,7 @@ export function ApprovalTimeline({ steps, onSendReminder, reminder }: ApprovalTi
                 className={cn(
                   'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm',
                   step.status === 'completed' && 'bg-success-solid text-white',
-                  step.status === 'current' && 'bg-primary-600 text-white ring-4 ring-primary-100',
+                  step.status === 'current' && 'bg-accent-fill text-fg-on-accent-fill ring-4 ring-primary-100',
                   step.status === 'pending' && 'border-2 border-line-strong bg-surface text-fg-muted',
                   step.status === 'skipped' && 'border-2 border-dashed border-line-strong bg-surface text-fg-faint',
                   step.status === 'returned' && 'bg-warning-solid text-white',
@@ -75,8 +76,8 @@ export function ApprovalTimeline({ steps, onSendReminder, reminder }: ApprovalTi
 
             {/* Content */}
             <div className={cn('pb-4 min-w-0 flex-1', isLast && 'pb-0')}>
-              <div className="flex items-start justify-between gap-2">
-                <div>
+              <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+                <div className="min-w-32 flex-1">
                   <p
                     className={cn(
                       'text-sm font-medium',
@@ -129,6 +130,14 @@ export function ApprovalTimeline({ steps, onSendReminder, reminder }: ApprovalTi
                 <p className="mt-1 text-xs text-fg-muted italic">"{step.comment}"</p>
               )}
 
+              {/* A return the document came back from (REJ-003): kept on the
+                  step with who, when and why, above its later approval. */}
+              {step.earlierReturns?.map((r) => (
+                <div key={r.at} className="mt-1 border-l-2 border-warning-line pl-2 text-xs text-warning-fg">
+                  <p>Returned for revision{r.actorName ? ` — ${r.actorName}` : ''} · {formatDateTime(r.at)}</p>
+                  {r.comment && <p className="italic text-fg-muted">"{r.comment}"</p>}
+                </div>
+              ))}
               {/* Unquoted: the system explaining a skip or a return, not a person. */}
               {step.note && (
                 <p className="mt-1 text-xs text-fg-muted">{step.note}</p>

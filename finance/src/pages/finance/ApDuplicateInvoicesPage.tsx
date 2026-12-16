@@ -22,13 +22,13 @@
 import { Fragment, useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Download, Loader2, Undo2 } from 'lucide-react'
-import { Button, ChoiceCard, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Badge, type BadgeTone } from '@uniops/shell'
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Download, Undo2 } from 'lucide-react'
+import { Button, ChoiceCard, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Badge, type BadgeTone, ClampText, TableScroll, LoadingState, Spinner, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
-import { cn, formatDate } from '@/lib/utils'
+import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
-import { ListPager } from '@/components/ListPager'
+import { MirrorBanner, type MirrorState } from '@/components/ap/MirrorBanner'
 
 const PAGE_SIZE = 50
 /** GET /ap-duplicate-invoices sort keys (finance-api ap_duplicate_invoices.FINDING_SORT). */
@@ -62,7 +62,7 @@ interface Finding {
   bill_nos: string[]; reviewed: boolean; review: Review | null; reopened: boolean
   bills: Bill[]
 }
-interface Resp { summary: Record<Kind, KindSummary>; total: number; findings: Finding[] }
+interface Resp { summary: Record<Kind, KindSummary>; total: number; findings: Finding[]; mirror?: MirrorState }
 interface Reason { code: string; label: string }
 
 const KIND_ORDER: Kind[] = ['exact', 'amount_differs', 'pending']
@@ -82,11 +82,12 @@ const STATUS: Record<Status, { label: string; tone: BadgeTone; hint: string }> =
             hint: 'Same vendor and invoice number, different amounts — check it; mark a deliberate split as reviewed' },
 }
 
-function money(v: string | null | undefined) {
+// "CA$1,234.00": the currency before the number (ISS-0307).
+function money(v: string | null | undefined, ccy?: string | null) {
   if (v === null || v === undefined) return '—'
   const n = Number(v)
   if (!Number.isFinite(n)) return '—'
-  return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return formatAmount(n, ccy || 'CAD')
 }
 function csvEscape(v: unknown) {
   const s = v === null || v === undefined ? '' : String(v)
@@ -148,9 +149,9 @@ function ReviewDialog({ finding, pending, error, onCancel, onDone }: {
 
 function BillsTable({ bills }: { bills: Bill[] }) {
   return (
-    <Table density="compact">
+    <Table density="compact" fit>
       <THead>
-        <Tr className="text-left text-2xs text-fg-muted">
+        <Tr>
           <Th>NC bill</Th>
           <Th>Status</Th>
           <Th>Bill date</Th>
@@ -164,20 +165,22 @@ function BillsTable({ bills }: { bills: Bill[] }) {
       <TBody>
         {bills.map((b) => (
           <Tr key={`${b.bill_no}-${b.supplier_code}`}>
-            <Td className="font-mono">{b.bill_no}</Td>
+            <Td className="whitespace-nowrap font-mono">{b.bill_no}</Td>
             <Td>
               <span className={cn(!b.effective && 'font-medium text-danger-fg')}>{b.status_label}</span>
               {b.dismissed && <span className="ml-1 text-fg-muted">(ignored)</span>}
             </Td>
-            <Td className="font-mono">{day(b.bill_date)}</Td>
+            <Td className="whitespace-nowrap font-mono">{day(b.bill_date)}</Td>
             <Td>
-              <span className="font-mono text-fg-muted">{b.supplier_code}</span> {b.supplier_name}
+              <ClampText className="min-w-40" title={`${b.supplier_code ?? ''} ${b.supplier_name ?? ''}`.trim()}>
+                <span className="font-mono text-fg-muted">{b.supplier_code}</span> {b.supplier_name}
+              </ClampText>
             </Td>
             <Td className={cn('px-2 py-1.5 text-right font-mono tabular-nums',
-                              Number(b.amount) < 0 && 'text-success-fg')}>{money(b.amount)}</Td>
+                              Number(b.amount) < 0 && 'text-success-fg')}>{money(b.amount, b.currency)}</Td>
             <Td className={cn('px-2 py-1.5 text-right font-mono tabular-nums',
-                              Number(b.open) !== 0 && 'font-semibold text-danger-fg')}>{money(b.open)}</Td>
-            <Td align="right" className="font-mono tabular-nums">{money(b.paid_on_bill)}</Td>
+                              Number(b.open) !== 0 && 'font-semibold text-danger-fg')}>{money(b.open, b.currency)}</Td>
+            <Td align="right" className="font-mono tabular-nums">{money(b.paid_on_bill, b.currency)}</Td>
             <Td className="font-mono text-2xs text-fg-muted">
               {b.payment_nos ?? '—'}{b.last_paid && <span className="text-fg-muted"> · {day(b.last_paid)}</span>}
             </Td>
@@ -293,6 +296,7 @@ export default function ApDuplicateInvoicesPage() {
       subtitle="Invoice numbers NC has on more than one payable"
     >
       <div className="mx-auto max-w-7xl">
+        <MirrorBanner mirror={data?.mirror} />
         <div className="mb-5 rounded-lg border border-line bg-surface-subtle px-4 py-3 text-sm leading-relaxed text-fg-secondary">
           <p className="mb-1.5">
             A vendor&rsquo;s invoice number must be unique. NC does not check it, so the same invoice
@@ -329,9 +333,9 @@ export default function ApDuplicateInvoicesPage() {
                 </p>
                 {k === 'exact' && byCcy.map(([ccy, t]) => (
                   <p key={ccy} className="mt-0.5 text-2xs text-fg-muted">
-                    <span className="font-mono">{ccy}</span> billed twice {money(t.extra_amount)}
+                    <span className="font-mono">{ccy}</span> billed twice {money(t.extra_amount, ccy)}
                     {Number(t.open_exposure) > 0 && (
-                      <span className="font-medium text-danger-fg"> · {money(t.open_exposure)} still payable</span>
+                      <span className="font-medium text-danger-fg"> · {money(t.open_exposure, ccy)} still payable</span>
                     )}
                   </p>
                 ))}
@@ -352,7 +356,7 @@ export default function ApDuplicateInvoicesPage() {
           <Input value={search} onChange={(e) => setSearch(e.target.value)}
                  placeholder="Invoice no, supplier, or NC bill no"
                  className="w-72" />
-          {isFetching && <Loader2 className="h-4 w-4 animate-spin text-fg-muted" />}
+          {isFetching && <Spinner className="h-4 w-4 text-fg-muted" />}
           <span className="ml-auto text-xs text-fg-muted">{data ? `${data.total} groups` : ''}</span>
           <Button variant="secondary" size="xs" onClick={exportCsv} disabled={!rows.length}>
             <Download className="h-3.5 w-3.5" /> CSV
@@ -364,17 +368,17 @@ export default function ApDuplicateInvoicesPage() {
             {(error as Error).message}
           </div>
         ) : !data ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+          <LoadingState className="py-10" />
         ) : rows.length === 0 ? (
           <div className="rounded-lg border border-line px-4 py-10 text-center text-sm text-fg-muted">
             {reviewed === 'no' ? 'Nothing left to review here.' : 'No groups.'}
           </div>
         ) : (
           <>
-          <div className="overflow-x-auto rounded-lg border border-line">
-            <Table density="compact">
+          <TableScroll scroll="x" bare className="rounded-lg border border-line">
+            <Table density="compact" fit>
               <THead>
-                <Tr className="text-left text-xs text-fg-muted">
+                <Tr>
                   <Th className="w-6" />
                   <SortTh label="Action" sortKey="action" sort={sort} onSort={onSort} className="px-2.5 py-2 font-medium" />
                   <SortTh label="Invoice no" sortKey="invoice" sort={sort} onSort={onSort} className="px-2.5 py-2 font-medium" />
@@ -410,29 +414,32 @@ export default function ApDuplicateInvoicesPage() {
                             </span>
                           )}
                         </Td>
-                        <Td className="font-mono">{f.invoice_no ?? f.invoice_no_norm}</Td>
+                        <Td className="whitespace-nowrap font-mono">{f.invoice_no ?? f.invoice_no_norm}</Td>
                         <Td>
-                          {f.supplier_code && <span className="font-mono text-xs text-fg-muted">{f.supplier_code} </span>}
-                          {suppliers}
+                          <ClampText className="min-w-40" title={`${f.supplier_code ? f.supplier_code + ' ' : ''}${suppliers}`}>
+                            {f.supplier_code && <span className="font-mono text-xs text-fg-muted">{f.supplier_code} </span>}
+                            {suppliers}
+                          </ClampText>
                         </Td>
                         <Td className="font-mono text-xs">{f.currency}</Td>
-                        <Td align="right" className="font-mono tabular-nums">{money(f.amount)}</Td>
+                        <Td align="right" className="font-mono tabular-nums">{money(f.amount, f.currency)}</Td>
                         <Td align="right" className="font-mono tabular-nums">{f.bill_nos.length}</Td>
                         {showMoney && (
-                          <Td align="right" className="font-mono tabular-nums">{money(f.extra_amount)}</Td>
+                          <Td align="right" className="font-mono tabular-nums">{money(f.extra_amount, f.currency)}</Td>
                         )}
                         {showMoney && (
                           <Td className={cn('px-2.5 py-2 text-right font-mono tabular-nums',
                                             Number(f.open_exposure) > 0 && 'font-semibold text-danger-fg')}>
-                            {money(f.open_exposure)}
+                            {money(f.open_exposure, f.currency)}
                           </Td>
                         )}
                         <Td onClick={(e) => e.stopPropagation()}>
                           {f.review ? (
                             <div className="flex items-center gap-2 text-xs">
-                              <span className="text-fg-secondary" title={f.review.note ?? ''}>
+                              <ClampText className="min-w-32 max-w-56 text-fg-secondary"
+                                         title={[`${reasonLabel[f.review.reason] ?? f.review.reason} · ${f.review.reviewed_by_name ?? '—'} · ${day(f.review.reviewed_at)}`, f.review.note].filter(Boolean).join('\n')}>
                                 {reasonLabel[f.review.reason] ?? f.review.reason} · {f.review.reviewed_by_name ?? '—'} · {day(f.review.reviewed_at)}
-                              </span>
+                              </ClampText>
                               <Button aria-label="Put back on the list" variant="subtle" size="icon-xs" onClick={() => unreview.mutate(f.key)} disabled={unreview.isPending}
                                       title="Put back on the list"
                                      >
@@ -463,8 +470,8 @@ export default function ApDuplicateInvoicesPage() {
                 })}
               </TBody>
             </Table>
-          </div>
-          <ListPager page={page} pageSize={PAGE_SIZE} total={data.total} noun="groups" onPage={setPage} />
+          </TableScroll>
+          <Pagination page={page} pageSize={PAGE_SIZE} total={data.total} noun="groups" onPageChange={setPage} className="mt-3" />
           </>
         )}
       </div>

@@ -9,9 +9,9 @@ day it ships.
 **Buckets are half-open**: `[today, +30)` is `under_30`, `[+30, +60)` is
 `30_to_60`, `[+60, +90)` is `60_to_90`, `[+90, +180)` is `90_to_180`, and `+180`
 and beyond is `over_180`. So no lot can land in two buckets and none can land in
-none. A lot expiring **today** is expired: its shelf life ran out at the start
-of the day, and a screen that calls it "usable for 0 more days" invites somebody
-to use it.
+none. A lot expiring **today** is not expired yet: FR-STK-02 counts it as
+available, and so do the WMS sync's status, the plan and the purchase
+suggestions (ISS-0397).
 
 **A lot with no expiry date gets no bucket at all.** 2,053 of the mirror's 3,532
 lots have none — 1,640 of them packaging, which does not expire. Calling those
@@ -83,7 +83,7 @@ def bucket_for(expiry: date | None, today: date) -> str | None:
     """
     if expiry is None:
         return None
-    if expiry <= today:
+    if expiry < today:
         return "expired"
     for name, days in _THRESHOLDS:
         if expiry < today + timedelta(days=days):
@@ -162,21 +162,19 @@ def bucket_bounds(bucket: str, today: date) -> tuple[date | None, date | None]:
 
     Exists so a CALLER can filter rows to a band without restating the
     thresholds. The frontend used to rebuild these windows from the day counts
-    and was off by one in three of the five bands — `expired` dropped anything
-    expiring today, `30_to_60` dropped anything expiring on exactly day 30, and
-    those lots then appeared in the count on the card and in no table anywhere.
+    and was off by one — `30_to_60` dropped anything expiring on exactly day
+    30, and those lots then appeared in the count on the card and in no table
+    anywhere.
     Deriving them here, from `_THRESHOLDS`, makes that class of bug impossible
     rather than merely fixed.
 
     `None` means unbounded on that side.
     """
     if bucket == "expired":
-        # `bucket_for` calls expiry <= today expired, so the exclusive upper
-        # bound is TOMORROW, not today.
-        return None, today + timedelta(days=1)
-    # The first non-expired band starts the day after today (today itself is
-    # expired); every later band starts exactly where the previous one ended.
-    start = 1
+        return None, today
+    # The first non-expired band starts today (today itself is still
+    # available); every later band starts exactly where the previous one ended.
+    start = 0
     for name, days in _THRESHOLDS:
         if name == bucket:
             return today + timedelta(days=start), today + timedelta(days=days)

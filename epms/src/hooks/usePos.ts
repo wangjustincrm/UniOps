@@ -7,6 +7,7 @@ import {
   type ImportedDetailsBody,
   type PoActionBody,
   type PlaceOrderBody,
+  type ResendPoEmailBody,
   type PoSignoffState,
   type ApiPo,
 } from '@/services/po'
@@ -175,6 +176,18 @@ export function usePlaceOrder(id: string) {
       queryClient.invalidateQueries({ queryKey: ['pos', id] })
       queryClient.invalidateQueries({ queryKey: ['tasks'] })
       queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+    },
+  })
+}
+
+// Resend Email (ISS-0386): sent or not, the PO and its History change.
+export function useResendPoEmail(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: ResendPoEmailBody) => poService.resendEmail(id, body),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['pos'] })
+      queryClient.invalidateQueries({ queryKey: ['pos', id] })
     },
   })
 }

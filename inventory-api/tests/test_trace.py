@@ -104,6 +104,21 @@ def test_no_divergence_when_balances_end_equal():
     assert first_divergence(nc, wms, D(0), TOL) is None
 
 
+def test_divergence_sentences_write_dates_the_company_way():
+    """ISS-0409: dates in page notes read YYYY-MMM-DD, not 2025-12-03."""
+    t = datetime(2025, 12, 3, 10, 0)
+    alone = L("wms", "w1", t, "ship_out", -5, "CASO1")
+    assert trace.describe(alone, []).startswith("WMS 2025-DEC-03: ")
+    nc, wms = L("nc", "n1", t, "purchase_in", 10, "CR1"), L("wms", "w2", t, "purchase_in", 8, "CASN1")
+    nc.pair = wms.pair = 0
+    by_document = [{"tier": 1, "key": "PO1", "nc": [nc], "wms": [wms]}]
+    assert trace.describe(nc, by_document).startswith("2025-DEC-03: ")
+    nc.qty = wms.qty
+    assert trace.describe(nc, by_document).startswith("NC 2025-DEC-03: ")
+    assert trace.describe_doc({"side": "nc", "doc": "CR1", "category": "purchase_in", "time": t,
+                               "qty": D(5), "lines": 2}).startswith("NC 2025-DEC-03: ")
+
+
 @pytest.fixture
 async def seeded(db_session):
     await db_session.execute(insert(NcWarehouse), [
@@ -169,6 +184,7 @@ async def test_trace_refuses_batch_for_no_batch_materials(client, auth_headers, 
     await db_session.commit()
     r = await client.get("/api/v1/trace", params={"material": "CF00AF", "batch": "X"}, headers=auth_headers)
     assert r.status_code == 422
+    assert "by batch on 2026-JAN-01;" in r.json()["detail"]
 
 
 async def test_material_and_batch_options(client, auth_headers, seeded):

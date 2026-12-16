@@ -2,16 +2,18 @@ import { useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useParams, Link } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { useReplaceTab, Checkbox, Select, Textarea, MenuItem, Badge, Card } from '@uniops/shell'
+import { useReplaceTab, Alert, Checkbox, Select, Textarea, MenuItem, Badge, Card, usePickerKeys, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
-import { ArrowLeft, X, Calendar, Search } from 'lucide-react'
+import { ArrowLeft, X, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { FormField } from '@/components/ui/form-field'
 import { DropdownPortal, useAnchorRect } from '@/components/ui/DropdownPortal'
 import { PrLineItems, lineItemsTotal, validateLineItems } from '@/components/pr/PrLineItems'
+import { NO_PRICE_AT_ALL, draftLineErrors, lineErrorsSummary } from '@/components/pr/linePrice'
 import { budgetAccountError } from '@/lib/prBudget'
-import { clearSubmitFailure, errorMessage, peekSubmitFailure } from '@/lib/submitFailure'
+import { clearSubmitFailure, peekSubmitFailure } from '@/lib/submitFailure'
+import { useNotEditableRedirect } from '@/hooks/useNotEditable'
 import { BudgetBalanceWidget, OverBudgetWarning } from '@/components/pr/BudgetBalanceWidget'
 import { useConfig } from '@/hooks/useConfig'
 import { useBudgetOverview, useBalance, useFactors } from '@/hooks/useBudget'
@@ -54,6 +56,8 @@ export default function PrEditPage() {
   const { user } = useAuthStore()
   const { data: config } = useConfig()
   const { data: pr, isLoading } = usePr(id ?? '')
+  // Not draft / returned → back to the PR, which says why (PRD §3.2.2 Guard).
+  const leaving = useNotEditableRedirect(pr?.status, `/pr/${id}`, replaceTab)
   useDocTabTitle(pr?.number && `Edit ${pr.number}`)
   const { data: budgetData } = useBudgetOverview()
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string | undefined>(undefined)
@@ -104,7 +108,7 @@ export default function PrEditPage() {
   const ownerRect = useAnchorRect(ownerOpen, ownerAnchorRef)
   const [ownerQuery, setOwnerQuery] = useState('')
   const [selectedOwner, setSelectedOwner] = useState<ApiUserBrief | null>(null)
-  const { data: ownersData } = useQuery({
+  const { data: ownersData, isFetching: ownersFetching } = useQuery({
     queryKey: ['users', 'directory', ownerQuery],
     queryFn: () => userService.directory({ search: ownerQuery || undefined }),
     enabled: ownerOpen,
@@ -140,7 +144,10 @@ export default function PrEditPage() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   // Why the last Submit was refused — here, or on New PR before it brought
   // the saved draft here (ISS-0166). It used to be shown nowhere.
-  const [submitError, setSubmitError] = useState<string | null>(() => peekSubmitFailure(id))
+  const [submitError, setSubmitError] = useState<string | null>(null)
+  // Why New PR landed here instead of finishing: shown at the top, where it is
+  // seen on arrival — it used to sit in the action bar at the bottom (ISS-0410).
+  const [arrivalNotice] = useState<string | null>(() => peekSubmitFailure(id))
   useEffect(() => { clearSubmitFailure(id) }, [id])
   const [initialized, setInitialized] = useState(false)
 
@@ -151,12 +158,35 @@ export default function PrEditPage() {
   // Only active accounts are selectable; keep the current selection even if it went inactive.
   const ccL2Accounts = (selectedL1Obj?.accounts ?? []).filter((a) => a.is_active || a.code === selectedL2)
 
-  const { data: vendorsData } = useVendors({
+  const { data: vendorsData, isFetching: vendorsFetching } = useVendors({
     active_only: true,
     search: vendorQuery || undefined,
     page_size: 50,
   })
   const vendors = vendorsData?.items ?? []
+
+  // Enter in the vendor / owner search picks the highlighted match, arrows move
+  // it (ISS-0336). Nothing is picked while a search is still loading.
+  const vendorKeys = usePickerKeys(vendors, (v) => {
+    setSelectedVendor(v); setVendorOpen(false); setVendorQuery('')
+  }, {
+    open: vendorOpen && !selectedVendor && !vendorsFetching,
+    // Nothing typed yet: Enter closes the list and picks nothing, so an empty
+    // field never silently takes the first vendor of the whole list.
+    arrowsFirst: !vendorQuery.trim(),
+    onOpen: () => { setVendorOpen(true); if (selectedVendor) setVendorQuery('') },
+    onClose: () => setVendorOpen(false),
+  })
+  const ownerKeys = usePickerKeys(owners, (u) => {
+    setSelectedOwner(u); setOwnerOpen(false); setOwnerQuery('')
+  }, {
+    open: ownerOpen && !ownersFetching,
+    // Nothing typed yet: Enter keeps the current owner instead of replacing it
+    // with the first person in the directory.
+    arrowsFirst: !ownerQuery.trim(),
+    onOpen: () => { setOwnerOpen(true); setOwnerQuery('') },
+    onClose: () => { setOwnerOpen(false); setOwnerQuery('') },
+  })
 
   // ── initialize from PR ─────────────────────────────────────────────────────
   useEffect(() => {
@@ -294,10 +324,16 @@ export default function PrEditPage() {
 
   const handleSaveDraft = async () => {
     if (!title.trim() || !id) return
+    const draftErrs = draftLineErrors(lineItems)
+    if (Object.keys(draftErrs).length > 0) { setLineErrors(draftErrs); return }
+    setSubmitError(null)
     setIsSubmitting(true)
     try {
       await updatePr.mutateAsync({ id, body: buildPayload() })
       replaceTab(`/pr/${id}`)
+    } catch (err) {
+      // A refused save used to say nothing (ISS-0410).
+      setSubmitError(errorText(err, 'The draft could not be saved', (e) => e instanceof Error))
     } finally {
       setIsSubmitting(false)
     }
@@ -311,7 +347,7 @@ export default function PrEditPage() {
     if (procurementType === 6 && !projectCode.trim()) return
     const errs = validateLineItems(lineItems)
     if (Object.keys(errs).length > 0) { setLineErrors(errs); return }
-    if (estimatedAmount === 0) { setLineErrors({ '0': { unitPrice: 'At least one line must have a price' } }); return }
+    if (estimatedAmount === 0) { setLineErrors({ '0': { unitPrice: NO_PRICE_AT_ALL } }); return }
     // Hard-block guard — Submit button is already disabled, but guard the
     // programmatic path in case it's invoked some other way.
     if (isHardBlock) return
@@ -352,13 +388,13 @@ export default function PrEditPage() {
       await prAction.mutateAsync({ action: 'submit' })
       replaceTab(`/pr/${id}`)
     } catch (err) {
-      setSubmitError(errorMessage(err, 'The purchase request could not be submitted'))
+      setSubmitError(errorText(err, 'The purchase request could not be submitted', (e) => e instanceof Error))
     } finally {
       setIsSubmitting(false)
     }
   }
 
-  if (isLoading) {
+  if (isLoading || leaving) {
     return <div className="flex items-center justify-center py-24 text-sm text-fg-muted">Loading…</div>
   }
 
@@ -387,6 +423,7 @@ export default function PrEditPage() {
           <p className="text-sm text-fg-muted">{pr.number} — Type {pr.type}: {TYPE_LABELS[pr.type]}</p>
         </div>
       </div>
+      {arrivalNotice && <Alert tone="danger">{arrivalNotice}</Alert>}
 
       <form onSubmit={handleSubmit} noValidate>
         {/* Same two columns as New PR, so the budget panel sits beside the form
@@ -417,6 +454,8 @@ export default function PrEditPage() {
                   value={selectedVendor ? selectedVendor.name : vendorQuery}
                   onFocus={() => { setVendorOpen(true); if (selectedVendor) setVendorQuery('') }}
                   onChange={(e) => { setVendorQuery(e.target.value); setSelectedVendor(null); setVendorOpen(true) }}
+                  onKeyDown={vendorKeys.onKeyDown}
+                  onClick={vendorKeys.onClick}
                   className="w-full pl-9 pr-3"
                 />
                 {selectedVendor && (
@@ -430,10 +469,11 @@ export default function PrEditPage() {
                 )}
                 {vendorOpen && !selectedVendor && vendorRect && (
                   <>
-                    <DropdownPortal anchorRect={vendorRect} onClose={() => setVendorOpen(false)} className="max-h-56 overflow-y-auto">
-                      {vendors.map((v) => (
+                    <DropdownPortal panelRef={vendorKeys.listRef} anchorRect={vendorRect} onClose={() => setVendorOpen(false)} className="max-h-56 overflow-y-auto">
+                      {vendors.map((v, i) => (
                         <MenuItem
                           key={v.id}
+                          active={i === vendorKeys.active}
                           type="button"
                           onClick={() => { setSelectedVendor(v); setVendorOpen(false); setVendorQuery('') }}
                         >
@@ -633,15 +673,13 @@ export default function PrEditPage() {
 
             {/* Required By */}
             <FormField label="Required By Date" required htmlFor="requiredBy">
-              <div className="relative">
-                <Input
-                  id="requiredBy"
-                  type="date"
-                  value={requiredBy}
-                  onChange={(e) => setRequiredBy(e.target.value)}
-                />
-                <Calendar className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
-              </div>
+              {/* The browser's own date control has its icon (ISS-0400). */}
+              <Input
+                id="requiredBy"
+                type="date"
+                value={requiredBy}
+                onChange={(e) => setRequiredBy(e.target.value)}
+              />
             </FormField>
 
             {/* Service/Project Expected Completion Date — Types 4 and 6.
@@ -650,15 +688,12 @@ export default function PrEditPage() {
             {(procurementType === 4 || procurementType === 6) && (
               <div id="completion-date">
               <FormField label="Service/Project Expected Completion Date" required htmlFor="serviceCompletionDate">
-                <div className="relative">
-                  <Input
-                    id="serviceCompletionDate"
-                    type="date"
-                    value={serviceCompletionDate}
-                    onChange={(e) => setServiceCompletionDate(e.target.value)}
-                  />
-                  <Calendar className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
-                </div>
+                <Input
+                  id="serviceCompletionDate"
+                  type="date"
+                  value={serviceCompletionDate}
+                  onChange={(e) => setServiceCompletionDate(e.target.value)}
+                />
               </FormField>
               </div>
             )}
@@ -699,14 +734,17 @@ export default function PrEditPage() {
                     value={ownerOpen ? ownerQuery : (selectedOwner?.full_name ?? '')}
                     onFocus={() => { setOwnerOpen(true); setOwnerQuery('') }}
                     onChange={(e) => { setOwnerQuery(e.target.value); setOwnerOpen(true) }}
+                    onKeyDown={ownerKeys.onKeyDown}
+                    onClick={ownerKeys.onClick}
                     className="w-full pl-9 pr-3"
                   />
                 </div>
                 {ownerOpen && ownerRect && (
-                  <DropdownPortal anchorRect={ownerRect} onClose={() => { setOwnerOpen(false); setOwnerQuery('') }}>
-                    {owners.map((u) => (
+                  <DropdownPortal panelRef={ownerKeys.listRef} anchorRect={ownerRect} onClose={() => { setOwnerOpen(false); setOwnerQuery('') }}>
+                    {owners.map((u, i) => (
                       <MenuItem
                         key={u.id}
+                        active={i === ownerKeys.active}
                         type="button"
                         className="justify-between"
                         onClick={() => { setSelectedOwner(u); setOwnerOpen(false); setOwnerQuery('') }}
@@ -765,20 +803,25 @@ export default function PrEditPage() {
               </label>
             </div>
           </div>
+        </div>
 
-          {/* Line Items */}
-          <div className="rounded-xl bg-surface shadow-sm p-6">
-            <PrLineItems
-              procurementType={procurementType ?? 2}
-              items={lineItems}
-              onChange={(items) => { setLineItems(items); setLineErrors({}) }}
-              errors={lineErrors}
-            />
-            {Object.keys(lineErrors).length > 0 && (
-              <p className="mt-2 text-xs text-danger-fg">Please fix the errors in the line items above.</p>
-            )}
-          </div>
+        {/* Line Items — across the full page width (under the sidebar too) so
+            its columns are not squeezed and the placeholders are not cut, as
+            on New PR (ISS-0306). */}
+        <div className="lg:col-span-12 rounded-xl bg-surface shadow-sm p-6">
+          <PrLineItems
+            procurementType={procurementType ?? 2}
+            items={lineItems}
+            onChange={(items) => { setLineItems(items); setLineErrors({}) }}
+            errors={lineErrors}
+            currency={currency}
+          />
+          {lineErrorsSummary(lineErrors) && (
+            <p className="mt-2 text-xs text-danger-fg">{lineErrorsSummary(lineErrors)}</p>
+          )}
+        </div>
 
+        <div className="lg:col-span-9 flex flex-col gap-6">
           {/* Attachments */}
           <div className="rounded-xl bg-surface shadow-sm p-6 flex flex-col gap-3">
             <div>
@@ -791,7 +834,7 @@ export default function PrEditPage() {
               isUploading={uploadAttachment.isPending}
               isDeleting={deleteAttachment.isPending}
               onUpload={(file) => uploadAttachment.mutateAsync(file)}
-              onDelete={(attId) => deleteAttachment.mutate(attId)}
+              onDelete={(attId) => deleteAttachment.mutateAsync(attId)}
               onDownload={(att) => { void prAttachmentService.download(id!, att.id, att.filename).catch(() => {}) }}
             />
           </div>
@@ -799,12 +842,12 @@ export default function PrEditPage() {
           {/* Action bar */}
           <Card inset className="flex items-center justify-between px-6 py-4">
             <Link to={`/pr/${id}`}>
-              <Button variant="secondary">Cancel</Button>
+              <Button type="button" variant="secondary">Cancel</Button>
             </Link>
             {submitError && (
               <p role="alert" className="flex-1 mx-4 text-sm text-danger-fg">{submitError}</p>
             )}
-            <div className="flex items-center gap-3">
+            <div data-assistant-clear className="flex items-center gap-3">
               <Button type="button" variant="secondary" disabled={isSubmitting || !title.trim()} onClick={handleSaveDraft}>
                 Save as Draft
               </Button>
@@ -815,7 +858,9 @@ export default function PrEditPage() {
           </Card>
         </div>
 
-        <div className="lg:col-span-3 flex flex-col gap-4">
+        {/* Budget panel — in the first row beside the main column, so the
+            full-width Line Items card can run under it. */}
+        <div className="lg:col-span-3 lg:col-start-10 lg:row-start-1 flex flex-col gap-4">
           {selectedL2 && selectedBudgetAccount && (
             <BudgetBalanceWidget
               data={{

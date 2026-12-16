@@ -1,18 +1,23 @@
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useId, useState, useRef } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Building2, ShieldCheck, CreditCard, Bell, Plus, Pencil, Trash2, X, Check, Eye, EyeOff, CheckCircle2, AlertCircle, Loader2, Download, Upload, ChevronLeft, ChevronRight, FileText, Workflow, ChevronDown, ChevronUp, Database, Ruler, Mail, DatabaseZap, Warehouse } from 'lucide-react'
-import { Button, Checkbox, ChoiceCard, FileInput, Input, Modal as ShellModal, SearchInput, Segmented, Select, Sidebar, SortTh, Switch, TBody, THead, Table, Tabs, Td, Textarea as ShellTextarea, Th, Topbar, Tr, sortParams, type Sort, useSort, useSortableRows, Badge, Card, cardClass, THEMES, setSystemTheme } from '@uniops/shell'
+import { Building2, ShieldCheck, CreditCard, Bell, Plus, Pencil, Trash2, X, Check, Eye, EyeOff, Download, Upload, FileText, Workflow, ChevronDown, ChevronUp, Database, Ruler, Mail, DatabaseZap, Warehouse } from 'lucide-react'
+import { ActionMessage, Button, Checkbox, ChoiceCard, FileInput, FormField, Input, Modal as ShellModal, Pagination, SearchInput, Segmented, Select, Sidebar, SortTh, Spinner, Switch, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, type Sort, useSort, useSortableRows, Badge, Card, cardClass, THEMES, setSystemTheme, roleLabel, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { useRolePermissions } from '@/hooks/useRolePermissions'
 import { adminPageLinks } from '@/components/layout/navConfig'
-import { epmsApi, epmsDownload, epmsUpload, mdmApi } from '@/lib/api'
+import { TopHeader } from '@/components/layout/TopHeader'
+import { usePortalBrand } from '@/hooks/useBranding'
+import { encodeSession, epmsApi, epmsDownload, epmsUpload, mdmApi } from '@/lib/api'
 import { cn, formatDateTime, setDisplayTimeZone } from '@/lib/utils'
+import { parseEmailList } from '@/lib/emailList'
+import { userResyncMessage } from '@/lib/routingResync'
+import { usePortalSidebarCollapsed } from '@/lib/sidebarCollapsed'
 import { UnitsOfMeasure } from './UnitsOfMeasure'
 import { NcSyncSection } from './nc-sync/NcSyncSection'
 import { WmsSyncSection } from './WmsSyncSection'
 import { TaskNotificationPolicies } from './TaskNotificationPolicies'
-import { useConfirmDialog } from '@/components/ConfirmDialog'
+import { useConfirmDialog } from '@uniops/shell'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -103,22 +108,32 @@ const ALL_ROLES = [
   'warehouse_staff','ap_clerk','finance_manager','finance_bp','cfo','auditor',
   'vendor_manager','system_admin',
 ]
-const ROLE_LABELS: Record<string,string> = {
-  requester:'Requester', dept_manager:'Dept Manager', gm:'GM', opm:'OPM',
-  procurement_officer:'Procurement Officer', procurement_manager:'Procurement Manager',
-  warehouse_staff:'Warehouse Staff', ap_clerk:'AP Clerk', finance_manager:'Finance Manager',
-  finance_bp:'Finance BP', cfo:'CFO', auditor:'Auditor', vendor_manager:'Vendor Manager',
-  erp_pa_officer:'ERP PA Officer',
-  payment_officer:'Payment Officer',
-  finance_director:'Finance Director',
-  hr:'HR',
-  system_admin:'System Admin',
+// User Management's primary-role picker and role filter: the roles above plus
+// Department Admin (PORTAL.md USR-006 — this selector omits only Finance Director,
+// Payment Officer and ERP PA Officer). ALL_ROLES itself still drives the Role
+// Shared Mailboxes list, unchanged here.
+const USER_ROLES = ['requester', 'dept_admin', ...ALL_ROLES.slice(1)]
+// Role labels: PORTAL.md section 4.2, from the one shared table in @uniops/shell
+// (roleLabel), the same names as Access Control and every module header (ISS-0307).
+
+/** The Edit User role picker's options: USER_ROLES, plus the edited user's
+ * current primary role when it is not one of them (e.g. Director / Supervisor,
+ * PORTAL.md §4.2 "not normally assigned"; ISS-0293). Without it the browser
+ * shows the first option, Requester, while the form still holds the real
+ * role — the admin cannot see what will be saved. Saving it unchanged is
+ * accepted by the API; it is never offered to anyone who does not hold it. */
+function userRoleOptions(currentRole?: string): { value: string; label: string }[] {
+  const options = USER_ROLES.map((r) => ({ value: r, label: roleLabel(r) }))
+  if (currentRole && !USER_ROLES.includes(currentRole)) {
+    options.unshift({ value: currentRole, label: `${roleLabel(currentRole)} (current role)` })
+  }
+  return options
 }
 
 // ── Shared UI helpers ─────────────────────────────────────────────────────────
 
 /** Header-cell classes shared by the admin list tables below. */
-const ADMIN_TH = 'px-4 py-3 text-left text-xs font-medium text-fg-muted'
+const ADMIN_TH = 'py-3 text-left text-xs font-medium text-fg-muted'
 
 /** Copy `{ sort, dir }` (or nothing) onto a list's query string. */
 function setSortQs<K extends string>(qs: URLSearchParams, sort: Sort<K> | null) {
@@ -126,37 +141,11 @@ function setSortQs<K extends string>(qs: URLSearchParams, sort: Sort<K> | null) 
   if (p.sort) { qs.set('sort', p.sort); qs.set('dir', p.dir ?? 'asc') }
 }
 
-function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
+function SaveButton({ loading, form }: { loading: boolean; form?: string }) {
   return (
-    <div>
-      <label className="mb-1 block text-xs font-medium text-fg-secondary">{label}</label>
-      {children}
-      {hint && <p className="mt-1 text-2xs text-fg-muted">{hint}</p>}
-    </div>
-  )
-}
-// The panel's form controls are the Shell's; these keep the old local names.
-function Textarea({ className, ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <ShellTextarea className={cn('resize-none', className)} {...props} />
-}
-function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
-  return <Switch size="sm" checked={checked} onCheckedChange={onChange} />
-}
-function SaveButton({ loading }: { loading: boolean }) {
-  return (
-    <Button size="md" type="submit" disabled={loading}
-     >
-      {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+    <Button size="md" type="submit" form={form} disabled={loading} loading={loading} icon={<Check className="h-4 w-4" />}>
       {loading ? 'Saving…' : 'Save Changes'}
     </Button>
-  )
-}
-function Toast({ ok, msg }: { ok: boolean; msg: string }) {
-  return (
-    <div className={cn('flex items-center gap-2 rounded-lg px-3 py-2 text-sm', ok ? 'bg-success-soft text-success-fg' : 'bg-danger-soft text-danger-fg')}>
-      {ok ? <CheckCircle2 className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
-      {msg}
-    </div>
   )
 }
 function SectionHeader({ title, description }: { title: string; description: string }) {
@@ -210,7 +199,12 @@ function CompanySettings() {
   const dlg = useConfirmDialog()
   const { data: cfg, isLoading } = useConfig()
   const save = useSaveConfig()
-  const [form, setForm] = useState({ name: '', tagline: '', delivery_address: '' })
+  // undefined = not touched (show the saved value). tagline '' = cleared (the
+  // Portal then shows its built-in tagline, LP-003; a blank module tagline uses
+  // the Portal one, §5.2). Name and delivery address may be emptied while
+  // editing but are required on Save (PORTAL §5.2, EPMS PO-007; ISS-0431).
+  const [form, setForm] = useState<{ name?: string; tagline?: string; delivery_address?: string }>({})
+  const [fieldErrors, setFieldErrors] = useState<{ name?: string; delivery_address?: string }>({})
   const [timeZone, setTimeZone] = useState<string | undefined>(undefined) // undefined = not touched
   const [defaultTheme, setDefaultTheme] = useState<string | undefined>(undefined) // undefined = not touched
   const [logoDataUrl, setLogoDataUrl] = useState<string | null | undefined>(undefined) // undefined = not touched
@@ -220,14 +214,16 @@ function CompanySettings() {
   const [moduleTaglines, setModuleTaglines] = useState<Record<string, string> | undefined>(undefined)
   const [toast, setToast] = useState<{ ok: boolean; msg: string } | null>(null)
 
-  const f = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+  const f = (k: 'name' | 'delivery_address') => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     setForm((p) => ({ ...p, [k]: e.target.value }))
+    setFieldErrors((p) => ({ ...p, [k]: undefined }))
+  }
 
-  const values = cfg ? {
-    name:             form.name             || cfg.name,
-    tagline:          form.tagline          || cfg.tagline,
-    delivery_address: form.delivery_address || cfg.delivery_address,
-  } : form
+  const values = {
+    name:             form.name             ?? cfg?.name             ?? '',
+    tagline:          cfg ? (form.tagline ?? cfg.tagline) : (form.tagline ?? ''),
+    delivery_address: form.delivery_address ?? cfg?.delivery_address ?? '',
+  }
 
   const currentLogo     = logoDataUrl  !== undefined ? logoDataUrl  : cfg?.logo_data_url  ?? null
   const currentFileName = logoFileName !== undefined ? logoFileName : cfg?.logo_file_name ?? null
@@ -267,6 +263,12 @@ function CompanySettings() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    const missing = {
+      name: values.name.trim() ? undefined : 'Company name is required.',
+      delivery_address: values.delivery_address.trim() ? undefined : 'Delivery address is required.',
+    }
+    setFieldErrors(missing)
+    if (missing.name || missing.delivery_address) return
     // Asked in-page (was the browser's confirm).
     if (zoneChanged && !(await dlg.confirm({
       title: 'Change time zone',
@@ -303,7 +305,7 @@ function CompanySettings() {
       <SectionHeader title="Company Settings" description="Organization name, tagline, delivery address, time zone, default theme and logo used across all modules." />
 
       {/* Logo */}
-      <Field label="Company Logo" hint="PNG or JPG, recommended 200×60 px. Shown on login page and PDF documents.">
+      <FormField label="Company Logo" hint="PNG or JPG, recommended 200×60 px. Shown on login page and PDF documents.">
         <div className="flex items-center gap-4 mt-1">
           {/* Preview */}
           <div className="flex h-16 w-36 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-subtle overflow-hidden">
@@ -330,9 +332,9 @@ function CompanySettings() {
             )}
           </div>
         </div>
-      </Field>
+      </FormField>
 
-      <Field label="Company Name"><Input value={values.name} onChange={f('name')} required /></Field>
+      <FormField label="Company Name" required error={fieldErrors.name}><Input value={values.name} onChange={f('name')} /></FormField>
 
       {/* Per-module taglines — shared logo + name, but each module shows its own tagline */}
       <div className="flex flex-col gap-3">
@@ -342,30 +344,30 @@ function CompanySettings() {
           Leave a module blank to reuse the Portal tagline.
         </p>
         {MODULE_TAGLINE_KEYS.map((m) => (
-          <Field key={m.key} label={`${m.label} Tagline`}>
+          <FormField key={m.key} label={`${m.label} Tagline`}>
             <Input value={taglineFor(m.key)} onChange={(e) => setTaglineFor(m.key, e.target.value)} />
-          </Field>
+          </FormField>
         ))}
       </div>
-      <Field label="Delivery Address" hint="Default delivery address on purchase orders.">
-        <Textarea rows={3} value={values.delivery_address} onChange={f('delivery_address')} />
-      </Field>
-      <Field label="Time Zone"
+      <FormField label="Delivery Address" required error={fieldErrors.delivery_address} hint="Default delivery address on purchase orders.">
+        <Textarea className="resize-none" rows={3} value={values.delivery_address} onChange={f('delivery_address')} />
+      </FormField>
+      <FormField label="Time Zone"
         hint="The plant's time zone. Every module uses it for times on screen, in PDFs and emails, for today's date, accounting periods, document-number dates and the hour daily reminders run. Daylight saving is applied automatically.">
         <Select value={currentTimeZone} onChange={(e) => setTimeZone(e.target.value)}
           className="w-full">
           {zoneOptions.map((z) => <option key={z} value={z}>{zoneLabel(z)}</option>)}
         </Select>
-      </Field>
-      <Field label="Default Theme"
+      </FormField>
+      <FormField label="Default Theme"
         hint="The look every module uses for people who have not picked their own theme in their user menu (top right). Each person can still choose another one for themselves.">
         <Select value={currentTheme} onChange={(e) => setDefaultTheme(e.target.value)} className="w-full">
           {THEMES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
         </Select>
-      </Field>
+      </FormField>
       <div className="flex items-center gap-3">
         <SaveButton loading={save.isPending} />
-        {toast && <Toast {...toast} />}
+        {toast && <ActionMessage tone={toast.ok ? 'success' : 'error'} onDismiss={() => setToast(null)}>{toast.msg}</ActionMessage>}
       </div>
       {dlg.dialog}
     </form>
@@ -378,11 +380,11 @@ function SecuritySettings() {
   const { data: cfg, isLoading } = useConfig()
   const save = useSaveConfig()
   const [mfa, setMfa] = useState<boolean | null>(null)
-  const [expiry, setExpiry] = useState<string>('')
+  const [expiry, setExpiry] = useState<string | undefined>(undefined) // undefined = not touched; '' = never (PWD-002)
   const [toast, setToast] = useState<{ ok: boolean; msg: string } | null>(null)
 
   const mfaVal = mfa ?? cfg?.mfa_enabled ?? false
-  const expiryVal = expiry !== '' ? expiry : (cfg?.password_expiry_days?.toString() ?? '')
+  const expiryVal = expiry ?? (cfg?.password_expiry_days?.toString() ?? '')
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -410,18 +412,18 @@ function SecuritySettings() {
             <p className="text-sm font-medium text-fg">Multi-Factor Authentication</p>
             <p className="text-xs text-fg-muted mt-0.5">Require TOTP for all user accounts.</p>
           </div>
-          <Toggle checked={mfaVal} onChange={setMfa} />
+          <Switch size="sm" checked={mfaVal} onCheckedChange={setMfa} />
         </div>
       </div>
 
-      <Field label="Password Expiry (days)" hint="Leave blank to disable expiry.">
+      <FormField label="Password Expiry (days)" hint="Leave blank to disable expiry.">
         <Input type="number" min="1" max="365" value={expiryVal}
           onChange={(e) => setExpiry(e.target.value)} placeholder="90" />
-      </Field>
+      </FormField>
 
       <div className="flex items-center gap-3">
         <SaveButton loading={save.isPending} />
-        {toast && <Toast {...toast} />}
+        {toast && <ActionMessage tone={toast.ok ? 'success' : 'error'} onDismiss={() => setToast(null)}>{toast.msg}</ActionMessage>}
       </div>
     </form>
   )
@@ -431,6 +433,7 @@ function SecuritySettings() {
 
 export function DepartmentManagement() {
   const dlg = useConfirmDialog()
+  const deptFormId = useId()
   const [listError, setListError] = useState('')
   // Source of truth lives in mdm-api (master-data service). The shared Postgres
   // DB means epms-api / budget-api still read the same physical rows.
@@ -466,11 +469,11 @@ export function DepartmentManagement() {
   }
 
   // Asked in-page; a refusal shows above the table (both were browser pop-ups).
-  const handleDelete = async (id: string) => {
-    if (!(await dlg.confirm({ title: 'Delete department', message: 'Delete this department?', confirmLabel: 'Delete' }))) return
+  const handleDelete = async (d: ApiDepartment) => {
+    if (!(await dlg.confirm({ title: 'Delete department', message: `Delete department ${d.code} — ${d.name}?`, confirmLabel: 'Delete' }))) return
     setListError('')
     try {
-      await mdmApi.delete(`/departments/${id}`)
+      await mdmApi.delete(`/departments/${d.id}`)
       qc.invalidateQueries({ queryKey: ['portal-departments'] })
     } catch (err: any) { setListError(err.message) }
   }
@@ -484,7 +487,7 @@ export function DepartmentManagement() {
           <Plus className="h-4 w-4" />Add Department
         </Button>
       </div>
-      {listError && <div className="mb-4"><Toast ok={false} msg={listError} /></div>}
+      {listError && <div className="mb-4"><ActionMessage tone="error" onDismiss={() => setListError('')}>{listError}</ActionMessage></div>}
       {dlg.dialog}
       <Card className="overflow-hidden">
         {isLoading ? (
@@ -492,52 +495,54 @@ export function DepartmentManagement() {
         ) : !data?.items.length ? (
           <div className="py-10 text-center text-sm text-fg-muted">No departments yet.</div>
         ) : (
-          <Table>
+          <TableScroll scroll="x" bare>
+          <Table fit>
             <THead>
               <Tr>
                 <SortTh label="Code" sortKey="code" sort={depts.sort} onSort={depts.onSort} className={ADMIN_TH} />
                 <SortTh label="Name" sortKey="name" sort={depts.sort} onSort={depts.onSort} className={ADMIN_TH} />
                 <SortTh label="Status" sortKey="status" sort={depts.sort} onSort={depts.onSort} className={ADMIN_TH} />
-                <Th className={ADMIN_TH} />
+                <Th pin="end" className={ADMIN_TH} />
               </Tr>
             </THead>
             <TBody>
               {depts.rows.map((d, i) => (
                 <Tr key={d.id} className={cn('border-b border-line-subtle', i === depts.rows.length - 1 && 'border-b-0')}>
                   <Td className="font-mono text-xs text-fg-secondary">{d.code}</Td>
-                  <Td className="font-medium text-fg">{d.name}</Td>
+                  <Td className="font-medium text-fg"><ClampText className="min-w-40">{d.name}</ClampText></Td>
                   <Td>
                     <Badge size="sm" variant={d.is_active ? 'success' : 'neutral'}>
                       {d.is_active ? 'Active' : 'Inactive'}
                     </Badge>
                   </Td>
-                  <Td>
-                    <div className="flex items-center justify-end gap-1">
+                  <Td pin="end">
+                    <TableActions align="end" className="gap-1">
                       <Button aria-label="Edit" variant="subtle" size="icon-sm" onClick={() => openEdit(d)}><Pencil className="h-3.5 w-3.5" /></Button>
-                      <Button variant="danger-ghost" size="icon-sm" aria-label="Remove" onClick={() => handleDelete(d.id)}><Trash2 className="h-3.5 w-3.5" /></Button>
-                    </div>
+                      <Button variant="danger-ghost" size="icon-sm" aria-label="Remove" onClick={() => handleDelete(d)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                    </TableActions>
                   </Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
+          </TableScroll>
         )}
       </Card>
 
       {modal && (
-        <ShellModal open onClose={() => setModal(null)} title={modal.mode === 'create' ? 'Add Department' : 'Edit Department'} closeOnEscape={false} size="full" className="max-w-sm">
-          <form onSubmit={handleSave} className="flex flex-col gap-4">
-            <Field label="Code"><Input value={form.code} onChange={(e) => setForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} placeholder="DEPT-001" required /></Field>
-            <Field label="Name"><Input value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} placeholder="Department name" required /></Field>
+        <ShellModal open onClose={() => setModal(null)} title={modal.mode === 'create' ? 'Add Department' : 'Edit Department'} closeOnEscape={false} size="full" className="max-w-sm"
+          footer={<>
+            <Button variant="secondary" size="md" type="button" onClick={() => setModal(null)}>Cancel</Button>
+            <SaveButton loading={saving} form={deptFormId} />
+          </>}>
+          <form id={deptFormId} onSubmit={handleSave} className="flex flex-col gap-4">
+            <FormField label="Code"><Input value={form.code} onChange={(e) => setForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))} placeholder="DEPT-001" required /></FormField>
+            <FormField label="Name"><Input value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} placeholder="Department name" required /></FormField>
             <div className="flex items-center justify-between">
               <span className="text-sm text-fg-secondary">Active</span>
-              <Toggle checked={form.is_active} onChange={(v) => setForm((p) => ({ ...p, is_active: v }))} />
+              <Switch size="sm" checked={form.is_active} onCheckedChange={(v) => setForm((p) => ({ ...p, is_active: v }))} />
             </div>
-            {error && <Toast ok={false} msg={error} />}
-            <div className="flex justify-end gap-2 border-t border-line-subtle pt-3">
-              <Button variant="secondary" size="md" type="button" onClick={() => setModal(null)}>Cancel</Button>
-              <SaveButton loading={saving} />
-            </div>
+            {error && <ActionMessage tone="error" onDismiss={() => setError('')}>{error}</ActionMessage>}
           </form>
         </ShellModal>
       )}
@@ -553,7 +558,10 @@ interface ImportResult { created: number; updated: number; errors: string[] }
 
 export function UserManagement() {
   const dlg = useConfirmDialog()
+  const userFormId = useId()
   const [listError, setListError] = useState('')
+  // What the last save did to documents awaiting approval (ROLE-004).
+  const [listNotice, setListNotice] = useState<ReturnType<typeof userResyncMessage>>(null)
   const qc = useQueryClient()
 
   // ── Filters + pagination ──
@@ -587,9 +595,6 @@ export function UserManagement() {
   })
 
   const total = data?.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
-  const rangeStart = (page - 1) * PAGE_SIZE + 1
-  const rangeEnd = Math.min(page * PAGE_SIZE, total)
 
   // Reset to page 1 when filters change
   const handleSearch = (v: string) => { setSearch(v); setPage(1) }
@@ -633,11 +638,15 @@ export function UserManagement() {
   }
 
   const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault(); setError(''); setSaving(true)
+    e.preventDefault(); setError(''); setSaving(true); setListNotice(null)
     try {
       const body: any = { email: form.email, full_name: form.full_name, role: form.role, department_id: form.department_id || null, supervisor_id: form.supervisor_id || null, is_active: form.is_active, teams_account: form.teams_account || null }
       if (modal?.mode === 'create') { body.password = form.password; body.erp_person_code = form.erp_person_code.trim(); await epmsApi.post('/users', body) }
-      else { if (form.password) body.password = form.password; body.erp_person_code = form.erp_person_code.trim(); await epmsApi.patch(`/users/${modal?.user?.id}`, body) }
+      else {
+        if (form.password) body.password = form.password; body.erp_person_code = form.erp_person_code.trim()
+        const res = await epmsApi.patch<{ routing_resync?: string | null }>(`/users/${modal?.user?.id}`, body)
+        setListNotice(userResyncMessage(res?.routing_resync))
+      }
       qc.invalidateQueries({ queryKey: ['portal-users'] })
       qc.invalidateQueries({ queryKey: ['staff'] })
       closeModal()
@@ -646,10 +655,10 @@ export function UserManagement() {
 
   // Asked in-page; refusals of deactivate / export / import show above the
   // table (all were browser pop-ups).
-  const handleDelete = async (id: string) => {
-    if (!(await dlg.confirm({ title: 'Deactivate user', message: 'Deactivate this user?', confirmLabel: 'Deactivate' }))) return
+  const handleDelete = async (u: ApiUser) => {
+    if (!(await dlg.confirm({ title: 'Deactivate user', message: `Deactivate ${u.full_name} (${u.email})?`, confirmLabel: 'Deactivate' }))) return
     setListError('')
-    try { await epmsApi.delete(`/users/${id}`); qc.invalidateQueries({ queryKey: ['portal-users'] }) }
+    try { await epmsApi.delete(`/users/${u.id}`); qc.invalidateQueries({ queryKey: ['portal-users'] }) }
     catch (err: any) { setListError(err.message) }
   }
 
@@ -705,7 +714,7 @@ export function UserManagement() {
         <Select value={roleFilter} onChange={(e) => handleRole(e.target.value)}
          >
           <option value="">All roles</option>
-          {ALL_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
+          {USER_ROLES.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
         </Select>
 
         <div className="flex items-center gap-2 ml-auto">
@@ -721,15 +730,15 @@ export function UserManagement() {
             cn(cardClass({ inset: true }), 'flex cursor-pointer items-center gap-1.5 px-3 py-2 text-sm font-medium text-fg-secondary hover:bg-surface-subtle transition-colors'),
             importing && 'opacity-60 cursor-not-allowed',
           )}>
-            {importing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+            {importing ? <Spinner className="text-current" /> : <Upload className="h-4 w-4" />}
             Import
             <FileInput ref={importRef} accept=".csv,text/csv" className="hidden" onChange={handleImport} disabled={importing} />
           </label>
 
           {/* Export */}
           <Button variant="secondary" size="md" onClick={handleExport} disabled={exporting}
+            loading={exporting} icon={<Download className="h-4 w-4" />}
            >
-            {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
             Export
           </Button>
 
@@ -747,7 +756,8 @@ export function UserManagement() {
         </div>
       </div>
 
-      {listError && <div className="mb-4"><Toast ok={false} msg={listError} /></div>}
+      {listError && <div className="mb-4"><ActionMessage tone="error" onDismiss={() => setListError('')}>{listError}</ActionMessage></div>}
+      {listNotice && <div className="mb-4"><ActionMessage tone={listNotice.tone} onDismiss={() => setListNotice(null)}>{listNotice.text}</ActionMessage></div>}
       {dlg.dialog}
 
       {/* Import result */}
@@ -778,7 +788,8 @@ export function UserManagement() {
         ) : !data?.items.length ? (
           <div className="py-10 text-center text-sm text-fg-muted">No users found.</div>
         ) : (
-          <Table>
+          <TableScroll scroll="x" bare>
+          <Table fit>
             <THead>
               <Tr>
                 <SortTh label="Name / Email" sortKey="full_name" sort={userSort} onSort={onUserSort} className={ADMIN_TH} />
@@ -786,78 +797,45 @@ export function UserManagement() {
                 <SortTh label="Department" sortKey="department" sort={userSort} onSort={onUserSort} className={ADMIN_TH} />
                 <SortTh label="ERP Code" sortKey="erp_person_code" sort={userSort} onSort={onUserSort} className={ADMIN_TH} />
                 <SortTh label="Status" sortKey="status" sort={userSort} onSort={onUserSort} className={ADMIN_TH} />
-                <Th className={ADMIN_TH} />
+                <Th pin="end" className={ADMIN_TH} />
               </Tr>
             </THead>
             <TBody>
               {data.items.map((u, i) => (
                 <Tr key={u.id} className={cn('border-b border-line-subtle', i === data.items.length - 1 && 'border-b-0')}>
                   <Td>
-                    <p className="font-medium text-fg">{u.full_name}</p>
-                    <p className="text-2xs text-fg-muted">{u.email}</p>
+                    <ClampText className="min-w-40 font-medium text-fg">{u.full_name}</ClampText>
+                    <ClampText className="min-w-40 text-2xs text-fg-muted">{u.email}</ClampText>
                   </Td>
                   <Td>
                     <Badge variant="accent" size="sm">
-                      {ROLE_LABELS[u.role] ?? u.role}
+                      {roleLabel(u.role)}
                     </Badge>
                   </Td>
-                  <Td className="text-xs text-fg-muted">{u.department_name ?? '—'}</Td>
+                  <Td className="text-xs text-fg-muted"><ClampText className="min-w-28">{u.department_name ?? '—'}</ClampText></Td>
                   <Td className="font-mono text-xs text-fg-muted">{u.erp_person_code ?? '—'}</Td>
                   <Td>
                     <Badge size="sm" variant={u.is_active ? 'success' : 'neutral'}>
                       {u.is_active ? 'Active' : 'Inactive'}
                     </Badge>
                   </Td>
-                  <Td>
-                    <div className="flex items-center justify-end gap-1">
+                  <Td pin="end">
+                    <TableActions align="end" className="gap-1">
                       <Button aria-label="Edit" variant="subtle" size="icon-sm" onClick={() => openEdit(u)}><Pencil className="h-3.5 w-3.5" /></Button>
-                      <Button variant="danger-ghost" size="icon-sm" aria-label="Remove" onClick={() => handleDelete(u.id)}><Trash2 className="h-3.5 w-3.5" /></Button>
-                    </div>
+                      <Button variant="danger-ghost" size="icon-sm" aria-label="Remove" onClick={() => handleDelete(u)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                    </TableActions>
                   </Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
+          </TableScroll>
         )}
 
         {/* Pagination footer */}
         {total > 0 && (
-          <div className="flex items-center justify-between border-t border-line-subtle px-4 py-3">
-            <span className="text-xs text-fg-muted">
-              {total === 0 ? 'No users' : `${rangeStart}–${rangeEnd} of ${total} users`}
-            </span>
-            <div className="flex items-center gap-1">
-              <Button aria-label="Previous page" variant="secondary" size="icon-xs"
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                disabled={page === 1}
-               
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </Button>
-              {Array.from({ length: totalPages }, (_, i) => i + 1)
-                .filter((p) => p === 1 || p === totalPages || Math.abs(p - page) <= 1)
-                .reduce<(number | '…')[]>((acc, p, i, arr) => {
-                  if (i > 0 && p - (arr[i - 1] as number) > 1) acc.push('…')
-                  acc.push(p); return acc
-                }, [])
-                .map((p, i) =>
-                  p === '…'
-                    ? <span key={`e${i}`} className="px-1 text-xs text-fg-muted">…</span>
-                    : <Button key={p} size="xs" variant={page === p ? 'primary' : 'secondary'}
-                        aria-current={page === p ? 'page' : undefined}
-                        onClick={() => setPage(p as number)} className="min-w-7 px-2">
-                        {p}
-                      </Button>
-                )}
-              <Button aria-label="Next page" variant="secondary" size="icon-xs"
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                disabled={page === totalPages}
-               
-              >
-                <ChevronRight className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          </div>
+          <Pagination page={page} pageSize={PAGE_SIZE} total={total} onPageChange={setPage} noun="users"
+            className="border-t border-line-subtle px-4 py-3" />
         )}
       </Card>
 
@@ -866,25 +844,29 @@ export function UserManagement() {
 
       {/* Edit / Create modal */}
       {modal && (
-        <ShellModal open onClose={closeModal} title={modal.mode === 'create' ? 'Add User' : 'Edit User'} closeOnEscape={false} size="full" className="max-w-md">
-          <form onSubmit={handleSave} className="flex flex-col gap-4">
+        <ShellModal open onClose={closeModal} title={modal.mode === 'create' ? 'Add User' : 'Edit User'} closeOnEscape={false} size="full" className="max-w-md"
+          footer={<>
+            <Button variant="secondary" size="md" type="button" onClick={closeModal}>Cancel</Button>
+            <SaveButton loading={saving} form={userFormId} />
+          </>}>
+          <form id={userFormId} onSubmit={handleSave} className="flex flex-col gap-4">
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Full Name"><Input value={form.full_name} onChange={(e) => setForm((p) => ({ ...p, full_name: e.target.value }))} required /></Field>
-              <Field label="Email"><Input type="email" value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} required /></Field>
-              <Field label="Role">
+              <FormField label="Full Name"><Input value={form.full_name} onChange={(e) => setForm((p) => ({ ...p, full_name: e.target.value }))} required /></FormField>
+              <FormField label="Email"><Input type="email" value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} required /></FormField>
+              <FormField label="Role">
                 <Select value={form.role} onChange={(e) => setForm((p) => ({ ...p, role: e.target.value }))}
                   className="w-full">
-                  {ALL_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
+                  {userRoleOptions(modal.mode === 'edit' ? modal.user?.role : undefined).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </Select>
-              </Field>
-              <Field label="Department">
+              </FormField>
+              <FormField label="Department">
                 <Select value={form.department_id} onChange={(e) => setForm((p) => ({ ...p, department_id: e.target.value, supervisor_id: '' }))}
                   className="w-full">
                   <option value="">— None —</option>
                   {depts?.items.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                 </Select>
-              </Field>
-              <Field label="Supervisor">
+              </FormField>
+              <FormField label="Supervisor" className="col-span-2">
                 <Select value={form.supervisor_id} onChange={(e) => setForm((p) => ({ ...p, supervisor_id: e.target.value }))}
                   disabled={!form.department_id}
                   className="w-full">
@@ -893,8 +875,8 @@ export function UserManagement() {
                     .filter((u) => u.id !== modal.user?.id && !!form.department_id && u.department_id === form.department_id)
                     .map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}
                 </Select>
-              </Field>
-              <Field label={modal.mode === 'create' ? 'Password *' : 'New Password (leave blank to keep)'}>
+              </FormField>
+              <FormField label={modal.mode === 'create' ? 'Password *' : 'New Password (leave blank to keep)'}>
                 <div className="relative">
                   <Input type={showPwd ? 'text' : 'password'} value={form.password}
                     onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))}
@@ -904,27 +886,23 @@ export function UserManagement() {
                     {showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </Button>
                 </div>
-              </Field>
-              <Field label="Teams Account">
+              </FormField>
+              <FormField label="Teams Account">
                 <Input value={form.teams_account} onChange={(e) => setForm((p) => ({ ...p, teams_account: e.target.value }))} placeholder="user@teams.example.com" />
-              </Field>
-              <Field label={modal.mode === 'create' ? 'ERP Code *' : 'ERP Code'}>
+              </FormField>
+              <FormField label={modal.mode === 'create' ? 'ERP Code *' : 'ERP Code'}>
                 <Input value={form.erp_person_code}
                   onChange={(e) => setForm((p) => ({ ...p, erp_person_code: e.target.value }))}
                   readOnly={!!fromEmployee && modal.mode === 'create'}
                   required={modal.mode === 'create'}
                   placeholder="e.g. EMP00123" />
-              </Field>
+              </FormField>
             </div>
             <div className="flex items-center justify-between">
               <span className="text-sm text-fg-secondary">Active</span>
-              <Toggle checked={form.is_active} onChange={(v) => setForm((p) => ({ ...p, is_active: v }))} />
+              <Switch size="sm" checked={form.is_active} onCheckedChange={(v) => setForm((p) => ({ ...p, is_active: v }))} />
             </div>
-            {error && <Toast ok={false} msg={error} />}
-            <div className="flex justify-end gap-2 border-t border-line-subtle pt-3">
-              <Button variant="secondary" size="md" type="button" onClick={closeModal}>Cancel</Button>
-              <SaveButton loading={saving} />
-            </div>
+            {error && <ActionMessage tone="error" onDismiss={() => setError('')}>{error}</ActionMessage>}
           </form>
         </ShellModal>
       )}
@@ -974,13 +952,13 @@ function CurrencySettings() {
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5 max-w-lg">
       <SectionHeader title="Currency Settings" description="Default currency and enabled currencies apply to all financial modules." />
-      <Field label="Default Currency">
+      <FormField label="Default Currency">
         <Select value={currDefault} onChange={(e) => setDefaultCurrency(e.target.value)}
           className="w-full">
           {allCurrencies.map((c) => <option key={c} value={c}>{c}</option>)}
         </Select>
-      </Field>
-      <Field label="Enabled Currencies" hint="Only enabled currencies appear in transaction forms.">
+      </FormField>
+      <FormField label="Enabled Currencies" hint="Only enabled currencies appear in transaction forms.">
         <div className="grid grid-cols-4 gap-2 mt-1">
           {allCurrencies.map((c) => {
             const on = currEnabled.includes(c)
@@ -992,10 +970,10 @@ function CurrencySettings() {
             )
           })}
         </div>
-      </Field>
+      </FormField>
       <div className="flex items-center gap-3">
         <SaveButton loading={save.isPending} />
-        {toast && <Toast {...toast} />}
+        {toast && <ActionMessage tone={toast.ok ? 'success' : 'error'} onDismiss={() => setToast(null)}>{toast.msg}</ActionMessage>}
       </div>
     </form>
   )
@@ -1019,7 +997,8 @@ function NotificationSettings() {
   const [serviceGrDryRun, setServiceGrDryRun] = useState<boolean | null>(null)
   const [mailboxes, setMailboxes] = useState<Record<string, string> | null>(null)
   const [mailboxError, setMailboxError] = useState<string | null>(null)
-  const [smtp, setSmtp] = useState({ host: '', port: '', user: '', password: '', from: '', use_tls: true })
+  // use_tls null = not touched on this visit: show and keep the saved value (ISS-0414).
+  const [smtp, setSmtp] = useState<{ host: string; port: string; user: string; password: string; from: string; use_tls: boolean | null }>({ host: '', port: '', user: '', password: '', from: '', use_tls: null })
   const [showPwd, setShowPwd] = useState(false)
   const [testEmail, setTestEmail] = useState('')
   const [testing, setTesting] = useState(false)
@@ -1060,7 +1039,8 @@ function NotificationSettings() {
     user:     smtp.user     || cfg?.smtp_user || '',
     password: smtp.password || cfg?.smtp_password || '',
     from:     smtp.from     || cfg?.smtp_from || '',
-    use_tls:  smtp.use_tls  ?? cfg?.smtp_use_tls ?? true,
+    // Not saved yet: off, as the mail service's own default (SMTP_USE_TLS).
+    use_tls:  smtp.use_tls  ?? cfg?.smtp_use_tls ?? false,
   }
 
   const CHANNELS = [
@@ -1075,7 +1055,7 @@ function NotificationSettings() {
     const invalid = Object.entries(mailboxesVal)
       .find(([, addr]) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr))
     if (invalid) {
-      setMailboxError(`Invalid shared mailbox address for ${ROLE_LABELS[invalid[0]] ?? invalid[0]}: "${invalid[1]}"`)
+      setMailboxError(`Invalid shared mailbox address for ${roleLabel(invalid[0])}: "${invalid[1]}"`)
       return
     }
     setMailboxError(null)
@@ -1103,7 +1083,9 @@ function NotificationSettings() {
         smtp_user: smtpVal.user || null,
         smtp_password: smtpVal.password || null,
         smtp_from: smtpVal.from || null,
-        smtp_use_tls: smtpVal.use_tls,
+        // Sent only when the switch was changed, so saving any other field
+        // never rewrites TLS (ISS-0414).
+        ...(smtp.use_tls !== null ? { smtp_use_tls: smtp.use_tls } : {}),
       })
       setToast({ ok: true, msg: 'Notification settings saved.' })
     } catch (err: any) { setToast({ ok: false, msg: err.message }) }
@@ -1132,16 +1114,16 @@ function NotificationSettings() {
         <p className="text-sm font-semibold text-fg-secondary mb-1">SMTP — Task Notifications</p>
         <p className="text-xs text-fg-muted mb-3">Used for approval emails, daily reminders, MFA OTPs.</p>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="SMTP Host">
+          <FormField label="SMTP Host">
             <Input value={smtpVal.host} onChange={(e) => setSmtp((p) => ({ ...p, host: e.target.value }))} placeholder="smtp.example.com" />
-          </Field>
-          <Field label="Port">
+          </FormField>
+          <FormField label="Port">
             <Input type="number" value={smtpVal.port} onChange={(e) => setSmtp((p) => ({ ...p, port: e.target.value }))} placeholder="587" />
-          </Field>
-          <Field label="Username">
+          </FormField>
+          <FormField label="Username">
             <Input value={smtpVal.user} onChange={(e) => setSmtp((p) => ({ ...p, user: e.target.value }))} placeholder="notifications@company.com" />
-          </Field>
-          <Field label="Password">
+          </FormField>
+          <FormField label="Password">
             <div className="relative">
               <Input type={showPwd ? 'text' : 'password'} value={smtpVal.password}
                 onChange={(e) => setSmtp((p) => ({ ...p, password: e.target.value }))} />
@@ -1150,20 +1132,20 @@ function NotificationSettings() {
                 {showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </Button>
             </div>
-          </Field>
-          <Field label="From Address">
+          </FormField>
+          <FormField label="From Address">
             <Input value={smtpVal.from} onChange={(e) => setSmtp((p) => ({ ...p, from: e.target.value }))} placeholder="noreply@company.com" />
-          </Field>
-          <Field label="TLS">
+          </FormField>
+          <FormField label="TLS">
             <div className="flex items-center gap-2 pt-1.5">
-              <Toggle checked={smtpVal.use_tls} onChange={(v) => setSmtp((p) => ({ ...p, use_tls: v }))} />
+              <Switch size="sm" checked={smtpVal.use_tls} onCheckedChange={(v) => setSmtp((p) => ({ ...p, use_tls: v }))} />
               <span className="text-xs text-fg-muted">Use TLS/STARTTLS</span>
             </div>
-          </Field>
+          </FormField>
         </div>
       </div>
 
-      <Field label="Default Notification Channel">
+      <FormField label="Default Notification Channel">
         <div className="grid grid-cols-2 gap-2 mt-1">
           {CHANNELS.map(({ value, label }) => (
             <ChoiceCard key={value} selected={channelVal === value} onClick={() => setChannel(value)}
@@ -1172,10 +1154,10 @@ function NotificationSettings() {
             </ChoiceCard>
           ))}
         </div>
-      </Field>
-      <Field label="Teams Webhook URL" hint="Required when channel is 'Teams only' or 'Email + Teams'.">
+      </FormField>
+      <FormField label="Teams Webhook URL" hint="Required when channel is 'Teams only' or 'Email + Teams'.">
         <Input value={webhookVal} onChange={(e) => setWebhook(e.target.value)} placeholder="https://outlook.office.com/webhook/…" />
-      </Field>
+      </FormField>
 
       {/* Role shared mailboxes */}
       <div className="rounded-lg border border-line p-4">
@@ -1197,7 +1179,7 @@ function NotificationSettings() {
         <div className="flex flex-col gap-2">
           {ALL_ROLES.map((code) => (
             <div key={code} className="flex items-center gap-3">
-              <span className="w-44 shrink-0 text-sm text-fg-secondary">{ROLE_LABELS[code]}</span>
+              <span className="w-44 shrink-0 text-sm text-fg-secondary">{roleLabel(code)}</span>
               <Input
                 // 刻意用 text 而非 email:浏览器原生校验会抢在 onSubmit 之前拦下,
                 // 用户只看到气泡提示,看不到我们指名角色的那条内联错误。
@@ -1213,87 +1195,87 @@ function NotificationSettings() {
         {mailboxError && <p className="mt-2 text-xs text-danger-fg">{mailboxError}</p>}
       </div>
 
-      <Field label="Daily Digest Time" hint="Plant time (Company Settings → Time Zone). When the once-a-day task digest goes out — see Task Notifications below for which tasks it covers. Changes take effect within 15 minutes — no restart needed.">
+      <FormField label="Daily Digest Time" hint="Plant time (Company Settings → Time Zone). When the once-a-day task digest goes out — see Task Notifications below for which tasks it covers. Changes take effect within 15 minutes — no restart needed.">
         <Input type="time" value={followupVal} onChange={(e) => setFollowup(e.target.value)} />
-      </Field>
+      </FormField>
 
-      <Field label="Service Completion Reminder" hint="When on, service and project POs whose expected completion date has passed raise a task asking the PR requester to create a GR. Runs at the digest time above. Off by default.">
+      <FormField label="Service Completion Reminder" hint="When on, service and project POs whose expected completion date has passed raise a task asking the PR requester to create a GR. Runs at the digest time above. Off by default.">
         <div className="flex items-center gap-2 pt-1.5">
-          <Toggle checked={serviceGrDueVal} onChange={(v) => setServiceGrDue(v)} />
+          <Switch size="sm" checked={serviceGrDueVal} onCheckedChange={(v) => setServiceGrDue(v)} />
           <span className="text-xs text-fg-muted">{serviceGrDueVal ? 'On — overdue service POs are chased' : 'Off — no completion reminders'}</span>
         </div>
-      </Field>
+      </FormField>
       {serviceGrDueVal && (
-        <Field label="Service Completion Reminder — Dry Run" hint="Leave on for the first few days: the sweep still runs, but instead of emailing requesters it sends administrators the list of POs it would have chased. Turn off once that list looks right.">
+        <FormField label="Service Completion Reminder — Dry Run" hint="Leave on for the first few days: the sweep still runs, but instead of emailing requesters it sends administrators the list of POs it would have chased. Turn off once that list looks right.">
           <div className="flex items-center gap-2 pt-1.5">
-            <Toggle checked={serviceGrDryRunVal} onChange={(v) => setServiceGrDryRun(v)} />
+            <Switch size="sm" checked={serviceGrDryRunVal} onCheckedChange={(v) => setServiceGrDryRun(v)} />
             <span className="text-xs text-fg-muted">
               {serviceGrDryRunVal
                 ? 'Dry run — admins get a preview, requesters are not contacted'
                 : 'Live — requesters and their managers are notified'}
             </span>
           </div>
-        </Field>
+        </FormField>
       )}
 
-      <Field label="GR Acknowledgement Reminder" hint="When on, a goods receipt still waiting for acknowledgement past the GR Notification SLA (EPMS → Admin) is reminded daily to the PR owner, and escalated once to their Department Manager. Runs at the digest time above. Off by default.">
+      <FormField label="GR Acknowledgement Reminder" hint="When on, a goods receipt still waiting for acknowledgement past the GR Notification SLA (EPMS → Admin) is reminded daily to the PR owner, and escalated once to their Department Manager. Runs at the digest time above. Off by default.">
         <div className="flex items-center gap-2 pt-1.5">
-          <Toggle checked={grAckDueVal} onChange={(v) => setGrAckDue(v)} />
+          <Switch size="sm" checked={grAckDueVal} onCheckedChange={(v) => setGrAckDue(v)} />
           <span className="text-xs text-fg-muted">{grAckDueVal ? 'On — waiting receipts are chased' : 'Off — no acknowledgement reminders'}</span>
         </div>
-      </Field>
+      </FormField>
       {grAckDueVal && (
-        <Field label="GR Acknowledgement Reminder — Dry Run" hint="Leave on for the first days: administrators get the list of receipts it would chase, and nobody is reminded. Turn off once the list looks right.">
+        <FormField label="GR Acknowledgement Reminder — Dry Run" hint="Leave on for the first days: administrators get the list of receipts it would chase, and nobody is reminded. Turn off once the list looks right.">
           <div className="flex items-center gap-2 pt-1.5">
-            <Toggle checked={grAckDryRunVal} onChange={(v) => setGrAckDryRun(v)} />
+            <Switch size="sm" checked={grAckDryRunVal} onCheckedChange={(v) => setGrAckDryRun(v)} />
             <span className="text-xs text-fg-muted">{grAckDryRunVal ? 'Dry run — admins get a preview only' : 'Live — owners and their managers are notified'}</span>
           </div>
-        </Field>
+        </FormField>
       )}
 
-      <Field label="Budget Threshold Alerts" hint="When on, every budget line (cost center × account) is checked against Finance → Budget Config thresholds: reaching the warning level sends the Department Manager a daily digest (at the digest time); reaching the over-budget level is reported within the hour by email to the Department Manager, Finance Manager and the department's GM/OPM, plus a Teams card (Teams Webhook URL above) when one of them chose Teams. Once per crossing. Off by default.">
+      <FormField label="Budget Threshold Alerts" hint="When on, every budget line (cost center × account) is checked against Finance → Budget Config thresholds: reaching the warning level sends the Department Manager a daily digest (at the digest time); reaching the over-budget level is reported within the hour by email to the Department Manager, Finance Manager and the department's GM/OPM, plus a Teams card (Teams Webhook URL above) when one of them chose Teams. Once per crossing. Off by default.">
         <div className="flex items-center gap-2 pt-1.5">
-          <Toggle checked={budgetAlertVal} onChange={(v) => setBudgetAlert(v)} />
+          <Switch size="sm" checked={budgetAlertVal} onCheckedChange={(v) => setBudgetAlert(v)} />
           <span className="text-xs text-fg-muted">{budgetAlertVal ? 'On — budget lines are checked daily' : 'Off — no budget alert emails'}</span>
         </div>
-      </Field>
+      </FormField>
       {budgetAlertVal && (
-        <Field label="Budget Threshold Alerts — Dry Run" hint="Leave on first: administrators get the list of lines that would be reported, nobody else is emailed and nothing is marked as sent. Turn off once the list looks right.">
+        <FormField label="Budget Threshold Alerts — Dry Run" hint="Leave on first: administrators get the list of lines that would be reported, nobody else is emailed and nothing is marked as sent. Turn off once the list looks right.">
           <div className="flex items-center gap-2 pt-1.5">
-            <Toggle checked={budgetAlertDryRunVal} onChange={(v) => setBudgetAlertDryRun(v)} />
+            <Switch size="sm" checked={budgetAlertDryRunVal} onCheckedChange={(v) => setBudgetAlertDryRun(v)} />
             <span className="text-xs text-fg-muted">{budgetAlertDryRunVal ? 'Dry run — admins get a preview only' : 'Live — managers are emailed'}</span>
           </div>
-        </Field>
+        </FormField>
       )}
 
-      <Field label="Agreement Overdue Reminder" hint="When a purchase agreement's billing period is overdue with no invoice, the agreement owner gets a Chase Invoice task and an email. Turning this off stops both the email and the task (the period is still marked overdue on the agreement). On by default.">
+      <FormField label="Agreement Overdue Reminder" hint="When a purchase agreement's billing period is overdue with no invoice, the agreement owner gets a Chase Invoice task and an email. Turning this off stops both the email and the task (the period is still marked overdue on the agreement). On by default.">
         <div className="flex items-center gap-2 pt-1.5">
-          <Toggle checked={agreementOverdueVal} onChange={(v) => setAgreementOverdue(v)} />
+          <Switch size="sm" checked={agreementOverdueVal} onCheckedChange={(v) => setAgreementOverdue(v)} />
           <span className="text-xs text-fg-muted">{agreementOverdueVal ? 'On — overdue agreement periods are chased' : 'Off — no overdue reminders or chase tasks'}</span>
         </div>
-      </Field>
+      </FormField>
 
-      <Field label="PA Approved — Notify Requester" hint="When on, the person who raised a Payment Application gets an email once it is fully approved. Information only — no task. On by default (PRD PA-007); switch off to stop these emails.">
+      <FormField label="PA Approved — Notify Requester" hint="When on, the person who raised a Payment Application gets an email once it is fully approved. Information only — no task. On by default (PRD PA-007); switch off to stop these emails.">
         <div className="flex items-center gap-2 pt-1.5">
-          <Toggle checked={paApprovedNotifyVal} onChange={(v) => setPaApprovedNotify(v)} />
+          <Switch size="sm" checked={paApprovedNotifyVal} onCheckedChange={(v) => setPaApprovedNotify(v)} />
           <span className="text-xs text-fg-muted">{paApprovedNotifyVal ? 'On — requesters are emailed on final approval' : 'Off — requesters are not emailed'}</span>
         </div>
-      </Field>
+      </FormField>
 
       {/* Test notification */}
       <div className="flex items-center gap-2">
         <Input className="flex-1" value={testEmail} onChange={(e) => setTestEmail(e.target.value)} placeholder="Send test notification to…" type="email" />
         <Button variant="secondary" size="md" type="button" onClick={handleTest} disabled={testing || !testEmail}
+          loading={testing}
          >
-          {testing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
           Test
         </Button>
       </div>
-      {testResult && <Toast {...testResult} />}
+      {testResult && <ActionMessage tone={testResult.ok ? 'success' : 'error'} onDismiss={() => setTestResult(null)}>{testResult.msg}</ActionMessage>}
 
       <div className="flex items-center gap-3">
         <SaveButton loading={save.isPending} />
-        {toast && <Toast {...toast} />}
+        {toast && <ActionMessage tone={toast.ok ? 'success' : 'error'} onDismiss={() => setToast(null)}>{toast.msg}</ActionMessage>}
       </div>
     </form>
   )
@@ -1378,13 +1360,18 @@ function RemittanceSettings() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    const cc = parseEmailList(ccEmailVal)
+    if (cc.invalid.length) {
+      setToast({ ok: false, msg: `CC Email: "${cc.invalid[0]}" is not a valid email address. Separate several addresses with commas or semicolons.` })
+      return
+    }
     // Whole-object JSONB replace: always send `enabled` (the toggle the admin
     // just set), and only send optional fields that are actually filled, so an
     // untouched blank never overwrites with "".
     const body: NonNullable<CompanyConfig['remittance_config']> = { enabled: enabledVal }
     if (fromEmailVal.trim()) body.from_email = fromEmailVal.trim()
     if (fromNameVal.trim()) body.from_name = fromNameVal.trim()
-    if (ccEmailVal.trim()) body.cc_email = ccEmailVal.trim()
+    if (cc.normalized) body.cc_email = cc.normalized
     if (smtpUserVal.trim()) body.smtp_user = smtpUserVal.trim()
     if (smtpPasswordVal.trim()) body.smtp_password = smtpPasswordVal.trim()
     // Persistence values: state (this session) ?? previously-saved ?? undefined.
@@ -1430,21 +1417,21 @@ function RemittanceSettings() {
       />
 
       <label className="flex items-center gap-2.5 cursor-pointer w-fit">
-        <Toggle checked={enabledVal} onChange={setEnabled} />
+        <Switch size="sm" checked={enabledVal} onCheckedChange={setEnabled} />
         <span className="text-sm font-medium text-fg-secondary">Send remittance advice emails</span>
       </label>
 
       <div className="grid grid-cols-2 gap-3">
-        <Field label="From Email">
+        <FormField label="From Email">
           <Input type="email" value={fromEmailVal} onChange={(e) => setFromEmail(e.target.value)} placeholder="remittance@company.com" />
-        </Field>
-        <Field label="From Name">
+        </FormField>
+        <FormField label="From Name">
           <Input value={fromNameVal} onChange={(e) => setFromName(e.target.value)} placeholder="Accounts Payable" />
-        </Field>
+        </FormField>
         <div className="col-span-2">
-          <Field label="CC Email" hint="Optional — copied on every remittance email.">
-            <Input type="email" value={ccEmailVal} onChange={(e) => setCcEmail(e.target.value)} />
-          </Field>
+          <FormField label="CC Email" hint="Optional — copied on every remittance email. Separate several addresses with commas or semicolons.">
+            <Input value={ccEmailVal} onChange={(e) => setCcEmail(e.target.value)} />
+          </FormField>
         </div>
       </div>
 
@@ -1452,10 +1439,10 @@ function RemittanceSettings() {
         <p className="text-sm font-semibold text-fg-secondary mb-1">SMTP Credential Override</p>
         <p className="text-xs text-fg-muted mb-3">Optional. Leave blank to use the shared SMTP credentials — these exist only for servers that reject a From address that doesn't match the authenticated account.</p>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="SMTP User">
+          <FormField label="SMTP User">
             <Input value={smtpUserVal} onChange={(e) => setSmtpUser(e.target.value)} />
-          </Field>
-          <Field label="SMTP Password">
+          </FormField>
+          <FormField label="SMTP Password">
             <div className="relative">
               <Input type={showPwd ? 'text' : 'password'} value={smtpPasswordVal}
                 onChange={(e) => setSmtpPassword(e.target.value)} />
@@ -1464,7 +1451,7 @@ function RemittanceSettings() {
                 {showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </Button>
             </div>
-          </Field>
+          </FormField>
         </div>
       </div>
 
@@ -1473,39 +1460,39 @@ function RemittanceSettings() {
         <p className="text-xs text-fg-muted mb-3">Customize the wording and look of the remittance advice email. The payment table itself is generated automatically and cannot be edited.</p>
         <div className="grid grid-cols-2 gap-3">
           <div className="col-span-2">
-            <Field label="Subject">
+            <FormField label="Subject">
               <Input value={tplSubjectVal} onChange={(e) => setTplSubject(e.target.value)} />
-            </Field>
+            </FormField>
           </div>
-          <Field label="Heading">
+          <FormField label="Heading">
             <Input value={tplHeadingVal} onChange={(e) => setTplHeading(e.target.value)} />
-          </Field>
-          <Field label="Greeting">
+          </FormField>
+          <FormField label="Greeting">
             <Input value={tplGreetingVal} onChange={(e) => setTplGreeting(e.target.value)} />
-          </Field>
+          </FormField>
           <div className="col-span-2">
-            <Field label="Intro">
-              <Textarea rows={2} value={tplIntroVal} onChange={(e) => setTplIntro(e.target.value)} />
-            </Field>
+            <FormField label="Intro">
+              <Textarea className="resize-none" rows={2} value={tplIntroVal} onChange={(e) => setTplIntro(e.target.value)} />
+            </FormField>
           </div>
           <div className="col-span-2">
-            <Field label="Footer">
-              <Textarea rows={4} value={tplFooterVal} onChange={(e) => setTplFooter(e.target.value)} />
-            </Field>
+            <FormField label="Footer">
+              <Textarea className="resize-none" rows={4} value={tplFooterVal} onChange={(e) => setTplFooter(e.target.value)} />
+            </FormField>
           </div>
-          <Field label="Brand Colour">
+          <FormField label="Brand Colour">
             <div className="flex items-center gap-2">
               <input type="color" value={tplBrandColorVal} onChange={(e) => setTplBrandColor(e.target.value)}
                 className="h-9 w-9 cursor-pointer rounded border border-line p-0.5" />
               <span className="text-xs text-fg-muted">{tplBrandColorVal}</span>
             </div>
-          </Field>
-          <Field label="Show Company Logo">
+          </FormField>
+          <FormField label="Show Company Logo">
             <div className="flex items-center gap-2 pt-1.5">
-              <Toggle checked={tplShowLogoVal} onChange={setTplShowLogo} />
+              <Switch size="sm" checked={tplShowLogoVal} onCheckedChange={setTplShowLogo} />
               <span className="text-xs text-fg-muted">Shown at the top of the email, if a logo is set in Company Settings.</span>
             </div>
-          </Field>
+          </FormField>
         </div>
         <p className="mt-3 text-xs text-fg-muted">
           Available placeholders: {'{{company_name}}'}, {'{{payee_name}}'}, {'{{doc_type}}'}, {'{{reference}}'}, {'{{total}}'}, {'{{payment_method}}'}, {'{{currency}}'}
@@ -1534,7 +1521,7 @@ function RemittanceSettings() {
 
       <div className="flex items-center gap-3">
         <SaveButton loading={save.isPending} />
-        {toast && <Toast {...toast} />}
+        {toast && <ActionMessage tone={toast.ok ? 'success' : 'error'} onDismiss={() => setToast(null)}>{toast.msg}</ActionMessage>}
       </div>
     </form>
   )
@@ -1753,7 +1740,6 @@ function ApprovalWorkflows() {
       setOutcome(o && (o.realigned.length > 0 || o.errors.length > 0 || o.summary.startsWith('failed'))
         ? o : null)
       setSaved(true)
-      setTimeout(() => setSaved(false), 2500)
     } finally {
       setSaving(false)
     }
@@ -1801,6 +1787,8 @@ function ApprovalWorkflows() {
           : key === 'pa_frt'    ? 'Freight PA'
           : key === 'vms_visit' ? 'VMS Visit'
           : key === 'posign'    ? 'PO Sign-off'
+          // Was key.toUpperCase() = "BUDGET_PLAN" (ISS-0307); PORTAL.md §5.8 names it Budget Plan.
+          : key === 'budget_plan' ? 'Budget Plan'
           : key.toUpperCase(),
         }))}
         value={activeKey}
@@ -1920,16 +1908,12 @@ function ApprovalWorkflows() {
           onClick={handleSave}
           disabled={saving || duplicateSlots.length > 0}
          
+          loading={saving} icon={<Check className="h-4 w-4" />}
         >
-          {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
           Save Workflow
         </Button>
-        {saved && (
-          <span className="flex items-center gap-1.5 text-sm text-success-fg">
-            <CheckCircle2 className="h-4 w-4" /> Saved
-          </span>
-        )}
       </div>
+      {saved && <ActionMessage tone="success" onDismiss={() => setSaved(false)}>Workflow saved.</ActionMessage>}
 
       {outcome && (
         <div className={cn('rounded-lg border px-4 py-3 text-xs',
@@ -1953,7 +1937,15 @@ function ApprovalWorkflows() {
       </div>
 
       {preview && (
-        <ShellModal open onClose={() => setPreview(null)} title="Documents already in approval" closeOnEscape={false} size="full" className="max-w-2xl">
+        <ShellModal open onClose={() => setPreview(null)} title="Documents already in approval" size="full" className="max-w-2xl"
+          footer={<>
+            <Button variant="secondary" size="md" type="button" onClick={() => setPreview(null)}>
+              Cancel
+            </Button>
+            <Button size="md" type="button" onClick={save} disabled={saving} loading={saving} icon={<Check className="h-4 w-4" />}>
+              Save and move documents
+            </Button>
+          </>}>
           <div className="flex flex-col gap-3 text-sm">
             {preview.unavailable ? (
               <p className="rounded-lg border border-warning-line bg-warning-soft px-3 py-2 text-warning-fg">
@@ -1968,9 +1960,9 @@ function ApprovalWorkflows() {
               </p>
             )}
             {preview.realigned.length > 0 && (
-              <div className="max-h-80 overflow-y-auto rounded-lg border border-line">
-                <Table density="compact">
-                  <THead className="sticky top-0">
+              <TableScroll maxHeight="max-h-80" bare className="rounded-lg border border-line">
+                <Table density="compact" fit>
+                  <THead>
                     <Tr>
                       <Th>Document</Th>
                       <Th>Workflow</Th>
@@ -1981,19 +1973,19 @@ function ApprovalWorkflows() {
                   <TBody>
                     {preview.realigned.map((r, i) => (
                       <Tr key={r.doc_id} className={i % 2 ? 'bg-surface-subtle/60' : ''}>
-                        <Td className="font-mono text-fg">
+                        <Td className="font-mono text-fg whitespace-nowrap">
                           {r.number}{r.status === 'returned' && <span className="ml-1 text-fg-muted">(returned)</span>}
                         </Td>
-                        <Td className="text-fg-secondary">{workflowLabel(r.workflow_key)}</Td>
-                        <Td className="text-fg-secondary">{r.from}</Td>
-                        <Td className={cn('px-3 py-1.5', r.completed ? 'font-medium text-success-fg' : 'text-fg')}>
-                          {r.status === 'returned' ? `${r.to} (on resubmission)` : r.to}
+                        <Td className="text-fg-secondary"><ClampText className="min-w-28">{workflowLabel(r.workflow_key)}</ClampText></Td>
+                        <Td className="text-fg-secondary"><ClampText className="min-w-28">{r.from}</ClampText></Td>
+                        <Td className={cn(r.completed ? 'font-medium text-success-fg' : 'text-fg')}>
+                          <ClampText className="min-w-28">{r.status === 'returned' ? `${r.to} (on resubmission)` : r.to}</ClampText>
                         </Td>
                       </Tr>
                     ))}
                   </TBody>
                 </Table>
-              </div>
+              </TableScroll>
             )}
             {preview.errors.length > 0 && (
               <div className="rounded-lg border border-warning-line bg-warning-soft px-3 py-2 text-xs text-warning-fg">
@@ -2006,17 +1998,6 @@ function ApprovalWorkflows() {
                 </ul>
               </div>
             )}
-          </div>
-          <div className="flex justify-end gap-2 border-t border-line-subtle px-5 py-3">
-            <Button variant="secondary" size="md" onClick={() => setPreview(null)}
-             >
-              Cancel
-            </Button>
-            <Button size="md" onClick={save} disabled={saving}
-             >
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-              Save and move documents
-            </Button>
           </div>
         </ShellModal>
       )}
@@ -2071,7 +2052,7 @@ function ErpSyncToolbar({ kind, onSearchChange, search, filters }: {
   })
   const s = status.data?.[kind]
   const [syncing, setSyncing] = useState<'inc' | 'full' | null>(null)
-  const [toast, setToast] = useState<string | null>(null)
+  const [toast, setToast] = useState<{ ok: boolean; msg: string } | null>(null)
   const dlg = useConfirmDialog()
 
   const trigger = async (full: boolean) => {
@@ -2085,15 +2066,14 @@ function ErpSyncToolbar({ kind, onSearchChange, search, filters }: {
     setSyncing(full ? 'full' : 'inc')
     try {
       const r = await mdmApi.post<ErpSyncResult>(`/erp/sync/${kind}?full=${full}`)
-      setToast(`Sync ok — ${r.total} records (${r.inserted} inserted, ${r.updated} updated)`)
+      setToast({ ok: true, msg: `Sync ok — ${r.total} records (${r.inserted} inserted, ${r.updated} updated)` })
       qc.invalidateQueries({ queryKey: ['erp-sync-status'] })
       qc.invalidateQueries({ queryKey: ['erp', kind] })
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e)
-      setToast(`Sync failed: ${msg}`)
+      setToast({ ok: false, msg: `Sync failed: ${msg}` })
     } finally {
       setSyncing(null)
-      setTimeout(() => setToast(null), 6000)
     }
   }
 
@@ -2108,20 +2088,20 @@ function ErpSyncToolbar({ kind, onSearchChange, search, filters }: {
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Button size="md" onClick={() => trigger(false)} disabled={!!syncing}
+          loading={syncing === 'inc'} icon={<Download className="h-4 w-4" />}
          >
-          {syncing === 'inc' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
           Sync Incremental
         </Button>
         <Button variant="secondary" size="md" onClick={() => trigger(true)} disabled={!!syncing}
+          loading={syncing === 'full'} icon={<Download className="h-4 w-4" />}
          >
-          {syncing === 'full' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
           Full Resync
         </Button>
         <SearchInput placeholder="Search…" aria-label="Search" className="ml-auto min-w-[180px] max-w-xs flex-1"
           value={search} onChange={(e) => onSearchChange(e.target.value)} />
         {filters}
       </div>
-      {toast && <div className="rounded-lg border border-warning-line bg-warning-soft px-3 py-2 text-sm text-warning-fg">{toast}</div>}
+      {toast && <ActionMessage tone={toast.ok ? 'success' : 'error'} onDismiss={() => setToast(null)}>{toast.msg}</ActionMessage>}
       {dlg.dialog}
     </div>
   )
@@ -2132,6 +2112,11 @@ interface ErpMaterial {
   dim_quality: string | null; part_status: string | null; item_mes_type: string | null
   erp_rowversion: string | null; synced_at: string
 }
+
+// part_status holds either A/B or NC's raw ENABLESTATE: '2' = enabled, '3' =
+// disabled (mdm-api app/crud/erp.py _STATUS_ALIASES maps A↔2, B↔3). The table
+// showed the bare code ("2", ISS-0307); show the same words as the filter.
+const PART_STATUS_LABEL: Record<string, string> = { A: 'Active', '2': 'Active', B: 'Inactive', '3': 'Inactive' }
 
 function ErpMaterialsTab() {
   const [search, setSearch] = useState('')
@@ -2149,7 +2134,6 @@ function ErpMaterialsTab() {
     placeholderData: (prev) => prev,
   })
   const total = data?.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / 20))
 
   return (
     <>
@@ -2172,7 +2156,8 @@ function ErpMaterialsTab() {
         ) : !data?.items.length ? (
           <div className="py-10 text-center text-sm text-fg-muted">No materials. Click Sync Incremental to fetch from ERP.</div>
         ) : (
-          <Table>
+          <TableScroll scroll="x" bare>
+          <Table fit>
             <THead>
               <Tr>
                 <SortTh label="Part No" sortKey="erp_part_no" sort={sort} onSort={onSort} className={ADMIN_TH} />
@@ -2188,13 +2173,13 @@ function ErpMaterialsTab() {
               {data.items.map(m => (
                 <Tr key={m.erp_part_no}>
                   <Td className="font-mono text-xs">{m.erp_part_no}</Td>
-                  <Td className="text-fg">{m.description}</Td>
+                  <Td className="text-fg"><ClampText className="min-w-48">{m.description}</ClampText></Td>
                   <Td className="text-xs text-fg-muted">{m.unit_meas}</Td>
-                  <Td className="text-xs text-fg-muted">{m.dim_quality}</Td>
+                  <Td className="text-xs text-fg-muted"><ClampText className="min-w-28">{m.dim_quality}</ClampText></Td>
                   <Td className="text-xs text-fg-muted">{m.item_mes_type}</Td>
                   <Td>
-                    <Badge size="sm" variant={m.part_status === 'A' ? 'success' : 'neutral'}>
-                      {m.part_status || '—'}
+                    <Badge size="sm" variant={PART_STATUS_LABEL[m.part_status ?? ''] === 'Active' ? 'success' : 'neutral'}>
+                      {(m.part_status && PART_STATUS_LABEL[m.part_status]) || m.part_status || '—'}
                     </Badge>
                   </Td>
                   <Td className="text-2xs text-fg-muted">
@@ -2204,24 +2189,11 @@ function ErpMaterialsTab() {
               ))}
             </TBody>
           </Table>
+          </TableScroll>
         )}
         {total > 0 && (
-          <div className="flex items-center justify-between border-t border-line-subtle px-4 py-3">
-            <span className="text-xs text-fg-muted">
-              {(page - 1) * 20 + 1}–{Math.min(page * 20, total)} of {total}
-            </span>
-            <div className="flex items-center gap-1">
-              <Button aria-label="Previous page" variant="secondary" size="icon-xs" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}
-               >
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </Button>
-              <span className="px-2 text-xs text-fg-muted">{page} / {totalPages}</span>
-              <Button aria-label="Next page" variant="secondary" size="icon-xs" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages}
-               >
-                <ChevronRight className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          </div>
+          <Pagination page={page} pageSize={20} total={total} onPageChange={setPage}
+            className="border-t border-line-subtle px-4 py-3" />
         )}
       </Card>
     </>
@@ -2248,7 +2220,6 @@ function ErpSuppliersTab() {
     placeholderData: (prev) => prev,
   })
   const total = data?.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / 20))
 
   return (
     <>
@@ -2256,7 +2227,8 @@ function ErpSuppliersTab() {
       <Card className="overflow-hidden">
         {isLoading && !data ? <div className="py-10 text-center text-sm text-fg-muted">Loading…</div>
           : !data?.items.length ? <div className="py-10 text-center text-sm text-fg-muted">No suppliers. Click Sync.</div>
-          : <Table>
+          : <TableScroll scroll="x" bare>
+            <Table fit>
               <THead>
                 <Tr>
                   <SortTh label="Code" sortKey="erp_supplier_code" sort={sort} onSort={onSort} className={ADMIN_TH} />
@@ -2270,30 +2242,19 @@ function ErpSuppliersTab() {
                 {data.items.map(s => (
                   <Tr key={s.erp_supplier_code}>
                     <Td className="font-mono text-xs">{s.erp_supplier_code}</Td>
-                    <Td>{s.supplier_name}</Td>
+                    <Td><ClampText className="min-w-40">{s.supplier_name}</ClampText></Td>
                     <Td className="text-xs text-fg-muted">{s.supplier_type}</Td>
-                    <Td className="text-xs text-fg-muted">{s.supplier_tel}</Td>
-                    <Td className="text-xs text-fg-muted">{s.supplier_address}</Td>
+                    <Td className="text-xs text-fg-muted whitespace-nowrap">{s.supplier_tel}</Td>
+                    <Td className="text-xs text-fg-muted"><ClampText className="min-w-48">{s.supplier_address}</ClampText></Td>
                   </Tr>
                 ))}
               </TBody>
             </Table>
+          </TableScroll>
         }
         {total > 0 && (
-          <div className="flex items-center justify-between border-t border-line-subtle px-4 py-3">
-            <span className="text-xs text-fg-muted">{(page - 1) * 20 + 1}–{Math.min(page * 20, total)} of {total}</span>
-            <div className="flex items-center gap-1">
-              <Button aria-label="Previous page" variant="secondary" size="icon-xs" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}
-               >
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </Button>
-              <span className="px-2 text-xs text-fg-muted">{page} / {totalPages}</span>
-              <Button aria-label="Next page" variant="secondary" size="icon-xs" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages}
-               >
-                <ChevronRight className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          </div>
+          <Pagination page={page} pageSize={20} total={total} onPageChange={setPage}
+            className="border-t border-line-subtle px-4 py-3" />
         )}
       </Card>
     </>
@@ -2322,7 +2283,6 @@ function ErpPersonsTab() {
     placeholderData: (prev) => prev,
   })
   const total = data?.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / 20))
 
   return (
     <>
@@ -2330,7 +2290,8 @@ function ErpPersonsTab() {
       <Card className="overflow-hidden">
         {isLoading && !data ? <div className="py-10 text-center text-sm text-fg-muted">Loading…</div>
           : !data?.items.length ? <div className="py-10 text-center text-sm text-fg-muted">No persons. Click Sync.</div>
-          : <Table>
+          : <TableScroll scroll="x" bare>
+            <Table fit>
               <THead>
                 <Tr>
                   <SortTh label="Code" sortKey="erp_person_code" sort={sort} onSort={onSort} className={ADMIN_TH} />
@@ -2344,9 +2305,11 @@ function ErpPersonsTab() {
                 {data.items.map(p => (
                   <Tr key={p.erp_person_code}>
                     <Td className="font-mono text-xs">{p.erp_person_code}</Td>
-                    <Td>{p.person_name}</Td>
-                    <Td className="text-xs text-fg-muted">{p.company_name}</Td>
-                    <Td className="text-xs text-fg-muted">{p.department_name} ({p.department_code})</Td>
+                    <Td><ClampText className="min-w-32">{p.person_name}</ClampText></Td>
+                    <Td className="text-xs text-fg-muted"><ClampText className="min-w-40">{p.company_name}</ClampText></Td>
+                    <Td className="text-xs text-fg-muted">
+                      <ClampText className="min-w-40" title={`${p.department_name} (${p.department_code})`}>{p.department_name} ({p.department_code})</ClampText>
+                    </Td>
                     <Td>
                       <Badge size="sm" variant={p.is_valid ? 'success' : 'neutral'}>
                         {p.is_valid ? 'Yes' : 'No'}
@@ -2356,22 +2319,11 @@ function ErpPersonsTab() {
                 ))}
               </TBody>
             </Table>
+          </TableScroll>
         }
         {total > 0 && (
-          <div className="flex items-center justify-between border-t border-line-subtle px-4 py-3">
-            <span className="text-xs text-fg-muted">{(page - 1) * 20 + 1}–{Math.min(page * 20, total)} of {total}</span>
-            <div className="flex items-center gap-1">
-              <Button aria-label="Previous page" variant="secondary" size="icon-xs" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}
-               >
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </Button>
-              <span className="px-2 text-xs text-fg-muted">{page} / {totalPages}</span>
-              <Button aria-label="Next page" variant="secondary" size="icon-xs" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages}
-               >
-                <ChevronRight className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          </div>
+          <Pagination page={page} pageSize={20} total={total} onPageChange={setPage}
+            className="border-t border-line-subtle px-4 py-3" />
         )}
       </Card>
     </>
@@ -2424,7 +2376,6 @@ function ErpUserImportDrawer({ onClose }: { onClose: () => void }) {
     placeholderData: (prev) => prev,
   })
   const total = data?.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   const selectedCount = Object.keys(selected).length
   const allEmailsFilled = Object.values(selected).every(s => s.email.trim().length > 0)
@@ -2458,7 +2409,21 @@ function ErpUserImportDrawer({ onClose }: { onClose: () => void }) {
 
   return (
     <ShellModal open onClose={onClose} title="Import users from ERP" closeOnEscape={false} size="full" className="max-w-3xl"
-      bodyClassName="flex min-h-0 flex-col overflow-hidden p-0">
+      bodyClassName="flex min-h-0 flex-col overflow-hidden p-0"
+      footer={result ? (
+        <Button size="md" type="button" onClick={onClose}>Done</Button>
+      ) : (
+        <>
+          <span className="mr-auto text-xs text-fg-muted">
+            {selectedCount} selected{selectedCount > 0 && !allEmailsFilled && ' · email required for each row'}
+          </span>
+          {error && <span className="text-xs text-danger-fg">{error}</span>}
+          <Button variant="secondary" size="md" type="button" onClick={onClose}>Cancel</Button>
+          <Button size="md" type="button" onClick={submit} disabled={!selectedCount || !allEmailsFilled || submitting} loading={submitting}>
+            Import {selectedCount} user{selectedCount === 1 ? '' : 's'}
+          </Button>
+        </>
+      )}>
       {result ? (
         <div className="flex-1 overflow-auto p-4 space-y-3">
           <div className="rounded-lg border border-success-line bg-success-soft px-4 py-3 text-sm">
@@ -2467,16 +2432,16 @@ function ErpUserImportDrawer({ onClose }: { onClose: () => void }) {
           {result.created.length > 0 && (
             <div>
               <p className="text-xs font-semibold text-fg-secondary mb-1">Temporary passwords (copy now — not shown again):</p>
-              <Table density="compact" className="border border-line">
-                <THead><Tr className="bg-surface-subtle">
+              <Table density="compact" fit className="border border-line">
+                <THead><Tr>
                   <Th>Email</Th>
                   <Th>Temp password</Th>
                 </Tr></THead>
                 <TBody>
                   {result.created.map((c, i) => (
                     <Tr key={i}>
-                      <Td className="font-mono">{c.email}</Td>
-                      <Td className="font-mono">{c.temp_password}</Td>
+                      <Td className="font-mono"><ClampText className="min-w-48">{c.email}</ClampText></Td>
+                      <Td className="font-mono whitespace-nowrap">{c.temp_password}</Td>
                     </Tr>
                   ))}
                 </TBody>
@@ -2488,7 +2453,6 @@ function ErpUserImportDrawer({ onClose }: { onClose: () => void }) {
               {result.errors.map((e, i) => <li key={i}>{e.erp_person_code}: {e.reason}</li>)}
             </ul>
           )}
-          <Button size="md" onClick={onClose}>Done</Button>
         </div>
       ) : (
         <>
@@ -2507,7 +2471,7 @@ function ErpUserImportDrawer({ onClose }: { onClose: () => void }) {
           <div className="flex-1 overflow-auto p-4">
             {isLoading ? <div className="text-sm text-fg-muted">Loading…</div>
               : !data?.items.length ? <div className="text-sm text-fg-muted">No persons to import.</div>
-              : <Table density="compact">
+              : <Table density="compact" fit>
                   <THead>
                     <Tr>
                       <Th></Th>
@@ -2524,8 +2488,8 @@ function ErpUserImportDrawer({ onClose }: { onClose: () => void }) {
                         <Tr key={p.erp_person_code}>
                           <Td><Checkbox checked={isSel} onChange={() => toggle(p.erp_person_code)} /></Td>
                           <Td className="font-mono text-xs">{p.erp_person_code}</Td>
-                          <Td>{p.person_name}</Td>
-                          <Td className="text-xs text-fg-muted">{p.department_name}</Td>
+                          <Td><ClampText className="min-w-32">{p.person_name}</ClampText></Td>
+                          <Td className="text-xs text-fg-muted"><ClampText className="min-w-28">{p.department_name}</ClampText></Td>
                           <Td>
                             <Input
                               inputSize="sm"
@@ -2545,36 +2509,9 @@ function ErpUserImportDrawer({ onClose }: { onClose: () => void }) {
           </div>
 
           {total > 0 && (
-            <div className="flex items-center justify-between border-t border-line-subtle px-4 py-2">
-              <span className="text-xs text-fg-muted">{(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} of {total}</span>
-              <div className="flex items-center gap-1">
-                <Button aria-label="Previous page" variant="secondary" size="icon-xs" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}
-                 >
-                  <ChevronLeft className="h-3.5 w-3.5" />
-                </Button>
-                <span className="px-2 text-xs text-fg-muted">{page} / {totalPages}</span>
-                <Button aria-label="Next page" variant="secondary" size="icon-xs" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages}
-                 >
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-            </div>
+            <Pagination page={page} pageSize={PAGE_SIZE} total={total} onPageChange={setPage}
+              className="border-t border-line-subtle px-4 py-2" />
           )}
-
-          <div className="border-t border-line px-4 py-3 flex items-center justify-between">
-            <span className="text-xs text-fg-muted">
-              {selectedCount} selected{selectedCount > 0 && !allEmailsFilled && ' · email required for each row'}
-            </span>
-            <div className="flex items-center gap-2">
-              {error && <span className="text-xs text-danger-fg">{error}</span>}
-              <Button variant="secondary" size="md" onClick={onClose}>Cancel</Button>
-              <Button size="md" onClick={submit} disabled={!selectedCount || !allEmailsFilled || submitting}
-               >
-                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                Import {selectedCount} user{selectedCount === 1 ? '' : 's'}
-              </Button>
-            </div>
-          </div>
         </>
       )}
     </ShellModal>
@@ -2615,8 +2552,16 @@ export default function AdminPanel() {
   const wanted = params.get('section')
   const section = wanted && SECTIONS.some((s) => s.key === wanted) ? wanted : 'company'
   const [mobileOpen, setMobileOpen] = useState(false)
+  // Desktop collapse (PORTAL.md PL-003), the same state and key as every other
+  // Portal page (PortalPageLayout), so the panel no longer lacks the button (ISS-0306).
+  const [collapsed, toggleCollapsed] = usePortalSidebarCollapsed()
   // Above the early return (Rules of Hooks).
   const perms = useRolePermissions().data?.permissions
+  const brand = usePortalBrand()
+  const auth = useAuthStore()
+  const session = auth.token && auth.user
+    ? encodeSession(auth.token, auth.refreshToken ?? '', auth.user)
+    : ''
 
   if (user?.role !== 'system_admin') return <Navigate to="/" replace />
   if (movedTo) return <Navigate to={movedTo} replace />
@@ -2626,18 +2571,19 @@ export default function AdminPanel() {
   // Approval Delegation / Routing / Access Control (ISS-0027).
   const otherPages = adminPageLinks(user?.role ?? null, perms)
 
-  const currentSection = SECTIONS.find((s) => s.key === section)
-
   return (
     <div className="flex h-screen overflow-hidden bg-canvas">
       {/* Shell Sidebar: the panel's sections, then the admin pages that live
-          outside it (ISS-0027), and Back to Portal. */}
+          outside it (ISS-0027), and Back to Portal. Same brand (company logo)
+          as every other Portal page (ISS-0306 point 9). */}
       <Sidebar
-        brand={{ name: 'UniOps', tagline: 'Admin Panel' }}
+        brand={brand}
         brandHref="/"
         portalUrl="/"
         mobileOpen={mobileOpen}
         onMobileClose={() => setMobileOpen(false)}
+        collapsed={collapsed}
+        onToggleCollapse={toggleCollapsed}
         sections={[
           {
             items: SECTIONS.map(({ key, label, icon: Icon }) => ({
@@ -2645,7 +2591,7 @@ export default function AdminPanel() {
             })),
           },
           {
-            title: 'More admin pages',
+            title: 'More Admin Pages',
             items: otherPages.map(({ label, icon: Icon, href }) => ({
               label, href: href.slice('portal:'.length), icon: <Icon />, active: false,
             })),
@@ -2654,15 +2600,11 @@ export default function AdminPanel() {
       />
 
       <div className="flex flex-1 flex-col overflow-hidden min-w-0">
-        <Topbar
-          onMobileMenu={() => setMobileOpen((v) => !v)}
-          start={currentSection && (
-            <div className="flex items-center gap-2">
-              <currentSection.icon className="h-4 w-4 shrink-0 text-fg-muted" />
-              <h1 className="text-sm font-semibold text-fg">{currentSection.label}</h1>
-            </div>
-          )}
-        />
+        {/* The standard Portal header with the user menu (Profile, Change
+            Password, Theme, Sign Out — PORTAL.md §2.7: the same user menu in
+            every module). It carries no page title: each section already shows
+            its own heading, which the old header repeated (ISS-0306 point 9). */}
+        <TopHeader session={session} onMobileMenuToggle={() => setMobileOpen((v) => !v)} />
 
         {/* Scrollable content — no max-width cap so wide sections (User Management) expand fully */}
         <main data-print-page="" className="flex-1 overflow-y-auto p-6">

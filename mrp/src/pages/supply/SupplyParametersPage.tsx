@@ -13,13 +13,11 @@
 // the data stays in the spreadsheet forever.
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ClipboardPaste, Loader2, Pencil, Plus, Search, Star, Trash2, X } from 'lucide-react'
-import { Button, SortTh, useSortableRows, Input, TBody, THead, Table, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
-import { ConfirmDialog } from '@/components/ConfirmDialog'
-import { ToastStack } from '@/components/Toast'
-import { useToasts } from '@/hooks/useToasts'
+import { AlertTriangle, ClipboardPaste, Pencil, Plus, Search, Star, Trash2, X } from 'lucide-react'
+import { Alert, Button, ClampText, ConfirmDialog, Modal, SortTh, useSortableRows, Input, TBody, THead, Table, TableActions, TableScroll, Td, Textarea, Th, Tr, Card, Spinner, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { ApiError, isApiError } from '@/lib/api'
 import { usePermissions } from '@/hooks/usePermissions'
+import { canViewMrpReports } from '@/lib/mrpAccess'
 import { materialsApi } from '@/lib/materials'
 import { supplyApi, parsePaste, type MaterialSupplier, type BulkResult } from './supplyApi'
 import { SupplyRowDrawer } from './SupplyRowDrawer'
@@ -33,14 +31,45 @@ function trimZeros(value: string | null): string {
   return Number.isFinite(n) ? String(n) : value
 }
 
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
-
 const PASTE_COLUMNS = 'Material · Supplier · Lead time (days) · MOQ · Order multiple · Primary (yes/no)'
 
+// FR-ACC-02: every MRP read screen requires mrp.report.view. This page's
+// list comes from MDM's /material-suppliers, which any signed-in user may read
+// (other modules use it), so mrp-api's 403 never arrives here: the page checks
+// the key itself and loads nothing without it (ISS-0424).
 export default function SupplyParametersPage() {
-  const toasts = useToasts()
+  const permsQuery = usePermissions()
+
+  if (permsQuery.isLoading) {
+    return (
+      <div className="flex items-center gap-2 p-4 text-sm text-fg-muted">
+        <Spinner className="h-4 w-4" /> Loading…
+      </div>
+    )
+  }
+  if (permsQuery.isError) {
+    return (
+      <div className="p-4">
+        <Alert tone="danger" title="Could not check your permissions.">
+          {errorText(permsQuery.error, 'Reload the page to try again.', isApiError)}
+        </Alert>
+      </div>
+    )
+  }
+  if (!canViewMrpReports(permsQuery.data)) {
+    return (
+      <div className="p-4">
+        <Alert tone="warning" title="You do not have permission to view Supply Parameters.">
+          MRP screens are shown to users with MRP view access. Ask a System Admin if you need access.
+        </Alert>
+      </div>
+    )
+  }
+  return <SupplyParametersContent />
+}
+
+function SupplyParametersContent() {
+  const msgs = useActionMessages()
   const queryClient = useQueryClient()
   const permsQuery = usePermissions()
   const canWrite = !!permsQuery.data?.permissions['mrp.param.write']
@@ -138,28 +167,25 @@ export default function SupplyParametersPage() {
       setResult(res)
       await queryClient.invalidateQueries({ queryKey: ['material-suppliers'] })
       if (res.errors.length === 0) {
-        toasts.success(`Imported ${res.created} new and ${res.updated} updated row(s).`)
+        msgs.success(`Imported ${res.created} new and ${res.updated} updated row(s).`)
         setPasteOpen(false)
         setPasteText('')
       }
     },
-    onError: (err) => toasts.error(errMsg(err, 'Could not import the pasted rows.')),
+    onError: (err) => msgs.error(errorText(err, 'Could not import the pasted rows.', isApiError)),
   })
 
   const deleteMutation = useMutation({
     mutationFn: (row: MaterialSupplier) => supplyApi.remove(row.id),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['material-suppliers'] })
-      toasts.success('Removed.')
+      msgs.success('Removed.')
       setDeleteTarget(null)
     },
-    onError: (err) => toasts.error(errMsg(err, 'Could not remove this row.')),
   })
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      <ToastStack toasts={toasts.toasts} onDismiss={toasts.dismiss} />
-
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-lg font-semibold text-fg">Supply Parameters</h1>
@@ -170,17 +196,19 @@ export default function SupplyParametersPage() {
         </div>
         {canWrite && (
           <div className="flex items-center gap-2">
-            <Button type="button" size="sm" className="min-h-[44px]"
+            <Button type="button" size="sm"
               onClick={() => setDrawer({ row: null })}>
               <Plus className="h-3.5 w-3.5" /> Add row
             </Button>
-            <Button type="button" size="sm" variant="secondary" className="min-h-[44px]"
+            <Button type="button" size="sm" variant="secondary"
               onClick={() => { setResult(null); setPasteOpen(true) }}>
               <ClipboardPaste className="h-3.5 w-3.5" /> Paste from Excel
             </Button>
           </div>
         )}
       </header>
+
+      <ActionMessages {...msgs.props} />
 
       {(missingLeadTime > 0 || materialsWithoutPrimary > 0) && (
         <p className="flex items-start gap-1.5 rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-xs text-warning-fg">
@@ -219,9 +247,11 @@ export default function SupplyParametersPage() {
       )}
 
       <div className="flex items-center gap-2">
-        <div className="flex h-11 flex-1 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 sm:max-w-md">
+        {/* One frame: the input is bare and the frame takes the focus ring, so
+            focus outlines the whole field, icon and clear button included (ISS-0304). */}
+        <div className="flex h-10 flex-1 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 transition-colors focus-within:border-accent focus-within:shadow-focus sm:max-w-md">
           <Search aria-hidden className="h-4 w-4 shrink-0 text-fg-muted" />
-          <Input
+          <Input bare
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search material or supplier — code or name…"
@@ -242,17 +272,19 @@ export default function SupplyParametersPage() {
         </span>
       </div>
 
-      <Card inset className="overflow-x-auto">
-        <Table density="compact" className="min-w-full">
+      <Card inset>
+        {/* ISS-0322: scrolls sideways only on a narrow window; the actions stay pinned */}
+        <TableScroll scroll="x" bare>
+        <Table fit density="compact" className="min-w-full">
           <THead>
             <Tr>
-              <SortTh label="Material" sortKey="material" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              <SortTh label="Supplier" sortKey="supplier" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              <SortTh label="Lead time" sortKey="lead" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="MOQ" sortKey="moq" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Order multiple" sortKey="multiple" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Primary" sortKey="primary" sort={sort} onSort={onSort} align="center" className="px-3 py-2" />
-              <Th />
+              <SortTh label="Material" sortKey="material" sort={sort} onSort={onSort} className="py-2 text-left" />
+              <SortTh label="Supplier" sortKey="supplier" sort={sort} onSort={onSort} className="py-2 text-left" />
+              <SortTh label="Lead time" sortKey="lead" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="MOQ" sortKey="moq" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Order multiple" sortKey="multiple" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Primary" sortKey="primary" sort={sort} onSort={onSort} align="center" className="py-2" />
+              <Th pin="end" />
             </Tr>
           </THead>
           <TBody>
@@ -269,27 +301,33 @@ export default function SupplyParametersPage() {
             {sortedRows.map((row) => (
               <Tr key={row.id}>
                 <Td className="text-xs">
-                  <span className="font-mono">{row.material_code}</span>
-                  {materialNameByCode.get(row.material_code) && (
-                    <span className="ml-1.5 text-fg-muted">
-                      {materialNameByCode.get(row.material_code)}
-                    </span>
-                  )}
+                  <ClampText className="min-w-40"
+                    title={[row.material_code, materialNameByCode.get(row.material_code)].filter(Boolean).join(' ')}>
+                    <span className="whitespace-nowrap font-mono">{row.material_code}</span>
+                    {materialNameByCode.get(row.material_code) && (
+                      <span className="ml-1.5 text-fg-muted">
+                        {materialNameByCode.get(row.material_code)}
+                      </span>
+                    )}
+                  </ClampText>
                 </Td>
                 <Td className="text-xs">
-                  <span className="font-mono">{row.partner_code}</span>
-                  {supplierNames.get(row.partner_code) && (
-                    <span className="ml-1.5 text-fg-muted">
-                      {supplierNames.get(row.partner_code)}
-                    </span>
-                  )}
+                  <ClampText className="min-w-40"
+                    title={[row.partner_code, supplierNames.get(row.partner_code)].filter(Boolean).join(' ')}>
+                    <span className="whitespace-nowrap font-mono">{row.partner_code}</span>
+                    {supplierNames.get(row.partner_code) && (
+                      <span className="ml-1.5 text-fg-muted">
+                        {supplierNames.get(row.partner_code)}
+                      </span>
+                    )}
+                  </ClampText>
                 </Td>
-                <Td align="right" className="font-mono">
+                <Td align="right" className="whitespace-nowrap font-mono">
                   {row.lead_time_days === null
                     ? <span className="text-danger-fg">missing</span>
                     : `${row.lead_time_days} d`}
                 </Td>
-                <Td align="right" className="font-mono text-fg-secondary">
+                <Td align="right" className="whitespace-nowrap font-mono text-fg-secondary">
                   {trimZeros(row.moq)}
                   {row.moq !== null && uomByCode.get(row.material_code) && (
                     <span className="ml-1 text-xs text-fg-muted">
@@ -297,7 +335,7 @@ export default function SupplyParametersPage() {
                     </span>
                   )}
                 </Td>
-                <Td align="right" className="font-mono text-fg-secondary">
+                <Td align="right" className="whitespace-nowrap font-mono text-fg-secondary">
                   {trimZeros(row.order_multiple)}
                   {row.order_multiple !== null && uomByCode.get(row.material_code) && (
                     <span className="ml-1 text-xs text-fg-muted">
@@ -308,9 +346,9 @@ export default function SupplyParametersPage() {
                 <Td align="center">
                   {row.is_primary && <Star aria-label="Primary supplier" className="mx-auto h-3.5 w-3.5 text-warning-fg" />}
                 </Td>
-                <Td align="right">
+                <Td align="right" pin="end">
                   {canWrite && (
-                    <span className="inline-flex items-center gap-2">
+                    <TableActions align="end">
                       <Button variant="subtle" size="icon-xs" type="button" onClick={() => setDrawer({ row })}
                         aria-label={`Edit ${row.material_code} / ${row.partner_code}`}
                         title="Edit"
@@ -323,13 +361,14 @@ export default function SupplyParametersPage() {
                        >
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
-                    </span>
+                    </TableActions>
                   )}
                 </Td>
               </Tr>
             ))}
           </TBody>
         </Table>
+        </TableScroll>
       </Card>
 
       {drawer && (
@@ -339,73 +378,87 @@ export default function SupplyParametersPage() {
           onSaved={async (message) => {
             setDrawer(null)
             await queryClient.invalidateQueries({ queryKey: ['material-suppliers'] })
-            toasts.success(message)
+            msgs.success(message)
           }}
-          notifyError={(message) => toasts.error(message)}
         />
       )}
 
       {pasteOpen && (
-        <ConfirmDialog
+        <Modal
+          open
+          stacked
+          onClose={() => { setPasteOpen(false); setResult(null) }}
           title="Paste supply parameters"
-          confirmLabel="Import"
-          busy={bulkMutation.isPending}
-          onCancel={() => { setPasteOpen(false); setResult(null) }}
-          onConfirm={() => bulkMutation.mutate(pasteText)}
+          // A form: Escape would throw the pasted rows away (UI-DLG-002).
+          closeOnEscape={false}
+          size="full"
+          className="max-w-md"
+          footer={<>
+            <Button type="button" variant="secondary" size="sm" onClick={() => { setPasteOpen(false); setResult(null) }} disabled={bulkMutation.isPending}>
+              Cancel
+            </Button>
+            <Button type="button" size="sm" onClick={() => bulkMutation.mutate(pasteText)} disabled={bulkMutation.isPending} className={bulkMutation.isPending ? 'cursor-wait' : undefined} loading={bulkMutation.isPending}>
+              Import
+            </Button>
+          </>}
         >
-          <div className="flex flex-col gap-2">
-            <p className="text-xs text-fg-muted">
-              Copy the columns straight out of Excel, in this order:<br />
-              <span className="font-medium text-fg-secondary">{PASTE_COLUMNS}</span><br />
-              A header row is skipped automatically. Existing rows for the same material and
-              supplier are updated; a blank cell leaves that value as it is.
-            </p>
-            <Textarea
-              value={pasteText}
-              onChange={(e) => setPasteText(e.target.value)}
-              rows={8}
-              className="w-full p-2 font-mono"
-              placeholder={'CR0001\tSUP-A\t30\t500\t\tyes'}
-            />
-            {bulkMutation.isPending && (
-              <p className="flex items-center gap-1.5 text-xs text-fg-muted">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Importing…
+          <div className="space-y-2 text-sm text-fg-secondary">
+            <div className="flex flex-col gap-2">
+              <p className="text-xs text-fg-muted">
+                Copy the columns straight out of Excel, in this order:<br />
+                <span className="font-medium text-fg-secondary">{PASTE_COLUMNS}</span><br />
+                A header row is skipped automatically. Existing rows for the same material and
+                supplier are updated; a blank cell leaves that value as it is.
               </p>
-            )}
-            {result && result.errors.length > 0 && (
-              // Good rows were saved; only the listed ones were not. Saying so
-              // matters — otherwise the planner re-pastes everything and
-              // wonders why the counts look wrong.
-              <div className="rounded-md border border-danger-line bg-danger-soft p-2 text-xs text-danger-fg">
-                <p className="font-medium">
-                  {result.created + result.updated} row(s) saved, {result.errors.length} could not be:
+              <Textarea
+                value={pasteText}
+                onChange={(e) => setPasteText(e.target.value)}
+                rows={8}
+                className="w-full p-2 font-mono"
+                placeholder={'CR0001\tSUP-A\t30\t500\t\tyes'}
+              />
+              {bulkMutation.isPending && (
+                <p className="flex items-center gap-1.5 text-xs text-fg-muted">
+                  <Spinner className="h-3.5 w-3.5" /> Importing…
                 </p>
-                <ul className="mt-1 list-inside list-disc">
-                  {result.errors.slice(0, 10).map((e) => (
-                    <li key={`${e.row}-${e.material_code}`}>
-                      Row {e.row} ({e.material_code || '—'} / {e.partner_code || '—'}): {e.message}
-                    </li>
-                  ))}
-                </ul>
-                {result.errors.length > 10 && <p className="mt-1">…and {result.errors.length - 10} more.</p>}
-              </div>
-            )}
+              )}
+              {result && result.errors.length > 0 && (
+                // Good rows were saved; only the listed ones were not. Saying so
+                // matters — otherwise the planner re-pastes everything and
+                // wonders why the counts look wrong.
+                <div className="rounded-md border border-danger-line bg-danger-soft p-2 text-xs text-danger-fg">
+                  <p className="font-medium">
+                    {result.created + result.updated} row(s) saved, {result.errors.length} could not be:
+                  </p>
+                  <ul className="mt-1 list-inside list-disc">
+                    {result.errors.slice(0, 10).map((e) => (
+                      <li key={`${e.row}-${e.material_code}`}>
+                        Row {e.row} ({e.material_code || '—'} / {e.partner_code || '—'}): {e.message}
+                      </li>
+                    ))}
+                  </ul>
+                  {result.errors.length > 10 && <p className="mt-1">…and {result.errors.length - 10} more.</p>}
+                </div>
+              )}
+            </div>
           </div>
-        </ConfirmDialog>
+        </Modal>
       )}
 
       {deleteTarget && (
         <ConfirmDialog
+          stacked
           title="Remove this supplier row?"
           confirmLabel="Remove"
-          danger
-          busy={deleteMutation.isPending}
-          onCancel={() => setDeleteTarget(null)}
-          onConfirm={() => deleteMutation.mutate(deleteTarget)}
-        >
-          {deleteTarget.material_code} / {deleteTarget.partner_code} will no longer be considered
-          when purchase suggestions pick a supplier.
-        </ConfirmDialog>
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={() => deleteMutation.mutateAsync(deleteTarget)}
+          failureFallback="Could not remove this row."
+          formatError={(e, fallback) => errorText(e, fallback, isApiError)}
+          message={<>
+            {deleteTarget.material_code} / {deleteTarget.partner_code} will no longer be considered
+            when purchase suggestions pick a supplier.
+          </>}
+        />
       )}
     </div>
   )

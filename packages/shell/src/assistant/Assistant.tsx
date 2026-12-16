@@ -81,6 +81,9 @@ export interface AssistantProps {
   className?: string
 }
 
+/** The server takes no longer a question. */
+const MAX_QUESTION = 2000
+
 const SUGGESTIONS = [
   'How many purchase orders do we have?',
   'Top 5 vendors by spend in the last 3 months',
@@ -90,7 +93,24 @@ const SUGGESTIONS = [
 let seq = 0
 const nextId = () => `m${++seq}`
 
-export function Assistant({
+/** Inside another module's frame? Cross-origin access can throw: then yes. */
+function isEmbedded(): boolean {
+  try {
+    return window.self !== window.top
+  } catch {
+    return true
+  }
+}
+
+/**
+ * Nothing on an embedded page: the page around it has its own Assistant button,
+ * and two of them stood one above the other (ISS-0405, PORTAL.md UI-EMB-001).
+ */
+export function Assistant(props: AssistantProps) {
+  return isEmbedded() ? null : <AssistantPanel {...props} />
+}
+
+function AssistantPanel({
   ask, describeScope, exportQuery, saved, context, greeting, className,
 }: AssistantProps) {
   const [open, setOpen] = React.useState(false)
@@ -99,9 +119,23 @@ export function Assistant({
   const [busy, setBusy] = React.useState(false)
   const [scope, setScope] = React.useState<string[] | null>(null)
   const marked = useMarked(saved, open)
+  // The examples are for someone with no questions of their own (ISS-0103):
+  // under a Marked list they looked like more marked questions. While that list
+  // is still loading it is not known which applies, so neither is shown yet.
+  const showSuggestions =
+    !saved || (marked.list ? marked.list.items.length === 0 : !!marked.loadError)
   const [showMarked, setShowMarked] = React.useState(false)
   const listRef = React.useRef<HTMLDivElement>(null)
   const inputRef = React.useRef<HTMLTextAreaElement>(null)
+
+  // The launcher floats over the bottom-right corner of every page. While it is
+  // mounted, tokens.css leaves room under each page's scrolling content so the
+  // last row (Edit / Delete, a pager) can scroll clear of it (ISS-0306).
+  React.useEffect(() => {
+    const root = document.documentElement
+    root.setAttribute('data-assistant-launcher', '')
+    return () => root.removeAttribute('data-assistant-launcher')
+  }, [])
 
   React.useEffect(() => {
     if (open) inputRef.current?.focus()
@@ -243,18 +277,20 @@ export function Assistant({
               {saved && (
                 <MarkedList marked={marked} disabled={busy} onAsk={send} hideWhenEmpty />
               )}
-              <div className="space-y-1.5">
-                {SUGGESTIONS.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => send(s)}
-                    className="block w-full rounded-lg border border-line px-3 py-2 text-left text-xs text-fg-secondary transition-colors hover:border-accent hover:bg-accent-soft"
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
+              {showSuggestions && (
+                <div className="space-y-1.5">
+                  {SUGGESTIONS.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => send(s)}
+                      className="block w-full rounded-lg border border-line px-3 py-2 text-left text-xs text-fg-secondary transition-colors hover:border-accent hover:bg-accent-soft"
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -278,7 +314,7 @@ export function Assistant({
           )}
         </div>
 
-        <form
+        <form data-enter-submits
           className="border-t border-line p-3"
           onSubmit={(e) => {
             e.preventDefault()
@@ -297,6 +333,7 @@ export function Assistant({
                 }
               }}
               rows={2}
+              maxLength={MAX_QUESTION}
               placeholder="Ask a question…"
               className="flex-1 resize-none rounded-lg border border-line px-3 py-2 text-sm text-fg placeholder:text-fg-faint focus-visible:border-accent focus-visible:outline-none"
             />
@@ -304,11 +341,16 @@ export function Assistant({
               type="submit"
               disabled={busy || !draft.trim()}
               aria-label="Send"
-              className="mb-0.5 rounded-lg bg-accent p-2 text-fg-on-accent transition-colors hover:bg-accent-hover disabled:pointer-events-none disabled:opacity-40"
+              className="mb-0.5 rounded-lg bg-accent-fill p-2 text-fg-on-accent-fill transition-colors hover:bg-accent-fill-hover disabled:pointer-events-none disabled:opacity-40"
             >
               <Send className="h-4 w-4" aria-hidden />
             </button>
           </div>
+          {draft.length >= MAX_QUESTION && (
+            <p role="status" className="mt-1 text-xs text-fg-muted">
+              A question can be up to {MAX_QUESTION.toLocaleString('en-CA')} characters.
+            </p>
+          )}
         </form>
       </div>
     </div>
@@ -321,7 +363,7 @@ export function Assistant({
         onClick={() => setOpen(true)}
         aria-label="Open assistant"
         className={cn(
-          'fixed bottom-6 right-6 z-50 flex h-12 w-12 items-center justify-center rounded-full bg-accent text-fg-on-accent shadow-lg transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:shadow-[0_0_0_3px_rgba(10,124,124,0.25)]',
+          'fixed bottom-6 right-6 z-50 flex h-12 w-12 items-center justify-center rounded-full bg-accent-fill text-fg-on-accent-fill shadow-lg transition-colors hover:bg-accent-fill-hover focus-visible:outline-none focus-visible:shadow-[0_0_0_3px_rgba(10,124,124,0.25)]',
           open && 'hidden',
           className
         )}
@@ -350,7 +392,7 @@ function MessageRow({
       <div className="space-y-1">
         <div className="flex items-start justify-end gap-1">
           {marked && <MarkToggle marked={marked} question={message.text} />}
-          <div className="max-w-[85%] rounded-lg rounded-br-sm bg-accent px-3 py-2 text-sm text-fg-on-accent">
+          <div className="max-w-[85%] rounded-lg rounded-br-sm bg-accent-fill px-3 py-2 text-sm text-fg-on-accent-fill">
             {message.text}
           </div>
         </div>
@@ -374,7 +416,7 @@ function MessageRow({
       >
         {/* Replies are Markdown (ISS-0012: "**Issued**" and raw "| … |" tables
             were shown as typed). Errors are our own text and stay plain. */}
-        {message.error ? message.text : <Markdown text={message.text} resultRows={resultRows(reply)} />}
+        {message.error ? message.text : <AnswerText text={message.text} reply={reply} />}
       </div>
       {reply?.preflight && <GateList preflight={reply.preflight} />}
       {reply?.workflow && <Chain workflow={reply.workflow} />}
@@ -400,6 +442,47 @@ function MessageRow({
             <Evidence reply={part} />
           </div>
         ))}
+    </div>
+  )
+}
+
+/**
+ * The reply's text, with its background folded behind "More details" when the
+ * server split it into layers. Folding is display only: `text` (the whole
+ * answer) is what history and everything else keep using.
+ *
+ * Only the top-level layers apply. A reply of several parts is shown as one
+ * text (`answer` holds them all); its parts add only their evidence and export
+ * below it, so a part's own layers have no text of the part's to fold.
+ *
+ * Each message is its own instance, so every new answer starts folded.
+ */
+function AnswerText({ text, reply }: { text: string; reply?: AssistantReply }) {
+  const [open, setOpen] = React.useState(false)
+  const id = React.useId()
+  const rows = resultRows(reply)
+  const layers = reply?.layers
+  if (!layers || !layers.more?.trim()) return <Markdown text={text} resultRows={rows} />
+
+  return (
+    <div className="space-y-2">
+      <Markdown text={layers.shown} resultRows={rows} />
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-controls={id}
+        className="flex items-center gap-1 rounded text-xs text-fg-muted hover:text-fg-secondary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+      >
+        <ChevronDown
+          className={cn('h-3 w-3 transition-transform', open && 'rotate-180')}
+          aria-hidden
+        />
+        {open ? 'Hide details' : 'More details'}
+      </button>
+      <div id={id} hidden={!open}>
+        {open && <Markdown text={layers.more} resultRows={rows} />}
+      </div>
     </div>
   )
 }
@@ -642,6 +725,13 @@ function Evidence({ reply }: { reply: AssistantReply }) {
                 : reply.kind === 'document_chain'
                   ? `${s?.document ?? 'document'} — chain of ${plural(s?.documents ?? 0, 'document')}${
                       s?.complete === false ? ' (some not visible to you)' : ''}`
+                : reply.kind === 'process'
+                  // An approval chain or the rules: no query ran (ISS-0284).
+                  ? `approval chain — ${s?.process ?? 'process'}${
+                      s?.complete === false ? ' (not all could be read)' : ` — ${plural(s?.steps ?? 0, 'step')}`}`
+                : reply.kind === 'rules'
+                  ? `${s?.areas?.length ? `${s.areas.join(', ')} — ` : ''}${plural(s?.rules ?? 0, 'rule')}${
+                      s?.complete === false ? ' (some could not be read)' : ''}`
                 : `${s?.entity ?? 'query'} — ${
                     // "100 of 486 rows" — 100 alone read as the total (ISS-0013).
                     s?.truncated && s?.total_rows != null

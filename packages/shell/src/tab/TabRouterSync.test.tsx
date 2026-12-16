@@ -78,3 +78,43 @@ describe('TabRouterSync — reloadOnQuery create tabs (ISS-0150)', () => {
     expect(visible('New form from blank')).toBe(true)
   })
 })
+
+describe('TabRouterSync — a URL that matches no route (ISS-0420 A23, UI-TAB-004)', () => {
+  const defs: RouteDef[] = [
+    { path: '/list', element: <p>List page</p>, tab: { title: 'List', keyStrategy: 'static' } },
+    { path: '/print/:id', element: <p>Print page</p> },
+  ]
+  function mountAt(start: string) {
+    window.history.pushState({}, '', start)
+    render(
+      <BrowserRouter>
+        <TabStoreProvider options={{ initialTabs: [] }}>
+          <Link to="/nowhere/at-all">bad-link</Link>
+          <Link to="/print/7">print-link</Link>
+          <Link to="/list">to-list</Link>
+          <Link to="/">to-root</Link>
+          <TabRouterSync routes={defs} />
+          <TabHost routes={defs} />
+        </TabStoreProvider>
+      </BrowserRouter>,
+    )
+  }
+
+  it('shows No route matched instead of keeping the last page on screen', async () => {
+    mountAt('/list')
+    expect(await screen.findByText('List page')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('bad-link'))
+    expect(await screen.findByText('No route matched: /nowhere/at-all')).toBeInTheDocument()
+    expect(visible('No route matched: /nowhere/at-all')).toBe(true)
+    expect(visible('List page')).toBe(false)
+  })
+
+  it('a route without a tab and the root / are left alone (unchanged behaviour)', async () => {
+    mountAt('/list')
+    expect(await screen.findByText('List page')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('print-link'))
+    fireEvent.click(screen.getByText('to-root'))
+    expect(visible('List page')).toBe(true)
+    expect(screen.queryByText(/No route matched/)).toBeNull()
+  })
+})

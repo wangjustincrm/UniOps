@@ -5,12 +5,11 @@ import {
   Tv, Presentation, PenLine, Video, Phone,
   type LucideIcon,
 } from 'lucide-react'
-import { cn, formatTime, todayISO } from '@/lib/utils'
+import { cn, formatTime, todayISO, wallClockToISO } from '@/lib/utils'
 import { useRoomList, useRoomAvailability, type RoomListFilters } from '@/services/api'
 import type { RoomWithStatusOut, RoomStatusNow, EquipmentOption } from '@/lib/types'
 import { EQUIPMENT_OPTIONS, EQUIPMENT_LABELS, ROOM_TYPES, ROOM_TYPE_LABELS } from '@/lib/types'
 import { ROOM_STATUS_TONE, ROOM_STATUS_LABEL } from '@/lib/roomStatus'
-import { zonedToISO } from '@/lib/tz'
 
 import { Button, Checkbox, Input, Select, Badge, Card } from '@uniops/shell'
 // ── Equipment icon map ────────────────────────────────────────────────────────
@@ -50,7 +49,7 @@ function buildTimeOptions(startHour: number, endHour: number): string[] {
 const TIME_OPTIONS = buildTimeOptions(6, 23)
 
 /** Combine a YYYY-MM-DD date string and HH:MM wall-clock time (plant time zone) into a UTC ISO string. */
-const toISO = (date: string, time: string) => zonedToISO(date, time)
+const toISO = (date: string, time: string) => wallClockToISO(date, time)
 
 // ── Skeleton loader ───────────────────────────────────────────────────────────
 
@@ -212,7 +211,7 @@ export default function RoomsPage() {
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         {/* Page header */}
         <div className="mb-6">
-          <h1 className="text-2xl font-semibold text-fg">Meeting Rooms</h1>
+          <h1 className="text-2xl font-semibold text-fg">Rooms</h1>
           <p className="mt-1 text-sm text-fg-muted">
             {hasWindow
               ? 'Showing available rooms for the selected time window.'

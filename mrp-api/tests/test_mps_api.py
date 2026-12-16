@@ -1938,7 +1938,7 @@ def test_export_dedups_demand_across_two_straddled_month_columns():
             plan_week_start=week, plan_week_month=month,
             qty=Decimal(qty), demand_forecast=Decimal("120"),
             opening_stock=Decimal("0"), capacity_gap=gap,
-            carry_in_qty=Decimal("0"),
+            carry_in_available_qty=Decimal("0"),
         )
 
     lines = [
@@ -2033,7 +2033,7 @@ def test_week_grid_and_export_columns_are_the_same_list():
             plan_week_start=week, plan_week_month=month,
             qty=Decimal("10"), demand_forecast=Decimal("10"),
             opening_stock=Decimal("0"), capacity_gap=False,
-            carry_in_qty=Decimal("0"),
+            carry_in_available_qty=Decimal("0"),
         )
 
     # Horizon is Aug-Sep; the pre-build line drags June in, so the span must
@@ -2082,7 +2082,7 @@ def test_export_excludes_capacity_gap_qty_from_planned():
             plan_week_start=week, plan_week_month="2026-08",
             qty=Decimal(qty), demand_forecast=Decimal("100"),
             opening_stock=Decimal("0"), capacity_gap=gap,
-            carry_in_qty=Decimal("0"),
+            carry_in_available_qty=Decimal("0"),
         )
 
     lines = [line("30", gap=False), line("70", gap=True)]
@@ -2413,3 +2413,306 @@ async def test_adjusting_a_frozen_line_is_refused_by_the_api(
         f"/api/v1/mps/runs/{second['id']}/lines/{liquid_line['id']}",
         json={"qty": "1"}, headers=headers)
     assert allowed.status_code == 200, allowed.text
+
+
+# ── Recalculate and the frozen zone (ISS-0367, MRP.md FR-MPS-09 / FR-PLN-03) ──
+
+
+async def _draft_with_a_frozen_zone(client, db_session, headers, *, lot=None, lead=0):
+    """A released plan of 100/month, then a draft generated from a HIGHER
+    forecast (150/month for S0093, plus a product the live plan never made).
+    So the draft has all three things a recalculation can get wrong: copied
+    frozen production, frozen-month demand that production does not cover, and
+    ordinary lines after the zone. Returns (draft, frozen_until)."""
+    await _factory_rule(client, headers)
+    if lot is not None:
+        await _product_lot(client, headers, lot=lot)
+    start = _future_month(0)
+    live_version, _ = await _confirmed_version(db_session, start=start, months=8)
+    live = (await client.post(
+        "/api/v1/mps/runs",
+        json={"forecast_version_id": live_version["id"], "production_lead_weeks": lead},
+        headers=headers,
+    )).json()
+    released = await client.post(f"/api/v1/mps/runs/{live['id']}/confirm-release", headers=headers)
+    assert released.status_code == 200, released.text
+
+    version, months = await _confirmed_version(
+        db_session, start=start, months=8, monthly_qty="150")
+    db_session.add_all([
+        ForecastLine(version_id=uuid.UUID(version["id"]), material_code="S0094",
+                     month=m, qty=Decimal("70"))
+        for m in months
+    ])
+    await db_session.commit()
+    r = await client.post(
+        "/api/v1/mps/runs",
+        json={"forecast_version_id": version["id"], "production_lead_weeks": lead},
+        headers=headers,
+    )
+    assert r.status_code == 201, r.text
+    draft = r.json()
+    assert draft["frozen_months"] == 3
+    frozen_until = draft["frozen_until_month"]
+    assert any(l["plan_week_month"] <= frozen_until for l in draft["lines"]), "fixture guard"
+    assert any(l["plan_week_month"] > frozen_until for l in draft["lines"]), "fixture guard"
+    return draft, frozen_until
+
+
+def _slot_order(line):
+    return (line["plan_week_start"], line["material_code"], line["demand_month"])
+
+
+def _in_zone(run, frozen_until):
+    return sorted((l for l in run["lines"] if l["plan_week_month"] <= frozen_until),
+                  key=_slot_order)
+
+
+def _after_zone(run, frozen_until):
+    """Lines after the zone, without the row id (those rows are written anew)."""
+    return sorted(({k: v for k, v in l.items() if k != "id"}
+                   for l in run["lines"] if l["plan_week_month"] > frozen_until),
+                  key=_slot_order)
+
+
+async def _recalculate(client, headers, run):
+    r = await client.post(f"/api/v1/mps/runs/{run['id']}/recalculate", headers=headers)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("lead", [0, 4])
+@pytest.mark.parametrize("lot", [None, "500"])
+async def test_recalculate_gives_the_same_plan_as_generate_when_nothing_changed(
+    client, db_session, admin_token, monkeypatch, lot, lead,
+):
+    """Frozen months identical down to the row, everything after them planned
+    exactly as Generate planned it, and a second Recalculate changes nothing."""
+    monkeypatch.setattr(mps_module, "resolve_shelf_life", _shelf_life_18)
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    draft, until = await _draft_with_a_frozen_zone(client, db_session, headers, lot=lot, lead=lead)
+    # Uncovered frozen-month demand went to the weeks after the zone.
+    assert any(l["demand_month"] <= until and l["lead_shortfall"]
+               for l in draft["lines"] if l["plan_week_month"] > until), "fixture guard"
+
+    once = await _recalculate(client, headers, draft)
+    assert _in_zone(once, until) == _in_zone(draft, until)
+    assert _after_zone(once, until) == _after_zone(draft, until)
+    assert once["stats"] == draft["stats"]
+
+    twice = await _recalculate(client, headers, draft)
+    assert _in_zone(twice, until) == _in_zone(draft, until)
+    assert _after_zone(twice, until) == _after_zone(draft, until)
+    assert twice["stats"] == draft["stats"]
+
+
+@pytest.mark.anyio
+async def test_recalculate_keeps_lock_flags_and_does_not_lock_frozen_lines(
+    client, db_session, admin_token, monkeypatch,
+):
+    """A frozen line is kept because its month is frozen, not because a planner
+    locked it: it must not come back locked. Real locks stay, in both zones."""
+    monkeypatch.setattr(mps_module, "resolve_shelf_life", _shelf_life_18)
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    draft, until = await _draft_with_a_frozen_zone(client, db_session, headers)
+    frozen = _in_zone(draft, until)
+    assert len(frozen) >= 2, "fixture guard: one frozen line to lock and one to leave"
+
+    # The API refuses to touch a frozen line, so an inherited lock is set here.
+    inherited = await db_session.get(mps_module.MrpMpsLine, uuid.UUID(frozen[0]["id"]))
+    inherited.locked_by_planner = True
+    inherited.manual_adjusted = True
+    await db_session.commit()
+    liquid = next(l for l in draft["lines"] if l["plan_week_month"] > until)
+    lock = await client.patch(
+        f"/api/v1/mps/runs/{draft['id']}/lines/{liquid['id']}",
+        json={"qty": "33", "locked_by_planner": True}, headers=headers)
+    assert lock.status_code == 200, lock.text
+
+    after = await _recalculate(client, headers, draft)
+    again = await _recalculate(client, headers, draft)
+    for run in (after, again):
+        assert {l["id"] for l in _in_zone(run, until)} == {l["id"] for l in frozen}
+        flags = {l["id"]: (l["locked_by_planner"], l["manual_adjusted"])
+                 for l in _in_zone(run, until)}
+        assert flags.pop(frozen[0]["id"]) == (True, True)
+        assert set(flags.values()) == {(False, False)}
+        locked = [l for l in run["lines"]
+                  if l["plan_week_month"] > until and l["locked_by_planner"]]
+        assert [(l["plan_week_start"], l["demand_month"], Decimal(l["qty"]), l["manual_adjusted"])
+                for l in locked] == [
+            (liquid["plan_week_start"], liquid["demand_month"], Decimal("33"), True)]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("setting", [0, 1, 6])
+async def test_recalculate_uses_the_frozen_months_stored_on_the_run(
+    client, db_session, admin_token, monkeypatch, setting,
+):
+    monkeypatch.setattr(mps_module, "resolve_shelf_life", _shelf_life_18)
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    draft, until = await _draft_with_a_frozen_zone(client, db_session, headers)
+    put = await client.put("/api/v1/params/frozen_months", json={"value": setting}, headers=headers)
+    assert put.status_code == 200, put.text
+
+    after = await _recalculate(client, headers, draft)
+    assert (after["frozen_months"], after["frozen_until_month"]) == (3, until)
+    assert _in_zone(after, until) == _in_zone(draft, until)
+    assert _after_zone(after, until) == _after_zone(draft, until)
+
+
+@pytest.mark.anyio
+async def test_recalculate_replans_after_the_frozen_zone_with_todays_stock(
+    client, db_session, admin_token, monkeypatch,
+):
+    """Stock that arrived after Generate reduces what is planned after the
+    zone and never touches the zone itself, its demand snapshot included."""
+    monkeypatch.setattr(mps_module, "resolve_shelf_life", _shelf_life_18)
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    draft, until = await _draft_with_a_frozen_zone(client, db_session, headers)
+
+    from app.models.wms_inventory import WmsInventoryLot
+    db_session.add(WmsInventoryLot(
+        warehouse_id="CANADA", material_code="S0094", lot_no="LOT-ARRIVED",
+        qty=Decimal("210"), qty_allocated=Decimal("0"), qty_onhold=Decimal("0"),
+        mapped_status="available", expiry_date=date(2035, 1, 1), sync_batch_id="b1",
+    ))
+    await db_session.commit()
+
+    after = await _recalculate(client, headers, draft)
+    assert _in_zone(after, until) == _in_zone(draft, until)
+
+    def made(run, code):
+        return sum(Decimal(l["qty"]) for l in run["lines"] if l["material_code"] == code)
+    # S0094 was all planned after the zone: 8 x 70, less the 210 now on the shelf.
+    assert made(draft, "S0094") == Decimal("560")
+    assert made(after, "S0094") == Decimal("350")
+    assert made(after, "S0093") == made(draft, "S0093")
+
+
+@pytest.mark.anyio
+async def test_recalculate_of_the_first_plan_still_replans_every_month(
+    client, db_session, admin_token, monkeypatch,
+):
+    """Nothing in force yet: nothing is frozen, so the near months stay open."""
+    monkeypatch.setattr(mps_module, "resolve_shelf_life", _shelf_life_18)
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    await _factory_rule(client, headers)
+    version, months = await _confirmed_version(db_session, start=_future_month(0), months=5)
+    run = (await client.post(
+        "/api/v1/mps/runs",
+        json={"forecast_version_id": version["id"], "production_lead_weeks": 0},
+        headers=headers,
+    )).json()
+    assert run["frozen_months"] == 0
+
+    await db_session.execute(sa.update(ForecastLine)
+                             .where(ForecastLine.version_id == uuid.UUID(version["id"]))
+                             .values(qty=Decimal("130")))
+    await db_session.commit()
+    after = await _recalculate(client, headers, run)
+    by_month = {}
+    for l in after["lines"]:
+        assert l["locked_by_planner"] is False
+        by_month[l["demand_month"]] = by_month.get(l["demand_month"], Decimal("0")) + Decimal(l["qty"])
+    assert by_month == {m: Decimal("130") for m in months}
+    assert {l["plan_week_month"] for l in after["lines"]} == {
+        l["plan_week_month"] for l in run["lines"]}
+
+
+# ── ISS-0396 point 5: late production in months without demand ────────────
+
+
+async def _version_with(db_session, *, start, months, qty_by_month, material="S0093"):
+    """A confirmed outlook over `months` with demand only where given."""
+    version = ForecastVersion(
+        version_no=f"FCV-{start}-{uuid.uuid4().hex[:8].upper()}", status="confirmed",
+        horizon_start_month=start, horizon_months=months,
+        confirmed_at=datetime.now(timezone.utc))
+    db_session.add(version)
+    await db_session.flush()
+    db_session.add_all([
+        ForecastLine(version_id=version.id, material_code=material, month=m, qty=Decimal(q))
+        for m, q in qty_by_month.items()])
+    await db_session.commit()
+    return str(version.id)
+
+
+@pytest.mark.anyio
+async def test_the_rest_is_planned_late_in_a_month_without_demand(
+    client, db_session, admin_token, monkeypatch,
+):
+    monkeypatch.setattr(mps_module, "resolve_shelf_life", _no_shelf_life)
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    await _factory_rule(client, headers, max_output_qty="1000")
+    start, after = _future_month(1), _future_month(2)
+    # Shelf life unknown: the month's last week is the only one it may use.
+    version_id = await _version_with(db_session, start=start, months=4,
+                                     qty_by_month={start: "1500"})
+
+    r = await client.post("/api/v1/mps/runs", json={
+        "forecast_version_id": version_id, "production_lead_weeks": 0}, headers=headers)
+    assert r.status_code == 201, r.text
+    run = r.json()
+    again = await client.post(f"/api/v1/mps/runs/{run['id']}/recalculate", headers=headers)
+    assert again.status_code == 200, again.text
+    for plan in (run, again.json()):
+        assert not [l for l in plan["lines"] if l["capacity_gap"]]
+        late = [l for l in plan["lines"] if l["late_production"]]
+        assert [(l["plan_week_month"], Decimal(l["qty"])) for l in late] == [(after, Decimal("500"))]
+
+
+# ── ISS-0408 point 6: Available = opening stock + the whole surplus carried in ─
+
+
+@pytest.mark.anyio
+async def test_available_shows_the_whole_surplus_carried_into_a_month(
+    client, db_session, admin_token, monkeypatch,
+):
+    """A lot of 500 against 100 a month: 400, then 300, is on hand. The part a
+    month uses (`carry_in_qty`) stays 100, and so does the surplus statistic."""
+    monkeypatch.setattr(mps_module, "resolve_shelf_life", _no_shelf_life)
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    start = _future_month(3)
+    version, months = await _confirmed_version(db_session, start=start, months=3,
+                                               monthly_qty="100")
+    await _factory_rule(client, headers)
+    await _product_lot(client, headers, lot="500")
+    created = (await client.post("/api/v1/mps/runs", json={
+        "forecast_version_id": version["id"], "production_lead_weeks": 0}, headers=headers)).json()
+    read = (await client.get(f"/api/v1/mps/runs/{created['id']}", headers=headers)).json()
+    for run in (created, read):
+        by_month = {l["demand_month"]: l for l in run["lines"]}
+        assert [Decimal(by_month[m]["carry_in_available_qty"]) for m in months] == [0, 400, 300]
+        assert [Decimal(by_month[m]["carry_in_qty"]) for m in months] == [0, 100, 100]
+        assert Decimal(run["stats"]["unconsumed_surplus"]) == Decimal("200")
+
+    # The Excel file says the same as the screen.
+    from io import BytesIO
+    from openpyxl import load_workbook
+    xlsx = await client.get(f"/api/v1/mps/runs/{created['id']}/export?unit=kg", headers=headers)
+    assert xlsx.status_code == 200, xlsx.text
+    ws = load_workbook(BytesIO(xlsx.content)).active
+    row = next(r for r in ws.iter_rows(min_row=3, values_only=True) if r[1] == "Available")
+    assert [v for v in row[2:] if v] == [400, 300]
+
+
+def test_carried_in_rolls_per_product_and_keeps_frozen_lines_apart():
+    from types import SimpleNamespace
+
+    def line(code, month, *, qty="10", surplus="0", used="0", week_month=None):
+        return SimpleNamespace(
+            id=uuid.uuid4(), material_code=code, demand_month=month,
+            plan_week_month=week_month or month, qty=Decimal(qty), capacity_gap=False,
+            surplus_qty=Decimal(surplus), carry_in_qty=Decimal(used))
+
+    frozen = line("A", "2026-09", surplus="50")
+    jan_a, jan_b = line("A", "2026-10", surplus="4"), line("A", "2026-10")
+    feb = line("A", "2026-11", qty="0", used="2")
+    march = line("A", "2026-12", surplus="1", used="2")
+    april = line("A", "2027-01")
+    other = line("B", "2026-11")
+    got = mps_module._carried_in([april, march, feb, jan_b, jan_a, frozen, other], "2026-09")
+    assert [got[l.id] for l in (frozen, jan_a, jan_b, feb, march, april, other)] == [
+        0, 0, 0, 4, 2, 1, 0]

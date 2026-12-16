@@ -346,6 +346,8 @@ def render_xlsx(snapshot: dict, reconciled_on: date, reconciled_by: str) -> byte
         for c in sh["D"]:
             c.alignment = Alignment(wrap_text=False)
 
+    from app.services.xlsx_text import keep_text
+    keep_text(wb)
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()

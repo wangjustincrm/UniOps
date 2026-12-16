@@ -21,10 +21,10 @@
 // already has loaded (no dedicated backend endpoint for this — the
 // resolve_effective_rules() overlap the brief describes is a planning-time
 // concern for the MPS engine, not a create-time hard constraint here).
-import { useMemo, useState, type FormEvent } from 'react'
-import { AlertTriangle, Loader2 } from 'lucide-react'
-import { Button, Input, FormField, Checkbox, Select, Drawer } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { useId, useMemo, useState, type FormEvent } from 'react'
+import { AlertTriangle } from 'lucide-react'
+import { Button, Input, FormField, Checkbox, Select, Drawer, errorText } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { formatDate, todayISO } from '@/lib/utils'
 import { MaterialPicker } from '@/pages/consignment/MaterialPicker'
 import {
@@ -36,6 +36,7 @@ import {
   type CapacityScopeType,
   type CapacityConstraintType,
 } from './capacityApi'
+import { isScopeUsed, scopeChoices } from './ruleScope'
 
 // Output-quantity capacity is KG-only, and not just as a UI default: the
 // MPS engine that consumes these rules (mrp-api's app/services/capacity.py
@@ -52,10 +53,6 @@ const OUTPUT_UOM = 'KG'
 
 function isOutputQtyConstraint(t: CapacityConstraintType): boolean {
   return t === 'max_output_qty' || t === 'min_output_qty'
-}
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
 }
 
 /** Today at the plant (company time zone), 'YYYY-MM-DD'. */
@@ -146,7 +143,7 @@ function findOverlappingRule(
 }
 
 export function RuleDrawer({
-  rule, existingRules, onClose, onSaved, notifySuccess, notifyError,
+  rule, existingRules, onClose, onSaved, notifySuccess,
 }: {
   /** null = create mode; a rule = edit mode (PATCH). */
   rule: CapacityRule | null
@@ -159,9 +156,9 @@ export function RuleDrawer({
    *  that via onClose, same split ForecastPage uses for its own modals. */
   onSaved: () => void
   notifySuccess: (message: string) => void
-  notifyError: (message: string) => void
 }) {
   const isEdit = !!rule
+  const formId = useId()
   const [form, setForm] = useState<FormState>(() => initialState(rule))
   const [errors, setErrors] = useState<FormErrors>({})
   const [submitting, setSubmitting] = useState(false)
@@ -261,9 +258,8 @@ export function RuleDrawer({
       onSaved()
       onClose()
     } catch (err) {
-      const msg = errMsg(err, `Could not ${isEdit ? 'update' : 'create'} this rule — please retry.`)
+      const msg = errorText(err, `Could not ${isEdit ? 'update' : 'create'} this rule — please retry.`, isApiError)
       setSubmitError(msg)
-      notifyError(msg)
     } finally {
       setSubmitting(false)
     }
@@ -279,10 +275,18 @@ export function RuleDrawer({
       closeOnEscape={false}
       className="max-w-md"
       bodyClassName="flex min-h-0 flex-col overflow-hidden p-0"
+      footer={<>
+        <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={submitting}>Cancel</Button>
+        <Button type="submit" form={formId} size="sm" loading={submitting} disabled={submitting}>
+          {isEdit ? 'Save Changes' : 'Create Rule'}
+        </Button>
+      </>}
     >
-        <form onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
+        <form id={formId} onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
           <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
-            <FormField label="Scope" required htmlFor="rule-scope-type">
+            <FormField label="Scope" required htmlFor="rule-scope-type"
+              error={isScopeUsed(form.scope_type) ? undefined
+                : 'Not used: the plan does not read rules for a product family or a line. Choose Factory or Product to make this rule count.'}>
               <Select
                 id="rule-scope-type"
                 value={form.scope_type}
@@ -290,8 +294,8 @@ export function RuleDrawer({
                 disabled={submitting}
                 className="flex w-full"
               >
-                {(Object.keys(SCOPE_TYPE_LABEL) as CapacityScopeType[]).map((k) => (
-                  <option key={k} value={k}>{SCOPE_TYPE_LABEL[k]}</option>
+                {scopeChoices(rule?.scope_type ?? null).map((k) => (
+                  <option key={k} value={k}>{SCOPE_TYPE_LABEL[k]}{isScopeUsed(k) ? '' : ' (not used)'}</option>
                 ))}
               </Select>
             </FormField>
@@ -439,14 +443,6 @@ export function RuleDrawer({
                 <AlertTriangle className="h-4 w-4 shrink-0" /> {submitError}
               </p>
             )}
-          </div>
-
-          <div className="flex justify-end gap-2 border-t border-line px-5 py-4">
-            <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={submitting}>Cancel</Button>
-            <Button type="submit" size="sm" disabled={submitting}>
-              {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              {isEdit ? 'Save Changes' : 'Create Rule'}
-            </Button>
           </div>
         </form>
     </Drawer>

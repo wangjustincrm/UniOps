@@ -7,10 +7,10 @@
  */
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertCircle, Loader2, Percent, Plus, Trash2 } from 'lucide-react'
+import { AlertCircle, Percent, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn, formatAmount } from '@/lib/utils'
-import { Checkbox, Input, Select, Card } from '@uniops/shell'
+import { Checkbox, Input, Select, Card, LoadingState } from '@uniops/shell'
 import {
   getTaxCodes, getTaxLines, saveTaxLines, type TaxLine,
 } from '@/services/invoiceTax'
@@ -118,9 +118,7 @@ export function InvoiceTaxSection({ invoiceId, currency, pretaxAmount, headerTax
 
       <div className="p-4">
         {isLoading ? (
-          <div className="flex justify-center py-4 text-fg-faint">
-            <Loader2 className="h-5 w-5 animate-spin" />
-          </div>
+          <LoadingState className="py-4" />
         ) : rows.length === 0 ? (
           <p className="text-sm text-fg-muted">
             No tax split yet — the header tax of {formatAmount(headerTax, currency)} will show
@@ -209,9 +207,8 @@ export function InvoiceTaxSection({ invoiceId, currency, pretaxAmount, headerTax
                     onClick={() => { setRows(existing?.lines ?? []); setDirty(false); setError(null) }}>
               Reset
             </Button>
-            <Button size="sm" disabled={!canSave || save.isPending}
+            <Button size="sm" disabled={!canSave || save.isPending} loading={save.isPending}
                     onClick={() => save.mutate()}>
-              {save.isPending && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
               Save Tax Lines
             </Button>
           </div>

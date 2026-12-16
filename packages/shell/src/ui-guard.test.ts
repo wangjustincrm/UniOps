@@ -101,6 +101,31 @@ describe('ui-guard ratchet', () => {
     expect(hit('<p className="rounded bg-warning-soft px-2 py-1 text-2xs">note</p>')).toBe(0)
     expect(hit('<Badge variant="danger" size="sm">NC only</Badge>')).toBe(0)
   })
+  it('hand-accent-fill: bg-primary-600/700 with text-white in one class string, either order; not tints or tokens', async () => {
+    const guard = await import(/* @vite-ignore */ guardPath)
+    const hit = (src: string) => src.match(guard.METRICS['hand-accent-fill'])?.length ?? 0
+    expect(hit('<Link className="rounded-lg bg-primary-600 px-4 py-2 text-white hover:bg-primary-700">New</Link>')).toBe(1)
+    expect(hit("<span className={cn('x', on && 'text-white ring-4 bg-primary-700')}>1</span>")).toBe(1)
+    expect(hit('className="gap-1.5 bg-primary-600 hover:bg-primary-700 text-white"')).toBe(1)
+    expect(hit('className={`rounded ${x} bg-primary-700 text-white`}')).toBe(1)
+    // not hand fills
+    expect(hit('<span className="rounded-full bg-primary-700/10 text-primary-700">x</span>')).toBe(0)
+    expect(hit('<div className="bg-primary-700/70 text-white">x</div>')).toBe(0)
+    expect(hit('<div className="rounded-xl bg-primary-700 px-3">x</div><p className="text-white">y</p>')).toBe(0)
+    expect(hit('<Link className="bg-accent-fill text-fg-on-accent-fill hover:bg-accent-fill-hover">New</Link>')).toBe(0)
+    expect(hit('<span className="bg-primary-600 text-white-ish">x</span>')).toBe(0)
+  })
+  it('thead-row-bg: a page colour on the header row; not a bare row, not body rows', async () => {
+    const guard = await import(/* @vite-ignore */ guardPath)
+    const hit = (src: string) => src.match(guard.METRICS['thead-row-bg'])?.length ?? 0
+    expect(hit('<THead>\n  <Tr className="bg-surface-subtle">')).toBe(1)
+    expect(hit('<THead stickyTop="top-12"><Tr className={cn("text-xs", "bg-surface-subtle/95")}>')).toBe(1)
+    // not a header-row background
+    expect(hit('<THead>\n  <Tr className="text-left text-xs text-fg-muted">')).toBe(0)
+    expect(hit('<THead><Tr>')).toBe(0)
+    expect(hit('<TBody><Tr className="bg-accent-soft">')).toBe(0)
+    expect(hit('<THead><Tr><Th className="bg-surface">x</Th>')).toBe(0)
+  })
   it('a "/*" inside a string is not a comment (accept="image/*")', async () => {
     const guard = await import(/* @vite-ignore */ guardPath)
     const src = '<FileInput accept="image/*" />\n<button>x</button>\n/* gone */<input />'

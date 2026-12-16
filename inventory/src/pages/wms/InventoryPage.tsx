@@ -9,10 +9,9 @@
 //
 // The active tab is in the URL (`?tab=aging`) so a tab is linkable and the
 // multi-tab shell restores the right one instead of always reopening on Batches.
-import { Link, useSearchParams } from 'react-router-dom'
+// The filters of each tab are in the URL too (INV-004, ISS-0409).
+import { Link } from 'react-router-dom'
 import { Boxes, CalendarClock, Layers } from 'lucide-react'
-import { ToastStack } from '@/components/Toast'
-import { useToasts } from '@/hooks/useToasts'
 import { MATERIAL_CLASSES } from './inventoryApi'
 import { BatchesTab } from './BatchesTab'
 import { AgingTab } from './AgingTab'
@@ -20,6 +19,7 @@ import { MaterialsTab } from './MaterialsTab'
 import { WmsFreshness } from './WmsFreshness'
 import { WmsHistoryNote } from '@/components/WmsHistoryNote'
 import { useWmsHistory } from '@/lib/wmsHistory'
+import { useUrlParams } from '@/hooks/useUrlFilters'
 
 import { Checkbox, Select, Tabs } from '@uniops/shell'
 const TABS = [
@@ -34,8 +34,7 @@ const TABS = [
 type TabKey = typeof TABS[number]['key']
 
 export default function InventoryPage() {
-  const [searchParams, setSearchParams] = useSearchParams()
-  const toasts = useToasts()
+  const [searchParams, setParams] = useUrlParams()
   const wmsHistory = useWmsHistory()
   const raw = searchParams.get('tab')
   const tab: TabKey = TABS.some((t) => t.key === raw) ? (raw as TabKey) : 'batches'
@@ -53,15 +52,6 @@ export default function InventoryPage() {
   // to bring them back is worse than no filter at all.
   const byproductsRelevant = erpClass === '05' || erpClass === ''
 
-  function setParam(key: string, value: string) {
-    const next = new URLSearchParams(searchParams)
-    if (value) next.set(key, value)
-    else next.delete(key)
-    // replace, not push: switching tabs should not fill the browser's back
-    // stack with states nobody wants to walk back through.
-    setSearchParams(next, { replace: true })
-  }
-
   return (
     <div className="flex flex-col gap-4">
       <header className="flex flex-wrap items-start justify-between gap-3">
@@ -71,7 +61,7 @@ export default function InventoryPage() {
             {/* The age of the warehouse snapshot every figure below is read
                 from — see WmsFreshness for why it is stated here and not per
                 tab. */}
-            <WmsFreshness toasts={toasts} />
+            <WmsFreshness />
           </div>
           <p className="text-xs text-fg-muted">
             {TABS.find((t) => t.key === tab)?.hint}
@@ -89,7 +79,7 @@ export default function InventoryPage() {
             <Checkbox
              
               checked={includeByproducts}
-              onChange={(e) => setParam('byproducts', e.target.checked ? '1' : '')}
+              onChange={(e) => setParams({ byproducts: e.target.checked ? '1' : '' })}
               className="mt-0.5"
             />
             <span>
@@ -105,7 +95,7 @@ export default function InventoryPage() {
           Material class
           <Select selectSize="sm"
             value={erpClass}
-            onChange={(e) => setParam('class', e.target.value)}
+            onChange={(e) => setParams({ class: e.target.value })}
            
           >
             <option value="">All classes</option>
@@ -131,7 +121,8 @@ export default function InventoryPage() {
           key, label: <span className="inline-flex items-center gap-1.5"><Icon aria-hidden className="h-4 w-4" />{label}</span>,
         }))}
         value={tab}
-        onChange={(key) => setParam('tab', key)}
+        // Each tab has its own search and filters: they start empty on a switch.
+        onChange={(key) => setParams({ tab: key, q: '', status: '', expiring: '', band: '', stock: '' })}
       />
 
       {tab === 'batches' && (
@@ -143,8 +134,6 @@ export default function InventoryPage() {
       {tab === 'materials' && (
         <MaterialsTab erpClassCode={erpClass} includeByproducts={includeByproducts} />
       )}
-
-      <ToastStack toasts={toasts.toasts} onDismiss={toasts.dismiss} />
     </div>
   )
 }

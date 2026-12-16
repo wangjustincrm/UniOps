@@ -16,7 +16,7 @@ from app.models.ap_invoice import ApInvoice
 
 
 def _token():
-    return jwt.encode({"sub": str(uuid.uuid4()), "role": "ap_clerk",
+    return jwt.encode({"type": "access", "sub": str(uuid.uuid4()), "role": "ap_clerk",
                        "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                       settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
 

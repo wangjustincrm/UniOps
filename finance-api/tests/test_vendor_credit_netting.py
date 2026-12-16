@@ -754,7 +754,7 @@ async def test_clearing_mapping_seeds_and_stamps_when_account_1123_present(db_se
 
 
 def _h(role="ap_clerk", sub=None):
-    token = jwt.encode({"sub": str(sub or uuid.uuid4()), "role": role,
+    token = jwt.encode({"type": "access", "sub": str(sub or uuid.uuid4()), "role": role,
                         "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                        settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     return {"Authorization": f"Bearer {token}"}
@@ -1147,7 +1147,8 @@ async def test_batch_isolates_a_line_naming_an_unavailable_credit(db_session):
         None, credit_ids_by_doc={bad_pa_id: [voided.id]})
     await db_session.flush()
 
-    assert result.status == "executed"
+    # One line paid, one failed: partly paid since ISS-0415 (was "executed").
+    assert result.status == "partly_paid"
 
     lines = (await db_session.execute(sa.select(PaymentBatchLine).where(
         PaymentBatchLine.batch_id == batch_id))).scalars().all()
@@ -1200,6 +1201,157 @@ async def test_execute_batch_route_coerces_credit_ids_by_doc_keys(client, db_ses
         PaymentRecord.doc_id == pa.id))).scalar_one()
     assert rec.credit_applied == Decimal("0.00")
     assert rec.amount == Decimal("100.00")
+
+
+# ── ISS-0161: one credit across several PAs of a batch ──────────────────────
+
+async def _batch(db, pas):
+    """A draft batch holding `pas`, its lines inserted newest number first."""
+    from app.models.payment_batch import PaymentBatch, PaymentBatchLine
+    batch = PaymentBatch(batch_number=f"B-{uuid.uuid4().hex[:6]}",
+                         batch_date=date(2026, 8, 7), status="draft", currency="CAD",
+                         total=sum(p.payment_amount for p in pas),
+                         payment_method="bank_transfer", created_by=uuid.uuid4())
+    db.add_all([*pas, batch])
+    await db.flush()
+    for p in sorted(pas, key=lambda p: p.pa_number, reverse=True):
+        db.add(PaymentBatchLine(batch_id=batch.id, doc_kind="pa_dir", doc_id=p.id,
+                                doc_number=p.pa_number, amount=p.payment_amount,
+                                status="pending"))
+        await db.flush()
+    return batch
+
+
+def _money_credit(vendor, amount, day):
+    return _credit(vendor_id=vendor, amount=Decimal(amount), total_amount=Decimal(amount),
+                   remaining_amount=Decimal(amount), credit_date=day)
+
+
+async def _paid(db, pas):
+    """{pa_number: (credit applied, cash)} from the payment records."""
+    from app.models.payment import PaymentRecord
+    rows = (await db.execute(sa.select(PaymentRecord).where(
+        PaymentRecord.doc_id.in_([p.id for p in pas])))).scalars().all()
+    return {r.doc_number: (str(r.credit_applied), str(r.amount)) for r in rows}
+
+
+async def _plan(client, batch, unticked=None):
+    r = await client.post(f"/finance/v1/payments/batches/{batch.id}/credit-plan",
+                          headers=_h("payment_officer"), json={"unticked": unticked or {}})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def _execute_as_the_page_does(client, batch, plan, unticked=None):
+    """Only the documents the operator touched are named, with the credits shown."""
+    ids = {ln["doc_id"]: [c["credit_id"] for c in ln["credits"] if c["ticked"]]
+           for ln in plan["lines"] if ln["doc_id"] in (unticked or {})}
+    r = await client.post(f"/finance/v1/payments/batches/{batch.id}/execute",
+                          headers=_h("payment_officer"), json={"credit_ids_by_doc": ids})
+    assert r.status_code == 200, r.text
+    assert r.json()["failed"] == 0, r.text
+
+
+def _planned(plan):
+    return {ln["doc_number"]: (ln["credit_applied"], ln["net"]) for ln in plan["lines"]}
+
+
+@pytest.mark.anyio
+async def test_batch_execution_uses_a_credit_up_to_its_balance(db_session):
+    from app.crud import payment_batch
+    v = uuid.uuid4()
+    pas = [_pa(pa_number="PA-1", vendor_id=v, payment_amount=Decimal("13.44")),
+           _pa(pa_number="PA-2", vendor_id=v, payment_amount=Decimal("56.50"))]
+    credit = _money_credit(v, "10.00", date(2026, 7, 1))
+    db_session.add(credit)
+    batch = await _batch(db_session, pas)
+    await payment_batch.execute_batch(
+        db_session, batch, {"sub": str(uuid.uuid4()), "role": "system_admin"}, None)
+    await db_session.flush()
+    paid = await _paid(db_session, pas)
+    assert sum(Decimal(c) for c, _ in paid.values()) == Decimal("10.00")
+    assert (credit.status, credit.remaining_amount) == ("exhausted", Decimal("0.00"))
+
+
+@pytest.mark.anyio
+async def test_batch_preview_shares_a_credit_and_execution_agrees(client, db_session):
+    v = uuid.uuid4()
+    pas = [_pa(pa_number="PA-1", vendor_id=v, payment_amount=Decimal("13.44")),
+           _pa(pa_number="PA-2", vendor_id=v, payment_amount=Decimal("56.50"))]
+    db_session.add(_money_credit(v, "10.00", date(2026, 7, 1)))
+    batch = await _batch(db_session, pas)
+
+    plan = await _plan(client, batch)
+    assert _planned(plan) == {"PA-1": ("10.00", "3.44"), "PA-2": ("0.00", "56.50")}
+    assert (plan["gross"], plan["credit_applied"], plan["net"]) == ("69.94", "10.00", "59.94")
+    assert [len(ln["credits"]) for ln in plan["lines"]] == [1, 0]
+    await _execute_as_the_page_does(client, batch, plan)
+    assert await _paid(db_session, pas) == {"PA-1": ("10.00", "3.44"), "PA-2": ("0.00", "56.50")}
+
+
+@pytest.mark.anyio
+async def test_batch_preview_moves_on_to_the_next_credit(client, db_session):
+    """The second PA gets what the first left: the rest of one credit, then the
+    next oldest. Another vendor's PA and another currency are not involved."""
+    v = uuid.uuid4()
+    pas = [_pa(pa_number="PA-1", vendor_id=v, payment_amount=Decimal("30.00")),
+           _pa(pa_number="PA-2", vendor_id=v, payment_amount=Decimal("50.00")),
+           _pa(pa_number="PA-3", payment_amount=Decimal("5.00"))]
+    newer = _money_credit(v, "25.00", date(2026, 7, 2))
+    older = _money_credit(v, "40.00", date(2026, 7, 1))
+    usd = _credit(vendor_id=v, currency="USD", credit_date=date(2026, 1, 1))
+    db_session.add_all([newer, older, usd])
+    batch = await _batch(db_session, pas)
+    plan = await _plan(client, batch)
+    expected = {"PA-1": ("30.00", "0.00"), "PA-2": ("35.00", "15.00"), "PA-3": ("0.00", "5.00")}
+    assert _planned(plan) == expected
+    assert [(c["credit_number"], c["apply"]) for c in plan["lines"][1]["credits"]] == [
+        (older.credit_number, "10.00"), (newer.credit_number, "25.00")]
+    await _execute_as_the_page_does(client, batch, plan)
+    assert await _paid(db_session, pas) == expected
+
+
+@pytest.mark.anyio
+async def test_unticking_a_credit_frees_it_for_the_next_pa(client, db_session):
+    v = uuid.uuid4()
+    pas = [_pa(pa_number="PA-1", vendor_id=v, payment_amount=Decimal("13.44")),
+           _pa(pa_number="PA-2", vendor_id=v, payment_amount=Decimal("56.50"))]
+    credit = _money_credit(v, "10.00", date(2026, 7, 1))
+    db_session.add(credit)
+    batch = await _batch(db_session, pas)
+    off = {str(pas[0].id): [str(credit.id)]}
+    plan = await _plan(client, batch, off)
+    expected = {"PA-1": ("0.00", "13.44"), "PA-2": ("10.00", "46.50")}
+    assert _planned(plan) == expected
+    # the unticked credit stays on its line, so it can be ticked again
+    (row,) = plan["lines"][0]["credits"]
+    assert (row["ticked"], row["apply"], row["remaining"]) == (False, "0.00", "10.00")
+    await _execute_as_the_page_does(client, batch, plan, off)
+    assert await _paid(db_session, pas) == expected
+
+
+@pytest.mark.anyio
+async def test_batch_credit_plan_skips_what_cannot_take_a_credit(client, db_session):
+    """A PA paid elsewhere since the draft was made fails at execution, so it
+    must not hold a credit back from the next line. Reading the plan changes
+    nothing, needs finance read access, and exists for drafts only."""
+    v = uuid.uuid4()
+    pas = [_pa(pa_number="PA-1", vendor_id=v, payment_amount=Decimal("13.44"),
+               status="processed"),
+           _pa(pa_number="PA-2", vendor_id=v, payment_amount=Decimal("56.50"))]
+    credit = _money_credit(v, "10.00", date(2026, 7, 1))
+    db_session.add(credit)
+    batch = await _batch(db_session, pas)
+    plan = await _plan(client, batch)
+    assert _planned(plan) == {"PA-1": ("0.00", "13.44"), "PA-2": ("10.00", "46.50")}
+    await db_session.refresh(credit)
+    assert (credit.status, credit.remaining_amount) == ("available", Decimal("10.00"))
+
+    url = f"/finance/v1/payments/batches/{batch.id}/credit-plan"
+    assert (await client.post(url, headers=_h("requester"), json={})).status_code == 403
+    batch.status = "cancelled"
+    await db_session.flush()
+    assert (await client.post(url, headers=_h("payment_officer"), json={})).status_code == 409
 
 
 # ── Task 8: remittance advice explains a short payment ──────────────────────

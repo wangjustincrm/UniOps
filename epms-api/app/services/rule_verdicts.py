@@ -23,8 +23,15 @@ area file of the rule it rests on (app/knowledge/rules/<area>.yaml,
            verdict. last: added under the reply (a "must also say").
   route    rules (default): the question is answered from this area's rules
            whatever the planner would have picked. keep: the planner's route
-           answers and the verdict is placed on its reply.
-  derive   optional app.services.rule_facts function whose values fill the
+           answers and the verdict is placed on its reply. alone: the sentence
+           is the whole answer, and no model adds to it.
+  drops    patterns of the sentences that say the opposite, in English and in
+           Chinese: the narrator's that match one are taken out of the body.
+           The opening alone did not stop "已经提交的请购单不会受影响" further
+           down (ISS-0025). A pattern must leave a true sentence of the rule
+           standing: what it says of another case is kept out of it by its
+           `(?!…)`.
+  derive   optional rule_facts function (EPMS) whose values fill the
            sentence's {placeholders}, as for a derived card.
 
 A question naming a document number is never given a verdict: it asks about
@@ -32,57 +39,17 @@ that document, and the document's own checks answer it.
 """
 from __future__ import annotations
 
-import functools
 import re
-from dataclasses import dataclass, field
 
-import yaml
-
-from app.services import rule_registry
-
-
-@dataclass(frozen=True)
-class Verdict:
-    id: str
-    area: str
-    rule: str
-    asks: tuple[tuple[str, ...], ...]
-    unless: tuple[str, ...]
-    says_en: str
-    says_zh: str
-    place: str = "first"
-    route: str = "rules"
-    derive: str | None = None
-    test: tuple[str, ...] = field(default_factory=tuple)
-    drops: tuple[str, ...] = field(default_factory=tuple)
-
+from app.services import rule_book
+from app.services.rule_book import Verdict
 
 PLACES = ("first", "last")
-ROUTES = ("rules", "keep")
+ROUTES = ("rules", "keep", "alone")
 
 
-def _normalise(text: str | None) -> str:
-    return " ".join((text or "").split())
-
-
-@functools.lru_cache(maxsize=None)
 def verdicts() -> tuple[Verdict, ...]:
-    out = []
-    for path in sorted(rule_registry.RULES_DIR.glob("*.yaml")):
-        doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        for v in doc.get("verdicts") or ():
-            says = v.get("says") or {}
-            out.append(Verdict(
-                id=v["id"], area=path.stem, rule=v["rule"],
-                asks=tuple(tuple(str(t) for t in group) for group in v.get("asks") or ()),
-                unless=tuple(str(t) for t in v.get("unless") or ()),
-                says_en=_normalise(says.get("en")), says_zh=_normalise(says.get("zh")),
-                place=v.get("place") or "first", route=v.get("route") or "rules",
-                derive=v.get("derive"), test=tuple(v.get("test") or ()),
-                drops=tuple(str(d) for d in v.get("drops") or ()),
-            ))
-    return tuple(out)
-
+    return rule_book.current().verdicts
 
 # ── Matching ─────────────────────────────────────────────────────────────────
 
@@ -119,7 +86,8 @@ def match(message: str) -> Verdict | None:
     goes to the first declared."""
     if not message or names_a_document(message):
         return None
-    lowered = " ".join(message.lower().split())
+    # A typed ’ is the ' the terms are written with ("hasn’t arrived").
+    lowered = " ".join(message.lower().replace("’", "'").split())
     squeezed = "".join(lowered.split())
     best = None
     for v in verdicts():
@@ -130,11 +98,11 @@ def match(message: str) -> Verdict | None:
 
 # ── Saying it ────────────────────────────────────────────────────────────────
 
-async def sentences(v: Verdict, db) -> dict:
+async def sentences(v: Verdict, port) -> dict:
     """{en, zh, place, drops} with the derived values filled in."""
     en, zh, drops = v.says_en, v.says_zh, list(v.drops)
     if v.derive:
-        values = dict(await rule_registry._derived_values(v.derive, db))
+        values = await port.ask("rule_values", name=v.derive)
         drops = list(values.pop("_drops", drops))
         en, zh = en.format(**values), zh.format(**values)
     return {"id": v.id, "en": en, "zh": zh, "place": v.place, "drops": drops}

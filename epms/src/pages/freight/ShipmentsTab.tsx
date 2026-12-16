@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Plus, Search, Loader2, Package, Pencil, Ban, ScanLine, Eye, Paperclip } from 'lucide-react'
+import { Plus, Search, Package, Pencil, Ban, ScanLine, Eye, Paperclip } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Pagination } from '@/components/ui/Pagination'
@@ -16,10 +16,12 @@ import {
   freightService, readWaybill, shipmentAttachmentService,
   type DefaultCostCenter, type Direction, type FreightShipment, type ShipmentStatus,
 } from '@/services/freight'
-import { CostCenterSelect, Modal, ProjectBadge, ShipmentStatusBadge, TH_CLS, daysSince, errorMessage } from './freightUi'
-import { Checkbox, Chip, FileInput, Radio, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Card } from '@uniops/shell'
+import { CostCenterSelect, ProjectBadge, ShipmentStatusBadge, daysSince } from './freightUi'
+import { Checkbox, Chip, FileInput, Modal, Radio, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Card, ClampText, TableActions, LoadingState, errorText } from '@uniops/shell'
 import { ShipmentAttachmentsPanel, StagedShipmentAttachments } from './ShipmentAttachments'
-import { useConfirmDialog, useNoticeDialog } from '@/components/ui/ConfirmDialog'
+import { ShipmentInvoiceLinks } from './ShipmentInvoiceLinks'
+import { shipmentInvoices } from './shipmentInvoices'
+import { useConfirmDialog, useNoticeDialog } from '@uniops/shell'
 
 type ShipmentSortKey =
   | 'carrier' | 'tracking_no' | 'direction' | 'department' | 'created_by_name'
@@ -104,10 +106,7 @@ export function ShipmentsTab({ canManage }: { canManage: boolean }) {
         </div>
 
         {isPending ? (
-          <div className="flex flex-col items-center justify-center py-16">
-            <Loader2 className="h-8 w-8 text-fg-faint mb-3 animate-spin" />
-            <p className="text-sm text-fg-muted">Loading shipments…</p>
-          </div>
+          <LoadingState label="Loading shipments…" />
         ) : rows.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 text-center">
             <Package className="h-10 w-10 text-fg-faint mb-3" />
@@ -116,18 +115,19 @@ export function ShipmentsTab({ canManage }: { canManage: boolean }) {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <Table density="compact">
+            {/* ISS-0322: scrolls sideways only on a narrow window; the actions stay pinned */}
+            <Table fit>
               <THead>
-                <Tr className="bg-surface-subtle">
-                  <SortTh label="Carrier" sortKey="carrier" sort={sort} onSort={onSort} className={TH_CLS} />
-                  <SortTh label="Tracking No" sortKey="tracking_no" sort={sort} onSort={onSort} className={TH_CLS} />
-                  <SortTh label="Direction" sortKey="direction" sort={sort} onSort={onSort} className={TH_CLS} />
-                  <SortTh label="Department / Cost Center" sortKey="department" sort={sort} onSort={onSort} className={TH_CLS} />
-                  <SortTh label="Registered By" sortKey="created_by_name" sort={sort} onSort={onSort} className={TH_CLS} />
-                  <SortTh label="Registered" sortKey="created_at" sort={sort} onSort={onSort} className={TH_CLS} />
-                  <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className={TH_CLS} />
-                  <SortTh label="Invoice" sortKey="invoice_number" sort={sort} onSort={onSort} className={TH_CLS} />
-                  <Th className={TH_CLS} />
+                <Tr>
+                  <SortTh label="Carrier" sortKey="carrier" sort={sort} onSort={onSort} />
+                  <SortTh label="Tracking No" sortKey="tracking_no" sort={sort} onSort={onSort} />
+                  <SortTh label="Direction" sortKey="direction" sort={sort} onSort={onSort} />
+                  <SortTh label="Department / Cost Center" sortKey="department" sort={sort} onSort={onSort} />
+                  <SortTh label="Registered By" sortKey="created_by_name" sort={sort} onSort={onSort} />
+                  <SortTh label="Registered" sortKey="created_at" sort={sort} onSort={onSort} />
+                  <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} />
+                  <SortTh label="Invoice" sortKey="invoice_number" sort={sort} onSort={onSort} />
+                  <Th pin="end" />
                 </Tr>
               </THead>
               <TBody>
@@ -167,21 +167,18 @@ export function ShipmentsTab({ canManage }: { canManage: boolean }) {
                           </>
                         )}
                       </Td>
-                      <Td className="text-xs text-fg-secondary">{s.created_by_name ?? '—'}</Td>
+                      <Td className="text-xs text-fg-secondary"><ClampText className="min-w-20 max-w-36">{s.created_by_name ?? '—'}</ClampText></Td>
                       <Td className="text-xs text-fg-muted whitespace-nowrap">
                         {formatDate(s.created_at)}
                         {stale && <div className="text-2xs font-medium text-danger-fg">{age} days, not billed yet</div>}
                       </Td>
                       <Td><ShipmentStatusBadge status={s.status} /></Td>
                       <Td className="text-xs">
-                        {s.invoice_id ? (
-                          <Link to={`/invoices/${s.invoice_id}`} className="font-mono text-primary-700 hover:underline">
-                            {s.invoice_number ?? 'Invoice'}
-                          </Link>
-                        ) : <span className="text-fg-faint">—</span>}
+                        <ShipmentInvoiceLinks invoices={shipmentInvoices(s)}
+                          empty={<span className="text-fg-faint">—</span>} />
                       </Td>
-                      <Td align="right" className="whitespace-nowrap ">
-                        <div className="inline-flex gap-1">
+                      <Td align="right" pin="end" className={cn('whitespace-nowrap', stale && 'bg-danger-50')}>
+                        <TableActions align="end" className="gap-1">
                           <Link
                             to={`/freight/shipments/${s.id}`}
                             className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-fg-secondary hover:bg-surface-sunken"
@@ -204,7 +201,7 @@ export function ShipmentsTab({ canManage }: { canManage: boolean }) {
                               <Ban className="h-3.5 w-3.5" /> Void
                             </Button>
                           </>)}
-                        </div>
+                        </TableActions>
                       </Td>
                     </Tr>
                   )
@@ -317,7 +314,7 @@ export function ShipmentDialog({ shipment, onClose }: { shipment: FreightShipmen
         await shipmentAttachmentService.upload(shipment.id, file, 'waybill')
         qc.invalidateQueries({ queryKey: ['freight', 'shipments'] })
       } catch (err) {
-        keepMsg = `The label could not be attached: ${errorMessage(err, 'upload failed')}`
+        keepMsg = `The label could not be attached: ${errorText(err, 'upload failed', (e) => e instanceof Error)}`
       }
     } else {
       setLabelFile(file)
@@ -406,7 +403,7 @@ export function ShipmentDialog({ shipment, onClose }: { shipment: FreightShipmen
           try {
             await shipmentAttachmentService.upload(created.id, file, kind)
           } catch (err) {
-            failed.push(`${file.name} (${errorMessage(err, 'upload failed')})`)
+            failed.push(`${file.name} (${errorText(err, 'upload failed', (e) => e instanceof Error)})`)
           }
         }
         setAttaching(false)
@@ -435,14 +432,28 @@ export function ShipmentDialog({ shipment, onClose }: { shipment: FreightShipmen
       }
     } catch (e) {
       setAttaching(false)
-      setError(errorMessage(e, 'Could not save the shipment'))
+      setError(errorText(e, 'Could not save the shipment', (e) => e instanceof Error))
     }
   }
 
   const activeCarriers = carriers.filter((c) => c.is_active || c.id === carrierId)
 
   return (
-    <Modal title={isEdit ? 'Edit Shipment' : 'New Shipment'} subtitle={isEdit ? shipment?.tracking_no : 'Register a parcel handed to the courier'} onClose={onClose}>
+    // A form: closes by its buttons only, no backdrop, no Escape (ISS-0348).
+    <Modal open onClose={onClose} title={isEdit ? 'Edit Shipment' : 'New Shipment'}
+      description={isEdit ? shipment?.tracking_no : 'Register a parcel handed to the courier'}
+      closeOnEscape={false} size="full" className="max-w-lg"
+      footer={<>
+        <Button type="button" variant="secondary" size="sm" onClick={onClose}>{savedCount > 0 ? 'Done' : 'Cancel'}</Button>
+        {!isEdit && (
+          <Button type="button" variant="secondary" size="sm" onClick={() => save(true)} disabled={busy}>
+            Save &amp; add another
+          </Button>
+        )}
+        <Button type="button" size="sm" onClick={() => save(false)} disabled={busy}>
+          {attaching ? 'Attaching files…' : busy ? 'Saving…' : 'Save'}
+        </Button>
+      </>}>
       <div className="flex flex-col gap-4">
         {savedCount > 0 && (
           <div className="rounded-lg border border-success-line bg-success-soft px-3 py-2 text-xs text-success-fg">
@@ -464,8 +475,8 @@ export function ShipmentDialog({ shipment, onClose }: { shipment: FreightShipmen
             <Input ref={trackingInput} value={tracking} onChange={(e: ChangeEvent<HTMLInputElement>) => setTracking(e.target.value)}
               placeholder="e.g. 1Z999AA10123456784" className="font-mono flex-1" autoFocus />
             <FileInput ref={scanInput} accept="image/*,application/pdf" className="sr-only" onChange={handleScan} />
-            <Button type="button" variant="secondary" onClick={() => scanInput.current?.click()} disabled={scanning} className="gap-1.5 shrink-0">
-              {scanning ? <Loader2 className="h-4 w-4 animate-spin" /> : <ScanLine className="h-4 w-4" />}
+            <Button type="button" variant="secondary" onClick={() => scanInput.current?.click()} disabled={scanning}
+              loading={scanning} icon={<ScanLine className="h-4 w-4" />} className="gap-1.5 shrink-0">
               {scanning ? 'Reading…' : 'Scan waybill'}
             </Button>
           </div>
@@ -559,18 +570,6 @@ export function ShipmentDialog({ shipment, onClose }: { shipment: FreightShipmen
         </div>
 
         {error && <p className="rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg">{error}</p>}
-
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" size="sm" onClick={onClose}>{savedCount > 0 ? 'Done' : 'Cancel'}</Button>
-          {!isEdit && (
-            <Button variant="secondary" size="sm" onClick={() => save(true)} disabled={busy}>
-              Save &amp; add another
-            </Button>
-          )}
-          <Button size="sm" onClick={() => save(false)} disabled={busy}>
-            {attaching ? 'Attaching files…' : busy ? 'Saving…' : 'Save'}
-          </Button>
-        </div>
       </div>
       {confirmDlg.dialog}
       {notice.dialog}

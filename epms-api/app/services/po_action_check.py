@@ -67,26 +67,52 @@ async def _create_gr(db, user: dict, po) -> tuple[list[dict], list[str]]:
 
 
 async def _create_pa(db, user: dict, po) -> tuple[list[dict], list[str]]:
-    from app.api.v1.pa import PA_INVOICE_DUE_WINDOW_DAYS, open_prepayment_pa_number
+    from fastapi import HTTPException
+
+    from app.api.v1.pa import (PA_INVOICE_DUE_WINDOW_DAYS, _assert_may_pay_pos,
+                               open_prepayment_pa_number)
     from app.crud import po as po_crud
 
     has_invoice = await po_crud.has_any_invoice(db, po.id)
     # The PO page's own "has_unpaid_invoice": an invoice not yet paid and not
     # claimed by another live PA (crud.po.payable_invoice_po_ids).
     payable = po.id in await po_crud.payable_invoice_po_ids(db, [po.id])
+    # A prepaid PO whose invoices are all on a regular / settlement PA has
+    # nothing left either (ISS-0401); the page asks the same.
+    prepaid_open = bool(po.is_prepaid) and po.id not in \
+        await po_crud.all_invoices_claimed_po_ids(db, [po.id])
     matched = await po_crud.po_has_three_way_matched_invoice(db, po.id)
     collected = await po_crud.po_collection_cleared(db, po)
     blocking = await open_prepayment_pa_number(db, [po.id])
     may_write = await has_permission(db, uuid.UUID(user["sub"]), user.get("role", ""),
                                      "epms.pa.write")
+    # Whose PO it is: the check Create PA itself runs (EPMS §1.3, §3.15.2 —
+    # a Requester pays only POs from requisitions they raised, a Department
+    # Admin only its own department's, unless also Procurement Officer or ERP PA
+    # Officer; ISS-0292). Without it "can I create a PA" said yes to a PO the
+    # create then refused with 403 (ISS-0298).
+    try:
+        await _assert_may_pay_pos(db, user, [po])
+        not_yours = None
+    except HTTPException as exc:
+        if exc.status_code != 403:
+            raise
+        not_yours = str(exc.detail)
     checks = [
         _check("you_may_create_a_pa", may_write,
                "Creating a payment application needs the PA write permission "
                "(epms.pa.write); the PO page does not show Create PA without it."),
+        _check("you_may_pay_this_po", not_yours is None,
+               f"{not_yours} A Requester may raise a PA only on POs from requisitions "
+               "they raised, a Department Admin only on its own department's, unless "
+               "they also hold Procurement Officer (or ERP PA Officer, for NC orders "
+               "with no requisition); someone who may pay it, such as the PR's "
+               "requester or Procurement, has to raise it.",
+               owner="the PR's requester or Procurement"),
         _check("page_offers_create_pa", po.status in PA_PAGE_PO_STATUSES,
                f"The PO is '{po.status}'. The PO page offers Create PA only once "
                f"the order is issued, partially received, fully received or a milk order."),
-        _check("an_invoice_to_pay", bool(po.is_prepaid) or payable,
+        _check("an_invoice_to_pay", prepaid_open or payable,
                ("No invoice has been recorded against this PO yet. A payment "
                 "application pays invoices, so the vendor's invoice has to be "
                 "uploaded and matched to the PO first.") if not has_invoice else

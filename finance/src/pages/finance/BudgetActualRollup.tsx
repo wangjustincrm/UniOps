@@ -17,13 +17,13 @@
  */
 import { type ReactNode, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronRight, Download, Loader2 } from 'lucide-react'
+import { ChevronRight, Download } from 'lucide-react'
 import { financeApi, financeDownload } from '@/lib/api'
-import { cn, currentMonthISO } from '@/lib/utils'
+import { cn, currentMonthISO, formatAmount } from '@/lib/utils'
 import { UnallocatedLinesModal } from './UnallocatedLinesModal'
 import { JvDetailModal } from './JvDetailModal'
 
-import { Button, Checkbox, MenuItem, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Badge, Card } from '@uniops/shell'
+import { Button, Checkbox, MenuItem, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Badge, Card, LoadingState, Spinner } from '@uniops/shell'
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
                 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -57,10 +57,11 @@ interface Rollup {
   }
 }
 
+// Book currency, whole dollars: "CA$1,234" (ISS-0307).
 function money(v: string | null) {
   if (v === null) return '—'
   const n = Number(v)
-  return n ? n.toLocaleString(undefined, { maximumFractionDigits: 0 }) : '—'
+  return n ? formatAmount(n, 'CAD', { decimals: 0 }) : '—'
 }
 function pct(v: string | null) {
   // null means the denominator was zero. "0%" would read as "on budget" for a
@@ -193,7 +194,7 @@ export function BudgetActualRollup({ fiscalYear, onFiscalYearChange, window: win
           Include unposted vouchers
         </label>
         <span className="ml-auto text-xs text-fg-muted">
-          {isFetching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : `${windowLabel} ${fiscalYear}`}
+          {isFetching ? <Spinner className="h-3.5 w-3.5" /> : `${windowLabel} ${fiscalYear}`}
         </span>
       </div>
       {includeUnposted && (
@@ -203,7 +204,7 @@ export function BudgetActualRollup({ fiscalYear, onFiscalYearChange, window: win
       )}
 
       {!data ? (
-        <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+        <LoadingState className="py-10" />
       ) : (
         <>
           {/* company — clicking the header resets the composition to everything */}
@@ -272,9 +273,7 @@ export function BudgetActualRollup({ fiscalYear, onFiscalYearChange, window: win
                 } finally { setExporting(false) }
               }}
               disabled={exporting || !data}
-              className={multiMonth ? 'ml-3' : 'ml-auto'}>
-              {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                         : <Download className="h-3.5 w-3.5" />}
+              className={multiMonth ? 'ml-3' : 'ml-auto'} loading={exporting} icon={<Download className="h-3.5 w-3.5" />}>
               Export to Excel
             </Button>
           </div>
@@ -285,8 +284,8 @@ export function BudgetActualRollup({ fiscalYear, onFiscalYearChange, window: win
           <div className="overflow-x-auto">
             <Table density="compact" className="min-w-[60rem]"
                    style={months.length ? { minWidth: `${60 + months.length * 11}rem` } : undefined}>
-              <THead className="sticky top-0 z-10">
-                <Tr className="border-y bg-surface-subtle/95 text-xs font-medium text-fg-secondary backdrop-blur">
+              <THead>
+                <Tr>
                   <Th>
                     {tab === 'centre' ? 'Expense centre' : 'Department'}
                   </Th>

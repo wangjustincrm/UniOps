@@ -18,7 +18,7 @@ from app.tasks.fx_rate_scheduler import is_due
 
 
 def _h(role="finance_manager"):
-    tok = jwt.encode({"sub": str(uuid.uuid4()), "role": role,
+    tok = jwt.encode({"type": "access", "sub": str(uuid.uuid4()), "role": role,
                       "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                      app_settings.jwt_secret_key, algorithm=app_settings.jwt_algorithm)
     return {"Authorization": f"Bearer {tok}"}
@@ -174,3 +174,102 @@ async def test_fetch_endpoint_records_a_run(client, db_session, monkeypatch):
     assert r.json()["ok"] is True and r.json()["trigger"] == "manual"
     runs = (await db_session.execute(select(FxFetchRun))).scalars().all()
     assert len(runs) == 1 and runs[0].rows_upserted == 1
+
+
+# ── ISS-0377: one lookup for everybody, RMB = CNY, and the no-rate list ──────
+
+async def test_set_a_rate_stores_rmb_as_cny(client, db_session):
+    body = {"from_currency": "rmb", "effective_date": "2026-10-13", "rate": "0.19", "note": "per bank"}
+    r = await client.put("/finance/v1/fx/rates", json=body, headers=_h())
+    assert r.status_code == 200, r.text
+    assert r.json()["from_currency"] == "CNY"
+    # a second time updates that row; no separate RMB row appears
+    await client.put("/finance/v1/fx/rates", json={**body, "rate": "0.20"}, headers=_h())
+    (row,) = (await db_session.execute(select(ExchangeRate))).scalars().all()
+    assert (row.from_currency, row.rate) == ("CNY", Decimal("0.20"))
+    # and the lookup finds it under both spellings
+    for ccy in ("RMB", "CNY"):
+        hit = (await client.get("/finance/v1/fx/rate", params={"currency": ccy, "on": "2026-10-14"},
+                                headers=_h("ap_clerk"))).json()
+        assert hit["rate"].startswith("0.20")
+
+
+async def test_an_existing_rmb_row_is_left_alone(client, db_session):
+    """Rows saved as RMB before ISS-0377 are data: still listed and removable,
+    never used by the lookup, never changed by a new rate."""
+    old = ExchangeRate(from_currency="RMB", to_currency="CAD", rate=Decimal("0.5"),
+                       effective_date=date(2026, 10, 13), source="manual", note="old")
+    db_session.add(old)
+    await db_session.flush()
+    assert (await client.get("/finance/v1/fx/rate", params={"currency": "RMB", "on": "2026-10-13"},
+                             headers=_h())).json()["rate"] is None
+    await client.put("/finance/v1/fx/rates", headers=_h(), json={
+        "from_currency": "RMB", "effective_date": "2026-10-13", "rate": "0.19", "note": "n"})
+    listed = (await client.get("/finance/v1/fx/rates", params={"currency": "RMB"},
+                               headers=_h())).json()["items"]
+    assert [(x["from_currency"], Decimal(x["rate"])) for x in listed] == [("RMB", Decimal("0.5"))]
+    assert (await client.delete(f"/finance/v1/fx/rates/{listed[0]['id']}",
+                                headers=_h())).status_code == 200
+
+
+async def _post(db, number, currency, amount, *, fx_rate=None, occurred=None,
+                doc_type="pa", event_type="payment"):
+    from app.services.posting import emit_event
+    fx = {} if fx_rate is None else {"fx_rate": Decimal(fx_rate)}
+    await emit_event(
+        db, source_service="finance", source_doc_type=doc_type, source_doc_id=uuid.uuid4(),
+        source_doc_number=number, event_type=event_type, occurred_at=occurred,
+        lines=[{"line_role": "accounts_payable", "debit": Decimal(amount), "currency": currency, **fx},
+               {"line_role": "bank", "credit": Decimal(amount), "currency": currency, **fx}])
+
+
+async def test_no_rate_list_shows_foreign_postings_at_rate_one(client, db_session):
+    # 02:30 UTC on 1 July is still 30 June at the plant
+    await _post(db_session, "PA-AUD", "AUD", "50.00",
+                occurred=datetime(2026, 7, 1, 2, 30, tzinfo=timezone.utc))
+    await _post(db_session, "PA-RMB", "RMB", "60.00",
+                occurred=datetime(2026, 7, 2, 16, 0, tzinfo=timezone.utc))
+    await _post(db_session, "PA-USD", "USD", "70.00", fx_rate="1.36")   # has a rate
+    await _post(db_session, "PA-CAD", "CAD", "80.00")                   # needs none
+
+    r = await client.get("/finance/v1/fx/postings-without-rate", headers=_h("ap_clerk"))
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["total"] == 2
+    assert [(i["document"], i["date"], i["currency"], i["amount"]) for i in body["items"]] == [
+        ("PA-RMB", "2026-07-02", "RMB", "60.00"),      # newest first
+        ("PA-AUD", "2026-06-30", "AUD", "50.00")]
+    assert {i["kind"] for i in body["items"]} == {"Payment"}
+
+    # paged on the server
+    p2 = (await client.get("/finance/v1/fx/postings-without-rate",
+                           params={"limit": 1, "offset": 1}, headers=_h("ap_clerk"))).json()
+    assert p2["total"] == 2 and [i["document"] for i in p2["items"]] == ["PA-AUD"]
+
+
+async def test_no_rate_list_shows_the_payment_date(client, db_session):
+    """A back-dated payment is looked up on its payment date, so that is the
+    date Finance needs — not the day somebody clicked Pay."""
+    from app.models.pa import PaymentApplication
+    pa = PaymentApplication(
+        pa_number="PA-NORATE", title="AUD pay", pa_type="PA-DIR", status="approved",
+        po_id=None, po_number=None, vendor_id=uuid.uuid4(), vendor_name="AU Vendor",
+        invoice_ids=[], payment_amount=Decimal("100.00"), currency="AUD", created_by=uuid.uuid4())
+    db_session.add(pa)
+    await db_session.flush()
+    r = await client.post("/finance/v1/payments/execute", headers=_h("payment_officer"),
+                          json={"doc_kind": "pa_dir", "doc_id": str(pa.id),
+                                "payment_date": "2026-06-05"})
+    assert r.status_code == 200, r.text
+    (item,) = (await client.get("/finance/v1/fx/postings-without-rate",
+                                headers=_h())).json()["items"]
+    assert (item["document"], item["date"], item["currency"], item["amount"]) == (
+        "PA-NORATE", "2026-06-05", "AUD", "100.00")
+
+
+async def test_no_rate_list_permission_is_the_pages(client):
+    for path in ("/finance/v1/fx/rates", "/finance/v1/fx/postings-without-rate"):
+        assert (await client.get(path, headers=_h("requester"))).status_code == 403
+        assert (await client.get(path, headers=_h("ap_clerk"))).status_code == 200
+    body = (await client.get("/finance/v1/fx/postings-without-rate", headers=_h("ap_clerk"))).json()
+    assert body == {"total": 0, "items": []}

@@ -5,8 +5,9 @@ import { useRolePermissions } from '@/hooks/useConfig'
 import { useReviewVendorCredit, useVendorCredit, useVendorCredits } from '@/hooks/useVendorCredits'
 import type { VendorCredit } from '@/services/vendorCredits'
 import { useAuthStore } from '@/stores/auth.store'
-import { formatDate } from '@/lib/utils'
-import { Alert, Button, Modal, Pagination, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useSort, Badge } from '@uniops/shell'
+import { canApproveVendorCredit } from '@/lib/documentActions'
+import { formatAmount, formatDate } from '@/lib/utils'
+import { Alert, Button, Modal, Pagination, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useSort, Badge, ClampText, TableActions, TableScroll, errorText } from '@uniops/shell'
 
 type CreditSortKey =
   | 'credit_number' | 'vendor_name' | 'vendor_credit_number' | 'credit_date'
@@ -22,11 +23,8 @@ const TABS = [
   { key: 'void',           label: 'Void' },
 ] as const
 
-const fmt = (v: string, ccy: string) =>
-  `${ccy} ${Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-
-const errorMessage = (err: unknown, fallback: string) =>
-  err instanceof Error ? err.message : fallback
+// Screen money format, "CA$1,234.00" (was "CAD 1,234.00"; ISS-0307).
+const fmt = (v: string, ccy: string) => formatAmount(Number(v), ccy)
 
 export function VendorCreditsPage() {
   const [tab, setTab] = useState<(typeof TABS)[number]['key']>('pending_review')
@@ -73,11 +71,11 @@ export function VendorCreditsPage() {
   // at which action the failed call was for.
   const approveError =
     review.isError && review.variables?.action === 'approve'
-      ? errorMessage(review.error, 'Approve failed')
+      ? errorText(review.error, 'Approve failed', (e) => e instanceof Error)
       : null
 
   return (
-    <div className="p-6">
+    <div>
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold text-fg">Vendor Credits</h1>
@@ -109,18 +107,20 @@ export function VendorCreditsPage() {
       ) : rows.length === 0 ? (
         <p className="mt-6 text-sm text-fg-muted">No credits in this state.</p>
       ) : (
-        <Table className="mt-4">
+        // ISS-0322: scrolls sideways only on a narrow window; the actions stay pinned
+        <TableScroll scroll="x" bare className="mt-4">
+        <Table fit>
           <THead>
             <Tr>
-              <SortTh label="Credit #" sortKey="credit_number" sort={sort} onSort={onSort} className="px-4 py-2" />
-              <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className="px-4 py-2" />
-              <SortTh label="Vendor Doc #" sortKey="vendor_credit_number" sort={sort} onSort={onSort} className="px-4 py-2" />
-              <SortTh label="Date" sortKey="credit_date" sort={sort} onSort={onSort} className="px-4 py-2" />
-              <SortTh label="Original" sortKey="total_amount" sort={sort} onSort={onSort} align="right" className="px-4 py-2" />
-              <SortTh label="Applied" sortKey="applied_amount" sort={sort} onSort={onSort} align="right" className="px-4 py-2" />
-              <SortTh label="Remaining" sortKey="remaining_amount" sort={sort} onSort={onSort} align="right" className="px-4 py-2" />
-              <SortTh label="PO" sortKey="po_number" sort={sort} onSort={onSort} className="px-4 py-2" />
-              <Th />
+              <SortTh label="Credit #" sortKey="credit_number" sort={sort} onSort={onSort} className="py-2" />
+              <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className="py-2" />
+              <SortTh label="Vendor Doc #" sortKey="vendor_credit_number" sort={sort} onSort={onSort} className="py-2" />
+              <SortTh label="Date" sortKey="credit_date" sort={sort} onSort={onSort} className="py-2" />
+              <SortTh label="Original" sortKey="total_amount" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Applied" sortKey="applied_amount" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Remaining" sortKey="remaining_amount" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="PO" sortKey="po_number" sort={sort} onSort={onSort} className="py-2" />
+              <Th pin="end" />
             </Tr>
           </THead>
           <TBody>
@@ -140,7 +140,7 @@ export function VendorCreditsPage() {
                     </Badge>
                   )}
                 </Td>
-                <Td>{c.vendor_name}</Td>
+                <Td><ClampText className="min-w-36 max-w-56">{c.vendor_name}</ClampText></Td>
                 <Td className="font-mono text-xs">{c.vendor_credit_number}</Td>
                 <Td>{formatDate(c.credit_date)}</Td>
                 <Td align="right" className="font-mono">{fmt(c.total_amount, c.currency)}</Td>
@@ -149,7 +149,8 @@ export function VendorCreditsPage() {
                     reads 0 (ISS-0189). Display only; the stored amount is kept. */}
                 <Td align="right" className="font-mono font-semibold">{fmt(c.status === 'void' ? '0' : c.remaining_amount, c.currency)}</Td>
                 <Td className="text-xs text-fg-muted">{c.po_number ?? '—'}</Td>
-                <Td align="right" onClick={(e) => e.stopPropagation()}>
+                <Td align="right" pin="end" className="whitespace-nowrap bg-canvas" onClick={(e) => e.stopPropagation()}>
+                  <TableActions align="end">
                   {/* A manual credit's evidence is the attached email, so it is
                       reviewed in the drawer where that file can be opened. */}
                   {canManage && c.status === 'pending_review' && c.source === 'manual' && (
@@ -161,12 +162,14 @@ export function VendorCreditsPage() {
                   )}
                   {canManage && c.status === 'pending_review' && c.source !== 'manual' && (
                     <>
-                      <Button variant="success" size="xs"
-                        className="mr-2"
-                        disabled={review.isPending}
-                        onClick={() => review.mutate({ id: c.id, action: 'approve' })}>
-                        Approve
-                      </Button>
+                      {/* ISS-0239: not offered to the person who recorded it. */}
+                      {canApproveVendorCredit(c, user ?? {}, canManage) && (
+                        <Button variant="success" size="xs"
+                          disabled={review.isPending}
+                          onClick={() => review.mutate({ id: c.id, action: 'approve' })}>
+                          Approve
+                        </Button>
+                      )}
                       <Button variant="danger-outline" size="xs"
                        
                         onClick={() => { review.reset(); setNoteFor({ credit: c, action: 'reject' }); setNote('') }}>
@@ -181,11 +184,13 @@ export function VendorCreditsPage() {
                       Void
                     </Button>
                   )}
+                  </TableActions>
                 </Td>
               </Tr>
             ))}
           </TBody>
         </Table>
+        </TableScroll>
       )}
       {total > 0 && (
         <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage}
@@ -206,6 +211,7 @@ export function VendorCreditsPage() {
         <CreditDetailDrawer
           credit={openCredit}
           canManage={canManage}
+          canApprove={canApproveVendorCredit(openCredit, user ?? {}, canManage)}
           reviewPending={review.isPending}
           approveError={approveError}
           onClose={() => { setOpenId(null); review.reset() }}
@@ -248,7 +254,7 @@ export function VendorCreditsPage() {
               rows={3} value={note} onChange={(e) => setNote(e.target.value)}
               placeholder="Reason (required)" />
             {review.isError && review.variables?.action === noteFor.action && (
-              <Alert tone="danger">{errorMessage(review.error, `${noteFor.action === 'reject' ? 'Reject' : 'Void'} failed`)}
+              <Alert tone="danger">{errorText(review.error, `${noteFor.action === 'reject' ? 'Reject' : 'Void'} failed`, (e) => e instanceof Error)}
               </Alert>
             )}
         </Modal>

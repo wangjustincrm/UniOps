@@ -3,11 +3,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, status
 
 from app.core.deps import SessionDep
 from app.core.permissions import AdminUser
-from app.crud.config import get_or_create_config
+from app.crud.config import get_or_create_config, rules_errors
 from app.schemas.config import ConfigOut, ConfigUpdate
 
 router = APIRouter()
@@ -29,7 +29,13 @@ async def update_config(
     if data.smtp_settings is not None:
         config.smtp_settings = data.smtp_settings
     if data.rules is not None:
-        config.rules = {**config.rules, **data.rules}
+        merged = {**config.rules, **data.rules}
+        # ISS-0419: an empty / negative value or Min > Max made every booking fail.
+        errors = rules_errors(merged)
+        if errors:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                detail=" ".join(errors))
+        config.rules = merged
     if data.organizer_mode is not None:
         config.organizer_mode = data.organizer_mode
     await db.flush()

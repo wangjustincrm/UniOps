@@ -10,6 +10,7 @@ import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertTriangle, X } from 'lucide-react'
 import { cn } from '../lib/cn'
+import { errorText } from '../lib/errors'
 import { Button } from './button'
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
@@ -199,21 +200,14 @@ export interface ConfirmDialogProps {
   confirmDisabled?: boolean
   /** App-specific error → text (e.g. FastAPI validation arrays). */
   formatError?: (e: unknown, fallback: string) => string
-}
-
-function errorText(e: unknown, fallback: string): string {
-  if (e && typeof e === 'object') {
-    const anyE = e as { response?: { data?: { detail?: unknown } }; message?: unknown }
-    const detail = anyE.response?.data?.detail
-    if (typeof detail === 'string' && detail) return detail
-    if (typeof anyE.message === 'string' && anyE.message) return anyE.message
-  }
-  return typeof e === 'string' && e ? e : fallback
+  /** Asked from inside another dialog: one layer higher (see Modal). */
+  stacked?: boolean
 }
 
 export function ConfirmDialog({
   open = true, onClose, title, subtitle, message, confirmLabel, cancelLabel = 'Cancel', tone = 'danger',
   onConfirm, failureFallback = 'Something went wrong. Please try again.', children, confirmDisabled, formatError = errorText,
+  stacked,
 }: ConfirmDialogProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -235,14 +229,15 @@ export function ConfirmDialog({
       open={open}
       onClose={onClose}
       busy={busy}
+      stacked={stacked}
       size="sm"
       title={title}
       description={subtitle}
       icon={<AlertTriangle className={danger ? 'text-danger-fg' : 'text-warning-fg'} />}
       footer={
         <>
-          <Button variant="secondary" size="sm" onClick={onClose} disabled={busy}>{cancelLabel}</Button>
-          <Button variant={danger ? 'danger' : 'primary'} size="sm" onClick={confirm} loading={busy} disabled={confirmDisabled} data-autofocus>
+          <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={busy}>{cancelLabel}</Button>
+          <Button type="button" variant={danger ? 'danger' : 'primary'} size="sm" onClick={confirm} loading={busy} disabled={confirmDisabled} data-autofocus>
             {confirmLabel}
           </Button>
         </>

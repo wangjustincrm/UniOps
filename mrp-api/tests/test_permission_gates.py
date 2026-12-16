@@ -164,3 +164,45 @@ async def test_inventory_read_gate_403s_non_permitted_role(
     headers = {"Authorization": f"Bearer {non_admin_token}"}
     r = await client.get(path, headers=headers)
     assert r.status_code == 403
+
+
+# ── Switching the plan in force (ISS-0396 point 1, FR-ACC-02) ─────────────
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("keys,allowed", [
+    ({"mrp.report.view"}, False),
+    ({"mrp.report.view", "mrp.run.execute"}, False),
+    ({"mrp.report.view", "mrp.proposal.confirm"}, True),
+    ({"mrp.report.view", "mrp.run.execute", "mrp.proposal.confirm"}, True),
+])
+async def test_set_default_needs_the_confirm_permission_and_nothing_else(
+    client, db_session, non_admin_token, monkeypatch, keys, allowed,
+):
+    """The page shows "Set as active" for the same key (canRelease)."""
+    from datetime import datetime, timezone
+
+    import uniops_authz.core as authz_core
+
+    from app.models.mps import MrpMpsRun
+
+    async def _user_role_codes(db, user_id, base_role):
+        return {base_role}
+
+    async def _effective_matrix(db):
+        return {"requester": keys}
+
+    monkeypatch.setattr(authz_core, "user_role_codes", _user_role_codes)
+    monkeypatch.setattr(authz_core, "_effective_matrix", _effective_matrix)
+    run = MrpMpsRun(
+        run_no="MPS-GATE-1", forecast_version_id=uuid.uuid4(), horizon_start_month="2026-09",
+        horizon_months=18, status="released", safety_margin_fraction=0,
+        is_default=False, released_at=datetime.now(timezone.utc))
+    db_session.add(run)
+    await db_session.commit()
+
+    r = await client.post(f"/api/v1/mps/runs/{run.id}/set-default",
+                          headers={"Authorization": f"Bearer {non_admin_token}"})
+    assert r.status_code == (200 if allowed else 403), r.text
+    if allowed:
+        assert r.json()["is_default"] is True

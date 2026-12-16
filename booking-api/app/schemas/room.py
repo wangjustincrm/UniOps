@@ -2,9 +2,15 @@
 import uuid
 from datetime import datetime, time
 
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from app.schemas.booking import BookingSlimOut  # noqa: F401 — re-exported for Task 6
+
+# Name and code are required (BK-ROOM-02): blank or spaces-only is refused,
+# and surrounding spaces are not stored (ISS-0420).
+RequiredText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class RoomBase(BaseModel):
@@ -25,13 +31,17 @@ class RoomBase(BaseModel):
     image_file_ids: list[uuid.UUID] = []
 
 
-class RoomCreate(RoomBase): ...
+class RoomCreate(RoomBase):
+    # Input only: RoomOut keeps plain str so a room saved blank before this
+    # rule can still be listed and fixed.
+    name: RequiredText
+    code: RequiredText
 
 
 class RoomUpdate(BaseModel):
     """All fields optional — only provided fields are applied."""
-    name: str | None = None
-    code: str | None = None
+    name: RequiredText | None = None
+    code: RequiredText | None = None
     campus: str | None = None
     building: str | None = None
     floor: str | None = None
@@ -45,6 +55,15 @@ class RoomUpdate(BaseModel):
     owner_department: str | None = None
     notes: str | None = None
     image_file_ids: list[uuid.UUID] | None = None
+
+    @field_validator("name", "code")
+    @classmethod
+    def _not_null(cls, v: str | None) -> str:
+        # Leaving the field out keeps the saved value; sending null would
+        # blank a required field.
+        if v is None:
+            raise ValueError("must not be empty")
+        return v
 
 
 class RoomOut(RoomBase):
@@ -71,5 +90,9 @@ class RoomWithStatusOut(RoomOut):
 
 
 class RoomDetailOut(RoomWithStatusOut):
+    # Opening hours that apply, "HH:MM": the room's own, or the configured
+    # default when it has none (BK-ROOM-04, ISS-0395).
+    hours_start: str
+    hours_end: str
     today_bookings: list[BookingSlimOut]
     week_bookings: list[BookingSlimOut]

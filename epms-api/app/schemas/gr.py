@@ -1,6 +1,6 @@
 """Pydantic schemas for Goods Receipt (GR)."""
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from pydantic import BaseModel, Field
@@ -128,6 +128,41 @@ class PoLineOpenQty(BaseModel):
     received: Decimal
     pending: Decimal
     open: Decimal
+
+
+class ReceivablePo(BaseModel):
+    """A PO New GR may be created for (GET /gr/receivable-pos, ISS-0358). Only
+    what the form's PO field shows: its readers may not hold View PO."""
+    id: uuid.UUID
+    number: str
+    title: str
+    type: int
+    status: str
+    currency: str
+    total: Decimal
+    vendor_name: str
+    expected_delivery: date | None
+
+    model_config = {"from_attributes": True}
+
+
+class ReceivablePoLine(BaseModel):
+    id: uuid.UUID
+    description: str
+    material_id: str | None
+    qty: Decimal
+    received_qty: Decimal
+    unit: str
+    unit_price: Decimal
+
+    model_config = {"from_attributes": True}
+
+
+class ReceivablePoDetail(ReceivablePo):
+    """The chosen one, with what the GR lines and the storage location are
+    filled from."""
+    delivery_address: str | None
+    line_items: list[ReceivablePoLine]
 
 
 class GrResponse(BaseModel):

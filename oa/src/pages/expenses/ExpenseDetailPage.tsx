@@ -1,18 +1,21 @@
 import { useParams, useNavigate } from 'react-router-dom'
-import { useDocTabTitle } from '@/components/BackLink'
+import { useBack, useDocTabTitle } from '@/components/BackLink'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, useRef } from 'react'
-import { ArrowLeft, CheckCircle, XCircle, RotateCcw, Banknote, AlertTriangle, Paperclip, Upload, Download, Trash2, Circle, Clock, FileText } from 'lucide-react'
+import { CheckCircle, XCircle, RotateCcw, Banknote, AlertTriangle, Paperclip, Upload, Download, Trash2, Circle, Clock, FileText, Ban } from 'lucide-react'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { api, ApiError } from '@/lib/api'
 import { STATUS, ACTION, isEditable, isInApproval } from '@/lib/status'
 import ProcessPaymentModal from '@/components/ProcessPaymentModal'
+import { ATTACHMENT_ACCEPT } from '@/lib/attachments'
+import { travelModeLabel } from '@/lib/travelModes'
+import { categoryTotals, splitCategory } from '@/lib/trvCategories'
 import { StatusBadge } from '@/components/ui/badge'
 import { ActionModal } from '@/components/ui/ActionModal'
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
+import { CANCEL_MESSAGE } from '@/pages/expenses/ExpenseListPage'
 
-import { FileInput, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone, Card } from '@uniops/shell'
+import { ConfirmDialog, FileInput, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone, Card, ClampText, TableScroll, DetailHeader, DetailBackButton, DocAction, errorText } from '@uniops/shell'
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface ApprovalEvent {
@@ -129,6 +132,8 @@ const ACTION_ICONS: Record<string, React.ReactNode> = {
   [ACTION.REJECT]:  <XCircle className="h-4 w-4 text-danger-fg" />,
   [ACTION.RETURN]:  <RotateCcw className="h-4 w-4 text-warning-fg" />,
   [ACTION.PAY]:     <Banknote className="h-4 w-4 text-success-fg" />,
+  [ACTION.CANCEL]:  <Ban className="h-4 w-4 text-fg-muted" />,
+  [ACTION.RECALL]:  <RotateCcw className="h-4 w-4 text-fg-muted" />,
 }
 
 const ACTION_LABELS: Record<string, string> = {
@@ -137,6 +142,8 @@ const ACTION_LABELS: Record<string, string> = {
   [ACTION.REJECT]:  'Rejected',
   [ACTION.RETURN]:  'Returned',
   [ACTION.PAY]:     'Paid',
+  [ACTION.CANCEL]:  'Cancelled',
+  [ACTION.RECALL]:  'Recalled',
 }
 
 // ── Attachments card ──────────────────────────────────────────────────────────
@@ -210,7 +217,7 @@ function AttachmentsCard({ claimId, canUpload, canRegeneratePdf }: {
       await api.postForm(`/api/v1/expenses/${claimId}/attachments`, form)
       qc.invalidateQueries({ queryKey: ['expense-attachments', claimId] })
     } catch (err: any) {
-      setUploadError(err.message || 'Upload failed')
+      setUploadError(`"${file.name}" was not attached. ${err.message || 'Please try again.'}`)
     } finally {
       setUploading(false)
     }
@@ -275,7 +282,7 @@ function AttachmentsCard({ claimId, canUpload, canRegeneratePdf }: {
         )}
         </div>
         <FileInput ref={fileRef} className="hidden" onChange={handleFileChange}
-          accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.csv,.doc,.docx" />
+          accept={ATTACHMENT_ACCEPT} />
       </div>
 
       {uploadError && (
@@ -407,14 +414,10 @@ function ApprovalStatusCard({ claimId }: { claimId: string }) {
                   {stateLabel[s.state]}
                 </Badge>
               </div>
-              {s.state === 'approved' && s.actor_name && (
-                <p className="mt-0.5 text-xs text-fg-muted">
-                  by {s.actor_name}{s.acted_at ? ` · ${formatDate(s.acted_at)}` : ''}
-                </p>
-              )}
-              {/* The step that sent the claim back (or rejected it): who, when
-                  and why, so the claimant sees where it stopped (ISS-0194). */}
-              {(s.state === 'returned' || s.state === 'rejected') && s.actor_name && (
+              {/* Who decided the step, when, and their comment (OA.md §7.6): an
+                  approval (ISS-0404), or the step that sent the claim back or
+                  rejected it (ISS-0194). A skipped step has no actor. */}
+              {(s.state === 'approved' || s.state === 'returned' || s.state === 'rejected') && s.actor_name && (
                 <>
                   <p className="mt-0.5 text-xs text-fg-muted">
                     by {s.actor_name}{s.acted_at ? ` · ${formatDate(s.acted_at)}` : ''}
@@ -444,7 +447,6 @@ function ApprovalStatusCard({ claimId }: { claimId: string }) {
                   )}
                 </>
               )}
-              {/* Approval comments are shown once, in the Approval Timeline below. */}
             </div>
             <span className="shrink-0 text-2xs font-mono text-fg-faint">Step {s.step_idx + 1}</span>
           </li>
@@ -459,6 +461,7 @@ function ApprovalStatusCard({ claimId }: { claimId: string }) {
 export default function ExpenseDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const back = useBack()
   const qc = useQueryClient()
   const [activeAction, setActiveAction] = useState<string | null>(null)
 
@@ -476,7 +479,7 @@ export default function ExpenseDetailPage() {
 
   // Server-computed permissions — approval roles (Finance BP, etc.) are assignments,
   // not JWT roles, so authorization is resolved server-side via tasks + role_management.
-  const { data: perms } = useQuery<{ is_owner: boolean; can_edit: boolean; can_submit: boolean; can_approve: boolean; can_pay: boolean; can_delete: boolean }>({
+  const { data: perms } = useQuery<{ is_owner: boolean; can_edit: boolean; can_submit: boolean; can_approve: boolean; can_pay: boolean; can_delete: boolean; can_cancel: boolean }>({
     queryKey: ['expense-permissions', id],
     queryFn: () => api.get(`/api/v1/expenses/${id}/permissions`),
   })
@@ -516,14 +519,26 @@ export default function ExpenseDetailPage() {
   // TRA-only: hard-delete an unapproved Travel Application. `deleteMutation`
   // above is the attachment delete — different thing.
   const [confirmingDelete, setConfirmingDelete] = useState(false)
-  const [deleteError, setDeleteError] = useState('')
   const deleteClaim = useMutation({
     mutationFn: () => api.delete(`/api/v1/expenses/${id}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['travel-list'] })
       navigate('/travel')
     },
-    onError: (e: unknown) => setDeleteError(e instanceof Error ? e.message : 'Delete failed'),
+  })
+
+  // Withdraw (= cancel, as in EPMS) a draft / returned claim (ISS-0327).
+  // Final; the claim stays, so the
+  // page reloads in place showing Cancelled. Its revise task (if returned)
+  // is closed by approval-api, hence the inbox refresh.
+  const [confirmingCancel, setConfirmingCancel] = useState(false)
+  const cancelClaim = useMutation({
+    mutationFn: () => api.post(`/api/v1/expenses/${id}/action`, { action: ACTION.CANCEL, comment: null }),
+    onSuccess: () => {
+      setConfirmingCancel(false)
+      invalidateAll()
+      qc.invalidateQueries({ queryKey: ['oa-tasks'] })
+    },
   })
 
   // TRA-only: regenerate the Travel Application PDF and refresh the attachments card.
@@ -566,6 +581,8 @@ export default function ExpenseDetailPage() {
   // False server-side for EXP/MIL/TRV, so this shared component needs no
   // client-side claim-type check.
   const canDelete = perms?.can_delete ?? false
+  // False server-side for TRA and for anything not draft / returned.
+  const canCancel = perms?.can_cancel ?? false
 
   // TRA claims live under the Travel Applications section, not Expense Claims.
   const backHref = claim.claim_type === 'TRA' ? '/travel' : '/expenses'
@@ -573,98 +590,84 @@ export default function ExpenseDetailPage() {
 
   return (
     <div className="flex flex-col gap-6 max-w-6xl">
-      {/* Back + header */}
-      <div>
-        <Button variant="subtle" size="xs"
-          onClick={() => navigate(backHref)}
-          className="mb-4 text-sm"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          {backLabel}
-        </Button>
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-2xl font-semibold text-fg">{claim.claim_number}</h1>
-              <StatusBadge status={claim.status} />
-              {claim.is_over_budget && (
-                <Badge variant="warning" className="flex">
-                  <AlertTriangle className="h-3 w-3" />
-                  Over Budget
-                </Badge>
-              )}
-            </div>
-            <p className="mt-1 text-sm text-fg-muted">
-              {typeLabel} · {claim.employee_name} · {claim.department_name}
-            </p>
-          </div>
-
-          {/* Action buttons */}
-          <div className="flex gap-2">
-            {/* Returned claims need Submit as well as Edit: Save Changes leaves the
-                claim `returned` (approval-api accepts submit from draft or
-                returned), and with only Edit here a returned claim could be
-                changed but never sent back into approval. */}
-            {isEditable(claim.status) && canSubmit && (
-              <Button size="md"
-                onClick={() => setActiveAction(ACTION.SUBMIT)}
-                disabled={missingAttachment}
-                title={missingAttachment ? 'Attach at least one receipt before submitting' : undefined}
-               
+      {/* Back + header. On a narrow (phone) screen the buttons drop below the
+          title instead of running off the right edge (ISS-0330). */}
+      <DetailHeader
+        back={<DetailBackButton onClick={() => back(backHref)}>Back to {backLabel}</DetailBackButton>}
+        title={claim.claim_number}
+        status={<>
+          <StatusBadge status={claim.status} />
+          {claim.is_over_budget && (
+            <Badge variant="warning" className="flex">
+              <AlertTriangle className="h-3 w-3" />
+              Over Budget
+            </Badge>
+          )}
+        </>}
+        subtitle={<>{typeLabel} · {claim.employee_name} · {claim.department_name}</>}
+        actions={<>
+          {/* Returned claims need Submit as well as Edit: Save Changes leaves the
+              claim `returned` (approval-api accepts submit from draft or
+              returned), and with only Edit here a returned claim could be
+              changed but never sent back into approval. */}
+          {isEditable(claim.status) && canSubmit && (
+            <DocAction action="submit" variant="primary"
+              onClick={() => setActiveAction(ACTION.SUBMIT)}
+              disabled={missingAttachment}
+              title={missingAttachment ? 'Attach at least one receipt before submitting' : undefined}
+            >
+              Submit
+            </DocAction>
+          )}
+          {isEditable(claim.status) && canEdit && (
+            <DocAction action="edit"
+              onClick={() => navigate(`/expenses/${claim.id}/edit`)}
+            >
+              Edit
+            </DocAction>
+          )}
+          {isInApproval(claim.status) && canApprove && (
+            <>
+              <DocAction action="return"
+                onClick={() => setActiveAction(ACTION.RETURN)}
               >
-                Submit
-              </Button>
-            )}
-            {isEditable(claim.status) && canEdit && (
-              <Button variant="secondary" size="md"
-                onClick={() => navigate(`/expenses/${claim.id}/edit`)}
-               
+                Return
+              </DocAction>
+              <DocAction action="reject"
+                onClick={() => setActiveAction(ACTION.REJECT)}
               >
-                Edit
-              </Button>
-            )}
-            {isInApproval(claim.status) && canApprove && (
-              <>
-                <Button variant="warning-outline" size="md"
-                  onClick={() => setActiveAction(ACTION.RETURN)}
-                 
-                >
-                  Return
-                </Button>
-                <Button variant="danger-outline" size="md"
-                  onClick={() => setActiveAction(ACTION.REJECT)}
-                 
-                >
-                  Reject
-                </Button>
-                <Button variant="success" size="md"
-                  onClick={() => setActiveAction(ACTION.APPROVE)}
-                 
-                >
-                  Approve
-                </Button>
-              </>
-            )}
-            {claim.status === STATUS.APPROVED && canPay && (
-              <Button variant="success" size="md"
-                onClick={() => setActiveAction(ACTION.PAY)}
-               
+                Reject
+              </DocAction>
+              <DocAction action="approve"
+                onClick={() => setActiveAction(ACTION.APPROVE)}
               >
-                Mark as Processed
-              </Button>
-            )}
-            {canDelete && (
-              <Button variant="danger-outline" size="md"
-                onClick={() => { setDeleteError(''); setConfirmingDelete(true) }}
-               
-              >
-                <Trash2 className="h-4 w-4" />
-                Delete
-              </Button>
-            )}
-          </div>
-        </div>
-      </div>
+                Approve
+              </DocAction>
+            </>
+          )}
+          {claim.status === STATUS.APPROVED && canPay && (
+            <DocAction action="complete" variant="primary"
+              onClick={() => setActiveAction(ACTION.PAY)}
+            >
+              Mark as Processed
+            </DocAction>
+          )}
+          {canCancel && (
+            <DocAction action="withdraw"
+              onClick={() => setConfirmingCancel(true)}
+            >
+              Withdraw
+            </DocAction>
+          )}
+          {canDelete && (
+            <DocAction action="delete"
+              onClick={() => setConfirmingDelete(true)}
+            >
+              Delete
+            </DocAction>
+          )}
+        </>}
+      />
 
       {/* Two columns, as on the EPMS document pages: the claim on the left,
           its approval chain and history on the right. */}
@@ -708,7 +711,7 @@ export default function ExpenseDetailPage() {
             <span className="text-fg-muted">Subtotal (pre-tax)</span>
             <span className="font-mono">{formatAmount(claim.net_amount, claim.currency)}</span>
           </div>
-          {Number(claim.tax_amount) > 0 && (
+          {Number(claim.tax_amount) !== 0 && (
             <div className="flex justify-between text-sm mt-1">
               <span className="text-fg-muted">Tax (HST)</span>
               <span className="font-mono text-fg-secondary">{formatAmount(claim.tax_amount, claim.currency)}</span>
@@ -759,7 +762,7 @@ export default function ExpenseDetailPage() {
               <dd>{formatDate(claim.travel_from_date)} → {formatDate(claim.travel_to_date)}</dd></div>
             <div className="sm:col-span-2"><dt className="text-fg-muted">Reasons</dt><dd>{claim.purpose || '—'}</dd></div>
             <div className="sm:col-span-2"><dt className="text-fg-muted">Transportation & Accommodation</dt>
-              <dd>{(claim.transport_modes ?? []).join(', ') || '—'}</dd></div>
+              <dd>{(claim.transport_modes ?? []).map(travelModeLabel).join(', ') || '—'}</dd></div>
             <div><dt className="text-fg-muted">Leave</dt>
               <dd>{claim.leave_from_date ? `${formatDate(claim.leave_from_date)} → ${formatDate(claim.leave_to_date)}` : '—'}</dd></div>
             <div className="sm:col-span-2"><dt className="text-fg-muted">Remarks</dt><dd>{claim.notes || '—'}</dd></div>
@@ -776,7 +779,8 @@ export default function ExpenseDetailPage() {
               <span className="text-xs text-fg-muted">Outside Canada ({claim.travel_country}) — no sales tax</span>
             )}
           </div>
-          <Table density="compact">
+          <TableScroll scroll="x" bare>
+          <Table density="compact" fit>
             <THead>
               <Tr>
                 <Th className="w-8">#</Th>
@@ -792,13 +796,13 @@ export default function ExpenseDetailPage() {
               {claim.line_items.map((li) => (
                 <Tr key={li.id}>
                   <Td className="text-xs text-fg-muted font-mono">{li.line_number}</Td>
-                  <Td className="text-xs text-fg-secondary">
+                  <Td className="text-xs text-fg-secondary whitespace-nowrap">
                     {li.period_from
                       ? <>{formatDate(li.period_from)} –<br />{formatDate(li.period_to!)}</>
                       : formatDate(li.expense_date)}
                   </Td>
                   <Td className="text-xs text-fg">
-                    {li.description}
+                    <ClampText>{li.description}</ClampText>
                     {li.period_from && (
                       <div className="text-fg-muted">{li.period_days} days × {formatAmount(li.daily_rate ?? 0, claim.currency)}</div>
                     )}
@@ -809,14 +813,29 @@ export default function ExpenseDetailPage() {
                       <div className="text-fg-muted">Invoice {formatAmount(li.invoice_amount, claim.currency)}</div>
                     )}
                   </Td>
-                  <Td className="text-xs text-fg-secondary">{li.budget_account_code} — {li.budget_account_name}</Td>
-                  <Td align="right" className="text-xs font-mono">{formatAmount(li.total_amount, claim.currency)}</Td>
-                  <Td align="right" className="text-xs font-mono text-fg-muted">{formatAmount(li.tax_amount, claim.currency)}</Td>
-                  <Td align="right" className="text-xs font-mono font-medium text-primary-700">{formatAmount(li.net_amount, claim.currency)}</Td>
+                  <Td className="text-xs text-fg-secondary"><ClampText>{`${li.budget_account_code} — ${li.budget_account_name}`}</ClampText></Td>
+                  <Td align="right" className="text-xs font-mono whitespace-nowrap">{formatAmount(li.total_amount, claim.currency)}</Td>
+                  <Td align="right" className="text-xs font-mono text-fg-muted whitespace-nowrap">{formatAmount(li.tax_amount, claim.currency)}</Td>
+                  <Td align="right" className="text-xs font-mono font-medium text-primary-700 whitespace-nowrap">{formatAmount(li.net_amount, claim.currency)}</Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
+          </TableScroll>
+          {/* TRV-007; the claim total is in the summary above. */}
+          {claim.claim_type === 'TRV' && (
+            <div className="space-y-1.5 border-t border-line-subtle px-5 py-3 text-sm">
+              <p className="text-xs font-medium text-fg-muted">Total per category (tax included)</p>
+              {categoryTotals(claim.line_items.map((li) => ({
+                category: splitCategory(li.description).category, total_amount: li.total_amount,
+              }))).map((c) => (
+                <div key={c.key} className="flex justify-between text-fg-secondary">
+                  <span>{c.label}</span>
+                  <span className="font-mono">{formatAmount(c.total, claim.currency)}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </Card>
       )}
 
@@ -826,7 +845,8 @@ export default function ExpenseDetailPage() {
           <div className="border-b border-line-subtle px-5 py-3">
             <h2 className="text-sm font-semibold text-fg-secondary">Trip Log</h2>
           </div>
-          <Table density="compact">
+          <TableScroll scroll="x" bare>
+          <Table density="compact" fit>
             <THead>
               <Tr>
                 <Th className="w-8">#</Th>
@@ -842,19 +862,22 @@ export default function ExpenseDetailPage() {
               {claim.trip_items.map((ti) => (
                 <Tr key={ti.id}>
                   <Td className="text-xs text-fg-muted font-mono">{ti.trip_number}</Td>
-                  <Td className="text-xs text-fg-secondary">{formatDate(ti.trip_date)}</Td>
+                  <Td className="text-xs text-fg-secondary whitespace-nowrap">{formatDate(ti.trip_date)}</Td>
                   <Td className="text-xs text-fg">
-                    {ti.from_location} → {ti.to_location}
-                    {ti.is_round_trip && <Badge size="sm" className="ml-1.5">Round trip</Badge>}
+                    <ClampText title={`${ti.from_location} → ${ti.to_location}`}>
+                      {ti.from_location} → {ti.to_location}
+                      {ti.is_round_trip && <Badge size="sm" className="ml-1.5">Round trip</Badge>}
+                    </ClampText>
                   </Td>
-                  <Td className="text-xs text-fg-secondary">{ti.purpose}</Td>
-                  <Td align="right" className="text-xs font-mono">{Number(ti.distance_km).toFixed(1)}{ti.is_round_trip ? ' ×2' : ''}</Td>
-                  <Td align="right" className="text-xs font-mono text-fg-muted">${Number(ti.rate_per_km).toFixed(4)}</Td>
-                  <Td align="right" className="text-xs font-mono font-medium text-primary-700">{formatAmount(ti.amount, claim.currency)}</Td>
+                  <Td className="text-xs text-fg-secondary"><ClampText>{ti.purpose}</ClampText></Td>
+                  <Td align="right" className="text-xs font-mono whitespace-nowrap">{Number(ti.distance_km).toFixed(1)}{ti.is_round_trip ? ' ×2' : ''}</Td>
+                  <Td align="right" className="text-xs font-mono text-fg-muted whitespace-nowrap">{formatAmount(Number(ti.rate_per_km), claim.currency, { decimals: 4 })}</Td>
+                  <Td align="right" className="text-xs font-mono font-medium text-primary-700 whitespace-nowrap">{formatAmount(ti.amount, claim.currency)}</Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
+          </TableScroll>
         </Card>
       )}
 
@@ -935,15 +958,29 @@ export default function ExpenseDetailPage() {
         />
       )}
 
+      {/* Withdraw confirmation (draft / returned claims) */}
+      {confirmingCancel && (
+        <ConfirmDialog
+          title={`Withdraw ${claim.claim_number}?`}
+          message={CANCEL_MESSAGE}
+          confirmLabel="Withdraw"
+          onConfirm={() => cancelClaim.mutateAsync()}
+          onClose={() => setConfirmingCancel(false)}
+          failureFallback="Withdraw failed"
+          formatError={(e, fallback) => errorText(e, fallback, (x) => x instanceof Error)}
+        />
+      )}
+
       {/* Delete confirmation (unapproved Travel Applications only) */}
       {confirmingDelete && (
         <ConfirmDialog
           title={`Delete ${claim.claim_number}?`}
           message="This travel application and its approval history will be permanently deleted. This cannot be undone."
-          onConfirm={() => deleteClaim.mutate()}
+          confirmLabel="Delete"
+          onConfirm={() => deleteClaim.mutateAsync()}
           onClose={() => setConfirmingDelete(false)}
-          loading={deleteClaim.isPending}
-          error={deleteError}
+          failureFallback="Delete failed"
+          formatError={(e, fallback) => errorText(e, fallback, (x) => x instanceof Error)}
         />
       )}
     </div>

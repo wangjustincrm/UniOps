@@ -65,10 +65,23 @@ def _set_step(meta: dict, doc: Any, value: int) -> None:
 
 # ── Per-action-key metadata ───────────────────────────────────────────────────
 
+# Names of the OA claim types as OA.md §1 lists them (ISS-0353). Task titles and
+# email subjects used the internal code ("Approve TRA: … — TRA Claim"). Custom
+# forms (cfm_<code>) take the form's own name, looked up in _doc_label.
+_EXPENSE_NAMES = {
+    "EXP": "General Expense",
+    "MIL": "Mileage Claim",
+    "TRA": "Travel Application",
+    "TRV": "Travel Expense",
+}
+
+
 def _expense_meta(claim_type: str) -> dict:
     """Build _DOC_META entry for OA expense claim types (EXP / MIL / TRV / CFM*)."""
     code = claim_type.lower()
+    name = _EXPENSE_NAMES.get(claim_type.upper())
     return {
+        **({"labels": {"doc": name, "revise": name}} if name else {}),
         "model":        ExpenseClaim,
         "number_attr":  "claim_number",
         "amount_attr":  "total_amount",
@@ -226,6 +239,8 @@ _DOC_META: dict[str, dict] = {
         "vendor_attr":  "cc_label",      # synthetic property (CC reference)
         "task_approve": "approve_budget_plan",
         "task_revise":  "revise_budget_plan",
+        # BUDGET.md's name; was "Approve BUDGET_PLAN: …" (ISS-0353).
+        "labels": {"doc": "Budget Plan", "revise": "Budget Plan"},
         "valid_submit":  ("draft", "returned"),
         "valid_approve": ("submitted", "in_review"),
         "valid_return":  ("submitted", "in_review"),
@@ -710,14 +725,17 @@ async def _acting_on_behalf_of(
 
 # ── Task helpers ──────────────────────────────────────────────────────────────
 
-async def _complete_tasks(db: AsyncSession, doc_type: str, doc_id: uuid.UUID) -> None:
-    result = await db.execute(
-        select(Task).where(
-            Task.document_type == doc_type,
-            Task.document_id == doc_id,
-            Task.is_completed.is_(False),
-        )
+async def _complete_tasks(db: AsyncSession, doc_type: str, doc_id: uuid.UUID,
+                          task_type: str | None = None) -> None:
+    """Close the document's open tasks — all of them, or only `task_type`."""
+    q = select(Task).where(
+        Task.document_type == doc_type,
+        Task.document_id == doc_id,
+        Task.is_completed.is_(False),
     )
+    if task_type:
+        q = q.where(Task.type == task_type)
+    result = await db.execute(q)
     now = datetime.now(timezone.utc)
     for task in result.scalars().all():
         task.is_completed = True
@@ -804,7 +822,26 @@ async def _resolve_supervisor(
     return await _active_user_id(db, supervisor_id)
 
 
-async def _routing_user_id(db: AsyncSession, doc_type: str, doc: Any) -> uuid.UUID:
+async def _supervisor_setup(
+    db: AsyncSession, routing_uid: uuid.UUID, dept_supervisor_enabled: dict,
+) -> str:
+    """How the requester's Supervisor level is set up, for the timeline reason
+    when the supervisor step is skipped (ISS-0420 A9). Read from the same place
+    _resolve_supervisor decides from, the requester's OWN department (EPMS
+    §3.2.6), never the department selected on the PR:
+      "off"        their department does not use the Supervisor level
+      "unassigned" it does, but they have no Supervisor on their user record
+      "assigned"   they have one (skipped only if that person is inactive)"""
+    row = (await db.execute(
+        select(User.department_id, User.supervisor_id).where(User.id == routing_uid)
+    )).first()
+    if row is None or not row[0] or not dept_supervisor_enabled.get(str(row[0])):
+        return "off"
+    return "assigned" if row[1] else "unassigned"
+
+
+async def _routing_user_id(db: AsyncSession, doc_type: str, doc: Any,
+                           submitter_id: uuid.UUID | None = None) -> uuid.UUID:
     """Return the user whose department drives department-based approval routing
     (the `dept_manager` and `gm_or_opm` steps).
 
@@ -838,6 +875,22 @@ async def _routing_user_id(db: AsyncSession, doc_type: str, doc: Any) -> uuid.UU
                 )).scalar_one_or_none()
                 if uid:
                     return uid
+    elif doc_type == "budget_plan":
+        # BUDGET.md BPAPR-002 (ISS-0389): a plan is routed by the SUBMITTING
+        # user's department, not its creator's — Finance BP often submits plans
+        # someone else drafted. At submit the actor is the submitter; on every
+        # later action it is whoever sent it in last (the submit event).
+        if submitter_id is not None:
+            return submitter_id
+        uid = (await db.execute(
+            select(ApprovalEvent.actor_id)
+            .where(ApprovalEvent.document_type == doc_type,
+                   ApprovalEvent.document_id == doc.id,
+                   ApprovalEvent.action == "submit")
+            .order_by(ApprovalEvent.created_at.desc()).limit(1)
+        )).scalar_one_or_none()
+        if uid:
+            return uid
     return doc.created_by
 
 
@@ -924,6 +977,37 @@ async def _cc_label_for_plan(db: AsyncSession, doc: Any, fallback: str | None) -
     return f"{code} — {name}" if name else (code or fallback)
 
 
+async def _custom_form_name(db: AsyncSession, doc: Any) -> str | None:
+    """The admin-given name of a custom form claim's form (CFM_<CODE> → name),
+    read from expense-api's custom_form_definitions in the shared DB — the same
+    lookup OA's own task cards make (expense-api tasks._cfm_form_names)."""
+    ct = (getattr(doc, "claim_type", "") or "").upper()
+    if not ct.startswith("CFM"):
+        return None
+    code = ct.split("_", 1)[1] if "_" in ct else ct[3:]
+    if not code:
+        return None
+    # to_regclass first: a failed SELECT would abort the whole transaction.
+    if (await db.execute(text("SELECT to_regclass('custom_form_definitions')"))).scalar() is None:
+        return None
+    name = (await db.execute(
+        text("SELECT name FROM custom_form_definitions WHERE upper(code) = :c"),
+        {"c": code},
+    )).scalar_one_or_none()
+    return (name or "").strip() or None
+
+
+async def _doc_labels(db: AsyncSession, doc_type: str, doc: Any, meta: dict) -> dict:
+    """meta's labels; a custom form claim is named after its form (ISS-0353),
+    else "Custom Form" rather than the code."""
+    labels = dict(meta.get("labels", {}))
+    if doc_type == "cfm" or doc_type.startswith("cfm_"):
+        name = await _custom_form_name(db, doc) or "Custom Form"
+        labels.setdefault("doc", name)
+        labels.setdefault("revise", name)
+    return labels
+
+
 MSG_BUDGET_HARD_BLOCK = (
     "This PR exceeds the available budget for its account. "
     "Submission is blocked by Budget Config (hard_block mode). "
@@ -942,7 +1026,7 @@ def first_actionable_step(
     director_uid: uuid.UUID | None,
     supervisor_uid: uuid.UUID | None,
     dept_has_director: bool,
-    dept_has_supervisor: bool,
+    dept_has_supervisor: "bool | str",
     cross_dept_pa: bool,
     start: int = 0,
     cfg_ob_mode: str | None = None,
@@ -1167,10 +1251,15 @@ async def _create_approve_task(
     doc_number = getattr(doc, meta["number_attr"])
     amount = getattr(doc, meta["amount_attr"], None) if meta.get("amount_attr") else None
     vendor = getattr(doc, meta["vendor_attr"], None) if meta.get("vendor_attr") else None
+    # BPAPR-004 (ISS-0403): a plan's task names its cost center ("CODE — Name"),
+    # or two plans of one manager read the same line.
+    subject = doc.title
     if doc_type == "budget_plan":
-        vendor = await _cc_label_for_plan(db, doc, vendor)
+        cc_label = await _cc_label_for_plan(db, doc, None)
+        vendor = cc_label or vendor
+        subject = cc_label or subject
 
-    labels = meta.get("labels", {})
+    labels = await _doc_labels(db, doc_type, doc, meta)
     doc_label = labels.get("doc", doc_type.upper())
     description = (f"Step {step + 1}/{len(workflow)}: {wf['label']} "
                    f"{labels.get('approve_noun', 'review')} required.")
@@ -1199,7 +1288,7 @@ async def _create_approve_task(
             document_number=doc_number,
             assigned_role=assigned_role,
             assigned_user_id=uid,
-            title=f"{labels.get('approve_verb', 'Approve')} {doc_label}: {doc_number} — {doc.title}",
+            title=f"{labels.get('approve_verb', 'Approve')} {doc_label}: {doc_number} — {subject}",
             description=description,
             amount=amount,
             vendor=vendor,
@@ -1210,8 +1299,13 @@ async def _create_revise_task(db: AsyncSession, doc_type: str, doc: Any, meta: d
     doc_number = getattr(doc, meta["number_attr"])
     amount = getattr(doc, meta["amount_attr"], None) if meta.get("amount_attr") else None
     vendor = getattr(doc, meta["vendor_attr"], None) if meta.get("vendor_attr") else None
+    # BPAPR-004 (ISS-0403): a plan's task names its cost center ("CODE — Name"),
+    # or two plans of one manager read the same line.
+    subject = doc.title
     if doc_type == "budget_plan":
-        vendor = await _cc_label_for_plan(db, doc, vendor)
+        cc_label = await _cc_label_for_plan(db, doc, None)
+        vendor = cc_label or vendor
+        subject = cc_label or subject
     # Who gets the document back. Default is its creator, which is right for
     # every doc_type a person raised themselves. A doc_type whose _DOC_META
     # names `revise_assignee_attr` sends it elsewhere: an NC-imported PO's
@@ -1220,7 +1314,7 @@ async def _create_revise_task(db: AsyncSession, doc_type: str, doc: Any, meta: d
     # created_by rather than leaving assigned_user_id NULL — a NULL here
     # broadcasts the task to every holder of assigned_role.
     assignee = getattr(doc, meta.get("revise_assignee_attr", "created_by"), None) or doc.created_by
-    labels = meta.get("labels", {})
+    labels = await _doc_labels(db, doc_type, doc, meta)
     revise_label = labels.get("revise", labels.get("doc", doc_type.upper()))
     db.add(Task(
         type=meta["task_revise"],
@@ -1230,7 +1324,7 @@ async def _create_revise_task(db: AsyncSession, doc_type: str, doc: Any, meta: d
         document_number=doc_number,
         assigned_role="requester",
         assigned_user_id=assignee,
-        title=f"Revise {revise_label}: {doc_number} — {doc.title}",
+        title=f"Revise {revise_label}: {doc_number} — {subject}",
         description=f"Your {revise_label} has been returned for revision.",
         amount=amount,
         vendor=vendor,
@@ -1388,6 +1482,7 @@ async def _post_approve_budget_plan(db: AsyncSession, plan: BudgetPlan) -> None:
     - For v1 plans (parent_plan_id IS NULL): just ensure is_current=True.
     - For revisions (parent_plan_id is set): mark parent.is_current=False and
       this row .is_current=True. Old parent stays status='approved' for audit.
+      Both in the caller's transaction (BPREV-004).
     """
     if plan.is_current:
         # Already current; nothing to do.
@@ -1400,6 +1495,10 @@ async def _post_approve_budget_plan(db: AsyncSession, plan: BudgetPlan) -> None:
     )).scalar_one_or_none()
     if parent is not None and parent.is_current:
         parent.is_current = False
+        # Written first: one flush for both orders the updates by id, and
+        # uq_budget_plan_current refuses two current plans even for a moment
+        # (ISS-0363).
+        await db.flush()
     plan.is_current = True
 
 
@@ -1503,8 +1602,14 @@ def _should_skip_step(role, doc_type, doc, director_uid, supervisor_uid,
                   if dept_has_director else "Auto-skipped (department has no Director)")
         return True, reason
     if role == "supervisor" and supervisor_uid is None:
-        reason = ("Auto-skipped ⚠ configured Supervisor is inactive/missing"
-                  if dept_has_supervisor else "Auto-skipped (no Supervisor assigned)")
+        # dept_has_supervisor is _supervisor_setup's value (a bool from older
+        # callers: True = the level is on and a Supervisor is configured).
+        if dept_has_supervisor is True or dept_has_supervisor == "assigned":
+            reason = "Auto-skipped ⚠ configured Supervisor is inactive/missing"
+        elif dept_has_supervisor == "unassigned":
+            reason = "Auto-skipped (no Supervisor assigned)"
+        else:
+            reason = "Auto-skipped (requester's department has no Supervisor level)"
         return True, reason
     return False, ""
 
@@ -1536,6 +1641,25 @@ MSG_CLAIMANT_HOLDS_EVERY_STEP = (
     "claimant themselves. Ask an administrator to adjust the approval workflow "
     "(Admin → Approval Workflows) so someone else approves it."
 )
+# ISS-0417 / ISS-0423: the skip above covers a step only the claimant holds.
+# A step someone else also holds (a Finance BP pool, a post with two holders)
+# stays with them (WF-SELF-002) — but the claimant holds it too, so
+# _actor_can_approve let them decide their own claim by calling the API
+# directly; only the page hid the buttons. OA.md §7.3 Approve / Return /
+# Reject: "never the claimant" — System Admin and delegates included. OA claims
+# only (ExpenseClaim): EPMS keeps its own rule (EPMS.md §3.3.5).
+MSG_CLAIMANT_CANNOT_DECIDE = (
+    "The claimant cannot approve, return or reject their own claim. "
+    "Another holder of this approval step has to decide it."
+)
+
+
+def _is_claimant_of_oa_claim(meta: dict, doc: Any, actor_id: uuid.UUID) -> bool:
+    """True when `doc` is an OA claim (expense_claims row) and `actor_id` is its
+    claimant (expense_claims.employee_id, mapped here as `created_by`)."""
+    if meta.get("model") is not ExpenseClaim:
+        return False
+    return actor_id == getattr(doc, "created_by", None)
 
 
 async def _claimant_step_skip(db: AsyncSession, doc_type: str, ctx: "ActionContext",
@@ -1628,7 +1752,7 @@ class ActionContext:
     director_uid: uuid.UUID | None
     supervisor_uid: uuid.UUID | None
     dept_has_director: bool
-    dept_has_supervisor: bool
+    dept_has_supervisor: "bool | str"  # _supervisor_setup's value
     workflow: list[dict]
     over_budget_mode: str
     # Budget Config's over-budget mode right now ("" for non-PR) — drives the
@@ -1643,7 +1767,8 @@ class ActionContext:
 
 async def load_action_context(db: AsyncSession, doc_type: str,
                               doc_id: uuid.UUID, *,
-                              for_update: bool = False) -> ActionContext:
+                              for_update: bool = False,
+                              submitter_id: uuid.UUID | None = None) -> ActionContext:
     """Read-only. Raises LookupError when the document does not exist.
 
     `for_update` locks the document row until the caller's transaction ends.
@@ -1673,7 +1798,7 @@ async def load_action_context(db: AsyncSession, doc_type: str,
     # PO/PA). See _routing_user_id / _routing_department_id. The personal
     # supervisor stays keyed to the routing user (creator), never the selected
     # department — see _resolve_supervisor.
-    routing_uid = await _routing_user_id(db, doc_type, doc)
+    routing_uid = await _routing_user_id(db, doc_type, doc, submitter_id)
     routing_dept_id = await _routing_department_id(db, doc_type, doc, routing_uid)
     cross_dept_pa = await _is_cross_department_pa(db, doc_type, doc)
 
@@ -1683,7 +1808,9 @@ async def load_action_context(db: AsyncSession, doc_type: str,
     supervisor_uid = await _resolve_supervisor(db, routing_uid, dept_supervisor)
     # dept-level "configured?" flags — distinguish opt-out vs misconfig in skip reasons
     dept_has_director = bool(routing_dept_id) and str(routing_dept_id) in (dept_director or {})
-    dept_has_supervisor = bool(routing_dept_id) and bool((dept_supervisor or {}).get(str(routing_dept_id)))
+    # Not a bool any more: how the requester's own Supervisor level is set up
+    # ("off" / "unassigned" / "assigned"), only used for the skip reason.
+    dept_has_supervisor = await _supervisor_setup(db, routing_uid, dept_supervisor or {})
 
     # Build the effective workflow for this document: base workflow_defs plus the
     # over-budget steps frozen on the PR at submission. Optional supervisor/director
@@ -1730,7 +1857,8 @@ class Check:
 
 
 async def preflight_submit(db: AsyncSession, doc_type: str,
-                           doc_id: uuid.UUID) -> list[Check]:
+                           doc_id: uuid.UUID,
+                           submitter_id: uuid.UUID | None = None) -> list[Check]:
     """Every gate `submit` would hit, evaluated without writing anything.
 
     Execution stops at the first failure — that is right for execution, wrong
@@ -1741,7 +1869,7 @@ async def preflight_submit(db: AsyncSession, doc_type: str,
     Each gate calls the same helper execution calls, and reports the same
     string, so the two cannot drift apart.
     """
-    ctx = await load_action_context(db, doc_type, doc_id)
+    ctx = await load_action_context(db, doc_type, doc_id, submitter_id=submitter_id)
     checks: list[Check] = []
 
     status = _status_of(ctx.meta, ctx.doc)
@@ -1803,7 +1931,10 @@ async def execute_action(
     today: date | None = None,
     expected_step: int | None = None,
 ) -> ActionResult:
-    ctx = await load_action_context(db, doc_type, doc_id, for_update=True)
+    # BPAPR-002: a budget plan's submit routes by the submitter (_routing_user_id).
+    ctx = await load_action_context(
+        db, doc_type, doc_id, for_update=True,
+        submitter_id=actor_id if action.lower() == "submit" else None)
     meta = ctx.meta
     doc = ctx.doc
     step = ctx.step
@@ -1844,6 +1975,10 @@ async def execute_action(
             "— refresh the page to see where it is now."
         )
 
+    # OA claims: the claimant never decides their own claim (ISS-0417/0423).
+    if act in ("approve", "return", "reject") and _is_claimant_of_oa_claim(meta, doc, actor_id):
+        raise ValueError(MSG_CLAIMANT_CANNOT_DECIDE)
+
     if act == "submit":
         if _status_of(meta, doc) not in meta["valid_submit"]:
             raise ValueError(msg_cannot_submit(doc_type, _status_of(meta, doc)))
@@ -1862,6 +1997,9 @@ async def execute_action(
         if claimant_skipped and start >= len(workflow):
             raise ValueError(MSG_CLAIMANT_HOLDS_EVERY_STEP)
         await check_chain_routable(db, doc_type, ctx, workflow, start)
+        # Sending a returned document in again is what its revise task asked
+        # for; it stayed open until the next approval (ISS-0404).
+        await _complete_tasks(db, doc_type, doc.id, meta["task_revise"])
         _set_status(meta, doc, "submitted")
         if hasattr(doc, "submitted_at"):
             doc.submitted_at = now
@@ -2250,7 +2388,9 @@ async def _resync_document(db: AsyncSession, doc_type: str, doc_id: uuid.UUID) -
     director_uid = await _resolve_director(db, routing_dept_id, dept_director)
     supervisor_uid = await _resolve_supervisor(db, routing_uid, dept_supervisor)
     dept_has_director = bool(routing_dept_id) and str(routing_dept_id) in (dept_director or {})
-    dept_has_supervisor = bool(routing_dept_id) and bool((dept_supervisor or {}).get(str(routing_dept_id)))
+    # Not a bool any more: how the requester's own Supervisor level is set up
+    # ("off" / "unassigned" / "assigned"), only used for the skip reason.
+    dept_has_supervisor = await _supervisor_setup(db, routing_uid, dept_supervisor or {})
     workflow = await build_effective_workflow(db, doc_type, doc, cfg)
     cfg_ob_mode = config_ob_mode(cfg) if doc_type == "pr" else None
 
@@ -2375,7 +2515,10 @@ async def _resync_document(db: AsyncSession, doc_type: str, doc_id: uuid.UUID) -
         # it tracks the current holder from now on (idempotent: broadcast tasks are
         # left alone on the next run).
         pinned = any(t.assigned_user_id is not None for t in open_tasks)
-        if stray or pinned or not open_tasks:
+        # gm and opm both map to the gm_or_opm step, so `stray` cannot see that
+        # the routing now names the OTHER post (ISS-0364, ROUT-001).
+        moved = role == "gm_or_opm" and any(t.assigned_role != des_role for t in open_tasks)
+        if stray or pinned or moved or not open_tasks:
             await _complete_tasks(db, doc_type, doc.id)
             await _create_approve_task(
                 db, doc_type, doc, step=true_step, workflow=workflow, meta=meta, rm=rm,

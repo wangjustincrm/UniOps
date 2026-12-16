@@ -19,15 +19,15 @@
  */
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Eye, Loader2, RefreshCw } from 'lucide-react'
-import { cn, formatDate, todayISO } from '@/lib/utils'
+import { ChevronDown, ChevronRight, Eye, RefreshCw } from 'lucide-react'
+import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
 import {
   fetchPreview, renderRemittance, scopeKey, sendRemittance,
   type PayeeGroup, type RemittanceScope, type RenderedEmail, type SendResult,
 } from '@/services/remittance'
 import { RemittanceEmailPreview } from './RemittanceEmailPreview'
 
-import { Checkbox, Input, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone } from '@uniops/shell'
+import { Checkbox, Input, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 type Recipient = { recipient_kind: string; party_id: string; resend: boolean }
 
 /** What the operator is looking at on the confirmation step, frozen at the
@@ -93,8 +93,9 @@ function todayLocal(): string {
   return todayISO()
 }
 
+// "CA$1,234.00": currency before the number (ISS-0307).
 function fmtMoney(v: string, ccy: string): string {
-  return `${Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${ccy}`
+  return formatAmount(Number(v), ccy || 'CAD')
 }
 
 function readinessOf(g: PayeeGroup): RemittanceStatus {
@@ -263,7 +264,7 @@ export function RemittancePanel({ scope, onSent }: {
   }
 
   if (isLoading) {
-    return <div className="py-8 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+    return <LoadingState className="py-8" />
   }
 
   if (error) {
@@ -336,8 +337,8 @@ export function RemittancePanel({ scope, onSent }: {
       {preview.groups.length === 0 ? (
         <p className="py-4 text-center text-sm text-fg-muted">No payees to email for this {scope.kind}.</p>
       ) : (
-        <div className="overflow-hidden rounded-lg border border-line">
-          <Table>
+        <TableScroll scroll="x" bare className="rounded-lg border border-line">
+          <Table fit>
             <THead>
               <Tr>
                 <Th className="w-8" />
@@ -367,20 +368,25 @@ export function RemittancePanel({ scope, onSent }: {
                           })} />
                       </Td>
                       <Td>
-                        <Button variant="subtle" size="xs" type="button" onClick={() => toggleExpanded(key)}
-                          className="mr-1"
-                          aria-label={isExpanded ? 'Collapse lines' : 'Expand lines'}>
-                          {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-                        </Button>
-                        {g.party_name}
-                        <span className="ml-1 text-xs text-fg-muted">
-                          ({g.recipient_kind === 'vendor' ? 'Vendor' : 'Employee'})
-                        </span>
+                        <div className="flex items-start">
+                          <Button variant="subtle" size="xs" type="button" onClick={() => toggleExpanded(key)}
+                            className="mr-1 shrink-0"
+                            aria-label={isExpanded ? 'Collapse lines' : 'Expand lines'}>
+                            {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                          </Button>
+                          <ClampText className="min-w-32"
+                            title={`${g.party_name ?? ''} (${g.recipient_kind === 'vendor' ? 'Vendor' : 'Employee'})`}>
+                            {g.party_name}
+                            <span className="ml-1 text-xs text-fg-muted">
+                              ({g.recipient_kind === 'vendor' ? 'Vendor' : 'Employee'})
+                            </span>
+                          </ClampText>
+                        </div>
                       </Td>
                       <Td className="text-xs text-fg-secondary">
-                        {g.email || <span className="text-fg-faint">—</span>}
+                        {g.email ? <ClampText>{g.email}</ClampText> : <span className="text-fg-faint">—</span>}
                       </Td>
-                      <Td align="right" className="font-mono">{fmtMoney(g.total, g.currency)}</Td>
+                      <Td align="right" className="font-mono whitespace-nowrap">{fmtMoney(g.total, g.currency)}</Td>
                       <Td>
                         <RemittanceStatusBadge status={status} />
                         {blocked && <div className="mt-1 text-xs text-warning-fg">{blockReasonText(g.block_reasons)}</div>}
@@ -453,12 +459,11 @@ export function RemittancePanel({ scope, onSent }: {
               })}
             </TBody>
           </Table>
-        </div>
+        </TableScroll>
       )}
 
       <div className="flex justify-end">
-        <Button size="md" type="button" disabled={rendering || selectedCount === 0} onClick={() => void handlePreview()}>
-          {rendering ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />}
+        <Button size="md" type="button" disabled={rendering || selectedCount === 0} onClick={() => void handlePreview()} loading={rendering} icon={<Eye className="h-4 w-4" />}>
           {rendering ? 'Preparing preview…' : `Preview & Send (${selectedCount})`}
         </Button>
       </div>

@@ -11,9 +11,9 @@
 import { Fragment, useMemo, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChoiceCard, Input, SortTh, TBody, THead, Table, Td, Th, Tr, deriveTabMeta, useOptionalTabStoreApi, useSortableRows } from '@uniops/shell'
+import { ChoiceCard, ClampText, Input, SortTh, TBody, THead, Table, TableScroll, Td, Th, Tr, deriveTabMeta, useOptionalTabStoreApi, useSortableRows, LoadingState, Spinner } from '@uniops/shell'
 import { financeRoutes } from '@/app/routes'
-import { ChevronDown, ChevronRight, Loader2, Search } from 'lucide-react'
+import { ChevronDown, ChevronRight, Search } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -67,7 +67,7 @@ function Why({ a }: { a: Anomaly }) {
     staleTime: 60_000,
   })
   if (!enabled) return null
-  if (isLoading) return <p className="flex items-center gap-1 text-xs text-fg-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Analysing…</p>
+  if (isLoading) return <p className="flex items-center gap-1 text-xs text-fg-muted"><Spinner className="h-3.5 w-3.5" /> Analysing…</p>
   if (error || !data) return null
   return <DiagnosisPanel d={data} compact />
 }
@@ -106,8 +106,8 @@ function Detail({ a }: { a: Anomaly }) {
           {a.next_month.length === 0 ? (
             <p className="text-fg-muted">Not consumed yet.</p>
           ) : (
-            <Table density="compact" className="mt-1 max-w-2xl">
-              <THead><Tr className="text-left text-fg-muted">
+            <Table density="compact" fit className="mt-1 max-w-2xl">
+              <THead><Tr>
                 <Th className="pr-3">Production order</Th>
                 <Th className="pr-3">Made</Th>
                 <Th align="right" className="pr-3 ">Qty</Th>
@@ -117,8 +117,8 @@ function Detail({ a }: { a: Anomaly }) {
               <TBody>
                 {a.next_month.map((f, i) => (
                   <Tr key={i}>
-                    <Td className="pr-3 font-mono">{f.mo_code ?? '—'}</Td>
-                    <Td className="pr-3">{f.products.map((p) => `${p.material_code} ${p.material_name ?? ''}`).join('; ') || '—'}</Td>
+                    <Td className="whitespace-nowrap pr-3 font-mono">{f.mo_code ?? '—'}</Td>
+                    <Td className="pr-3"><ClampText>{f.products.map((p) => `${p.material_code} ${p.material_name ?? ''}`).join('; ') || '—'}</ClampText></Td>
                     <Td align="right" className="pr-3 font-mono tabular-nums">{qty(f.qty)}</Td>
                     <Td className={cn('py-1 pr-3 text-right font-mono tabular-nums', (f.amount ?? 0) < 0 && 'text-danger-fg')}>{num(f.amount)}</Td>
                     <Td align="right" className="font-mono tabular-nums">{num(f.unit, 4)}</Td>
@@ -197,18 +197,16 @@ export default function CostAnomaliesPage() {
 
         <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
           <label className="text-xs text-fg-muted">From</label>
-          <Input inputSize="sm" type="month" value={from} onChange={(e) => setFrom(e.target.value)}
-                 />
+          <Input inputSize="sm" type="month" value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" />
           <label className="text-xs text-fg-muted">To</label>
-          <Input inputSize="sm" type="month" value={to} onChange={(e) => setTo(e.target.value)}
-                 />
+          <Input inputSize="sm" type="month" value={to} onChange={(e) => setTo(e.target.value)} className="w-40" />
           <div className="relative">
             <Search className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-fg-muted" />
             <Input inputSize="sm" value={search} onChange={(e) => setSearch(e.target.value)}
                    placeholder="Material or NC document"
                    className="w-64 pl-7 pr-2" />
           </div>
-          {isFetching && <Loader2 className="h-4 w-4 animate-spin text-fg-muted" />}
+          {isFetching && <Spinner className="h-4 w-4 text-fg-muted" />}
           {data && data.open_periods.length > 0 && (
             <span className="ml-auto text-xs text-fg-muted">
               Not closed in NC yet: {data.open_periods.join(', ')} — figures there can still change.
@@ -217,7 +215,7 @@ export default function CostAnomaliesPage() {
         </div>
 
         {error ? <AccessMessage error={error} /> : !data ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+          <LoadingState className="py-10" />
         ) : (
           <>
             <div className="mb-4 grid gap-2 sm:grid-cols-4 lg:grid-cols-7">
@@ -243,17 +241,17 @@ export default function CostAnomaliesPage() {
                 Nothing found for this range.
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-lg border border-line">
-                <Table density="compact">
+              <TableScroll scroll="x" bare className="rounded-lg border border-line">
+                <Table density="compact" fit>
                   <THead>
-                    <Tr className="text-left text-xs text-fg-muted">
+                    <Tr>
                       <Th className="w-6" />
                       <SortTh label="Severity" sortKey="severity" sort={sort} onSort={onSort} className="px-2.5 py-2 font-medium" />
                       <SortTh label="Rule" sortKey="rule" sort={sort} onSort={onSort} className="px-2.5 py-2 font-medium" />
                       <SortTh label="Month" sortKey="month" sort={sort} onSort={onSort} className="px-2.5 py-2 font-medium" />
                       <SortTh label="Material" sortKey="material" sort={sort} onSort={onSort} className="px-2.5 py-2 font-medium" />
                       <SortTh label="What happened" sortKey="what" sort={sort} onSort={onSort} className="px-2.5 py-2 font-medium" />
-                      <Th />
+                      <Th pin="end" />
                     </Tr>
                   </THead>
                   <TBody>
@@ -267,16 +265,22 @@ export default function CostAnomaliesPage() {
                               {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
                             </Td>
                             <Td><SeverityBadge severity={a.severity} /></Td>
-                            <Td className="text-xs"><span className="font-mono text-fg-muted">{a.rule}</span> {a.title}</Td>
+                            <Td className="text-xs">
+                              <ClampText className="min-w-40" title={`${a.rule} ${a.title ?? ''}`.trim()}>
+                                <span className="font-mono text-fg-muted">{a.rule}</span> {a.title}
+                              </ClampText>
+                            </Td>
                             <Td className="whitespace-nowrap font-mono text-xs">
                               {a.period ?? '—'}{a.period_closed === false && <OpenPeriodBadge />}
                             </Td>
                             <Td>
-                              {a.material_code && <span className="font-mono text-xs">{a.material_code}</span>}
-                              <span className="ml-1 text-xs text-fg-muted">{a.material_name}</span>
+                              <ClampText className="min-w-32" title={`${a.material_code ?? ''} ${a.material_name ?? ''}`.trim()}>
+                                {a.material_code && <span className="font-mono text-xs">{a.material_code}</span>}
+                                <span className="ml-1 text-xs text-fg-muted">{a.material_name}</span>
+                              </ClampText>
                             </Td>
-                            <Td className="text-xs">{summary(a)}</Td>
-                            <Td align="right" onClick={(e) => e.stopPropagation()}>
+                            <Td className="text-xs"><ClampText className="min-w-48">{summary(a)}</ClampText></Td>
+                            <Td align="right" pin="end" onClick={(e) => e.stopPropagation()}>
                               {href && (
                                 <Link to={href} onClick={() => retarget(href)}
                                       className="whitespace-nowrap text-xs text-primary-700 underline">
@@ -296,7 +300,7 @@ export default function CostAnomaliesPage() {
                     })}
                   </TBody>
                 </Table>
-              </div>
+              </TableScroll>
             )}
           </>
         )}

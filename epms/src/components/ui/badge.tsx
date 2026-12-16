@@ -25,6 +25,10 @@ const STATUS_CONFIG: Record<
   matched: { label: 'Matched', variant: 'success' },
   paid: { label: 'Paid', variant: 'dark' },
   closed: { label: 'Closed', variant: 'dark' },
+  // A PA's paid status — same word and tone as the PA list / detail badges.
+  // Without it a PA shown here (the agreement's Deposit card) read the raw
+  // "processed" next to "Rejected" (ISS-0270).
+  processed: { label: 'Processed', variant: 'dark' },
   nc_milk: { label: 'Milk / NC', variant: 'info' },
   nc_pending: { label: 'NC Pending Approval', variant: 'warning' },
   // Purchase Agreement — 'active' is the approval-terminal status (not 'approved').

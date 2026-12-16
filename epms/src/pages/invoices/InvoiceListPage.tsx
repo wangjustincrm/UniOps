@@ -3,17 +3,21 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Upload, Search, AlertTriangle, CheckCircle2, Clock,
-  X, FileText, ChevronDown, ChevronUp, ExternalLink, Loader2, Plus, Trash2, UserPlus,
+  X, FileText, ChevronDown, ChevronUp, ExternalLink, Plus, Trash2, UserPlus,
 } from 'lucide-react'
-import { Checkbox, Chip, ChipGroup, DropdownPortal, FileInput, Input, MenuItem, Modal, Radio, Select, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useAnchorRect, useSort, type BadgeTone, Card } from '@uniops/shell'
+import { Checkbox, Chip, ChipGroup, DropdownPortal, FileInput, Input, MenuItem, Modal, Radio, Select, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useAnchorRect, useSort, type BadgeTone, Card, ClampText, TableActions, TableScroll, Spinner } from '@uniops/shell'
 import { parseInvoiceFile, type ParseFailureKind, type ParsedTotalCheck } from '@/lib/invoice-parser'
 import { EXPENSE_BASE } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { invoiceStatusCfg } from '@/lib/invoiceStatus'
 import { Pagination } from '@/components/ui/Pagination'
 import { AiBadge } from '@/components/ui/AiBadge'
 import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
+import { invoiceDateWarnings } from '@/lib/invoiceDateCheck'
+import { invoiceStatusCfg } from '@/lib/invoiceStatus'
+import { exceptionVariance, mayResolveException } from '@/lib/invoiceExceptions'
+import { withinOneCent } from '@/lib/money'
+import { sameCurrency } from '@/lib/currencies'
 import { dueInfo, type DueTone } from '@/lib/dueDate'
 import { computeSla, type InvoiceStatus } from '@/stores/invoice.store'
 import { useInvoices, useInvoiceStatusCounts, useCreateInvoice, useMatchInvoice, useDeleteInvoice, useMarkInvoiceDirect } from '@/hooks/useInvoices'
@@ -39,7 +43,7 @@ import { CourierInvoiceReview } from './CourierInvoiceReview'
 import { DirectRouteBadge, FreightRouteBadge } from '@/pages/freight/freightUi'
 import { useFreightAccess, useFreightCarriers } from '@/hooks/useFreight'
 import { InvoiceChainDrawer } from './InvoiceChainDrawer'
-import { useNoticeDialog } from '@/components/ui/ConfirmDialog'
+import { useNoticeDialog } from '@uniops/shell'
 
 // Roles allowed to run the 3-way match (mirrors epms-api invoices.py _AP_ROLES,
 // which gates POST /invoices/{id}/match). Users without one of these must not be
@@ -69,13 +73,13 @@ function SlaBadge({ uploadedAt }: { uploadedAt: string }) {
   if (status === 'overdue')
     return (
       <Badge variant="danger">
-        <AlertTriangle className="h-3 w-3" /> {days}d overdue
+        <AlertTriangle className="h-3 w-3" /> Unmatched {days}d
       </Badge>
     )
   if (status === 'warning')
     return (
       <Badge variant="warning">
-        <Clock className="h-3 w-3" /> Due today
+        <Clock className="h-3 w-3" /> Match due soon
       </Badge>
     )
   return (
@@ -507,12 +511,15 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
   const showCreditNoteBanner = docTypeAutoDetected && docType === 'credit_note'
 
   // Live PO lookup by PO number
-  const matchedPo: ApiPo | undefined = poNumber.trim()
+  const foundPo: ApiPo | undefined = poNumber.trim()
     ? pos.find((p) =>
         p.number.toLowerCase() === poNumber.trim().toLowerCase() &&
         MATCHABLE_PO_STATUSES.includes(p.status)
       )
     : undefined
+  // An invoice is matched only to a PO in its own currency (PA-002, ISS-0376);
+  // the server refuses any other.
+  const matchedPo = foundPo && sameCurrency(foundPo.currency, currency) ? foundPo : undefined
 
   // Duplicate check (PRD INV-004): asked of the server, which compares against
   // EVERY invoice. It used to compare against this user's own invoice list —
@@ -556,7 +563,7 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
       allocs.push({ invoice_line_id: l.id, po_id: po.id, po_line_id: target.id, allocated_amount: amt, allocated_tax: 0 })
     }
     const sum = allocs.reduce((s, a) => s + a.allocated_amount, 0)
-    if (Math.abs(sum - Number(inv.amount)) > 0.01) return null
+    if (!withinOneCent(sum, Number(inv.amount))) return null
     return allocs
   }
 
@@ -565,10 +572,14 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
     setSubmitError(null)
     if (!selectedVendor || !vendorInvoiceNumber.trim() || !invoiceDate || !amount) return
     if (amtNum <= 0) {
+      // INV-003c: an invoice needs a pre-tax amount above zero. Only a
+      // negative one suggests a credit note; zero is just not an amount.
       setSubmitError(
         docType === 'credit_note'
           ? 'Credit amount must be greater than zero.'
-          : 'Negative total — this looks like a Credit Note. Switch the document type above.',
+          : amtNum < 0
+            ? 'Negative total — this looks like a Credit Note. Switch the document type above.'
+            : 'Amount must be greater than zero.',
       )
       return
     }
@@ -735,6 +746,7 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
       ...pos.filter((p) =>
         p.id !== matchedPo?.id &&
         p.vendor_id === createdInv.vendor_id &&
+        sameCurrency(p.currency, createdInv.currency) &&
         MATCHABLE_PO_STATUSES.includes(p.status)),
     ]
 
@@ -894,7 +906,7 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
                 <span className="text-fg-muted">{file.size}</span>
                 {parsing && (
                   <span className="inline-flex items-center gap-1 text-xs text-primary-600">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <Spinner className="h-3.5 w-3.5 text-current" />
                     Parsing…
                   </span>
                 )}
@@ -1017,7 +1029,8 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
                 </label>
                 <div className="relative" ref={vendorAnchorRef}>
                   <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-muted" />
-                  <Input
+                  {/* One field height in this window: all sm (ISS-0401). */}
+                  <Input inputSize="sm"
                     type="text"
                     placeholder="Search vendor by name or code…"
                     value={selectedVendor ? selectedVendor.name : vendorQuery}
@@ -1065,7 +1078,7 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
                   {docType === 'credit_note' ? 'Credit Note #' : 'Vendor Invoice #'} <span className="text-danger-fg ml-0.5">*</span>
                   {aiFields.has('vendorInvoiceNumber') && <AiBadge />}
                 </label>
-                <Input value={vendorInvoiceNumber}
+                <Input inputSize="sm" value={vendorInvoiceNumber}
                   onChange={(e) => {
                     setVendorInvoiceNumber(e.target.value)
                     setAiFields((prev) => { const n = new Set(prev); n.delete('vendorInvoiceNumber'); return n })
@@ -1114,9 +1127,11 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
                   </span>
                 </div>
               ) : (
-                <p className="text-xs text-warning-fg flex items-center gap-1">
-                  <AlertTriangle className="h-3 w-3" />
-                  PO not found or not in an issued/approved state — invoice will be queued as unmatched
+                <p className="text-xs text-warning-fg flex items-start gap-1">
+                  <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                  {foundPo
+                    ? `${foundPo.number} is in ${foundPo.currency}, this invoice is in ${currency}. An invoice can only be matched to a PO in its own currency, so it will be queued as unmatched. Check the currency.`
+                    : 'PO not found or not in an issued/approved state — invoice will be queued as unmatched'}
                 </p>
               )
             )}
@@ -1135,6 +1150,17 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
                   setAiFields((prev) => { const n = new Set(prev); n.delete('invoiceDate'); return n })
                 }}
                 />
+              {/* ISS-0260: a read date that could be day- or month-first, or that
+                  makes this new invoice already overdue, is pointed out. */}
+              {aiFields.has('invoiceDate') && invoiceDateWarnings(
+                invoiceDate,
+                docType === 'invoice'
+                  ? dueDate || (invoiceDate ? new Date(new Date(invoiceDate).getTime() + 30 * 86400000).toISOString().slice(0, 10) : '')
+                  : '',
+                todayISO(),
+              ).map((w) => (
+                <p key={w} className="text-2xs text-warning-fg flex gap-1"><AlertTriangle className="h-3 w-3 shrink-0 mt-px" />{w}</p>
+              ))}
             </div>
             {docType === 'invoice' && (
               <div className="flex flex-col gap-1">
@@ -1163,7 +1189,7 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
                 {docType === 'credit_note' ? 'Credit Amount (pre-tax)' : 'Amount (pre-tax)'} <span className="text-danger-fg ml-0.5">*</span>
                 {aiFields.has('amount') && <AiBadge />}
               </label>
-              <Input type="number" min={0} step={0.01} value={amount}
+              <Input inputSize="sm" type="number" min={0} step={0.01} value={amount}
                 onChange={(e) => {
                   setAmount(e.target.value)
                   // "these figures are correct" was given about the figures that
@@ -1294,7 +1320,7 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
               <div className="rounded-lg border border-line overflow-hidden">
                 <Table density="compact">
                   <THead>
-                    <Tr className="bg-surface-subtle">
+                    <Tr>
                       <Th>Description</Th>
                       <Th align="right" className="w-14">Qty</Th>
                       <Th className="w-16">Unit</Th>
@@ -1389,7 +1415,7 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
 // Header-cell classes shared by the four list tabs. Every tab is paged by the
 // API, so sorting is server-side (epms-api crud/invoice.py INVOICE_SORTABLE)
 // and a sort change goes back to page 1.
-const TH = 'px-4 py-3 text-xs font-semibold text-fg-muted whitespace-nowrap'
+const TH = 'py-3 text-xs font-semibold text-fg-muted whitespace-nowrap'
 type InvoiceSortKey =
   | 'internal_ref' | 'vendor_name' | 'vendor_invoice_number' | 'total_amount'
   | 'invoice_date' | 'due_date' | 'uploaded_at' | 'sla' | 'status'
@@ -1434,34 +1460,37 @@ function UnmatchedTab() {
       <div className="rounded-lg border border-warning-line bg-warning-soft px-4 py-2.5 flex items-center gap-2">
         <Clock className="h-4 w-4 text-warning-fg flex-shrink-0" />
         <p className="text-xs text-warning-fg">
-          <span className="font-semibold">SLA: 2 business days</span> to match each invoice to a PO.
-          Overdue items are escalated to the Finance Manager.
+          {/* ISS-0274: nothing escalates overdue items; the count is calendar days since upload */}
+          <span className="font-semibold">Target: match each invoice to a PO within 2 days of upload.</span>{' '}
+          The SLA badge shows how long an invoice has been waiting; it is not the payment due date.
         </p>
       </div>
 
       <Card className="overflow-hidden">
-        <Table>
+        {/* ISS-0322: scrolls sideways only on a narrow window; Action stays pinned */}
+        <TableScroll scroll="x" bare>
+        <Table fit>
           <THead>
-            <Tr className="bg-surface-subtle">
+            <Tr>
               <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className={`${TH} text-left`} />
               <SortTh label="Invoice #" sortKey="internal_ref" sort={sort} onSort={onSort} className={`${TH} text-left`} />
               <SortTh label="Amount" sortKey="total_amount" sort={sort} onSort={onSort} align="right" className={TH} />
               <SortTh label="Invoice Date" sortKey="invoice_date" sort={sort} onSort={onSort} className={`${TH} text-left`} />
               <SortTh label="Upload Date" sortKey="uploaded_at" sort={sort} onSort={onSort} className={`${TH} text-left`} />
               <SortTh label="SLA" sortKey="sla" sort={sort} onSort={onSort} className={`${TH} text-left`} />
-              <Th className={`${TH} text-left`}>Action</Th>
+              <Th pin="end" className={`${TH} text-left`}>Action</Th>
             </Tr>
           </THead>
           <TBody>
             {unmatched.map((inv, idx) => (
               <Fragment key={inv.id}>
-                <Tr className="bg-surface hover:bg-primary-50/60 transition-colors">
+                <Tr className="group bg-surface hover:bg-primary-50/60 transition-colors">
                   <Td className="font-medium text-fg">
-                    {inv.vendor_name}
+                    <ClampText className="min-w-36 max-w-56">{inv.vendor_name}</ClampText>
                     {inv.match_route === 'freight' && <FreightRouteBadge className="ml-2" />}
                   </Td>
                   <Td>
-                    <Link to={`/invoices/${inv.id}`} className="font-mono text-xs text-primary-600 hover:underline">
+                    <Link to={`/invoices/${inv.id}`} className="font-mono text-xs text-primary-600 hover:underline whitespace-nowrap">
                       {inv.internal_ref}
                     </Link>
                     <div className="text-xs text-fg-muted mt-0.5">{inv.vendor_invoice_number}</div>
@@ -1469,11 +1498,12 @@ function UnmatchedTab() {
                   <Td className="font-mono text-xs font-semibold text-fg">
                     {formatAmount(inv.total_amount, inv.currency)}
                   </Td>
-                  <Td className="text-fg-secondary text-xs">{formatDate(inv.invoice_date)}</Td>
-                  <Td className="text-fg-muted text-xs">{formatDate(inv.uploaded_at)}</Td>
+                  <Td className="text-fg-secondary text-xs whitespace-nowrap">{formatDate(inv.invoice_date)}</Td>
+                  <Td className="text-fg-muted text-xs whitespace-nowrap">{formatDate(inv.uploaded_at)}</Td>
                   <Td><SlaBadge uploadedAt={inv.uploaded_at} /></Td>
-                  <Td>
-                    <div className="flex items-center gap-2">
+                  <Td pin="end" className="group-hover:bg-primary-50">
+                    {/* side by side at full width, stacked while the list scrolls sideways */}
+                    <TableActions>
                       {inv.match_route === 'freight' ? (
                         // Courier invoices are matched to shipments on their own
                         // page (PO matching and delete here refuse them); AP can
@@ -1549,7 +1579,7 @@ function UnmatchedTab() {
                           )}
                         </>
                       )}
-                    </div>
+                    </TableActions>
                   </Td>
                 </Tr>
                 {expandedId === inv.id && (
@@ -1563,6 +1593,7 @@ function UnmatchedTab() {
             ))}
           </TBody>
         </Table>
+        </TableScroll>
       </Card>
       <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1) }} />
       {assigningInv && (
@@ -1585,6 +1616,8 @@ function ExceptionsTab() {
   const { data } = useInvoices({ status: 'exception', ...sortParams(sort), page, page_size: pageSize })
   const matchTolerancePct = useConfig().data?.invoice_match_tolerance_pct ?? 5
   const [expandedId, setExpandedId] = useState<string | null>(null)
+  const { user } = useAuthStore()
+  const canResolve = mayResolveException(user?.role, useRolePermissions().data?.permissions)
 
   const exceptions = data?.items ?? []
   const total = data?.total ?? 0
@@ -1610,9 +1643,10 @@ function ExceptionsTab() {
       </div>
 
       <Card className="overflow-hidden">
-        <Table>
+        <TableScroll scroll="x" bare>
+        <Table fit>
           <THead>
-            <Tr className="bg-surface-subtle">
+            <Tr>
               <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className={`${TH} text-left`} />
               <SortTh label="Invoice #" sortKey="internal_ref" sort={sort} onSort={onSort} className={`${TH} text-left`} />
               <SortTh label="Invoice Amount" sortKey="total_amount" sort={sort} onSort={onSort} align="right" className={TH} />
@@ -1620,16 +1654,16 @@ function ExceptionsTab() {
               <SortTh label="Variance" sortKey="variance" sort={sort} onSort={onSort} align="right" className={TH} />
               <SortTh label="Variance %" sortKey="variance_pct" sort={sort} onSort={onSort} align="right" className={TH} />
               <SortTh label="PO" sortKey="po_number" sort={sort} onSort={onSort} className={`${TH} text-left`} />
-              <Th className={`${TH} text-left`}>Action</Th>
+              <Th pin="end" className={`${TH} text-left`}>Action</Th>
             </Tr>
           </THead>
           <TBody>
-            {exceptions.map((inv, idx) => (
+            {exceptions.map((inv, idx) => { const v = exceptionVariance(inv); return (
               <>
-                <Tr key={inv.id} className="bg-surface hover:bg-danger-50/30 transition-colors">
-                  <Td className="font-medium text-fg">{inv.vendor_name}</Td>
+                <Tr key={inv.id} className="group bg-surface hover:bg-danger-50/30 transition-colors">
+                  <Td className="font-medium text-fg"><ClampText className="min-w-36 max-w-56">{inv.vendor_name}</ClampText></Td>
                   <Td>
-                    <Link to={`/invoices/${inv.id}`} className="font-mono text-xs text-primary-600 hover:underline">
+                    <Link to={`/invoices/${inv.id}`} className="font-mono text-xs text-primary-600 hover:underline whitespace-nowrap">
                       {inv.internal_ref}
                     </Link>
                     <div className="text-xs text-fg-muted mt-0.5">{inv.vendor_invoice_number}</div>
@@ -1640,30 +1674,34 @@ function ExceptionsTab() {
                   <Td className="font-mono text-xs text-fg-secondary">
                     {inv.po_total != null ? formatAmount(inv.po_total, inv.currency) : '—'}
                   </Td>
-                  <Td className={cn('px-4 py-3 font-mono text-xs font-semibold', Number(inv.variance ?? 0) > 0 ? 'text-danger-fg' : 'text-success-fg')}>
-                    {inv.variance != null ? `${Number(inv.variance) > 0 ? '+' : ''}${formatAmount(Number(inv.variance), inv.currency)}` : '—'}
+                  {/* The invoice page's cumulative figure (ISS-0401). */}
+                  <Td className={cn('font-mono text-xs font-semibold', (v.amount ?? 0) > 0 ? 'text-danger-fg' : 'text-success-fg')}>
+                    {v.amount != null ? `${v.amount > 0 ? '+' : ''}${formatAmount(v.amount, inv.currency)}` : '—'}
                   </Td>
-                  <Td className={cn('px-4 py-3 text-xs font-semibold', Math.abs(Number(inv.variance_pct) ?? 0) > matchTolerancePct ? 'text-danger-fg' : 'text-success-fg')}>
-                    {inv.variance_pct != null ? `${Number(inv.variance_pct) > 0 ? '+' : ''}${Number(inv.variance_pct).toFixed(1)}%` : '—'}
+                  <Td className={cn('text-xs font-semibold', Math.abs(v.pct ?? 0) > matchTolerancePct ? 'text-danger-fg' : 'text-success-fg')}>
+                    {v.pct != null ? `${v.pct > 0 ? '+' : ''}${v.pct.toFixed(1)}%` : '—'}
                   </Td>
                   <Td>
                     {inv.po_number
-                      ? <Link to={`/po/${inv.po_id}`} className="font-mono text-xs text-primary-600 hover:underline inline-flex items-center gap-1">
+                      ? <Link to={`/po/${inv.po_id}`} className="font-mono text-xs text-primary-600 hover:underline inline-flex items-center gap-1 whitespace-nowrap">
                           {inv.po_number} <ExternalLink className="h-3 w-3" />
                         </Link>
                       : <span className="text-fg-muted">—</span>
                     }
                   </Td>
-                  <Td>
+                  <Td pin="end" className="group-hover:bg-danger-50">
+                    {/* Only for those the server lets resolve (E2). */}
+                    {canResolve ? (
                     <Button variant="warning-outline" size="xs"
                       onClick={() => setExpandedId(expandedId === inv.id ? null : inv.id)}
                     >
                       Resolve
                       {expandedId === inv.id ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
                     </Button>
+                    ) : <span className="text-fg-muted">—</span>}
                   </Td>
                 </Tr>
-                {expandedId === inv.id && (
+                {canResolve && expandedId === inv.id && (
                   <Tr key={`${inv.id}-expand`}>
                     <Td colSpan={8}>
                       <ResolveExceptionPanel inv={inv} onClose={() => setExpandedId(null)} />
@@ -1671,9 +1709,10 @@ function ExceptionsTab() {
                   </Tr>
                 )}
               </>
-            ))}
+           )})}
           </TBody>
         </Table>
+        </TableScroll>
       </Card>
       <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1) }} />
     </div>
@@ -1700,7 +1739,7 @@ function DueDateCell({ invoice, onOpen }: { invoice: ApiInvoice; onOpen: () => v
       title="Show this invoice's status"
       className="-mx-1.5 h-auto flex-col items-start gap-0 whitespace-normal rounded px-1.5 py-1 text-left font-normal"
     >
-      <span className={cn('text-xs', style.date)}>{formatDate(invoice.due_date)}</span>
+      <span className={cn('text-xs whitespace-nowrap', style.date)}>{formatDate(invoice.due_date)}</span>
       {info.label && (style.badge
         ? <Badge variant={style.badge} size="sm" className="mt-0.5">{info.label}</Badge>
         : <span className="mt-0.5 text-2xs font-semibold">{info.label}</span>)}
@@ -1742,8 +1781,8 @@ function AllInvoicesTab() {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-60">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-muted" />
           <Input inputSize="sm" type="text" placeholder="Search by ref, vendor, PO#..." value={search}
             onChange={(e) => { setSearch(e.target.value); setPage(1) }}
@@ -1761,9 +1800,9 @@ function AllInvoicesTab() {
         <div className="flex flex-wrap gap-1.5">
           <ChipGroup
             label="Status"
-            items={(['all', 'unmatched', 'matched', 'match_review', 'exception', 'approved', 'paid'] as const).map((st) => ({
+            items={(['all', 'unmatched', 'matched', 'match_review', 'exception', 'approved', 'partially_paid', 'paid'] as const).map((st) => ({
               key: st,
-              label: st === 'all' ? 'All' : st === 'match_review' ? 'Pending Review' : st.charAt(0).toUpperCase() + st.slice(1),
+              label: st === 'all' ? 'All' : invoiceStatusCfg(st).label,
             }))}
             value={statusFilter}
             onChange={(k) => { setStatusFilter(k); setPage(1) }}
@@ -1783,9 +1822,10 @@ function AllInvoicesTab() {
             <p className="text-sm text-fg-muted">No invoices found</p>
           </div>
         ) : (
-          <Table>
+          <TableScroll scroll="x" bare>
+          <Table fit>
             <THead>
-              <Tr className="bg-surface-subtle">
+              <Tr>
                 <SortTh label="Ref" sortKey="internal_ref" sort={sort} onSort={onSort} className={`${TH} text-left`} />
                 <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className={`${TH} text-left`} />
                 <SortTh label="Invoice #" sortKey="vendor_invoice_number" sort={sort} onSort={onSort} className={`${TH} text-left`} />
@@ -1795,19 +1835,19 @@ function AllInvoicesTab() {
                 <SortTh label="Upload Date" sortKey="uploaded_at" sort={sort} onSort={onSort} className={`${TH} text-left`} />
                 <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className={`${TH} text-left`} />
                 <SortTh label="PO" sortKey="po_number" sort={sort} onSort={onSort} className={`${TH} text-left`} />
-                <Th className={`${TH} text-left`} />
+                <Th pin="end" className={`${TH} text-left`} />
               </Tr>
             </THead>
             <TBody>
               {filtered.map((inv) => (
-                <Tr key={inv.id} className="bg-surface hover:bg-primary-50/60 transition-colors">
+                <Tr key={inv.id} className="group bg-surface hover:bg-primary-50/60 transition-colors">
                   <Td>
-                    <Link to={`/invoices/${inv.id}`} className="font-mono text-xs text-primary-600 hover:underline">
+                    <Link to={`/invoices/${inv.id}`} className="font-mono text-xs text-primary-600 hover:underline whitespace-nowrap">
                       {inv.internal_ref}
                     </Link>
                   </Td>
                   <Td className="text-fg-secondary">
-                    {inv.vendor_name}
+                    <ClampText className="min-w-36 max-w-56">{inv.vendor_name}</ClampText>
                     {inv.match_route === 'freight' && <FreightRouteBadge className="ml-2" />}
                     {inv.match_route === 'direct' && <DirectRouteBadge className="ml-2" />}
                   </Td>
@@ -1815,19 +1855,19 @@ function AllInvoicesTab() {
                   <Td className="font-mono text-xs font-semibold text-fg">
                     {formatAmount(inv.total_amount, inv.currency)}
                   </Td>
-                  <Td className="text-fg-secondary text-xs">{formatDate(inv.invoice_date)}</Td>
+                  <Td className="text-fg-secondary text-xs whitespace-nowrap">{formatDate(inv.invoice_date)}</Td>
                   <Td>
                     <DueDateCell invoice={inv} onOpen={() => setChainInvoiceId(inv.id)} />
                   </Td>
-                  <Td className="text-fg-muted text-xs">{formatDate(inv.uploaded_at)}</Td>
+                  <Td className="text-fg-muted text-xs whitespace-nowrap">{formatDate(inv.uploaded_at)}</Td>
                   <Td><InvoiceStatusBadge status={inv.status} /></Td>
                   <Td>
                     {inv.po_number
-                      ? <Link to={`/po/${inv.po_id}`} className="font-mono text-xs text-primary-600 hover:underline">{inv.po_number}</Link>
+                      ? <Link to={`/po/${inv.po_id}`} className="font-mono text-xs text-primary-600 hover:underline whitespace-nowrap">{inv.po_number}</Link>
                       : <span className="text-fg-faint">—</span>
                     }
                   </Td>
-                  <Td align="right">
+                  <Td align="right" pin="end" className="group-hover:bg-primary-50">
                     {canDelete && inv.match_route !== 'freight' && (inv.status === 'unmatched' || inv.status === 'exception') && (
                       deletingId === inv.id ? (
                         <div className="flex items-center justify-end gap-2">
@@ -1857,6 +1897,7 @@ function AllInvoicesTab() {
               ))}
             </TBody>
           </Table>
+          </TableScroll>
         )}
       </Card>
       <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1) }} />
@@ -1884,7 +1925,7 @@ interface OaInvoiceItem {
 type OaInvoiceSortKey =
   | 'invoice_number' | 'vendor_name' | 'total_amount' | 'status'
   | 'pa_number' | 'attachment_count' | 'created_at'
-const OA_TH = 'px-4 py-3 text-left text-xs font-medium text-fg-muted'
+const OA_TH = 'py-3 whitespace-nowrap text-left text-xs font-medium text-fg-muted'
 
 function OaInvoicesTab() {
   const { token } = useAuthStore()
@@ -1907,20 +1948,24 @@ function OaInvoicesTab() {
     },
   })
 
-  const OA_STATUS_TONE: Record<string, BadgeTone> = {
-    uploaded: 'neutral',
-    reviewed: 'info',
-    used:     'success',
+  // The words the OA module shows for its invoice statuses (oa/src/components/
+  // ui/badge.tsx), not the raw value (ISS-0307).
+  const OA_STATUS: Record<string, { label: string; variant: BadgeTone }> = {
+    uploaded: { label: 'Uploaded', variant: 'neutral' },
+    reviewed: { label: 'Reviewed', variant: 'info' },
+    used:     { label: 'Used',     variant: 'success' },
   }
 
   return (
     <div className="flex flex-col gap-4">
-      <Card inset className="flex items-center gap-2 px-3 py-2 max-w-xs">
-        <Search className="h-4 w-4 text-fg-muted shrink-0" />
-        <Input className="flex-1" placeholder="Search vendor or invoice #…"
-          value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} />
-        {search && <Button variant="subtle" size="icon-xs" aria-label="Clear search" onClick={() => { setSearch(''); setPage(1) }}><X className="h-3.5 w-3.5" /></Button>}
-      </Card>
+      {/* One search field, as on the All tab: no box drawn around the box (ISS-0304 pattern). */}
+      <div className="relative max-w-xs">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-muted" />
+        <Input inputSize="sm" type="text" placeholder="Search vendor or invoice #…"
+          value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }}
+          className="w-full pl-9 pr-9" />
+        {search && <Button variant="subtle" size="icon-xs" aria-label="Clear search" type="button" className="absolute right-1.5 top-1/2 -translate-y-1/2" onClick={() => { setSearch(''); setPage(1) }}><X className="h-3.5 w-3.5" /></Button>}
+      </div>
 
       <Card className="overflow-hidden">
         {isLoading ? (
@@ -1928,7 +1973,8 @@ function OaInvoicesTab() {
         ) : !data?.items.length ? (
           <div className="py-10 text-center text-sm text-fg-muted">No OA invoices found.</div>
         ) : (
-          <Table>
+          <TableScroll scroll="x" bare>
+          <Table fit>
             <THead>
               <Tr>
                 <SortTh label="Invoice #" sortKey="invoice_number" sort={sort} onSort={onSort} className={OA_TH} />
@@ -1943,26 +1989,27 @@ function OaInvoicesTab() {
             <TBody>
               {data.items.map((inv, i) => (
                 <Tr key={inv.id} className={cn('border-b border-line-subtle', i === data.items.length - 1 && 'border-b-0')}>
-                  <Td className="font-mono text-xs text-primary-600">{inv.invoice_number ?? '—'}</Td>
-                  <Td className="text-fg max-w-[180px] truncate">{inv.vendor_name ?? '—'}</Td>
+                  <Td className="font-mono text-xs text-primary-600 whitespace-nowrap">{inv.invoice_number ?? '—'}</Td>
+                  <Td className="text-fg"><ClampText className="min-w-36 max-w-56">{inv.vendor_name ?? '—'}</ClampText></Td>
                   <Td className="font-mono">{formatAmount(inv.total_amount, inv.currency)}</Td>
                   <Td>
-                    <Badge size="sm" variant={OA_STATUS_TONE[inv.status] ?? 'neutral'}>
-                      {inv.status}
+                    <Badge size="sm" variant={OA_STATUS[inv.status]?.variant ?? 'neutral'}>
+                      {OA_STATUS[inv.status]?.label ?? inv.status}
                     </Badge>
                   </Td>
-                  <Td className="font-mono text-xs text-fg-muted">{inv.pa_number ?? '—'}</Td>
+                  <Td className="font-mono text-xs text-fg-muted whitespace-nowrap">{inv.pa_number ?? '—'}</Td>
                   <Td align="center" className="text-xs text-fg-muted ">
                     {inv.attachment_count > 0
                       ? <span className="inline-flex items-center gap-1 text-primary-600 font-medium"><FileText className="h-3.5 w-3.5" />{inv.attachment_count}</span>
                       : '—'
                     }
                   </Td>
-                  <Td className="text-fg-muted">{formatDate(inv.created_at)}</Td>
+                  <Td className="text-fg-muted whitespace-nowrap">{formatDate(inv.created_at)}</Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
+          </TableScroll>
         )}
         {(data?.total ?? 0) > 0 && (
           <Pagination

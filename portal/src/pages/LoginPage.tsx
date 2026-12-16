@@ -4,6 +4,7 @@ import { Eye, EyeOff } from 'lucide-react'
 import { Alert, AuthHeading, AuthLayout, Button, FormField, IconButton, Input } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { epmsApi, encodeSession, safeReturnUrl, goToReturnUrl } from '@/lib/api'
+import { requestedReturnPath } from '@/lib/returnPath'
 import { useBranding } from '@/hooks/useBranding'
 import { MODULES } from '@/lib/modules'
 import factoryPhoto from '@/assets/login-factory.jpg'
@@ -44,6 +45,15 @@ function leaveForReturnUrl(user: UserResp, token: string, refreshToken: string):
   return true
 }
 
+/**
+ * The Portal page to open after signing in: the one the user asked for before
+ * being sent here (?next=, see lib/returnPath.ts), query string included
+ * (/admin?section=security), or Home. Before, it was always Home (ISS-0306).
+ */
+function portalPathAfterSignIn(): string {
+  return requestedReturnPath() ?? '/'
+}
+
 // ── Login form ─────────────────────────────────────────────────────────────────
 
 function LoginForm({ onMfaRequired }: { onMfaRequired: (token: string) => void }) {
@@ -65,7 +75,7 @@ function LoginForm({ onMfaRequired }: { onMfaRequired: (token: string) => void }
       const user = await fetchMe(resp.access_token)
       setUser(user, resp.access_token, resp.refresh_token)
       if (leaveForReturnUrl(user, resp.access_token, resp.refresh_token)) return
-      navigate('/')
+      navigate(portalPathAfterSignIn())
     } catch (err: any) {
       setError(err.message || 'Login failed')
     } finally {
@@ -74,7 +84,7 @@ function LoginForm({ onMfaRequired }: { onMfaRequired: (token: string) => void }
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+    <form data-enter-submits onSubmit={handleSubmit} className="flex flex-col gap-5">
       <FormField label="Email" htmlFor="login-email">
         <Input
           id="login-email"
@@ -153,7 +163,7 @@ function MfaForm({ mfaToken, onBack }: { mfaToken: string; onBack: () => void })
       setUser(user, resp.access_token, resp.refresh_token)
       setMfaVerified()
       if (leaveForReturnUrl(user, resp.access_token, resp.refresh_token)) return
-      navigate('/')
+      navigate(portalPathAfterSignIn())
     } catch (err: any) {
       setError(err.message || 'Invalid code')
     } finally {
@@ -162,7 +172,7 @@ function MfaForm({ mfaToken, onBack }: { mfaToken: string; onBack: () => void })
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+    <form data-enter-submits onSubmit={handleSubmit} className="flex flex-col gap-5">
       <fieldset className="flex flex-col gap-1.5">
         <legend className="mb-1.5 text-sm font-medium text-fg-secondary">Code</legend>
         <div className="grid grid-cols-6 gap-2">

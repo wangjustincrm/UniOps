@@ -1,5 +1,6 @@
 """Expense claim endpoints — EXP / MIL / TRV / CFM (OA module)."""
 import logging
+import re
 import uuid
 from typing import Annotated, Literal
 
@@ -7,7 +8,7 @@ import sqlalchemy as sa
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel
 
-from app.core.deps import BearerTokenDep, CurrentUserDep, SessionDep
+from app.core.deps import BearerTokenDep, CurrentUserDep, SessionDep, UserOrEpmsServiceDep
 from app.crud import expense as expense_crud
 from app.schemas.expense import (
     ApprovalEventResponse,
@@ -88,6 +89,21 @@ async def _get_workflow_defs(db) -> dict:
     return (cfg.workflow_defs or {}) if cfg else {}
 
 
+async def claim_workflow_steps(db, claim_type: str, token: str | None = None) -> list[dict]:
+    """The approval chain of a claim type (OA.md §7.6): the stored one, as
+    before; when none is stored, the engine's built-in default, asked of
+    approval-api — the engine runs that chain then, so the Approval Status card
+    and the PDF must show it too (ISS-0420). Without a token, or when
+    approval-api cannot answer: no steps, as before."""
+    from app.services import approval_client
+
+    wf = await _get_workflow_defs(db)
+    steps = wf.get(_action_key(claim_type)) or wf.get(_workflow_key(claim_type)) or []
+    if steps or not token:
+        return steps
+    return await approval_client.effective_workflow(_action_key(claim_type), token)
+
+
 async def _user_role_codes(db, user_id: uuid.UUID, base_role: str) -> set[str]:
     """PRIMARY role + ADDITIONAL roles from identity's user_roles.
 
@@ -100,6 +116,20 @@ async def _user_role_codes(db, user_id: uuid.UUID, base_role: str) -> set[str]:
     """
     from app.core.authz_matrix import user_role_codes
     return await user_role_codes(db, user_id, base_role)
+
+
+async def _approver_role_codes(db, user_id: uuid.UUID, base_role: str) -> set[str]:
+    """The roles whose role-pool APPROVAL tasks are this user's.
+
+    Only users granted Finance BP as an additional role approve as Finance BP
+    (PORTAL.md 4.2); the engine refuses a primary-only one, so they get no
+    approval task and no Approve button (ISS-0391). Payment work, which the
+    primary role does carry, does not come through here.
+    """
+    codes = await _user_role_codes(db, user_id, base_role)
+    if base_role == "finance_bp" and "finance_bp" not in await _user_role_codes(db, user_id, ""):
+        codes = codes - {"finance_bp"}
+    return codes
 
 
 # `tasks` is shared by every service in the platform, keyed by document_type.
@@ -143,7 +173,7 @@ async def approvable_document_ids(
     from app.core.delegation import active_delegator_ids, delegated_broadcast_roles
     from app.models.task_mirror import TaskMirror as TM
 
-    roles = await _user_role_codes(db, user_id, role)
+    roles = await _approver_role_codes(db, user_id, role)
     assigned_roles = {r.lower() for r in roles}
     if "gm" in assigned_roles or "opm" in assigned_roles:
         assigned_roles.add("gm_or_opm")
@@ -238,9 +268,10 @@ async def _can_act_on_claim(db, claim, user_id: uuid.UUID, role: str | None = No
         return False
 
     codes: set[str] | None = None
+    approver_codes: set[str] = set()
 
     async def _codes() -> set[str]:
-        nonlocal codes
+        nonlocal codes, approver_codes
         if codes is None:
             base_role = role
             if base_role is None:
@@ -256,6 +287,7 @@ async def _can_act_on_claim(db, claim, user_id: uuid.UUID, role: str | None = No
                 except Exception:
                     base_role = ""
             codes = await _user_role_codes(db, user_id, base_role)
+            approver_codes = await _approver_role_codes(db, user_id, base_role)
         return codes
 
     for t in open_tasks:
@@ -264,6 +296,8 @@ async def _can_act_on_claim(db, claim, user_id: uuid.UUID, role: str | None = No
         if t.assigned_user_id is None and t.assigned_role:
             assigned = t.assigned_role.lower()
             held = await _codes()
+            if (t.type or "").startswith("approve"):
+                held = approver_codes
             if assigned == "gm_or_opm":
                 if "gm" in held or "opm" in held:
                     return True
@@ -312,6 +346,25 @@ def can_delete_claim(claim, user_id: uuid.UUID, role: str) -> bool:
     return role == "system_admin" or claim.employee_id == user_id
 
 
+_CANCELLABLE_STATUSES = ("draft", "returned")
+
+
+def can_cancel_claim(claim, user_id: uuid.UUID, role: str) -> bool:
+    """Whether `user_id` may cancel `claim` (ISS-0327, OA.md §7.3 Cancel).
+    Pure — no queries.
+
+    Reimbursement claims only: a Travel Application is deleted instead
+    (TRA-005). Draft or returned (approval-api's valid_cancel). Its creator or
+    a System Admin: the parties approval-api's cancel branch accepts — a draft
+    or returned claim has no step holder. Cancelled is final; the claim, its
+    approval history and attachments are kept."""
+    if claim.claim_type == "TRA":
+        return False
+    if claim.status not in _CANCELLABLE_STATUSES:
+        return False
+    return role == "system_admin" or claim.created_by == user_id
+
+
 def _expense_sortable():
     """Sortable columns of the Expense Claims / Travel Applications lists
     (sort=<key>&dir=asc|desc). "Date" on the Expense Claims list shows
@@ -342,9 +395,10 @@ def _expense_ordering(sort: str | None, dir: str):
 
 
 def _list_item(claim, user_id: uuid.UUID, role: str) -> ExpenseClaimListItem:
-    """Serialize one list row, stamping the server-computed delete permission."""
+    """Serialize one list row, stamping the server-computed delete / cancel permissions."""
     item = ExpenseClaimListItem.model_validate(claim)
     item.can_delete = can_delete_claim(claim, user_id, role)
+    item.can_cancel = can_cancel_claim(claim, user_id, role)
     return item
 
 
@@ -683,20 +737,30 @@ async def can_regenerate_pdf(db, claim, user: dict) -> bool:
 
 @router.post("/{claim_id}/regenerate-pdf")
 async def regenerate_claim_pdf(claim_id: uuid.UUID, db: SessionDep,
-                               user: CurrentUserDep, token: BearerTokenDep):
+                               user: UserOrEpmsServiceDep, token: BearerTokenDep):
     """(Re)generate the claim's PDF and (re)attach it as <claim_number>.pdf.
 
     Backfills claims approved before PDFs existed, retries one whose
     approval-time generation failed, and refreshes it after a name or
     workflow-label change. Replaces the earlier file; never adds a second.
+
+    Also called by epms-api with its service token for a claim an Approval
+    Workflows save approved (WF-P-009 (e), ISS-0420); see
+    deps.get_user_or_epms_service.
     """
     claim = await expense_crud.get_by_id(db, claim_id)
     if not claim:
         raise HTTPException(status_code=404, detail="Expense claim not found")
-    if not await can_regenerate_pdf(db, claim, user):
+    from_epms = user.get("type") == "service"
+    if not from_epms and not await can_regenerate_pdf(db, claim, user):
         raise HTTPException(status_code=403, detail="Not authorized to regenerate this document")
     if claim.claim_type != "TRA" and claim.status not in claim_pdf.PDF_STATUSES:
         raise HTTPException(status_code=409, detail="The PDF is only available once the claim is approved")
+    if from_epms:
+        # epms-api's token would file the PDF under EPMS; this service's own
+        # token keeps it an OA file.
+        from app.services.service_token import mint_service_token
+        token = mint_service_token()
     try:
         return await claim_pdf.attach_pdf(db, claim, token)
     except RuntimeError as exc:
@@ -797,6 +861,7 @@ class ClaimPermissions(BaseModel):
     can_approve: bool      # may approve / return / reject the current pending step
     can_pay: bool          # may record payment (status = approved)
     can_delete: bool = False   # may hard-delete (unapproved Travel Applications only)
+    can_cancel: bool = False   # may cancel (draft / returned claims, not TRA) — ISS-0327
 
 
 async def _self_payment_rule_enabled(db) -> bool:
@@ -870,6 +935,7 @@ async def get_claim_permissions(claim_id: uuid.UUID, db: SessionDep, user: Curre
         can_approve=can_approve,
         can_pay=can_pay,
         can_delete=can_delete_claim(claim, user_id, role),
+        can_cancel=can_cancel_claim(claim, user_id, role),
     )
 
 
@@ -890,7 +956,8 @@ class ApprovalStepOut(BaseModel):
 
 
 @router.get("/{claim_id}/approval-status", response_model=list[ApprovalStepOut])
-async def get_approval_status(claim_id: uuid.UUID, db: SessionDep, user: CurrentUserDep):
+async def get_approval_status(claim_id: uuid.UUID, db: SessionDep, user: CurrentUserDep,
+                              token: BearerTokenDep):
     """Approval chain for a claim: each workflow step + who approved / who is pending.
 
     Steps come from company_config.workflow_defs (the configured chain); states are
@@ -907,8 +974,7 @@ async def get_approval_status(claim_id: uuid.UUID, db: SessionDep, user: Current
     if not await _can_view_claim(db, claim, uuid.UUID(user["sub"]), user.get("role", "")):
         raise HTTPException(status_code=403, detail="Not authorized to view this expense claim")
 
-    wf = await _get_workflow_defs(db)
-    steps = wf.get(_action_key(claim.claim_type)) or wf.get(_workflow_key(claim.claim_type)) or []
+    steps = await claim_workflow_steps(db, claim.claim_type, token)
 
     events = list((await db.execute(
         sa_select(AEM).where(AEM.document_id == claim_id).order_by(AEM.created_at.asc())
@@ -942,6 +1008,12 @@ async def get_approval_status(claim_id: uuid.UUID, db: SessionDep, user: Current
         machine = ev is not None and is_machine_approval(ev.comment)
         if status == "draft":
             state = "waiting"
+        elif status == "cancelled":
+            # Cancelled from draft or returned (ISS-0327): nothing is pending.
+            # The engine leaves approval_step_idx at 0, which read as step 1
+            # "current" with a Send reminder link. Steps approved before a
+            # return keep their record.
+            state = "approved" if ev else "waiting"
         elif status in ("approved", "paid"):
             state = "approved"
         elif status == "rejected":
@@ -1177,6 +1249,37 @@ async def delete_travel_application(
     await db.commit()
 
 
+def _numbers(nums: list[int]) -> str:
+    """[1, 3, 4] -> "1, 3 and 4"."""
+    said = [str(n) for n in nums]
+    return f"{', '.join(said[:-1])} and {said[-1]}" if len(said) > 1 else said[0]
+
+
+def empty_line_problem(claim) -> str | None:
+    """Why this claim's lines cannot be submitted yet, or None (ISS-0404).
+
+    A draft may be saved with a 0 km trip or an empty travel line; an approver
+    must not get one. Empty = no description (besides the "[Category]" the form
+    puts in front) and no amount — a line with either of them is let through."""
+    if claim.claim_type == "MIL":
+        zero = [t.trip_number for t in claim.trip_items if t.distance_km <= 0]
+        if len(zero) == 1:
+            return f"Trip {zero[0]} has 0 km. Enter its distance or remove the trip before submitting."
+        if zero:
+            return (f"Trips {_numbers(zero)} have 0 km. "
+                    "Enter their distance or remove the trips before submitting.")
+    if claim.claim_type == "TRV":
+        empty = [li.line_number for li in claim.line_items
+                 if li.total_amount == 0 and not re.sub(r"^\[[^\]]*\]", "", li.description).strip()]
+        if len(empty) == 1:
+            return (f"Line {empty[0]} has no description and no amount. "
+                    "Fill it in or remove it before submitting.")
+        if empty:
+            return (f"Lines {_numbers(empty)} have no description and no amount. "
+                    "Fill them in or remove them before submitting.")
+    return None
+
+
 @router.post("/{claim_id}/action", response_model=ExpenseClaimResponse)
 async def expense_action(
     claim_id: uuid.UUID,
@@ -1214,6 +1317,9 @@ async def expense_action(
                 status_code=403,
                 detail="Only the claimant can submit this expense claim",
             )
+        problem = empty_line_problem(claim)
+        if problem:
+            raise HTTPException(status_code=409, detail=problem)
 
     # EXP-007 / TRV-008: receipt-based claims require ≥1 attachment before submission.
     # A TRV made only of date-range lines is exempt: those are claimed at a
@@ -1232,6 +1338,19 @@ async def expense_action(
                 status_code=409,
                 detail="At least one receipt attachment is required before submission",
             )
+
+    # OA.md §7.3 Approve / Return / Reject: "never the claimant" — whatever
+    # their role, System Admin included. The detail page already hides the
+    # buttons (get_claim_permissions: can_approve needs `not is_owner`), but a
+    # claimant who also holds a shared step (a Finance BP pool, WF-SELF-002)
+    # could still decide their own claim by calling this endpoint
+    # (ISS-0417/0423). approval-api's engine refuses it as well, for callers
+    # that go to it directly; this gives the plain 403 first.
+    if action in ("approve", "return", "reject") and claim.employee_id == user_id:
+        raise HTTPException(
+            status_code=403,
+            detail="The claimant cannot approve, return or reject their own claim",
+        )
 
     # 'pay' is an expense-api concern (budget booking); handled locally.
     if action == "pay":

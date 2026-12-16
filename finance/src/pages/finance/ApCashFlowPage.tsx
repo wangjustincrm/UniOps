@@ -33,13 +33,12 @@
 import { useEffect, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, Download, HelpCircle, Loader2, Search } from 'lucide-react'
-import { Button, ChoiceCard, Input, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, useSortableRows, Badge } from '@uniops/shell'
+import { AlertTriangle, CheckCircle2, Download, HelpCircle, Search } from 'lucide-react'
+import { Button, ChoiceCard, Input, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, useSortableRows, Badge, ClampText, TableScroll, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
-import { cn, formatDate, formatDateTime } from '@/lib/utils'
+import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
-import { ListPager } from '@/components/ListPager'
 import { BillInvoices, billPurchaseOrders, invoicesCsv, type BillInvoice } from '@/components/ap/BillInvoices'
 
 const BILL_PAGE_SIZE = 100
@@ -118,11 +117,12 @@ interface MissingResp {
 
 const UNDATED = 'undated'
 
-function money(v: string | null | undefined) {
+// "CA$1,234.00": the currency before the number (ISS-0307).
+function money(v: string | null | undefined, ccy?: string | null) {
   if (v === null || v === undefined) return '—'
   const n = Number(v)
   if (!Number.isFinite(n)) return '—'
-  return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return formatAmount(n, ccy || 'CAD')
 }
 function csvEscape(v: unknown) {
   const s = v === null || v === undefined ? '' : String(v)
@@ -251,14 +251,15 @@ export default function ApCashFlowPage() {
       <div className="mx-auto max-w-7xl">
         {summary?.mirror && (
           <div className={cn(
-            'mb-4 flex flex-wrap items-center gap-2 rounded-lg border px-4 py-2.5 text-sm',
+            // Icon stays beside the text: no wrap, the text column shrinks instead.
+            'mb-4 flex items-start gap-2 rounded-lg border px-4 py-2.5 text-sm',
             summary.mirror.tie_out_ok === false
               ? 'border-danger-line bg-danger-soft text-danger-fg'
               : 'border-line bg-surface-subtle text-fg-secondary')}>
             {summary.mirror.tie_out_ok === false
-              ? <AlertTriangle className="h-4 w-4 shrink-0" />
-              : <CheckCircle2 className="h-4 w-4 shrink-0 text-primary-700" />}
-            <span>
+              ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              : <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary-700" />}
+            <span className="min-w-0 flex-1">
               Only NC bills whose invoice is on an <strong>approved EPMS PA</strong> are counted;
               a reversal and the bill it reverses (same supplier and invoice number, netting
               to zero) are left out. Invoice and due dates are the <strong>EPMS invoice&rsquo;s</strong>,
@@ -273,7 +274,7 @@ export default function ApCashFlowPage() {
         )}
 
         {loadingSummary && !summary ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></div>
+          <LoadingState className="py-10" />
         ) : (
           <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {(summary?.currencies ?? []).map((c) => (
@@ -285,19 +286,19 @@ export default function ApCashFlowPage() {
                       that answers "how much cash do we need". */}
                   <div className="flex justify-between gap-2">
                     <dt className="text-fg-muted">Coming due</dt>
-                    <dd className="font-mono tabular-nums font-semibold text-primary-700">{money(c.forward)}</dd>
+                    <dd className="font-mono tabular-nums font-semibold text-primary-700">{money(c.forward, c.currency)}</dd>
                   </div>
                   <div className="flex justify-between gap-2">
                     <dt className="text-fg-muted">Already overdue</dt>
-                    <dd className="font-mono tabular-nums text-warning-fg">{money(c.overdue)}</dd>
+                    <dd className="font-mono tabular-nums text-warning-fg">{money(c.overdue, c.currency)}</dd>
                   </div>
                   <div className="flex justify-between gap-2 border-t border-line pt-1">
                     <dt className="text-fg-muted">No payment term</dt>
-                    <dd className="font-mono tabular-nums text-fg-muted">{money(c.undated)}</dd>
+                    <dd className="font-mono tabular-nums text-fg-muted">{money(c.undated, c.currency)}</dd>
                   </div>
                 </dl>
                 <p className="mt-1.5 text-2xs text-fg-muted">
-                  {money(c.total)} open in total
+                  {money(c.total, c.currency)} open in total
                 </p>
               </ChoiceCard>
             ))}
@@ -334,10 +335,10 @@ export default function ApCashFlowPage() {
               Cumulative is the answer to &ldquo;how much cash do we need by then&rdquo; — each row
               includes everything above it.
             </p>
-            <div className="overflow-x-auto rounded-lg border border-line">
-              <Table density="compact" className="min-w-[420px]">
+            <TableScroll scroll="x" bare className="rounded-lg border border-line">
+              <Table density="compact" fit className="min-w-[420px]">
                 <THead>
-                  <Tr className="bg-surface-subtle text-xs text-fg-muted">
+                  <Tr>
                     <Th>Horizon</Th>
                     <Th align="right">Bills</Th>
                     <Th align="right">Amount</Th>
@@ -363,15 +364,15 @@ export default function ApCashFlowPage() {
                         )}
                       </Td>
                       <Td className={cell}>{b.bills}</Td>
-                      <Td className={cell}>{money(b.amount)}</Td>
+                      <Td className={cell}>{money(b.amount, currency)}</Td>
                       <Td className={cn(cell, 'font-semibold text-primary-700')}>
-                        {money(String(b.cumulative))}
+                        {money(String(b.cumulative), currency)}
                       </Td>
                     </Tr>
                   ))}
                 </TBody>
               </Table>
-            </div>
+            </TableScroll>
           </div>
 
           <div className="min-w-0">
@@ -382,10 +383,10 @@ export default function ApCashFlowPage() {
               <a href="/finance/ap-ledger-health" className="text-primary-700 hover:underline">
                 AP Subledger Health</a> and anything set aside there stops appearing here.
             </p>
-            <div className="overflow-x-auto rounded-lg border border-line">
-              <Table density="compact" className="min-w-[420px]">
+            <TableScroll scroll="x" bare className="rounded-lg border border-line">
+              <Table density="compact" fit className="min-w-[420px]">
                 <THead>
-                  <Tr className="bg-surface-subtle text-xs text-fg-muted">
+                  <Tr>
                     <Th>Age</Th>
                     <Th align="right">Bills</Th>
                     <Th align="right">Amount</Th>
@@ -410,12 +411,12 @@ export default function ApCashFlowPage() {
                         )}
                       </Td>
                       <Td className={cell}>{b.bills}</Td>
-                      <Td className={cn(cell, 'font-semibold text-warning-fg')}>{money(b.amount)}</Td>
+                      <Td className={cn(cell, 'font-semibold text-warning-fg')}>{money(b.amount, currency)}</Td>
                     </Tr>
                   ))}
                 </TBody>
               </Table>
-            </div>
+            </TableScroll>
           </div>
         </div>
 
@@ -436,16 +437,16 @@ export default function ApCashFlowPage() {
                   matching &ldquo;{debouncedQ}&rdquo;</span>
               )}
               <span className="ml-2 font-normal text-fg-muted">
-                {items?.total ?? 0} bills · {money(items?.amount)} {currency}
+                {items?.total ?? 0} bills · {money(items?.amount, currency)}
               </span>
               <span className="ml-2 text-xs font-normal text-fg-muted">
                 every document behind that figure
               </span>
             </h3>
-            <div className="overflow-x-auto rounded-lg border border-line">
-              <Table density="compact" className="min-w-[900px]">
+            <TableScroll scroll="x" bare className="rounded-lg border border-line">
+              <Table density="compact" fit className="min-w-[900px]">
                 <THead>
-                  <Tr className="bg-surface-subtle text-xs text-fg-muted">
+                  <Tr>
                     <SortTh label="AP no." sortKey="bill_no" sort={billSort} onSort={onBillSort} className="px-3 py-2 font-medium text-left" />
                     <SortTh label="Supplier" sortKey="supplier" sort={billSort} onSort={onBillSort} className="px-3 py-2 font-medium text-left" />
                     <SortTh label="Invoice no." sortKey="invoice_no" sort={billSort} onSort={onBillSort} className="px-3 py-2 font-medium text-left" />
@@ -460,7 +461,7 @@ export default function ApCashFlowPage() {
                 <TBody>
                   {loadingItems && !items ? (
                     <Tr><Td align="center" colSpan={9}>
-                      <Loader2 className="mx-auto h-5 w-5 animate-spin text-fg-muted" /></Td></Tr>
+                      <LoadingState className="py-0" /></Td></Tr>
                   ) : itemsError ? (
                     // A failed request must never read as "nothing here".
                     <Tr><Td align="center" colSpan={9} className="text-danger-fg">
@@ -471,7 +472,7 @@ export default function ApCashFlowPage() {
                       {searching ? 'No bill matches the search.' : 'Nothing in this bucket.'}</Td></Tr>
                   ) : items!.items.map((r) => (
                     <Tr key={r.doc_key} className="hover:bg-surface-subtle/60">
-                      <Td className="font-mono text-xs">
+                      <Td className="whitespace-nowrap font-mono text-xs">
                         {r.bill_no ?? (
                           <Badge size="sm" className="font-sans">
                             {DOC_KIND_LABEL[r.doc_kind]}
@@ -479,10 +480,10 @@ export default function ApCashFlowPage() {
                         )}
                       </Td>
                       <Td>
-                        <div className="text-fg">{r.supplier_name ?? '—'}</div>
+                        <ClampText className="min-w-40 text-fg">{r.supplier_name ?? '—'}</ClampText>
                         <div className="font-mono text-2xs text-fg-muted">{r.supplier_code ?? '—'}</div>
                       </Td>
-                      <Td className="font-mono text-xs text-fg-secondary"><BillInvoices invoices={r.invoices} /></Td>
+                      <Td className="font-mono text-xs text-fg-secondary"><BillInvoices invoices={r.invoices} currency={r.currency} /></Td>
                       <Td className="font-mono text-xs text-fg-muted">{billPurchaseOrders(r.invoices).join(', ') || '—'}</Td>
                       <Td className="font-mono text-xs text-fg-muted">{r.pa_numbers.join(', ') || '—'}</Td>
                       <Td className="whitespace-nowrap text-xs text-fg-secondary">
@@ -514,14 +515,14 @@ export default function ApCashFlowPage() {
                           </span>
                         )}
                       </Td>
-                      <Td className={cn(cell, 'font-semibold')}>{money(r.open_bal)}</Td>
+                      <Td className={cn(cell, 'font-semibold')}>{money(r.open_bal, r.currency)}</Td>
                     </Tr>
                   ))}
                 </TBody>
               </Table>
-            </div>
-            <ListPager page={billPage} pageSize={BILL_PAGE_SIZE} total={items?.total ?? 0}
-                       noun="bills" onPage={setBillPage} />
+            </TableScroll>
+            <Pagination page={billPage} pageSize={BILL_PAGE_SIZE} total={items?.total ?? 0}
+                        noun="bills" onPageChange={setBillPage} className="mt-3" />
           </div>
         )}
 
@@ -531,7 +532,7 @@ export default function ApCashFlowPage() {
           <div className="mt-6">
             <h3 className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-fg">
               <HelpCircle className="h-4 w-4 text-fg-muted" />
-              No payment term on file — {money(undated.amount)} {currency} the forecast cannot place
+              No payment term on file — {money(undated.amount, currency)} the forecast cannot place
             </h3>
             <p className="mb-2 max-w-3xl text-2xs leading-relaxed text-fg-muted">
               NC bills these suppliers, but we hold no payment term for them, so there is no
@@ -546,7 +547,7 @@ export default function ApCashFlowPage() {
                 <>
                   <strong>{missing.largest_single_date.bills} of these bills are all dated{' '}
                   {day(missing.largest_single_date.bill_date)}</strong> and carry{' '}
-                  {money(missing.largest_single_date.amount)} — that is an opening-balance load,
+                  {money(missing.largest_single_date.amount, currency)} — that is an opening-balance load,
                   not suppliers waiting to be set up. Judge those on{' '}
                   <a href="/finance/ap-ledger-health" className="text-primary-700 hover:underline">
                     AP Subledger Health</a> instead. For the rest,{' '}
@@ -561,16 +562,16 @@ export default function ApCashFlowPage() {
                 </>
               )}
             </p>
-            <div className="overflow-x-auto rounded-lg border border-line">
-              <Table density="compact" className="min-w-[720px]">
+            <TableScroll scroll="x" bare className="rounded-lg border border-line">
+              <Table density="compact" fit className="min-w-[720px]">
                 <THead>
-                  <Tr className="bg-surface-subtle text-xs text-fg-muted">
+                  <Tr>
                     <SortTh label="Supplier" sortKey="supplier" sort={missingSort.sort} onSort={missingSort.onSort} className="px-3 py-2 font-medium text-left" />
                     <SortTh label="What is missing" sortKey="reason" sort={missingSort.sort} onSort={missingSort.onSort} className="px-3 py-2 font-medium text-left" />
                     <SortTh label="Bills" sortKey="bills" sort={missingSort.sort} onSort={missingSort.onSort} align="right" className="px-3 py-2 font-medium" />
                     <SortTh label="Open balance" sortKey="amount" sort={missingSort.sort} onSort={missingSort.onSort} align="right" className="px-3 py-2 font-medium" />
                     <SortTh label="Bills dated" sortKey="dated" sort={missingSort.sort} onSort={missingSort.onSort} className="px-3 py-2 font-medium text-left" />
-                    <Th></Th>
+                    <Th pin="end"></Th>
                   </Tr>
                 </THead>
                 <TBody>
@@ -590,7 +591,7 @@ export default function ApCashFlowPage() {
                                       r.supplier_code && 'cursor-pointer hover:bg-surface-subtle/60',
                                       supplier?.code === r.supplier_code && 'bg-primary-50/60')}>
                       <Td>
-                        <div className="text-fg">{r.supplier_name ?? '—'}</div>
+                        <ClampText className="min-w-40 text-fg">{r.supplier_name ?? '—'}</ClampText>
                         <div className="font-mono text-2xs text-fg-muted">{r.supplier_code ?? '—'}</div>
                       </Td>
                       <Td className="text-xs">
@@ -605,18 +606,19 @@ export default function ApCashFlowPage() {
                         )}
                       </Td>
                       <Td className={cell}>{r.bills}</Td>
-                      <Td className={cn(cell, 'font-semibold')}>{money(r.amount)}</Td>
+                      <Td className={cn(cell, 'font-semibold')}>{money(r.amount, r.currency)}</Td>
                       <Td className="whitespace-nowrap text-xs text-fg-muted">
                         {day(r.oldest_bill)} – {day(r.newest_bill)}
                       </Td>
-                      <Td className="text-xs font-medium text-primary-700">
+                      <Td pin="end" className={cn('whitespace-nowrap text-xs font-medium text-primary-700',
+                                              supplier?.code === r.supplier_code && 'bg-primary-50')}>
                         {r.supplier_code && 'Show bills'}
                       </Td>
                     </Tr>
                   ))}
                 </TBody>
               </Table>
-            </div>
+            </TableScroll>
           </div>
         )}
 

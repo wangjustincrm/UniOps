@@ -38,7 +38,7 @@ from app.crud import remittance_send as rsend
 from app.db.base import get_db
 from app.models.pa import PaymentApplication
 from app.models.payment import PaymentRecord
-from app.models.payment_batch import EXECUTED, PaymentBatch
+from app.models.payment_batch import HAS_PAYMENTS, PaymentBatch
 from app.models.remittance import SCOPE_BATCH, SCOPE_PAYMENT, SCOPE_SELECTION
 from app.services import remittance_config as rc
 
@@ -161,7 +161,9 @@ async def _scope_context(db: AsyncSession, *, scope_kind: str,
             select(PaymentBatch).where(PaymentBatch.id == scope_id))).scalar_one_or_none()
         if batch is None:
             raise HTTPException(status_code=404, detail="Batch not found")
-        if batch.status != EXECUTED:
+        # A partly paid batch has payments to advise too (its paid lines'
+        # completed records); a failed one has none (ISS-0415).
+        if batch.status not in HAS_PAYMENTS:
             raise HTTPException(status_code=409, detail=f"Batch is {batch.status}")
         return batch.batch_number, batch.payment_method, batch.batch_date
     rec = (await db.execute(

@@ -145,6 +145,7 @@ async def test_assignee_can_match_and_see_invoice(admin_client):
                         [{"description": "A", "qty": "1", "unit": "EA", "unit_price": "1000.00"}])
     inv = await _make_invoice(admin_client, v["id"], number="ASSIGN-005")
     assignee = await _make_user()
+    await _give_po_to(po["id"], assignee)
     await admin_client.post(f"{INV_URL}/{inv['id']}/assign-match", json={"user_id": str(assignee)})
 
     async with await _client_for_user(assignee) as c:
@@ -251,6 +252,7 @@ async def test_assignee_keeps_detail_visibility_after_match(admin_client):
                         [{"description": "A", "qty": "1", "unit": "EA", "unit_price": "1000.00"}])
     inv = await _make_invoice(admin_client, v["id"], number="ASSIGN-010")
     assignee = await _make_user()
+    await _give_po_to(po["id"], assignee)
     await admin_client.post(f"{INV_URL}/{inv['id']}/assign-match", json={"user_id": str(assignee)})
     async with await _client_for_user(assignee) as c:
         r = await c.post(f"{INV_URL}/{inv['id']}/match", json={"allocations": [
@@ -274,9 +276,24 @@ async def _set_po_status(po_id, status):
         await db.commit()
 
 
+async def _give_po_to(po_id, user_id):
+    """Make `user_id` the PO's creator. A non-AP matcher only gets their own
+    and their department's POs (ISS-0173), so a test whose assignee matches an
+    admin-made PO hands it to them first."""
+    import app.db.session as session_module
+    from sqlalchemy import update as sa_update
+    from app.models.po import PurchaseOrder
+    async with session_module.AsyncSessionLocal() as db:
+        await db.execute(sa_update(PurchaseOrder)
+                         .where(PurchaseOrder.id == uuid.UUID(po_id)).values(created_by=user_id))
+        await db.commit()
+
+
 @pytest.mark.asyncio
 async def test_assignee_sees_match_candidates(admin_client):
-    """被指派人即使没有任何 PR/PO scope,也能拿到该发票供应商的开放 PO 候选。"""
+    """被指派人能拿到该发票供应商的开放 PO 候选(状态 / 供应商过滤)。
+    ISS-0173 起非 AP 只看自己的和本部门的 PO —— 这里把 PO 都交给被指派人,
+    只测状态和供应商过滤;范围规则见 test_match_scope_own_dept.py。"""
     v = await _make_vendor(admin_client, "VND-CAND-01")
     other = await _make_vendor(admin_client, "VND-CAND-02")
     po_ok = await _make_po(admin_client, v["id"],
@@ -292,6 +309,8 @@ async def test_assignee_sees_match_candidates(admin_client):
     await _set_po_status(po_closed["id"], "closed")
     inv = await _make_invoice(admin_client, v["id"], number="CAND-001", amount="100.00")
     assignee = await _make_user()
+    for p in (po_ok, po_draft, po_closed, po_other):
+        await _give_po_to(p["id"], assignee)
     await admin_client.post(f"{INV_URL}/{inv['id']}/assign-match", json={"user_id": str(assignee)})
 
     async with await _client_for_user(assignee) as c:
@@ -463,7 +482,7 @@ async def test_assign_match_keeps_po_wording_when_no_agreement_is_linked(admin_c
     assert r.status_code == 200, r.text
 
     task = await _open_match_task(inv["id"])
-    assert task.title == f"Match invoice {inv['internal_ref']} to PO"
+    assert task.title == f"Match Invoice — {inv['internal_ref']}"  # ISS-0272
     assert "PO lines" in task.description
 
 
@@ -492,7 +511,7 @@ async def test_assign_match_uses_agreement_wording_for_an_agreement_invoice(admi
     assert r.status_code == 200, r.text
 
     task = await _open_match_task(inv["id"])
-    assert agr["number"] in task.title
+    assert task.title == f"Match Invoice — {inv['internal_ref']} — {agr['number']}"  # ISS-0272
     assert "PO" not in task.title
     assert "PO lines" not in task.description
     assert "supporting receipts" in task.description

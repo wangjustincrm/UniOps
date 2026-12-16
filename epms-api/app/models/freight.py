@@ -135,6 +135,13 @@ class FreightInvoiceLine(UUIDPrimaryKey, TimestampMixin, Base):
     # project (matched a project-related shipment; cost center pre-filled, to be confirmed)
     match_status: Mapped[str] = mapped_column(String(20), nullable=False, default="unmatched",
                                               server_default="unmatched")
+    # FRT-007: a person changed this line (cost center, amount, tax, tracking
+    # numbers, the shipment it follows). Separate from match_status so the
+    # matcher's finding (Billed before, project, Not registered) stays visible
+    # and still blocks Finalize (ISS-0420 A6). Auto-match never changes such a
+    # line (FRT-006). A "manual" line counts as set by hand too.
+    set_by_hand: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False,
+                                              server_default="false")
 
 
 class PaCostAllocation(UUIDPrimaryKey, Base):

@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, RefreshCw, Pencil, Trash2, X } from 'lucide-react'
+import { RefreshCw, Pencil, Trash2, X } from 'lucide-react'
 import { financeApi } from '@/lib/api'
-import { cn, formatDate, formatDateTime, todayISO } from '@/lib/utils'
+import { cn, formatAmount, formatDate, formatDateTime, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
-import { Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, Card } from '@uniops/shell'
+import { Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, Card, ClampText, TableActions, TableScroll, useConfirmDialog, LoadingState, Pagination } from '@uniops/shell'
 /**
  * Exchange Rates — Finance's one history of FX rates (finance-api /fx).
  *
@@ -32,8 +32,11 @@ interface Status {
   currencies: { currency: string; latest_date: string; rows: number }[]
   fetch_currencies: string[]
 }
+/** A foreign currency posting booked at rate 1 because no rate was found (FIN-FX-05). */
+interface NoRate { id: string; date: string; document: string; kind: string; currency: string; amount: string }
 
 const PAGE_SIZE = 100
+const NO_RATE_PAGE_SIZE = 50
 
 /** Today at the plant (company time zone), YYYY-MM-DD. */
 function todayLocal(): string {
@@ -45,6 +48,7 @@ function fmtTs(iso: string | null): string {
 
 export default function ExchangeRatesPage() {
   const qc = useQueryClient()
+  const dlg = useConfirmDialog()
   const [currency, setCurrency] = useState('USD')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
@@ -78,9 +82,14 @@ export default function ExchangeRatesPage() {
       `/fx/rate?currency=${encodeURIComponent(probe.currency)}&on=${probe.on}`),
     enabled: !!probe.currency && /^\d{4}-\d{2}-\d{2}$/.test(probe.on),
   })
+  const [noRatePage, setNoRatePage] = useState(0)
+  const { data: noRate, error: noRateError } = useQuery({
+    queryKey: ['fx-no-rate', noRatePage],
+    queryFn: () => financeApi.get<{ total: number; items: NoRate[] }>(
+      `/fx/postings-without-rate?limit=${NO_RATE_PAGE_SIZE}&offset=${noRatePage * NO_RATE_PAGE_SIZE}`),
+  })
   const rows = data?.items ?? []
   const total = data?.total ?? 0
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const currencies = Array.from(new Set([...(status?.fetch_currencies ?? []),
                                          ...(status?.currencies ?? []).map((c) => c.currency)])).sort()
 
@@ -108,8 +117,10 @@ export default function ExchangeRatesPage() {
     if (!edit || saving) return
     setSaving(true); setBanner(null)
     try {
-      await financeApi.put('/fx/rates', edit)
-      setBanner({ kind: 'ok', text: `Saved ${edit.from_currency} ${formatDate(edit.effective_date)} = ${edit.rate} (manual).` })
+      // The server keeps RMB as CNY (FIN-FX-01): name the currency it saved.
+      const saved = await financeApi.put<Rate>('/fx/rates', edit)
+      setBanner({ kind: 'ok', text: `Saved ${saved.from_currency} ${formatDate(edit.effective_date)} = ${edit.rate} (manual).`
+        + (saved.from_currency === edit.from_currency.trim() ? '' : ` ${edit.from_currency.trim()} rates are kept as ${saved.from_currency}.`) })
       setEdit(null)
       refresh()
     } catch (e) {
@@ -117,21 +128,24 @@ export default function ExchangeRatesPage() {
     } finally { setSaving(false) }
   }
 
-  const removeOverride = async (r: Rate) => {
-    if (!window.confirm(`Remove the manual ${r.from_currency} rate of ${formatDate(r.effective_date)}? The next fetch brings the Bank of Canada rate back.`)) return
-    try {
+  // A failure stays in the dialog (ISS-0339: was window.confirm()).
+  const removeOverride = (r: Rate) => dlg.ask({
+    title: 'Remove manual rate', tone: 'danger',
+    message: `Remove the manual ${r.from_currency} rate of ${formatDate(r.effective_date)}? The next fetch brings the Bank of Canada rate back.`,
+    confirmLabel: 'Remove',
+    failureFallback: 'Could not remove the rate',
+    onConfirm: async () => {
       await financeApi.delete(`/fx/rates/${r.id}`)
       refresh()
-    } catch (e) {
-      setBanner({ kind: 'err', text: (e as Error).message })
-    }
-  }
+    },
+  })
 
   const last = status?.last_run
   return (
     <PortalChromeLayout activeKey="portal:/finance/fx-rates" title="Exchange Rates"
                         subtitle="Bank of Canada daily rates — a document takes its own date's rate; a weekend or holiday takes the previous business day">
-      <div className="mx-auto max-w-6xl space-y-4">
+      <div className="mx-auto max-w-7xl space-y-4">
+        {dlg.dialog}
         <div className="grid gap-3 md:grid-cols-3">
           <Card inset className="p-3 text-sm">
             <div className="text-xs font-medium text-fg-muted">Last fetch</div>
@@ -183,9 +197,7 @@ export default function ExchangeRatesPage() {
             <span className="text-sm text-fg-secondary">Fetch from</span>
             <Input type="date" value={fetchFrom} onChange={(e) => setFetchFrom(e.target.value)} className="w-40" />
             <Button variant="secondary" size="md" onClick={runFetch} disabled={fetching || !fetchFrom}
-                    title="Bring in Bank of Canada rates from this date to today"
-                   >
-              {fetching ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+                    title="Bring in Bank of Canada rates from this date to today" loading={fetching} icon={<RefreshCw className="h-4 w-4" />}>
               Fetch from Bank of Canada
             </Button>
             {canManage && (
@@ -222,16 +234,16 @@ export default function ExchangeRatesPage() {
                 <Input value={edit.note} onChange={(e) => setEdit({ ...edit, note: e.target.value })}
                        placeholder="Why this rate" className="mt-1 block" /></label>
               <Button size="md" onClick={saveOverride}
-                      disabled={saving || !edit.rate || !(Number(edit.rate) > 0) || !edit.note.trim() || !edit.effective_date}
-                     >
-                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Save'}
+                      disabled={saving || !edit.rate || !(Number(edit.rate) > 0) || !edit.note.trim() || !edit.effective_date} loading={saving}>
+                Save
               </Button>
             </div>
           </Card>
         )}
 
-        <div className="overflow-hidden rounded-lg border border-line">
-          <Table density="compact">
+        {/* ISS-0322: scrolls sideways only on a narrow window; the actions stay pinned */}
+        <TableScroll scroll="x" bare className="rounded-lg border border-line">
+          <Table density="compact" fit>
             <THead>
               <Tr>
                 <Th className="w-32">Date</Th>
@@ -239,52 +251,90 @@ export default function ExchangeRatesPage() {
                 <Th align="right" className="w-36 ">CAD per unit</Th>
                 <Th className="w-40">Source</Th>
                 <Th>Note</Th>
-                <Th className="w-16" />
+                <Th pin="end" className="w-16" />
               </Tr>
             </THead>
             <TBody>
               {isFetching && (
-                <Tr><Td align="center" colSpan={6} className="text-fg-muted"><Loader2 className="mx-auto h-5 w-5 animate-spin" /></Td></Tr>
+                <Tr><Td align="center" colSpan={6} className="text-fg-muted"><LoadingState className="py-0" /></Td></Tr>
               )}
               {!isFetching && rows.length === 0 && (
                 <Tr><Td align="center" colSpan={6} className="text-fg-muted">No rates. Use “Fetch from Bank of Canada”.</Td></Tr>
               )}
               {!isFetching && rows.map((r, i) => (
                 <Tr key={r.id} className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
-                  <Td className="font-mono text-xs">{formatDate(r.effective_date)}</Td>
-                  <Td>{r.from_currency} → {r.to_currency}</Td>
-                  <Td align="right" className="font-mono">{Number(r.rate).toFixed(4)}</Td>
+                  <Td className="font-mono text-xs whitespace-nowrap">{formatDate(r.effective_date)}</Td>
+                  <Td className="whitespace-nowrap">{r.from_currency} → {r.to_currency}</Td>
+                  <Td align="right" className="font-mono whitespace-nowrap">{Number(r.rate).toFixed(4)}</Td>
                   <Td>
                     <Badge variant={r.source === 'manual' ? 'warning' : 'blue'}>
                       {r.source === 'manual' ? 'Manual' : 'Bank of Canada'}</Badge>
                   </Td>
-                  <Td className="text-xs text-fg-secondary">{r.note ?? ''}</Td>
-                  <Td align="right">
+                  <Td className="text-xs text-fg-secondary"><ClampText>{r.note ?? ''}</ClampText></Td>
+                  <Td align="right" pin="end" className={cn(i % 2 && 'bg-surface-subtle')}>
                     {canManage && (
-                      <span className="flex justify-end gap-2">
+                      <TableActions align="end">
                         <Button aria-label="Set this day by hand" variant="subtle" size="icon-xs" title="Set this day by hand" onClick={() => setEdit({ from_currency: r.from_currency, effective_date: r.effective_date, rate: r.rate, note: r.note ?? '' })}
                                ><Pencil className="h-3.5 w-3.5" /></Button>
                         {r.source === 'manual' && (
                           <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" title="Remove the manual rate" onClick={() => removeOverride(r)}
                                  ><Trash2 className="h-3.5 w-3.5" /></Button>
                         )}
-                      </span>
+                      </TableActions>
                     )}
                   </Td>
                 </Tr>
               ))}
             </TBody>
           </Table>
-        </div>
-        <div className="flex items-center justify-between text-sm text-fg-muted">
-          <span>{total.toLocaleString()} rate{total === 1 ? '' : 's'}</span>
-          <div className="flex items-center gap-2">
-            <Button variant="secondary" size="sm" onClick={() => setPage(Math.max(0, page - 1))} disabled={page === 0}
-                   >Prev</Button>
-            <span>Page {page + 1} / {pageCount}</span>
-            <Button variant="secondary" size="sm" onClick={() => setPage(Math.min(pageCount - 1, page + 1))} disabled={page >= pageCount - 1}
-                   >Next</Button>
-          </div>
+        </TableScroll>
+        <Pagination page={page + 1} pageSize={PAGE_SIZE} total={total} noun={total === 1 ? 'rate' : 'rates'}
+                    onPageChange={(p) => setPage(p - 1)} className="" />
+
+        {/* ISS-0377: the list FIN-FX-05 refers to, read from the posting lines */}
+        <div className="pt-4">
+          <h2 className="text-sm font-medium text-fg">Postings without a rate</h2>
+          <p className="mt-1 max-w-3xl text-xs leading-relaxed text-fg-muted">
+            Payments and invoices in a foreign currency that were posted at rate 1 because no rate was found
+            for their date, so their CAD amount in UniOps is not right. Setting a rate now does not change them.
+          </p>
+          <TableScroll scroll="x" bare className="mt-3 rounded-lg border border-line">
+            <Table density="compact" fit>
+              <THead>
+                <Tr>
+                  <Th className="w-32">Date</Th>
+                  <Th>Document</Th>
+                  <Th className="w-48">Type</Th>
+                  <Th className="w-28">Currency</Th>
+                  <Th align="right" className="w-40">Amount</Th>
+                </Tr>
+              </THead>
+              <TBody>
+                {noRateError ? (
+                  <Tr><Td align="center" colSpan={5} className="text-danger-fg">
+                    Could not load this list: {(noRateError as Error).message}
+                  </Td></Tr>
+                ) : !noRate ? (
+                  <Tr><Td align="center" colSpan={5}><LoadingState className="py-0" /></Td></Tr>
+                ) : noRate.items.length === 0 ? (
+                  <Tr><Td align="center" colSpan={5} className="text-fg-muted">
+                    None. Every posting in a foreign currency has a rate.
+                  </Td></Tr>
+                ) : noRate.items.map((r) => (
+                  <Tr key={r.id} className="border-t border-line-subtle">
+                    <Td className="whitespace-nowrap font-mono text-xs">{formatDate(r.date)}</Td>
+                    <Td className="whitespace-nowrap font-mono text-xs">{r.document}</Td>
+                    <Td className="whitespace-nowrap">{r.kind}</Td>
+                    <Td className="whitespace-nowrap">{r.currency}</Td>
+                    <Td align="right" className="whitespace-nowrap font-mono tabular-nums">{formatAmount(r.amount, r.currency)}</Td>
+                  </Tr>
+                ))}
+              </TBody>
+            </Table>
+          </TableScroll>
+          <Pagination page={noRatePage + 1} pageSize={NO_RATE_PAGE_SIZE} total={noRate?.total ?? 0}
+                      noun={noRate?.total === 1 ? 'posting' : 'postings'}
+                      onPageChange={(p) => setNoRatePage(p - 1)} className="mt-3" />
         </div>
       </div>
     </PortalChromeLayout>

@@ -144,11 +144,11 @@ async def test_delegated_pinned_task_reaches_delegate_inside_window(test_engine)
 
 @pytest.mark.asyncio
 async def test_delegated_role_pool_task_reaches_delegate_inside_window(test_engine):
-    delegator_id = await _seed_user(test_engine, role="finance_bp")
+    delegator_id = await _seed_user(test_engine, role="finance_manager")
     delegate_id = await _seed_user(test_engine, role="requester")
 
     cid = await _seed_claim(test_engine)
-    await _add_task(cid, role="finance_bp")
+    await _add_task(cid, role="finance_manager")
 
     today = local_today()
     await _seed_delegation(
@@ -167,14 +167,14 @@ async def test_delegated_role_pool_task_reaches_delegate_inside_window(test_engi
 
 @pytest.mark.asyncio
 async def test_delegated_tasks_excluded_outside_window(test_engine):
-    delegator_id = await _seed_user(test_engine, role="finance_bp")
+    delegator_id = await _seed_user(test_engine, role="finance_manager")
     delegate_id = await _seed_user(test_engine, role="requester")
 
     pinned_cid = await _seed_claim(test_engine)
     await _add_task(pinned_cid, user_id=str(delegator_id))
 
     pool_cid = await _seed_claim(test_engine)
-    await _add_task(pool_cid, role="finance_bp")
+    await _add_task(pool_cid, role="finance_manager")
 
     today = local_today()
     await _seed_delegation(

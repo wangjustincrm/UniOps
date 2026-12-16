@@ -1,3 +1,5 @@
+import { formatMoney as shellFormatMoney } from '@uniops/shell'
+
 // Decimal strings from inventory-api ("12345.678900") formatted WITHOUT going
 // through a JS float: the API sends Decimals as strings precisely so the
 // browser does not round them, and Number() would quietly lose digits on
@@ -47,11 +49,29 @@ export function formatDecimal(
 /** Quantities: up to 3 decimals. */
 export const formatQty = (v: string | null | undefined) => formatDecimal(v, 3)
 
-/** Money: always 2 decimals. */
-export const formatMoney = (v: string | null | undefined) => formatDecimal(v, 2, 2)
+/** The currency prefix the shared money format puts before a number
+ *  ("CA$", "US$", "€", "XYZ "), read off @uniops/shell formatMoney so the
+ *  rule lives in one place (ISS-0307). */
+export function moneyPrefix(currency = 'CAD'): string {
+  const zero = shellFormatMoney(0, currency)
+  const i = zero.search(/\d/)
+  return i > 0 ? zero.slice(0, i) : ''
+}
 
-/** Unit prices: 2 to 4 decimals. */
-export const formatUnitPrice = (v: string | null | undefined) => formatDecimal(v, 4, 2)
+function withPrefix(s: string, currency: string): string {
+  if (s === '—') return s
+  const p = moneyPrefix(currency)
+  return s.startsWith('-') ? `-${p}${s.slice(1)}` : `${p}${s}`
+}
+
+/** Money: always 2 decimals, currency before the number ("CA$1,234.56").
+ *  NC inventory amounts are in the book currency, CAD. */
+export const formatMoney = (v: string | null | undefined, currency = 'CAD') =>
+  withPrefix(formatDecimal(v, 2, 2), currency)
+
+/** Unit prices: 2 to 4 decimals, currency before the number. */
+export const formatUnitPrice = (v: string | null | undefined, currency = 'CAD') =>
+  withPrefix(formatDecimal(v, 4, 2), currency)
 
 /** True when the decimal string is negative (for colouring). */
 export function isNegative(v: string | null | undefined): boolean {

@@ -7,7 +7,8 @@ transaction), not an incremental upsert, so `sync_batch_id` identifies which
 run produced the currently-visible rows (useful for auditing/debugging a
 sync, not for reconciling partial state — there never is any).
 """
-from sqlalchemy import Date, DateTime, Numeric, String, UniqueConstraint
+from sqlalchemy import Date, DateTime, Numeric, String, UniqueConstraint, case, cast, func, literal
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKey
@@ -49,3 +50,50 @@ class WmsInventoryLot(Base, UUIDPrimaryKey, TimestampMixin):
     wms_edit_time: Mapped[object | None] = mapped_column(DateTime(timezone=False))  # <- INV_LOT.EDITTIME
 
     sync_batch_id: Mapped[str] = mapped_column(String(50), index=True)  # run timestamp string, see service.py
+
+    # ── For the Assistant's ontology (app/ontology/mrp.yaml) ──────────────────
+    # Counted by the database, never by the Assistant's model (PRD draft
+    # AST-055). Query-side only; no column, no migration. "Today" is the
+    # plant's date (core.plant_time), bound when the query is built.
+
+    # Available exactly as the Inventory page counts it (api/v1/inventory.py
+    # summary): on hand minus on hold, for a lot whose mapped status is
+    # "available"; 0 for any other lot. Allocated is NOT subtracted — the page
+    # does not either (Cassie 2026-12-02: the Assistant and the page agree).
+    @hybrid_property
+    def available_qty(self):
+        if self.mapped_status != "available":
+            return 0
+        return (self.qty or 0) - (self.qty_onhold or 0)
+
+    @available_qty.inplace.expression
+    @classmethod
+    def _available_qty_expression(cls):
+        return case((cls.mapped_status == "available",
+                     func.coalesce(cls.qty, 0) - func.coalesce(cls.qty_onhold, 0)), else_=0)
+
+    # Days from today until expiry_date; negative once expired, empty when the
+    # lot has no expiry date.
+    @hybrid_property
+    def days_to_expiry(self) -> int | None:
+        from app.core.plant_time import plant_today as local_today
+        return (self.expiry_date - local_today()).days if self.expiry_date else None
+
+    @days_to_expiry.inplace.expression
+    @classmethod
+    def _days_to_expiry_expression(cls):
+        from app.core.plant_time import plant_today as local_today
+        # date - date is an integer number of days in PostgreSQL; NULL stays NULL.
+        return cls.expiry_date - cast(literal(local_today()), Date)
+
+    # Days since inbound_date; empty when the lot has no inbound date.
+    @hybrid_property
+    def days_in_stock(self) -> int | None:
+        from app.core.plant_time import plant_today as local_today
+        return (local_today() - self.inbound_date).days if self.inbound_date else None
+
+    @days_in_stock.inplace.expression
+    @classmethod
+    def _days_in_stock_expression(cls):
+        from app.core.plant_time import plant_today as local_today
+        return cast(literal(local_today()), Date) - cls.inbound_date

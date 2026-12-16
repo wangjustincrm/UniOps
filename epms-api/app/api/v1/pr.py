@@ -18,6 +18,7 @@ from app.schemas.pr import (
     PrActionRequest,
     PrCreate,
     PrListResponse,
+    PrRequester,
     PrResponse,
     PrUpdate,
 )
@@ -167,6 +168,17 @@ async def budget_check(
         over_budget=over_budget,
         available=(str(available) if available is not None else None),
     )
+
+
+@router.get("/requesters", response_model=list[PrRequester])
+async def list_pr_requesters(db: SessionDep, user: CurrentUserPayload):
+    """The PR list's Requester filter: who raised the PRs the caller may see
+    (PRD §3.2.3, ISS-0387). The list itself already shows these names."""
+    scope = await build_scope(db, user)
+    if not scope["perms"].get("view_pr", False):
+        return []
+    return [PrRequester(id=uid, full_name=name)
+            for uid, name in await pr_crud.get_requesters(db, scope["pr_subq"])]
 
 
 @router.get("/{pr_id}", response_model=PrResponse)
@@ -342,16 +354,29 @@ async def remind_pr_approver(pr_id: uuid.UUID, db: SessionDep, user: CurrentUser
     )
 
 
-@router.get("/{pr_id}/events", response_model=list[ApprovalEventResponse])
-async def pr_approval_events(pr_id: uuid.UUID, db: SessionDep, _: CurrentUserPayload):
-    pr = await pr_crud.get_by_id(db, pr_id)
-    if pr is None:
+async def _require_pr_in_scope(db, user: dict, pr_id: uuid.UUID) -> None:
+    """404 unless the PR exists and the caller may open it — the same two
+    checks as GET /pr/{id} (ISS-0311, EPMS.md §1.3: outside the scope 404,
+    never 403, so existence cannot be inferred)."""
+    from app.core.access_scope import is_pr_visible
+    if await pr_crud.get_by_id(db, pr_id) is None:
         raise HTTPException(status_code=404, detail="PR not found")
+    if not await is_pr_visible(db, pr_id, await build_scope(db, user)):
+        raise HTTPException(status_code=404, detail="PR not found")
+
+
+@router.get("/{pr_id}/events", response_model=list[ApprovalEventResponse])
+async def pr_approval_events(pr_id: uuid.UUID, db: SessionDep, user: CurrentUserPayload):
+    # The approval history (with its comments) belongs to the PR (ISS-0311).
+    await _require_pr_in_scope(db, user, pr_id)
     return await pr_crud.get_approval_events(db, pr_id)
 
 
 @router.get("/{pr_id}/workflow-steps")
-async def pr_workflow_steps(pr_id: uuid.UUID, user: CurrentUserPayload, token: BearerToken):
+async def pr_workflow_steps(pr_id: uuid.UUID, db: SessionDep, user: CurrentUserPayload,
+                            token: BearerToken):
+    # Checked before asking the approval engine (ISS-0311).
+    await _require_pr_in_scope(db, user, pr_id)
     try:
         return await approval_client.get_workflow_steps("pr", str(pr_id), token)
     except LookupError as exc:

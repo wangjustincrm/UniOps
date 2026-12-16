@@ -5,13 +5,14 @@ import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.plant_time import plant_now
 from app.core.ontology import scope_gr
 from app.crud._list_order import lower_text, sort_clauses
-from app.crud._numbering import next_number
+from uniops_numbering import next_number
+from app.models.document_counter import DocumentCounter
 from app.crud.pr_owner import get_pr_owner_id
 from app.crud.signatories import gr_signatories, resolve_user_names
 from app.models.config import CompanyConfig
@@ -22,8 +23,9 @@ from app.models.invoice_allocation import InvoicePoAllocation
 from app.models.po import PoLineItem, PurchaseOrder
 from app.models.pr import PurchaseRequest
 from app.models.task import Task
-from app.schemas.gr import DAMAGE_RESOLUTIONS, GrCreate, GrActionRequest, is_physical
+from app.schemas.gr import DAMAGE_RESOLUTIONS, SERVICE_TYPES, GrCreate, GrActionRequest, is_physical
 from app.services.pdf_gr import generate_gr_pdf
+from app.services.task_titles import task_title
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +35,7 @@ logger = logging.getLogger(__name__)
 async def _next_number(db: AsyncSession) -> str:
     today = plant_now().strftime("%Y%m%d")
     prefix = f"GR-{today}-"
-    return await next_number(db, GoodsReceipt.number, prefix, width=4)
+    return await next_number(db, GoodsReceipt.number, prefix, width=4, counter=DocumentCounter)
 
 
 async def _actor_name(db: AsyncSession, actor_id: uuid.UUID) -> str:
@@ -124,6 +126,40 @@ async def open_qty_by_po_line(
             "description": pl.description,
         }
     return out
+
+
+async def receivable_pos(
+    db: AsyncSession, *, service_statuses, physical_statuses,
+    confirmer_id: uuid.UUID | None = None, po_ids_subq=None,
+) -> list:
+    """POs a receipt can be created for, newest first — New GR's PO field.
+
+    `confirmer_id` narrows to the service / project POs whose PR that person
+    raised or owns — the people POST /gr admits without `epms.gr.receive`
+    (same two identities as get_pr_requester_id / crud.pr_owner, which honours
+    owner_id on service types only). `po_ids_subq` = their PO scope.
+    """
+    service = PurchaseOrder.type.in_(SERVICE_TYPES)
+    # Columns, not rows: the field lists every open order, and loading each
+    # order's lines with it is what made the old picker slow.
+    q = select(
+        PurchaseOrder.id, PurchaseOrder.number, PurchaseOrder.title, PurchaseOrder.type,
+        PurchaseOrder.status, PurchaseOrder.currency, PurchaseOrder.total,
+        PurchaseOrder.vendor_name, PurchaseOrder.expected_delivery,
+    ).where(or_(
+        and_(service, PurchaseOrder.status.in_(service_statuses)),
+        and_(~service, PurchaseOrder.status.in_(physical_statuses)),
+    ))
+    if confirmer_id is not None:
+        q = q.where(service, PurchaseOrder.pr_id.in_(
+            select(PurchaseRequest.id).where(or_(
+                PurchaseRequest.created_by == confirmer_id,
+                and_(PurchaseRequest.type.in_(SERVICE_TYPES),
+                     PurchaseRequest.owner_id == confirmer_id)))))
+    if po_ids_subq is not None:
+        q = q.where(PurchaseOrder.id.in_(po_ids_subq))
+    return list((await db.execute(
+        q.order_by(PurchaseOrder.created_at.desc(), PurchaseOrder.id))).all())
 
 
 def _fmt_qty(q: Decimal) -> str:
@@ -470,8 +506,18 @@ async def action(
             await _attach_gr_pdf(db, gr, company_name, token=None, cfg=cfg)
 
     elif act == "reject":
-        if gr.status != "collection_pending" or gr.gr_type != "service":
-            raise ValueError(f"Cannot reject GR in status '{gr.status}' (only service GRs in collection_pending)")
+        # Product decision 18/11/2026 (ISS-0121): a service GR can be rejected
+        # from pending_ack as well as collection_pending, whoever created it —
+        # a service GR is confirmed in one step from pending_ack and never
+        # reached collection_pending, so Reject Service was out of reach.
+        # Its quantity was never counted on the PO (COUNTED_GR_STATUSES), so
+        # nothing is given back, and a rejected GR is no receipt evidence
+        # (DEAD_GR_STATUSES): the invoice cannot be matched and paid on it.
+        if gr.gr_type != "service" or gr.status not in PENDING_GR_STATUSES:
+            raise ValueError(f"Cannot reject GR in status '{gr.status}' (only service GRs awaiting "
+                             f"confirmation: pending_ack or collection_pending)")
+        if not (req.collection_notes or "").strip():
+            raise ValueError("Notes are required to reject a service.")
         await _complete_tasks(db, gr.id)
         gr.status = "rejected"
         gr.collection_notes = req.collection_notes
@@ -719,8 +765,8 @@ async def _create_ack_task(db: AsyncSession, gr: GoodsReceipt) -> None:
         assigned_user_id=assignee_id,
         # A service GR is acknowledged with Confirm Service Completion (there is
         # no Acknowledge button on it), so its task says so (ISS-0179).
-        title=(f"Confirm Service Completion: {gr.number} — {gr.title}"
-               if gr.gr_type == "service" else f"Acknowledge GR: {gr.number} — {gr.title}"),
+        title=task_title("Confirm Service Completion" if gr.gr_type == "service"
+                         else "Acknowledge Goods Receipt", gr.number, gr.title),
         description=("Confirm on the goods receipt whether the service was completed "
                      "(Satisfactory or Has Issues)." if gr.gr_type == "service"
                      else "New goods receipt requires your acknowledgement."),
@@ -738,7 +784,7 @@ async def _create_collect_task(db: AsyncSession, gr: GoodsReceipt) -> None:
         document_number=gr.number,
         assigned_role="requester",
         assigned_user_id=assignee_id,
-        title=f"Collect Goods: {gr.number} — {gr.title}",
+        title=task_title("Collect Goods", gr.number, gr.title),
         description=f"Goods are ready for collection at: {gr.storage_location or 'Warehouse'}.",
         vendor=gr.vendor_name,
     ))
@@ -754,7 +800,7 @@ async def _create_service_confirm_task(db: AsyncSession, gr: GoodsReceipt) -> No
         document_number=gr.number,
         assigned_role="requester",
         assigned_user_id=assignee_id,
-        title=f"Confirm Service: {gr.number} — {gr.title}",
+        title=task_title("Confirm Service Receipt", gr.number, gr.title),
         description="Please confirm that the service has been delivered.",
         vendor=gr.vendor_name,
     ))
@@ -772,7 +818,7 @@ async def _create_damage_report_task(db: AsyncSession, gr: GoodsReceipt, damaged
         document_id=gr.id,
         document_number=gr.number,
         assigned_role="procurement_officer",
-        title=f"Damaged/Discrepancy Goods: {gr.number} — {gr.title}",
+        title=task_title("Report Goods Damage", gr.number, gr.title),
         description=f"GR {gr.number} received from {gr.vendor_name} has {len(damaged_lines)} line(s) with damage or discrepancy. "
                     f"Please raise a return or credit note with the vendor. Affected: {line_summary}",
         vendor=gr.vendor_name,
@@ -972,7 +1018,7 @@ async def _on_three_way_reached(db: AsyncSession, po_id: uuid.UUID) -> None:
         document_type="po", document_id=po_id, document_number=po.number,
         assigned_role="requester" if requester_id else "erp_pa_officer",
         assigned_user_id=requester_id,
-        title=f"Create Payment Application for {po.number}",
+        title=task_title("Create Payment Application", po.number),
         description=f"Goods received for PO {po.number}. Please create a Payment Application.",
         vendor=po.vendor_name, amount=po.total,
     ))

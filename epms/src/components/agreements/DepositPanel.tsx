@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, CreditCard, Paperclip, RotateCcw, Undo2, Upload, X } from 'lucide-react'
 import {
   Alert, Card, DescriptionList, FileInput, IconButton, Modal, Table, TableScroll, TBody, Td, Textarea, Th, THead, Tr,
+  useConfirmDialog, errorText,
 } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -12,7 +13,8 @@ import { StatusBadge } from '@/components/ui/badge'
 import { useCreatePa, usePas, useRecordDepositRefund, useReturnDepositRefund, useConfirmSettlement } from '@/hooks/usePas'
 import { paService, type ApiPa } from '@/services/pa'
 import type { ApiAgreement } from '@/services/agreement'
-import { errorMessage, rememberSubmitFailure } from '@/lib/submitFailure'
+import { rememberSubmitFailure } from '@/lib/submitFailure'
+import { depositPaBlockReasons } from '@/lib/agreements'
 import { ATTACHMENT_RULE, partitionUploads } from '@/lib/uploadLimits'
 import { formatAmount, formatDate, formatBytes } from '@/lib/utils'
 import type { DocumentStatus } from '@/types'
@@ -48,11 +50,10 @@ export function canConfirmDepositRefund(role: string | undefined, extraRoles: st
 
 // ── Agreement Detail: the Deposit card ───────────────────────────────────────
 
-export function DepositCard({ agreement, attachmentCount, canCreatePaPerm, admissible }: {
+export function DepositCard({ agreement, attachmentCount, canCreatePaPerm }: {
   agreement: ApiAgreement
   attachmentCount: number
   canCreatePaPerm: boolean
-  admissible: boolean
 }) {
   // GET /pa has no agreement_id filter — narrow on the number, then re-filter
   // on the real column (same approach as PaCreatePage's agreement mode).
@@ -66,10 +67,12 @@ export function DepositCard({ agreement, attachmentCount, canCreatePaPerm, admis
   const [creating, setCreating] = useState(false)
   const [recording, setRecording] = useState(false)
 
-  const blocked =
-    !admissible ? 'The agreement must be active (or in its grace window) to raise its deposit PA.'
-    : attachmentCount === 0 ? 'Upload the signed agreement or deposit request under Attachments first — it is the deposit PA’s only evidence.'
-    : null
+  // AGR-095: disabled, with the reason, while the agreement is not admissible
+  // (AGR-012 date test, not the status label — ISS-0275) or has no attachment.
+  // Every unmet condition is listed, as text under the card header rather
+  // than only as a hover hint (ISS-0276).
+  const blockReasons = depositPaBlockReasons(agreement, attachmentCount)
+  const blocked = blockReasons.length > 0
   const canRefund = !!liveDeposit && liveDeposit.status === 'processed'
     && liveDeposit.settlement_status === 'pending'
     && !refunds.some((r) => !DEAD.includes(r.status))
@@ -80,8 +83,8 @@ export function DepositCard({ agreement, attachmentCount, canCreatePaPerm, admis
         <h2 className="text-sm font-semibold text-fg">Deposit</h2>
         <div className="flex gap-2">
           {!liveDeposit && canCreatePaPerm && (
-            <span title={blocked ?? undefined}>
-              <Button size="sm" disabled={!!blocked} onClick={() => setCreating(true)}>
+            <span title={blocked ? blockReasons.join('\n') : undefined}>
+              <Button size="sm" disabled={blocked} onClick={() => setCreating(true)}>
                 <CreditCard className="h-3.5 w-3.5" />
                 Create Deposit PA
               </Button>
@@ -95,6 +98,12 @@ export function DepositCard({ agreement, attachmentCount, canCreatePaPerm, admis
           )}
         </div>
       </div>
+      {!liveDeposit && canCreatePaPerm && blocked && (
+        <div data-testid="deposit-pa-blocked" className="-mt-2 flex flex-col gap-0.5 text-xs text-fg-muted">
+          <span className="font-medium text-fg-secondary">Create Deposit PA is not available:</span>
+          {blockReasons.map((r) => <span key={r}>• {r}</span>)}
+        </div>
+      )}
 
       <DescriptionList
         columns={3}
@@ -171,6 +180,12 @@ function CreateDepositPaDialog({ agreement, onClose }: { agreement: ApiAgreement
   const [notes, setNotes] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // The refusal is shown at the top of the dialog and scrolled into view —
+  // below Notes it was only found by scrolling inside the dialog (ISS-0275).
+  const errorRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [error])
   const amount = Number(agreement.deposit_amount ?? 0)
 
   const submit = async () => {
@@ -197,7 +212,7 @@ function CreateDepositPaDialog({ agreement, onClose }: { agreement: ApiAgreement
         notes: notes.trim() || undefined,
       })
     } catch (err) {
-      setError(errorMessage(err, 'The deposit PA could not be created.'))
+      setError(errorText(err, 'The deposit PA could not be created.', (e) => e instanceof Error))
       setBusy(false)
       return
     }
@@ -208,7 +223,7 @@ function CreateDepositPaDialog({ agreement, onClose }: { agreement: ApiAgreement
     } catch (err) {
       rememberSubmitFailure(
         created.id,
-        `Deposit PA created, but it could not be submitted for approval: ${errorMessage(err, 'Unknown error')} ` +
+        `Deposit PA created, but it could not be submitted for approval: ${errorText(err, 'Unknown error', (e) => e instanceof Error)} ` +
         'It has been saved as a draft — use Submit to try again.',
       )
     }
@@ -217,6 +232,8 @@ function CreateDepositPaDialog({ agreement, onClose }: { agreement: ApiAgreement
     // dialog on "Submitting…" after the PA was already created and submitted.
     void queryClient.invalidateQueries({ queryKey: ['pas'] })
     void queryClient.invalidateQueries({ queryKey: ['tasks'] })
+    // The agreement's Audit History now lists the deposit PA (ISS-0276).
+    void queryClient.invalidateQueries({ queryKey: ['agreements', agreement.id, 'events'] })
     // Tabs stay mounted: close the dialog before leaving, or this tab still
     // shows it, busy, when the user comes back.
     setBusy(false)
@@ -229,6 +246,8 @@ function CreateDepositPaDialog({ agreement, onClose }: { agreement: ApiAgreement
       open
       onClose={onClose}
       busy={busy}
+      // A form: closes by its buttons only, no Escape (ISS-0348).
+      closeOnEscape={false}
       title="Create Deposit PA"
       description={`${agreement.number} · ${agreement.vendor_name}`}
       bodyClassName="flex flex-col gap-4"
@@ -240,6 +259,7 @@ function CreateDepositPaDialog({ agreement, onClose }: { agreement: ApiAgreement
         </Button>
       </>}
     >
+      {error && <div ref={errorRef}><Alert tone="danger">{error}</Alert></div>}
       <Alert tone="info" plain>
         A prepayment of the agreement’s deposit, with no invoice — the agreement’s attachments are its
         evidence. It goes through the normal PA approval and Finance pays it. When the vendor returns the
@@ -259,7 +279,6 @@ function CreateDepositPaDialog({ agreement, onClose }: { agreement: ApiAgreement
       <FormField label="Notes" htmlFor="depositNotes">
         <Textarea id="depositNotes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} className="resize-none" />
       </FormField>
-      {error && <Alert tone="danger">{error}</Alert>}
     </Modal>
   )
 }
@@ -311,7 +330,7 @@ export function RecordRefundDialog({ deposit, onClose, onRecorded }: {
           if (onRecorded) onRecorded(created)
           else navigate(`/pa/${created.id}`)
         },
-        onError: (err) => setError(errorMessage(err, 'The refund could not be recorded.')),
+        onError: (err) => setError(errorText(err, 'The refund could not be recorded.', (e) => e instanceof Error)),
       },
     )
   }
@@ -321,6 +340,8 @@ export function RecordRefundDialog({ deposit, onClose, onRecorded }: {
       open
       onClose={onClose}
       busy={record.isPending}
+      // A form: closes by its buttons only, no Escape (ISS-0348).
+      closeOnEscape={false}
       title="Record Deposit Refund"
       description={`${deposit.pa_number} · ${deposit.vendor_name}`}
       bodyClassName="flex flex-col gap-4"
@@ -413,7 +434,10 @@ export function DepositRefundPanel({ pa, depositAmount, canFinance }: {
   const refunded = Number(pa.deposit_refund_amount ?? 0)
   const retained = depositAmount !== null ? depositAmount - refunded : null
   const busy = confirm.isPending || ret.isPending
-  const err = confirm.error ?? ret.error
+  // Confirming asks first (ISS-0346, Cassie 09/12); its refusal shows in that
+  // dialog, so only a Return refusal shows here.
+  const confirmDlg = useConfirmDialog()
+  const err = ret.error
 
   return (
     <Card className="flex flex-col gap-4 p-5">
@@ -453,7 +477,14 @@ export function DepositRefundPanel({ pa, depositAmount, canFinance }: {
             </>
           ) : (
             <div className="flex gap-2">
-              <Button size="sm" disabled={busy} onClick={() => confirm.mutate()}>
+              <Button size="sm" disabled={busy} onClick={() => confirmDlg.ask({
+                title: 'Confirm Refund Received',
+                subtitle: pa.pa_number,
+                message: `Confirm that the vendor's refund of ${formatAmount(refunded, pa.currency)} has been received (evidence under Attachments)? Confirming completes the deposit refund.`,
+                confirmLabel: 'Confirm Refund Received',
+                tone: 'primary',
+                onConfirm: () => confirm.mutateAsync(),
+              })}>
                 <CheckCircle2 className="h-3.5 w-3.5" />
                 {confirm.isPending ? 'Confirming…' : 'Confirm Refund Received'}
               </Button>
@@ -465,7 +496,8 @@ export function DepositRefundPanel({ pa, depositAmount, canFinance }: {
           )}
         </div>
       )}
-      {err && <Alert tone="danger">{errorMessage(err, 'The action failed')}</Alert>}
+      {err && <Alert tone="danger">{errorText(err, 'The action failed', (e) => e instanceof Error)}</Alert>}
+      {confirmDlg.dialog}
     </Card>
   )
 }

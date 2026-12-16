@@ -9,7 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.plant_time import plant_now
 from app.core.ontology import scope_pr
 from app.crud._list_order import lower_text, sort_clauses
-from app.crud._numbering import next_number
+from uniops_numbering import next_number
+from app.models.document_counter import DocumentCounter
 from app.crud.current_step import status_step_sort_keys
 from app.crud.pr_owner import owner_id_of
 from app.models.approval import ApprovalEvent
@@ -23,6 +24,7 @@ from app.models.vendor import Vendor
 from app.schemas.pr import ApprovalEventResponse, PrActionRequest, PrCreate, PrUpdate
 from app.services import budget_client
 from app.services.pdf_pr import generate_pr_pdf
+from app.services.task_titles import fit_title
 
 
 # ── Number generation ──────────────────────────────────────────────────────────
@@ -30,7 +32,7 @@ from app.services.pdf_pr import generate_pr_pdf
 async def _next_number(db: AsyncSession) -> str:
     today = plant_now().strftime("%Y%m%d")
     prefix = f"PR-{today}-"
-    return await next_number(db, PurchaseRequest.number, prefix, width=4)
+    return await next_number(db, PurchaseRequest.number, prefix, width=4, counter=DocumentCounter)
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -188,6 +190,15 @@ async def get_all(
     items = list((await db.execute(q.order_by(*order).offset(offset).limit(page_size))).scalars().all())
     await _attach_creator_names(db, items)
     return items, total
+
+
+async def get_requesters(db: AsyncSession, pr_ids_subq) -> list[tuple[uuid.UUID, str]]:
+    """Everyone who raised a PR inside the caller's scope, by name — the same
+    scope as get_all, whatever the person's role, department or active flag."""
+    creators = await scope_pr(select(PurchaseRequest.created_by), {"pr_subq": pr_ids_subq}, db)
+    rows = await db.execute(
+        select(User.id, User.full_name).where(User.id.in_(creators)).order_by(User.full_name))
+    return [(uid, name) for uid, name in rows]
 
 
 async def _attach_creator_names(db: AsyncSession, items: list[PurchaseRequest]) -> None:
@@ -696,7 +707,7 @@ async def _create_task(db: AsyncSession, pr: PurchaseRequest, step: int, workflo
         document_number=pr.number,
         assigned_role=wf["role"],
         assigned_user_id=assigned_user_id,
-        title=f"Approve PR: {pr.number} — {pr.title}",
+        title=fit_title(f"Approve PR: {pr.number} — ", pr.title),
         description=f"Step {step + 1}/{len(workflow)}: {wf['label']} review required.",
         amount=pr.amount,
         vendor=pr.vendor_name,
@@ -712,7 +723,7 @@ async def _create_create_po_task(db: AsyncSession, pr: PurchaseRequest) -> None:
         document_id=pr.id,
         document_number=pr.number,
         assigned_role="procurement_officer",
-        title=f"Create PO: {pr.number} — {pr.title}",
+        title=fit_title(f"Create PO: {pr.number} — ", pr.title),
         description=f"PR {pr.number} has been fully approved. Please create a Purchase Order.",
         amount=pr.amount,
         vendor=pr.vendor_name,
@@ -728,7 +739,7 @@ async def _create_revise_task(db: AsyncSession, pr: PurchaseRequest) -> None:
         document_number=pr.number,
         assigned_role="requester",
         assigned_user_id=pr.created_by,
-        title=f"Revise PR: {pr.number} — {pr.title}",
+        title=fit_title(f"Revise PR: {pr.number} — ", pr.title),
         description="Your PR has been returned for revision.",
         amount=pr.amount,
         vendor=pr.vendor_name,

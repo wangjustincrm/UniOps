@@ -218,8 +218,20 @@ class FakeMdmClient:
             v = (await db.execute(select(Vendor).where(Vendor.code == code))).scalar_one_or_none()
             return {"id": str(v.id), "code": v.code} if v else None
 
+    @staticmethod
+    def _over_the_wire(payload: dict) -> dict:
+        """The real client posts JSON: a value json cannot write (a Decimal)
+        must fail here too (ISS-0362)."""
+        import json
+        from decimal import Decimal
+        sent = json.loads(json.dumps(payload))
+        if sent.get("max_prepayment_pct") is not None:
+            sent["max_prepayment_pct"] = Decimal(str(sent["max_prepayment_pct"]))
+        return sent
+
     async def create_partner(self, payload: dict) -> dict:
         from app.services.mdm_client import MdmError
+        payload = self._over_the_wire(payload)
         cols = {c.name for c in Vendor.__table__.columns}
         async with session_module.AsyncSessionLocal() as db:
             if (await db.execute(select(Vendor).where(Vendor.code == payload["code"]))).scalar_one_or_none():
@@ -232,6 +244,7 @@ class FakeMdmClient:
 
     async def update_partner(self, partner_id: str, payload: dict) -> dict:
         from app.services.mdm_client import MdmError
+        payload = self._over_the_wire(payload)
         cols = {c.name for c in Vendor.__table__.columns}
         async with session_module.AsyncSessionLocal() as db:
             v = await db.get(Vendor, uuid.UUID(partner_id))
