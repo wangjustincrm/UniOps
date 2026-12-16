@@ -187,9 +187,57 @@ class Impersonation(IdentityBase):
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    # back | expired | rights_changed | target_inactive
+    # back | expired | rights_changed | target_inactive | signed_out | user_deactivated
     end_cause: Mapped[str | None] = mapped_column(String(20), nullable=True)
     correlation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class ExternalIdentity(IdentityBase):
+    """P1.3: (issuer, subject) at an OpenID provider → a person. Never matched by e-mail. Linked by the seed or an
+    administrator (slice 4); one row per provider account."""
+    __tablename__ = "identity_external_identities"
+    __table_args__ = (UniqueConstraint("issuer", "subject", name="uq_identity_external_identities"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("identity_users.user_id"), nullable=False,
+                                               index=True)
+    issuer: Mapped[str] = mapped_column(String(500), nullable=False)
+    subject: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class LoginState(IdentityBase):
+    """P1.3: one sign-in attempt, named by the `__Host-login` cookie (its SHA-256 only), 10 minutes, single use.
+    `return_to` is kept here, never read from the callback's query (no open redirect)."""
+    __tablename__ = "identity_login_states"
+    id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    state: Mapped[str] = mapped_column(String(64), nullable=False)
+    nonce: Mapped[str] = mapped_column(String(64), nullable=False)
+    code_verifier: Mapped[str] = mapped_column(String(128), nullable=False)
+    return_to: Mapped[str] = mapped_column(String(2000), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SignInSession(IdentityBase):
+    """P1.3: the server-side session behind `__Host-session`, keyed by the SHA-256 of the cookie value (the value is
+    never stored). `impersonation_id`: a live Login-as of this browser session (every tab), cleared when it ends."""
+    __tablename__ = "identity_sessions"
+    __table_args__ = (Index("ix_identity_sessions_live", "user_id", postgresql_where=text("revoked_at IS NULL")),)
+    id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("identity_users.user_id"), nullable=False)
+    csrf_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    idle_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    absolute_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # logout | rotated | user_deactivated | signed_out_everywhere
+    revoked_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    impersonation_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True),
+                                                               ForeignKey("identity_impersonations.id"), nullable=True)
 
 
 class DataRule(Revocable, Audited, IdentityBase):

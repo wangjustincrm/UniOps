@@ -114,14 +114,26 @@ class UserService(CrudService[User, UserRead, UserCreate, UserUpdate]):
         if entity.user_id == self.actor.user_id:
             raise BusinessError("user.deactivate_self", "you cannot deactivate yourself")
 
+    async def _signed_out(self, entity: User) -> None:
+        """P1.3: a deactivated person's sign-in sessions are revoked and every Login-as by or of them ends, in this
+        transaction (the session lookup refuses them anyway; this ends what they left open)."""
+        from uniops_base.identity.impersonation import end_login_as_of
+        from uniops_base.identity.sign_in import revoke_sessions
+        await revoke_sessions(self.s, entity.user_id, "user_deactivated")
+        await end_login_as_of(self.s, entity.user_id, "user_deactivated")
+
     async def before_update(self, entity: User, changes: dict[str, Any]) -> None:
         if changes.get("active") is False:
             self._not_yourself(entity)
+            await self._signed_out(entity)
 
     async def deactivate(self, id: int) -> UserRead:
         await self._authorize(self.write_permission)
-        self._not_yourself(await self.repo.get(id))
-        return await super().deactivate(id)
+        entity = await self.repo.get(id)
+        self._not_yourself(entity)
+        out = await super().deactivate(id)
+        await self._signed_out(entity)
+        return out
 
     async def create(self, data: UserCreate) -> UserRead:
         """A new person, with every active default role (R6). The grants are the creator's write, kept with the reason

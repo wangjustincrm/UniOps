@@ -27,7 +27,8 @@ Notes: `p1-1b` = `p1-1b-identity-admin.md`, `p1-2` = `p1-2-data-rules.md`, `p1-4
 | P1.4 slice 1: field access engine, read enforcement, admin API, Login-as | built | p1-4 §11 |
 | P1.4 slice 2: field writes, `/allowed` fields, forms and lists, views | built | p1-4 §12 |
 | P1.4 slice 3: Fields side panel, person fields, explainer field answer, builder leaves out hidden fields | built | p1-4 §13 |
-| P1.3: OIDC login with Dex (design note only until the user approves) | next | p1-3 |
+| P1.3: OIDC login with Dex — slice 1 (server sign-in in the base) | done | p1-3 §12 |
+| P1.3 slices 2–4: Dex in the demo, the page, admin (external identities, sessions) | next | p1-3 §10 |
 
 ## Queued: for VMS, the first pilot module to move onto the base
 

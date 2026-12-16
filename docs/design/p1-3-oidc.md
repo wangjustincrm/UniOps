@@ -242,3 +242,43 @@ and its API keys and Bearer (not in P1.3).
 - **Q12. Bearer tokens (another service, a script)?** **Later**, with its own note: the provider's access tokens or
   the base's API keys. P1.3 answers 401 `auth.ambiguous` to a cookie with an `Authorization` header, and 401 to a
   Bearer alone.
+
+## 12. Slice 1 as built
+
+- **Code** (base only; the demo still runs `DevSignIn` until slice 2):
+  - `identity/oidc.py`: platform-core's client, on `BusinessError`.
+  - `identity/sign_in.py`: sessions, CSRF, `safe_return_to`, the `/auth/*` routes, and `OidcSignIn.current_actor`
+    as BaseApp's `actor`.
+  - Three tables in `identity/models.py`: `identity_external_identities`, `identity_login_states`,
+    `identity_sessions` (with `impersonation_id`).
+  - The routes are mounted at the root (`sign_in.mount(api)`), not under `/api/v1`, so `/auth/callback` is the
+    provider's redirect URI as §1 says. BaseApp itself is unchanged.
+- **Login-as**:
+  - With a sign-in session, the resolver reads `identity_sessions.impersonation_id` and ignores `X-Impersonation`.
+  - Start attaches the Login-as to the session.
+  - End, expiry, a refusal, sign-out (`signed_out`) and deactivation (`user_deactivated`) detach it.
+  - An ended one is said once (409 `impersonation.ended`); the next request is the person again.
+  - R12 is unchanged.
+- **Deactivation**: `UserService` revokes the person's sessions (`user_deactivated`) and ends every Login-as by or
+  of them, in the same transaction.
+  - A person deactivated outside the service (a script) gets 401 `auth.user_inactive` on the next request, and
+    their sessions are revoked then.
+- **Dependencies**: PyJWT 2.15.1 and cryptography 51.0.1 (platform-core's pins).
+- **Tests**: `tests/test_sign_in.py`, 21, each refusal beside its admission. They cover:
+  - state, single-use callback, a reused code, PKCE, nonce, issuer (token and discovery), audience, expiry;
+  - an unknown identity, an inactive person, `return_to`;
+  - CSRF (missing token, missing or wrong origin, forged token);
+  - `auth.ambiguous`;
+  - idle expiry with background requests, absolute expiry, rotation;
+  - sign-out (405 on GET, CSRF, cookies cleared, `Clear-Site-Data`);
+  - deactivation through the service and behind its back;
+  - Login-as on the session (every tab, R12, the header ignored, ended once, ended by sign-out, ended by the
+    target's deactivation);
+  - no token, code, state, cookie value or client secret in the server's log lines.
+  - The provider is `tests/fake_idp.py` (platform-core's), with the base clock.
+- **Limits**:
+  1. The redirect-loop test (§6 item 6) belongs to the page, slice 3.
+  2. A web server's own access log (uvicorn) would record `/auth/callback?code=&state=`. The code is single use and
+     needs the verifier and the client secret, but slice 2 should turn uvicorn's access log off in the demo; the
+     base's request log records only the route.
+  3. No end-session redirect yet (§3, Q9): slice 3, with the page.

@@ -6,3 +6,6 @@ psycopg2-binary==2.9.10
 pydantic==2.10.3
 python-multipart==0.0.20
 httpx==0.28.1
+# P1.3 sign-in (OIDC ID tokens): the same pins as platform-core, where the client comes from
+PyJWT==2.15.1
+cryptography==51.0.1

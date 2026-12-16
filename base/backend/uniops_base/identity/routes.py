@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import Depends
+from fastapi import Depends, Request
 
 from uniops_base.identity.schemas import (
     DataExplain,
@@ -166,8 +166,9 @@ def impersonation_router(app: Any) -> Router:
     get_uow = app.get_uow
 
     @r.post("/users/{id}/impersonate", response_model=ImpersonationStarted)
-    async def impersonate(id: int, data: Impersonate, u: Any = Depends(get_uow)):  # noqa: B008
-        return await ImpersonationService(u, app).start(id, data.reason)
+    async def impersonate(id: int, data: Impersonate, request: Request, u: Any = Depends(get_uow)):  # noqa: B008
+        live = getattr(request.state, "sign_in_session", None)  # P1.3: the sign-in session carries it
+        return await ImpersonationService(u, app).start(id, data.reason, live.id_hash if live else None)
 
     @r.post("/impersonation/end", response_model=ImpersonationEnded)
     async def end_impersonation(u: Any = Depends(get_uow)):  # noqa: B008

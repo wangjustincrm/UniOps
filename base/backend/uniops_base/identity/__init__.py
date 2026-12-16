@@ -7,7 +7,7 @@ An application adds the module and wires the gate:
     app = BaseApp(..., modules=[identity.MODULE, *mine], actor=<sign-in>, grants=identity.grants)
 
 and creates `identity.IdentityBase.metadata` beside its own tables. The sign-in (the demo's picker today, OIDC in
-P1.3) resolves the request to a person with `principal_by_login` / `principal_by_id`, per request. Login-as
+P1.3: `identity.sign_in.OidcSignIn`, its sessions and its `/auth/*` routes) resolves the request to a person with `principal_by_login` / `principal_by_id`, per request. Login-as
 (slice 4) is the module's actor resolver: the session named in `X-Impersonation`, re-checked per request
 (identity/impersonation.py); it exists only where the environment sets IDENTITY_IMPERSONATION=1. Data access (P1.2) is
 the module's data filter policy: the rules of roles and units, read per unit of work (identity/data_rules.py).

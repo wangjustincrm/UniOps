@@ -1,0 +1,398 @@
+"""P1.3 slice 1: sign-in through an OpenID provider, completed by the server (docs/design/p1-3-oidc.md §1–§4), ported
+from platform-core (`identity/sessions.py`, `identity/csrf.py`, `http/auth.py`) onto the base's identity tables.
+
+The browser never holds a token: the backend does the code exchange and keeps a server-side session; the browser
+holds an HttpOnly `__Host-session` cookie (only its SHA-256 is stored) and a readable `__Host-csrf` cookie.
+
+    sign_in = OidcSignIn(OidcClient(settings), base_url="https://host:5198")
+    app = BaseApp(..., actor=sign_in.current_actor, ...)
+    sign_in.bind(app)
+    api = app.create(); sign_in.mount(api)        # /auth/login, /auth/callback, /auth/logout, /auth/failed
+
+- `current_actor` (BaseApp's `actor`): the cookie, then the live session joined to `identity_users`. A cookie with an
+  `Authorization` header: 401 `auth.ambiguous` (no Bearer in P1.3). No, an expired or a revoked session: 401
+  `auth.unauthenticated`. A deactivated person: their sessions revoked, 401 `auth.user_inactive`. Every unsafe method
+  needs the deployment's `Origin` (or `Referer`) and `X-CSRF-Token` equal to the csrf cookie and to the session's
+  hash: else 403 `auth.csrf`. An interactive request moves the idle expiry (never past the absolute one); one marked
+  `X-Request-Kind: background` does not, so an idle tab expires.
+- Login-as rides on the session row (`identity_sessions.impersonation_id`, every tab): the impersonation resolver
+  reads it there and ignores `X-Impersonation`; signing out ends it (`signed_out`).
+- Security events (`login_succeeded`, `login_failed` with its reason, `logout`, `sessions_revoked`) go to the
+  `uniops_base.identity.security` log, as Login-as's do; never a token, a code, a cookie value or the client secret.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import html
+import ipaddress
+import logging
+import secrets
+import unicodedata
+import uuid
+from collections.abc import Iterable
+from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING, Any
+from urllib.parse import urlencode, urlsplit
+
+from fastapi import APIRouter, FastAPI, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from sqlalchemy import text
+
+from uniops_base import correlation
+from uniops_base.actors import Actor
+from uniops_base.clock import clock
+from uniops_base.errors import BusinessError
+from uniops_base.identity.access import principal_by_id
+from uniops_base.identity.oidc import OidcClient, OidcError, Pkce
+from uniops_base.security import SecurityEvent
+
+if TYPE_CHECKING:
+    from uniops_base.app import BaseApp
+
+SESSION_COOKIE = "__Host-session"
+CSRF_COOKIE = "__Host-csrf"
+LOGIN_COOKIE = "__Host-login"
+CSRF_HEADER = "x-csrf-token"
+KIND_HEADER = "x-request-kind"
+MAX_RETURN_TO = 2000
+UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+security_log = logging.getLogger("uniops_base.identity.security")
+
+
+# ── small pieces ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+def digest(value: str) -> str:
+    """Hex SHA-256 of a cookie value: the only form stored."""
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def new_token() -> str:
+    """256 random bits, URL-safe."""
+    return secrets.token_urlsafe(32)
+
+
+def client_ip(value: str | None) -> str | None:
+    """A valid address or None (a test client's host name is not an address)."""
+    if not value:
+        return None
+    try:
+        return str(ipaddress.ip_address(value))
+    except ValueError:
+        return None
+
+
+def safe_return_to(value: str | None) -> str:
+    """A relative path, or `/`: one leading `/`, not `//` or `/\\`, no scheme or host, no control character, at most
+    2 000 characters after NFC normalisation."""
+    if not value:
+        return "/"
+    v = unicodedata.normalize("NFC", value)
+    if len(v) > MAX_RETURN_TO or not v.startswith("/") or v[1:2] in ("/", "\\"):
+        return "/"
+    if any(ord(c) < 0x20 or 0x7F <= ord(c) < 0xA0 for c in v):
+        return "/"
+    parts = urlsplit(v)
+    if parts.scheme or parts.netloc:
+        return "/"
+    return v
+
+
+def origin_of(url: str | None) -> str | None:
+    """`scheme://host[:port]` in lower case, the default port dropped; None when `url` has no origin."""
+    if not url:
+        return None
+    try:
+        parts = urlsplit(url.strip())
+        port = parts.port
+    except ValueError:
+        return None
+    if parts.scheme not in _DEFAULT_PORTS or not parts.hostname:
+        return None
+    host = parts.hostname.lower()
+    if ":" in host:
+        host = f"[{host}]"
+    return f"{parts.scheme}://{host}" + (f":{port}" if port and port != _DEFAULT_PORTS[parts.scheme] else "")
+
+
+def unauthenticated() -> BusinessError:
+    return BusinessError("auth.unauthenticated", "sign in", status_code=401)
+
+
+def csrf_refused() -> BusinessError:
+    return BusinessError("auth.csrf", "the request is not from this application's page", status_code=403)
+
+
+def _event(action: str, *, user_id: Any = None, user_name: str | None = None, ip: str | None = None,
+           **detail: Any) -> None:
+    e = SecurityEvent(action=action, user_id=str(user_id) if user_id else None, user_name=user_name,
+                      correlation_id=correlation.current(), client_ip=ip, detail=detail)
+    security_log.warning("security event %s", asdict(e))
+
+
+@dataclass(frozen=True)
+class SessionConfig:
+    idle: timedelta = timedelta(minutes=30)
+    absolute: timedelta = timedelta(hours=12)
+    login_ttl: timedelta = timedelta(minutes=10)
+
+    def __post_init__(self) -> None:
+        if self.idle <= timedelta(0) or self.absolute < self.idle:
+            raise ValueError("session expiry: idle must be > 0 and absolute >= idle")
+
+
+@dataclass(frozen=True)
+class LiveSession:
+    id_hash: str
+    user_id: uuid.UUID
+    csrf_hash: str
+    idle_expires_at: datetime
+    absolute_expires_at: datetime
+    impersonation_id: uuid.UUID | None
+    active: bool
+
+
+_LIVE = """FROM identity_sessions s JOIN identity_users u ON u.user_id = s.user_id
+WHERE s.id_hash = :h AND s.revoked_at IS NULL AND s.idle_expires_at > :now AND s.absolute_expires_at > :now"""
+_COLUMNS = "s.id_hash, s.user_id, s.csrf_hash, s.idle_expires_at, s.absolute_expires_at, s.impersonation_id, u.active"
+PEEK = text(f"SELECT {_COLUMNS} {_LIVE}")
+TOUCH = text(f"""UPDATE identity_sessions s SET last_seen_at = :now,
+    idle_expires_at = LEAST(:idle_until, s.absolute_expires_at)
+FROM identity_users u WHERE u.user_id = s.user_id AND u.active AND s.id_hash = :h AND s.revoked_at IS NULL
+    AND s.idle_expires_at > :now AND s.absolute_expires_at > :now
+RETURNING {_COLUMNS}""")
+REVOKE = text("""UPDATE identity_sessions SET revoked_at = :now, revoked_reason = :reason
+WHERE id_hash = :h AND revoked_at IS NULL RETURNING impersonation_id""")
+REVOKE_ALL = text("""UPDATE identity_sessions SET revoked_at = :now, revoked_reason = :reason
+WHERE user_id = :uid AND revoked_at IS NULL""")
+INSERT_SESSION = text("""INSERT INTO identity_sessions (id_hash, user_id, csrf_hash, created_at, last_seen_at,
+    idle_expires_at, absolute_expires_at, ip, user_agent) VALUES (:h, :uid, :csrf, :now, :now, :idle, :absolute, :ip,
+    :ua)""")
+FIND_USER = text("""SELECT u.user_id, u.display_name, u.active FROM identity_external_identities e
+JOIN identity_users u ON u.user_id = e.user_id WHERE e.issuer = :issuer AND e.subject = :subject""")
+INSERT_LOGIN = text("""INSERT INTO identity_login_states (id_hash, state, nonce, code_verifier, return_to, created_at,
+    expires_at) VALUES (:h, :state, :nonce, :verifier, :return_to, :now, :expires)""")
+TAKE_LOGIN = text("""UPDATE identity_login_states SET used_at = :now
+WHERE id_hash = :h AND used_at IS NULL AND expires_at > :now RETURNING state, nonce, code_verifier, return_to""")
+PURGE_LOGIN = text("DELETE FROM identity_login_states WHERE expires_at < :before")
+END_LOGIN_AS = text("""UPDATE identity_impersonations SET ended_at = :now, end_cause = :cause
+WHERE id = :id AND ended_at IS NULL""")
+
+
+async def revoke_sessions(session: Any, user_id: uuid.UUID, reason: str) -> int:
+    """Every live session of a person, revoked in the caller's transaction (deactivation, "Sign out everywhere")."""
+    n = (await session.execute(REVOKE_ALL, {"uid": user_id, "now": clock().now(), "reason": reason})).rowcount
+    if n:
+        _event("sessions_revoked", user_id=user_id, reason=reason, sessions=n)
+    return n
+
+
+# ── the sign-in ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+class OidcSignIn:
+    """The base's sign-in through an OpenID provider: BaseApp's `actor` (`current_actor`) and the `/auth/*` routes
+    (`mount`). `base_url` is the deployment's origin (the page, the API and the cookies share it)."""
+
+    def __init__(self, oidc: OidcClient, *, base_url: str, allowed_origins: Iterable[str] = (),
+                 config: SessionConfig | None = None, failed_path: str = "/auth/failed") -> None:
+        origins = {origin_of(base_url), *(origin_of(o) for o in allowed_origins)}
+        if None in origins:
+            raise ValueError("OidcSignIn: base_url and allowed_origins must be http(s) origins")
+        self.origins = frozenset(o for o in origins if o)
+        self.oidc = oidc
+        self.config = config or SessionConfig()
+        self.failed_path = failed_path
+        self._app: BaseApp | None = None
+
+    def bind(self, app: BaseApp) -> None:
+        self._app = app
+
+    @property
+    def app(self) -> BaseApp:
+        if self._app is None:
+            raise RuntimeError("OidcSignIn used before bind()")
+        return self._app
+
+    # the session ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+    async def _peek(self, cookie: str, now: datetime) -> LiveSession | None:
+        async with self.app.engine.connect() as c:
+            row = (await c.execute(PEEK, {"h": digest(cookie), "now": now})).one_or_none()
+        return LiveSession(*row) if row is not None else None
+
+    async def _extend(self, live: LiveSession, now: datetime) -> LiveSession | None:
+        async with self.app.engine.begin() as c:
+            row = (await c.execute(TOUCH, {"h": live.id_hash, "now": now,
+                                           "idle_until": now + self.config.idle})).one_or_none()
+        return LiveSession(*row) if row is not None else None
+
+    def _verify_csrf(self, request: Request, live: LiveSession) -> None:
+        if request.method.upper() not in UNSAFE_METHODS:
+            return
+        h = request.headers
+        source = origin_of(h.get("origin")) if h.get("origin") is not None else origin_of(h.get("referer"))
+        if source is None or source not in self.origins:
+            raise csrf_refused()
+        token, cookie = h.get(CSRF_HEADER), request.cookies.get(CSRF_COOKIE)
+        if not token or not cookie or not hmac.compare_digest(token.encode(), cookie.encode()):
+            raise csrf_refused()  # the header must echo this browser's cookie
+        if not hmac.compare_digest(digest(token), live.csrf_hash):
+            raise csrf_refused()  # and the cookie must belong to this session
+
+    async def current_actor(self, request: Request) -> Actor:
+        """BaseApp's `actor`: the person of the request's live session (see the module's docstring)."""
+        cookie = request.cookies.get(SESSION_COOKIE)
+        if cookie and "authorization" in request.headers:
+            raise BusinessError("auth.ambiguous", "a session cookie and an Authorization header", status_code=401)
+        if not cookie:
+            raise unauthenticated()
+        now = clock().now()
+        live = await self._peek(cookie, now)  # read first: a refused request never extends the session
+        if live is None:
+            raise unauthenticated()
+        if not live.active:
+            async with self.app.engine.begin() as c:
+                await revoke_sessions(c, live.user_id, "user_deactivated")
+            raise BusinessError("auth.user_inactive", "this user is deactivated", status_code=401)
+        self._verify_csrf(request, live)
+        if request.headers.get(KIND_HEADER, "").lower() != "background":
+            live = await self._extend(live, now)
+            if live is None:
+                raise unauthenticated()
+        request.state.sign_in_session = live  # the impersonation resolver reads Login-as from here
+        async with self.app.session_factory() as s:
+            return await principal_by_id(s, live.user_id)
+
+    # the routes ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+    def mount(self, api: FastAPI) -> None:
+        api.include_router(self.router())
+
+    def router(self) -> APIRouter:
+        r = APIRouter(tags=["auth"])
+        me = self
+
+        def meta(request: Request) -> tuple[str | None, str | None]:
+            return client_ip(request.client.host if request.client else None), request.headers.get("user-agent")
+
+        async def failed(request: Request, reason: str) -> Response:
+            _event("login_failed", ip=meta(request)[0], reason=reason)
+            res = RedirectResponse(f"{me.failed_path}?{urlencode({'cid': correlation.current() or ''})}",
+                                   status_code=303)
+            _clear(res, LOGIN_COOKIE, httponly=True, samesite="lax")
+            res.headers["Cache-Control"] = "no-store"
+            return res
+
+        @r.get("/auth/login", include_in_schema=False)
+        async def login(request: Request, return_to: str | None = None) -> Response:
+            now = clock().now()
+            cookie, state, nonce, pkce = new_token(), secrets.token_urlsafe(32), secrets.token_urlsafe(32), Pkce.new()
+            try:
+                url = await me.oidc.authorization_url(state=state, nonce=nonce, pkce=pkce)
+            except OidcError as e:
+                return await failed(request, e.reason)
+            async with me.app.engine.begin() as c:
+                await c.execute(PURGE_LOGIN, {"before": now - timedelta(days=1)})
+                await c.execute(INSERT_LOGIN, {"h": digest(cookie), "state": state, "nonce": nonce,
+                                               "verifier": pkce.verifier, "return_to": safe_return_to(return_to),
+                                               "now": now, "expires": now + me.config.login_ttl})
+            res = RedirectResponse(url, status_code=302)
+            _set(res, LOGIN_COOKIE, cookie, int(me.config.login_ttl.total_seconds()), httponly=True, samesite="lax")
+            res.headers["Cache-Control"] = "no-store"
+            return res
+
+        @r.get("/auth/callback", include_in_schema=False)
+        async def callback(request: Request) -> Response:
+            """Never a JSON body: success → 302 to the stored `return_to`; failure → 303 to the failed page."""
+            now = clock().now()
+            cookie = request.cookies.get(LOGIN_COOKIE)
+            if not cookie:
+                return await failed(request, "login_state_missing")
+            async with me.app.engine.begin() as c:
+                row = (await c.execute(TAKE_LOGIN, {"h": digest(cookie), "now": now})).one_or_none()
+            if row is None:
+                return await failed(request, "login_state_unknown")  # unknown, expired or already used
+            state, nonce, verifier, return_to = row
+            q = request.query_params
+            if not hmac.compare_digest((q.get("state") or "").encode(), state.encode()):
+                return await failed(request, "state_mismatch")
+            if q.get("error") or not q.get("code"):
+                return await failed(request, "idp_error" if q.get("error") else "code_missing")
+            try:
+                claims = await me.oidc.verify(await me.oidc.exchange(q["code"], verifier), nonce=nonce, now=now)
+            except OidcError as e:
+                return await failed(request, e.reason)
+            async with me.app.engine.connect() as c:
+                user = (await c.execute(FIND_USER, {"issuer": claims.issuer, "subject": claims.subject})).one_or_none()
+            if user is None:
+                return await failed(request, "identity_unknown")
+            if not user.active:
+                return await failed(request, "user_inactive")
+            ip, ua = meta(request)
+            session, csrf = new_token(), new_token()
+            async with me.app.engine.begin() as c:
+                old = request.cookies.get(SESSION_COOKIE)
+                if old:  # rotation: a session cookie this browser already held ends here
+                    await me._end(c, digest(old), now, "rotated")
+                await c.execute(INSERT_SESSION, {
+                    "h": digest(session), "uid": user.user_id, "csrf": digest(csrf), "now": now,
+                    "idle": min(now + me.config.idle, now + me.config.absolute),
+                    "absolute": now + me.config.absolute, "ip": ip, "ua": (ua or None) and ua[:512]})
+            _event("login_succeeded", user_id=user.user_id, user_name=user.display_name, ip=ip)
+            res = RedirectResponse(return_to, status_code=302)
+            age = int(me.config.absolute.total_seconds())  # the cookies never outlive the absolute expiry
+            _set(res, SESSION_COOKIE, session, age, httponly=True, samesite="lax")
+            _set(res, CSRF_COOKIE, csrf, age, httponly=False, samesite="strict")
+            _clear(res, LOGIN_COOKIE, httponly=True, samesite="lax")
+            res.headers["Cache-Control"] = "no-store"
+            return res
+
+        @r.post("/auth/logout", include_in_schema=False)
+        async def logout(request: Request) -> Response:
+            """With a live session: CSRF required, the session revoked and its Login-as ended. Always: the cookies
+            cleared, 204."""
+            cookie = request.cookies.get(SESSION_COOKIE)
+            now = clock().now()
+            live = await me._peek(cookie, now) if cookie else None
+            if live is not None:
+                me._verify_csrf(request, live)
+                async with me.app.engine.begin() as c:
+                    await me._end(c, live.id_hash, now, "logout")
+                _event("logout", user_id=live.user_id, ip=meta(request)[0])
+            res = Response(status_code=204, headers={"Clear-Site-Data": '"cache"', "Cache-Control": "no-store"})
+            _clear(res, SESSION_COOKIE, httponly=True, samesite="lax")
+            _clear(res, CSRF_COOKIE, httponly=False, samesite="strict")
+            return res
+
+        @r.get("/auth/failed", include_in_schema=False)
+        async def failed_page(cid: str = "") -> HTMLResponse:
+            """For an API without a web app (the page has its own): says so, the reference to quote, Try again. It
+            never redirects by itself."""
+            ref = html.escape(cid[:64])
+            body = ("<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' "
+                    "content='width=device-width, initial-scale=1'><title>Sign-in failed</title></head><body>"
+                    "<main><h1>Sign-in failed</h1><p>We could not sign you in.</p>"
+                    + (f"<p>If you ask for help, quote this reference: <code>{ref}</code></p>" if ref else "")
+                    + "<p><a href='/auth/login'>Try again</a></p></main></body></html>")
+            return HTMLResponse(body, headers={"Cache-Control": "no-store"})
+
+        return r
+
+    async def _end(self, c: Any, id_hash: str, now: datetime, reason: str) -> None:
+        """Revoke one session and end the Login-as it carried (`signed_out`)."""
+        row = (await c.execute(REVOKE, {"h": id_hash, "now": now, "reason": reason})).one_or_none()
+        if row is not None and row.impersonation_id is not None:
+            ended = (await c.execute(END_LOGIN_AS, {"id": row.impersonation_id, "now": now,
+                                                    "cause": "signed_out"})).rowcount
+            if ended:
+                _event("impersonation_ended", session_id=str(row.impersonation_id), cause="signed_out")
+
+
+def _set(res: Response, name: str, value: str, max_age: int, *, httponly: bool, samesite: str) -> None:
+    res.set_cookie(name, value, max_age=max_age, path="/", secure=True, httponly=httponly, samesite=samesite)
+
+
+def _clear(res: Response, name: str, *, httponly: bool, samesite: str) -> None:
+    res.delete_cookie(name, path="/", secure=True, httponly=httponly, samesite=samesite)

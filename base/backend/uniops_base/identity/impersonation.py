@@ -4,8 +4,9 @@
   the env-ceiling feature IDENTITY_IMPERSONATION is on): not yourself, not from inside a session, a reason, an active
   target, and every key the target holds is one you hold (R11). A session row is written (`identity_impersonations`)
   and lasts 30 minutes, never extended (Q4).
-- Each request names the session in `X-Impersonation` (the dev sign-in's header today; OIDC puts it in the token in
-  P1.3). `impersonation_resolver` runs after the sign-in and the network: the session must be live, yours and not
+- Each request names the session in `X-Impersonation` (the dev sign-in), or, with the OIDC sign-in (P1.3), the
+  sign-in session carries it (`identity_sessions.impersonation_id`: every tab; the header is then not read; an ended
+  one is detached from it). `impersonation_resolver` runs after the sign-in and the network: the session must be live, yours and not
   expired; you must still hold `identity.users.impersonate`; the target must be active and hold no key you lack —
   both compared as held from THIS request's network. If anything fails, the session is ended (`end_cause`) and the
   request refused with 409 `impersonation.ended`, so the page drops the banner. Otherwise the request acts as the
@@ -28,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import Request
 from sqlalchemy import select
+from sqlalchemy import text as sa_text
 
 from uniops_base import correlation
 from uniops_base.actors import Actor
@@ -49,6 +51,28 @@ SESSION = timedelta(minutes=30)
 HEADER = "x-impersonation"
 SAFE = {"GET", "HEAD", "OPTIONS"}
 security_log = logging.getLogger("uniops_base.identity.security")
+# P1.3: the sign-in session that carries a Login-as (identity_sessions.impersonation_id)
+ATTACH = sa_text("UPDATE identity_sessions SET impersonation_id = :id WHERE id_hash = :h AND revoked_at IS NULL")
+DETACH = sa_text("UPDATE identity_sessions SET impersonation_id = NULL WHERE impersonation_id = ANY(:ids)")
+
+
+async def detach(session: Any, ids: list[uuid.UUID]) -> None:
+    """Login-as sessions that ended: no sign-in session carries them any more."""
+    if ids:
+        await session.execute(DETACH, {"ids": ids})
+
+
+async def end_login_as_of(session: Any, user_id: uuid.UUID, cause: str) -> int:
+    """Every live Login-as session by or of a person, ended in the caller's transaction (deactivation)."""
+    rows = (await session.execute(select(Impersonation).where(
+        Impersonation.ended_at.is_(None),
+        (Impersonation.actor_user_id == user_id) | (Impersonation.target_user_id == user_id)))).scalars().all()
+    now = clock().now()
+    for r in rows:
+        r.ended_at, r.end_cause = now, cause
+        _event("impersonation_ended", r, cause=cause)
+    await detach(session, [r.id for r in rows])
+    return len(rows)
 
 
 def _event(action: str, row: Impersonation, **detail: Any) -> None:
@@ -82,17 +106,26 @@ def impersonation_resolver(app: BaseApp):
     end_path = f"{app.api_prefix}/identity/impersonation/end"
 
     async def resolve(request: Request, real: Actor) -> Actor:
-        text = request.headers.get(HEADER, "").strip()
-        if not text or real.user_id is None:
-            return real
-        try:
-            sid = uuid.UUID(text)
-        except ValueError:
-            raise ended("unknown") from None
+        live = getattr(request.state, "sign_in_session", None)
+        if live is not None:  # P1.3: Login-as rides on the session row (every tab); the header is not read
+            sid = live.impersonation_id
+            if sid is None or real.user_id is None:
+                return real
+        else:
+            header = request.headers.get(HEADER, "").strip()
+            if not header or real.user_id is None:
+                return real
+            try:
+                sid = uuid.UUID(header)
+            except ValueError:
+                raise ended("unknown") from None
         path = request.scope.get("path", "")
         async with app.session_factory() as s:
             row = await s.get(Impersonation, sid)
             if row is None or row.actor_user_id != real.user_id or row.ended_at is not None:
+                if live is not None:  # over: this browser session no longer carries it (said once, as 409)
+                    await detach(s, [sid])
+                    await s.commit()
                 if path == end_path:
                     return real  # ending a session that is already over: nothing to refuse
                 raise ended("unknown" if row is None or row.actor_user_id != real.user_id else row.end_cause)
@@ -111,6 +144,7 @@ def impersonation_resolver(app: BaseApp):
                 security_log.warning("Login-as %s ended: the target holds %s", row.id, sorted(extra))
             if cause is not None:
                 row.ended_at, row.end_cause = now, cause
+                await detach(s, [row.id])
                 await s.commit()
                 _event("impersonation_ended", row, cause=cause)
                 raise ended(cause)
@@ -141,7 +175,7 @@ class ImpersonationService(Service):
         return [r for r in rows if r.ended_at is None]
 
     @requires(USERS_IMPERSONATE)
-    async def start(self, user_id: int, reason: str) -> dict[str, Any]:
+    async def start(self, user_id: int, reason: str, on_session: str | None = None) -> dict[str, Any]:
         actor: Actor = self.uow.actor
         if actor.impersonator_id is not None:
             raise BusinessError("impersonation.nested", "you are already acting as someone: go back first",
@@ -172,6 +206,8 @@ class ImpersonationService(Service):
                             expires_at=now + SESSION, correlation_id=correlation.current())
         self.s.add(row)
         await self.s.flush()
+        if on_session is not None:  # P1.3: this browser session (every tab) carries it
+            await self.s.execute(ATTACH, {"id": row.id, "h": on_session})
         _event("impersonation_started", row)
         return {"session_id": row.id, "expires_at": row.expires_at, "target_name": row.target_name,
                 "target_id": target.id}
@@ -202,6 +238,7 @@ class ImpersonationService(Service):
         for r in rows:
             r.ended_at, r.end_cause = now, "back"
             _event("impersonation_ended", r, cause="back")
+        await detach(self.s, [r.id for r in rows])
         await self.s.flush()
         return {"ended": len(rows)}
 
