@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom'
-import { NoRouteMatched } from '@uniops/shell'
+import { NoRouteMatched, SelectLookProvider } from '@uniops/shell'
 import { PortalPageLayout } from '@/components/layout/PortalPageLayout'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useAuthStore } from '@/store/auth'
@@ -95,6 +95,8 @@ function ReturnUrlGate({ children }: { children: React.ReactNode }) {
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
+      {/* ISS-0432 step 1: Portal opens every Select as the themed list. */}
+      <SelectLookProvider look="themed">
       <BrowserRouter>
         <Routes>
           {/* Portal is now the launcher + platform admin only. Finance/Budget
@@ -144,6 +146,7 @@ export default function App() {
             survives navigation rather than remounting per page. */}
         <AssistantMount />
       </BrowserRouter>
+      </SelectLookProvider>
     </QueryClientProvider>
   )
 }

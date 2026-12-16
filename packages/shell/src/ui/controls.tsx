@@ -2,6 +2,7 @@ import React from 'react'
 import { ChevronDown, Search } from 'lucide-react'
 import { cn } from '../lib/cn'
 import { controlBase, controlClass, controlTone } from './input'
+import { ThemedSelect } from './select-themed'
 
 export interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
   error?: boolean
@@ -29,8 +30,34 @@ export interface SelectProps extends Omit<React.SelectHTMLAttributes<HTMLSelectE
   selectSize?: 'sm' | 'md'
 }
 
+export type SelectLook = 'native' | 'themed'
+const SelectLookContext = React.createContext<SelectLook>('native')
+
+/**
+ * ISS-0432 step 1: inside look="themed" every Select opens the theme-coloured
+ * list (select-themed.tsx) instead of the browser's. Portal wraps its app in
+ * it; without it (every other app today) Select stays the native one.
+ */
+export function SelectLookProvider({ look, children }: { look: SelectLook; children: React.ReactNode }) {
+  return <SelectLookContext.Provider value={look}>{children}</SelectLookContext.Provider>
+}
+
+/** Phones and tablets keep the native picker, which suits a finger better. */
+function coarsePointer(): boolean {
+  return typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches
+}
+
+/** Select: native, or the themed list inside SelectLookProvider look="themed". */
+export const Select = React.forwardRef<HTMLSelectElement, SelectProps>((props, ref) => {
+  const look = React.useContext(SelectLookContext)
+  return look === 'themed' && !props.multiple && !coarsePointer()
+    ? <ThemedSelect ref={ref} {...props} />
+    : <NativeSelect ref={ref} {...props} />
+})
+Select.displayName = 'Select'
+
 /** Native select (keyboard, mobile pickers and form posts all keep working). */
-export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
+const NativeSelect = React.forwardRef<HTMLSelectElement, SelectProps>(
   ({ className, error, warning, selectSize = 'md', children, ...props }, ref) => (
     // className sizes/positions the wrapper (e.g. "w-40", "w-full"); the select
     // fills it. Without a width it sizes to its options like a native <select>
@@ -49,7 +76,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
     </div>
   )
 )
-Select.displayName = 'Select'
+NativeSelect.displayName = 'NativeSelect'
 
 export interface SearchInputProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'size' | 'type'> {
   inputSize?: 'sm' | 'md'

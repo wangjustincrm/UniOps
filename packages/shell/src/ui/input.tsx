@@ -6,7 +6,8 @@ export const controlBase =
   'w-full rounded-lg border bg-surface text-sm text-fg placeholder:text-fg-faint ' +
   'transition-colors duration-150 focus:outline-none focus:border-accent focus:shadow-focus ' +
   'disabled:cursor-not-allowed disabled:bg-surface-sunken disabled:text-fg-muted ' +
-  'read-only:bg-surface-subtle'
+  // Grey only for a read-only input / textarea: buttons and selects also match :read-only.
+  '[&:is(input,textarea):read-only]:bg-surface-subtle'
 
 const controlSize = { sm: 'h-8 px-2.5 text-xs', md: 'h-10 px-3' } as const
 
