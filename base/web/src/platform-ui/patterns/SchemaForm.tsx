@@ -47,6 +47,8 @@ export interface FieldSpec {
   /** reference fields: the options for what was typed. */
   loadOptions?: (query: string) => Promise<ComboOption[]>
   required?: boolean
+  /** What one value is, in a message: "Enter an email address" (default: the label, in lower case). */
+  noun?: string
   /** Under the field; a function when it depends on the values. */
   hint?: string | ((values: FieldValues) => string)
   placeholder?: string
@@ -262,8 +264,10 @@ export function SchemaFields({ form, fields, readOnly, idPrefix = 'sf' }: {
       {group.map((f) => {
         if (f.type === 'note') return <p key={f.name} className="text-sm font-medium text-neutral-700">{f.note?.(values)}</p>
         const id = `${idPrefix}-${f.name}`
-        const err = errorOf(errors[f.name])
-        const common = { id, disabled: readOnly || f.readOnly, 'aria-invalid': err ? true : undefined }
+        const err = emptyOrInvalid(f, values[f.name], errorOf(errors[f.name]))
+        const common = { id, disabled: readOnly || f.readOnly, 'aria-invalid': err ? true : undefined,
+          // the visible "*" is not read out; the control says it (UX round 4 L4)
+          'aria-required': f.required && !(readOnly || f.readOnly) ? true : undefined }
         let control
         if (common.disabled && READS_AS_TEXT.has(f.type ?? 'text')) {
           // Read-only: the value as text in the normal text colour (AA on white), not a grey disabled input (UX round 2 H4).
@@ -412,6 +416,18 @@ function TagsControl({ label, values, onChange, disabled }: {
   )
 }
 
+
+const CHOSEN: ReadonlySet<FieldType> = new Set<FieldType>(['select', 'reference', 'multiselect', 'segmented', 'days', 'presets', 'date', 'datetime', 'file'])
+
+/** A required field left empty says so in one generic way, whatever the schema's message ("Enter an email address",
+ *  "Choose a status"); a value that is there but wrong keeps the schema's message (UX round 4 M5). */
+export function emptyOrInvalid(f: FieldSpec, value: unknown, message: string | undefined): string | undefined {
+  if (!message || !f.required) return message
+  const empty = value === undefined || value === null || (typeof value === 'string' && !value.trim()) || (Array.isArray(value) && !value.length)
+  if (!empty) return message
+  const noun = f.noun ?? f.label.toLowerCase()
+  return `${CHOSEN.has(f.type ?? 'text') ? 'Choose' : 'Enter'} ${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun}`
+}
 
 /** A field's message; for a list (tags, multiselect) the first of its items' messages. */
 function errorOf(e: unknown): string | undefined {

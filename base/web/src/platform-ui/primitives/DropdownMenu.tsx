@@ -32,10 +32,12 @@ export interface DropdownMenuProps {
   /** Opened from outside (a right-click menu); else by its trigger. */
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  /** Plain text at the foot of the menu: read, never chosen (not a menu item). */
+  footer?: ReactNode
 }
 
 /** A menu of actions on a trigger (Radix): keyboard, focus and outside click handled. */
-export function DropdownMenu({ trigger, items, label, align = 'start', open, onOpenChange }: DropdownMenuProps) {
+export function DropdownMenu({ trigger, items, label, align = 'start', open, onOpenChange, footer }: DropdownMenuProps) {
   const handOff = useRef(false)
   const opener = useRef<HTMLButtonElement>(null)
   return (
@@ -83,6 +85,10 @@ export function DropdownMenu({ trigger, items, label, align = 'start', open, onO
               </RM.Item>
             </div>
           })}
+          {footer && <>
+            <RM.Separator className="my-1 h-px bg-neutral-100" />
+            <p className="max-w-[16rem] px-2 py-1.5 text-xs text-neutral-600">{footer}</p>
+          </>}
         </RM.Content>
       </RM.Portal>
     </RM.Root>

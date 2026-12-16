@@ -555,6 +555,9 @@ async def test_meta_says_the_levels_the_search_fields_and_whether_one_may_create
     assert ray["search_fields"] == ["name", "phone"]                                          # deny: no note
     pia = (await http.get(f"{P}/cards/meta", headers=who("pia"))).json()
     assert pia["search_fields"] == ["name", "phone", "note"]                                  # admit
+    # UX round 4 H1: the masked phone is searched by its whole value only, and the meta says so (the hint and chip)
+    assert ray["search_whole"] == ["phone"]                                                   # deny: whole value
+    assert "name" not in ray["search_whole"]                                                  # admit: a part matches
     assert pia["field_access"]["note"]["level"] == "read_only"  # no write key: she reads every field, changes none
     assert "field_access" not in (await http.get(f"{P}/cards/meta", headers=who("ava"))).json()
     wes = (await http.get(f"{P}/cards/meta", headers=who("wes"))).json()

@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from uniops_base.sensitive import MaskedRead
 
@@ -11,7 +11,9 @@ from demo_app.contacts.models import Contact
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
 Email = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=255,
-                                         pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
+                                         pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"),
+                  # how an import error says it (UX round 4 H2): "Email is not a valid address (name@company.com)"
+                  Field(examples=["name@company.com"], json_schema_extra={"what": "address"})]
 Short = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
 
 

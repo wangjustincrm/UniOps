@@ -12,7 +12,7 @@ export function ExportMenu({ columns, run, notices, errorMessages, icon, hint }:
   columns: ExportColumns; run: (columns?: string[]) => Promise<void>; notices: NoticeStore; errorMessages?: Record<string, string>
   /** The list's own icon (ListPage exportIcon); default: the platform's export icon. */
   icon?: ReactNode
-  /** One line of information at the foot of the menu (not choosable). */
+  /** One line of information at the foot of the menu: plain text, not a menu item (UX round 4 L2). */
   hint?: string
 }) {
   const left = columns.left.join(', ')
@@ -29,8 +29,8 @@ export function ExportMenu({ columns, run, notices, errorMessages, icon, hint }:
             disabledReason: 'No column shown can be exported' },
           { label: 'All fields', onSelect: () => go(undefined) },
           ...(left ? [{ label: `Not in the file: ${left}`, separated: true, disabled: true, onSelect: () => {} }] : []),
-          ...(hint ? [{ label: hint, separated: true, disabled: true, onSelect: () => {} }] : []),
         ]}
+        footer={hint}
         trigger={
           <button type="button" aria-label="Export CSV" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-600 hover:text-neutral-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600">
             {actionIcon('export', icon, 'h-4 w-4')}

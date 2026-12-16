@@ -322,3 +322,24 @@ async def test_probe_18_the_role_and_the_person_say_phone_is_hidden_and_where_fr
     email = next(f for f in ent["fields"] if f["name"] == "email")
     assert email["level"] == "read_only" and [s["words"] for s in email["sources"]] == [
         "Visible; no Edit key, so read-only"]
+
+
+async def test_search_looks_in_city_and_the_owner_s_name_and_meta_names_what_it_searches(http):
+    """UX round 4 H1: the search box looks where its hint says: City and the owner's name too (Phone stays hidden from
+    Ray, so not searched); the list's meta names those fields, by the list's own labels."""
+    every = await _items(http, "ray")
+    halifax = await _items(http, "ray", search="halifax")
+    assert halifax and {i["city"] for i in halifax} == {"Halifax"}                          # admit: City is searched
+    assert len(halifax) == len([i for i in every if i["city"] == "Halifax"])
+    toms = await _items(http, "ray", search="tom toron")
+    assert toms and all(i["owner_name"] == "Tom Toronto" for i in toms)                     # admit: the owner's name
+    assert len(toms) == len([i for i in every if i["owner_name"] == "Tom Toronto"])
+    assert len(await _items(http, "ray", search="example.com")) == len(every)               # a part of Email
+    assert await _items(http, "ray", search="nobody-by-this-name") == []                    # deny
+    meta = (await http.get("/contacts/meta", headers=as_("ray"))).json()
+    assert meta["search_fields"] == ["name", "email", "company", "city", "owner_name"]     # deny: no Phone for Ray
+    assert meta["search_whole"] == []
+    label = {f["name"]: f["label"] for f in meta["fields"]}
+    assert label["owner_name"] == "Owner" and label["org_unit_name"] == "Unit"
+    ava = (await http.get("/contacts/meta", headers=as_("ava"))).json()
+    assert "phone" in ava["search_fields"]                                                  # admit: Ava sees Phone

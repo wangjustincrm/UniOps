@@ -134,7 +134,7 @@ export function CrudPage<T extends Row, TCreate, TUpdate>(props: CrudPageProps<T
       notices={notices}
       exportIcon={props.exportIcon}
       // UX round 3 M2: "All fields" carries the row version, "Visible columns" does not — said where one chooses
-      exportHint={props.csvImport ? 'Visible columns: a re-import cannot check them for later changes (All fields can)' : undefined}
+      exportHint={props.csvImport ? 'Planning to edit and import back? Use All fields.' : undefined}
       detailSize={props.detailSize ?? 'md'}
       renderDetail={(row, close) => props.renderRecord ? props.renderRecord(row, close) : (
         <RecordForm row={row} close={close} canWrite={canWrite} props={props}
@@ -354,7 +354,8 @@ function ImportSummary({ report }: { report: ImportReport }) {
         <ul className="max-h-72 overflow-y-auto text-sm">
           {report.errors.map((e, i) => (
             <li key={i} className="border-t border-neutral-100 py-1">
-              Row {e.row}{e.column ? ` · ${e.column}` : ''}: {e.message}
+              {/* a field's error names it by its label already: "Row 2: Name is missing" (UX round 4 H2) */}
+              Row {e.row}{e.column && e.code !== 'csv.invalid' ? ` · ${e.column}` : ''}: {e.message}
             </li>
           ))}
         </ul>

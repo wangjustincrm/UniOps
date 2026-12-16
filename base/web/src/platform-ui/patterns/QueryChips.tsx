@@ -25,6 +25,8 @@ export interface QueryChipsProps {
   editor?: (field: string, at: string, chip: ReactNode) => ReactNode
   /** The result count after the chips; undefined while loading (nothing shown, never a stale number). */
   count?: { total: number; noun?: [one: string, many: string] }
+  /** What the quick search looks in, in words ("Name, Email or City"); none: "Any field". */
+  searchIn?: string
 }
 
 const direction = (label: string, desc: boolean | undefined) => (
@@ -44,13 +46,13 @@ function filterWords(f: SpecFilter, field: FieldMeta): { text: string; title?: s
 
 /** What shapes the list right now, in one flow: its searches, its grouping (in nesting order), its sort (in priority
  *  order), then how many rows it gives. Nothing active → nothing rendered. */
-export function QueryChips({ spec, onSpecChange, fields, locked = [], labelOf, groupDrop, onEdit, editor, count }: QueryChipsProps) {
+export function QueryChips({ spec, onSpecChange, fields, locked = [], labelOf, groupDrop, onEdit, editor, count, searchIn }: QueryChipsProps) {
   const label = (f: string) => fields.get(f)?.label ?? labelOf?.(f) ?? f
   const meta = (name: string): FieldMeta => fields.get(name) ?? { name, label: label(name), type: 'text', enum_values: [], filterable: true, sortable: false, groupable: false, operators: [] }
   const items: ChipItem[] = []
   const search = spec.search?.trim()
   if (search) {
-    items.push({ id: 'quick', kind: 'filter', text: `Any field contains "${search}"`, removeLabel: 'Clear the quick search',
+    items.push({ id: 'quick', kind: 'filter', text: `${searchIn ?? 'Any field'} contains "${search}"`, removeLabel: 'Clear the quick search',
       onRemove: () => onSpecChange({ ...spec, page: 1, search: undefined }) })
   }
   ;(spec.filters ?? []).forEach((f, i) => {

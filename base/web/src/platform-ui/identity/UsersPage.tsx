@@ -18,7 +18,7 @@ import { UserRolesTab } from './UserRolesTab'
 import { PersonAccess } from './AccessScreen'
 
 const col = columnsOf<UserRead>()
-const email = z.string().trim().email('An email address').max(255).nullable().optional().or(z.literal(''))
+const email = z.string().trim().email('This is not a valid email address').max(255).nullable().optional().or(z.literal(''))
 const createSchema = z.object({
   login: z.string().trim().regex(/^[A-Za-z][A-Za-z0-9._-]{1,99}$/, 'Letters, digits, . _ - (2 to 100)'),
   display_name: z.string().trim().min(1, 'Required').max(255),

@@ -6,7 +6,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 import { ActionButton } from '../patterns/ActionButton'
 import { AskHost } from '../patterns/AskHost'
 import { useCan } from '../patterns/permissions'
-import { AppShell, type AppShellProps, type ShellAccess } from './AppShell'
+import { AppShell, useShellNav, type AppShellProps, type ShellAccess } from './AppShell'
 import { routesOf, type ShellPage } from './pages'
 import { tabSession, useTabSession } from './tabSession'
 
@@ -334,5 +334,20 @@ describe('the banner slot', () => {
   it('is absent without one', () => {
     app(ready(READER), '/people')
     expect(screen.queryByText(/Signed in as/)).toBeNull()
+  })
+})
+
+describe('a home page lists where one can go (UX round 4 M1)', () => {
+  function Places() { return <ul aria-label="Places">{useShellNav().map((p) => <li key={p.href}>{p.label}</li>)}</ul> }
+  const pages = [{ ...PAGES[0]!, element: <Places /> }, ...PAGES.slice(1)]
+  const places = () => within(screen.getByRole('list', { name: 'Places' })).getAllByRole('listitem').map((l) => l.textContent)
+
+  it('the pages this person may open, as the menu has them: not one they may not', () => {
+    app(ready(READER), '/home', { pages })
+    expect(places()).toEqual(['Home', 'People'])                                           // deny: no Settings
+  })
+  it('admit: an administrator sees Settings too', () => {
+    app(ready(ADMIN), '/home', { pages })
+    expect(places()).toEqual(['Home', 'People', 'Settings'])
   })
 })

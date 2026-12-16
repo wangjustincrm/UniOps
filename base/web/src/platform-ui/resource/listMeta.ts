@@ -73,6 +73,8 @@ export interface ListMeta {
   field_access?: Record<string, FieldLevel>
   /** What the search box looks in (never a hidden field): its hint. */
   search_fields?: string[]
+  /** Of those, the ones matched only by their whole value (sensitive or masked): said so beside the name. */
+  search_whole?: string[]
 }
 
 export interface ListCapabilities {

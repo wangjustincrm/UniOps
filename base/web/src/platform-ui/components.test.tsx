@@ -190,11 +190,31 @@ describe('SchemaForm', () => {
     })
     render(<SchemaForm schema={schema} fields={fields} defaultValues={{ code: '' }} onSubmit={onSubmit} />)
     fireEvent.click(screen.getByText('Save'))
-    expect(await screen.findByText('Required')).toBeInTheDocument()
+    expect(await screen.findByText('Enter a code')).toBeInTheDocument()  // UX round 4 M5: empty, said one way
     expect(onSubmit).not.toHaveBeenCalled()
     fireEvent.change(screen.getByLabelText(/Code/), { target: { value: 'A' } })
     fireEvent.click(screen.getByText('Save'))
     expect(await screen.findByText('Code taken')).toBeInTheDocument()
+  })
+
+  it('UX round 4 L4: a required field is named by its label alone and says it is required (aria-required)', () => {
+    render(<SchemaForm schema={schema} fields={fields} defaultValues={{ code: '' }} onSubmit={vi.fn(async () => undefined)} />)
+    const code = screen.getByRole('textbox', { name: 'Code' })                                 // not "Coderequired"
+    expect(code).toHaveAttribute('aria-required', 'true')
+    expect(screen.getByRole('textbox', { name: 'Email' })).not.toHaveAttribute('aria-required')  // deny: optional
+  })
+
+  it('UX round 4 M5: an empty required field says "Enter an …"; a wrong value keeps the schema\'s own message', async () => {
+    const s = z.object({ email: z.string().trim().email('This is not a valid email address') })
+    const f = [{ name: 'email', label: 'Email', required: true, noun: 'email address' }]
+    render(<SchemaForm schema={s} fields={f} defaultValues={{ email: '' }} onSubmit={vi.fn(async () => undefined)} />)
+    fireEvent.click(screen.getByText('Save'))
+    expect(await screen.findByText('Enter an email address')).toBeInTheDocument()            // deny: empty
+    expect(screen.queryByText('This is not a valid email address')).toBeNull()
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: 'nope' } })
+    fireEvent.click(screen.getByText('Save'))
+    expect(await screen.findByText('This is not a valid email address')).toBeInTheDocument()  // admit: invalid
+    expect(screen.queryByText('Enter an email address')).toBeNull()
   })
 })
 

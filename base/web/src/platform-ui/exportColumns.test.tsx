@@ -47,11 +47,13 @@ describe('Export CSV', () => {
     const { unmount } = show(caps())
     await open()
     await screen.findByText('All fields')
-    expect(screen.queryByText(/a re-import cannot check/)).toBeNull()                          // deny: none given
+    expect(screen.queryByText(/import back/)).toBeNull()                                       // deny: none given
     unmount()
-    show(caps(), { exportHint: 'Visible columns: a re-import cannot check them for later changes (All fields can)' })
+    show(caps(), { exportHint: 'Planning to edit and import back? Use All fields.' })
     await open()
-    expect(await screen.findByText(/Visible columns: a re-import cannot check them/)).toBeInTheDocument()  // admit
+    const hint = await screen.findByText('Planning to edit and import back? Use All fields.')     // admit
+    expect(hint.closest('[role="menuitem"]')).toBeNull()                                       // UX round 4 L2: text, not an item
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).not.toContain('Planning to edit and import back? Use All fields.')
   })
 
   it("the page's own column the server computes is in the file, and the row's controls are never named", async () => {

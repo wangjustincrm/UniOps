@@ -28,7 +28,7 @@ import { RefLink } from './RefLink'
 import { filterText } from './listView'
 import { Filter as FilterIcon } from 'lucide-react'
 import { specFromSorting } from './sorting'
-import { searchHint } from './fieldAccess'
+import { notSearched, searchHint, searchWords } from './fieldAccess'
 
 export interface QueryTableProps<T> {
   /** The table's accessible name. */
@@ -453,11 +453,17 @@ function QueryTableView<T>({
   const sameAsView = !!viewState && narrowing({ filters: spec.filters, search: spec.search }) === narrowing(viewState)
   const empty = narrowed && sameAsView ? { emptyTitle: 'Nothing in this view', emptyText: undefined, emptyAction: undefined } : narrowed ? {
     emptyTitle: 'No rows match the current filters',
-    emptyText: undefined,
+    // UX round 4 H1: a search that finds nothing says what it did not look in, and where those are searched
+    emptyText: spec.search && notSearched(meta) ? `The search does not look in ${notSearched(meta)}.` : undefined,
     emptyAction: (
-      <Button variant="secondary" size="sm" onClick={() => change({ ...spec, page: 1, search: undefined, filters: (spec.filters ?? []).filter((f) => locked.includes(f.field)) })}>
-        Clear filters
-      </Button>
+      <span className="inline-flex flex-wrap justify-center gap-2">
+        {spec.search && notSearched(meta) && panelFields.length > 0 && (
+          <Button variant="secondary" size="sm" onClick={() => setPanel({ open: true, focus: panelFields[0]!.name })}>Search a field</Button>
+        )}
+        <Button variant="secondary" size="sm" onClick={() => change({ ...spec, page: 1, search: undefined, filters: (spec.filters ?? []).filter((f) => locked.includes(f.field)) })}>
+          Clear filters
+        </Button>
+      </span>
     ),
   } : {}
   return (
@@ -561,7 +567,7 @@ function QueryTableView<T>({
           />
         ) : undefined}
         chips={meta ? (
-          <QueryChips spec={spec} onSpecChange={change} fields={fields} locked={locked}
+          <QueryChips spec={spec} onSpecChange={change} fields={fields} locked={locked} searchIn={searchWords(meta)}
             count={view.loading ? undefined : { total }}
             editor={(field, at, chip) => {
               const f = fields.get(field)

@@ -34,6 +34,7 @@ from uniops_base.relative_dates import as_meta as relative_dates
 from uniops_base.actors import Actor
 from uniops_base.audit import AuditEntryRead, jsonable
 from uniops_base.authorization import authorize, may, note_action
+from uniops_base.human_errors import human_errors
 from uniops_base.commands import check_version
 from uniops_base.entities import Deactivatable, Versioned
 from uniops_base.data_filter import acting, action_blocks, export_cap, plural_of, row_reason, spec_for
@@ -431,9 +432,12 @@ class ReadOnlyService(Service, Generic[T, R]):
                 f["reason"] = levels[f["name"]]["reason"]
         gone = hidden(plan)
         return {"version": self.META_VERSION, "fields": fields,
-                "searchable": bool(repo.search_fields), "default_sort": list(repo.default_sort),
-                # what the search box looks in, for its hint (P1.4: never a hidden field)
-                "search_fields": [f for f in repo.search_fields if f not in gone],
+                "searchable": bool(repo.search_fields or repo.search_related), "default_sort": list(repo.default_sort),
+                # what the search box looks in, for its hint and chip (P1.4: never a hidden field; UX round 4 H1: the
+                # labels it reaches through a key too, and which fields match only by their whole value)
+                "search_fields": [f for f in (*repo.search_fields, *repo.search_related) if f not in gone
+                                  and (f not in repo.search_related or repo.search_related[f].local not in gone)],
+                "search_whole": [f for f in repo.search_fields if f in whole and f not in gone],
                 **({"field_access": levels} if levels else {}),
                 "client_columns": list(repo.client_columns),
                 "views": [{**v, "state": for_person(v["state"], gone, whole)}
@@ -685,7 +689,8 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
         shown = self._label_columns() if self.resolved().export_headers == "labels" else []
         readonly = {c for c in shown if c not in known}
         cols = [*known, *sorted(readonly)]
-        by_label = {lbl.strip().casefold(): c for c, lbl in zip(cols, self.export_labels(cols), strict=True)}
+        labels = dict(zip(cols, self.export_labels(cols), strict=True))
+        by_label = {lbl.strip().casefold(): c for c, lbl in labels.items()}
         if reader.fieldnames:
             reader.fieldnames = [h if h in known else by_label.get(h.strip().casefold(), h) for h in reader.fieldnames]
         header = reader.fieldnames or []
@@ -770,9 +775,9 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
                     action = "update" if changes else "unchanged"
                     planned.append((RowPlan(i, key, action, before, jsonable(changes)), current, changes))
             except ValidationError as e:
-                for err in e.errors():
-                    col = ".".join(str(p) for p in err["loc"]) or None
-                    report.errors.append(RowIssue(i, col, "csv.invalid", err["msg"]))
+                # in people's words, by the column's label: "Name is missing" (UX round 4 H2)
+                for col, words in human_errors(e, (self.create_schema, self.update_schema), labels):
+                    report.errors.append(RowIssue(i, col, "csv.invalid", words))
             except BusinessError as e:
                 # a field refusal says why, naming the role, as the write refusal does (UX round 3 M1)
                 why = e.details.get("reason") if e.code == "field_access.denied" else None

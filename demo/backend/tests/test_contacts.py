@@ -72,7 +72,7 @@ async def test_the_list_meta_and_the_csv(http):
     # version last, so a re-import checks it
     head = lines[0].split(",")
     assert head[:6] == ["Name", "Email", "Phone", "Company", "City", "Active"] and len(lines) == 121, head
-    assert {"Owner name", "Org unit name"} <= set(head) and head[-1] == "Row version (do not edit)", head
+    assert {"Owner", "Unit"} <= set(head) and "Owner name" not in head and head[-1] == "Row version (do not edit)", head
     assert "Id" not in head and "Version" not in head
 
 
@@ -102,3 +102,17 @@ async def test_a_file_exported_with_labels_imports_back_and_is_checked_for_later
     bad = b"Nickname,Email\nx,a@example.com\n"
     r = await http.post("/contacts/import.csv", files={"file": ("c.csv", bad, "text/csv")}, headers=as_("ava"))
     assert r.json()["ok"] is False and r.json()["errors"][0]["code"] == "csv.unknown_column"        # deny: not a label
+
+
+async def test_an_import_s_errors_are_in_people_s_words(http):
+    """UX round 4 H2: by the column's label, never pydantic's text or the regex."""
+    bad = b"Name,Email\n,new.person@example.com\nAnn,not-an-email\n"
+    r = await http.post("/contacts/import.csv", files={"file": ("c.csv", bad, "text/csv")}, headers=as_("ava"))
+    said = [(e["row"], e["message"]) for e in r.json()["errors"]]
+    assert r.json()["ok"] is False
+    assert said == [(1, "Name is missing"), (2, "Email is not a valid address (name@company.com)")], said  # deny
+    assert not any("Input should" in m or "pattern" in m for _, m in said)
+    good = b"Name,Email\nNew Person,new.person@example.com\n"
+    r = await http.post("/contacts/import.csv?dry_run=true", files={"file": ("c.csv", good, "text/csv")},
+                        headers=as_("ava"))
+    assert r.json()["ok"] is True and r.json()["errors"] == [], r.text                       # admit

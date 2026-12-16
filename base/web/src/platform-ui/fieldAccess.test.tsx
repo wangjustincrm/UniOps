@@ -42,7 +42,7 @@ describe('field access on a list and its record (P1.4)', () => {
     await screen.findByText('Ann')
     expect(screen.queryByRole('columnheader', { name: /Phone/ })).toBeNull()               // deny
     expect(screen.getByRole('columnheader', { name: /Email/ })).toBeInTheDocument()
-    expect(screen.getByLabelText('Search')).toHaveAttribute('placeholder', 'Search Name, Email…')
+    expect(screen.getByLabelText('Search')).toHaveAttribute('placeholder', 'Search Name or Email…')
     fireEvent.click(screen.getByText('Ann'))
     const sheet = await screen.findByRole('dialog')
     expect(within(sheet).queryByText('Phone')).toBeNull()                                   // no label, no marker
@@ -106,13 +106,16 @@ describe('UX round 3 on a CrudPage', () => {
     fireEvent.click(await screen.findByText('Ann'))
     const sheet = await screen.findByRole('dialog')
     await within(sheet).findByText(/You can only edit active contacts/)
-    expect(within(sheet).queryByLabelText('required')).toBeNull()                            // deny: read-only
+    expect(within(sheet).queryByText('*')).toBeNull()                                         // deny: read-only
+    expect(within(sheet).queryByRole('textbox', { name: 'Name' })?.getAttribute('aria-required') ?? null).toBeNull()
   })
   it('L1 admit: an editable record marks its required field', async () => {
     page({})
     fireEvent.click(await screen.findByText('Ann'))
     const sheet = await screen.findByRole('dialog')
-    expect(await within(sheet).findByLabelText('required')).toBeInTheDocument()
+    // the "*" is seen, the control says required (UX round 4 L4: no "Namerequired")
+    expect(await within(sheet).findByRole('textbox', { name: 'Name' })).toHaveAttribute('aria-required', 'true')
+    expect(within(sheet).getByText('*')).toHaveAttribute('aria-hidden', 'true')
   })
 
   it('L2: without the write key the record says why in one line, as a refused record does', async () => {
@@ -142,5 +145,51 @@ describe('UX round 3 on a CrudPage', () => {
     page({}, undefined, { csvImport: true })
     await screen.findByRole('button', { name: 'Import CSV' })
     expect(screen.queryByRole('button', { name: 'Import CSV: what you cannot set' })).toBeNull()
+  })
+})
+
+describe('the search says what it looks in (UX round 4 H1)', () => {
+  const metaWith = { search_fields: ['name', 'email'], search_whole: ['email'],
+    fields: [field('name', 'Name'), field('email', 'Email'), field('city', 'City')] as unknown as ListMeta['fields'] }
+  async function search(text: string) {
+    const box = await screen.findByLabelText('Search')
+    fireEvent.change(box, { target: { value: text } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+  }
+
+  it('the chip and the hint name the searched fields; nothing found says what is not searched, with a way to it', async () => {
+    const client = page(metaWith)
+    await screen.findByText('Ann')
+    expect(screen.getByLabelText('Search')).toHaveAttribute('placeholder', 'Search Name or Email (whole value)…')
+    ;(client as unknown as { list: unknown }).list = async () => ({ items: [], total: 0 })
+    await search('halifax')
+    expect(await screen.findByText('Name or Email (whole value) contains "halifax"')).toBeInTheDocument()
+    expect(screen.queryByText(/Any field contains/)).toBeNull()                                  // deny: no "any field"
+    expect(await screen.findByText('The search does not look in City.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Search a field' }))
+    expect(await screen.findByPlaceholderText('Find a field')).toBeInTheDocument()
+  })
+
+  it('admit: a list that does not say what it searches keeps "Any field", and no line', async () => {
+    const client = page({ fields: metaWith.fields })
+    await screen.findByText('Ann')
+    ;(client as unknown as { list: unknown }).list = async () => ({ items: [], total: 0 })
+    await search('halifax')
+    expect(await screen.findByText('Any field contains "halifax"')).toBeInTheDocument()
+    expect(screen.queryByText(/The search does not look in/)).toBeNull()
+  })
+})
+
+describe('an import preview in people\'s words (UX round 4 H2)', () => {
+  it('a field\'s error is "Row n: <sentence>"; another kind keeps its column', async () => {
+    const client = page({}, undefined, { csvImport: true })
+    ;(client as unknown as { importCsv: unknown }).importCsv = async () => ({ ok: false, dry_run: true, written: false, rows: [],
+      errors: [{ row: 2, column: 'name', code: 'csv.invalid', message: 'Name is missing' },
+        { row: 3, column: 'email', code: 'csv.duplicate_key', message: "'a@b.co' appears twice" }] })
+    const file = new File(['x'], 'c.csv', { type: 'text/csv' })
+    fireEvent.change(await screen.findByLabelText('CSV file'), { target: { files: [file] } })
+    expect(await screen.findByText('Row 2: Name is missing')).toBeInTheDocument()            // no "· name"
+    expect(screen.queryByText(/Row 2 · name/)).toBeNull()                                     // deny
+    expect(screen.getByText("Row 3 · email: 'a@b.co' appears twice")).toBeInTheDocument()     // admit
   })
 })

@@ -166,8 +166,9 @@ export { ExplainDialog } from './identity/ExplainDialog'
 export { ImpersonationBanner } from './identity/ImpersonationBanner'
 
 // ── shell (the app's frame: menu, tabs, header, providers) ───────────────────
-export { AppShell, ShellRoutesContext, useShellRoutes, type AppShellProps, type ShellAccess, type ShellUser, type ShellUserAction } from './shell/AppShell'
+export { AppShell, ShellNavContext, ShellRoutesContext, useShellNav, useShellRoutes, type AppShellProps, type ShellAccess, type ShellUser, type ShellUserAction } from './shell/AppShell'
 export { gatePages, navOf, routesOf, type NavEntry, type ShellPage } from './shell/pages'
+export { NavCards } from './shell/NavCards'
 export { AppTabBar } from './shell/AppTabBar'
 export { useRecordTabCap, useTabActions, recordTabTest, type TabActions } from './shell/tabActions'
 export { RECORD_TAB_CAPS, RECORD_TAB_CAP_DEFAULT, tabSession, useTabSession, type ClosedTab, type TabNotice } from './shell/tabSession'

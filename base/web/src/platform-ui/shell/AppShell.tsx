@@ -76,6 +76,10 @@ export interface AppShellProps {
 export const ShellRoutesContext = createContext<RouteDef[]>([])
 export const useShellRoutes = () => useContext(ShellRoutesContext)
 
+/** The menu this person sees (the pages they may open, in order): a home page lists them (UX round 4 M1). */
+export const ShellNavContext = createContext<NavEntry[]>([])
+export const useShellNav = () => useContext(ShellNavContext)
+
 // True when rendered inside an iframe (a drill-down tab from another module): hide the chrome and render just the
 // matched page.
 function detectIframeEmbed(): boolean {
@@ -191,9 +195,11 @@ function ShellContent(props: AppShellProps) {
 
   return (
     <Providers {...props} can={can} whyNot={whyNot}>
-      {(props.embedded ?? detectIframeEmbed())
-        ? <Embedded routes={routes} />
-        : <Framed {...props} routes={routes} tabRoutes={tabRoutes} nav={nav} home={open[0]} />}
+      <ShellNavContext.Provider value={nav}>
+        {(props.embedded ?? detectIframeEmbed())
+          ? <Embedded routes={routes} />
+          : <Framed {...props} routes={routes} tabRoutes={tabRoutes} nav={nav} home={open[0]} />}
+      </ShellNavContext.Provider>
     </Providers>
   )
 }

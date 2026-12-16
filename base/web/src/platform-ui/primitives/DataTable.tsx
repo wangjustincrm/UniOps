@@ -288,8 +288,9 @@ export function DataTable<T>({
   const firstDetailId = expand ? shownRows.find((r) => expand(r.original) !== null)?.id : undefined
   const pager = pagination && pagination.total > 0 ? (cards ? <TourMark help="list.pages" slot="list.pages" className="inline-flex"><CompactPager {...pagination} /></TourMark> : (<TourMark help="list.pages" slot="list.pages" className="inline-flex">
     {/* The shell's pager: its "Per page" select has no label and too light a text; reported to the shell's owners,
-        left out of the accessibility check until they change it. */}
-    <span data-shell-pagination className="contents">
+        left out of the accessibility check until they change it. Its "Per page:" text is darkened here, a wrapper not a
+        fork (neutral-600 on white is AA 4.5:1; UX round 4 L5). */}
+    <span data-shell-pagination className="contents [&_.text-neutral-400]:text-neutral-600">
       <Pagination
         page={pagination.page}
         pageSize={pagination.pageSize}

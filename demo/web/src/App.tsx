@@ -28,8 +28,9 @@ const PAGES: ShellPage[] = [
   { path: '/users', label: 'Users', icon: 'UserCog', permission: 'identity.users.read', element: <UsersPage client={identity} onLoginAs={(s) => keepImpersonation(s.session_id)} />, section: 'Administration' },
   { path: '/roles', label: 'Roles', icon: 'ShieldCheck', permission: 'identity.roles.read', element: <RolesPage client={identity} />, section: 'Administration' },
   { path: '/org-units', label: 'Organization units', icon: 'Building2', permission: 'identity.org_units.read', element: <OrgUnitsPage client={identity} />, section: 'Administration' },
-  // Every base-ui component live; needs no permission (in-memory data only).
-  { path: '/gallery', label: 'Components', icon: 'LayoutGrid', element: <Gallery />, section: 'Base UI' },
+  // Every base-ui component live (in-memory data only): for those who build the system, so shown to administrators
+  // only (UX round 4 L3); the key is the one the Roles screen needs.
+  { path: '/gallery', label: 'Components', icon: 'LayoutGrid', permission: 'identity.roles.read', element: <Gallery />, section: 'Base UI' },
 ]
 
 function PersonPicker({ value, onPick }: { value: Login | null; onPick: (l: Login) => void }) {
@@ -64,7 +65,7 @@ function Shell({ person, onPick, network, onNetwork }: {
   const seen = me.data?.network
   const where = seen ? `${seen.ip ?? 'unknown address'} · ${seen.zones.length ? seen.zones.join(', ') : 'no network zone'}` : null
   const access: ShellAccess = person === null
-    ? { status: 'blocked', title: 'Pick a person to start.', detail: picker }
+    ? { status: 'blocked', title: 'UniOps Base demo: choose who you are to try it.', detail: picker }
     : me.isPending ? { status: 'loading' }
       : me.isError ? { status: 'error', message: me.error.message, unreachable: me.error instanceof TypeError, retry: () => void me.refetch(), retrying: me.isFetching }
         : { status: 'ready', can: (k) => me.data.permissions.includes(k), whyNot: whyNotFromMe(me.data) }

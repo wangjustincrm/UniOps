@@ -24,6 +24,7 @@ from collections.abc import Collection, Mapping, Sequence
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from types import UnionType
+from dataclasses import dataclass
 from typing import Any, ClassVar, Generic, Literal, TypeVar, Union, get_args, get_origin
 
 from pydantic import BaseModel
@@ -56,6 +57,15 @@ def _tree_key(model: type) -> str:
     return rt.key if rt is not None else model.__tablename__
 
 
+@dataclass(frozen=True)
+class SearchVia:
+    """A searched label the row only points at (UX round 4 H1): `owner_name` through `owner_id` → User.user_id →
+    User.display_name. The search matches the rows whose `local` key is one of the target rows the text is in."""
+    local: str
+    key: Any  # the target's key column
+    label: Any  # the target's label column
+
+
 def _like_escape(s: str) -> str:
     return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
@@ -63,6 +73,8 @@ def _like_escape(s: str) -> str:
 class Repository(Generic[T]):
     model: ClassVar[type]
     search_fields: ClassVar[tuple[str, ...]] = ()
+    # Labels of another table the search also looks in, by the field name the rows carry (e.g. an owner's name).
+    search_related: ClassVar[Mapping[str, SearchVia]] = {}
     # Columns only the page has (computed in the client, e.g. a Detail or a Ship to cell): the system
     # views may name them beside the fields. Anything else a view names is a typo (2026-11-10).
     client_columns: ClassVar[tuple[str, ...]] = ()
@@ -349,7 +361,7 @@ class Repository(Generic[T]):
             col = getattr(self.model, self.historical_column)
             if open_work:
                 q = q.where(col.is_(False))
-        if spec.search and (self.search_fields or self.search_numbers):
+        if spec.search and (self.search_fields or self.search_numbers or self.search_related):
             text = spec.search.strip()
             pattern = f"%{_like_escape(text)}%"
             number = int(text) if text.isdigit() and len(text) <= 18 else None
@@ -362,6 +374,8 @@ class Repository(Generic[T]):
                 *(func.lower(getattr(self.model, f)) == text.lower() for f in self.search_fields
                   if f in whole and f not in gone),
                 *(getattr(self.model, f) == number for f in self.search_numbers if number is not None),
+                *(getattr(self.model, v.local).in_(select(v.key).where(v.label.ilike(pattern, escape="\\")))
+                  for f, v in self.search_related.items() if f not in gone and v.local not in gone),
             ))
         for f in [*spec.scope, *spec.filters]:
             q = q.where(self._filter(f))

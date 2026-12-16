@@ -16,7 +16,7 @@ export const frame: GallerySection = {
   intro: 'The frame around every page of an application: the side menu, the tab bar, the header with the person, and the '
     + 'providers the pages expect. An application declares its pages once; the frame builds the menu (only what the '
     + 'person may open), the routes and the tabs from them.',
-  shows: ['AppShell', 'AppTabBar'],
+  shows: ['AppShell', 'AppTabBar', 'NavCards'],
   Demo: () => (
     <Stack gap={4}>
       <Sample name="AppShell" use="Once per application, around everything: you are looking at it now (menu on the left, header on top)">
@@ -31,6 +31,9 @@ export const frame: GallerySection = {
           <Text size="sm" tone="muted">This demo's whole declaration:</Text>
           <pre className="overflow-x-auto rounded bg-neutral-900 p-3 font-mono text-xs text-neutral-100">{DECLARATION}</pre>
         </Stack>
+      </Sample>
+      <Sample name="NavCards" use="On a home page: the pages the person may open, as cards (the menu's own entries; one held elsewhere says why)">
+        <Text size="sm">Open Home from the menu: its cards are this component, built from the same pages as the menu.</Text>
       </Sample>
       <Sample name="AppTabBar" use="Drawn by AppShell above the page: the open tabs, their menu (close others, reopen), the record-tab cap">
         <Text size="sm">Open Contacts and this page from the menu: both stay open as tabs above, and switching between them keeps each one as you left it.</Text>

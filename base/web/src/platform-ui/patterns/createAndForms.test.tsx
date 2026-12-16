@@ -83,7 +83,7 @@ describe('MasterDetailForm', () => {
     fireEvent.change(screen.getByLabelText('Qty 1'), { target: { value: '6' } })
     expect(save).toBeEnabled()
     fireEvent.click(save)
-    expect(await screen.findByText('Required')).toBeInTheDocument()  // the header field, next to it
+    expect(await screen.findByText('Enter a name')).toBeInTheDocument()  // the header field, next to it (UX round 4 M5)
     expect(onSubmit).not.toHaveBeenCalled()
     fireEvent.change(screen.getByLabelText(/Name/), { target: { value: 'Mine' } })
     fireEvent.click(save)

@@ -8,7 +8,7 @@ const col = columnsOf<ContactRead>()
 const optional = (max: number) => z.string().trim().max(max).nullable().optional()
 const schema = z.object({
   name: z.string().trim().min(1, 'Required').max(255),
-  email: z.string().trim().email('An email address').max(255),
+  email: z.string().trim().email('This is not a valid email address').max(255),
   phone: optional(100),
   company: optional(255),
   city: optional(100),
@@ -16,7 +16,7 @@ const schema = z.object({
 })
 const fields: FieldSpec[] = [
   { name: 'name', label: 'Name', required: true },
-  { name: 'email', label: 'Email', required: true },
+  { name: 'email', label: 'Email', required: true, noun: 'email address' },
   { name: 'phone', label: 'Phone' },
   { name: 'company', label: 'Company' },
   { name: 'city', label: 'City' },
