@@ -158,7 +158,8 @@ function Grid({ ariaLabel, rows, columns, rowHeader, renderCell, cellLabel, cell
         className="w-full border-collapse text-sm" onKeyDown={onKeyDown}>
         <thead>
           <tr role="row" className="border-b border-neutral-200 text-left text-neutral-600">
-            <th role="columnheader" scope="col" className="py-2 pr-3 font-medium">{rowHeader}</th>
+            {/* the label column keeps a readable width when a side panel narrows the grid; the grid scrolls instead (UX round 3 L5) */}
+            <th role="columnheader" scope="col" className="min-w-[12rem] py-2 pr-3 font-medium">{rowHeader}</th>
             {columns.map((c) => <th key={c.id} role="columnheader" scope="col" className="px-2 py-2 font-medium">{c.header ?? c.label}</th>)}
           </tr>
         </thead>
@@ -193,7 +194,7 @@ function Row({ v, columns, expanded, toggleGroup, renderCell, cellLabel, cellCla
       <th role="rowheader" scope="row" tabIndex={tab(row.id, null)} ref={refOf(row.id, null)}
         colSpan={row.line ? columns.length + 1 : undefined}
         onMouseDown={(e) => onMouseDown(e, row.id, null)} onFocus={(e) => { if (e.target === e.currentTarget) onFocus(row.id, null) }}
-        className={cn('py-2 pr-3 text-left font-medium', ring, row.line && 'font-normal text-neutral-500')}
+        className={cn('py-2 pr-3 text-left font-medium', !row.line && 'min-w-[12rem]', ring, row.line && 'font-normal text-neutral-500')}
         style={{ paddingLeft: `${depth * 1.25}rem` }}>
         <span className="inline-flex items-start gap-1">
           {group && (

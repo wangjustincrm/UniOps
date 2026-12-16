@@ -1,30 +1,31 @@
-import { Button } from '../primitives/shell'
 import { Stack } from '../primitives/Layout'
 import { Select } from '../primitives/Select'
 import { Text } from '../primitives/Text'
+import type { MatrixRow } from '../primitives/MatrixGrid'
+import type { AccessView } from './AccessMatrix'
 import type { AccessEntity, AccessRead, AccessRefusal, FieldLevelKey, FieldSource } from './client'
 import { LEVEL_LABEL, draftLevel, fieldChoices, fieldKey, fieldLock, levelWords, restricted, setField } from './fieldsModel'
 
 type Fields = Record<string, FieldLevelKey | null> | undefined
 
-/** Field access (P1.4 §7) under a role's or a unit's matrix: per entity that declares fields, "n restricted" and a
- *  button opening its Fields side panel. */
-export function FieldsSummary({ read, fields, onOpen }: { read: AccessRead; fields: Fields; onOpen: (rt: string) => void }) {
-  const ents = read.modules.flatMap((m) => m.entities).filter((e) => e.fields?.length)
-  if (!ents.length) return null
-  return (
-    <div className="flex flex-wrap items-center gap-2 text-sm">
-      <Text size="sm" tone="muted">Fields (hide or lock one field of a record):</Text>
-      {ents.map((e) => {
-        const n = restricted(e, fields)
-        return (
-          <Button key={e.record_type} type="button" variant="secondary" size="sm" onClick={() => onOpen(e.record_type)}>
-            {e.label}: {n ? `${n} restricted` : 'none restricted'}
-          </Button>
-        )
-      })}
-    </div>
-  )
+/** Field access (P1.4 §7) on a role's or a unit's matrix: under each entity's name that declares fields (UX round 3
+ *  L4), "Fields: n restricted", a button opening its Fields side panel. */
+export function withFieldsButtons(view: AccessView, read: AccessRead, fields: Fields, onOpen: (rt: string) => void): AccessView {
+  const ents = new Map(read.modules.flatMap((m) => m.entities).filter((e) => e.fields?.length).map((e) => [`e:${e.record_type}`, e]))
+  if (!ents.size) return view
+  const add = (rows: MatrixRow[]): MatrixRow[] => rows.map((r) => {
+    const e = ents.get(r.id)
+    if (r.children) return { ...r, children: add(r.children) }
+    if (!e) return r
+    const n = restricted(e, fields)
+    return { ...r, note: (
+      <button type="button" onClick={() => onOpen(e.record_type)} aria-label={`${e.label} fields: ${n ? `${n} restricted` : 'none restricted'}`}
+        className="mt-0.5 rounded text-left text-xs font-normal text-primary-700 underline-offset-2 hover:underline">
+        Fields: {n ? `${n} restricted` : 'none restricted'}
+      </button>
+    ) }
+  })
+  return { ...view, rows: add(view.rows) }
 }
 
 /** One entity's fields on a role or a unit: each field's choice (Default / Hidden / Masked / Read-only / Editable),

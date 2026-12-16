@@ -46,7 +46,8 @@ export function accessRows(read: AccessRead, keep: (ref: RowRef) => boolean = ()
         const ref: RowRef = { kind: 'key', m, k }
         if (!keep(ref)) continue
         refs.set(`k:${k.key}`, ref)
-        kids.push({ id: `k:${k.key}`, label: k.key_label, content: <span style={{ paddingLeft: `${k.depth}rem` }}>{k.key_label}</span> })
+        // a block, so a wrapped label keeps its indent (UX round 3 L9)
+        kids.push({ id: `k:${k.key}`, label: k.key_label, content: <span className="block" style={{ paddingLeft: `${k.depth}rem` }}>{k.key_label}</span> })
       }
     } else {
       for (const e of m.entities) {
@@ -81,6 +82,15 @@ function Box({ state, locked, onClick }: { state: boolean | 'mixed'; locked?: bo
   )
 }
 
+/** A read-only summary's mark: ✓ given, "some" for a module's mix, — not given; where it comes from on hover, focus
+ *  or tap (the cell's words say it too). */
+function Mark({ state, from }: { state: boolean | 'mixed'; from: string | null }) {
+  const mark = state === 'mixed' ? <span className="text-xs text-neutral-600">some</span>
+    : state ? <Check aria-hidden className="h-4 w-4 text-success-700" /> : <span aria-hidden className="text-neutral-400">—</span>
+  if (!state || !from) return mark
+  return <IconHint title="From" text={from}>{mark}</IconHint>
+}
+
 const sourceWords = (s: AccessSource) => s.kind === 'direct' ? 'given directly'
   : s.kind === 'org_unit' ? `${s.role_label} via ${s.org_unit_name}` : `${s.role_label}`
 
@@ -99,13 +109,16 @@ export interface AccessMatrixProps {
   /** A tint and words per cell beside the draft's (Compare). */
   extra?: (ref: RowRef, col: ColId) => { className?: string; words?: string; node?: ReactNode } | null
   ariaLabel: string
+  /** A person's read-only summary (UX round 3 M7): plain ✓ / — marks, the sources on hover, focus or tap; no boxes,
+   *  no linked-box hints. */
+  summary?: boolean
 }
 
 /** The role screen's matrix (role-management-ux.md §1–§3): per entity, a key box per verb (shared keys linked), the
  *  rows of View, Edit, Delete and Export as chips (p1-2-data-rules.md §3.3: each of the last three narrows View; Create
  *  follows Edit), More per module, and the Security & system keys; module rows roll their entities up. Space gives or
  *  takes the cell's keys (a module's: every one you may), Enter opens its chip. Read-only for a person or a unit's keys. */
-export function AccessMatrix({ read, types, idx, draft, onDraft, onOpenPanel, refusals = [], view, extra, ariaLabel }: AccessMatrixProps) {
+export function AccessMatrix({ read, types, idx, draft, onDraft, onOpenPanel, refusals = [], view, extra, ariaLabel, summary }: AccessMatrixProps) {
   const [openChip, setOpenChip] = useState<string | null>(null)
   const keysEditable = !!onDraft && !read.locks.keys
   // The matrix needs every column: in a record sheet it opens full width (the person's own width comes back after).
@@ -154,7 +167,7 @@ export function AccessMatrix({ read, types, idx, draft, onDraft, onOpenPanel, re
       if (groupOnly(ref) && keysEditable) parts.push(SYSTEM_GROUP_WORDS)
       if (ref.kind === 'entity' && c !== 'access' && c !== 'more') {
         const cell = ref.e.cells[c as Verb]!
-        if (cell.shared_with?.length || (idx.get(cell.key)?.boxes ?? 0) > 1) parts.push(linkWords(cell.key).replace(/\.$/, ''))
+        if (!summary && (cell.shared_with?.length || (idx.get(cell.key)?.boxes ?? 0) > 1)) parts.push(linkWords(cell.key).replace(/\.$/, ''))
         const action = actionOf(c)
         if (isGiven(idx, draft, cell.key)) {
           if (action && hasScope(ref.e, action)) parts.push(`rows: ${rowsWords(ref.e, action)}`)
@@ -178,10 +191,15 @@ export function AccessMatrix({ read, types, idx, draft, onDraft, onOpenPanel, re
     const keys = keysAt(ref, colId)
     const x = extra?.(ref, colId)
     if (colId === 'more' && ref.kind === 'module' && keys.length) return <More m={ref.m} {...{ idx, draft, keysEditable, toggle, openChip, setOpenChip }} />
+    // a key of the Security & system group has no row verbs: one "—" (View), not six (UX round 3 L10)
+    if (ref.kind === 'key' && colId !== 'access') return colId === 'view' ? <span className="text-neutral-400">—</span> : null
     if (!keys.length) return <span className="text-neutral-400">—</span>
     const s = stateOf(keys)
     const lockedAll = keys.every((k) => !isGiven(idx, draft, k) && !mayGive(idx, k))
-    const box = <Box state={s} locked={lockedAll || !keysEditable || groupOnly(ref)} onClick={keysEditable && !groupOnly(ref) ? () => toggle(keys) : undefined} />
+    const entityCell = ref.kind === 'entity' && colId !== 'access' && colId !== 'more' ? ref.e.cells[colId as Verb] : null
+    const box = summary
+      ? <Mark state={s} from={entityCell?.sources?.length ? `From ${entityCell.sources.map(sourceWords).join(', ')}` : null} />
+      : <Box state={s} locked={lockedAll || !keysEditable || groupOnly(ref)} onClick={keysEditable && !groupOnly(ref) ? () => toggle(keys) : undefined} />
     if (ref.kind !== 'entity' || colId === 'access') {
       const lockText = ref.kind === 'key' ? ref.k.lock?.message ?? 'You may not give this key.' : 'You may not give these keys.'
       return (
@@ -231,7 +249,7 @@ export function AccessMatrix({ read, types, idx, draft, onDraft, onOpenPanel, re
     return (
       <span className={cn('flex min-w-0 items-center gap-1.5', compact && 'flex-wrap')}>
         {box}
-        {cell.shared_with?.length || (idx.get(cell.key)?.boxes ?? 0) > 1
+        {!summary && (cell.shared_with?.length || (idx.get(cell.key)?.boxes ?? 0) > 1)
           ? <IconHint title="Linked boxes" text={linkWords(cell.key)}><Link2 aria-hidden className="h-3 w-3 text-neutral-500" /></IconHint> : null}
         {cell.lock && !on && onDraft && <IconHint title="Locked" text={cell.lock.message}><Lock aria-hidden className="h-3 w-3 text-neutral-500" /></IconHint>}
         {rows}

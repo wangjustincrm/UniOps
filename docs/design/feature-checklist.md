@@ -77,13 +77,13 @@ required marks on read-only fields), L2 (a record without the write key says why
 
 | Row | Status | Where |
 |---|---|---|
-| M7: a read-only PersonAccess without the editable matrix chrome | later | UX round 3 |
-| L3: the explainer's doubled wording "None: gives no rows" | later | UX round 3 |
-| L4: the Fields button placed under its entity | later | UX round 3 |
-| L5: labels wrap when the side panel is open | later | UX round 3 |
-| L6: a manager hint, and "Status Live" | later | UX round 3 |
-| L7: "No grants yet" should say "No history yet" | later | UX round 3 |
-| L8: a shorter explainer intro | later | UX round 3 |
-| L9, L10: the security-row indent and the repeated dashes (repeats from 12-15) | later | UX round 3 |
+| M7: a read-only PersonAccess without the editable matrix chrome (plain ✓ / — marks, the source on hover, focus or tap) | done | UX round 3 |
+| L3: the explainer's doubled wording "None: gives no rows" (now "Contacts editor gives no rows to delete") | done | UX round 3 |
+| L4: the Fields button placed under its entity (in the entity's row) | done | UX round 3 |
+| L5: labels wrap when the side panel is open (a minimum label width; the grid scrolls) | done | UX round 3 |
+| L6: a manager hint, and "Status Live" (now "Active") | done | UX round 3 |
+| L7: "No grants yet" should say "No history yet" | done | UX round 3 |
+| L8: a shorter explainer intro | done | UX round 3 |
+| L9, L10: the security-row indent and the repeated dashes (repeats from 12-15; one "—" per key row) | done | UX round 3 |
 | M6 in full: a network chooser in the explainer ("if Ray connects from outside") | later | UX round 3 |
 | H2, M1, M2, M5 and M7 from the 12-15 review | recheck | ux §7 |

@@ -1120,8 +1120,8 @@ async def explain(svc: Any, user_id: int, record_type: str, record_id: int, acti
                 why = _block_state(x, g.zones)
                 if why is None and x.mode == "all":
                     admits = True
-                elif why is None and x.mode == "none":
-                    admits, why = False, "None: gives no rows"
+                elif why is None and x.mode == "none":  # said once (UX round 3 L3): "gives no rows to delete"
+                    admits, why = False, f"gives no rows to {CELL_VERB[cell]}"
                 elif why is None:
                     misses = why_not(x.condition, model, fields, b, row)
                     admits = not misses
@@ -1146,7 +1146,8 @@ async def explain(svc: Any, user_id: int, record_type: str, record_id: int, acti
             src["why"] = "its View rows do not include it"
         src["admits"] = ok
         if not ok:
-            reasons += [f"{where}: {x['why']}" for x in src["blocks"] if x["why"]][:1] or [f"{where}: {src.get('why')}"]
+            reasons += [f"{where} {x['why']}" if x["why"].startswith("gives no rows") else f"{where}: {x['why']}"
+                        for x in src["blocks"] if x["why"]][:1] or [f"{where}: {src.get('why')}"]
     who_not = f"{person.display_name} does not {verb} this {label.lower()}"
     if sees:
         by = next((x["name"] for x in out["sources"] if x["admits"]), "a rule")
@@ -1181,3 +1182,4 @@ async def explain_field(svc: Any, person: Any, rt: RecordType, name: str, zones:
 
 VERB_WORDS = {"read": "see", "write": "edit", "delete": "delete", "export": "export"}
 ACTION_CELL = {"write": "edit", "delete": "delete", "export": "export"}
+CELL_VERB = {"view": "see", "edit": "edit", "delete": "delete", "export": "export"}

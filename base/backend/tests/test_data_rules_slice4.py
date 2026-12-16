@@ -225,6 +225,19 @@ async def test_the_explainer_resolves_the_unit_that_gives_the_role_on_a_refusal(
     assert e["sees"] is True                                                                  # admit
 
 
+async def test_a_none_block_is_said_once(app, http):
+    """UX round 3 L3: "Writer gives no rows to delete", not "Writer: None: gives no rows"."""
+    view = f"{P}/identity/roles/{await role_id(app, 'writer')}/data-rules/{T}/read"
+    await ok(await http.put(view, headers=who("ava"), json={"mode": "all", "reason": "t"}))
+    cell = f"{P}/identity/roles/{await role_id(app, 'writer')}/data-rules/{T}/delete"
+    await ok(await http.put(cell, headers=who("ava"), json={"mode": "none", "reason": "t"}))
+    e = await ok(await explain(http, app, "wes", "Ottawa", "delete"))
+    assert e["sees"] is False and e["summary"].endswith("Writer gives no rows to delete"), e["summary"]  # deny
+    assert "None:" not in e["summary"]
+    await ok(await http.put(cell, headers=who("ava"), json={"mode": "same", "reason": "t"}))
+    assert (await ok(await explain(http, app, "wes", "Ottawa", "delete")))["sees"] is True               # admit
+
+
 async def test_the_explainer_names_a_not_a_window_a_zone_and_an_action(app, http):
     await ok(await read_cell(http, app, {"not": dr.OTTAWA}))
     e = await ok(await explain(http, app, "ray", "Ottawa"))

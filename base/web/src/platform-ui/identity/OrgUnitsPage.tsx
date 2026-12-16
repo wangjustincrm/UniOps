@@ -86,6 +86,9 @@ function Members({ client, unitId, live, history, active }: {
   return (
     <Stack gap={3}>
       <LocalTable<OrgUnitMemberGrant> ariaLabel="Members" columns={columns} rows={live} rowKey={(r) => r.id} emptyTitle="No members" />
+      {active && live.length > 0 && (
+        <Text size="xs" tone="muted">A manager sees their team&apos;s records through &quot;My team&quot; rules.</Text>
+      )}
       {active && (
         <Cluster gap={2}>
           <Select aria-label="Person to add" value={pick} placeholder="Add a person…" className="w-64" options={options} onChange={setPick} />

@@ -17,7 +17,7 @@ const ACTIONS: { value: ScopeAction; label: string }[] = [
 /** "Why can't X see this?" (P1.2 §10): pick a person (and the action), and the server says, per source of the
  *  permission, its rows and the first part that is false with the values it compared. Asked of a record you see,
  *  about a person whose permissions you all hold (identity.users.read + identity.data_rules.read); its refusals are
- *  said in the dialog. Judged from your connection's network. */
+ *  said in the dialog. Judged from your connection's network, said as the person's. */
 export function ExplainDialog({ client, recordType, recordId, recordName, fields, onOpenChange }: {
   client: IdentityClient
   recordType: string
@@ -36,7 +36,7 @@ export function ExplainDialog({ client, recordType, recordId, recordName, fields
   const [answer, setAnswer] = useState<DataExplanation | null>(null)
   return (
     <FormDialog open onOpenChange={onOpenChange} title={`Who can see ${recordName ?? 'this record'}?`}
-      description="Pick a person: you see whether they may see (or edit, delete, export) it, and why, per role or unit that gives them the permission.">
+      description="Choose a person and an action to see whether they can, and why.">
       <Stack gap={3}>
         <Cluster gap={2}>
           <Select aria-label="Person" value={person} placeholder="Choose a person…" className="w-56"

@@ -86,6 +86,7 @@ describe("a unit's managers", () => {
     const ava = within(members).getByText('Ava (ava)').closest('tr')!
     await waitFor(() => expect(within(ava).getByRole('button', { name: /Make manager/ })).toHaveAttribute('aria-disabled', 'true'))  // deny
     expect(within(members).getByText('Max (max) · Manager')).toBeInTheDocument()
+    expect(screen.getByText('A manager sees their team\'s records through "My team" rules.')).toBeInTheDocument()  // L6
     const tom = within(members).getByText('Tom (tom)').closest('tr')!
     await act(async () => { fireEvent.click(within(tom).getByRole('button', { name: /Make manager/ })) })                         // admit
     expect(client.setOrgUnitManager).toHaveBeenCalledWith(1, 13, true)

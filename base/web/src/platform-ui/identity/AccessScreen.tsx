@@ -16,7 +16,7 @@ import { AccessMatrix, accessRows, type RowRef } from './AccessMatrix'
 import { IDENTITY_ERRORS, type AccessRead, type AccessRefusal, type DataRuleType, type IdentityClient, type ScopeAction } from './client'
 import { ACTION_VERB, EMPTY_DRAFT, VERB_LABEL, changeLines, hasScope, isGiven, isTemporary, keyIndex, scopeOf, setScope, toPatch, type ColId, type Draft, type KeyInfo } from './accessModel'
 import { ScopePanel, type PanelState } from './ScopePanel'
-import { FieldsPanel, FieldsSummary, PersonFields } from './FieldsPanel'
+import { FieldsPanel, PersonFields, withFieldsButtons } from './FieldsPanel'
 import { fieldPatch } from './fieldsModel'
 
 export interface AccessScreenSlots {
@@ -59,7 +59,7 @@ export function PersonAccess({ client, userId }: { client: IdentityClient; userI
         <Stack gap={3}>
           <Text size="sm" tone="muted">What {data.owner_label} may do, from their roles, units and own permissions. Click a rows chip to see where it comes from.</Text>
           <AccessMatrix ariaLabel={`${data.owner_label}: access`} read={data} types={types.data ?? []} idx={keyIndex(data)} draft={EMPTY_DRAFT}
-            view={accessRows(data)} />
+            view={accessRows(data)} summary />
           <PersonFields read={data} />
         </Stack>
       )}
@@ -85,7 +85,9 @@ function Screen({ client, owner, read, types, slots }: {
   const [temporaryOnly, setTemporaryOnly] = useState(false)  // §5.2: the entities with a temporary block
   const temporary = (ref: RowRef) => ref.kind === 'entity' && !!ref.e.scope
     && (['read', 'write', 'delete', 'export'] as const).some((a) => hasScope(ref.e, a) && isTemporary(scopeOf(ref.e, draft, a)))
-  const view = accessRows(read, (ref) => (!slots.keep || slots.keep(ref, { draft, read })) && (!temporaryOnly || ref.kind !== 'entity' || temporary(ref)))
+  const view = withFieldsButtons(
+    accessRows(read, (ref) => (!slots.keep || slots.keep(ref, { draft, read })) && (!temporaryOnly || ref.kind !== 'entity' || temporary(ref))),
+    read, draft.fields, (rt) => { setPanel(null); setFieldsOf(rt) })
   const entity = panel ? read.modules.flatMap((m) => m.entities).find((e) => e.record_type === panel.rt) : undefined
   const fieldsEntity = !panel && fieldsOf ? read.modules.flatMap((m) => m.entities).find((e) => e.record_type === fieldsOf) : undefined
   const type = types.find((t) => t.key === panel?.rt)
@@ -155,7 +157,6 @@ function Screen({ client, owner, read, types, slots }: {
           <AccessMatrix ariaLabel={`${read.owner_label}: access`} read={read} types={types} idx={idx} draft={draft}
             onDraft={read.owner_active ? setDraft : undefined} onOpenPanel={(rt, a) => { setFieldsOf(null); setPanel({ rt, action: a }) }} refusals={refusals} view={view}
             extra={slots.extra?.(read)} />
-          <FieldsSummary read={read} fields={draft.fields} onOpen={(rt) => { setPanel(null); setFieldsOf(rt) }} />
         </SidePanel>
       )}
       {owner === 'role' && <RoleFooter read={read} draft={draft} setDraft={setDraft} />}

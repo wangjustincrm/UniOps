@@ -72,14 +72,20 @@ describe('LoginAsDialog', () => {
 
 describe('GrantHistory', () => {
   const g = { granted_at: '2026-12-15T10:00:00Z', granted_by_name: 'Ava' }
-  it('says Live for a live grant and Revoked (when, who) once revoked, under "Status"', () => {
+  it('says Active for a live grant and Revoked (when, who) once revoked, under "Status"', () => {
     wrap(<GrantHistory label="History" what={{ id: 'what', header: 'Role', cell: ({ row }) => row.original.name }}
       rows={[{ id: 1, name: 'Clerk', ...g, revoked_at: null, revoked_by_name: null },
         { id: 2, name: 'Reader', ...g, revoked_at: '2026-12-15T11:00:00Z', revoked_by_name: 'Uma' }]} />)
     expect(screen.getByRole('columnheader', { name: 'Status' })).toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: 'Revoked' })).toBeNull()
-    expect(screen.getByText('Live')).toBeInTheDocument()
+    expect(screen.getByText('Active')).toBeInTheDocument()                    // UX round 3 L6: not "Live"
+    expect(screen.queryByText('Live')).toBeNull()
     expect(screen.getByText(/^Revoked .* · Uma$/)).toBeInTheDocument()
+  })
+  it('UX round 3 L7: no rows says "No history yet", not "No grants yet"', () => {
+    wrap(<GrantHistory label="History" rows={[]} what={{ id: 'what', header: 'Member', cell: () => '' }} />)
+    expect(screen.getByText('No history yet')).toBeInTheDocument()
+    expect(screen.queryByText('No grants yet')).toBeNull()
   })
 })
 

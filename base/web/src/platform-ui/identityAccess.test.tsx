@@ -449,7 +449,7 @@ async function optionsOf(trigger: HTMLElement) {
 describe('the Fields side panel (P1.4 slice 3)', () => {
   it('M3: a role without the Edit key shows what it yields: Read-only (no Edit key), as the person view says', async () => {
     wrap(<AccessScreen client={client({}, withFields(false))} owner="role" ownerId={3} />)
-    const panel = await openFields(/^Contact: 2 restricted/)
+    const panel = await openFields(/^Contact fields: 2 restricted/)
     const email = within(panel).getByRole('combobox', { name: 'Email' })
     expect(email).toHaveTextContent('Default: Read-only (no Edit key)')                       // deny: not "Editable"
     expect(panel).toHaveTextContent('Now: Default (Read-only: no Edit key).')
@@ -459,29 +459,30 @@ describe('the Fields side panel (P1.4 slice 3)', () => {
   })
   it('M3 admit: with the Edit key, Default is Editable', async () => {
     wrap(<AccessScreen client={client({}, withFields())} owner="role" ownerId={3} />)
-    const panel = await openFields(/^Contact: 2 restricted/)
+    const panel = await openFields(/^Contact fields: 2 restricted/)
     expect(within(panel).getByRole('combobox', { name: 'Email' })).toHaveTextContent('Default: Editable')
     expect(panel).not.toHaveTextContent('no Edit key')
   })
   it('M4: the help names Masked only when a field offers it', async () => {
     const r = withFields()
     wrap(<AccessScreen client={client({}, r)} owner="role" ownerId={3} />)
-    const panel = await openFields(/^Contact: 2 restricted/)
+    const panel = await openFields(/^Contact fields: 2 restricted/)
     expect(panel).not.toHaveTextContent('Masked: shown masked')                                // deny: none offers it
   })
   it('M4 admit: a sensitive field offers Masked, and the help says what it is', async () => {
     const r = withFields()
     r.modules[0].entities[1].fields![0].masked_allowed = true
     wrap(<AccessScreen client={client({}, r)} owner="role" ownerId={3} />)
-    const panel = await openFields(/^Contact: 2 restricted/)
+    const panel = await openFields(/^Contact fields: 2 restricted/)
     expect(panel).toHaveTextContent('Masked: shown masked, never revealed.')
   })
 
   it('replaces the legend with "n restricted" per entity that declares fields, and opens the panel', async () => {
     wrap(<AccessScreen client={client({}, withFields())} owner="role" ownerId={3} />)
-    expect(await screen.findByRole('button', { name: 'Contact: 2 restricted' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /^Company: .*restricted/ })).toBeNull()  // Company declares no fields
-    const panel = await openFields(/^Contact: 2 restricted/)
+    const btn = await screen.findByRole('button', { name: 'Contact fields: 2 restricted' })
+    expect(btn.closest('[role="rowheader"]')?.textContent).toMatch(/^Contact/)  // L4: in its entity row, not below the grid
+    expect(screen.queryByRole('button', { name: /^Company fields/ })).toBeNull()  // Company declares no fields
+    const panel = await openFields(/^Contact fields: 2 restricted/)
     expect(within(panel).getByRole('combobox', { name: 'Phone' })).toHaveTextContent('Hidden')
     expect(within(panel).getByRole('combobox', { name: 'Email' })).toHaveTextContent('Default: Editable')
   })
@@ -489,11 +490,11 @@ describe('the Fields side panel (P1.4 slice 3)', () => {
   it('a change is a change-bar line and is sent in the one save', async () => {
     const c = client({}, withFields())
     wrap(<AccessScreen client={c} owner="role" ownerId={3} />)
-    const panel = await openFields(/^Contact: 2 restricted/)
+    const panel = await openFields(/^Contact fields: 2 restricted/)
     expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull()               // deny: nothing yet
     await chooseOption(within(panel).getByRole('combobox', { name: 'Phone' }), 'Default: Editable')
     expect(bar()).toHaveTextContent('Contact › Phone: Hidden → Default')                       // admit
-    expect(screen.getByRole('button', { name: 'Contact: 1 restricted' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Contact fields: 1 restricted' })).toBeInTheDocument()
     await saveWith('phones back')
     expect(c.changeRoleAccess).toHaveBeenCalledWith(3, { reason: 'phones back', base_version: 3,
       fields: [{ record_type: 'contacts.contact', field: 'phone', level: null }] })
@@ -501,7 +502,7 @@ describe('the Fields side panel (P1.4 slice 3)', () => {
 
   it('choices above your own level are disabled with the reason; a level above yours is locked', async () => {
     wrap(<AccessScreen client={client({}, withFields())} owner="role" ownerId={3} />)
-    const panel = await openFields(/^Contact: 2 restricted/)
+    const panel = await openFields(/^Contact fields: 2 restricted/)
     expect(await optionsOf(within(panel).getByRole('combobox', { name: 'Phone' })))              // admit: yours Editable
       .toEqual(['Default: Editable', 'Hidden', 'Read-only', 'Editable'])
     expect(await optionsOf(within(panel).getByRole('combobox', { name: 'Company' })))            // deny above Read-only
@@ -518,7 +519,7 @@ describe('the Fields side panel (P1.4 slice 3)', () => {
         message: 'Contact › Company: you see it read-only yourself' }] } } } })
     const c = client({ changeRoleAccess: vi.fn(async () => { throw refused }) }, withFields())
     wrap(<AccessScreen client={c} owner="role" ownerId={3} />)
-    const panel = await openFields(/^Contact: 2 restricted/)
+    const panel = await openFields(/^Contact fields: 2 restricted/)
     await chooseOption(within(panel).getByRole('combobox', { name: 'Phone' }), 'Read-only')
     await chooseOption(within(panel).getByRole('combobox', { name: 'Company' }), 'Read-only')
     await saveWith('try it')
@@ -545,5 +546,33 @@ describe("a person's fields (P1.4 slice 3)", () => {
     expect(row('Email')).toHaveTextContent('Office desk (Edit key): Editable, not from here (only from intranet)')
     expect(row('Email')).toHaveTextContent('EmailRead-onlyContacts reader (View key): Visible; no Edit key, so read-only')
     expect(row('Email')).not.toHaveTextContent('Contacts reader (View key): Editable')  // the server's words, not the raw level
+  })
+})
+
+describe('UX round 3 later rows', () => {
+  it("a person's matrix is a summary: plain marks with the source, no linked-box chrome (M7)", async () => {
+    const r = read({ owner: 'user', owner_id: 7, owner_label: 'Ray Reader' })
+    r.modules[0].entities[1].cells.view = { ...r.modules[0].entities[1].cells.view!, given: true,
+      sources: [{ kind: 'role', role_label: 'Contacts reader', role_zone: null }] }
+    wrap(<PersonAccess client={client({}, r)} userId={7} />)
+    const grid = await screen.findByRole('grid', { name: 'Ray Reader: access' })
+    const view = cell(/^Contact, View: given/)
+    expect(within(grid).queryAllByRole('gridcell', { name: /Ticking one/ })).toHaveLength(0)
+    expect(within(view).getByRole('button', { name: 'From' })).toBeInTheDocument()
+    expect(within(grid).queryAllByRole('button', { name: 'Linked boxes' })).toHaveLength(0)
+    expect(within(grid).queryAllByRole('checkbox')).toHaveLength(0)
+    expect(within(cell(/^Contact, Edit: not given/)).getByText('—')).toBeInTheDocument()
+  })
+
+  it('the role screen keeps its boxes and linked-box hints (M7 admit), a key row shows one "—" (L10) and the Fields button sits in its row (L4)', async () => {
+    wrap(<AccessScreen client={client()} owner="role" ownerId={3} />)
+    const grid = await screen.findByRole('grid', { name: 'Contacts reader: access' })
+    expect(within(grid).getAllByRole('button', { name: 'Linked boxes' }).length).toBeGreaterThan(0)
+    expect(within(grid).getAllByRole('gridcell', { name: /Ticking one/ }).length).toBeGreaterThan(0)
+    const loginAs = within(grid).getByRole('row', { name: /^Log in as/ })
+    expect(within(loginAs).getAllByText('—')).toHaveLength(1)
+    // L5: the label column keeps a minimum width; the grid scrolls rather than squeezing it
+    expect(within(grid).getAllByRole('columnheader')[0]).toHaveClass('min-w-[12rem]')
+    expect(within(grid).getByRole('rowheader', { name: /^Log in as/ })).toHaveClass('min-w-[12rem]')
   })
 })

@@ -14,10 +14,10 @@ export function GrantHistory<T extends GrantRow>({ rows, what, label }: {
   const columns: ColumnDef<T, unknown>[] = [
     what,
     { id: 'granted', header: 'Granted', cell: ({ row }) => `${formatDateTime(row.original.granted_at)} · ${row.original.granted_by_name}` },
-    // "Status: Live", or "Revoked <when> · <who>" once it is: never "Revoked: Live"
+    // "Status: Active", or "Revoked <when> · <who>" once it is: never "Revoked: Active"
     { id: 'status', header: 'Status', cell: ({ row }) => row.original.revoked_at
       ? `Revoked ${formatDateTime(row.original.revoked_at)} · ${row.original.revoked_by_name ?? ''}`
-      : <Badge variant="success">Live</Badge> },
+      : <Badge variant="success">Active</Badge> },
   ]
-  return <LocalTable<T> ariaLabel={label} columns={columns} rows={rows} rowKey={(r) => r.id} emptyTitle="No grants yet" />
+  return <LocalTable<T> ariaLabel={label} columns={columns} rows={rows} rowKey={(r) => r.id} emptyTitle="No history yet" />
 }
