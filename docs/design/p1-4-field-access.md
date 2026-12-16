@@ -1,6 +1,6 @@
 # P1.4: field access, one mechanism for which fields a person sees and changes (design note)
 
-Status: r2, **approved with fixes 2026-12-16** (F1–F4 below are in; Q1–Q12 as recommended). Slice 1 is being built. Branch `feat/base-demo`, on top of 74d4081e (P1.2
+Status: r2, **approved with fixes 2026-12-16** (F1–F4 below are in; Q1–Q12 as recommended). Slice 1 is built (§11). Branch `feat/base-demo`, on top of 74d4081e (P1.2
 complete). The order approved by the user on 2026-12-15 is P1.2 → field access (this note) → P1.3 OIDC.
 
 This note was called L2 in P1.2 (`p1-2-data-rules.md` §12). The role screen already has a place for it: the legend
@@ -362,3 +362,60 @@ Each slice is its own commit and review, with a deny and an admit per rule.
 - **Q12. Should Masked exist as a role level, or stay only as the sensitive default?** **Exist**, for sensitive paths
   only. It lets an administrator lower a role from "masked + eye" to "masked, never revealed" without taking the
   reveal key from every role.
+
+## 11. Slice 1 as built
+
+The engine, read enforcement, the admin API with no-escalation 1, 2 and 5, Login-as (§4.8, F4), the person's field
+sources, the demo seed, and the backend tests for probes 1–6, 13–16, 19 and 20. Slice 1 also carries the write refusal
+on create, update and import (F1, probe 19).
+
+- **Base, generic** (`field_access.py`): `FieldAccess` (a record capability, `access_fields={column:
+  AccessField(label, default="editable")}`). The class refuses a field that is not a column, the primary key, or a
+  system column (id, version, active, created_*, updated_*). The start check (`check_access_fields`, beside
+  `check_record_types`) refuses the record's key and its parent key, a rule field the rules need whole (role "state",
+  kind person or tree), and a masked default on a field that is not sensitive. A service whose model declares access
+  fields must read through a `MaskedRead` with `masks` = the model (else `TypeError` at import).
+  - The plan reaches the answer as a private attribute the service sets on every row it reads. A row with none
+    attached (some other code path) leaves out every declared field: it fails closed.
+  - `effective(reads, writes)`: the most visible read level; editable only if the read is whole (above masked) and a
+    write-key source says editable (F1), else read-only.
+  - Read paths: the row; `/meta` (hidden left out; read-only and masked carry `editable: false`; masked is not
+    revealable); filter, sort, group, search, suggest (hidden = unknown, with the same body as a made-up field); export
+    (hidden = unknown column; masked stays masked for a holder of the reveal key); history (hidden values left out,
+    `withheld` counts them); reveal (masked: 403 `field_access.denied`; hidden: as not sensitive).
+  - Q8, for everyone: a sensitive or masked field takes only `eq` / `in` and whole-value search; sort, group, suggest
+    and partial operators answer as unknown.
+  - Writes: `check_writes` on create, update and each import row. A value sent unchanged passes; on create, empty or
+    the column default passes. Else 403 `field_access.denied` `{record_type, field, level: read_only | denied,
+    reason}` (a hidden field says `denied`, never `hidden`).
+- **Identity**: `identity_field_access` (role or unit, record type, field, level; revocable, audited; one live row per
+  owner and field). The plan is computed in identity's prepare, beside the data rules, from the sources that count
+  from here (rule 5).
+  - `PATCH /identity/roles/{id}/access` and `/org-units/{id}/access` take `fields: [{record_type, field, level |
+    null}]`; the reads carry `fields` per type (`level`, `default`, `masked_allowed`, `yours`). Rule 1 refusals go in
+    `role_access.refused` cells with `part: "field"`: `field_access.escalation` `{fields: [{record_type, field,
+    yours}]}`, and 422 `field_access.invalid`. A clone copies the levels under the same rule.
+  - Rule 2: `user_role.field_escalation`, `org_unit_member.field_escalation`, `org_unit_role.field_escalation`, and
+    `org_unit.move_field_escalation` for a move (after its row check; no test of its own yet). The other three run
+    before the row check, so the field code is the one given.
+  - Login-as: `impersonation.field_escalation` `{fields}`, read and write sides compared with the F1 clamp (F4).
+  - `GET /identity/users/{id}/access`: per type, each field's level and its sources (`key: read | write`, role or
+    unit, zone, `counts_here`, level).
+- **Demo**: Contact declares phone, email, company and city. Seeded once: the Contacts reader's Phone Hidden, the
+  Contacts editor's Email Read-only. Fay Fields holds a new role **Field delegate** with Phone Hidden. Its keys are
+  contacts.read, contacts.manage, identity.users.read / roles / impersonate, identity.roles.read and
+  identity.data_rules.read / manage, plus View All.
+- **Deviations and limits**:
+  1. Fay holds "Field delegate", not "Contacts reader plus identity keys" (§8). Granting Contacts editor (probe 14)
+     needs every key of it (R3), and a second role giving contacts.read would show her Phone (most visible wins).
+     Because of that, Fay holds identity.users.impersonate besides the Impersonator role (Q9's "only Ivy" no longer
+     holds). Nobody can grant Field delegate on the screens: the administrator lacks that key.
+  2. The demo's contact search now includes phone, so probe 4's admit (Ava finds it) holds.
+  3. With Email Read-only, Eve cannot create a contact (email is required). That is the rule as written; slice 2's
+     form will show it.
+  4. A clone sets each copied level as rule 1 does, starting from the default. A delegate who sees a field hidden
+     cannot clone a role that sets it, even to hidden.
+  5. Not built yet: `derived_from` for computed columns; record files and refs gated by level; totals over a hidden
+     money field; custom `Resource.detail` schemas; the audit log page and the request-log reader (none in base
+     yet).
+  6. A saved view sorting or grouping on a sensitive field now answers 422 (Q8).
