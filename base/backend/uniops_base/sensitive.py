@@ -26,7 +26,7 @@ import re
 from collections.abc import Callable, Mapping
 from typing import Any, ClassVar, Literal
 
-from pydantic import BaseModel, SerializationInfo, SerializerFunctionWrapHandler, model_serializer
+from pydantic import BaseModel, PrivateAttr, SerializationInfo, SerializerFunctionWrapHandler, model_serializer
 
 from uniops_base.errors import InvalidInput
 
@@ -185,14 +185,18 @@ def mask_parameters(service_name: str | None, parameters: Any) -> Any:
 
 
 class MaskedRead(BaseModel):
-    """A read schema of a model with sensitive paths: every answer (JSON) carries them masked."""
+    """A read schema of a model with sensitive paths: every answer (JSON) carries them masked. And of a model with
+    field access (field_access.py, P1.4): every answer leaves out the fields hidden from the person, by the plan the
+    service attached to the row (none attached: every declared field left out — fail closed)."""
     masks: ClassVar[type | None] = None
+    _field_plan: dict[str, str] | None = PrivateAttr(default=None)
 
     @model_serializer(mode="wrap")
     def _masked(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo) -> Any:
         data = handler(self)
         if info.mode_is_json() and type(self).masks is not None:
-            data = mask_paths(data, sensitive_of(type(self).masks))
+            from uniops_base.field_access import drop_hidden
+            data = drop_hidden(mask_paths(data, sensitive_of(type(self).masks)), type(self).masks, self._field_plan)
         return data
 
 

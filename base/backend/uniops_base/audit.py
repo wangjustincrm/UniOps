@@ -63,6 +63,8 @@ class AuditEntryRead(BaseModel):  # one entry of a record's history (GET /{id}/a
     before: dict[str, Any] | None
     after: dict[str, Any] | None
     reason: str | None
+    # P1.4: how many fields of the change are hidden from the reader (left out of before / after)
+    withheld: int = 0
 
 
 # Columns the trail fills itself; recording them as "changes" is noise.

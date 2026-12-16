@@ -34,6 +34,7 @@ from uniops_base.clock import clock
 from uniops_base.errors import BusinessError, NotFound
 from uniops_base.identity.access import PERSON_BY_ID
 from uniops_base.identity.data_rules import check_login_as_rows
+from uniops_base.identity.field_access import check_login_as_fields
 from uniops_base.identity.models import Impersonation, User
 from uniops_base.identity.permissions import USERS_IMPERSONATE
 from uniops_base.security import SecurityEvent
@@ -162,6 +163,7 @@ class ImpersonationService(Service):
             raise BusinessError("impersonation.escalation", "this person holds permissions you do not hold",
                                 {"keys": sorted(stronger)}, status_code=403)
         await check_login_as_rows(self.s, as_target)  # and no rows past your own (P1.2 §3.7)
+        await check_login_as_fields(self.s, as_target)  # and no fields past your own (P1.4 §4.8)
         now = clock().now()
         row = Impersonation(actor_user_id=actor.user_id, actor_name=actor.name, target_user_id=target.user_id,
                             target_name=target.display_name, reason=reason.strip(), started_at=now,

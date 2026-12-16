@@ -196,6 +196,8 @@ class BaseApp:
         problems = validate_record_types(record_types_of(), self.permissions.keys())
         from uniops_base.data_rules import check_relations  # the related fields of data rules (P1.2 §4, §6)
         problems += check_relations()
+        from uniops_base.field_access import check_access_fields  # declared access fields (P1.4 §2)
+        problems += check_access_fields()
         if problems:
             raise RuntimeError(f"{self.name} record types: " + "; ".join(problems))
 

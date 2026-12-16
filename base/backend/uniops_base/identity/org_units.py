@@ -114,6 +114,9 @@ class OrgUnitTree(TreeService):
             gained = set(new_above) - set(ancestor_ids(unit, including_self=False)) - {node_id}
             await check_rows(self.s, roles=after - before, units=gained, code="org_unit.move_data_escalation",
                              what="this move")
+            from uniops_base.identity.field_access import check_fields  # P1.4 §6: and the fields they show
+            await check_fields(self.s, roles=after - before, units=gained, code="org_unit.move_field_escalation",
+                               what="this move")
         return await super().move(node_id, parent_id)
 
     async def _guard_members(self, node_id: int) -> None:

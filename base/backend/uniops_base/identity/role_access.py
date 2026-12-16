@@ -37,6 +37,8 @@ from uniops_base.data_rules import rule_types
 from uniops_base.errors import BusinessError, NotFound
 from uniops_base.identity.access import counts_from, key_sources
 from uniops_base.identity.data_rules import DataRuleService, _block_out
+from uniops_base.identity.field_access import owner_fields, person_fields, set_level
+from uniops_base.field_access import access_fields_of, access_types, masked_allowed
 from uniops_base.identity.models import (DataRule, OrgUnit, OrgUnitMember, OrgUnitRole, Role, RolePermission, User,
                                          UserRole)
 from uniops_base.identity.org_units import keys_of_roles
@@ -161,7 +163,7 @@ class RoleAccessService(Service):
         return cell
 
     async def _matrix(self, given: set[str], keys_lock: dict[str, str] | None, scope_of: Callable[[Entity], Any],
-                      sources: Any = None) -> list[dict[str, Any]]:
+                      sources: Any = None, fields_of: Callable[[Entity], Any] | None = None) -> list[dict[str, Any]]:
         """The modules with their entities' cells, More, and the Security & system groups at the end."""
         ro = keys_lock is not None
         used = {k for e in self.entities for k in e.keys.values() if k}
@@ -190,8 +192,11 @@ class RoleAccessService(Service):
                     cell = await self._key_cell(k, k in given, keys_lock if ro else None, sources)
                     cell["shared_with"] = [v for v in VERBS if v != verb and e.keys[v] == k]
                     cells[verb] = cell
-                rows.append({"record_type": e.key, "label": e.label, "children": list(e.children),
-                             "cells": cells, "scope": await scope_of(e)})
+                row = {"record_type": e.key, "label": e.label, "children": list(e.children),
+                       "cells": cells, "scope": await scope_of(e)}
+                if fields_of is not None and e.key in access_types():
+                    row["fields"] = fields_of(e)  # P1.4: the type's access fields and their levels here
+                rows.append(row)
             modules.append({"name": name, "label": label, "system": name in SYSTEM_GROUPS, "entities": rows,
                             "more": more})
         return modules + system
@@ -241,6 +246,40 @@ class RoleAccessService(Service):
                     "actions": actions}
         return scope_of
 
+    async def _owner_fields(self, kind: str, owner_id: int, show: bool) -> Callable[[Entity], Any] | None:
+        """P1.4: per entity with access fields, each field's own level here (None: Default), its default, whether it may
+        be masked, and your own level (what you may set up to)."""
+        if not show:
+            return None
+        mine = await owner_fields(self.s, kind, owner_id)
+        from uniops_base.identity.field_access import _mine, my_level
+        checked, plans = _mine(self.s)
+
+        def fields_of(e: Entity) -> list[dict[str, Any]]:
+            rt = access_types()[e.key]
+            return [{"name": n, "label": af.label, "default": af.default, "level": mine.get(e.key, {}).get(n),
+                     "masked_allowed": masked_allowed(rt, n),
+                     "yours": my_level(plans, e.key, n) if checked else "editable"}
+                    for n, af in access_fields_of(rt).items()]
+        return fields_of
+
+    async def _fields(self, kind: str, owner: Any, changes: list[Any], refuse: Callable[..., None]) -> None:
+        """P1.4: each field's new level, checked as the scopes are (identity.data_rules.manage, not your own role or
+        unit, a live owner) and by set_level (§6.1)."""
+        if not changes:
+            return
+        lock = await self._owner_scope_lock(kind, owner)
+        for fc in changes:
+            where = {"part": "field", "record_type": fc.record_type, "field": fc.field}
+            if lock is not None:
+                code = "auth.forbidden" if lock["code"] == "no_manage" else lock["code"]
+                refuse(where, BusinessError(code, lock["message"], {}, status_code=403 if code != "retired" else 422))
+                continue
+            try:
+                await set_level(self.s, self.actor, kind, owner.id, fc.record_type, fc.field, fc.level)
+            except BusinessError as e:
+                refuse(where, e)
+
     async def _role(self, role_id: int, *, lock: bool = False) -> Role:
         q = select(Role).where(Role.id == role_id)
         if lock:
@@ -269,7 +308,8 @@ class RoleAccessService(Service):
         given = set(await _live_role_keys(self.s, role.id))
         locks = await self._role_locks(role)
         show = await may(self.uow, DATA_RULES_READ)
-        modules = await self._matrix(given, locks["keys"], await self._owner_scopes("role", role, show))
+        modules = await self._matrix(given, locks["keys"], await self._owner_scopes("role", role, show),
+                                     fields_of=await self._owner_fields("role", role.id, show))
         return {"owner": "role", "owner_id": role.id, "owner_label": role.label, "owner_key": role.key,
                 "owner_active": role.active, "version": role.version, "zone": role.zone, "is_default": role.is_default,
                 "system": role.system, "zones": sorted(self.zone_names), "locks": locks, "scopes_shown": show,
@@ -293,7 +333,8 @@ class RoleAccessService(Service):
         show = await may(self.uow, DATA_RULES_READ)
         given = set(sources)
         lock = _lock("by_roles", "a unit's permissions are its roles': change the roles, or give the unit others")
-        modules = await self._matrix(given, lock, await self._owner_scopes("org_unit", unit, show), sources)
+        modules = await self._matrix(given, lock, await self._owner_scopes("org_unit", unit, show), sources,
+                                     await self._owner_fields("org_unit", unit.id, show))
         return {"owner": "org_unit", "owner_id": unit.id, "owner_label": unit.name, "owner_key": unit.code,
                 "owner_active": unit.active, "version": unit.version, "zones": sorted(self.zone_names),
                 "locks": {"keys": lock, "zone": lock, "default": lock}, "scopes_shown": show, "modules": modules,
@@ -356,7 +397,9 @@ class RoleAccessService(Service):
                     "direct_only": bool(out) and all(s["kind"] == "direct" for s in out), "actions": actions}
 
         lock = _lock("person", "a person's access is read here: change their roles, units or own permissions")
-        modules = await self._matrix(set(sources), lock, scope_of, sources)
+        theirs = await person_fields(self.s, user.user_id, here) if show else {}
+        modules = await self._matrix(set(sources), lock, scope_of, sources,
+                                     (lambda e: theirs.get(e.key, [])) if show else None)
         return {"owner": "user", "owner_id": user.id, "owner_label": user.display_name, "owner_key": user.login,
                 "owner_active": user.active, "version": user.version, "zones": sorted(self.zone_names),
                 "locks": {"keys": lock, "zone": lock, "default": lock}, "scopes_shown": show, "modules": modules,
@@ -439,7 +482,7 @@ class RoleAccessService(Service):
         changes_zone = "zone" in sent and data.zone != role.zone
         changes_default = data.is_default is not None and data.is_default != role.is_default
         add, remove = set(data.keys.add), set(data.keys.remove)
-        if not (add or remove or data.scopes or changes_zone or changes_default):
+        if not (add or remove or data.scopes or data.fields or changes_zone or changes_default):
             raise BusinessError("role_access.nothing", "nothing to change", status_code=422)
         refusals: list[dict[str, Any]] = []
 
@@ -468,6 +511,7 @@ class RoleAccessService(Service):
                                                     sc.blocks)
                     except BusinessError as e:
                         refuse({"part": "scope", "record_type": sc.record_type, "action": sc.action}, e)
+        await self._fields("role", role, data.fields, refuse)
         if changes_zone or changes_default:
             missing = await _not_held(self.uow, await _live_role_keys(self.s, role.id)) if manage else []
         if changes_zone:
@@ -511,10 +555,15 @@ class RoleAccessService(Service):
         if unit is None:
             raise NotFound("OrgUnit", unit_id)
         check_version(unit, data.base_version, "this unit")
-        if not data.scopes:
+        if not (data.scopes or data.fields):
             raise BusinessError("role_access.nothing", "nothing to change", status_code=422)
         refusals: list[dict[str, Any]] = []
         manage = await may(self.uow, DATA_RULES_MANAGE)
+
+        def refuse(where: dict[str, Any], e: BusinessError) -> None:
+            refusals.append({**where, "code": e.code, "message": str(e), "details": e.details or {},
+                             "status": e.status_code})
+        await self._fields("org_unit", unit, data.fields, refuse)
         for sc in data.scopes:
             where = {"part": "scope", "record_type": sc.record_type, "action": sc.action}
             try:
@@ -572,4 +621,13 @@ class RoleAccessService(Service):
         self.s.add_all(DataRule(role_ref=role.id, record_type=b.record_type, action=b.action, mode=b.mode,
                                 condition=b.condition, label=b.label) for b in rules)
         await self.s.flush()
+        for t, fields in (await owner_fields(self.s, "role", src.id)).items():  # P1.4: its field levels, each checked
+            for n, lv in fields.items():
+                try:
+                    await set_level(self.s, self.actor, "role", role.id, t, n, lv)
+                except BusinessError as e:
+                    raise BusinessError("role_access.refused", f"nothing was saved: {e}",
+                                        {"cells": [{"part": "field", "record_type": t, "field": n, "code": e.code,
+                                                    "message": str(e), "details": e.details or {},
+                                                    "status": e.status_code}]}, status_code=e.status_code) from e
         return {"id": role.id, "key": role.key, "label": role.label, "version": role.version}

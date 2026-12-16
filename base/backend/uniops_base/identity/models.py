@@ -221,6 +221,26 @@ class DataRule(Revocable, Audited, IdentityBase):
     label: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 
+class FieldAccessLevel(Revocable, Audited, IdentityBase):
+    """One field's level on a role or a unit (P1.4 §1.2): hidden / masked / read_only / editable, for the field of a
+    record type that declares it (field_access.py). Retire-only: a change retires the live row and adds the new one;
+    "Default" retires it and adds nothing."""
+    __tablename__ = "identity_field_access"
+    __table_args__ = (
+        CheckConstraint("(role_ref IS NULL) <> (org_unit_ref IS NULL)", name="ck_identity_field_access_one_owner"),
+        CheckConstraint("level IN ('hidden', 'masked', 'read_only', 'editable')",
+                        name="ck_identity_field_access_level"),
+        _live_unique("uq_identity_field_access_live_role", "role_ref", "record_type", "field"),
+        _live_unique("uq_identity_field_access_live_unit", "org_unit_ref", "record_type", "field"),
+    )
+
+    role_ref: Mapped[int | None] = mapped_column(Integer, ForeignKey("identity_roles.id"), nullable=True)
+    org_unit_ref: Mapped[int | None] = mapped_column(Integer, ForeignKey("identity_org_units.id"), nullable=True)
+    record_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    field: Mapped[str] = mapped_column(String(100), nullable=False)
+    level: Mapped[str] = mapped_column(String(12), nullable=False)
+
+
 class DataRuleOptIn(IdentityBase):
     """A record type that opted in to data rules: its roles' Read was seeded All then, once (§3.2)."""
     __tablename__ = "identity_data_rule_opt_ins"

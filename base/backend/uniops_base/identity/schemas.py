@@ -337,6 +337,14 @@ class ScopeChange(BaseModel):
     blocks: list[RuleBlockIn] | None = Field(default=None, max_length=20)
 
 
+class FieldChange(BaseModel):
+    """One field's new level on the owner (P1.4): hidden / masked / read_only / editable, or null for Default."""
+    model_config = ConfigDict(extra="forbid")
+    record_type: str = Field(max_length=100)
+    field: str = Field(max_length=100)
+    level: Literal["hidden", "masked", "read_only", "editable"] | None = None
+
+
 class RoleAccessChange(BaseModel):
     """A role's whole change, saved as one with one reason: keys (a delta), scopes, the zone (sent: changed; null:
     anywhere) and Default. `base_version`: the role's version the screen started from."""
@@ -345,6 +353,7 @@ class RoleAccessChange(BaseModel):
     base_version: int
     keys: ChangePermissions = ChangePermissions()
     scopes: list[ScopeChange] = Field(default_factory=list, max_length=200)
+    fields: list[FieldChange] = Field(default_factory=list, max_length=200)
     zone: Annotated[str, StringConstraints(max_length=50)] | None = None
     is_default: bool | None = None
 
@@ -354,6 +363,7 @@ class UnitAccessChange(BaseModel):
     reason: str = Field(max_length=1000)
     base_version: int
     scopes: list[ScopeChange] = Field(default_factory=list, max_length=200)
+    fields: list[FieldChange] = Field(default_factory=list, max_length=200)
 
 
 class RoleClone(BaseModel):

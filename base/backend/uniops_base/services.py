@@ -38,13 +38,16 @@ from uniops_base.commands import check_version
 from uniops_base.entities import Deactivatable, Versioned
 from uniops_base.data_filter import acting, action_words, export_cap, spec_for
 from uniops_base.errors import BusinessError, InvalidInput
+from uniops_base.field_access import (access_fields_of, attach, check_writes, hidden, level, plan_of, whole_value_only,
+                                      withhold)
 from uniops_base.options import ResourceOptions, options
 from uniops_base.query import Page, QuerySpec
 from uniops_base.record_access import RECORD_ACCESS, RecordAccess
 from uniops_base.records import record_type_of
 from uniops_base.repository import Repository, _humanise
 from uniops_base.resource import ResolvedResource, Resource, resolve
-from uniops_base.sensitive import mask_change, mask_paths, meta_of, register_parameters, reveal_permission_of, reveal_value, sensitive_of
+from uniops_base.sensitive import (MaskedRead, mask_change, mask_paths, meta_of, register_parameters,
+                                   reveal_permission_of, reveal_value, sensitive_of)
 from uniops_base.uow import Savepoint
 
 T = TypeVar("T")
@@ -116,10 +119,20 @@ class ReadOnlyService(Service, Generic[T, R]):
         super().__init_subclass__(**kw)
         if (name := cls.__dict__.get("record_type")) is not None:
             register_record_type(name, cls)
+        repo, schema = cls.__dict__.get("repo_cls"), cls.__dict__.get("read_schema")
+        if repo is not None and schema is not None and access_fields_of(repo.model):
+            # P1.4: the read schema is what leaves the hidden fields out of every answer
+            if not (isinstance(schema, type) and issubclass(schema, MaskedRead) and schema.masks is repo.model):
+                raise TypeError(f"{cls.__name__}: {repo.model.__name__} declares access fields, so its read schema "
+                                f"is a MaskedRead with masks = {repo.model.__name__}")
 
     def __init__(self, uow) -> None:
         super().__init__(uow)
         self.repo = self.repo_cls(uow)
+
+    def field_plan(self) -> Mapping[str, str]:
+        """The person's field plan for this list's record type (P1.4: {field: level} below editable)."""
+        return plan_of(self.s, self.repo_cls.model)
 
     @classmethod
     def resolved(cls) -> ResolvedResource:
@@ -161,9 +174,11 @@ class ReadOnlyService(Service, Generic[T, R]):
         if columns is not None:
             return await self._export_columns(spec, self._known_columns(columns))
         res = self.resolved()
+        gone = hidden(self.field_plan())  # P1.4: a hidden field is not a column of the export
         if res.export_headers == "labels":
-            return await self._export_columns(spec, list(res.export_fields or self._csv_export_columns()))
-        columns = list(res.export_fields or self._csv_export_columns())
+            return await self._export_columns(spec, [c for c in res.export_fields or self._csv_export_columns()
+                                                     if c not in gone])
+        columns = [c for c in res.export_fields or self._csv_export_columns() if c not in gone]
         hide = await self._export_masks()
         rows: list[list[Any]] = []
         page_no = 1
@@ -180,8 +195,12 @@ class ReadOnlyService(Service, Generic[T, R]):
         """How an export writes a column: its sensitive paths whole for whom may reveal them, masked for anyone else."""
         model = self.repo_cls.model
         paths = sensitive_of(model)
-        if not paths or await may(self.uow, reveal_permission_of(model) or ""):
+        if not paths:
             return lambda c, v: v
+        if await may(self.uow, reveal_permission_of(model) or ""):  # P1.4: a masked field stays masked even so
+            plan = self.field_plan()
+            always = {p: k for p, k in paths.items() if level(plan, p) == "masked"}
+            return (lambda c, v: mask_paths({c: v}, always)[c]) if always else (lambda c, v: v)
         return lambda c, v: mask_paths({c: v}, paths)[c]
 
     async def _authorize_export(self) -> None:
@@ -192,6 +211,7 @@ class ReadOnlyService(Service, Generic[T, R]):
 
     def _known_columns(self, columns: list[str]) -> list[str]:
         fields = {f["name"] for f in self.repo_cls.field_meta(self.read_schema) if f["in_row"]}
+        fields -= hidden(self.field_plan())
         unknown = [c for c in columns if c not in fields and c not in self.resolved().computed]
         if unknown:
             raise InvalidInput("export.unknown_column", f"this list cannot export {', '.join(unknown)}",
@@ -253,6 +273,7 @@ class ReadOnlyService(Service, Generic[T, R]):
         rows = [self.to_read(e) for e in entities]
         if rows:
             await self.enrich(rows, entities)
+            attach(rows, self.field_plan())  # P1.4: each row is written by the person's plan (MaskedRead)
         return rows
 
     async def _read_one(self, entity: T) -> R:
@@ -312,8 +333,14 @@ class ReadOnlyService(Service, Generic[T, R]):
             select(trail).where(trail.entity == self.repo_cls.model.__tablename__, trail.entity_id == str(id))
             .order_by(trail.at.desc(), trail.id.desc()).limit(options(ResourceOptions).history_entries))).scalars().all()
         table = self.repo_cls.model.__tablename__  # personal data in a change: masked (platform/sensitive.py)
-        return [AuditEntryRead.model_validate(r).model_copy(update={"before": mask_change(table, r.before),
-                                                                     "after": mask_change(table, r.after)}) for r in rows]
+        plan = self.field_plan()  # P1.4: a field hidden from the person is left out, said only as a count
+        out = []
+        for r in rows:
+            before, n1 = withhold(mask_change(table, r.before), plan)
+            after, n2 = withhold(mask_change(table, r.after), plan)
+            out.append(AuditEntryRead.model_validate(r).model_copy(update={"before": before, "after": after,
+                                                                            "withheld": max(n1, n2)}))
+        return out
 
     async def reveal(self, id: int, field: str) -> dict[str, Any]:
         """One sensitive path's real value (the "eye"): the model's reveal permission, then the record's read contract
@@ -321,9 +348,14 @@ class ReadOnlyService(Service, Generic[T, R]):
         value (crud_router saves it always)."""
         model = self.repo_cls.model
         paths = sensitive_of(model)
-        if field not in paths:
+        lv = level(self.field_plan(), field)
+        if lv == "masked":
+            raise BusinessError("field_access.denied", "you may see this field only masked",
+                                {"field": field, "level": "masked", "reason": "You may see this field only masked."},
+                                status_code=403)
+        if field not in paths or lv == "hidden":
             raise InvalidInput("sensitive.not_sensitive", f"{field!r} is not a field that can be revealed",
-                               {"field": field, "allowed": sorted(paths)})
+                               {"field": field, "allowed": sorted(set(paths) - hidden(self.field_plan()))})
         await self._authorize(reveal_permission_of(model) or "")
         rt = record_type_of(model)
         if rt is not None:
@@ -352,8 +384,17 @@ class ReadOnlyService(Service, Generic[T, R]):
         operators — from the same declaration the list query uses."""
         await self._authorize(self.read_permission)
         repo = self.repo_cls
-        denied = [n for n, key in repo.gated.items() if not await may(self.uow, key)]
-        return {"version": self.META_VERSION, "fields": repo.field_meta(self.read_schema, without=denied),
+        plan = self.field_plan()
+        denied = [n for n, key in repo.gated.items() if not await may(self.uow, key)] + sorted(hidden(plan))
+        whole = whole_value_only(repo.model, plan)
+        fields = repo.field_meta(self.read_schema, without=denied)
+        for f in fields:  # P1.4 §4.3: a sensitive or masked field: whole value only, never sorted or grouped
+            if f["name"] in whole:
+                f.update(sortable=False, groupable=False,
+                         operators=[o for o in f.get("operators", []) if o in ("eq", "in")])
+            if level(plan, f["name"]) in ("read_only", "masked"):
+                f["editable"] = False
+        return {"version": self.META_VERSION, "fields": fields,
                 "searchable": bool(repo.search_fields), "default_sort": list(repo.default_sort),
                 "client_columns": list(repo.client_columns),
                 "views": [p.as_dict() for p in repo.presets],
@@ -366,7 +407,9 @@ class ReadOnlyService(Service, Generic[T, R]):
         if not sensitive_of(model):
             return {}
         revealable = await may(self.uow, reveal_permission_of(model) or "")
-        return {"sensitive": [{**s, "revealable": revealable} for s in meta_of(model)]}
+        plan = self.field_plan()
+        return {"sensitive": [{**s, "revealable": revealable and level(plan, s["path"]) not in ("masked", "hidden")}
+                              for s in meta_of(model) if level(plan, s["path"]) != "hidden"]}
 
     async def ref_access(self) -> dict[str, dict[str, bool]]:
         """Per record type this list's fields name: whether this person may read it (the type's `read`), so a
@@ -481,6 +524,7 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
         await self._authorize(self.write_permission)
         self._reason("create")
         await self.validate_create(data)
+        check_writes(self.model, self.field_plan(), data.model_dump(exclude_unset=True))  # P1.4 §4.2
         entity = self.build(data.model_dump())
         try:
             async with self.uow.session.begin_nested():
@@ -498,6 +542,7 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
             check_version(entity, version)
         # exclude_unset: a field sent as null is cleared, an absent field is untouched.
         changes = data.model_dump(exclude_unset=True)
+        check_writes(self.model, self.field_plan(), changes, entity)  # P1.4 §4.2
         await self.before_update(entity, changes)
         await self.apply_changes(entity, changes)
         try:
@@ -571,7 +616,8 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
         reader = csv.DictReader(io.StringIO(text))
         header = reader.fieldnames or []
         versioned = issubclass(self.model, Versioned)
-        unknown = [h for h in header if h not in self._csv_export_columns()]
+        gone = hidden(self.field_plan())  # P1.4: a hidden field is a column the file may not have
+        unknown = [h for h in header if h not in self._csv_export_columns() or h in gone]
         for h in unknown:
             report.errors.append(RowIssue(0, h, "csv.unknown_column", f"unknown column {h!r}"))
         keys = self._key_columns
@@ -633,6 +679,7 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
                 if current is None:
                     data = self.create_schema.model_validate(values)
                     await self.validate_create(data)
+                    check_writes(self.model, self.field_plan(), data.model_dump(exclude_unset=True))
                     changes = data.model_dump()
                     planned.append((RowPlan(i, key, "create", None, jsonable(changes)), None, changes))
                 else:
@@ -641,6 +688,7 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
                         {k: v for k, v in values.items() if k not in keys})
                     sent = data.model_dump(exclude_unset=True)
                     changes = {k: v for k, v in sent.items() if not self._same(current, k, v)}
+                    check_writes(self.model, self.field_plan(), changes, current)
                     if changes:
                         await self.before_update(current, changes)
                     before = {k: jsonable(getattr(current, k)) for k in changes}

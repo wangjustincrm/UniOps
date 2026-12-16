@@ -36,6 +36,7 @@ from uniops_base.relative_dates import is_relative, period
 from uniops_base.data_filter import admitted
 from uniops_base.entities import SoftDeletable
 from uniops_base.errors import InvalidInput, NotFound
+from uniops_base.field_access import WHOLE_VALUE_OPS, hidden, plan_of, whole_value_only
 from uniops_base.views import Preset
 from uniops_base.records import record_type_of
 from uniops_base.tree import child_of
@@ -166,32 +167,42 @@ class Repository(Generic[T]):
             raise NotFound(self.model.__name__, id)
         return row
 
+    def _plan(self) -> Mapping[str, str]:
+        """The person's field plan (field_access.py, P1.4) for this list's record type."""
+        return plan_of(self.session, self.model)
+
     async def _admit(self, spec: QuerySpec) -> None:
-        """Refuses a query naming a gated field (`gated`) its caller may not use, as an unknown field."""
+        """Refuses a query naming a gated field (`gated`) its caller may not use, or a field hidden from them (P1.4), as
+        an unknown field; and a sensitive or masked field filtered by a part of it, sorted or grouped (§4.3, Q8)."""
         # The refusal is the very one a field the list does not have gets (same code, message and details), so a
         # caller cannot tell a gated field from a missing one.
-        denied = {n for n in self.gated if not await may(self.uow, self.gated[n])}
+        plan = self._plan()
+        denied = {n for n in self.gated if not await may(self.uow, self.gated[n])} | hidden(plan)
+        whole = whole_value_only(self.model, plan)
         for f in [*spec.scope, *spec.filters]:
-            if f.field in denied:
+            if f.field in denied or (f.field in whole and f.op not in WHOLE_VALUE_OPS):
                 raise self._unknown_filter(f.field)
         for k in spec.sort:
-            if k.field in denied:
+            if k.field in denied or k.field in whole:
                 raise self._unknown_sort(k.field)
         for k in spec.group:
-            if k.field in denied:
+            if k.field in denied or k.field in whole:
                 raise self._not_groupable(k.field)
 
     def _unknown_filter(self, field: str) -> InvalidInput:
         return InvalidInput("query.unknown_field", f"cannot filter on {field!r}",
-                            {"field": field, "allowed": sorted(set(self.filterable) - set(self.gated))})
+                            {"field": field,
+                             "allowed": sorted(set(self.filterable) - set(self.gated) - hidden(self._plan()))})
 
     def _unknown_sort(self, field: str) -> InvalidInput:
         return InvalidInput("query.unknown_field", f"cannot sort on {field!r}",
-                            {"field": field, "allowed": sorted(set(self.sortable) - set(self.gated))})
+                            {"field": field,
+                             "allowed": sorted(set(self.sortable) - set(self.gated) - hidden(self._plan()))})
 
     def _not_groupable(self, field: str) -> InvalidInput:
         return InvalidInput("query.not_groupable", f"cannot group by {field!r}",
-                            {"field": field, "allowed": [g for g in self.groupable if g not in self.gated]})
+                            {"field": field, "allowed": [g for g in self.groupable if g not in self.gated
+                                                     and g not in hidden(self._plan())]})
 
     async def list(self, spec: QuerySpec, *, open_work: bool = False) -> Page[T]:
         await self._admit(spec)
@@ -234,9 +245,10 @@ class Repository(Generic[T]):
 
     async def suggest(self, field: str, text: str = "") -> list[str]:
         """The values of a field already in the list, most used first; the same rows the list reads."""
-        if field not in self.suggestable:
+        plan = self._plan()
+        if field not in self.suggestable or field in hidden(plan) or field in whole_value_only(self.model, plan):
             raise InvalidInput("query.not_suggestable", f"no suggestions for {field!r}",
-                               {"field": field, "allowed": list(self.suggestable)})
+                               {"field": field, "allowed": [f for f in self.suggestable if f not in hidden(plan)]})
         col = self.filterable[field].column
         q = self._apply(self.base_query(), QuerySpec(), open_work=False).where(col.is_not(None), col != "")
         if text.strip():
@@ -341,8 +353,14 @@ class Repository(Generic[T]):
             text = spec.search.strip()
             pattern = f"%{_like_escape(text)}%"
             number = int(text) if text.isdigit() and len(text) <= 18 else None
+            plan = self._plan()
+            gone, whole = hidden(plan), whole_value_only(self.model, plan)
+            # a hidden field is not searched; a sensitive or masked one only by its whole value (P1.4 §4.3)
             q = q.where(or_(
-                *(getattr(self.model, f).ilike(pattern, escape="\\") for f in self.search_fields),
+                *(getattr(self.model, f).ilike(pattern, escape="\\") for f in self.search_fields
+                  if f not in gone and f not in whole),
+                *(func.lower(getattr(self.model, f)) == text.lower() for f in self.search_fields
+                  if f in whole and f not in gone),
                 *(getattr(self.model, f) == number for f in self.search_numbers if number is not None),
             ))
         for f in [*spec.scope, *spec.filters]:

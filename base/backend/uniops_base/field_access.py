@@ -1,0 +1,222 @@
+"""Field access (P1.4, docs/design/p1-4-field-access.md): which fields of a record a person sees and changes.
+This module is the generic half — what a record type declares, the levels, and how a person's plan is applied on
+every path; identity (identity/field_access.py) stores the levels per role and unit, computes a person's plan once per
+unit of work and keeps it in the data filter's context (`STATE`).
+
+A record type opts in by declaring the fields that may be restricted, in its class line (the `FieldAccess` capability):
+
+    class Contact(Record, FieldAccess, …, access_fields={"phone": AccessField("Phone"), "email": AccessField("Email")}):
+
+A field has one of four levels (§1.1), least to most: `hidden` (absent: as a field the list does not have), `masked`
+(only a sensitive path, `sensitive.declare`: masked, no eye, only whole-value filters), `read_only` and `editable`.
+Nothing set: a declared field is at its default (`editable` unless declared otherwise) — what was there before.
+
+A person's plan is `{field: level}` for the fields below `editable` (§3): the system actor, and every person where no
+policy restricts rows (no identity), have the empty plan. Every path reads `plan_of`; the read schema (`MaskedRead`)
+drops the hidden fields when it writes JSON, from the plan the service attached to each row (`attach`) — a row with
+no plan attached loses every declared field (fail closed: a path that forgot is visible, never a leak).
+
+Sensitive paths (Q8, closed for everyone): a sensitive column is filtered only on its whole value (`eq` / `in`, and
+the list's search finds it only by the whole value); never sorted, grouped, suggested or matched by a part.
+"""
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Any
+
+from uniops_base.errors import BusinessError
+from uniops_base.records import Capability, RecordType, record_type_of
+
+LEVELS = ("hidden", "masked", "read_only", "editable")
+RANK: Mapping[str, int] = MappingProxyType({lv: i for i, lv in enumerate(LEVELS)})
+STATE = "field_access"  # ScopeContext.data key: {record type: {field: level below editable}}
+WHOLE_VALUE_OPS = frozenset({"eq", "in"})  # what a sensitive (or masked) field may be filtered by (§4.3)
+NEVER = frozenset({"id", "version", "active", "created_at", "created_by", "created_by_name", "updated_at",
+                   "updated_by", "updated_by_name"})
+LEVEL_WORDS = {"hidden": "hidden", "masked": "masked", "read_only": "read-only", "editable": "editable"}
+
+
+@dataclass(frozen=True)
+class AccessField:
+    label: str
+    default: str = "editable"
+
+
+_ACCESS_MODELS: list[type] = []
+
+
+class FieldAccess(Capability):
+    """The record type opts in to field access (see the module): `access_fields={column: AccessField(...)}`."""
+
+    capability = "fields"
+    kwargs = ("access_fields",)
+
+    @classmethod
+    def configure(cls, model: type, **kw: Any) -> Any:
+        fields = kw.get("access_fields")
+        if not isinstance(fields, Mapping) or not fields:
+            raise TypeError(f"{model.__name__}: FieldAccess needs access_fields={{column: AccessField(...)}}")
+        columns = model.__mapper__.columns
+        pk = {c.key for c in model.__mapper__.primary_key}
+        for name, af in fields.items():
+            if not isinstance(af, AccessField):
+                raise TypeError(f"{model.__name__}: access field {name!r} is not an AccessField")
+            if name not in columns:
+                raise TypeError(f"{model.__name__}: access field {name!r} is not a column")
+            if name in pk or name in NEVER:
+                raise TypeError(f"{model.__name__}: access field {name!r}: the system needs it, it is never restricted")
+            if af.default not in LEVELS:
+                raise TypeError(f"{model.__name__}: access field {name!r}: default is one of {LEVELS}")
+        _ACCESS_MODELS.append(model)
+        return MappingProxyType(dict(fields))
+
+
+def access_fields_of(model_or_rt: Any) -> Mapping[str, AccessField]:
+    rt = model_or_rt if isinstance(model_or_rt, RecordType) else record_type_of(model_or_rt)
+    return rt.capabilities.get("fields", {}) if rt is not None else {}
+
+
+def access_types() -> dict[str, RecordType]:
+    out: dict[str, RecordType] = {}
+    for m in _ACCESS_MODELS:
+        rt = record_type_of(m)
+        if rt is not None:
+            out[rt.key] = rt
+    return out
+
+
+def masked_allowed(rt: RecordType, name: str) -> bool:
+    """Masked is a level only of a sensitive path (sensitive.declare)."""
+    from uniops_base.sensitive import sensitive_of
+    return name in sensitive_of(rt.model)
+
+
+def check_access_fields() -> list[str]:
+    """The start's check (§2): a declared field is not one a data rule or the system needs (a person or tree field, a
+    state field, the key), and a masked default is a sensitive path."""
+    problems: list[str] = []
+    for key, rt in access_types().items():
+        rules = rt.capabilities.get("rules", {})
+        for name, af in access_fields_of(rt).items():
+            rf = rules.get(name)
+            if name == rt.key_field or name == rt.parent_key:
+                problems.append(f"{key}: access field {name!r} is the record's key")
+            elif rf is not None and (rf.role == "state" or rf.kind in ("person", "tree")):
+                problems.append(f"{key}: access field {name!r}: a data rule needs it whole (an owner, a unit, a state)")
+            elif af.default == "masked" and not masked_allowed(rt, name):
+                problems.append(f"{key}: access field {name!r}: masked is only for a sensitive path")
+    return problems
+
+
+def defaults_of(rt: RecordType) -> dict[str, str]:
+    return {n: af.default for n, af in access_fields_of(rt).items() if af.default != "editable"}
+
+
+def effective(read_levels: Iterable[str], write_levels: Iterable[str]) -> str | None:
+    """One field's level from its sources (§1.3): the most visible among those giving the read key; Editable only if
+    a source giving the write key says so and the field is visible whole (F1: you cannot edit what you cannot see).
+    None: no source gives the read key."""
+    reads = [RANK[lv] for lv in read_levels]
+    if not reads:
+        return None
+    top = max(reads)
+    if top <= RANK["masked"]:
+        return LEVELS[top]
+    return "editable" if "editable" in set(write_levels) else "read_only"
+
+
+def plan_of(session: Any, model: Any) -> Mapping[str, str]:
+    """The acting person's plan for `model`'s record type: {field: level} for the fields below editable (§3)."""
+    from uniops_base.data_filter import CONTEXT, POLICY, _sync
+    rt = model if isinstance(model, RecordType) else record_type_of(model)
+    if rt is None or "fields" not in rt.capabilities:
+        return {}
+    ctx = _sync(session).info.get(CONTEXT)
+    if ctx is None or ctx.grant is not POLICY:
+        return {}  # the system actor; a person where no policy restricts (no identity): as rows, unrestricted
+    plans = ctx.data.get(STATE)
+    if plans is None:
+        return defaults_of(rt)
+    return plans.get(rt.key, defaults_of(rt))
+
+
+def level(plan: Mapping[str, str], name: str) -> str:
+    return plan.get(name, "editable")
+
+
+def hidden(plan: Mapping[str, str]) -> frozenset[str]:
+    return frozenset(n for n, lv in plan.items() if lv == "hidden")
+
+
+def whole_value_only(model: type, plan: Mapping[str, str]) -> frozenset[str]:
+    """The fields filtered only by their whole value, never sorted, grouped or suggested (§4.3): every sensitive
+    column (Q8) and every masked one."""
+    from uniops_base.sensitive import sensitive_of
+    return frozenset({p for p in sensitive_of(model) if "." not in p} | {n for n, lv in plan.items() if lv == "masked"})
+
+
+# ── reads ────────────────────────────────────────────────────────────────────
+PLAN_ATTR = "_field_plan"
+
+
+def attach(rows: Iterable[Any], plan: Mapping[str, str]) -> None:
+    """The plan each row is written by (MaskedRead's serializer): set by the service on every row it reads."""
+    for r in rows:
+        private = getattr(r, "__pydantic_private__", None)
+        if private is not None and PLAN_ATTR in private:
+            private[PLAN_ATTR] = dict(plan)
+
+
+def drop_hidden(data: dict[str, Any], model: type, plan: Mapping[str, str] | None) -> dict[str, Any]:
+    """A row as JSON without its hidden fields; with no plan, without any declared field (fail closed)."""
+    fields = access_fields_of(model)
+    if not fields or not isinstance(data, dict):
+        return data
+    gone = set(fields) if plan is None else hidden(plan)
+    return {k: v for k, v in data.items() if k not in gone} if gone else data
+
+
+def withhold(side: dict[str, Any] | None, plan: Mapping[str, str]) -> tuple[dict[str, Any] | None, int]:
+    """An audit side without its hidden fields, and how many were left out."""
+    if not side:
+        return side, 0
+    gone = hidden(plan)
+    kept = {k: v for k, v in side.items() if k not in gone}
+    return kept, len(side) - len(kept)
+
+
+# ── writes ───────────────────────────────────────────────────────────────────
+def denied(rt: RecordType, name: str, lv: str) -> BusinessError:
+    label = access_fields_of(rt)[name].label if name in access_fields_of(rt) else name
+    reason = (f"You may see {label} but not change it." if lv == "read_only" else
+              "You may not change this field.")
+    return BusinessError("field_access.denied", f"you may not change {label}",
+                         {"record_type": rt.key, "field": name, "level": "read_only" if lv == "read_only" else "denied",
+                          "reason": reason}, status_code=403)
+
+
+def check_writes(model: type, plan: Mapping[str, str], changes: Mapping[str, Any], stored: Any = None) -> None:
+    """§4.2: a change to a field below editable is refused (the first one named; nothing is saved). `stored`: the row
+    being changed (an unchanged value is not a change); None for a new row (a value other than empty or the column's
+    default is a change)."""
+    if not plan:
+        return
+    rt = record_type_of(model)
+    if rt is None:
+        return
+    for name in changes:
+        lv = level(plan, name)
+        if lv == "editable" or name not in access_fields_of(rt):
+            continue
+        value = changes[name]
+        if stored is not None:
+            if getattr(stored, name, None) == value:
+                continue
+        else:
+            col = model.__mapper__.columns.get(name)
+            default = getattr(getattr(col, "default", None), "arg", None) if col is not None else None
+            if value is None or value == "" or (default is not None and not callable(default) and value == default):
+                continue
+        raise denied(rt, name, lv)

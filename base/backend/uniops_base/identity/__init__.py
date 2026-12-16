@@ -15,10 +15,12 @@ the module's data filter policy: the rules of roles and units, read per unit of 
 from uniops_base.app import ModuleDef
 from uniops_base.identity.access import grants, held_keys, key_sources, principal_by_id, principal_by_login
 from uniops_base.identity.data_rules import POLICY_INSTANCE, DataRuleService, opt_in, prepare_rules
+from uniops_base.identity.field_access import prepare_fields
 from uniops_base.identity.impersonation import impersonation_resolver
 from uniops_base.identity.models import (
     DataRule,
     DataRuleOptIn,
+    FieldAccessLevel,
     IdentityBase,
     Impersonation,
     OrgUnit,
@@ -36,14 +38,26 @@ from uniops_base.identity.routes import (data_rules_router, identity_router, imp
                                          role_access_router)
 from uniops_base.identity.services import GrantService, RoleService, UserService
 
+def prepare_identity(app):
+    """What the data filter reads for a person, once per unit of work: their data rules (P1.2) and field plans
+    (P1.4)."""
+    rules, fields = prepare_rules(app), prepare_fields(app)
+
+    async def prepare(uow) -> None:
+        await rules(uow)
+        await fields(uow)
+    return prepare
+
+
 MODULE = ModuleDef(name="identity", services=(UserService, RoleService),
                    app_routers=(identity_router, org_units_router, impersonation_router, data_rules_router,
                                 role_access_router),
                    permissions=IdentityPermissions(), features=(IMPERSONATION,),
                    actor_resolvers=(impersonation_resolver,),
-                   scope_policy=POLICY_INSTANCE, scope_prepare=prepare_rules)
+                   scope_policy=POLICY_INSTANCE, scope_prepare=prepare_identity)
 
-__all__ = ["IMPERSONATION", "MODULE", "DataRule", "DataRuleOptIn", "DataRuleService", "GrantService", "IdentityBase",
+__all__ = ["IMPERSONATION", "MODULE", "DataRule", "DataRuleOptIn", "DataRuleService", "FieldAccessLevel",
+           "GrantService", "IdentityBase",
            "Impersonation", "OrgUnit", "OrgUnitMember",
            "OrgUnitRole", "Role", "RoleAccessService", "RolePermission", "RoleService", "User", "UserRole",
            "UserPermission",
