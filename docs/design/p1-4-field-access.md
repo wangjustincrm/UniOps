@@ -1,6 +1,6 @@
 # P1.4: field access, one mechanism for which fields a person sees and changes (design note)
 
-Status: r2, **approved with fixes 2026-12-16** (F1–F4 below are in; Q1–Q12 as recommended). Slice 1 is built (§11). Branch `feat/base-demo`, on top of 74d4081e (P1.2
+Status: r2, **approved with fixes 2026-12-16** (F1–F4 below are in; Q1–Q12 as recommended). Slices 1 and 2 are built (§11, §12). Branch `feat/base-demo`, on top of 74d4081e (P1.2
 complete). The order approved by the user on 2026-12-15 is P1.2 → field access (this note) → P1.3 OIDC.
 
 This note was called L2 in P1.2 (`p1-2-data-rules.md` §12). The role screen already has a place for it: the legend
@@ -418,4 +418,42 @@ on create, update and import (F1, probe 19).
   5. Not built yet: `derived_from` for computed columns; record files and refs gated by level; totals over a hidden
      money field; custom `Resource.detail` schemas; the audit log page and the request-log reader (none in base
      yet).
-  6. A saved view sorting or grouping on a sensitive field now answers 422 (Q8).
+  6. A saved view sorting or grouping on a sensitive field now answers 422 (Q8). Fixed in slice 2 (§12).
+
+## 12. Slice 2 as built
+
+Writes everywhere, `/allowed` fields, the record form, the list, Eve's New, the saved-view fix (slice 1's deviation 6),
+and probes 7–12.
+
+- **Reasons.** Identity's prepare stores, beside the plan, why each read-only or masked field is so, naming the
+  sources: "You may see Email but not change it: Contacts editor gives Email read-only." (a unit's role: "Reader
+  (through North)"; no write key: "you do not hold the key that changes a contact"). The same words are the
+  `field_access.denied` reason, the `/allowed` and `/meta` reason, and the form's. A hidden field's refusal still says
+  only "You may not change this field."
+- **Record actions** (one record or many, `bulk_actions.run_action`): the fields below editable are noted before the
+  run and compared after it. A change to one fails that record with `field_access.denied` (its savepoint undone); the
+  other records go on.
+- **`/allowed`** gains `fields: {name: {level, reason}}` for every declared field below editable (hidden: reason
+  null). Absent when there are none (Ava).
+- **`/meta`** gains `field_access` (the same map), `search_fields` (the search box's fields, never a hidden one), a
+  `reason` on read-only fields, and `capabilities.create {allowed, reason}`: refused when the write key is missing,
+  or when a field required by the create schema is below editable for this person.
+- **Views** (deviation 6): a saved view (`ViewService`) and a system view (`/meta` views) reach the person without
+  what they may not run: a hidden field anywhere; a sort, a group or a partial filter on a sensitive or masked field.
+  The rest of the view stays; a saved view so trimmed is `stale` (review and save). The stored view is unchanged; a
+  direct request naming those parts is still refused (422).
+- **Screens** (base-ui):
+  - `withFieldLevels`: a form leaves out hidden fields and shows read-only and masked ones as text, with a lock whose
+    DisabledReason gives the reason (`FieldSpec.readOnlyReason`). A form read-only as a whole only drops the hidden.
+  - CrudPage applies it to New (from `/meta`) and to a record (`/allowed`, else `/meta`).
+  - ListPage drops the columns of hidden fields (so the chooser has none); the filter panel and the sort already
+    follow `/meta` (no hidden field; a masked or sensitive one unsortable, "is" / "is one of" only).
+  - The search box's placeholder names its fields ("Search Name, Email, Company…").
+  - New stays visible but greyed with the server's reason when `capabilities.create.allowed` is false (Eve: "You
+    cannot create a contact: Email is required, and you may not set it (Contacts editor gives Email read-only).").
+- **Tests**: base `tests/test_field_access.py` (allowed, reasons, meta, create, actions, views); base-ui
+  `fieldAccess.test.tsx` (probes 11 and 12, Eve's New, a masked column); demo probes 7–10 and Eve's create.
+- **Limits**: a record action's dry run cannot know what the run will change, so it says "done" for a record the run
+  then refuses. Probe 10: email is the demo import's key, so "an import changing an email" is a row with another
+  email, i.e. a new contact, refused naming email. Gated fields in saved views still only mark the view stale (as
+  before); the trimming is for field access.
