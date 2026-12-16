@@ -10,6 +10,8 @@ import { IDENTITY_ERRORS, type DataExplanation, type IdentityClient, type ScopeA
 
 const ACTIVE_PEOPLE: QuerySpec = { page: 1, pageSize: 200, sort: [{ field: 'display_name' }], filters: [{ field: 'active', op: 'eq', value: 'true' }] }
 const LEVEL_WORDS: Record<string, string> = { hidden: 'Hidden', masked: 'Masked', read_only: 'Read-only', editable: 'Editable' }
+/** "Connects from": outside every network zone (an empty list of zones). */
+const OUTSIDE = '__outside'
 const ACTIONS: { value: ScopeAction; label: string }[] = [
   { value: 'read', label: 'see' }, { value: 'write', label: 'edit' }, { value: 'delete', label: 'delete' }, { value: 'export', label: 'export' },
 ]
@@ -34,6 +36,11 @@ export function ExplainDialog({ client, recordType, recordId, recordName, fields
   const [action, setAction] = useState<string | null>('read')
   const [field, setField] = useState<string | null>(null)
   const [answer, setAnswer] = useState<DataExplanation | null>(null)
+  // UX round 4 M6: where the person connects from; none chosen = your network now
+  const zones = useLookup(['identity', 'network'], () => client.network()).data?.zones ?? []
+  const [from, setFrom] = useState<string | null>(null)
+  const ask = async (f: string | null) => setAnswer(await client.explainDataRule(Number(person), recordType, recordId,
+    (action ?? 'read') as ScopeAction, field, f === null ? null : f === OUTSIDE ? [] : [f]))
   return (
     <FormDialog open onOpenChange={onOpenChange} title={`Who can see ${recordName ?? 'this record'}?`}
       description="Choose a person and an action to see whether they can, and why.">
@@ -42,6 +49,9 @@ export function ExplainDialog({ client, recordType, recordId, recordName, fields
           <Select aria-label="Person" value={person} placeholder="Choose a person…" className="w-56"
             options={(people.data?.items ?? []).map((p) => ({ value: String(p.id), label: p.display_name }))}
             onChange={(v) => { setPerson(v); setAnswer(null) }} />
+          <Select aria-label="Connects from" value={from} emptyLabel="Your network now" className="w-44"
+            options={[...zones.map((z) => ({ value: z, label: `The ${z}` })), { value: OUTSIDE, label: 'Outside every zone' }]}
+            onChange={(v) => { setFrom(v); if (answer && person !== null) void ask(v).catch(() => setAnswer(null)) }} />
           <Select aria-label="Action" value={action} className="w-32" options={ACTIONS}
             onChange={(v) => { setAction(v); setAnswer(null) }} />
           {fields && fields.length > 0 && (
@@ -51,8 +61,7 @@ export function ExplainDialog({ client, recordType, recordId, recordName, fields
           )}
           <ActionButton permission="identity.data_rules.read" errorMessages={IDENTITY_ERRORS} refreshes={false}
             disabled={person === null} disabledReason="Choose a person first."
-            onAction={async () => setAnswer(await client.explainDataRule(Number(person), recordType, recordId, (action ?? 'read') as ScopeAction,
-              ...(field ? [field] : [])))}>
+            onAction={() => ask(from)}>
             Explain
           </ActionButton>
         </Cluster>
@@ -98,7 +107,8 @@ export function Explanation({ answer }: { answer: DataExplanation }) {
       )}
       {/* UX round 3 M6: judged from the asker's network, said as the person's */}
       <Text size="xs" tone="muted">
-        This is the answer if {answer.person} connects from {answer.network.length ? `the ${answer.network.join(' or the ')}` : 'outside every network zone'} (your network now).
+        This is the answer if {answer.person} connects from {answer.network.length ? `the ${answer.network.join(' or the ')}` : 'outside every network zone'}
+        {!answer.network_here || answer.network_here.join() === answer.network.join() ? ' (your network now)' : ''}.
       </Text>
     </Stack>
   )

@@ -21,9 +21,11 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from sqlalchemy.orm.exc import StaleDataError
 
 from uniops_base.exceptions import ExceptionNotification, notify
+from uniops_base.human_errors import said_of_body_field
 from uniops_base.request_log import current_request_id, note_error
 
 logger = logging.getLogger(__name__)
@@ -84,8 +86,13 @@ def install_error_handlers(app: FastAPI) -> None:
         return JSONResponse(status_code=told.status_code, content=told.to_body())
 
     @app.exception_handler(RequestValidationError)
-    async def _invalid(request: Request, exc: RequestValidationError):  # noqa: ARG001
-        errors = [{"field": _field(e.get("loc", ())), "message": e.get("msg", "invalid")} for e in exc.errors()]
+    async def _invalid(request: Request, exc: RequestValidationError):
+        # a body field's error in people's words ("Price is not a number"; UX round 4 H2 for forms), pydantic's own
+        # text kept beside it as `detail`; any other error (a query or path parameter) keeps pydantic's text
+        schema = _body_schema(request)
+        errors = [{"field": _field(e.get("loc", ())),
+                   "message": said_of_body_field(e, schema) or e.get("msg", "invalid"),
+                   "detail": e.get("msg", "invalid")} for e in exc.errors()]
         first = next((e["field"] for e in errors if e["field"]), None)
         message = "; ".join(f"{e['field']}: {e['message']}" if e["field"] else e["message"] for e in errors)
         note_error("request.invalid")
@@ -109,6 +116,13 @@ def install_error_handlers(app: FastAPI) -> None:
                 "details": {"correlation_id": correlation_id},
             }},
         )
+
+
+def _body_schema(request: Request) -> type[BaseModel] | None:
+    """The pydantic model of the route's body, when it has one (for a field's example and words)."""
+    field = getattr(request.scope.get("route"), "body_field", None)
+    kind = getattr(field, "type_", None)
+    return kind if isinstance(kind, type) and issubclass(kind, BaseModel) else None
 
 
 def _field(loc: tuple | list) -> str | None:

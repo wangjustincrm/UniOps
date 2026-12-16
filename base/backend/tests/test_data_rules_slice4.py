@@ -258,6 +258,25 @@ async def test_the_explainer_names_a_not_a_window_a_zone_and_an_action(app, http
     assert e["sees"] is True
 
 
+async def test_the_explainer_answers_for_the_network_chosen(app, http):
+    """UX round 4 M6: "Connects from" — the answer if the person connects from another network than yours; the row
+    is still the one you see from yours; an unknown zone is refused."""
+    r = await http.put(f"{P}/identity/roles/{await role_id(app, 'reader')}/data-rules/{T}/read", headers=who("ava"),
+                       json={"mode": "all", "reason": "t", "blocks": [{"zones": ["intranet"]}]})
+    await ok(r)
+    body = {"user_id": await user_id(app, "ray"), "record_type": T, "record_id": app.ids["Ottawa"]}
+    url = f"{P}/identity/data-rules/explain"
+    e = await ok(await http.post(url, headers=who("ava"), json={**body, "zones": []}))
+    assert e["sees"] is False and e["network"] == [] and e["network_here"] == ["intranet"]        # deny: outside
+    assert "counts only from intranet, not from here" in e["summary"] and e["zones_known"] == ["intranet"]
+    e = await ok(await http.post(url, headers=who("ava", OUTSIDE), json={**body, "zones": ["intranet"]}))
+    assert e["sees"] is True and e["network"] == ["intranet"] and e["network_here"] == []          # admit: chosen
+    e = await ok(await http.post(url, headers=who("ava"), json=body))
+    assert e["sees"] is True and e["network"] == e["network_here"] == ["intranet"]               # default: yours
+    r = await http.post(url, headers=who("ava"), json={**body, "zones": ["moon"]})
+    assert r.status_code == 422 and r.json()["error"]["code"] == "data_rule.zone_unknown"
+
+
 async def test_the_explainer_only_for_people_your_keys_cover_and_only_rows_you_see(app, http):
     await ok(await read_cell(http, app, dr.OTTAWA, role="explainer"))
     r = await explain(http, app, "ava", "Ottawa", by="xan")

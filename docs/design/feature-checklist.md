@@ -85,7 +85,7 @@ required marks on read-only fields), L2 (a record without the write key says why
 | L7: "No grants yet" should say "No history yet" | done | UX round 3 |
 | L8: a shorter explainer intro | done | UX round 3 |
 | L9, L10: the security-row indent and the repeated dashes (repeats from 12-15; one "—" per key row) | done | UX round 3 |
-| M6 in full: a network chooser in the explainer ("if Ray connects from outside") | later | UX round 3 |
+| M6 in full: a network chooser in the explainer ("Connects from": your network now, a zone, or outside every zone) | done | UX round 3 |
 | H2, M1, M2, M5 and M7 from the 12-15 review | recheck | ux §7 |
 
 ## UX round 4 (whole-demo review at 00059405)
@@ -94,10 +94,10 @@ required marks on read-only fields), L2 (a record without the write key says why
 |---|---|---|
 | H1: the search names what it looks in (chip, hint, from `/meta` `search_fields` and `search_whole`); City and the owner's name searched (`search_related`, a label reached through a key); nothing found names what is not searched, with "Search a field" | done | UX round 4 |
 | H2: import errors in people's words by the column's label ("Row 2: Name is missing", "Email is not a valid address (name@company.com)"; `uniops_base/human_errors.py`) | done | UX round 4 |
-| H2 for the form's server errors: they come through the request handler (`request.invalid`), not the import's path | later | UX round 4 |
+| H2 for the form's server errors: a body field's 422 message in words ("Price is not a number"), pydantic's text kept as `detail`; other 422s unchanged | done | UX round 4 |
 | M1: Home lists the pages one may open (NavCards, from the menu); the keys behind "Details (for admins)" | done | UX round 4 |
 | M2: the record in the URL (ShellPage `record`: /contacts/:id is the list's own tab; open, prev / next and close change it; a reload or a link opens it); an unknown address or an unreadable id says "Not found, or you cannot see this" | done | UX round 4 |
-| M2 / M4 in a real browser (reload keeps the record; Tab and the arrows): router-level tests only so far; needs a stack this agent may not start | open | UX round 4 |
+| M2 / M4 in a real browser (reload keeps the record; Tab and the arrows): checked by the coordinator on :5199 and :5198 at 5428c4fa | done | UX round 4 |
 | M3: offline: a refresh stops, the status row says "You're offline. Showing what was loaded at <time>.", and reads again on reconnect (useRefresh) | done | UX round 4 |
 | M4: the list's rows one Tab stop (a roving tabindex): arrows, Home, End; Enter opens | done | UX round 4 |
 | M5: an empty required field says "Enter a …", a wrong value keeps the schema's message (SchemaForm, generic) | done | UX round 4 |

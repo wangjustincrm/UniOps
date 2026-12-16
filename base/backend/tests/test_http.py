@@ -102,3 +102,18 @@ async def test_a_request_the_schema_refuses_names_its_fields(http):
     assert e["details"]["field"] in {"name", "price"}
     r = await http.get("/widgets/not-a-number", headers=RO)
     assert r.status_code == 422 and r.json()["error"]["details"]["field"] == "id"
+
+
+async def test_a_form_s_field_errors_are_in_people_s_words_and_the_rest_is_kept(http):
+    """UX round 4 H2 for forms: a body field's 422 message names the field and says what is wrong; the code, the
+    fields and pydantic's own text (`detail`) stay; a path parameter's error keeps pydantic's text."""
+    r = await http.post("/widgets", json={"code": "A", "price": "lots"}, headers=RW)
+    e = r.json()["error"]
+    said = {x["field"]: x["message"] for x in e["details"]["errors"]}
+    assert said == {"name": "Name is missing", "price": "Price is not a number"}                  # admit: words
+    assert all(x["detail"] and "Input should" not in x["message"] for x in e["details"]["errors"])
+    assert any("valid" in x["detail"] or "required" in x["detail"].lower() for x in e["details"]["errors"])
+    assert e["code"] == "request.invalid" and "Name is missing" in e["message"]
+    r = await http.get("/widgets/not-a-number", headers=RO)
+    [x] = r.json()["error"]["details"]["errors"]
+    assert x["message"] == x["detail"] and "integer" in x["message"]                            # deny: not rewritten

@@ -170,12 +170,29 @@ describe('ExplainDialog', () => {
     await chooseOption(screen.getByRole('combobox', { name: 'Person' }), 'Tom')
     await chooseOption(screen.getByRole('combobox', { name: 'Action' }), 'edit')
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Explain/ })) })
-    expect(client.explainDataRule).toHaveBeenCalledWith(3, 'contacts.contact', 7, 'write')
+    expect(client.explainDataRule).toHaveBeenCalledWith(3, 'contacts.contact', 7, 'write', null, null)
     const out = await screen.findByRole('status', { name: 'Explanation' })
     expect(out).toHaveTextContent(ANSWER.summary)
     expect(out).toHaveTextContent('Reader: its View rows do not include it')
     expect(out).toHaveTextContent('View rows: Unit is under My organization units (East)')
     expect(out).toHaveTextContent('This is the answer if Ray Reader connects from the intranet (your network now).')
+  })
+
+  it('UX round 4 M6: "Connects from" asks again for the network chosen and says it; your own network says so', async () => {
+    const client = stub({ network: async () => ({ zones: ['intranet'] }),
+      explainDataRule: vi.fn(async (...a: unknown[]) => (a[5] === undefined || a[5] === null ? { ...ANSWER, network_here: ['intranet'] }
+        : { ...ANSWER, network: a[5] as string[], network_here: ['intranet'], sees: false, summary: 'Ray Reader does not see this contact. Reader counts only from intranet, not from here' })) })
+    wrap(<ExplainDialog client={client} recordType="contacts.contact" recordId={7} onOpenChange={() => {}} />)
+    await chooseOption(await screen.findByRole('combobox', { name: 'Person' }), 'Tom')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Explain/ })) })
+    let out = await screen.findByRole('status', { name: 'Explanation' })
+    expect(out).toHaveTextContent('connects from the intranet (your network now).')               // admit: default = yours
+    await chooseOption(screen.getByRole('combobox', { name: 'Connects from' }), 'Outside every zone')
+    await waitFor(() => expect(client.explainDataRule).toHaveBeenLastCalledWith(3, 'contacts.contact', 7, 'read', null, []))
+    out = await screen.findByRole('status', { name: 'Explanation' })
+    await waitFor(() => expect(out).toHaveTextContent('This is the answer if Ray Reader connects from outside every network zone.'))
+    expect(out).not.toHaveTextContent('your network now')                                         // deny: not yours
+    expect(out).toHaveTextContent('counts only from intranet, not from here')
   })
 
   it("a person holding a key you lack: the server's refusal is said, nothing explained", async () => {
@@ -204,7 +221,7 @@ describe('ExplainDialog', () => {
     await chooseOption(await screen.findByRole('combobox', { name: 'Person' }), 'Tom')
     await chooseOption(screen.getByRole('combobox', { name: 'Field' }), 'Phone')               // admit
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Explain/ })) })
-    expect(client.explainDataRule).toHaveBeenCalledWith(3, 'contacts.contact', 7, 'read', 'phone')
+    expect(client.explainDataRule).toHaveBeenCalledWith(3, 'contacts.contact', 7, 'read', 'phone', null)
     const out = await screen.findByRole('status', { name: 'Explanation' })
     expect(out).toHaveTextContent('Tom does not see Phone.')
     expect(out).toHaveTextContent('Reader (View key): Hidden')

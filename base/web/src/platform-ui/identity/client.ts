@@ -143,6 +143,8 @@ export interface ExplainSource {
 export interface DataExplanation {
   person: string; user_id: number; record_type: string; record_label: string; record_id: number; action: ScopeAction
   key: string; key_label: string; sees: boolean; network: string[]; sources: ExplainSource[]; summary: string
+  /** The asker's own network now (UX round 4 M6: `network` is the one the answer is for, chosen or this). */
+  network_here?: string[]
   /** Asked with a field (P1.4): why they see it as they do — each source's level and whether it counts from here. */
   field?: { name: string; label: string; level: string; level_words: string; summary: string
     sources: { name: string; key: 'read' | 'write'; level: string; words?: string; counts_here: boolean; role_zone: string | null }[] }
@@ -324,9 +326,10 @@ export function createIdentityClient(http: IdentityHttp) {
     setOrgUnitAttribute: (id: number, name: string, value: number | string | null) =>
       http.put<UnitAttributes>(`/identity/org-units/${id}/attributes/${name}`, { value }),
     /** Why a person can (not) see, edit, delete or export a row (asked of a row you see, of a person whose keys you hold). */
-    explainDataRule: (userId: number, recordType: string, recordId: number, action: ScopeAction = 'read', field?: string | null) =>
+    explainDataRule: (userId: number, recordType: string, recordId: number, action: ScopeAction = 'read', field?: string | null,
+      zones?: string[] | null) =>
       http.post<DataExplanation>('/identity/data-rules/explain', { user_id: userId, record_type: recordType, record_id: recordId, action,
-        ...(field ? { field } : {}) }),
+        ...(field ? { field } : {}), ...(zones ? { zones } : {}) }),
     orgUnitRoles: (id: number) => http.get<OrgUnitRoles>(`/identity/org-units/${id}/roles`),
     addOrgUnitRole: (id: number, roleId: number) => http.post<OrgUnitRoles>(`/identity/org-units/${id}/roles`, { role_id: roleId }),
     removeOrgUnitRole: (id: number, grantId: number) => http.post<OrgUnitRoles>(`/identity/org-units/${id}/roles/${grantId}/revoke`),

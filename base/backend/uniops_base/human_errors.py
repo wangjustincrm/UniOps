@@ -59,3 +59,17 @@ def human_errors(exc: ValidationError, schemas: Sequence[type[BaseModel]],
         what = extra.get("what")
         out.append((name, said(err, label, example, what if isinstance(what, str) else None)))
     return out
+
+
+def said_of_body_field(err: Mapping[str, Any], schema: type[BaseModel] | None) -> str | None:
+    """A request body's field error in people's words (a form's server-side 422; H2 for forms): "Price is not a
+    number". None for anything else (a query or path parameter, the body as a whole): that keeps pydantic's text."""
+    from uniops_base.repository import _humanise
+    loc = [str(p) for p in err.get("loc") or ()]
+    if len(loc) < 2 or loc[0] != "body":
+        return None
+    info = schema.model_fields.get(loc[1]) if schema is not None and len(loc) == 2 else None
+    extra = info.json_schema_extra if info is not None and isinstance(info.json_schema_extra, dict) else {}
+    example = info.examples[0] if info is not None and info.examples else None
+    what = extra.get("what")
+    return said(err, _humanise(loc[-1]), example, what if isinstance(what, str) else None)

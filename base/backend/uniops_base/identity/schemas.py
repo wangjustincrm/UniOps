@@ -325,6 +325,8 @@ class DataExplain(BaseModel):
     record_id: int
     action: Literal["read", "write", "delete", "export"] = "read"
     field: str | None = Field(default=None, max_length=100)  # P1.4: also why they see this field as they do
+    # Where the person connects from (UX round 4 M6): these zones ([] = outside every zone); None = your network now
+    zones: list[str] | None = Field(default=None, max_length=20)
 
 
 # ── the role screen's one matrix (role-management-ux.md) ──

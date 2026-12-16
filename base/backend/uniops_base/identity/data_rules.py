@@ -38,6 +38,7 @@ from typing import Any
 
 from sqlalchemy import func, or_, select
 
+from uniops_base.network import RequestNetwork
 from uniops_base.actors import Actor
 from uniops_base.authorization import authorize, requires
 from uniops_base.clock import clock, utc_now
@@ -838,7 +839,7 @@ class DataRuleService(Service):
 
     @requires(DATA_RULES_READ)
     async def explain(self, user_id: int, record_type: str, record_id: int, action: str = "read",
-                      field: str | None = None) -> dict[str, Any]:
+                      field: str | None = None, zones: list[str] | None = None) -> dict[str, Any]:
         """Why a person sees a row, or not (§10): per source that gives the action's key — the key and where it comes
         from, whether it counts from here, each block (its window or zone, and the first part of its condition the
         row fails, with the person's values: "Organization unit is under My organization units (East): this contact's
@@ -846,8 +847,9 @@ class DataRuleService(Service):
         (`data_rule.explain_escalation`, Q7); and you must see the row yourself (else the one 404). Their rows are
         judged from your network. `sees` is the data filter's own answer (read_state), the reasons the same
         compiler's, node by node. `field` (P1.4 §4.7): also why they see that field of it as they do — each source's
-        level and whether it counts from here."""
-        return await explain(self, user_id, record_type, record_id, action, field)
+        level and whether it counts from here. `zones` (UX round 4 M6): the answer if they connect from these network
+        zones instead ([]: outside every zone); unknown names are refused."""
+        return await explain(self, user_id, record_type, record_id, action, field, zones)
 
     @requires(DATA_RULES_READ)
     async def preview(self, kind: str, owner_id: int, record_type: str, mode: str, condition: Any,
@@ -1064,11 +1066,15 @@ def _block_state(b: DataRule, zones: frozenset[str]) -> str | None:
 
 
 async def explain(svc: Any, user_id: int, record_type: str, record_id: int, action: str,
-                  field: str | None = None) -> dict[str, Any]:
+                  field: str | None = None, zones: list[str] | None = None) -> dict[str, Any]:
     """§10, see DataRuleService.explain."""
     rt = svc._type(record_type)
     if action not in ACTIONS:
         raise BusinessError("data_rule.action_unknown", f"{action}: read, write, delete or export", status_code=422)
+    unknown = sorted(set(zones or ()) - svc.zone_names)
+    if unknown:
+        raise BusinessError("data_rule.zone_unknown", "connects from: one of the configured network zones, or none",
+                            {"zones": unknown}, status_code=422)
     await authorize(svc.uow, USERS_READ)
     person = (await svc.s.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
     if person is None:
@@ -1079,7 +1085,11 @@ async def explain(svc: Any, user_id: int, record_type: str, record_id: int, acti
     row = (await svc.s.execute(select(model).where(model.id == record_id))).scalar_one_or_none()
     if row is None:  # you see it, or it is the one 404 (§10)
         raise NotFound(rt.label, record_id)
-    actor = Actor(person.user_id, person.display_name, network=svc.actor.network)
+    here = svc.actor.network
+    # Their rows judged from your network, or from the one chosen (the row itself: you must see it from yours, above)
+    network = here if zones is None else (replace(here, zones=frozenset(zones)) if here is not None
+                                          else RequestNetwork(None, frozenset(zones)))
+    actor = Actor(person.user_id, person.display_name, network=network)
     gate = svc.uow.permissions
     g = await gather(svc.s, actor, gate)
     sees = (await read_state(svc.s, actor, gate)).conds.get((record_type, action), FALSE).admits(row)
@@ -1087,7 +1097,8 @@ async def explain(svc: Any, user_id: int, record_type: str, record_id: int, acti
     akey = action_key(rt, action)
     out = {"person": person.display_name, "user_id": person.id, "record_type": record_type, "record_label": label,
            "record_id": record_id, "action": action, "key": akey, "key_label": svc._label(akey), "sees": sees,
-           "network": sorted(g.zones), "sources": []}
+           "network": sorted(g.zones), "network_here": sorted(here.zones if here is not None else ()),
+           "zones_known": sorted(svc.zone_names), "sources": []}
     if field is not None:
         out["field"] = await explain_field(svc, person, rt, field, g.zones)
     missing = [k for k in dict.fromkeys([rt.read, akey]) if k and not g.held_keys.get(k, False)]
