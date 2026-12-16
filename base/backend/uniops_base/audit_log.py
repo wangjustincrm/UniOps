@@ -1,37 +1,51 @@
-"""The audit log's read side in the base (docs/design/audit-log.md, slice 1: the Requests tab), ≈ ABP Pro's audit log
-UI, domain-free: the module gives its tables, the base gives the keys,
-the lists and the detail.
+"""The audit log's read side in the base (docs/design/audit-log.md, slices 1–2: the Requests and Changes tabs), ≈ ABP
+Pro's audit log UI, domain-free: the module gives its tables, the base gives the keys, the lists and the details.
 
     MODULE = audit_log_module(log_model=DemoAuditLog, action_model=DemoAuditLogAction, change_model=AuditRecord)
 
-- Keys (group "Audit", §3.3): `audit.read` (the Changes tab, slice 2), its child `audit.read_all` (every change, any
-  record, deleted ones too), and `audit.requests.read` (this slice's tab: method, route, IP, status, errors, the
-  actions with their parameters).
+- Keys (group "Audit", §3.3): `audit.read` (the Changes tab), its child `audit.read_all` (every change, any record,
+  deleted ones too), and `audit.requests.read` (the Requests tab: method, route, IP, status, errors, the actions with
+  their parameters).
 - `GET /audit-logs` (+ meta, suggest): the saved requests and background scopes, newest first; presets All, Failed,
   Changed records, Background, Login-as. Never exported (who did what, with parameters).
-- `GET /audit-logs/{id}/detail`: the log, its actions (parameters masked by sensitive.py) and its entity changes. The
-  changes are named (record type, id, action, when) only to `audit.read_all`; anyone else gets their count
-  (`changes_hidden`). Before / after values come with slice 2, where row and field access apply to them.
+- `GET /audit-logs/{id}/detail`: the log, its actions (parameters masked by sensitive.py) and the changes it made
+  that the reader may see in the Changes tab (with their values); the others only counted (`changes_hidden`).
+- `GET /audit-changes` (+ meta, suggest): the Changes tab (§3.5 row access). Without `audit.read_all`, a change is
+  listed only when the reader holds its record type's read (and its parents') and the record is still visible to them
+  (the list's own data scope, as a subquery: paging and totals stay exact); a part's change follows its root
+  (`__part_of__`); a deleted record and a table that is no record type: `audit.read_all` only. Never exported.
+- `GET /audit-changes/{id}`: one change with its before / after, as the record's history shows them (§3.6): sensitive
+  paths masked, fields hidden from the reader left out and counted (`withheld`).
+- Each change names its record: its type's label, its title (`title=` of the record type; "#<id>" when there is none
+  or the reader may not see that field), and the record to link to while the reader may open it (`record`), or
+  `record_state` "deleted" / "hidden".
+- Search reaches Who, Reason and the table only, never a before / after value.
 - Login-as: `impersonator_name` on the row (who acted as `user_name`), a preset and a filter.
 """
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, field_serializer
-from sqlalchemy import select
+from sqlalchemy import String, and_, cast, false, or_, select, tuple_
 
 from uniops_base.app import ModuleDef
 from uniops_base.authorization import may, requires
+from uniops_base.data_filter import spec_for
 from uniops_base.errors import NotFound
+from uniops_base.field_access import hidden, plan_of, withhold
 from uniops_base.permissions import PermissionDefinitionProvider
-from uniops_base.query import FilterRule
+from uniops_base.query import FilterRule, Page, QuerySpec
+from uniops_base.record_access import RecordAccess
+from uniops_base.records import RECORD_TYPES, RecordType
+from uniops_base.registry import Registry
 from uniops_base.repository import Repository
 from uniops_base.resource import Resource
 from uniops_base.routes import Router
-from uniops_base.sensitive import mask, mask_parameters
+from uniops_base.sensitive import mask, mask_change, mask_parameters, sensitive_of
 from uniops_base.services import ReadOnlyService
 from uniops_base.views import Preset
 
@@ -92,15 +106,36 @@ class AuditLogActionRead(BaseModel):
         return mask_parameters(self.service_name, value)
 
 
-class ChangeNamed(BaseModel):
-    """A change of the request, named without its values (slice 1)."""
+class RecordKeyRead(BaseModel):
+    type: str
+    key: str | int
+
+
+class ChangeRead(BaseModel):
+    """One row of the Changes tab: who changed which record, when, why (no values: they are in the entry)."""
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     at: datetime
+    user_name: str
+    impersonator_name: str | None = None  # Login-as: the real person behind user_name
     action: str
     entity: str
     entity_id: str | None = None
+    reason: str | None = None
+    audit_log_id: uuid.UUID | None = None
+    record_type: str | None = None  # the record type's key (a part: its root's); None: a table that is no record type
+    record_type_label: str = ""
+    record_title: str = ""
+    record: RecordKeyRead | None = None  # where to open it: only while the reader may
+    record_state: Literal["open", "deleted", "hidden"] = "hidden"
+
+
+class ChangeEntry(ChangeRead):
+    """One change with its values, as the record's history shows them (§3.6)."""
+    before: dict[str, Any] | None = None
+    after: dict[str, Any] | None = None
+    withheld: int = 0  # fields hidden from the reader, left out of before / after
 
 
 class AuditLogDetail(AuditLogRead):
@@ -108,8 +143,8 @@ class AuditLogDetail(AuditLogRead):
     comments: Any = None
     extra: Any = None
     actions: list[AuditLogActionRead] = []
-    changes: list[ChangeNamed] = []
-    changes_hidden: int = 0
+    changes: list[ChangeEntry] = []
+    changes_hidden: int = 0  # the request's changes the reader may not see in the Changes tab
 
     @field_serializer("exceptions", when_used="json")
     def _masked_exceptions(self, value: str | None) -> str | None:
@@ -117,9 +152,170 @@ class AuditLogDetail(AuditLogRead):
         return mask("free_text", value) if value else value
 
 
-def audit_log_module(*, log_model: type, action_model: type, change_model: type, name: str = "audit") -> ModuleDef:
+@dataclass(frozen=True)
+class Target:
+    """A table of the audit trail that names a record: a record type's own rows, or a part of one (its changes follow
+    the root, §3.5)."""
+    table: str
+    model: type
+    root: RecordType
+    part_fk: str | None = None  # a part: its column that names the root
+    root_key: str = "id"  # the root's column that column names
+
+
+def targets_of(registry: Registry[str, RecordType]) -> dict[str, Target]:
+    """table → Target, for every record type of `registry` on a table and every part (`__part_of__`) of one."""
+    out: dict[str, Target] = {}
+    for key in registry.keys():
+        rt = registry.get(key)
+        if not rt.virtual:
+            out[rt.model.__tablename__] = Target(rt.model.__tablename__, rt.model, rt)
+    roots = {t.model: t.root for t in out.values()}
+    for model in {t.model for t in out.values()}:
+        for mapper in model.registry.mappers:
+            cls = mapper.class_
+            part = cls.__dict__.get("__part_of__")
+            root = roots.get(getattr(part, "root", None))
+            if root is not None and cls not in roots and isinstance(getattr(cls, "__tablename__", None), str):
+                out.setdefault(cls.__tablename__, Target(cls.__tablename__, cls, root, part.fk, part.key))
+    return out
+
+
+def _pk(model: type) -> Any:
+    (pk,) = model.__table__.primary_key.columns
+    return pk
+
+
+class Reader:
+    """What one person may see of the audit trail (§3.5): asked once per request, answers cached."""
+
+    def __init__(self, uow: Any, change: type, registry: Registry[str, RecordType]) -> None:
+        self.uow, self.change, self.registry = uow, change, registry
+        self.access = RecordAccess(registry)
+        self._targets: dict[str, Target] | None = None
+        self._reads: dict[str, bool] = {}
+
+    @property
+    def targets(self) -> dict[str, Target]:
+        if self._targets is None:  # the models are all defined by the first request
+            self._targets = targets_of(self.registry)
+        return self._targets
+
+    async def may_read_type(self, rt: RecordType) -> bool:
+        """The record type's read and its parents' (the record's read contract, record_access.py)."""
+        if rt.key not in self._reads:
+            self._reads[rt.key] = all([await may(self.uow, r.read) for r in self.access.chain(rt.key)])
+        return self._reads[rt.key]
+
+    def _visible_ids(self, t: Target) -> Any:
+        """The ids (as text, as the trail keeps them) of the rows of `t` whose record the person sees now: the list's
+        own data scope (the session's filter, and the same Specification named here)."""
+        s, root = self.uow.session, t.root.model
+        spec = spec_for(s, root)
+        if t.part_fk is None:
+            q = select(cast(_pk(root), String))
+            return q.where(spec.where(root)) if spec is not None else q
+        roots = select(getattr(root, t.root_key))
+        roots = roots.where(spec.where(root)) if spec is not None else roots
+        return select(cast(_pk(t.model), String)).where(getattr(t.model, t.part_fk).in_(roots))
+
+    async def where(self) -> Any:
+        """The Changes tab's row condition; None: every change (`audit.read_all`)."""
+        if await may(self.uow, AUDIT_READ_ALL):
+            return None
+        c = self.change
+        clauses = [and_(c.entity == t.table, c.entity_id.in_(self._visible_ids(t)))
+                   for t in self.targets.values() if await self.may_read_type(t.root)]
+        return or_(*clauses) if clauses else false()
+
+    async def tables(self) -> list[dict[str, str]]:
+        """The record types the reader may filter by (their tables, a part's under its root's label)."""
+        all_ = await may(self.uow, AUDIT_READ_ALL)
+        return [{"entity": t.table, "label": t.root.label if t.part_fk is None else f"{t.root.label} (part)"}
+                for t in self.targets.values() if all_ or await self.may_read_type(t.root)]
+
+    def side(self, e: Any, side: dict[str, Any] | None) -> tuple[dict[str, Any] | None, int]:
+        """A before / after as the record's history shows it (§3.6): masked, hidden fields left out and counted."""
+        t = self.targets.get(e.entity)
+        plan = plan_of(self.uow.session, t.model) if t is not None else {}
+        return withhold(mask_change(e.entity, side), plan)
+
+    async def _roots_of_parts(self, entities: list[Any]) -> dict[tuple[str, str | None], Any]:
+        """(part table, part id) → the root key its row names now: one query per part table on the page."""
+        ids: dict[str, set[str]] = {}
+        for e in entities:
+            t = self.targets.get(e.entity)
+            if t is not None and t.part_fk is not None and e.entity_id is not None:
+                ids.setdefault(e.entity, set()).add(e.entity_id)
+        out: dict[tuple[str, str | None], Any] = {}
+        for table, keys in ids.items():
+            t = self.targets[table]
+            pk = cast(_pk(t.model), String)
+            for part_id, root in await self.uow.session.execute(
+                    select(pk, getattr(t.model, t.part_fk)).where(pk.in_(sorted(keys)))):
+                out[(table, part_id)] = root
+        return out
+
+    async def describe(self, rows: list[ChangeRead], entities: list[Any]) -> None:
+        """Each change's record: its type, its title, whether the reader may open it — a few queries per page."""
+        s = self.uow.session
+        wanted: dict[str, list[tuple[ChangeRead, str | None]]] = {}
+        roots = await self._roots_of_parts(entities)
+        for row, e in zip(rows, entities, strict=True):
+            t = self.targets.get(e.entity)
+            if t is None:  # no record type (identity's tables, …): read_all only, named by its table
+                row.record_type_label, row.record_title = e.entity, f"#{e.entity_id}"
+                continue
+            row.record_type, row.record_type_label = t.root.key, t.root.label
+            if t.part_fk is None:
+                rid = e.entity_id
+            else:  # the part's root: from the row, or (a part since deleted) from the change itself
+                rid = roots.get((e.entity, e.entity_id), (e.after or e.before or {}).get(t.part_fk))
+            wanted.setdefault(t.root.key, []).append((row, None if rid is None else str(rid)))
+        for key, items in wanted.items():
+            rt = self.registry.get(key)
+            model, pk = rt.model, _pk(rt.model)
+            ids = sorted({rid for _, rid in items if rid is not None})
+            plan = plan_of(s, model)
+            title = rt.title if rt.title and rt.title not in hidden(plan) else None
+            cols = [cast(pk, String), model.__mapper__.columns[rt.key_field]]
+            if title:
+                cols.append(model.__mapper__.columns[title])
+            found = {r[0]: r[1:] for r in await s.execute(select(*cols).where(cast(pk, String).in_(ids)))} if ids else {}
+            table, gone = model.__tablename__, [i for i in ids if i not in found]
+            c = self.change
+            deleted = set((await s.execute(select(c.entity_id).where(
+                c.entity == table, c.action == "delete", c.entity_id.in_(gone)))).scalars()) if gone else set()
+            may_open = await self.may_read_type(rt)
+            masked = title is not None and title in sensitive_of(model)
+            for row, rid in items:
+                row.record_title = f"#{rid}" if rid is not None else ""
+                if rid in found:
+                    got = found[rid]
+                    if title and got[1] not in (None, ""):
+                        row.record_title = str(mask_change(table, {title: got[1]})[title] if masked else got[1])
+                    row.record_state = "open" if may_open else "hidden"
+                    row.record = RecordKeyRead(type=key, key=got[0]) if may_open else None
+                elif rid in deleted:
+                    row.record_state = "deleted"
+
+
+async def entries(reader: Reader, rows: list[Any]) -> list[ChangeEntry]:
+    """Changes with their values (§3.6) and their records named."""
+    out = []
+    for e in rows:
+        before, n1 = reader.side(e, e.before)
+        after, n2 = reader.side(e, e.after)
+        out.append(ChangeEntry.model_validate(e).model_copy(update={"before": before, "after": after,
+                                                                    "withheld": max(n1, n2)}))
+    await reader.describe(out, rows)
+    return out
+
+
+def audit_log_module(*, log_model: type, action_model: type, change_model: type, name: str = "audit",
+                     record_types: Registry[str, RecordType] = RECORD_TYPES) -> ModuleDef:
     """The audit log's lists over a module's own tables (auditing/models.py mixins; the change model is its
-    audit_model with `audit_log_id`)."""
+    audit_model with `audit_log_id`). `record_types`: where the module's record types are registered."""
     log, action, change = log_model, action_model, change_model
 
     class AuditLogRepository(Repository):
@@ -174,13 +370,84 @@ def audit_log_module(*, log_model: type, action_model: type, change_model: type,
                 raise NotFound("AuditLog", id)
             actions = (await s.execute(select(action).where(action.audit_log_id == id)
                                        .order_by(action.id))).scalars().all()
-            changes = (await s.execute(select(change).where(change.audit_log_id == id)
-                                       .order_by(change.id))).scalars().all()
-            named = await may(self.uow, AUDIT_READ_ALL)  # slice 1: named to read_all only, values never
+            total = len((await s.execute(select(change.id).where(change.audit_log_id == id))).all())
+            reader = Reader(self.uow, change, record_types)
+            q = select(change).where(change.audit_log_id == id).order_by(change.id)
+            if (seen := await reader.where()) is not None:  # as in the Changes tab: the rest only counted
+                q = q.where(seen)
+            visible = list((await s.execute(q)).scalars())
             return AuditLogDetail(**self.to_read(row).model_dump(), exceptions=row.exceptions, comments=row.comments,
                                   extra=row.extra, actions=[AuditLogActionRead.model_validate(a) for a in actions],
-                                  changes=[ChangeNamed.model_validate(c) for c in changes] if named else [],
-                                  changes_hidden=0 if named else len(changes))
+                                  changes=await entries(reader, visible), changes_hidden=total - len(visible))
+
+    class ChangeRepository(Repository):
+        model = change
+        # Who, Reason and the table: never a before / after value (§3.6: a hidden value is never searched)
+        search_fields = ("user_name", "impersonator_name", "reason", "entity")
+        list_fields = ("id", "at", "user_name", "impersonator_name", "action", "entity", "entity_id", "reason")
+        labels = {"at": "Time", "user_name": "Who", "impersonator_name": "Login-as by", "action": "Action",
+                  "entity": "Record type", "entity_id": "Record id", "reason": "Reason"}
+        enums = {"action": ("create", "update", "delete")}
+        filterable = {"login_as": FilterRule(change.impersonator_user_id.is_not(None), kind="bool",
+                                             cast=lambda v: str(v).lower() == "true")}
+        default_sort = ("-at",)
+        meta_hidden = ("id",)
+        groupable = ("user_name", "action", "entity")
+        suggestable = ("user_name",)
+        presets = (Preset("all", "All"),
+                   Preset("login_as", "Login-as", {"filters": [{"field": "login_as", "op": "eq", "value": "true"}]}))
+
+        def __init__(self, uow) -> None:
+            super().__init__(uow)
+            self.seen: Any = None  # the reader's row condition (§3.5), set by the service before every read
+
+        def base_query(self):
+            q = super().base_query()
+            return q.where(self.seen) if self.seen is not None else q
+
+    class ChangeService(ReadOnlyService):
+        """The Changes tab (§3.4–§3.6): `audit.read`, the rows by the reader's record access."""
+        repo_cls = ChangeRepository
+        read_schema = ChangeRead
+        read_permission = AUDIT_READ
+        # one change with its values is GET /audit-changes/{id} below (ChangeEntry); never handed out in bulk
+        resource = Resource(path="/audit-changes", tags=("audit",), export=False, get=False)
+
+        def __init__(self, uow) -> None:
+            super().__init__(uow)
+            self.reader = Reader(uow, change, record_types)
+
+        async def _scope(self) -> None:
+            await self._authorize(AUDIT_READ)
+            self.repo.seen = await self.reader.where()
+
+        async def list(self, spec: QuerySpec) -> Page[Any]:
+            await self._scope()
+            return await super().list(spec)
+
+        async def count(self, spec: QuerySpec) -> int:
+            await self._scope()
+            return await super().count(spec)
+
+        async def suggest(self, field: str, text: str = "") -> list[str]:
+            await self._scope()
+            return await super().suggest(field, text)
+
+        async def meta(self) -> dict[str, Any]:
+            out = await super().meta()
+            out["record_types"] = await self.reader.tables()  # the Record type filter: the types this reader may read
+            return out
+
+        async def enrich(self, rows: list[Any], entities: list[Any]) -> None:
+            await self.reader.describe(rows, entities)
+
+        @requires(AUDIT_READ)
+        async def entry(self, id: int) -> ChangeEntry:
+            await self._scope()
+            row = (await self.uow.session.execute(self.repo.base_query().where(change.id == id))).scalar_one_or_none()
+            if row is None:  # not there, or not the reader's: one answer
+                raise NotFound("Change", id)
+            return (await entries(self.reader, [row]))[0]
 
     def detail_router(get_uow):
         from fastapi import Depends
@@ -192,4 +459,15 @@ def audit_log_module(*, log_model: type, action_model: type, change_model: type,
 
         return r
 
-    return ModuleDef(name=name, services=(AuditLogService,), routers=(detail_router,), permissions=AuditPermissions())
+    def entry_router(get_uow):
+        from fastapi import Depends
+        r = Router(prefix="/audit-changes", tags=["audit"])
+
+        @r.get("/{id}", response_model=ChangeEntry)
+        async def audit_change(id: int, u: Any = Depends(get_uow)):  # noqa: B008
+            return await ChangeService(u).entry(id)
+
+        return r
+
+    return ModuleDef(name=name, services=(AuditLogService, ChangeService), routers=(detail_router, entry_router),
+                     permissions=AuditPermissions())

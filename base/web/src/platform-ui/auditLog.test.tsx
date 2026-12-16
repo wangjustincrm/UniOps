@@ -1,10 +1,11 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
-import { AuditLogPage, AuditLogSheet, NoticeScope, PermissionProvider, ViewsProvider, type AuditLogClient, type AuditLogDetailShape } from './index'
+import { AuditLogPage, AuditLogSheet, NoticeScope, PermissionProvider, RecordNavContext, ViewsProvider, type AuditChangeEntry, type AuditChangeRow, type AuditLogClient, type AuditLogDetailShape, type RecordNav } from './index'
 
-// The audit log page (audit-log note slice 1, Requests tab) and its entry: the Login-as person on the row and in the
-// entry, the network zones, changes named without values, and the changes the reader may not see counted.
+// The audit log page (audit-log note slices 1–2: the Changes and Requests tabs) and its entries: the Login-as person
+// on the row and in the entry, the network zones, the changed record linked only while the reader may open it, a
+// deleted one said so, and the changes and fields the reader may not see counted.
 
 const UUID = '6f1c2d3e-4a5b-4c6d-8e9f-0a1b2c3d4e5f'
 const ROW = { id: UUID, kind: 'request', name: null, correlation_id: 'c-1', user_name: 'Cal Clerk',
@@ -26,7 +27,8 @@ describe('AuditLogPage', () => {
     const detail = vi.fn(async () => DETAIL)
     const list = vi.fn(async () => ({ items: [{ ...ROW, uuid: UUID, id: 1 }, { ...ROW, uuid: 'x', id: 2, impersonator_name: null, user_name: 'Ray Reader' }], total: 2 }))
     const client = { requests: { basePath: '/audit-logs', meta: async () => META, list }, detail } as unknown as AuditLogClient
-    wrap(<AuditLogPage client={client} />)
+    wrap(<AuditLogPage client={client} changes={false} />)
+    expect(screen.queryByRole('tab', { name: 'Changes' })).toBeNull()  // the Requests tab alone: no tabs
     expect(await screen.findByText('Login-as by Ivy Impersonator')).toBeInTheDocument()
     expect(screen.getAllByText(/Login-as by/)).toHaveLength(1)  // only the Login-as row
     await act(async () => { fireEvent.click(screen.getAllByText('POST /api/v1/contacts')[0]) })
@@ -66,3 +68,54 @@ describe('AuditLogSheet', () => {
     expect(within(sheet).queryByText('No record changed.')).toBeNull()
   })
 })
+
+const CHANGE: AuditChangeRow = { id: 11, at: '2026-12-16T15:00:00Z', user_name: 'Ava Admin', impersonator_name: null,
+  action: 'update', entity: 'contacts', entity_id: '7', reason: null, audit_log_id: null, record_type: 'contacts.contact',
+  record_type_label: 'Contact', record_title: 'Kai Evans', record: { type: 'contacts.contact', key: 7 }, record_state: 'open' }
+const ROWS: AuditChangeRow[] = [
+  CHANGE,
+  { ...CHANGE, id: 12, action: 'delete', entity_id: '9', record_title: '#9', record: null, record_state: 'deleted' },
+  { ...CHANGE, id: 13, entity_id: '8', record_title: 'Sami Brooks', record: null, record_state: 'hidden',
+    impersonator_name: 'Ivy Impersonator', user_name: 'Cal Clerk' },
+]
+const ENTRY: AuditChangeEntry = { ...CHANGE, before: { city: 'Toronto' }, after: { city: 'Whitehorse' }, withheld: 1 }
+const NAV: RecordNav = { href: (r) => `/contacts/${r.key}`, open: vi.fn(), isOpen: () => false, subscribe: () => () => {} }
+
+function changesClient(change = vi.fn(async () => ENTRY)) {
+  const meta = async () => ({ ...META, record_types: [{ entity: 'contacts', label: 'Contact' }, { entity: 'contact_companies', label: 'Company' }] })
+  return { client: { changes: { basePath: '/audit-changes', meta, list: async () => ({ items: ROWS, total: 3 }) }, change,
+    requests: { basePath: '/audit-logs', meta: async () => META, list: async () => ({ items: [], total: 0 }) }, detail: vi.fn() } as unknown as AuditLogClient, change }
+}
+
+describe('AuditLogPage, Changes tab', () => {
+  it('links a record only while the reader may open it, and says when it was deleted', async () => {
+    wrap(<RecordNavContext.Provider value={NAV}><AuditLogPage client={changesClient().client} /></RecordNavContext.Provider>)
+    expect(screen.getByRole('tab', { name: 'Changes' })).toBeInTheDocument()  // both tabs: the reader has both
+    expect(screen.getByRole('tab', { name: 'Requests' })).toBeInTheDocument()
+    const link = await screen.findByRole('link', { name: 'Kai Evans' })  // admit: open, linked by its title
+    expect(link).toHaveAttribute('href', '/contacts/7')
+    expect(screen.getByText('Sami Brooks').closest('a')).toBeNull()  // deny: named, not linked
+    expect(screen.getByText('#9').closest('a')).toBeNull()
+    expect(within(screen.getByText('#9').parentElement!).getByText('Deleted')).toBeInTheDocument()  // gone: said so
+    expect(within(screen.getByText('Sami Brooks').parentElement!).queryByText('Deleted')).toBeNull()  // still there
+    expect(screen.getByText('Login-as by Ivy Impersonator')).toBeInTheDocument()
+  })
+
+  it('opens a change with its values and counts the fields hidden from the reader', async () => {
+    const { client, change } = changesClient()
+    wrap(<AuditLogPage client={client} requests={false} />)
+    expect(screen.queryByRole('tab', { name: 'Requests' })).toBeNull()  // the Changes tab alone
+    await act(async () => { fireEvent.click(await screen.findByText('Kai Evans')) })
+    await waitFor(() => expect(change).toHaveBeenCalledWith(11))
+    const sheet = await screen.findByRole('dialog')
+    expect(await within(sheet).findByText('Whitehorse')).toBeInTheDocument()
+    expect(within(sheet).getByText('1 field you may not see.')).toBeInTheDocument()
+  })
+
+  it('offers the record types the server names, by their labels', async () => {
+    wrap(<AuditLogPage client={changesClient().client} requests={false} />)
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: /Record type/ })) })
+    expect(await screen.findByText('Company')).toBeInTheDocument()
+  })
+})
+

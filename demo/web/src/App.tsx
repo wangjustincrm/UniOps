@@ -1,6 +1,6 @@
 import { useQuery, MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { AppShell, AskHost, AuditLogPage, Cluster, createAuditLogClient, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, Text, ToastProvider, UsersPage, businessErrorOf, refetchOnWindowFocus, whyNotFromMe, type ShellAccess, type ShellPage } from '@uniops/base-ui'
-import { useEffect, useState } from 'react'
+import { AppShell, AskHost, AuditLogPage, Cluster, createAuditLogClient, RecordNavContext, useCan, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, Text, ToastProvider, UsersPage, businessErrorOf, refetchOnWindowFocus, whyNotFromMe, type RecordKey, type RecordNav, type ShellAccess, type ShellPage } from '@uniops/base-ui'
+import { useEffect, useMemo, useState } from 'react'
 import { BrowserRouter, useNavigate } from 'react-router-dom'
 import { api, identity, type Me } from './api'
 import ContactsPage from './contacts/ContactsPage'
@@ -22,6 +22,24 @@ const queryClient: QueryClient = new QueryClient({
 
 const auditLog = createAuditLogClient(api)
 
+// The record types with a page here (its record route): a change of one links to it; any other is named only.
+const RECORD_PAGES: Record<string, string> = { 'contacts.contact': '/contacts' }
+const recordHref = (r: RecordKey) => (RECORD_PAGES[r.type] ? `${RECORD_PAGES[r.type]}/${encodeURIComponent(String(r.key))}` : null)
+
+/** The audit log with the tabs this person has: Changes (audit.read), Requests (audit.requests.read). A changed
+ *  record opens on its own page (only here: the rest of the demo keeps its own record handling). */
+function AuditLogScreen() {
+  const navigate = useNavigate()
+  const nav = useMemo<RecordNav>(() => ({
+    href: recordHref, open: (r) => { const to = recordHref(r); if (to) navigate(to) }, isOpen: () => false, subscribe: () => () => {},
+  }), [navigate])
+  return (
+    <RecordNavContext.Provider value={nav}>
+      <AuditLogPage client={auditLog} changes={useCan('audit.read')} requests={useCan('audit.requests.read')} />
+    </RecordNavContext.Provider>
+  )
+}
+
 /** Users, with Login-as: once started, the app acts as the person from their own Home ("/" lands on the first page
  *  they may open: ux §7 M3), not from the administrator's screen they no longer may hold. */
 function UsersScreen() {
@@ -39,8 +57,9 @@ const PAGES: ShellPage[] = [
   { path: '/users', label: 'Users', icon: 'UserCog', permission: 'identity.users.read', element: <UsersScreen />, section: 'Administration', record: 'id' },
   { path: '/roles', label: 'Roles', icon: 'ShieldCheck', permission: 'identity.roles.read', element: <RolesPage client={identity} />, section: 'Administration' },
   { path: '/org-units', label: 'Organization units', icon: 'Building2', permission: 'identity.org_units.read', element: <OrgUnitsPage client={identity} />, section: 'Administration' },
-  // The request log (audit-log note slice 1): the Auditor's (audit.requests.read), never exported
-  { path: '/audit-log', label: 'Audit log', icon: 'ScrollText', permission: 'audit.requests.read', element: <AuditLogPage client={auditLog} />, section: 'Administration' },
+  // The audit log (audit-log note slices 1–2): Changes for audit.read (the administrator: what they can read; Ada: all),
+  // Requests for the Auditor (audit.requests.read); never exported. The Requests tab is always with audit.read here.
+  { path: '/audit-log', label: 'Audit log', icon: 'ScrollText', permission: 'audit.read', element: <AuditLogScreen />, section: 'Administration' },
   // Every base-ui component live (in-memory data only): for those who build the system, so shown to administrators
   // only (UX round 4 L3); the key is the one the Roles screen needs.
   { path: '/gallery', label: 'Components', icon: 'LayoutGrid', permission: 'identity.roles.read', element: <Gallery />, section: 'Base UI' },

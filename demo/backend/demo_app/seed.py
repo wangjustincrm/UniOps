@@ -105,8 +105,8 @@ ROLES = {  # key: (label, keys, system, default: given to every new user)
     # P1.4: a lesser administrator who sees Phone hidden (probes 13–15): sets field levels, grants roles, logs in as
     # others — never past what she sees herself
     # The audit log (Q2): the administrator sees the changes of what they can read; every change and the request log
-    # are the Auditor's, given to Ivy here (not to the administrator role silently; Ivy already holds Login-as, so
-    # Login-as as Ava stays possible)
+    # are the Auditor's, a person of their own (Ada): not the administrator role's silently, and not mixed into Ivy's
+    # Login-as story (logging in as Ava must never reach keys Ivy lacks)
     "auditor": ("Auditor", ("audit.read", "audit.read_all", "audit.requests.read"), False, False),
     "field_delegate": ("Field delegate", ("contacts.read", "contacts.manage", "identity.users.read",
                                           "identity.users.roles", "identity.users.impersonate", "identity.roles.read",
@@ -114,7 +114,8 @@ ROLES = {  # key: (label, keys, system, default: given to every new user)
 }
 PEOPLE = {  # login: (name, roles)
     "ava": ("Ava Admin", ("admin",)),
-    "ivy": ("Ivy Impersonator", ("admin", "impersonator", "auditor")),
+    "ivy": ("Ivy Impersonator", ("admin", "impersonator")),
+    "ada": ("Ada Auditor", ("auditor",)),  # the audit log only: every change and request, no contact of her own
     "ray": ("Ray Reader", ("contacts_reader",)),
     "nia": ("Nia Nobody", ()),
     "tom": ("Tom Toronto", ()),  # no role of his own: the contacts reader comes through North (his unit's parent)

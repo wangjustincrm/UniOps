@@ -36,6 +36,10 @@ export interface AuditLogDetailShape {
 export interface EntityChangeShape {
   id: number; at: string; user_name?: string; action: string; entity: string; entity_id?: string | null
   before?: Record<string, unknown> | null; after?: Record<string, unknown> | null; reason?: string | null
+  /** How the server names the record (the audit log's changes): its type's label and its title. */
+  record_type_label?: string; record_title?: string
+  /** Fields hidden from the reader, left out of before / after. */
+  withheld?: number
 }
 
 const json = (v: unknown) => (v === undefined || v === null ? '—' : typeof v === 'object' ? JSON.stringify(v, null, 2) : String(v))
@@ -108,10 +112,15 @@ export function AuditLogSheet({ id, load, open, onOpenChange }: {
             <div className="flex flex-col gap-2">
               {d.changes.length === 0 && !d.changes_hidden && <Text tone="soft">No record changed.</Text>}
               {d.changes.map((c) => {
-                const title = `${c.entity} ${c.entity_id ?? ''} · ${c.action}${c.reason ? ` — ${c.reason}` : ''}`
+                const title = `${c.record_type_label || c.entity} ${c.record_title || c.entity_id || ''} · ${c.action}${c.reason ? ` — ${c.reason}` : ''}`
                 return c.before === undefined && c.after === undefined
                   ? <Text key={c.id} as="p" size="sm">{title}</Text>
-                  : <Collapsible key={c.id} title={title}><EntityChangeDiff change={c} /></Collapsible>
+                  : (
+                    <Collapsible key={c.id} title={title}>
+                      <EntityChangeDiff change={c} />
+                      {!!c.withheld && <Text as="p" size="xs" tone="soft">{c.withheld === 1 ? '1 field' : `${c.withheld} fields`} you may not see.</Text>}
+                    </Collapsible>
+                  )
               })}
               {!!d.changes_hidden && (
                 <Text as="p" size="sm" tone="soft">

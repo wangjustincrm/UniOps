@@ -1,11 +1,17 @@
-"""The audit log in the demo (audit-log note slice 1): the request log is saved to demo_audit_logs, the Requests list
-is the Auditor's (Ivy; not the administrator's silently: Q2), and the three audit tables are append-only."""
+"""The audit log in the demo (audit-log note slices 1–2): the request log is saved to demo_audit_logs, the Requests list
+is the Auditor's (Ada; not the administrator's silently: Q2), the Changes tab follows the reader's own rows (the demo's
+data rules) and fields (Phone hidden from a contacts reader), and the three audit tables are append-only."""
 from __future__ import annotations
 
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.exc import DBAPIError
 
+from uniops_base.actors import SYSTEM_ACTOR
+from uniops_base.identity import User
+from uniops_base.identity.models import UserPermission
+
+from demo_app.contacts.models import Contact
 from demo_app.db import AuditRecord, DemoAuditLog
 
 INTRANET = "10.10.1.5"  # placeholder (scripts/test.sh: NETWORK_ZONES=intranet=10.10.0.0/16)
@@ -25,12 +31,61 @@ async def test_a_write_is_in_the_request_log_and_only_the_auditor_reads_it(http,
     assert change.entity == "contacts"
     for login in ("ava", "ray"):  # deny: the administrator does not hold it (Q2), nor a reader
         assert (await http.get("/audit-logs", headers=as_(login))).status_code == 403, login
-    r = await http.get("/audit-logs", headers=as_("ivy"))  # admit: the Auditor
+    r = await http.get("/audit-logs", headers=as_("ada"))  # admit: the Auditor
     assert r.status_code == 200  # the write, and the two refused reads above (a failure is always saved)
     assert [(i["user_name"], i["http_status"]) for i in r.json()["items"]] == [
         ("Ray Reader", 403), ("Ava Admin", 403), ("Ava Admin", 201)]
-    body = (await http.get(f"/audit-logs/{row.id}/detail", headers=as_("ivy"))).json()
+    body = (await http.get(f"/audit-logs/{row.id}/detail", headers=as_("ada"))).json()
     assert [(c["entity"], c["action"]) for c in body["changes"]] == [("contacts", "create")]
+
+
+async def contact(http, login: str, cid: int) -> dict:
+    r = await http.get(f"/contacts/{cid}", headers=as_(login))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def test_the_changes_tab_follows_the_readers_rows_and_fields(http, demo):
+    async with demo.uow_factory(SYSTEM_ACTOR) as uow:
+        s = uow.session
+        ray = await s.scalar(sa.select(User).where(User.login == "ray"))
+        mine = await s.scalar(sa.select(Contact.id).where(Contact.owner_id == ray.user_id).order_by(Contact.id))
+        # nobody's and filed nowhere: outside Ray's "own rows, or my unit and below"
+        other = await s.scalar(sa.select(Contact.id).where(Contact.owner_id.is_(None), Contact.org_unit_id.is_(None))
+                               .order_by(Contact.id))
+        s.add(UserPermission(user_ref=ray.id, permission_key="audit.read"))  # the tab, for this test only
+        await uow.commit()
+    for cid in (mine, other):
+        c = await contact(http, "ava", cid)
+        r = await http.put(f"/contacts/{cid}?version={c['version']}", headers=as_("ava"),
+                           json={"city": "Whitehorse", "phone": "416-555-0199"})
+        assert r.status_code == 200, r.text
+
+    async def updates(login: str) -> list[dict]:
+        r = await http.get("/audit-changes", params={"filter": "action:eq:update", "page_size": 100},
+                           headers=as_(login))
+        assert r.status_code == 200, r.text
+        return [i for i in r.json()["items"] if i["entity"] == "contacts"]
+
+    rows = await updates("ray")  # deny: the contact outside his rows; admit: his own, linked, by its name
+    assert [(i["entity_id"], i["record"], i["record_state"]) for i in rows] == [
+        (str(mine), {"type": "contacts.contact", "key": mine}, "open")]
+    assert rows[0]["record_title"] == (await contact(http, "ray", mine))["name"]
+    entry = (await http.get(f"/audit-changes/{rows[0]['id']}", headers=as_("ray"))).json()
+    assert "phone" not in entry["after"] and entry["withheld"] == 1 and entry["after"]["city"] == "Whitehorse"  # hidden
+    rows = await updates("ava")  # admit: the administrator reads every contact, Phone included
+    assert sorted(int(i["entity_id"]) for i in rows) == sorted([mine, other])
+    entry = (await http.get(f"/audit-changes/{rows[0]['id']}", headers=as_("ava"))).json()
+    assert "phone" in entry["after"] and entry["withheld"] == 0
+    other_change = next(i["id"] for i in rows if i["entity_id"] == str(other))
+    assert (await http.get(f"/audit-changes/{other_change}", headers=as_("ray"))).status_code == 404  # not his row
+    names = {i["entity_id"]: i["record_title"] for i in rows}
+    # audit.read_all without contacts.read: every change, never linked; named (Name is no restricted field)
+    rows = await updates("ada")
+    assert {(i["record"], i["record_state"], i["record_title"]) for i in rows} == {
+        (None, "hidden", names[str(mine)]), (None, "hidden", names[str(other)])}
+    for login in ("nia", "tom"):  # deny: no audit.read (Tom reads contacts, nothing of the audit log)
+        assert (await http.get("/audit-changes", headers=as_(login))).status_code == 403, login
 
 
 @pytest.mark.parametrize("statement", ["UPDATE demo_audit SET reason = 'x'", "DELETE FROM demo_audit_logs",

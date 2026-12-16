@@ -28,7 +28,7 @@ from demo_app.db import DemoBase
 
 
 class Region(Record, Hierarchical, Audited, DemoBase, record_type="contacts.region", label="Region", read=READ,
-             write=MANAGE):
+             write=MANAGE, title="name"):
     __tablename__ = "contact_regions"
     kind: Mapped[str] = mapped_column(String(40), nullable=False, default="region")
     name: Mapped[str] = mapped_column(String(120), nullable=False)
@@ -39,7 +39,7 @@ UNIT_REGION = unit_attribute(UnitAttribute("region", "Region", kind="tree", tree
 
 
 class Company(Record, Audited, Versioned, DemoBase, record_type="contacts.company", label="Company", read=READ,
-              write=MANAGE):
+              write=MANAGE, title="name"):
     __tablename__ = "contact_companies"
     name: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
     region_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("contact_regions.id"), nullable=True, index=True)
@@ -47,7 +47,7 @@ class Company(Record, Audited, Versioned, DemoBase, record_type="contacts.compan
 
 class Contact(Record, DataRules, FieldAccess, Audited, Versioned, Deactivatable, DemoBase,
               record_type="contacts.contact",
-              label="Contact", read=READ, write=MANAGE,
+              label="Contact", read=READ, write=MANAGE, title="name",
               rule_fields={
                   "owner_id": RuleField("Owner", kind="person"),
                   "org_unit_id": RuleField("Organization unit", kind="tree", tree=ORG_UNIT_TREE),

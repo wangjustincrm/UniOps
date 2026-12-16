@@ -3,7 +3,7 @@
 // nothing goes over the network.
 import {
   createResourceClient, createViewsClient,
-  type ActionOut, type ActionRunBody, type AuditLogClient, type AuditLogDetailShape, type AuditLogRow, type Filter, type ListMeta, type ListCapabilities,
+  type ActionOut, type ActionRunBody, type AuditChangeEntry, type AuditChangeRow, type AuditLogClient, type AuditLogDetailShape, type AuditLogRow, type Filter, type ListMeta, type ListCapabilities,
   type Page, type QuerySpec, type TreeClient, type TreeNode, type FoundNode, type PathPart,
 } from '@uniops/base-ui'
 
@@ -372,7 +372,32 @@ const AUDIT_ROWS: AuditLogRow[] = [
     http_status: 403, execution_time: '2026-12-01T15:02:41Z', execution_duration_ms: 9, error_code: 'auth.forbidden',
     has_exception: false, entity_changes: 0 },
 ]
+// The Changes list: one record still there (linked where the app has its page), one deleted, one made through Login-as.
+const CHANGE_ROWS: AuditChangeRow[] = [
+  { id: 1, at: '2026-12-01T14:32:05Z', user_name: 'Dana Clarke', impersonator_name: null, action: 'update', entity: 'companies',
+    entity_id: '3', reason: 'Annual credit review', audit_log_id: null, record_type: 'demo.company', record_type_label: 'Company',
+    record_title: 'Pacific Trading', record: { type: 'demo.company', key: 3 }, record_state: 'open' },
+  { id: 2, at: '2026-12-01T15:10:00Z', user_name: 'Dana Clarke', impersonator_name: null, action: 'delete', entity: 'companies',
+    entity_id: '5', reason: null, audit_log_id: null, record_type: 'demo.company', record_type_label: 'Company',
+    record_title: '#5', record: null, record_state: 'deleted' },
+  { id: 3, at: '2026-12-01T15:02:41Z', user_name: 'Sam Ortiz', impersonator_name: 'Dana Clarke', action: 'create',
+    entity: 'companies', entity_id: '6', reason: null, audit_log_id: null, record_type: 'demo.company',
+    record_type_label: 'Company', record_title: 'Harbor Retail', record: { type: 'demo.company', key: 6 }, record_state: 'open' },
+]
+const CHANGES_META = { version: 1, searchable: true, default_sort: [], fields: [], views: [{ key: 'all', name: 'All', state: { version: 1 } }],
+  record_types: [{ entity: 'companies', label: 'Company' }] }
 export const galleryAuditLog: AuditLogClient = {
+  changes: {
+    basePath: '/gallery/audit-changes',
+    meta: async (): Promise<ListMeta> => CHANGES_META as unknown as ListMeta,
+    list: async () => { await pause(); return { items: CHANGE_ROWS, total: CHANGE_ROWS.length } },
+  },
+  change: async (id: number): Promise<AuditChangeEntry> => {
+    await pause()
+    const row = CHANGE_ROWS.find((r) => r.id === id) ?? CHANGE_ROWS[0]
+    return { ...row, before: row.action === 'create' ? null : { credit_limit: '10000.00', status: 'On hold' },
+      after: row.action === 'delete' ? null : { credit_limit: '15000.00', status: 'Active' }, withheld: 1 }
+  },
   requests: {
     basePath: '/gallery/audit-logs',
     meta: async (): Promise<ListMeta> => ({ version: 1, searchable: true, default_sort: [], fields: [], views: [{ key: 'all', name: 'All', state: { version: 1 } }] }) as unknown as ListMeta,

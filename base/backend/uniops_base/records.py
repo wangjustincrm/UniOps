@@ -14,8 +14,9 @@ and never the table name: other tables point at a record by `record_type` + `rec
 renamed. `parent` makes a child record: its access follows the parent's (record_access.py); `parent_key` is the
 child's column that names its parent — a foreign key to the parent's primary key or `key_field`, taken from
 `__part_of__` when the model has one (and then the two must agree). `key_field` is what names the record in a link (an
-item by `item_code`, a lot by its lot); `id_type` is that field's type. A record type on a select instead of a table
-(`virtual`) is never flushed, and its key may name several rows.
+item by `item_code`, a lot by its lot); `id_type` is that field's type. `title` is the column that names one record
+to a person (the audit log's Record column; a field hidden from them shows "#<id>"). A record type on a select
+instead of a table (`virtual`) is never flushed, and its key may name several rows.
 
 Bases go in this order (the convention; only the keywords are enforced): `Record` and its capabilities
 first, the data mixins (`Audited`, `Versioned`, …) next, the declarative `Base` last. `Record` takes its own class keywords before the declarative base sees
@@ -63,6 +64,7 @@ class RecordType:
     id_type: str = "int"  # "int" | "str" | "uuid": the type of key_field
     capabilities: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
     parent_key: str | None = None  # a child's column that names its parent (a foreign key to the parent's key)
+    title: str | None = None  # the column that names one record to a person (a contact's name); None: "#<id>"
 
     @property
     def is_child(self) -> bool:
@@ -134,7 +136,8 @@ class Record:
 
     def __init_subclass__(cls, *, record_type: str | None = None, label: str | None = None,
                           read: str | None = None, write: str | None = None, parent: str | None = None,
-                          parent_key: str | None = None, key_field: str = "id", **kw: Any) -> None:
+                          parent_key: str | None = None, key_field: str = "id", title: str | None = None,
+                          **kw: Any) -> None:
         caps = _capabilities_of(cls)
         cap_kw: dict[type[Capability], dict[str, Any]] = {}
         for cap in caps:
@@ -142,7 +145,7 @@ class Record:
         if record_type is None:
             stray = {k for c in cap_kw.values() for k in c} | {
                 k for k, v in (("label", label), ("read", read), ("write", write), ("parent", parent),
-                               ("parent_key", parent_key)) if v}
+                               ("parent_key", parent_key), ("title", title)) if v}
             if key_field != "id":
                 stray.add("key_field")
             if stray:
@@ -174,10 +177,12 @@ class Record:
                 raise TypeError(f"{cls.__name__}: a child record names its parent's column: parent_key= (or __part_of__)")
             if parent_key not in cls.__mapper__.columns:
                 raise TypeError(f"{cls.__name__}: parent_key {parent_key!r} is not a column")
+        if title is not None and title not in cls.__mapper__.columns:
+            raise TypeError(f"{cls.__name__}: title {title!r} is not a column")
         capabilities = {cap.capability: cap.configure(cls, **cap_kw[cap]) for cap in caps}
         rt = RecordType(key=record_type, model=cls, label=label, read=read, write=write, parent=parent,
                         key_field=key_field, id_type=id_type, capabilities=MappingProxyType(capabilities),
-                        parent_key=parent_key)
+                        parent_key=parent_key, title=title)
         cls.__record_registry__.register(record_type, rt)
         cls.__record_type__ = rt
         if caps:

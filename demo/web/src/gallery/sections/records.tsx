@@ -237,7 +237,7 @@ export const records: GallerySection = {
           <Sample name="AuditLogSheet" use="One audit log in a sheet: the request, the service actions, the entity changes">
             <AuditLogSample />
           </Sample>
-          <Sample name="AuditLogPage" use="The request log: who did what, when, the outcome; a Login-as row says who acted; a row opens its entry">
+          <Sample name="AuditLogPage" use="Changes (each record linked while the reader may open it, a deleted one said so) and Requests (who called what, the outcome); Login-as marked; a row opens its entry">
             <AuditLogPage client={galleryAuditLog} />
           </Sample>
         </Stack>

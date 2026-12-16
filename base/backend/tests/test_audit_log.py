@@ -1,6 +1,6 @@
 """The audit log in the base, slice 1 (docs/design/audit-log.md §3.1–§3.4, Requests tab): the SQL store (a failed
-request kept, Login-as columns, parameters masked), the keys (deny and admit), the detail's changes named only to
-audit.read_all, and append-only tables with a recorded break-glass."""
+request kept, Login-as columns, parameters masked), the keys (deny and admit), the detail's changes (a table that is no
+record type: audit.read_all only), and append-only tables with a recorded break-glass."""
 from __future__ import annotations
 
 import uuid
@@ -147,7 +147,9 @@ async def test_the_requests_tab_needs_its_key(app, http):
     assert {v["key"] for v in meta["views"]} >= {"all", "failed", "changed", "background", "login_as"}
 
 
-async def test_the_detail_names_changes_only_to_read_all(app, http):
+async def test_the_detail_shows_a_widget_change_only_to_read_all(app, http):
+    """A widget is no record type: its change is audit.read_all's only (§3.5); the Changes tab's rules in full are
+    tests/test_audit_changes.py."""
     await http.post(f"{P}/widgets?code=W1", headers=who("cal"))
     log_id = (await logs(app))[0].id
     r = await http.get(f"{P}/audit-logs/{log_id}/detail", headers=who("req"))
@@ -156,8 +158,8 @@ async def test_the_detail_names_changes_only_to_read_all(app, http):
     assert body["actions"] == [] or all("parameters" in a for a in body["actions"])
     body = (await http.get(f"{P}/audit-logs/{log_id}/detail", headers=who("aud"))).json()
     assert body["changes_hidden"] == 0 and [(c["entity"], c["action"]) for c in body["changes"]] == [
-        ("pt_widgets", "create")]  # admit: named
-    assert "before" not in body["changes"][0] and "after" not in body["changes"][0]  # never values in slice 1
+        ("pt_widgets", "create")]  # admit: with its values, its table named (no record to open)
+    assert body["changes"][0]["after"]["code"] == "W1" and body["changes"][0]["record"] is None
     r = await http.get(f"{P}/audit-logs/{log_id}/detail", headers=who("cal"))
     assert r.status_code == 403
     r = await http.get(f"{P}/audit-logs/{uuid.uuid4()}/detail", headers=who("aud"))

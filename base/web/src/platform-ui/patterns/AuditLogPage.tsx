@@ -8,6 +8,8 @@ import { columnsOf } from '../primitives/columns'
 import type { ColumnDef } from '../primitives/DataTable'
 import type { Filter, Page, QuerySpec } from '../resource/querySpec'
 import { createResourceClient, type HttpClient } from '../resource/ResourceClient'
+import { Tabs } from '../primitives/Tabs'
+import { AuditChangesList, type AuditChangeEntry, type AuditChangeRow } from './AuditChanges'
 import { AuditLogSheet, type AuditLogDetailShape } from './AuditLogSheet'
 import { ListPage, type ListResource } from './ListPage'
 
@@ -34,6 +36,10 @@ export interface AuditLogRow {
 }
 
 export interface AuditLogClient {
+  /** The Changes tab (`audit.read`): the changes of records the reader may read. */
+  changes: ListResource<AuditChangeRow>
+  change: (id: number) => Promise<AuditChangeEntry>
+  /** The Requests tab (`audit.requests.read`). */
   requests: ListResource<AuditLogRow>
   detail: (uuid: string) => Promise<AuditLogDetailShape>
 }
@@ -43,9 +49,12 @@ export interface AuditLogClient {
 const rowId = (uuid: string) => parseInt(uuid.replace(/-/g, '').slice(0, 12), 16)
 
 /** The base's audit log endpoints (uniops_base.audit_log) over a module's HttpClient. */
-export function createAuditLogClient(http: HttpClient, basePath = '/audit-logs'): AuditLogClient {
+export function createAuditLogClient(http: HttpClient, basePath = '/audit-logs', changesPath = '/audit-changes'): AuditLogClient {
   const raw = createResourceClient<AuditLogRow & { id: unknown }, never>(http, basePath)
+  const changes = createResourceClient<AuditChangeRow, never>(http, changesPath)
   return {
+    changes: { basePath: changes.basePath, meta: changes.meta, list: changes.list },
+    change: (id) => http.get<AuditChangeEntry>(`${changesPath}/${id}`),
     requests: {
       basePath: raw.basePath,
       meta: raw.meta,
@@ -96,10 +105,9 @@ function quickFilters(dates: DateRangeValue, kinds: string[], methods: string[],
   return f
 }
 
-/** Audit log (as in ABP Pro): every saved request and background scope — who (and who
- *  through Login-as), what, when, how long, the outcome — opened with its actions and the changes it made. An
- *  administrator's screen: needs `audit.requests.read` (the app's menu says so); never exported. */
-export function AuditLogPage({ client }: { client: AuditLogClient }) {
+/** The Requests tab: every saved request and background scope — who (and who through Login-as), what, when, how
+ *  long, the outcome — opened with its actions and the changes it made. */
+function RequestsList({ client }: { client: AuditLogClient }) {
   const [dates, setDates] = useState<DateRangeValue>({ from: null, to: null })
   const [kinds, setKinds] = useState<string[]>([])
   const [methods, setMethods] = useState<string[]>([])
@@ -116,11 +124,26 @@ export function AuditLogPage({ client }: { client: AuditLogClient }) {
   const filters = quickFilters(dates, kinds, methods, outcome)
   return (
     <>
-      <ListPage<AuditLogRow> key={JSON.stringify(filters)} resource={client.requests} title="Audit log" columns={columns}
+      <ListPage<AuditLogRow> key={JSON.stringify(filters)} resource={client.requests} title="Requests" columns={columns}
         fixed={filters.length ? filters : undefined} toolbar={() => toolbar} onRowClick={(r) => setOpened(r.uuid)}
         emptyTitle="Nothing recorded yet" />
       <Text as="p" size="xs" tone="soft" className="mt-2">In an open entry, <Kbd>Esc</Kbd> closes it.</Text>
       <AuditLogSheet id={opened} load={client.detail} open={opened !== null} onOpenChange={(o) => { if (!o) setOpened(null) }} />
     </>
   )
+}
+
+/** Audit log (audit-log note §3.4, as in ABP Pro): the **Changes** tab — who changed which record, when, why, the
+ *  record linked while the reader may open it — and the **Requests** tab. The app says which tabs this person has
+ *  (`changes`: `audit.read`, `requests`: `audit.requests.read`); the server still checks each read. Never exported. */
+export function AuditLogPage({ client, changes = true, requests = true }: {
+  client: AuditLogClient; changes?: boolean; requests?: boolean
+}) {
+  const items = [
+    ...(changes ? [{ value: 'changes', label: 'Changes', content: <AuditChangesList resource={client.changes} load={client.change} /> }] : []),
+    ...(requests ? [{ value: 'requests', label: 'Requests', content: <RequestsList client={client} /> }] : []),
+  ]
+  if (items.length === 1) return items[0].content
+  if (items.length === 0) return <Text tone="soft">You may not see the audit log.</Text>
+  return <Tabs ariaLabel="Audit log" defaultValue={items[0].value} items={items} />
 }

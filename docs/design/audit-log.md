@@ -183,3 +183,41 @@ Both lists are `ListPage` with saved views, URL state and the existing filter ba
      Auditor role to an existing Ivy.
   3. Changes tab, values and row / field access: slice 2.
 
+## 7. Slice 2 as built
+
+- **Base backend** (`audit_log.py`):
+  - `Reader`: the row condition of §3.5, built once per request. Without `audit.read_all` it is, per record type the
+    reader may read (its read and its parents'): `entity = <table> AND entity_id IN (SELECT id FROM <table> WHERE
+    <data scope>)`. A part (`__part_of__`) follows its root: `id IN (SELECT id FROM <part> WHERE fk IN (<visible
+    roots>))`. Paging and totals stay exact.
+  - `GET /audit-changes` (+ meta with `record_types`, suggest) and `GET /audit-changes/{id}`. No export, and no row of
+    another reader's (404, as for a missing one).
+  - Values as in the record history (§3.6): `mask_change` + `withhold` with the plan of the row's record type.
+  - Each change names its record: the type's label, the title, `record` (to link) while the reader may open it,
+    `record_state` open / deleted / hidden.
+  - The Requests detail now lists the changes the reader may see, with values, and counts the rest.
+- **Record types** (`records.py`): a `title=` keyword, the column that names a record. The demo's contact, company and
+  region use `name`.
+- **Base web**: `AuditLogPage` has two tabs, Changes and Requests; the app says which this person has. The Changes
+  list:
+  - filters When, Record type (the server's list), Action, Login-as;
+  - the record is a `RefLink` while it may be opened, and "Deleted" when it is gone;
+  - a row opens `AuditChangeSheet` (before → after, "N fields you may not see").
+- **Demo**:
+  - Ada Auditor holds the Auditor role and is in the person picker; Ivy is back to admin + impersonator (co's nit).
+  - The menu item needs `audit.read`.
+  - A contact opens on `/contacts/<id>`. The record links are given around the audit page only, so the rest of the
+    demo is unchanged.
+- **Tests**:
+  - base `tests/test_audit_changes.py` (7): type read, `read_all`, deleted, other tables, parts, hidden and masked
+    fields, title hidden, 404 outside the rows, the Requests detail;
+  - demo (1): Ray's data rule and hidden Phone, Ava, Ada;
+  - base-ui (+3).
+- **Limits**:
+  1. Someone without a type's read key has every restricted field of it hidden (P1.4). An Auditor without
+     `contacts.read` therefore sees a contact's changes with its restricted fields left out, and a title only when the
+     title is not a restricted field.
+  2. Row scope for a part reads the part's current row: a part since deleted is `read_all` only, like its record.
+  3. A person holding `audit.requests.read` without `audit.read` has no menu item in the demo (none is seeded).
+  4. The live demo needs a fresh volume or a re-seed again: Ada is new, and Ivy's Auditor role must go.
+
