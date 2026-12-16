@@ -1,0 +1,349 @@
+# P1.4: field access, one mechanism for which fields a person sees and changes (design note)
+
+Status: r1, **design only: no code until the user approves**. Branch `feat/base-demo`, on top of 74d4081e (P1.2
+complete). The order approved by the user on 2026-12-15 is P1.2 → field access (this note) → P1.3 OIDC.
+
+This note was called L2 in P1.2 (`p1-2-data-rules.md` §12). The role screen already has a place for it: the legend
+"Fields (later)" under the Access matrix (`role-management-ux.md` §11 item 6).
+
+**What it is.** On a role or a unit, for each record type, you choose per field whether the role's holders
+**cannot see** the field, **see it masked**, **see it but cannot change it**, or **can change it**. When nothing is
+set, everything works as it does today.
+
+**What exists today, and stays the base of this design:**
+- **Sensitive paths** (`uniops_base/sensitive.py`, copied from Sales).
+  - `declare(Model, {path: kind}, reveal=permission)` marks a field as sensitive.
+  - A sensitive field is masked in every JSON answer, in export (unless you hold the reveal key), in the record
+    history, in the audit log and in the request log's parameters.
+  - The "eye" (`GET /{id}/reveal?field=`) shows the real value. It needs the reveal key, goes through the record's
+    read contract, and is logged without the value.
+  - A write that sends a masked value back keeps the stored value; any other bullet-shaped value is refused.
+- **Gated fields** (`Repository.gated`: field → permission).
+  - To a person without the permission, a gated field does not exist: `/meta` leaves it out, and a filter, sort or
+    group on it gets the very same refusal as a field the list does not have (`query.unknown_field`).
+  - Saved views treat it as missing (`views.py`).
+- **P1.2's owner × record type cell, its sources and no-escalation.**
+  - Sources are direct grants, roles, and unit roles, with zones.
+  - Your own cell bounds what you may give (§8).
+  - Granting a role, giving a unit a role, adding a member and Login-as are checked against your own rows (§8.4).
+
+**A gap found while writing this note.** Today a masked field can still be **filtered, sorted, searched and
+suggested** by anyone who can read the list. For example, `email starts_with "a"` and sort by `phone` work for a
+person who only ever sees bullets. Bisection recovers the value. Sales has the same gap. P1.4 closes it (§4.3).
+That makes the base stronger than the Sales original, not weaker (§5).
+
+## 1. Model
+
+### 1.1 Levels
+
+A field has one of four levels, ordered from least to most:
+
+| Level | Read (list, record, export, history) | Filter / sort / search | Write |
+|---|---|---|---|
+| **Hidden** | absent, as if the field did not exist | refused as an unknown field | refused (`field_access.denied`) |
+| **Masked** | masked (as `sensitive.py` does); no eye, even with the reveal key | equality only (§4.3) | refused |
+| **Read-only** | whole | as today | refused |
+| **Editable** | whole | as today | allowed (subject to the write key and Edit rows, as today) |
+
+- Masked applies only to a field declared sensitive. A field with no mask kind has three levels.
+- A sensitive field's ceiling for reading stays what it is today: masked in answers, whole only through the audited
+  eye. A role can never make a sensitive field show whole in lists (§5). For such a field, "Read-only" and
+  "Editable" mean masked in lists plus the eye.
+
+### 1.2 Where a level lives: the P1.2 cell, one more axis
+
+- New table `identity_field_access`: one row per owner (role or unit), record type and field, with its level.
+  - The table is revocable and audited, like `identity_data_rules`.
+  - A change retires the live row and adds the new one; "Default" retires the row and adds nothing.
+- **Per action.** The level itself already is per action: Read covers list, record, export and history; Write
+  covers create, update, import and bulk.
+  - An "excluded from Export only" setting would be a fifth level. It is not proposed (Q4).
+- **Per block (per row condition)**, e.g. "phone visible on my own rows, hidden on the others".
+  - **Not in P1.4** (Q3). A field's level is per owner and record type; the rows are P1.2's business.
+  - Mixing the two means each row's answer has its own shape, and a list's columns would vary by row.
+- **Zones.** A level counts only from a source that counts from here: a role with a zone gives its levels only
+  from that zone, as its keys. Time windows on field levels are not proposed (Q5).
+
+### 1.3 Combining sources: most visible wins, among the sources that give the key
+
+A person's level for field F of type T is computed like this:
+- **Read side** (Hidden, Masked or Read-only/Editable as "visible"): the highest level among the sources that give
+  T's **read key** and count from here. A source that gives the key but sets nothing for F counts as the field's
+  default (§2).
+- **Write side** (Read-only vs Editable): the highest level among the sources that give T's **write key** and count
+  from here. A source with only the read key says nothing about writing.
+- **Direct key grants** carry no field levels and count as the default. This matches P1.2: a direct key gives no
+  rows.
+- **Consequence (deliberate, like keys and rows).** Hiding phone on "Contacts reader" does not hide it from someone
+  who also gets `contacts.read` from a role that says nothing about phone.
+  - The person's Access view and the explainer show this per field and per source (§6).
+  - "Deny wins" is the alternative (Q1).
+
+### 1.4 Shown where: a "Fields" drill-down from the same Access matrix
+
+- The matrix stays things × verbs. Each entity row whose type declares access fields gets a **Fields** control
+  (replacing the "Fields (later)" legend), showing a summary such as "2 restricted".
+- The control opens the side panel used for conditions. The panel has one line per declared field, with Default /
+  Hidden / Masked / Read-only / Editable.
+- Changes go into the same change bar and the same single save, with one reason and the version (`PATCH
+  /identity/roles/{id}/access` gains `fields: [{record_type, field, level | null}]`; a unit's access gains the same).
+- Refusals are marked per field.
+- A separate tab is the alternative (Q2). The drill-down keeps "what can this role do with contacts?" on one screen.
+
+## 2. Declaration and the default
+
+- **Opt in per record type**, the same way `DataRules` uses `rule_fields`: a mixin `FieldAccess` and a class keyword
+  `access_fields={"phone": AccessField("Phone"), "email": AccessField("Email"), …}`.
+  - Only declared fields can be restricted.
+  - Never declarable: `id`, `version`, the key field, and the fields a data rule or the system needs to work
+    (`owner_id`, `org_unit_id`, `active`, `rule_fields` with role `state`). The class line refuses them.
+- `AccessField(label, default="editable")`.
+  - A declared default lower than Editable is possible, for example "salary: hidden unless granted", but it changes
+    behaviour for everyone. It is meant for new fields only (Q6).
+  - A sensitive path's level comes from the same declaration, and its mask kind comes from `sensitive.declare`. The
+    start check refuses a sensitive path that is not declared as an access field, and the reverse when Masked is set
+    on a non-sensitive field.
+- **With nothing set, nothing changes.**
+  - Every declared field is at its default (Editable), and sensitive fields are masked as today.
+  - No new table rows exist, the read schema's output is identical, and every existing test passes unchanged.
+
+## 3. The effective plan
+
+- One request-scoped **field plan** per record type: `{field: level}` for the acting person. Under Login-as, the
+  acting person is the target.
+- It is computed in one statement over the P1.2 sources (`KEY_SOURCES` join `identity_field_access`), cached on the
+  unit of work, and empty (all defaults) for the system actor.
+- Every path below reads this one plan. No path computes its own.
+
+## 4. Enforcement on every path
+
+### 4.1 Read
+
+- **Serializer.** The read schemas gain one base, `FieldPlanRead`, which extends `MaskedRead`.
+  - When it serializes JSON, it drops Hidden keys and masks Masked keys, using the plan of the request's
+    record type.
+  - Server code (`model_dump()`, the ORM row) keeps the real values, as `MaskedRead` does today.
+  - This covers list, get, detail, and the bodies returned by create, update and deactivate in one place.
+- **Computed fields and `enrich`.** A computed value derived from a declared field (e.g. "Contact (phone)") declares
+  `derived_from=("phone",)`. If any of its sources is Hidden for the reader, it is dropped too. Undeclared
+  derivations are a module's bug; the start check cannot see them (Q7).
+- **`/meta`**: Hidden fields are left out, exactly as gated fields are. Masked fields are listed with `sensitive`.
+  Read-only fields carry `editable: false` and the reason.
+- **Record refs and link labels.** A ref label built from a Hidden field shows the record's key instead.
+- **Files.** A file field that is Hidden for the reader gets a 404 on its file routes.
+
+### 4.2 Write: `field_access.denied`
+
+- Checked in the base service, which is the one point create, update, CSV import, bulk actions and record actions
+  all pass through (`BaseService.create` / `apply_changes`). Commands run as the system actor are not affected.
+- **Update.** A change (value different from the stored one) to a field below Editable is refused with **403
+  `field_access.denied` `{record_type, field, level, reason}`**, naming the first such field, and nothing is saved.
+  - Sending a field unchanged is not a change. Forms send changes only anyway.
+  - A masked value sent back is "unchanged", as today.
+- **Create.** A value for a field below Editable is refused the same way, unless it equals the field's default, so
+  that a form showing the default still works. The field then takes its default.
+- **Import.** The refusal is a row error naming the field and the line, and the dry run shows it.
+- **Hidden on write**: same code. The reason says "you may not change this field"; it never says the field is
+  hidden, and never shows its value.
+
+### 4.3 List, search, filter, sort, group, suggest, saved views
+
+- **Hidden**: the field joins the gated set for this person.
+  - Filter, scope, sort and group get the same refusals as a field the list does not have.
+  - It is dropped from `search_fields`' `ilike` for this person (otherwise searching "416" finds a hidden phone).
+  - It is left out of `/suggest` and of totals.
+  - A saved or shared view naming it loses that column or filter for this person, as `views.py` already does for
+    gated fields.
+- **Masked**:
+  - Allowed: `eq` / `in` on the whole value, and search on the whole value (typing a full email finds the
+    customer, which Sales relies on).
+  - Refused, as unknown: `contains`, `starts_with`, `ends_with`, sort, group and suggest. These are what bisection
+    needs.
+  - This also closes today's gap for every sensitive field (Q8: apply it to sensitive fields even with no field
+    level set, i.e. a stronger default).
+- **Read-only / Editable**: unchanged.
+
+### 4.4 Export
+
+- A Hidden column is refused as `export.unknown_column` and left out of the default columns.
+- A sensitive column is written as today: whole with the reveal key, masked without (§5). At level Masked it is
+  always masked, even with the reveal key.
+
+### 4.5 History, audit log, request log
+
+- **Record history (`/{id}/audit`)**: Hidden keys are dropped from `before` / `after`, and Masked keys are masked
+  (`mask_change`, extended with the reader's plan).
+  - A change that touched only Hidden fields shows as "a field you cannot see changed", with who and when, never the
+    values.
+- **The global Audit log page**: the same, using the plan of the record type each row names.
+- **The request log's parameters (`mask_parameters`)**: the same, by the service's model.
+
+### 4.6 `/allowed`
+
+- Gains `fields: {name: {level, reason}}` for every declared field below Editable, so a record form renders read-only
+  fields and leaves out hidden fields before anyone types (UX round 2 H3's pattern).
+- Hidden fields are listed as `hidden` without a reason; the form simply omits them.
+
+### 4.7 The explainer
+
+- The values it prints ("the contact's unit is Toronto") are shown only for fields the **asker** sees whole.
+  Otherwise it prints "a value you cannot see".
+- New, optional (slice 3): "why can't X see field F of this record": per source, the level it gives and whether it
+  counts from here.
+
+### 4.8 Login-as
+
+- Refused if the target's plan is above the asker's for any declared field of any type the target reads, with
+  `impersonation.field_escalation` `{fields}` (P1.2's `impersonation.data_escalation`, one axis more).
+- While impersonating, the plan is the target's.
+
+### 4.9 Data rules on hidden fields
+
+- An administrator cannot build or keep a condition on a field that is Hidden **for them**. The preview count would
+  leak the value. Such a condition is refused with `data_rule.invalid` "a field you cannot see", and the condition
+  builder does not offer the field.
+- A holder's own rule may name a field that is hidden from that holder: the rule is the administrator's. Two
+  consequences:
+  - The `/allowed` reason ("your Edit rows are City is Toronto") then names the field without its value.
+  - The template "Yours: …" is not offered to that holder.
+
+### 4.10 Not covered (system paths)
+
+- Events, outbox and webhooks, jobs, `integrity()`, and seeds run as the system actor: full values, as today.
+- A unique constraint still says "already exists" (e.g. `contact.email_taken`) for a value in a field or row you
+  cannot see. This is the existence oracle P1.2 also has (Q9).
+
+## 5. Compared with Sales masking and reveal
+
+| Sales today (base `sensitive.py`) | P1.4 |
+|---|---|
+| Sensitive paths are masked for every reader, whole by the audited eye with the reveal key | The same, unchanged, at every level ≥ Masked. No level shows a sensitive path whole in lists |
+| Export: whole with the reveal key, masked without | The same. Hidden: the column is refused |
+| History, audit and request log: masked | The same, plus Hidden keys dropped |
+| A masked value written back is kept; bullets are refused | The same |
+| Filter, sort, search, suggest on a masked field: **allowed (a leak)** | Equality / whole-value search only; the rest refused |
+| No "hidden" or "read-only" per role | Hidden / Read-only per role or unit, per field |
+
+**Never weaker.** No level, source or combination shows a sensitive path more than Sales does today. The single
+change is that the gap above is closed (Q8 decides whether for everyone or only when a level is set).
+
+## 6. No-escalation
+
+These follow P1.2 §8, one axis more:
+
+1. **Setting a level** on an owner (role or unit) needs your own level for that field to be at least the higher of
+   the old and the new level. You cannot give, nor take away, more than you have. Refused with **403
+   `field_access.escalation` `{fields: [{record_type, field, yours}]}`**.
+   - Changing the cells of a role you hold, or of a unit you are in, is refused as in P1.2 (`data_rule.self`).
+2. **Granting a role, giving a unit a role, adding a member**: refused if this gives the person a level above yours
+   for any field (`user_role.field_escalation`, `org_unit_role.field_escalation`,
+   `org_unit_member.field_escalation`). This is P1.2 §8.4's check with field levels added.
+3. **Login-as**: §4.8.
+4. **The explainer and preview** show a person's field levels only for persons whose keys you hold (P1.2 Q7). Values
+   are shown only where you see them (§4.7).
+5. **Your own level** is computed on your own plan from here: a level you hold only from another zone does not
+   count, as in P1.2.
+
+## 7. Screens
+
+The user's rule: admin screens must be correct and clear, not polished.
+
+- **Role or unit → Access → an entity's Fields**: the side panel, one line per declared field.
+  - Each line shows the label, a choice of Default (shown as "Default: Editable") / Hidden / Masked (sensitive only)
+    / Read-only / Editable, and the level the field has today in words.
+  - A choice above your own level is disabled, with the reason ("you see Phone masked yourself").
+  - The change bar lists "Contact › Phone: Default → Hidden".
+- **Users → a person → Access**: the Fields control shows the person's effective level per field and, per field,
+  each source with its level and whether it counts from here.
+- **Record form**:
+  - A Hidden field is absent: no label, no placeholder, no "hidden" marker.
+  - A Read-only field is shown as text with a DisabledReason ("You may see this field but not change it: Contacts
+    editor gives Email read-only").
+  - A sensitive field shows its mask, and the eye only at Read-only or Editable with the reveal key; it is never an
+    input. At Masked there is no eye.
+- **List**: a Hidden column is absent from the table, the column chooser, the filter panel and the search hint. A
+  Masked column cannot be sorted (no sort affordance) and offers only "is" / "is one of".
+
+## 8. Demo scenario and probes
+
+**Seed** (applied once, as in P1.2):
+- Contact declares `access_fields`: phone, email, company, city.
+- **Contacts reader**: Phone **Hidden**. This applies to Ray (reader only) and Tom (reader through North).
+- **Contacts editor**: Email **Read-only**. This applies to Eve (editor only).
+- Sam (Ontario desk, reader and editor keys, nothing set) keeps everything as today. That shows "most visible wins"
+  for someone who also holds the reader role, if a probe gives it to him.
+
+**Probes the coordinator will run** (each deny with its admit):
+
+| # | As | Do | Expect |
+|---|---|---|---|
+| 1 | ray | `GET /contacts`, `GET /contacts/{id}` | no `phone` key; ava: `phone` present |
+| 2 | ray | `/contacts/meta` | no `phone` field; ava: present |
+| 3 | ray | filter `phone eq …`, sort `phone`, group `phone` | 422 `query.unknown_field`, same body as a made-up field |
+| 4 | ray | search a phone's digits | not found; the same search as ava finds it |
+| 5 | ray | `export.csv?columns=phone` | 422 `export.unknown_column`; default export has no Phone |
+| 6 | ray | `/contacts/{id}/audit` after ava changed a phone | entry "a field you cannot see changed", no values; ava sees both values |
+| 7 | eve | `PUT /contacts/{id}` changing email | 403 `field_access.denied` `{field: "email"}`; changing name: 200 |
+| 8 | eve | `PUT` sending email unchanged plus a name change | 200 |
+| 9 | eve | `/contacts/{id}/allowed` | `fields.email.level = read_only` with the reason; ava: no `fields` entry |
+| 10 | eve | CSV import changing an email | row error naming email; ava: imported |
+| 11 | eve | open a contact in the UI | Email as text with the reason; Name editable |
+| 12 | ray | open the Contacts page | no Phone column, chooser or filter; as ava all three |
+| 13 | delegate holding Phone Hidden | set Phone Editable on another role | 403 `field_access.escalation`; ava: saved |
+| 14 | the same delegate | grant Contacts editor (phone visible) to someone | 403 `user_role.field_escalation`; ava: granted |
+| 15 | a Login-as holder who sees Phone Hidden | log in as Eve | 403 `impersonation.field_escalation`; as Ray: allowed |
+| 16 | ava | give Sam the reader role too | Sam still sees phone (editor-side source silent → default) |
+| 17 | ray | the explainer about a contact | not available (P1.2 rule); ava explaining Ray: values shown |
+| 18 | ava | Roles → Contacts reader → Access → Contact → Fields | Phone: Hidden; the change bar shows the edit; the person view for Ray shows the source |
+
+A delegate for 13–15 is seeded: **Fay Fields**, holding "Contacts reader" plus the identity keys for roles and
+Login-as. Placeholders only.
+
+## 9. Slices
+
+1. **Engine and read.**
+   - The declaration and start checks, the table, the plan.
+   - Read enforcement everywhere: serializer, `/meta`, gated query paths and search, suggest, views, export,
+     history, audit log, request log, refs, files.
+   - The admin API (`fields` in the access PATCH and in the read) with no-escalation 1, 2 and 5; Login-as (4.8).
+   - The person's access read with field sources; demo seed and backend tests (probes 1–6, 13–16).
+2. **Write and the forms.**
+   - `field_access.denied` on create, update, import, bulk and record actions; `/allowed` fields.
+   - The record form (hidden absent, read-only with the reason, masked never an input); list column chooser and
+     filter panel (probes 7–12).
+3. **Admin screens and explaining.**
+   - The Fields side panel in the matrix, the change bar lines, refusals per field; the person view's fields.
+   - The explainer's values rule (4.7) and "why can't X see field F"; the condition builder leaving out fields hidden
+     for you (4.9); probes 17–18.
+
+Each slice is its own commit and review, with a deny and an admit per rule.
+
+## 10. Open questions (my recommended answer first)
+
+- **Q1. Combining sources: most visible wins, or deny wins?** **Most visible wins**, among the sources that give the
+  key (§1.3), as keys and rows combine. Deny-wins would make "hide phone on the reader role" also hide it from every
+  editor who holds the default reader role. The person view says where a level comes from.
+- **Q2. Fields: a drill-down in the Access matrix, or a separate tab?** **The drill-down** (§1.4): one screen and one
+  save per role.
+- **Q3. Levels per row block ("phone visible on my own rows only")?** **Not in P1.4.** Revisit with L3 (masked rows).
+  Row-varying shapes break list columns and export.
+- **Q4. A level "excluded from export only"?** **No.** The export key and P1.2's export cap already govern export. Add
+  it later if a real case comes.
+- **Q5. Time windows or zones on a field level itself?** **No.** The source's zone applies (§1.2), and windows stay on
+  row blocks.
+- **Q6. Declared defaults below Editable (`AccessField(default="hidden")`)?** **Allowed, for new fields only.** The
+  start check refuses changing an existing field's default without a note in its module.
+- **Q7. Computed fields derived from a declared field?** **Declare `derived_from`.** An undeclared derivation is the
+  module's bug; the start check lists computed fields of a FieldAccess type that declare nothing, as a warning.
+- **Q8. Close the masked-field filter/sort/suggest gap for everyone, or only where a level is set?** **For everyone**
+  (equality and whole-value search stay). It is a fix to a real leak, it is small, and it makes the base stronger
+  than Sales. This changes today's behaviour for sensitive fields only.
+- **Q9. Uniqueness oracle (`email_taken` for a hidden value or row)?** **Accept for P1.4 and list it**, as P1.2 does.
+  The fix (a generic "cannot be saved" message) costs usability for the common case.
+- **Q10. Hidden field on create: refuse a value, or silently take the default?** **Refuse a non-default value**
+  (§4.2). Silently dropping input is the "gate without the path" pattern.
+- **Q11. A level on a child record type (contact notes)?** **Its own declaration and levels.** A child's rows follow
+  the parent; its fields are its own.
+- **Q12. Should Masked exist as a role level, or stay only as the sensitive default?** **Exist**, for sensitive paths
+  only. It lets an administrator lower a role from "masked + eye" to "masked, never revealed" without taking the
+  reveal key from every role.
