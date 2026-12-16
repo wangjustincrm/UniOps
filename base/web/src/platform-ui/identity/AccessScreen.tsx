@@ -16,6 +16,8 @@ import { AccessMatrix, accessRows, type RowRef } from './AccessMatrix'
 import { IDENTITY_ERRORS, type AccessRead, type AccessRefusal, type DataRuleType, type IdentityClient, type ScopeAction } from './client'
 import { ACTION_VERB, EMPTY_DRAFT, VERB_LABEL, changeLines, hasScope, isTemporary, keyIndex, scopeOf, setScope, toPatch, type ColId, type Draft, type KeyInfo } from './accessModel'
 import { ScopePanel, type PanelState } from './ScopePanel'
+import { FieldsPanel, FieldsSummary, PersonFields } from './FieldsPanel'
+import { fieldPatch } from './fieldsModel'
 
 export interface AccessScreenSlots {
   /** Beside the matrix's own controls (View as, Compare, Copy from, Clone, Advanced). */
@@ -58,6 +60,7 @@ export function PersonAccess({ client, userId }: { client: IdentityClient; userI
           <Text size="sm" tone="muted">What {data.owner_label} may do, from their roles, units and own permissions. Click a rows chip to see where it comes from.</Text>
           <AccessMatrix ariaLabel={`${data.owner_label}: access`} read={data} types={types.data ?? []} idx={keyIndex(data)} draft={EMPTY_DRAFT}
             view={accessRows(data)} />
+          <PersonFields read={data} />
         </Stack>
       )}
     </QueryState>
@@ -70,6 +73,7 @@ function Screen({ client, owner, read, types, slots }: {
   const [draft, setDraftState] = useState<Draft>(EMPTY_DRAFT)
   const [refusals, setRefusals] = useState<AccessRefusal[]>([])
   const [panel, setPanel] = useState<{ rt: string; action: ScopeAction } | null>(null)  // the cell the side panel holds
+  const [fieldsOf, setFieldsOf] = useState<string | null>(null)  // or: the entity whose Fields it holds (P1.4)
   const panelState = useRef<PanelState>({ value: null, dirty: false })
   const { notify } = useNotices()
   const idx = keyIndex(read)
@@ -83,6 +87,7 @@ function Screen({ client, owner, read, types, slots }: {
     && (['read', 'write', 'delete', 'export'] as const).some((a) => hasScope(ref.e, a) && isTemporary(scopeOf(ref.e, draft, a)))
   const view = accessRows(read, (ref) => (!slots.keep || slots.keep(ref, { draft, read })) && (!temporaryOnly || ref.kind !== 'entity' || temporary(ref)))
   const entity = panel ? read.modules.flatMap((m) => m.entities).find((e) => e.record_type === panel.rt) : undefined
+  const fieldsEntity = !panel && fieldsOf ? read.modules.flatMap((m) => m.entities).find((e) => e.record_type === fieldsOf) : undefined
   const type = types.find((t) => t.key === panel?.rt)
   const action = panel?.action ?? 'read'
   const verb = VERB_LABEL[ACTION_VERB[action]]
@@ -104,7 +109,8 @@ function Screen({ client, owner, read, types, slots }: {
   const save = async (reason: string) => {
     try {
       if (owner === 'role') await client.changeRoleAccess(read.owner_id, { reason, base_version: read.version, ...toPatch(draft) })
-      else await client.changeUnitAccess(read.owner_id, { reason, base_version: read.version, scopes: toPatch(draft).scopes ?? [] })
+      else await client.changeUnitAccess(read.owner_id, { reason, base_version: read.version, scopes: toPatch(draft).scopes ?? [],
+        ...(Object.keys(draft.fields ?? {}).length ? { fields: fieldPatch(draft.fields) } : {}) })
       setDraftState(EMPTY_DRAFT)
       setRefusals([])
     } catch (e) {
@@ -134,15 +140,21 @@ function Screen({ client, owner, read, types, slots }: {
         </Callout>
       )}
       {slots.replace?.({ read, draft, setDraft, idx }) ?? (
-        <SidePanel open={!!entity} title={entity ? `${entity.label} · ${verb} rows` : ''} onClose={() => void closePanel()}
-          panel={entity && (
+        <SidePanel open={!!entity || !!fieldsEntity}
+          title={entity ? `${entity.label} · ${verb} rows` : fieldsEntity ? `${fieldsEntity.label} · Fields` : ''}
+          onClose={() => { if (entity) void closePanel(); else setFieldsOf(null) }}
+          panel={fieldsEntity ? (
+            <FieldsPanel entity={fieldsEntity} fields={draft.fields} refusals={refusals} editable={read.owner_active}
+              onChange={(fields) => setDraft({ ...draft, fields })} />
+          ) : entity && (
             <ScopePanel key={`${entity.record_type}|${action}`} client={client} owner={owner} ownerId={read.owner_id} entity={entity} type={type}
               action={action} zones={read.zones} value={scopeOf(entity, draft, action)} onClose={() => void closePanel()} onState={(st) => { panelState.current = st }}
               onApply={(s) => { setDraft(setScope(entity, draft, s, action)); panelState.current = { value: null, dirty: false }; setPanel(null) }} />
           )}>
           <AccessMatrix ariaLabel={`${read.owner_label}: access`} read={read} types={types} idx={idx} draft={draft}
-            onDraft={read.owner_active ? setDraft : undefined} onOpenPanel={(rt, a) => setPanel({ rt, action: a })} refusals={refusals} view={view}
+            onDraft={read.owner_active ? setDraft : undefined} onOpenPanel={(rt, a) => { setFieldsOf(null); setPanel({ rt, action: a }) }} refusals={refusals} view={view}
             extra={slots.extra?.(read)} />
+          <FieldsSummary read={read} fields={draft.fields} onOpen={(rt) => { setPanel(null); setFieldsOf(rt) }} />
         </SidePanel>
       )}
       {owner === 'role' && <RoleFooter read={read} draft={draft} setDraft={setDraft} />}

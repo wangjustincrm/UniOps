@@ -2,12 +2,13 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
 import { NoticeScope, PermissionProvider, type AccessRead, type DataRuleType, type IdentityClient, type RuleNode } from './index'
-import { AccessScreen } from './identity/AccessScreen'
+import { AccessScreen, PersonAccess } from './identity/AccessScreen'
+import { chooseOption } from './testing'
 import { RoleAccessTab } from './identity/RoleAccessTab'
 import { changeLines, dayWords, endsSoon, keyIndex, refusalId, rowsOf, savedScope, scopeWords, setKeys, setScope, templates, toPatch, EMPTY_DRAFT, type ScopeState } from './identity/accessModel'
 
 // The role screen's matrix (role-management-ux.md, option C) over a fake client: the read drawn as a grid (shared keys
-// linked, a child as a line, Fields reserved, Security & system at the end), Space and Enter, locks, the View chip and
+// linked, a child as a line, Security & system at the end), Space and Enter, locks, the View chip and
 // its side panel, the change bar's one save (a reason, the version), the server's refusals marked, zone and Default, a
 // unit's screen (keys read-only, rows only), and Advanced: all keys. P1.2 slice 2: the Edit, Delete and Export rows
 // (Same as View / None / templates with "While …" / Conditions…), Create following Edit.
@@ -183,7 +184,7 @@ describe('accessModel: blocks with limits (slice 3)', () => {
 })
 
 describe('the role screen', () => {
-  it('draws the matrix: modules, entities, linked keys, a child line, Fields reserved, Security & system last', async () => {
+  it('draws the matrix: modules, entities, linked keys, a child line, Security & system last', async () => {
     wrap(<AccessScreen client={client()} owner="role" ownerId={3} />)
     const grid = await screen.findByRole('grid', { name: 'Contacts reader: access' })
     expect(within(grid).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(
@@ -191,8 +192,8 @@ describe('the role screen', () => {
     expect(cell(/^Contact, Edit: not given\. One permission, “Add and change contacts”: Company, Contact › Create · Edit · Delete \(6 boxes\)\. Ticking one ticks them all$/)).toBeInTheDocument()
     expect(cell(/^Contact, View: given\. One permission, “View contacts”: Company, Contact › View · Export \(4 boxes\)\. Ticking one ticks them all\. rows: Own$/)).toBeInTheDocument()
     expect(screen.getByRole('rowheader', { name: /Contact note.*follows Contact/ })).toBeInTheDocument()
-    expect(screen.getAllByText('Fields (later)')).toHaveLength(1)  // once, as a legend (L5)
-    expect(within(grid).queryByText('Fields (later)')).toBeNull()
+    expect(screen.queryByText('Fields (later)')).toBeNull()  // P1.4 slice 3: the Fields summary replaced the legend
+    expect(screen.queryByText(/Fields \(hide or lock/)).toBeNull()  // no entity here declares fields
     const rows = within(grid).getAllByRole('rowheader').map((r) => r.textContent)
     expect(rows.at(-3)).toMatch(/Users and roles.*Security & system/)
     expect(cell(/^Log in as, Access: not given\. locked: Login-as is off on this server$/)).toBeInTheDocument()
@@ -418,5 +419,99 @@ describe("a unit's screen", () => {
     await saveWith('north desk')
     expect(c.changeUnitAccess).toHaveBeenCalledWith(5, { reason: 'north desk', base_version: 2,
       scopes: [{ record_type: 'contacts.contact', action: 'read', mode: 'conditions', condition: OWN }] })
+  })
+})
+
+// ── P1.4 slice 3: the Fields side panel (probe 18 on the screen), a person's fields ──
+const FIELDS = [
+  { name: 'phone', label: 'Phone', default: 'editable', level: 'hidden', masked_allowed: false, yours: 'editable' },
+  { name: 'email', label: 'Email', default: 'editable', level: null, masked_allowed: false, yours: 'read_only' },
+  { name: 'company', label: 'Company', default: 'editable', level: 'hidden', masked_allowed: false, yours: 'read_only' },
+] as const
+function withFields(): AccessRead {
+  const r = read()
+  r.modules[0].entities[1].fields = FIELDS.map((f) => ({ ...f }))
+  return r
+}
+async function openFields(label: RegExp) {
+  fireEvent.click(await screen.findByRole('button', { name: label }))
+  return screen.findByRole('complementary', { name: 'Contact · Fields' })
+}
+async function optionsOf(trigger: HTMLElement) {
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' })
+  const list = await screen.findByRole('listbox')
+  const out = within(list).getAllByRole('option').map((o) => `${o.textContent}${o.hasAttribute('data-disabled') ? ' (disabled)' : ''}`)
+  fireEvent.keyDown(list, { key: 'Escape' })
+  await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
+  return out
+}
+
+describe('the Fields side panel (P1.4 slice 3)', () => {
+  it('replaces the legend with "n restricted" per entity that declares fields, and opens the panel', async () => {
+    wrap(<AccessScreen client={client({}, withFields())} owner="role" ownerId={3} />)
+    expect(await screen.findByRole('button', { name: 'Contact: 2 restricted' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Company: .*restricted/ })).toBeNull()  // Company declares no fields
+    const panel = await openFields(/^Contact: 2 restricted/)
+    expect(within(panel).getByRole('combobox', { name: 'Phone' })).toHaveTextContent('Hidden')
+    expect(within(panel).getByRole('combobox', { name: 'Email' })).toHaveTextContent('Default: Editable')
+  })
+
+  it('a change is a change-bar line and is sent in the one save', async () => {
+    const c = client({}, withFields())
+    wrap(<AccessScreen client={c} owner="role" ownerId={3} />)
+    const panel = await openFields(/^Contact: 2 restricted/)
+    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull()               // deny: nothing yet
+    await chooseOption(within(panel).getByRole('combobox', { name: 'Phone' }), 'Default: Editable')
+    expect(bar()).toHaveTextContent('Contact › Phone: Hidden → Default')                       // admit
+    expect(screen.getByRole('button', { name: 'Contact: 1 restricted' })).toBeInTheDocument()
+    await saveWith('phones back')
+    expect(c.changeRoleAccess).toHaveBeenCalledWith(3, { reason: 'phones back', base_version: 3,
+      fields: [{ record_type: 'contacts.contact', field: 'phone', level: null }] })
+  })
+
+  it('choices above your own level are disabled with the reason; a level above yours is locked', async () => {
+    wrap(<AccessScreen client={client({}, withFields())} owner="role" ownerId={3} />)
+    const panel = await openFields(/^Contact: 2 restricted/)
+    expect(await optionsOf(within(panel).getByRole('combobox', { name: 'Phone' })))              // admit: yours Editable
+      .toEqual(['Default: Editable', 'Hidden', 'Read-only', 'Editable'])
+    expect(await optionsOf(within(panel).getByRole('combobox', { name: 'Company' })))            // deny above Read-only
+      .toEqual(['Default: Editable (disabled)', 'Hidden', 'Read-only', 'Editable (disabled)'])
+    expect(panel).toHaveTextContent('You see Company read-only yourself: choices above that are disabled.')
+    const email = within(panel).getByRole('combobox', { name: 'Email' })                           // Default (Editable) > yours
+    expect(email).toBeDisabled()
+    expect(panel).toHaveTextContent('You see Email read-only yourself: you cannot change a level above yours.')
+  })
+
+  it('a field the server refused is marked in the bar and in the panel (nothing saved)', async () => {
+    const refused = Object.assign(new Error('refused'), { body: { error: { code: 'role_access.refused', message: 'nothing was saved',
+      details: { cells: [{ part: 'field', record_type: 'contacts.contact', field: 'company', code: 'field_access.escalation',
+        message: 'Contact › Company: you see it read-only yourself' }] } } } })
+    const c = client({ changeRoleAccess: vi.fn(async () => { throw refused }) }, withFields())
+    wrap(<AccessScreen client={c} owner="role" ownerId={3} />)
+    const panel = await openFields(/^Contact: 2 restricted/)
+    await chooseOption(within(panel).getByRole('combobox', { name: 'Phone' }), 'Read-only')
+    await chooseOption(within(panel).getByRole('combobox', { name: 'Company' }), 'Read-only')
+    await saveWith('try it')
+    expect(bar()).toHaveTextContent('2 unsaved changes, 1 refused')
+    expect(panel).toHaveTextContent('Refused: Contact › Company: you see it read-only yourself')
+    expect(panel).not.toHaveTextContent('Refused: Contact › Phone')
+  })
+})
+
+describe("a person's fields (P1.4 slice 3)", () => {
+  it('each field: its level here and each source, saying when one does not count from here', async () => {
+    const r = read({ owner: 'user', owner_id: 7, owner_label: 'Ray Reader' })
+    const src = { kind: 'role', role_label: 'Contacts reader', org_unit_name: null, role_zone: null, counts_here: true, key: 'read', level: 'hidden' }
+    r.modules[0].entities[1].fields = [
+      { name: 'phone', label: 'Phone', default: 'editable', level: 'hidden', sources: [src] },
+      { name: 'email', label: 'Email', default: 'editable', level: 'read_only', sources: [{ ...src, level: 'read_only' },
+        { ...src, role_label: 'Office desk', role_zone: 'intranet', counts_here: false, key: 'write', level: 'editable' }] },
+    ] as never
+    wrap(<PersonAccess client={client({}, r)} userId={7} />)
+    const t = await screen.findByRole('table', { name: 'Contact: fields' })
+    const row = (f: string) => within(t).getByRole('row', { name: new RegExp(`^${f}`) })
+    expect(row('Phone')).toHaveTextContent('PhoneHiddenContacts reader (View key): Hidden')
+    expect(row('Phone')).not.toHaveTextContent('not from here')
+    expect(row('Email')).toHaveTextContent('Office desk (Edit key): Editable, not from here (only from intranet)')
   })
 })

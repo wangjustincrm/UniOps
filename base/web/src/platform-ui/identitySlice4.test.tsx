@@ -188,6 +188,27 @@ describe('ExplainDialog', () => {
     expect(screen.queryByRole('status', { name: 'Explanation' })).toBeNull()
   })
 
+  it('why can\'t Ray see Phone (P1.4): a Field picker only when fields are given; the answer per source', async () => {
+    const FIELD = { name: 'phone', label: 'Phone', level: 'hidden', level_words: 'hidden', summary: 'Tom does not see Phone.',
+      sources: [{ name: 'Reader', key: 'read', level: 'hidden', counts_here: true, role_zone: null },
+        { name: 'Desk', key: 'write', level: 'editable', counts_here: false, role_zone: 'intranet' }] }
+    const client = stub({ explainDataRule: vi.fn(async () => ({ ...ANSWER, sees: true, sources: [], field: FIELD })) })
+    const { unmount } = wrap(<ExplainDialog client={client} recordType="contacts.contact" recordId={7} onOpenChange={() => {}} />)
+    await screen.findByRole('combobox', { name: 'Person' })
+    expect(screen.queryByRole('combobox', { name: 'Field' })).toBeNull()                       // deny: no fields given
+    unmount()
+    wrap(<ExplainDialog client={client} recordType="contacts.contact" recordId={7} onOpenChange={() => {}}
+      fields={[{ name: 'phone', label: 'Phone' }, { name: 'city', label: 'City' }]} />)
+    await chooseOption(await screen.findByRole('combobox', { name: 'Person' }), 'Tom')
+    await chooseOption(screen.getByRole('combobox', { name: 'Field' }), 'Phone')               // admit
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Explain/ })) })
+    expect(client.explainDataRule).toHaveBeenCalledWith(3, 'contacts.contact', 7, 'read', 'phone')
+    const out = await screen.findByRole('status', { name: 'Explanation' })
+    expect(out).toHaveTextContent('Tom does not see Phone.')
+    expect(out).toHaveTextContent('Reader (View key): Hidden')
+    expect(out).toHaveTextContent('Desk (Edit key): Editable, not from here (only from intranet)')
+  })
+
   it('without identity.data_rules.read there is no Explain', async () => {
     wrap(<ExplainDialog client={stub()} recordType="contacts.contact" recordId={7} onOpenChange={() => {}} />, (k) => k !== 'identity.data_rules.read')
     await screen.findByRole('combobox', { name: 'Person' })

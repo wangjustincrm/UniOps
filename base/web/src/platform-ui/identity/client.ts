@@ -143,6 +143,9 @@ export interface ExplainSource {
 export interface DataExplanation {
   person: string; user_id: number; record_type: string; record_label: string; record_id: number; action: ScopeAction
   key: string; key_label: string; sees: boolean; network: string[]; sources: ExplainSource[]; summary: string
+  /** Asked with a field (P1.4): why they see it as they do — each source's level and whether it counts from here. */
+  field?: { name: string; label: string; level: string; level_words: string; summary: string
+    sources: { name: string; key: 'read' | 'write'; level: string; counts_here: boolean; role_zone: string | null }[] }
 }
 export interface UserOrgUnits { user_id: number; live: OrgUnitMemberGrant[]; history: OrgUnitMemberGrant[] }
 
@@ -236,7 +239,26 @@ export interface AccessEntity {
   cells: Record<Verb, AccessKeyCell | null>
   /** The View rows of an entity that opted in to data rules (null: no rows to choose). */
   scope: AccessScope | null
+  /** Field access (P1.4): the entity's declared fields — a role's or a unit's own level (null: Default), or a
+   *  person's level here with its sources. Absent: the entity declares none (or you may not see data access). */
+  fields?: AccessFieldRow[]
 }
+export type FieldLevelKey = 'hidden' | 'masked' | 'read_only' | 'editable'
+/** One source of a person's level: the read or the write key, from a role, a unit or directly. */
+export interface FieldSource {
+  key: 'read' | 'write'; kind: 'direct' | 'role' | 'org_unit'; role_label: string | null; org_unit_name: string | null
+  role_zone: string | null; counts_here: boolean; level: FieldLevelKey
+}
+export interface AccessFieldRow {
+  name: string; label: string; default: FieldLevelKey
+  /** A role's or unit's own setting (null: Default); a person's level from here. */
+  level: FieldLevelKey | null
+  /** A role's or unit's: may it be masked (a sensitive field), and your own level (what you may set up to). */
+  masked_allowed?: boolean; yours?: FieldLevelKey
+  /** A person's: each source of the read or write key, its level and whether it counts from here. */
+  sources?: FieldSource[]
+}
+export interface FieldChange { record_type: string; field: string; level: FieldLevelKey | null }
 export interface AccessModule { name: string; label: string; system: boolean; entities: AccessEntity[]; more: AccessMoreKey[] }
 export interface AccessRead {
   owner: AccessOwner; owner_id: number; owner_label: string; owner_key: string; owner_active: boolean; version: number
@@ -256,10 +278,11 @@ export interface RoleAccessChange {
   /** Sent: changed (null: anywhere). */
   zone?: string | null
   is_default?: boolean
+  fields?: FieldChange[]
 }
 /** One refused part of a save (role_access.refused's details.cells). */
 export interface AccessRefusal {
-  part: 'key' | 'keys' | 'scope' | 'zone' | 'default'; key?: string; record_type?: string; action?: string
+  part: 'key' | 'keys' | 'scope' | 'zone' | 'default' | 'field'; key?: string; record_type?: string; action?: string; field?: string
   code: string; message: string; details?: Record<string, unknown>
 }
 
@@ -299,8 +322,9 @@ export function createIdentityClient(http: IdentityHttp) {
     setOrgUnitAttribute: (id: number, name: string, value: number | string | null) =>
       http.put<UnitAttributes>(`/identity/org-units/${id}/attributes/${name}`, { value }),
     /** Why a person can (not) see, edit, delete or export a row (asked of a row you see, of a person whose keys you hold). */
-    explainDataRule: (userId: number, recordType: string, recordId: number, action: ScopeAction = 'read') =>
-      http.post<DataExplanation>('/identity/data-rules/explain', { user_id: userId, record_type: recordType, record_id: recordId, action }),
+    explainDataRule: (userId: number, recordType: string, recordId: number, action: ScopeAction = 'read', field?: string | null) =>
+      http.post<DataExplanation>('/identity/data-rules/explain', { user_id: userId, record_type: recordType, record_id: recordId, action,
+        ...(field ? { field } : {}) }),
     orgUnitRoles: (id: number) => http.get<OrgUnitRoles>(`/identity/org-units/${id}/roles`),
     addOrgUnitRole: (id: number, roleId: number) => http.post<OrgUnitRoles>(`/identity/org-units/${id}/roles`, { role_id: roleId }),
     removeOrgUnitRole: (id: number, grantId: number) => http.post<OrgUnitRoles>(`/identity/org-units/${id}/roles/${grantId}/revoke`),
@@ -333,7 +357,7 @@ export function createIdentityClient(http: IdentityHttp) {
       http.get<AccessRead>(`/identity/${owner === 'role' ? 'roles' : owner === 'org_unit' ? 'org-units' : 'users'}/${id}/access`),
     /** A role's whole change as one (keys, rows, zone, Default), with a reason and the version it started from. */
     changeRoleAccess: (id: number, change: RoleAccessChange) => http.patch<AccessRead>(`/identity/roles/${id}/access`, change),
-    changeUnitAccess: (id: number, change: { reason: string; base_version: number; scopes: ScopeChange[] }) =>
+    changeUnitAccess: (id: number, change: { reason: string; base_version: number; scopes: ScopeChange[]; fields?: FieldChange[] }) =>
       http.patch<AccessRead>(`/identity/org-units/${id}/access`, change),
     /** A new role with the same keys, zone and rows (never Default). */
     cloneRole: (id: number, body: { key: string; label: string; reason: string }) =>

@@ -5,6 +5,8 @@ import { cn } from '../lib/cn'
 export interface SelectOption {
   value: string
   label: string
+  /** Shown but not choosable (say why beside the Select). */
+  disabled?: boolean
 }
 
 export interface SelectProps {
@@ -58,7 +60,7 @@ export function Select({
           className="z-50 max-h-72 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-lg border border-neutral-200 bg-white p-1 text-sm shadow-lg">
           <RS.Viewport>
             {[...(emptyLabel ? [{ value: NONE, label: emptyLabel }] : []), ...options].map((o) => (
-              <RS.Item key={o.value} value={o.value}
+              <RS.Item key={o.value} value={o.value} disabled={'disabled' in o ? o.disabled : undefined}
                 className="relative flex cursor-pointer select-none items-center rounded py-1.5 pl-7 pr-2 outline-none data-[highlighted]:bg-neutral-100 data-[disabled]:opacity-40">
                 <RS.ItemIndicator className="absolute left-2"><Check className="h-3.5 w-3.5" /></RS.ItemIndicator>
                 <RS.ItemText>{o.label}</RS.ItemText>

@@ -9,6 +9,7 @@ import type { QuerySpec } from '../resource/querySpec'
 import { IDENTITY_ERRORS, type DataExplanation, type IdentityClient, type ScopeAction } from './client'
 
 const ACTIVE_PEOPLE: QuerySpec = { page: 1, pageSize: 200, sort: [{ field: 'display_name' }], filters: [{ field: 'active', op: 'eq', value: 'true' }] }
+const LEVEL_WORDS: Record<string, string> = { hidden: 'Hidden', masked: 'Masked', read_only: 'Read-only', editable: 'Editable' }
 const ACTIONS: { value: ScopeAction; label: string }[] = [
   { value: 'read', label: 'see' }, { value: 'write', label: 'edit' }, { value: 'delete', label: 'delete' }, { value: 'export', label: 'export' },
 ]
@@ -17,17 +18,21 @@ const ACTIONS: { value: ScopeAction; label: string }[] = [
  *  permission, its rows and the first part that is false with the values it compared. Asked of a record you see,
  *  about a person whose permissions you all hold (identity.users.read + identity.data_rules.read); its refusals are
  *  said in the dialog. Judged from your connection's network. */
-export function ExplainDialog({ client, recordType, recordId, recordName, onOpenChange }: {
+export function ExplainDialog({ client, recordType, recordId, recordName, fields, onOpenChange }: {
   client: IdentityClient
   recordType: string
   recordId: number
   /** The record in the title (a contact's name). */
   recordName?: string
+  /** The record type's access fields (P1.4): offered as "which field?", so it says why the person sees that field
+   *  as they do (hidden, masked…) and from which roles. Left out: the row question only. */
+  fields?: { name: string; label: string }[]
   onOpenChange: (open: boolean) => void
 }) {
   const people = useLookup(['identity', 'users', 'active'], () => client.users.list(ACTIVE_PEOPLE))
   const [person, setPerson] = useState<string | null>(null)
   const [action, setAction] = useState<string | null>('read')
+  const [field, setField] = useState<string | null>(null)
   const [answer, setAnswer] = useState<DataExplanation | null>(null)
   return (
     <FormDialog open onOpenChange={onOpenChange} title={`Who can see ${recordName ?? 'this record'}?`}
@@ -39,9 +44,15 @@ export function ExplainDialog({ client, recordType, recordId, recordName, onOpen
             onChange={(v) => { setPerson(v); setAnswer(null) }} />
           <Select aria-label="Action" value={action} className="w-32" options={ACTIONS}
             onChange={(v) => { setAction(v); setAnswer(null) }} />
+          {fields && fields.length > 0 && (
+            <Select aria-label="Field" value={field} emptyLabel="Whole record" className="w-40"
+              options={fields.map((f) => ({ value: f.name, label: f.label }))}
+              onChange={(v) => { setField(v); setAnswer(null) }} />
+          )}
           <ActionButton permission="identity.data_rules.read" errorMessages={IDENTITY_ERRORS} refreshes={false}
             disabled={person === null} disabledReason="Choose a person first."
-            onAction={async () => setAnswer(await client.explainDataRule(Number(person), recordType, recordId, (action ?? 'read') as ScopeAction))}>
+            onAction={async () => setAnswer(await client.explainDataRule(Number(person), recordType, recordId, (action ?? 'read') as ScopeAction,
+              ...(field ? [field] : [])))}>
             Explain
           </ActionButton>
         </Cluster>
@@ -71,6 +82,19 @@ export function Explanation({ answer }: { answer: DataExplanation }) {
             </li>
           ))}
         </ul>
+      )}
+      {answer.field && (
+        <Stack gap={1} aria-label={`Field ${answer.field.label}`}>
+          <Text weight="medium">{answer.field.summary}</Text>
+          <ul className="flex flex-col gap-1 text-sm text-neutral-700">
+            {answer.field.sources.map((s, i) => (
+              <li key={i}>
+                <span className="font-medium">{s.name}</span> ({s.key === 'read' ? 'View' : 'Edit'} key): {LEVEL_WORDS[s.level] ?? s.level}
+                {s.counts_here ? '' : `, not from here (only from ${s.role_zone ?? 'its zone'})`}
+              </li>
+            ))}
+          </ul>
+        </Stack>
       )}
       <Text size="xs" tone="muted">Judged from your connection's network{answer.network.length ? ` (${answer.network.join(', ')})` : ''}.</Text>
     </Stack>

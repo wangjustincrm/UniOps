@@ -4,9 +4,10 @@
 // their own.
 import type { ChangeLine } from '../patterns/ChangeBar'
 import type {
-  AccessEntity, AccessKeyCell, AccessModule, AccessRead, AccessRefusal, DataRuleBlock, DataRuleType, RuleNode, ScopeAction, ScopeChange, ScopeMode, Verb,
+  AccessEntity, AccessKeyCell, AccessModule, AccessRead, AccessRefusal, DataRuleBlock, DataRuleType, FieldLevelKey, RuleNode, ScopeAction, ScopeChange, ScopeMode, Verb,
 } from './client'
 import { describe } from './dataRules'
+import { fieldLines, fieldPatch } from './fieldsModel'
 
 export const VERBS: Verb[] = ['view', 'create', 'edit', 'delete', 'export']
 export const VERB_LABEL: Record<Verb, string> = { view: 'View', create: 'Create', edit: 'Edit', delete: 'Delete', export: 'Export' }
@@ -51,6 +52,8 @@ export interface Draft {
   /** Sent only when changed (null: anywhere). */
   zone?: string | null
   isDefault?: boolean
+  /** Field levels changed (P1.4), by "record type|field" (null: back to Default). */
+  fields?: Record<string, FieldLevelKey | null>
 }
 export const EMPTY_DRAFT: Draft = { keys: {}, scopes: {} }
 
@@ -294,6 +297,7 @@ export function changeLines(read: AccessRead, idx: Map<string, KeyInfo>, draft: 
       text: `${e.label} › ${VERB_LABEL[ACTION_VERB[action]]} rows: ${scopeWords(savedScope(e, action), type, read.owner, ts)} → ${scopeWords(s, type, read.owner, ts)}` })
   }
   const zone = (z: string | null | undefined) => (z ? `${z} only` : 'anywhere')
+  for (const f of fieldLines(read, draft.fields)) lines.push({ ...f, kind: 'change', refused: refusedOf(f.id) })
   if (draft.zone !== undefined) lines.push({ id: 'zone', kind: 'change', refused: refusedOf('zone'), text: `Counts from: ${zone(read.zone)} → ${zone(draft.zone)}` })
   if (draft.isDefault !== undefined) {
     lines.push({ id: 'default', kind: 'change', refused: refusedOf('default'),
@@ -305,6 +309,7 @@ export function changeLines(read: AccessRead, idx: Map<string, KeyInfo>, draft: 
 export function refusalId(r: AccessRefusal): string {
   if (r.part === 'key') return `key:${r.key}`
   if (r.part === 'scope') return `scope:${scopeKey(r.record_type ?? '', (r.action ?? 'read') as ScopeAction)}`
+  if (r.part === 'field') return `field:${r.record_type}|${r.field}`
   return r.part
 }
 
@@ -323,10 +328,11 @@ export function toPatch(draft: Draft) {
   return {
     ...(add.length || remove.length ? { keys: { add, remove } } : {}),
     ...(scopes.length ? { scopes } : {}),
+    ...(Object.keys(draft.fields ?? {}).length ? { fields: fieldPatch(draft.fields) } : {}),
     ...(draft.zone !== undefined ? { zone: draft.zone } : {}),
     ...(draft.isDefault !== undefined ? { is_default: draft.isDefault } : {}),
   }
 }
 
 export const draftSize = (d: Draft) => Object.keys(d.keys).length + Object.keys(d.scopes).length + (d.zone !== undefined ? 1 : 0)
-  + (d.isDefault !== undefined ? 1 : 0)
+  + (d.isDefault !== undefined ? 1 : 0) + Object.keys(d.fields ?? {}).length

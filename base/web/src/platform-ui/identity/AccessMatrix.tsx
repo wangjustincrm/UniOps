@@ -267,10 +267,6 @@ export function AccessMatrix({ read, types, idx, draft, onDraft, onOpenPanel, re
       }}
       onToggle={({ row, col }) => { const ref = view.refs.get(row); if (ref && !groupOnly(ref)) toggle(keysAt(ref, col as ColId)) }}
       onOpen={onOpen} />
-    <p className="text-xs text-neutral-600">
-      <span className="mr-1 rounded border border-dashed border-neutral-400 px-1.5">Fields (later)</span>
-      Permissions per field (hide or lock one field of a record) are not here yet.
-    </p>
     </div>
   )
 }
