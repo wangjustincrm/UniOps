@@ -1,0 +1,66 @@
+# Demo base: feature checklist
+
+Branch `feat/base-demo` (worktree `/srv/uniops/uniops-base-demo`). One row per feature. **Status** is one of: built,
+in progress, next, queued (agreed, not started) or later (deferred, no date). **Where** names the design note and
+section, or the commits when no note exists. Updated 2026-12-16.
+
+Notes: `p1-1b` = `p1-1b-identity-admin.md`, `p1-2` = `p1-2-data-rules.md`, `p1-4` = `p1-4-field-access.md`,
+`ux` = `role-management-ux.md`, `p1-3` = `p1-3-oidc.md`.
+
+## Done and next
+
+| Row | Status | Where |
+|---|---|---|
+| P0: the base extracted from Sales (`uniops_base`, base-ui), BaseApp and ModuleDef, the demo app with Contacts, AppShell, the component gallery, the ESLint preset | built | commits cf65fb19..fbea9af6 (no note) |
+| P1.1: identity: users, roles, retire-only grants with history, one gate, no self-escalation; identity screens in base-ui | built | commits 3b17ba02, 0a5ae13b, 1d1717fc (no note) |
+| P1.1b slice 1: Default role, a person's direct permissions, the permission editor, PATCH deltas | built | p1-1b §0–§9 |
+| P1.1b slice 2: network zones (a key, a module or a role counts only from a zone) | built | p1-1b §10 |
+| P1.1b slice 3: organization units | built | p1-1b §11 |
+| P1.1b slice 4: Login-as | built | p1-1b §12 |
+| Role screen UX, option C (the matrix, side panel, change bar, one save) | built | ux §6, §7 |
+| UX round 1 (disabled reasons on hover/focus/tap, sticky and narrow tabs, condition line) | built | ux §7 |
+| UX round 2 (linked keys name every box, action previews inside the holder's View, `/allowed`, read-only forms as text) | built | ux §7 |
+| P1.2 slice 1: data access engine and Read | built | p1-2 §18 |
+| P1.2 slice 2: Edit, Delete and Export rows, state fields, row checks on grants and Login-as | built | p1-2 §19 |
+| P1.2 slice 3: one-hop relations, rule windows and zones, export cap, several blocks, rows on a unit move | built | p1-2 §20 |
+| P1.2 slice 4: Manager grant, unit attributes, explainer, a person's action rows | built | p1-2 §21 |
+| P1.4 slice 1: field access engine, read enforcement, admin API, Login-as | built | p1-4 §11 |
+| P1.4 slice 2: field writes, `/allowed` fields, forms and lists, views | built | p1-4 §12 |
+| P1.4 slice 3: Fields side panel, person fields, explainer field answer, builder leaves out hidden fields | built | p1-4 §13 |
+| P1.3: OIDC login with Dex (design note only until the user approves) | next | p1-3 |
+
+## Queued: for VMS, the first pilot module to move onto the base
+
+From vms-co, with the user's OK on 2026-12-16. Not designed yet: each gets its own note before code.
+
+| Row | Status | Where |
+|---|---|---|
+| (a) Public (anonymous) routes and pages. An explicit public marker per route on ModuleDef. The gate skips the principal but keeps audit and correlation. A per-IP rate limit: a bounded, expiring map; X-Forwarded-For trusted only from `TRUSTED_PROXIES`. The actor is anonymous/system in audit and `created_by`. No personal data in public reads. A base-ui public shell outside AppShell that sends no token. | queued | (note to come) |
+| (b) Notification rules with a scope. The Sales NotificationRule shape: event_type; channel EMAIL / TASK / BOTH; users plus external addresses; test send; history; outbox. An optional scope condition reusing the P1.2 engine (e.g. zone = Laboratory). Dynamic recipients from the record (Host, Host's manager). User text escaped in HTML; no user text in subjects. | queued | (note to come) |
+| (c) QR codes. A base-ui QR render (poster, PDF) and a scan helper (reference: `vms/src/components/QrScanner.tsx`). A server one-time token: random, stored as sha256, single-use or expiring. | queued | (note to come) |
+
+## Later: deferred items and known limits
+
+| Row | Status | Where |
+|---|---|---|
+| Unlock (Q1): no `locked_*` columns, no `identity.users.unlock`; the identity provider locks accounts | later (in P1.3) | p1-1b §0 Q1; p1-3 |
+| Alembic migrations (the base uses create_all) | later (first adopter) | p1-1b §0 Q6 |
+| Role screen: Compare, Copy from and Clone (the clone API exists); "View as" | later | ux §7 (§3.4, §3.7) |
+| Filters over the matrix (search, only given, only conditional, locked, changed) | later | ux §7 (§3.3) |
+| The narrow layout's polish (cards below 900 px, not tuned) | later | ux §7 |
+| First UX review: M1 (role pickers mark what you can't give; refusals inline), M2 (a reason on every access change), M4 (unit screen: inherited roles and scopes, "+ Add unit", first level open, labelled badge, history heading), M5 (row actions with text; "Permissions" → "Access"), M6 (a person's default tab is Access; direct keys behind "Advanced"), M7 (per-key zone vs the role's zone), M9 (a role's Members tab; the holders API exists), M9b (a Roles column on Users), L2 (value suggestions, a more clickable chip), L5 (a role's key from its name), H1 (roles through units on a person's Roles tab) | later | ux §7 |
+| Login-as: H5 (the banner on every tab, "End that session"), M3 (where Login-as lands) | later | ux §7 |
+| Second UX review: M4, M7, L1, L2, L3, L6, L8, L9 | later | ux §7 |
+| L1: per-record sharing exceptions | later | p1-2 §12 |
+| L3: masked-but-visible rows; with it, field levels per row block (P1.4 Q3) | later | p1-2 §12; p1-4 §10 Q3 |
+| L4: typed person attributes (`me.attr.<name>`) | later | p1-2 §12 |
+| `under` and related-record atoms bound as id lists per unit of work, not subqueries (a very large tree or related type would want the subquery) | later (limit) | p1-2 §18 dev. 1, §20 dev. 1 |
+| `var` nodes (a condition on the request alone) refused until a slice needs them | later (limit) | p1-2 §18 dev. 5 |
+| A separate delete key per type (Delete counts from the write key) | later (limit) | p1-2 §19 dev. 1 |
+| Unit attributes: tree, text and enum only (no number or date) | later (limit) | p1-2 §21 dev. 3 |
+| Field access: `derived_from` for computed columns; record files and refs gated by level; totals over a hidden money field; custom `Resource.detail` schemas | later | p1-4 §11 limit 5 |
+| Audit log page and request-log reader in the base (none yet; field access will gate them) | later | p1-4 §11 limit 5 |
+| Uniqueness oracle (`email_taken` reveals a hidden value) | later (accepted limit) | p1-4 §4, §10 Q9 |
+| A record action's dry run says "done" for a record the run then refuses on a field | later (limit) | p1-4 §12 |
+| Gated fields in saved views only mark the view stale (not trimmed outside field access) | later (limit) | p1-4 §12 |
+| A level "excluded from export only" | later (only if a real case comes) | p1-4 §10 Q4 |
