@@ -5,7 +5,10 @@ Contact opts in to data access (P1.2, `DataRules`): who sees which contacts is t
 (Roles → a role → Data access). Its rule fields: the owner, the organization unit it is filed to, the city, whether it
 is active and when it was made — each indexed (the start refuses a rule field without one) — and, since slice 3,
 Company › Region: a field of the related company (one hop, through `company_id`). Slice 4: an organization unit carries
-a Region (a unit attribute, N1), so a rule may say "Company › Region under my unit's region"."""
+a Region (a unit attribute, N1), so a rule may say "Company › Region under my unit's region".
+
+Field access (P1.4): phone, email, company and city may be restricted per role or unit (hidden, read-only); nothing
+set, each is editable as before."""
 from __future__ import annotations
 
 import uuid
@@ -16,6 +19,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from uniops_base.data_rules import ORG_UNIT_TREE, DataRules, RuleField, Through, UnitAttribute, unit_attribute
 from uniops_base.entities import Audited, Deactivatable, Versioned
+from uniops_base.field_access import AccessField, FieldAccess
 from uniops_base.records import Record
 from uniops_base.tree import Hierarchical
 
@@ -41,7 +45,8 @@ class Company(Record, Audited, Versioned, DemoBase, record_type="contacts.compan
     region_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("contact_regions.id"), nullable=True, index=True)
 
 
-class Contact(Record, DataRules, Audited, Versioned, Deactivatable, DemoBase, record_type="contacts.contact",
+class Contact(Record, DataRules, FieldAccess, Audited, Versioned, Deactivatable, DemoBase,
+              record_type="contacts.contact",
               label="Contact", read=READ, write=MANAGE,
               rule_fields={
                   "owner_id": RuleField("Owner", kind="person"),
@@ -51,7 +56,9 @@ class Contact(Record, DataRules, Audited, Versioned, Deactivatable, DemoBase, re
                   "city": RuleField("City", kind="text"),
                   "active": RuleField("Active", kind="bool", role="state"),  # judged by its value before a change
                   "created_at": RuleField("Created", kind="datetime"),
-              }):
+              },
+              access_fields={"phone": AccessField("Phone"), "email": AccessField("Email"),
+                             "company": AccessField("Company"), "city": AccessField("City")}):
     """A person the company deals with (synthetic in the demo)."""
     __tablename__ = "contacts"
     __table_args__ = (Index("ix_contacts_active", "active"), Index("ix_contacts_created_at", "created_at"))

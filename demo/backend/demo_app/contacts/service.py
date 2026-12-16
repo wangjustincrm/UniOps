@@ -15,7 +15,7 @@ from demo_app.contacts.schemas import ContactCreate, ContactRead, ContactUpdate
 
 class ContactRepository(Repository[Contact]):
     model = Contact
-    search_fields = ("name", "email", "company")
+    search_fields = ("name", "email", "phone", "company")  # phone: P1.4 probe 4 (a hidden field is not searched)
     list_fields = ("name", "email", "phone", "company", "city", "active", "updated_at")
     default_sort = ("name",)
     groupable = ("active", "company", "city")

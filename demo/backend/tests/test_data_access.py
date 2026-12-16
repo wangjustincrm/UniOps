@@ -91,9 +91,9 @@ async def test_north_s_cell_and_the_seed_run_again_change_nothing(http, demo):
     assert await seed(URL) == 0
     async with demo.session_factory() as s:
         live = await s.scalar(sa.select(sa.func.count()).select_from(DataRule).where(DataRule.revoked_at.is_(None)))
-    assert live == 13  # Administrator All, the reader's View and Export (a cap), North's, the editor's
+    assert live == 14  # Administrator All, the reader's View and Export (a cap), North's, the editor's
     # View/Edit/Delete, the Ontario desk's two View blocks, Edit and Delete, the Team lead's and the Regional viewer's
-    # View (the impersonator gives no contacts.read)
+    # View, the Field delegate's All (P1.4) (the impersonator gives no contacts.read)
     assert await total(http, "ray") == 40
 
 

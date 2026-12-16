@@ -61,8 +61,10 @@ async def test_a_person_with_no_grant_sees_nothing_and_no_person_is_401(http):
 
 
 async def test_the_list_meta_and_the_csv(http):
-    m = (await http.get("/contacts/meta", headers=as_("ray"))).json()
+    m = (await http.get("/contacts/meta", headers=as_("ava"))).json()
     assert [f["name"] for f in m["fields"]][:4] == ["id", "name", "email", "phone"]
+    m = (await http.get("/contacts/meta", headers=as_("ray"))).json()  # P1.4: the contacts reader's Phone is hidden
+    assert [f["name"] for f in m["fields"]][:4] == ["id", "name", "email", "company"]
     r = await http.get("/contacts/export.csv", headers=as_("ava"))
     assert r.status_code == 200
     lines = r.content.decode("utf-8-sig").splitlines()

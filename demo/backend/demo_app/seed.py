@@ -6,7 +6,9 @@ The contacts editor's rules (slice 2: View, Edit, Delete) are seeded once too: o
 Slice 3, seeded once the same way: the Ontario desk (Company › Region, a temporary Quebec cover, Edit from the intranet
 only) and the contacts reader's export cap. Slice 4, once: North's and East's regions (a unit attribute), Max Manager
 (Toronto's manager, the Team lead role: View "My team") and Rita Regional (East, the Regional viewer role: View
-"Company in my unit's region").
+"Company in my unit's region"). Field access (P1.4), once: the contacts reader's Phone hidden, the contacts editor's
+Email read-only, and Fay Fields (the Field delegate role: may set levels, grant roles and log in as others; Phone
+hidden).
 
     python -m demo_app.seed   (DEMO_DATABASE_URL must name a database ending in _demo or _test)
 """
@@ -24,7 +26,7 @@ from uniops_base.actors import SYSTEM_ACTOR
 from uniops_base.db import CONNECT_ARGS
 from uniops_base.clock import clock, utc_now
 from uniops_base.identity import DataRule, IdentityBase, OrgUnit, Role, RolePermission, User, opt_in
-from uniops_base.identity.models import OrgUnitAttribute, OrgUnitManager
+from uniops_base.identity.models import FieldAccessLevel, OrgUnitAttribute, OrgUnitManager
 from uniops_base.identity.seed import ensure_org_unit, ensure_role, ensure_user
 from uniops_base.tree import add as add_node
 
@@ -98,6 +100,11 @@ ROLES = {  # key: (label, keys, system, default: given to every new user)
     "ontario_desk": ("Ontario desk", ("contacts.read", "contacts.manage"), False, False),
     "team_lead": ("Team lead", ("contacts.read",), False, False),
     "regional_viewer": ("Regional viewer", ("contacts.read",), False, False),
+    # P1.4: a lesser administrator who sees Phone hidden (probes 13–15): sets field levels, grants roles, logs in as
+    # others — never past what she sees herself
+    "field_delegate": ("Field delegate", ("contacts.read", "contacts.manage", "identity.users.read",
+                                          "identity.users.roles", "identity.users.impersonate", "identity.roles.read",
+                                          "identity.data_rules.read", "identity.data_rules.manage"), False, False),
 }
 PEOPLE = {  # login: (name, roles)
     "ava": ("Ava Admin", ("admin",)),
@@ -109,6 +116,7 @@ PEOPLE = {  # login: (name, roles)
     "sam": ("Sam Seasonal", ("ontario_desk",)),  # no unit: his rows are the desk's regions
     "max": ("Max Manager", ("team_lead",)),  # in Toronto, its manager: "My team" is Toronto's people and rows
     "rita": ("Rita Regional", ("regional_viewer",)),  # in East: the companies of East's region (Quebec)
+    "fay": ("Fay Fields", ("field_delegate",)),  # P1.4: sees Phone hidden; sets levels, grants, logs in as others
 }
 UNITS = [  # (code, name, parent, roles, members): North carries the contacts reader; Tom is in Toronto, below it;
     # Ray is in East (which gives no role: his contacts reader is his own)
@@ -317,6 +325,31 @@ async def seed_team_rules(app) -> bool:
     return True
 
 
+# Field access (P1.4), seeded once (while no level was ever set on a contact field): (role, field, level)
+FIELD_LEVELS = [("contacts_reader", "phone", "hidden"), ("contacts_editor", "email", "read_only"),
+                ("field_delegate", "phone", "hidden")]
+
+
+async def seed_field_access(app) -> bool:
+    """The starting field levels, once (a level changed or cleared on the screens is never put back); and the Field
+    delegate's View All, on a demo database opted in before the role existed (the opt-in gave every other reader
+    theirs)."""
+    async with app.uow_factory(SYSTEM_ACTOR, reason="seed") as uow:
+        s = uow.session
+        t = "contacts.contact"
+        if await s.scalar(select(func.count()).select_from(FieldAccessLevel).where(FieldAccessLevel.record_type == t)):
+            return False
+        roles = dict((await s.execute(select(Role.key, Role.id))).all())
+        s.add_all(FieldAccessLevel(role_ref=roles[key], record_type=t, field=name, level=level)
+                  for key, name, level in FIELD_LEVELS)
+        delegate = roles["field_delegate"]
+        if not await s.scalar(select(func.count()).select_from(DataRule).where(DataRule.role_ref == delegate,
+                                                                               DataRule.action == "read")):
+            s.add(DataRule(role_ref=delegate, record_type=t, action="read", mode="all"))
+        await uow.commit()
+    return True
+
+
 async def seed(url: str) -> int:
     """Tables, the roles and people, then the contacts through the base's unit of work (audited, as SYSTEM): the
     contacts only into an empty table."""
@@ -338,6 +371,7 @@ async def seed(url: str) -> int:
         await seed_desk_rules(app)
         await seed_reader_export_cap(app)
         await seed_team_rules(app)
+        await seed_field_access(app)
         return added
     finally:
         await app.engine.dispose()

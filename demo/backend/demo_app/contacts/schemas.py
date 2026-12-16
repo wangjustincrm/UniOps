@@ -5,6 +5,10 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
+from uniops_base.sensitive import MaskedRead
+
+from demo_app.contacts.models import Contact
+
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
 Email = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=255,
                                          pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
@@ -31,8 +35,10 @@ class ContactUpdate(BaseModel):
     active: bool = None  # type: ignore[assignment]
 
 
-class ContactRead(BaseModel):
+class ContactRead(MaskedRead):
+    """A contact as the person may see it: the fields their field access hides are left out (P1.4)."""
     model_config = ConfigDict(from_attributes=True)
+    masks = Contact
     id: int
     name: str
     email: str
