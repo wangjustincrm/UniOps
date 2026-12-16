@@ -161,9 +161,10 @@ async def test_a_contact_says_up_front_what_eve_may_do_to_it(http, demo):
     # deny: the inactive one may not be changed (Edit While Active), and nothing may be removed (Delete None)
     a = (await http.get(f"/contacts/{off['id']}/allowed", headers=as_("eve"))).json()
     assert a["write"]["allowed"] is False and a["write"]["code"] == "data_rule.write_denied", a
-    assert "While Active" in a["write"]["reason"], a
+    # UX round 3 H1: the person's words, not the admin's ("Edit rows", "While Active", "None")
+    assert a["write"]["reason"] == "You can only edit active contacts, and this one is not active.", a
     assert a["remove"]["code"] == "data_rule.delete_denied", a
-    assert a["remove"]["reason"].endswith("your Delete rows are None."), a
+    assert a["remove"]["reason"] == "Your role does not let you remove contacts.", a
     # and the operation agrees
     version = (await _contact(http, off["id"]))["version"]
     r = await http.put(f"/contacts/{off['id']}?version={version}", json={"city": "X"}, headers=as_("eve"))

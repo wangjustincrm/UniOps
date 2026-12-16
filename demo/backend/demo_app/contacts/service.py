@@ -30,7 +30,8 @@ class ContactService(CrudService[Contact, ContactRead, ContactCreate, ContactUpd
     update_schema = ContactUpdate
     read_permission = READ
     write_permission = MANAGE
-    resource = Resource(path="/contacts", tags=("contacts",), history=True)
+    # "All fields" is for people: labels, no version (UX round 3 M2); the import reads labels back
+    resource = Resource(path="/contacts", tags=("contacts",), history=True, export_headers="labels")
     csv_key = ("email",)
     csv_columns = ("name", "email", "phone", "company", "city", "active")
     unique_constraints = {"contacts_email_key": ("contact.email_taken", "email")}

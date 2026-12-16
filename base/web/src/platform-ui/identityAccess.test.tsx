@@ -428,8 +428,8 @@ const FIELDS = [
   { name: 'email', label: 'Email', default: 'editable', level: null, masked_allowed: false, yours: 'read_only' },
   { name: 'company', label: 'Company', default: 'editable', level: 'hidden', masked_allowed: false, yours: 'read_only' },
 ] as const
-function withFields(): AccessRead {
-  const r = read()
+function withFields(manage = true): AccessRead {
+  const r = manage ? withManage() : read()
   r.modules[0].entities[1].fields = FIELDS.map((f) => ({ ...f }))
   return r
 }
@@ -447,6 +447,36 @@ async function optionsOf(trigger: HTMLElement) {
 }
 
 describe('the Fields side panel (P1.4 slice 3)', () => {
+  it('M3: a role without the Edit key shows what it yields: Read-only (no Edit key), as the person view says', async () => {
+    wrap(<AccessScreen client={client({}, withFields(false))} owner="role" ownerId={3} />)
+    const panel = await openFields(/^Contact: 2 restricted/)
+    const email = within(panel).getByRole('combobox', { name: 'Email' })
+    expect(email).toHaveTextContent('Default: Read-only (no Edit key)')                       // deny: not "Editable"
+    expect(panel).toHaveTextContent('Now: Default (Read-only: no Edit key).')
+    expect(panel).toHaveTextContent('This role does not give the Edit key, so a visible field is read-only.')
+    expect(await optionsOf(within(panel).getByRole('combobox', { name: 'Phone' })))
+      .toEqual(['Default: Read-only (no Edit key)', 'Hidden', 'Read-only', 'Editable (read-only here: no Edit key)'])
+  })
+  it('M3 admit: with the Edit key, Default is Editable', async () => {
+    wrap(<AccessScreen client={client({}, withFields())} owner="role" ownerId={3} />)
+    const panel = await openFields(/^Contact: 2 restricted/)
+    expect(within(panel).getByRole('combobox', { name: 'Email' })).toHaveTextContent('Default: Editable')
+    expect(panel).not.toHaveTextContent('no Edit key')
+  })
+  it('M4: the help names Masked only when a field offers it', async () => {
+    const r = withFields()
+    wrap(<AccessScreen client={client({}, r)} owner="role" ownerId={3} />)
+    const panel = await openFields(/^Contact: 2 restricted/)
+    expect(panel).not.toHaveTextContent('Masked: shown masked')                                // deny: none offers it
+  })
+  it('M4 admit: a sensitive field offers Masked, and the help says what it is', async () => {
+    const r = withFields()
+    r.modules[0].entities[1].fields![0].masked_allowed = true
+    wrap(<AccessScreen client={client({}, r)} owner="role" ownerId={3} />)
+    const panel = await openFields(/^Contact: 2 restricted/)
+    expect(panel).toHaveTextContent('Masked: shown masked, never revealed.')
+  })
+
   it('replaces the legend with "n restricted" per entity that declares fields, and opens the panel', async () => {
     wrap(<AccessScreen client={client({}, withFields())} owner="role" ownerId={3} />)
     expect(await screen.findByRole('button', { name: 'Contact: 2 restricted' })).toBeInTheDocument()

@@ -174,7 +174,7 @@ describe('ExplainDialog', () => {
     expect(out).toHaveTextContent(ANSWER.summary)
     expect(out).toHaveTextContent('Reader: its View rows do not include it')
     expect(out).toHaveTextContent('View rows: Unit is under My organization units (East)')
-    expect(out).toHaveTextContent("Judged from your connection's network (intranet).")
+    expect(out).toHaveTextContent('This is the answer if Ray Reader connects from the intranet (your network now).')
   })
 
   it("a person holding a key you lack: the server's refusal is said, nothing explained", async () => {

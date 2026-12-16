@@ -127,6 +127,12 @@ class RuleScopePolicy:
         state: RuleState | None = ctx.data.get(STATE) if ctx is not None else None
         return state.words.get((record_type, action), []) if state is not None else []
 
+    def action_blocks(self, ctx: Any, record_type: str, action: str) -> list[dict[str, Any]]:
+        """The person's blocks that narrow `action` ({mode, label, condition}): what a refusal to the person says in
+        their own words (UX round 3 H1)."""
+        state: RuleState | None = ctx.data.get(STATE) if ctx is not None else None
+        return state.narrowing.get((record_type, action), []) if state is not None else []
+
     def export_cap(self, ctx: Any, record_type: str) -> int | None:
         """The most rows one export of the type may hold for this person (§3.4; None: no cap)."""
         state: RuleState | None = ctx.data.get(STATE) if ctx is not None else None
@@ -148,6 +154,8 @@ class RuleState:
     caps: dict[str, int | None] = field(default_factory=dict)  # per type: the export cap (§3.4; None: none)
     # per (type, action other than read): the names of the blocks that narrow it (a refusal's words, UX round 2 H3)
     words: dict[tuple[str, str], list[str]] = field(default_factory=dict)
+    # the same blocks as {mode, label, condition}: the person's own words for a refusal (UX round 3 H1)
+    narrowing: dict[tuple[str, str], list[dict[str, Any]]] = field(default_factory=dict)
 
     def is_all(self, record_type: str, action: str = "read") -> bool:
         return self.conds.get((record_type, action), FALSE).const is True
@@ -393,6 +401,7 @@ async def read_state(session: Any, actor: Actor, gate: Callable[..., Any] | None
             own: list[dict[str, Any]] = []
             caps: list[Any] = []
             words: list[str] = []
+            narrowing: list[dict[str, Any]] = []
             if akey is not None and read_held and held_keys.get(akey, False):
                 for s in (r for r in rows if r.key == akey):
                     b = base.for_source([s.org_unit_id] if s.kind == "org_unit" else [])
@@ -412,6 +421,8 @@ async def read_state(session: Any, actor: Actor, gate: Callable[..., Any] | None
                         given = all_of([read_s, any_of(compiled(acts, rt, b))])
                         words += [("None" if x.mode == "none" else x.label or "a condition") for x in acts
                                   if x.id in counting and x.mode != "all"]
+                        narrowing += [{"mode": x.mode, "label": x.label, "condition": x.condition} for x in acts
+                                      if x.id in counting and x.mode != "all"]
                         conds.append(given)
                         if read_s.const is True:
                             own += out(acts)
@@ -421,6 +432,7 @@ async def read_state(session: Any, actor: Actor, gate: Callable[..., Any] | None
             state.conds[(key, action)] = any_of(conds)
             state.own_blocks[(key, action)] = own
             state.words[(key, action)] = list(dict.fromkeys(words))
+            state.narrowing[(key, action)] = narrowing
             if action == "export":
                 state.caps[key] = None if not caps or unlimited in caps else max(caps)
     return state
@@ -1100,6 +1112,7 @@ async def explain(svc: Any, user_id: int, record_type: str, record_id: int, acti
             src["why"] = f"{s.role_label} counts only from {s.role_zone}, not from here"
             continue
         b = g.base.for_source([s.org_unit_id] if s.kind == "org_unit" else [])
+        words.b = b  # this source's values in the words too: "The unit that gives the role" is its unit (UX round 3 M5)
 
         async def judge(blks: list[DataRule], cell: str, b: Any = b, src: dict = src) -> bool:
             ok = False

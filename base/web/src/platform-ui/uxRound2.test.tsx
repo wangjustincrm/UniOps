@@ -190,8 +190,8 @@ describe('UX round 2: H3/H4 a record says up front what this person may do to it
     return client
   }
   it('denied by a data rule: read-only with the reason before any typing, values as text, Deactivate greyed with its reason', async () => {
-    const why = 'You may see this contact but not change it: your Edit rows are While Active.'
-    const gone = 'You may see this contact but not remove it: your Delete rows are None.'
+    const why = 'You can only edit active contacts, and this one is not active.'
+    const gone = 'Your role does not let you remove contacts.'
     const allowed = vi.fn(async () => ({ write: { allowed: false, code: 'data_rule.write_denied', reason: why },
       remove: { allowed: false, code: 'data_rule.delete_denied', reason: gone } }))
     page(allowed, '/h3a')

@@ -68,4 +68,15 @@ async def test_the_list_meta_and_the_csv(http):
     r = await http.get("/contacts/export.csv", headers=as_("ava"))
     assert r.status_code == 200
     lines = r.content.decode("utf-8-sig").splitlines()
-    assert lines[0].startswith("name,email,phone,company,city,active") and len(lines) == 121
+    # UX round 3 M2: "All fields" in labels, as "Visible columns", and no internal column (version)
+    assert lines[0] == "Name,Email,Phone,Company,City,Active" and len(lines) == 121
+
+
+async def test_a_file_exported_with_labels_imports_back(http):
+    lines = (await http.get("/contacts/export.csv", headers=as_("ava"))).content.decode("utf-8-sig").splitlines()
+    body = "\n".join(lines[:2]).replace(lines[1].split(",")[0], "Renamed by import", 1).encode()
+    r = await http.post("/contacts/import.csv", files={"file": ("c.csv", body, "text/csv")}, headers=as_("ava"))
+    assert r.json()["ok"] is True and [p["action"] for p in r.json()["rows"]] == ["update"], r.text  # admit: labels
+    bad = b"Nickname,Email\nx,a@example.com\n"
+    r = await http.post("/contacts/import.csv", files={"file": ("c.csv", bad, "text/csv")}, headers=as_("ava"))
+    assert r.json()["ok"] is False and r.json()["errors"][0]["code"] == "csv.unknown_column"        # deny: not a label

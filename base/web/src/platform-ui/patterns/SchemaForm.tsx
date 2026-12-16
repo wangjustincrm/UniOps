@@ -365,7 +365,7 @@ export function SchemaFields({ form, fields, readOnly, idPrefix = 'sf' }: {
           )
         }
         return (
-          <FormField key={f.name} label={f.label} htmlFor={id} required={f.required} hint={typeof f.hint === 'function' ? f.hint(values) : f.hint} error={typeof err === 'string' ? err : undefined}>
+          <FormField key={f.name} label={f.label} htmlFor={id} required={f.required && !common.disabled} hint={typeof f.hint === 'function' ? f.hint(values) : f.hint} error={typeof err === 'string' ? err : undefined}>
             {control}
           </FormField>
         )

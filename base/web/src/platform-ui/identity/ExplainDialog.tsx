@@ -96,7 +96,10 @@ export function Explanation({ answer }: { answer: DataExplanation }) {
           </ul>
         </Stack>
       )}
-      <Text size="xs" tone="muted">Judged from your connection's network{answer.network.length ? ` (${answer.network.join(', ')})` : ''}.</Text>
+      {/* UX round 3 M6: judged from the asker's network, said as the person's */}
+      <Text size="xs" tone="muted">
+        This is the answer if {answer.person} connects from {answer.network.length ? `the ${answer.network.join(' or the ')}` : 'outside every network zone'} (your network now).
+      </Text>
     </Stack>
   )
 }

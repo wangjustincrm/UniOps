@@ -214,6 +214,17 @@ async def test_the_explainer_says_why_with_the_persons_values(app, http):
     assert "does not count for them here" in e["summary"]
 
 
+async def test_the_explainer_resolves_the_unit_that_gives_the_role_on_a_refusal(app, http):
+    """UX round 3 M5: Tom holds Reader through North (he is in Toronto, under North); a refusal names North as "the
+    unit that gives the role", as the admission does, never "(none)"."""
+    await ok(await read_cell(http, app, {"field": "org_unit_id", "op": "under", "value": {"var": "source.org_unit"}}))
+    e = await ok(await explain(http, app, "tom", "East one"))
+    assert e["sees"] is False and "(none)" not in e["summary"], e["summary"]                  # deny, and why
+    assert "The unit that gives the role (North)" in e["summary"], e["summary"]
+    e = await ok(await explain(http, app, "tom", "Ottawa"))
+    assert e["sees"] is True                                                                  # admit
+
+
 async def test_the_explainer_names_a_not_a_window_a_zone_and_an_action(app, http):
     await ok(await read_cell(http, app, {"not": dr.OTTAWA}))
     e = await ok(await explain(http, app, "ray", "Ottawa"))

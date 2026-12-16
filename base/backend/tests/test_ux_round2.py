@@ -62,10 +62,31 @@ async def test_a_record_says_whether_it_may_be_changed_and_why_not(app, http):
     done, open_ = app.ids["tor%_x"], app.ids["Ottawa"]
     r = (await http.get(f"{P}/ledgers/{done}/allowed", headers=who("wes"))).json()
     assert r["write"]["allowed"] is False and r["write"]["code"] == "data_rule.write_denied"   # deny
-    assert r["write"]["reason"].startswith("You may see this ledger but not change it")
+    # UX round 3 H1: the person's words, from the condition (no "Edit rows", no block names)
+    assert r["write"]["reason"] == "You can only edit ledgers whose Status is Open, and this one's is not."
     assert "remove" not in r                                            # a ledger is not deactivatable
     r = (await http.get(f"{P}/ledgers/{open_}/allowed", headers=who("wes"))).json()
     assert r["write"] == {"allowed": True, "code": None, "reason": None}                     # admit
     r = (await http.get(f"{P}/ledgers/{open_}/allowed", headers=who("ray"))).json()          # no write key
     assert r["write"]["allowed"] is False and r["write"]["code"] == "auth.forbidden"
+    assert r["write"]["reason"] == "Your role lets you view ledgers, not change them."          # no key name
     assert (await http.get(f"{P}/ledgers/99999/allowed", headers=who("wes"))).status_code == 404
+
+
+def test_a_refusal_reads_in_the_persons_words_whatever_the_block():
+    """UX round 3 H1: the base's reason builder — a yes/no field, a choice, nothing given, and the fallback by the
+    block's label; never "rows", a cell or a key."""
+    from tests.test_data_rules import Ledger
+    from uniops_base.data_filter import row_reason
+    from uniops_base.records import record_type_of
+    rt = record_type_of(Ledger)
+    assert row_reason(rt, "delete", [{"mode": "none", "label": None, "condition": None}]) == \
+        "Your role does not let you remove ledgers."
+    assert row_reason(rt, "write", [{"mode": "conditions", "label": None, "condition": OPEN}]) == \
+        "You can only edit ledgers whose Status is Open, and this one's is not."
+    own = {"field": "owner_id", "op": "eq", "value": {"var": "me.user_id"}}
+    said = row_reason(rt, "write", [{"mode": "none", "label": None, "condition": None},
+                                    {"mode": "conditions", "label": "Own", "condition": own}])
+    assert said == "You can only edit some ledgers (Own), and this one is not one of them."
+    for word in ("rows", "Edit", "None", "led."):
+        assert word not in said

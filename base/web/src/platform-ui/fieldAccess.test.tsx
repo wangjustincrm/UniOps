@@ -13,14 +13,14 @@ type Rec = { id: number; name: string; email: string; phone?: string | null; ver
 const rec: Rec = { id: 1, name: 'Ann', email: 'ann@example.com', version: 1 }
 const columns: ColumnDef<Rec, unknown>[] = [
   { accessorKey: 'name', header: 'Name' }, { accessorKey: 'email', header: 'Email' }, { accessorKey: 'phone', header: 'Phone' }]
-const fields: FieldSpec[] = [{ name: 'name', label: 'Name' }, { name: 'email', label: 'Email' }, { name: 'phone', label: 'Phone' }]
+const fields: FieldSpec[] = [{ name: 'name', label: 'Name', required: true }, { name: 'email', label: 'Email' }, { name: 'phone', label: 'Phone' }]
 const schema = z.object({ name: z.string(), email: z.string(), phone: z.string().nullable().optional() })
 const views = { list: async () => [], create: vi.fn(), update: vi.fn(), remove: vi.fn(), setDefault: vi.fn() }
 const field = (name: string, label: string, more: object = {}) => ({ name, label, type: 'text' as const, enum_values: [],
   filterable: true, sortable: true, groupable: false, operators: ['eq', 'in', 'contains'] as const, in_row: true, ...more })
 const EMAIL_RO = 'You may see Email but not change it: Contacts editor gives Email read-only.'
 
-function page(meta: Partial<ListMeta>, allowed?: RecordAllowed) {
+function page(meta: Partial<ListMeta>, allowed?: RecordAllowed, opts: { can?: boolean; csvImport?: boolean } = {}) {
   const base: ListMeta = { version: 1, searchable: true, default_sort: [], views: [{ key: 'all', name: 'All', state: { version: 1 } }],
     fields: [field('name', 'Name'), field('email', 'Email')] as unknown as ListMeta['fields'] }
   const client = { basePath: `/fa-${Math.random()}`, list: async () => ({ items: [rec], total: 1 }), exportPath: () => '',
@@ -28,9 +28,9 @@ function page(meta: Partial<ListMeta>, allowed?: RecordAllowed) {
     update: vi.fn(async () => rec), create: vi.fn(async () => rec),
   } as unknown as ResourceClient<Rec, Rec, Rec>
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <ViewsProvider client={views}><PermissionProvider can={() => true}>
+    <ViewsProvider client={views}><PermissionProvider can={() => opts.can ?? true}>
       <CrudPage<Rec, Rec, Rec> title="Contacts" singular="contact" client={client} columns={columns} writePermission="w"
-        createSchema={schema} updateSchema={schema} fields={fields} emptyValues={{ name: '', email: '', phone: '' }}
+        csvImport={opts.csvImport} createSchema={schema} updateSchema={schema} fields={fields} emptyValues={{ name: '', email: '', phone: '' }}
         toFormValues={(r) => ({ ...r })} />
     </PermissionProvider></ViewsProvider></QueryClientProvider>)
   return client
@@ -46,7 +46,7 @@ describe('field access on a list and its record (P1.4)', () => {
     fireEvent.click(screen.getByText('Ann'))
     const sheet = await screen.findByRole('dialog')
     expect(within(sheet).queryByText('Phone')).toBeNull()                                   // no label, no marker
-    expect(within(sheet).getByLabelText('Name')).toBeInTheDocument()
+    expect(within(sheet).getByLabelText(/^Name/)).toBeInTheDocument()
   })
 
   it('admit: with nothing set every column and field is there', async () => {
@@ -68,7 +68,7 @@ describe('field access on a list and its record (P1.4)', () => {
     expect(within(sheet).getByText('ann@example.com').tagName).toBe('OUTPUT')               // text, not an input
     expect(within(sheet).getByText(`Read only: ${EMAIL_RO}`)).toBeInTheDocument()           // the reason, read with it
     expect(why).toBeInTheDocument()
-    expect(within(sheet).getByLabelText('Name').tagName).toBe('INPUT')                       // admit: still editable
+    expect(within(sheet).getByLabelText(/^Name/).tagName).toBe('INPUT')                       // admit: still editable
   })
 
   it("Eve's New is greyed with why, never hidden", async () => {
@@ -96,5 +96,51 @@ describe('field access on a list and its record (P1.4)', () => {
     expect(within(phone).queryByRole('button', { name: /sort/i })).toBeNull()
     const name = screen.getByRole('columnheader', { name: /Name/ })
     expect(name).toBeInTheDocument()
+  })
+})
+
+// UX round 3: what an everyday user reads on a record and on the list's tools
+describe('UX round 3 on a CrudPage', () => {
+  it('L1: no required asterisk on a read-only record; an editable one keeps it', async () => {
+    page({}, { write: { allowed: false, code: 'data_rule.write_denied', reason: 'You can only edit active contacts, and this one is not active.' } })
+    fireEvent.click(await screen.findByText('Ann'))
+    const sheet = await screen.findByRole('dialog')
+    await within(sheet).findByText(/You can only edit active contacts/)
+    expect(within(sheet).queryByLabelText('required')).toBeNull()                            // deny: read-only
+  })
+  it('L1 admit: an editable record marks its required field', async () => {
+    page({})
+    fireEvent.click(await screen.findByText('Ann'))
+    const sheet = await screen.findByRole('dialog')
+    expect(await within(sheet).findByLabelText('required')).toBeInTheDocument()
+  })
+
+  it('L2: without the write key the record says why in one line, as a refused record does', async () => {
+    page({}, undefined, { can: false })
+    fireEvent.click(await screen.findByText('Ann'))
+    const sheet = await screen.findByRole('dialog')
+    expect(within(sheet).getByText('Your role lets you view contacts, not change them.')).toBeInTheDocument()  // deny
+  })
+  it('L2 admit: with the key and nothing refused, no such line', async () => {
+    page({})
+    fireEvent.click(await screen.findByText('Ann'))
+    const sheet = await screen.findByRole('dialog')
+    await within(sheet).findByLabelText(/^Name/)
+    expect(within(sheet).queryByText(/Your role lets you view/)).toBeNull()
+  })
+
+  it('M1: Import stays (it may change existing records) and says up front what cannot be set, and why', async () => {
+    const why = 'You cannot create a contact: Email is required, and you may not set it (Contacts editor gives Email read-only).'
+    page({ field_access: { email: { level: 'read_only', reason: EMAIL_RO } },
+      capabilities: { export: null, suggest: false, actions: [], create: { allowed: false, reason: why } } }, undefined, { csvImport: true })
+    const info = await screen.findByRole('button', { name: 'Import CSV: what you cannot set' })
+    expect(screen.getByRole('button', { name: 'Import CSV' })).not.toBeDisabled()
+    fireEvent.focus(info)
+    expect(await screen.findAllByText(/You cannot set Email: rows changing it are refused\. You may see Email but not change it: Contacts editor gives Email read-only\. Rows for new contacts are refused: You cannot create a contact/)).not.toHaveLength(0)
+  })
+  it('M1 admit: nothing locked, nothing said', async () => {
+    page({}, undefined, { csvImport: true })
+    await screen.findByRole('button', { name: 'Import CSV' })
+    expect(screen.queryByRole('button', { name: 'Import CSV: what you cannot set' })).toBeNull()
   })
 })

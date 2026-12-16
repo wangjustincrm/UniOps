@@ -531,6 +531,51 @@ def action_words(session: AsyncSession | Session, cls: type, action: str) -> lis
     return ask(ctx, rt.key, action)
 
 
+def action_blocks(session: AsyncSession | Session, cls: type, action: str) -> list[dict[str, Any]]:
+    """The person's blocks that narrow `action` on `cls`, as {mode, label, condition} (empty: none known)."""
+    s = _sync(session)
+    ask = getattr(_policy, "action_blocks", None)
+    rt = record_type_of(cls)
+    ctx = s.info.get(CONTEXT)
+    if ask is None or rt is None or ctx is None or ctx.grant is UNRESTRICTED:
+        return []
+    return ask(ctx, rt.key, action)
+
+
+def plural_of(rt: Any) -> str:
+    """A record type's label in the plural, lower case ("contacts"): its `plural` capability if declared, else +s."""
+    word = getattr(rt, "plural", None) or f"{rt.label}s"
+    return word.lower()
+
+
+def row_reason(rt: Any, action: str, blocks: list[dict[str, Any]]) -> str:
+    """Why a person may not edit or remove a record they see, in their words (UX round 3 H1): no block names, no
+    "rows" or "cells". A yes/no field's condition reads "You can only edit active contacts, and this one is not
+    active."; a block giving nothing, "Your role does not let you remove contacts."; any other condition falls back
+    to its label ("You can only edit some contacts (Own), and this one is not one of them."). The admin's explainer
+    keeps the technical form."""
+    from uniops_base.data_rules import fields_of
+    verb = "edit" if action == "write" else "remove"
+    many = plural_of(rt)
+    given = [b for b in blocks if b.get("mode") != "none"]
+    if not given:
+        return f"Your role does not let you {verb} {many}."
+    if len(given) == 1:
+        c = given[0].get("condition") or {}
+        rf = fields_of(rt).get(c.get("field")) if isinstance(c, dict) else None
+        if rf is not None and rf.kind == "bool" and c.get("op") == "eq" and isinstance(c.get("value"), bool):
+            word = rf.label.lower()
+            if c["value"]:
+                return f"You can only {verb} {word} {many}, and this one is not {word}."
+            return f"You can only {verb} {many} that are not {word}, and this one is {word}."
+        if rf is not None and rf.kind in ("enum", "text") and c.get("op") == "eq" and isinstance(c.get("value"), str):
+            value = dict(rf.choices).get(c["value"], c["value"])
+            return f"You can only {verb} {many} whose {rf.label} is {value}, and this one's is not."
+    names = list(dict.fromkeys(b["label"] for b in given if b.get("label")))
+    which = f" ({', '.join(names)})" if names else ""
+    return f"You can only {verb} some {many}{which}, and this one is not one of them."
+
+
 def export_cap(session: AsyncSession | Session, cls: type) -> int | None:
     """The most rows one export of `cls` may hold for this session's person (P1.2 §3.4; None: no cap): the policy's
     `export_cap`, for a type it restricts, where the scoped filter is on."""

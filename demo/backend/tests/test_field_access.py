@@ -92,9 +92,9 @@ async def test_probe_5_ray_cannot_export_phone_and_his_export_has_none(http, dem
     r = await http.get("/contacts/export.csv", params={"columns": "name,phone"}, headers=as_("ray"))
     assert r.status_code == 422 and code(r) == "export.unknown_column"                      # deny
     head = (await http.get("/contacts/export.csv", headers=as_("ray"))).content.decode("utf-8-sig").splitlines()[0]
-    assert "phone" not in head.split(",") and "email" in head.split(",")
+    assert "Phone" not in head.split(",") and "Email" in head.split(",")
     head = (await http.get("/contacts/export.csv", headers=as_("ava"))).content.decode("utf-8-sig").splitlines()[0]
-    assert "phone" in head.split(",")                                                       # admit
+    assert "Phone" in head.split(",")                                                       # admit
 
 
 async def test_probe_6_ray_s_history_withholds_a_phone_change(http, demo):
@@ -229,6 +229,7 @@ async def test_probe_10_an_import_changing_an_email_is_a_row_error_naming_it(htt
     r = await http.post("/contacts/import.csv", files={"file": ("c.csv", new, "text/csv")}, headers=as_("eve"))
     err = r.json()["errors"][0]
     assert r.json()["ok"] is False and err["code"] == "field_access.denied" and err["column"] == "email"   # deny
+    assert err["message"] == EMAIL_RO                 # UX round 3 M1: the role-naming reason, as the write refusal
     r = await http.post("/contacts/import.csv", files={"file": ("c.csv", new, "text/csv")}, headers=as_("ava"))
     assert r.json()["ok"] is True                                                           # admit
 

@@ -14,7 +14,7 @@ import { SidePanel } from '../primitives/SidePanel'
 import { Text } from '../primitives/Text'
 import { AccessMatrix, accessRows, type RowRef } from './AccessMatrix'
 import { IDENTITY_ERRORS, type AccessRead, type AccessRefusal, type DataRuleType, type IdentityClient, type ScopeAction } from './client'
-import { ACTION_VERB, EMPTY_DRAFT, VERB_LABEL, changeLines, hasScope, isTemporary, keyIndex, scopeOf, setScope, toPatch, type ColId, type Draft, type KeyInfo } from './accessModel'
+import { ACTION_VERB, EMPTY_DRAFT, VERB_LABEL, changeLines, hasScope, isGiven, isTemporary, keyIndex, scopeOf, setScope, toPatch, type ColId, type Draft, type KeyInfo } from './accessModel'
 import { ScopePanel, type PanelState } from './ScopePanel'
 import { FieldsPanel, FieldsSummary, PersonFields } from './FieldsPanel'
 import { fieldPatch } from './fieldsModel'
@@ -145,6 +145,7 @@ function Screen({ client, owner, read, types, slots }: {
           onClose={() => { if (entity) void closePanel(); else setFieldsOf(null) }}
           panel={fieldsEntity ? (
             <FieldsPanel entity={fieldsEntity} fields={draft.fields} refusals={refusals} editable={read.owner_active}
+              editKey={owner === 'role' ? !!fieldsEntity.cells.edit && isGiven(idx, draft, fieldsEntity.cells.edit.key) : null}
               onChange={(fields) => setDraft({ ...draft, fields })} />
           ) : entity && (
             <ScopePanel key={`${entity.record_type}|${action}`} client={client} owner={owner} ownerId={read.owner_id} entity={entity} type={type}

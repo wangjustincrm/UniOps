@@ -4,7 +4,7 @@ import type { z } from 'zod'
 import type { ColumnDef } from '../primitives/DataTable'
 import { Dialog } from '../primitives/Dialog'
 import { FilePicker } from '../primitives/FilePicker'
-import { Upload } from 'lucide-react'
+import { Info, Upload } from 'lucide-react'
 
 import { ActionButton } from './ActionButton'
 import { ConfirmAction } from './ConfirmAction'
@@ -25,6 +25,7 @@ import { Badge, Button } from '../primitives/shell'
 import { Callout } from '../primitives/Callout'
 import { useLookup } from './useRecord'
 import { withFieldLevels } from './fieldAccess'
+import { DisabledReason } from '../help'
 
 interface Row {
   id: number
@@ -94,6 +95,14 @@ export function CrudPage<T extends Row, TCreate, TUpdate>(props: CrudPageProps<T
   const meta = useListMeta(client).data
   // Field access (P1.4): a required field this person may not set means no New for them — said on the button.
   const createRefused = meta?.capabilities?.create?.allowed === false ? meta.capabilities.create.reason : null
+  // Import can still change existing records in the columns this person may set (UX round 3 M1): it stays enabled and
+  // says up front, beside the button, which columns they cannot set and why — the same reasons as New and the form.
+  const locked = props.fields.filter((f) => { const lv = meta?.field_access?.[f.name]?.level; return lv === 'read_only' || lv === 'masked' })
+  const importLimits = locked.length || createRefused ? [
+    locked.length ? `You cannot set ${locked.map((f) => f.label).join(', ')}: rows changing ${locked.length > 1 ? 'them' : 'it'} are refused.` : '',
+    ...new Set(locked.map((f) => meta?.field_access?.[f.name]?.reason).filter((r): r is string => !!r)),
+    createRefused ? `Rows for new ${props.title.toLowerCase()} are refused: ${createRefused}` : '',
+  ].filter(Boolean).join(' ') : null
   const [preview, setPreview] = useState<{ file: File; report: ImportReport } | null>(null)
   // The list's status row: import and export say there what they did.
   const [notices] = useState(createNoticeStore)
@@ -131,6 +140,14 @@ export function CrudPage<T extends Row, TCreate, TUpdate>(props: CrudPageProps<T
         <>
           {props.csvImport && canWrite && (
             <FilePicker accept=".csv,text/csv" label="CSV file" onFile={pickFile} icon={<Upload className="h-4 w-4" />}>Import CSV</FilePicker>
+          )}
+          {props.csvImport && canWrite && importLimits && (
+            <DisabledReason hint title="Import CSV" reason={importLimits}>
+              <button type="button" aria-label="Import CSV: what you cannot set"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-600 hover:bg-neutral-100">
+                <Info aria-hidden className="h-4 w-4" />
+              </button>
+            </DisabledReason>
           )}
         </>
       )}
@@ -277,7 +294,9 @@ function RecordForm<T extends Row, TCreate, TUpdate>({ row, close, canWrite, pro
   const details: RecordTab = {
     id: 'details', label: 'Details', render: () => (
       <>
-        {writeDenied && <Callout tone="info" title="Read only">{writeDenied}</Callout>}
+        {(writeDenied || !canWrite) && (
+          <Callout tone="info" title="Read only">{writeDenied ?? `Your role lets you view ${props.title.toLowerCase()}, not change them.`}</Callout>
+        )}
         <SavingForm key={row.id} save={save} onCancel={inTab ? undefined : close}
           form={{ version: row.version ?? undefined, schema: props.updateSchema, fields, defaultValues: props.toFormValues(row),
             readOnly, errorMessages: props.errorMessages, fieldLabels: props.fieldLabels }} />

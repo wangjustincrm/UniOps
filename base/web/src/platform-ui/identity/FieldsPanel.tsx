@@ -29,21 +29,25 @@ export function FieldsSummary({ read, fields, onOpen }: { read: AccessRead; fiel
 
 /** One entity's fields on a role or a unit: each field's choice (Default / Hidden / Masked / Read-only / Editable),
  *  the level it has today in words, choices above your own level disabled with the reason, a refused one marked. */
-export function FieldsPanel({ entity, fields, onChange, editable, refusals = [] }: {
+export function FieldsPanel({ entity, fields, onChange, editable, refusals = [], editKey }: {
   entity: AccessEntity; fields: Fields; onChange?: (next: Record<string, FieldLevelKey | null>) => void; editable: boolean
   refusals?: AccessRefusal[]
+  /** A role: whether it gives the entity's Edit key (as drafted); without it a field is Read-only at most. A unit: null. */
+  editKey?: boolean | null
 }) {
+  const masked = (entity.fields ?? []).some((f) => f.masked_allowed)
   return (
     <Stack gap={4}>
       <Text size="sm" tone="muted">
-        Hidden: not shown anywhere. Masked: shown masked, never revealed. Read-only: shown, not changed. Default: the
-        field's own level. The most visible level among a person's roles wins.
+        Hidden: not shown anywhere.{masked ? ' Masked: shown masked, never revealed.' : ''} Read-only: shown, not changed.
+        Default: the field's own level. The most visible level among a person's roles wins.
+        {editKey === false ? ' This role does not give the Edit key, so a visible field is read-only.' : ''}
       </Text>
       {(entity.fields ?? []).map((f) => {
         const lv = draftLevel(entity, f, fields)
         const lock = fieldLock(f, f.level)
         const refused = refusals.find((r) => r.part === 'field' && r.record_type === entity.record_type && r.field === f.name)
-        const choices = fieldChoices(f)
+        const choices = fieldChoices(f, editKey)
         const above = choices.some((c) => c.disabled)
         return (
           <div key={f.name} className="flex flex-col gap-1 border-b border-neutral-100 pb-3">
@@ -51,7 +55,7 @@ export function FieldsPanel({ entity, fields, onChange, editable, refusals = [] 
             <Select id={`fa-${fieldKey(entity.record_type, f.name)}`} aria-label={f.label} className="w-56"
               value={lv ?? 'default'} options={choices} disabled={!editable || !!lock}
               onChange={(v) => onChange?.(setField(fields, entity, f, v === 'default' || v === null ? null : v as FieldLevelKey))} />
-            <Text size="xs" tone="muted">Now: {levelWords(f.level, f)}{f.level === null ? '' : ' (set here)'}.</Text>
+            <Text size="xs" tone="muted">Now: {levelWords(f.level, f, editKey)}{f.level === null ? '' : ' (set here)'}.</Text>
             {lock ? <Text size="xs" tone="muted">{lock}</Text>
               : above && editable && f.yours && (
                 <Text size="xs" tone="muted">You see {f.label} {LEVEL_LABEL[f.yours].toLowerCase()} yourself: choices above that are disabled.</Text>

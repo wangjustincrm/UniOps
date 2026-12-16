@@ -36,7 +36,7 @@ from uniops_base.audit import AuditEntryRead, jsonable
 from uniops_base.authorization import authorize, may, note_action
 from uniops_base.commands import check_version
 from uniops_base.entities import Deactivatable, Versioned
-from uniops_base.data_filter import acting, action_words, export_cap, spec_for
+from uniops_base.data_filter import acting, action_blocks, export_cap, plural_of, row_reason, spec_for
 from uniops_base.errors import BusinessError, InvalidInput
 from uniops_base.field_access import (access_fields_of, attach, check_writes, field_levels, for_person, hidden, level,
                                       plan_of, reasons_of, whole_value_only, withhold)
@@ -190,9 +190,9 @@ class ReadOnlyService(Service, Generic[T, R]):
             return await self._export_columns(spec, self._known_columns(columns))
         res = self.resolved()
         gone = hidden(self.field_plan())  # P1.4: a hidden field is not a column of the export
-        if res.export_headers == "labels":
+        if res.export_headers == "labels":  # for people: their labels, no internal column (UX round 3 M2)
             return await self._export_columns(spec, [c for c in res.export_fields or self._csv_export_columns()
-                                                     if c not in gone])
+                                                     if c not in gone and c != "version"])
         columns = [c for c in res.export_fields or self._csv_export_columns() if c not in gone]
         hide = await self._export_masks()
         rows: list[list[Any]] = []
@@ -603,8 +603,9 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
         label = (rt.label if rt else model.__name__).lower()
         out: dict[str, Any] = {}
         if not await may(self.uow, self.write_permission):
+            many = plural_of(rt) if rt else f"{label}s"
             no = {"allowed": False, "code": "auth.forbidden",
-                  "reason": f"You may not change a {label}: that needs {self.write_permission}."}
+                  "reason": f"Your role lets you view {many}, not change them."}
             out = {"write": no, "remove": no}
         else:
             for verb, action, what in (("write", "write", "change it"), ("remove", "delete", "remove it")):
@@ -612,11 +613,10 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
                 if spec is None or spec.admits(entity):
                     out[verb] = {"allowed": True, "code": None, "reason": None}
                     continue
-                words = action_words(self.uow.session, model, action)
-                cell = "Edit" if action == "write" else "Delete"
+                blocks = action_blocks(self.uow.session, model, action)
                 out[verb] = {"allowed": False, "code": f"data_rule.{action}_denied",
-                             "reason": f"You may see this {label} but not {what}"
-                             + (f": your {cell} rows are {', '.join(words)}." if words else ".")}
+                             "reason": row_reason(rt, action, blocks) if blocks else
+                             f"You may see this {label} but not {what}."}
         if not isinstance(entity, Deactivatable):
             out.pop("remove", None)
         if levels := self.field_levels():  # P1.4 §4.6: a form leaves out the hidden, shows read-only with the reason
@@ -663,10 +663,15 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
             report.errors.append(RowIssue(0, None, "csv.encoding", "the file is not UTF-8"))
             return report
         reader = csv.DictReader(io.StringIO(text))
+        known = self._csv_export_columns()
+        # a file exported with labels ("Name", not "name") reads back: each label names its column (UX round 3 M2)
+        by_label = {lbl.strip().casefold(): c for c, lbl in zip(known, self.export_labels(known), strict=True)}
+        if reader.fieldnames:
+            reader.fieldnames = [h if h in known else by_label.get(h.strip().casefold(), h) for h in reader.fieldnames]
         header = reader.fieldnames or []
         versioned = issubclass(self.model, Versioned)
         gone = hidden(self.field_plan())  # P1.4: a hidden field is a column the file may not have
-        unknown = [h for h in header if h not in self._csv_export_columns() or h in gone]
+        unknown = [h for h in header if h not in known or h in gone]
         for h in unknown:
             report.errors.append(RowIssue(0, h, "csv.unknown_column", f"unknown column {h!r}"))
         keys = self._key_columns
@@ -749,7 +754,9 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
                     col = ".".join(str(p) for p in err["loc"]) or None
                     report.errors.append(RowIssue(i, col, "csv.invalid", err["msg"]))
             except BusinessError as e:
-                report.errors.append(RowIssue(i, e.details.get("field"), e.code, e.message))
+                # a field refusal says why, naming the role, as the write refusal does (UX round 3 M1)
+                why = e.details.get("reason") if e.code == "field_access.denied" else None
+                report.errors.append(RowIssue(i, e.details.get("field"), e.code, why or e.message))
 
         report.rows = [p for p, _, _ in planned]
         if report.errors:
