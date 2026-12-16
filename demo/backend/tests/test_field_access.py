@@ -297,8 +297,13 @@ async def test_why_cant_ray_see_phone(http, demo):
     body = {"user_id": (await _user(demo, "ray")).id, "record_type": T, "record_id": c["id"], "field": "phone"}
     f = (await http.post("/identity/data-rules/explain", json=body, headers=as_("ava"))).json()["field"]
     assert f["level"] == "hidden" and f["summary"] == "Ray Reader does not see Phone."
-    assert f["sources"] == [{"name": "Contacts reader", "key": "read", "level": "hidden", "counts_here": True,
-                             "role_zone": None}]
+    assert f["sources"] == [{"name": "Contacts reader", "key": "read", "level": "hidden", "words": "Hidden",
+                             "counts_here": True, "role_zone": None}]
+    body["field"] = "email"  # the View key alone: the words agree with Read-only (no "Editable")
+    f = (await http.post("/identity/data-rules/explain", json=body, headers=as_("ava"))).json()["field"]
+    assert f["level"] == "read_only"
+    assert [s["words"] for s in f["sources"]] == ["Visible; no Edit key, so read-only"]
+    body["field"] = "phone"
     body["user_id"] = (await _user(demo, "ava")).id
     f = (await http.post("/identity/data-rules/explain", json=body, headers=as_("ava"))).json()["field"]
     assert f["level"] == "editable"
@@ -313,3 +318,6 @@ async def test_probe_18_the_role_and_the_person_say_phone_is_hidden_and_where_fr
     ent = next(e for m in ray["modules"] for e in m["entities"] if e["record_type"] == T)
     phone = next(f for f in ent["fields"] if f["name"] == "phone")
     assert phone["level"] == "hidden" and phone["sources"][0]["role_label"] == "Contacts reader"
+    email = next(f for f in ent["fields"] if f["name"] == "email")
+    assert email["level"] == "read_only" and [s["words"] for s in email["sources"]] == [
+        "Visible; no Edit key, so read-only"]

@@ -1158,8 +1158,8 @@ async def explain_field(svc: Any, person: Any, rt: RecordType, name: str, zones:
     for s in f["sources"]:
         who = "given directly" if s["kind"] == "direct" else s["role_label"] + (
             f" (through {s['org_unit_name']})" if s["kind"] == "org_unit" else "")
-        sources.append({"name": who, "key": s["key"], "level": s["level"], "counts_here": s["counts_here"],
-                        "role_zone": s["role_zone"]})
+        sources.append({"name": who, "key": s["key"], "level": s["level"], "words": s["words"],
+                        "counts_here": s["counts_here"], "role_zone": s["role_zone"]})
     words = {"hidden": "does not see", "masked": "sees only masked", "read_only": "sees but may not change",
              "editable": "sees and may change"}[f["level"]]
     return {"name": name, "label": f["label"], "level": f["level"], "level_words": LEVEL_WORDS[f["level"]],

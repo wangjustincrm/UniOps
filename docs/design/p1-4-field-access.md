@@ -478,6 +478,11 @@ polished).
 - **Person view** (Users → a person → Access): under the matrix, a table per entity ("Contact: fields"): Field / Level
   here / From, each source as "Contacts reader (View key): Hidden", ", not from here (only from intranet)" when its
   zone does not count from this network.
+- **A source's words** (review fix): the person view and the explainer's field answer give each source as `words`
+  that agree with the level it makes. The View key only decides whether the field is seen (Hidden / Masked /
+  Visible); changing it comes from the Edit key. So a role giving only the View key reads "Contacts reader (View
+  key): Visible; no Edit key, so read-only" (not "Editable" beside "Level here: Read-only"); with an Edit key from
+  here it reads "Visible", and the Edit source says its own level.
 - **Explainer, values (4.7)**: a condition on a field the asker sees hidden (or masked: the value would leak) gives "a
   value you cannot see" instead of the record's value. Ray still gets 403 (the P1.2 rule); Fay, who holds the
   explainer keys but sees City hidden, gets the words without the value; Ava gets `is "Toronto"`.
@@ -489,7 +494,8 @@ polished).
 - **Condition builder (4.9)**: `/identity/data-rules/types` leaves out fields whose access field (direct, or the
   related type's through `through`) is hidden for the asker; storing a cell (`blocks.{i}`) or previewing a condition
   naming one is 422 `data_rule.invalid` "City: a field you cannot see". A rule already stored stays and still works.
-- **Tests**: demo `tests/test_field_access.py` (probe 17, 4.9 offered and refused, why-can't-Ray-see-Phone, probe 18 on
+- **Tests**: base `tests/test_field_access_explain.py` (the field answer, the words, the builder; Ledger in
+  `tests/test_data_rules.py` declares Amount as an access field, no level set); demo `tests/test_field_access.py` (probe 17, 4.9 offered and refused, why-can't-Ray-see-Phone, probe 18 on
   the API); base-ui `identityAccess.test.tsx` (summary and panel, the change-bar line and the PATCH, disabled choices
   and the lock, a refused field) and `identitySlice4.test.tsx` (the Field select and its answer).
 - **Limits**: the demo's Field delegate role carries Login-as, so only Ivy may change its levels (Ava lacks

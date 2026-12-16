@@ -88,7 +88,7 @@ export function PersonFields({ read }: { read: AccessRead }) {
                   {(f.sources ?? []).length === 0 ? 'Nothing gives the key' : (
                     <ul>
                       {(f.sources ?? []).map((s, i) => (
-                        <li key={i}>{sourceName(s)} ({s.key === 'read' ? 'View' : 'Edit'} key): {LEVEL_LABEL[s.level]}
+                        <li key={i}>{sourceName(s)} ({s.key === 'read' ? 'View' : 'Edit'} key): {s.words ?? LEVEL_LABEL[s.level]}
                           {s.counts_here ? '' : `, not from here${s.role_zone ? ` (only from ${s.role_zone})` : ''}`}</li>
                       ))}
                     </ul>

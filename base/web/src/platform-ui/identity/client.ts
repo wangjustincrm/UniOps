@@ -145,7 +145,7 @@ export interface DataExplanation {
   key: string; key_label: string; sees: boolean; network: string[]; sources: ExplainSource[]; summary: string
   /** Asked with a field (P1.4): why they see it as they do — each source's level and whether it counts from here. */
   field?: { name: string; label: string; level: string; level_words: string; summary: string
-    sources: { name: string; key: 'read' | 'write'; level: string; counts_here: boolean; role_zone: string | null }[] }
+    sources: { name: string; key: 'read' | 'write'; level: string; words?: string; counts_here: boolean; role_zone: string | null }[] }
 }
 export interface UserOrgUnits { user_id: number; live: OrgUnitMemberGrant[]; history: OrgUnitMemberGrant[] }
 
@@ -248,6 +248,8 @@ export type FieldLevelKey = 'hidden' | 'masked' | 'read_only' | 'editable'
 export interface FieldSource {
   key: 'read' | 'write'; kind: 'direct' | 'role' | 'org_unit'; role_label: string | null; org_unit_name: string | null
   role_zone: string | null; counts_here: boolean; level: FieldLevelKey
+  /** What it gives, in words that agree with the level ("Visible; no Edit key, so read-only"). */
+  words?: string
 }
 export interface AccessFieldRow {
   name: string; label: string; default: FieldLevelKey

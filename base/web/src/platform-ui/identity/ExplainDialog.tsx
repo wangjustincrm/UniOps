@@ -89,7 +89,7 @@ export function Explanation({ answer }: { answer: DataExplanation }) {
           <ul className="flex flex-col gap-1 text-sm text-neutral-700">
             {answer.field.sources.map((s, i) => (
               <li key={i}>
-                <span className="font-medium">{s.name}</span> ({s.key === 'read' ? 'View' : 'Edit'} key): {LEVEL_WORDS[s.level] ?? s.level}
+                <span className="font-medium">{s.name}</span> ({s.key === 'read' ? 'View' : 'Edit'} key): {s.words ?? LEVEL_WORDS[s.level] ?? s.level}
                 {s.counts_here ? '' : `, not from here (only from ${s.role_zone ?? 'its zone'})`}
               </li>
             ))}

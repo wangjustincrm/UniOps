@@ -14,7 +14,7 @@ import pytest_asyncio
 import sqlalchemy as sa
 from fastapi import Header
 from httpx import ASGITransport, AsyncClient
-from pydantic import BaseModel, ConfigDict
+from pydantic import ConfigDict
 from sqlalchemy import Date, DateTime, ForeignKey, Index, Integer, Numeric, String, delete, event, select, update
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -26,6 +26,7 @@ from uniops_base.app import BaseApp, ModuleDef
 from uniops_base.clock import FixedClock, use_clock
 from uniops_base.data_rules import ORG_UNIT_TREE, Bindings, DataRules, RuleField, Through, compile_block, validate
 from uniops_base.entities import Audited
+from uniops_base.field_access import AccessField, FieldAccess
 from uniops_base.identity.data_rules import RuleScopePolicy, opt_in
 from uniops_base.identity.models import DataRule, IdentityBase, OrgUnit, Role, User, UserPermission
 from uniops_base.identity.seed import ensure_org_unit, ensure_role, ensure_user
@@ -36,6 +37,7 @@ from uniops_base.records import Record, finalize_record_types
 from uniops_base.registry import Registry
 from uniops_base.repository import Repository
 from uniops_base.resource import Resource
+from uniops_base.sensitive import MaskedRead
 from uniops_base.services import CrudService
 from tests.conftest import ASYNC_URL, AuditRow
 from tests.test_identity import identity_tables  # noqa: F401 — the fixture
@@ -60,7 +62,9 @@ class LedgerAccount(R, LBase, record_type="led.account", label="Account", read="
     region: Mapped[str] = mapped_column(String(30), index=True)
 
 
-class Ledger(R, DataRules, Audited, LBase, record_type=T, label="Ledger", read="led.read", write="led.write",
+# FieldAccess (P1.4): Amount may be restricted; no level is set here, so every test but the field ones sees it.
+class Ledger(R, DataRules, FieldAccess, Audited, LBase, record_type=T, label="Ledger", read="led.read",
+             write="led.write", access_fields={"amount": AccessField("Amount")},
              rule_fields={"name": RuleField("Name", kind="text"),
                           "owner_id": RuleField("Owner", kind="person"),
                           "org_unit_id": RuleField("Organization unit", kind="tree", tree=ORG_UNIT_TREE),
@@ -88,8 +92,9 @@ class LedgerNote(R, LBase, record_type="led.note", label="Ledger note", read="le
     text: Mapped[str] = mapped_column(String(50))
 
 
-class LedgerRead(BaseModel):
+class LedgerRead(MaskedRead):  # a MaskedRead: Ledger declares access fields (P1.4)
     model_config = ConfigDict(from_attributes=True)
+    masks = Ledger
     id: int
     name: str | None
 

@@ -504,7 +504,7 @@ describe("a person's fields (P1.4 slice 3)", () => {
     const src = { kind: 'role', role_label: 'Contacts reader', org_unit_name: null, role_zone: null, counts_here: true, key: 'read', level: 'hidden' }
     r.modules[0].entities[1].fields = [
       { name: 'phone', label: 'Phone', default: 'editable', level: 'hidden', sources: [src] },
-      { name: 'email', label: 'Email', default: 'editable', level: 'read_only', sources: [{ ...src, level: 'read_only' },
+      { name: 'email', label: 'Email', default: 'editable', level: 'read_only', sources: [{ ...src, level: 'editable', words: 'Visible; no Edit key, so read-only' },
         { ...src, role_label: 'Office desk', role_zone: 'intranet', counts_here: false, key: 'write', level: 'editable' }] },
     ] as never
     wrap(<PersonAccess client={client({}, r)} userId={7} />)
@@ -513,5 +513,7 @@ describe("a person's fields (P1.4 slice 3)", () => {
     expect(row('Phone')).toHaveTextContent('PhoneHiddenContacts reader (View key): Hidden')
     expect(row('Phone')).not.toHaveTextContent('not from here')
     expect(row('Email')).toHaveTextContent('Office desk (Edit key): Editable, not from here (only from intranet)')
+    expect(row('Email')).toHaveTextContent('EmailRead-onlyContacts reader (View key): Visible; no Edit key, so read-only')
+    expect(row('Email')).not.toHaveTextContent('Contacts reader (View key): Editable')  // the server's words, not the raw level
   })
 })

@@ -59,6 +59,15 @@ def source_level(s: Any, rt: RecordType, name: str, by_role: Levels, by_unit: Le
     return access_fields_of(rt)[name].default
 
 
+def source_words(side: str, lv: str, writes_here: bool) -> str:
+    """What one source gives a field, in words that agree with the level it makes (F1): the View key only decides
+    whether the field is seen (hidden, masked, visible); changing it comes from the Edit key. "Visible; no Edit key,
+    so read-only" when no source of the Edit key counts from here."""
+    if side == "write" or RANK[lv] <= RANK["masked"]:
+        return LEVEL_WORDS[lv].capitalize()
+    return "Visible" if writes_here else "Visible; no Edit key, so read-only"
+
+
 def source_name(s: Any) -> str:
     """A key source in a reason's words: its role, through its unit; a key given directly."""
     if s.kind == "direct":
@@ -277,6 +286,9 @@ async def person_fields(session: Any, user_id: Any, here: frozenset[str]) -> dic
             here_rows = [x for x in srcs if x["counts_here"]]
             lv = effective([x["level"] for x in here_rows if x["key"] == "read"],
                            [x["level"] for x in here_rows if x["key"] == "write"]) or "hidden"
+            writes_here = any(x["key"] == "write" for x in here_rows)
+            for x in srcs:
+                x["words"] = source_words(x["key"], x["level"], writes_here)
             fields.append({"name": name, "label": af.label, "default": af.default, "level": lv, "sources": srcs})
         out[key] = fields
     return out
