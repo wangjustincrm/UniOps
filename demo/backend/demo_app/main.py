@@ -6,8 +6,8 @@ may do comes from the base's identity (roles and grants in the database); who th
   printed), DEMO_BASE_URL (the page's https origin), DEMO_OIDC_CA_FILE (dev.sh's throw-away CA) and
   DEMO_SESSION_IDLE_SECONDS / DEMO_SESSION_ABSOLUTE_SECONDS (1800 / 43200). The /auth/* routes are mounted at the
   root (DemoApp.create).
-- else DEMO_DEV_IDENTITY=1: the X-Demo-User header (dev_identity.py), for the tests and until the page signs in
-  (slice 3). Neither set: the app refuses to start.
+- else DEMO_DEV_IDENTITY=1: the X-Demo-User header (dev_identity.py), the tests' only (dev.sh signs in through
+  Dex). Neither set: the app refuses to start.
 - X-Demo-Client-IP (the page's "Network (demo)" picker) counts with the dev header, and with the sign-in only when
   DEMO_FAKE_CLIENT_IP=1.
 

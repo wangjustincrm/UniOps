@@ -1,20 +1,26 @@
 import { useQuery, MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { AppShell, AskHost, AUDIT_HELP, AuditLogPage, Cluster, HelpProvider, PLATFORM_HELP, createAuditLogClient, RecordNavContext, useCan, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, Text, ToastProvider, UsersPage, businessErrorOf, refetchOnWindowFocus, whyNotFromMe, type RecordKey, type RecordNav, type ShellAccess, type ShellPage } from '@uniops/base-ui'
-import { useEffect, useMemo, useState } from 'react'
+import { AppShell, AskHost, AUDIT_HELP, AuditLogPage, Cluster, HelpProvider, PLATFORM_HELP, createAuditLogClient, RecordNavContext, useCan, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, Text, ToastProvider, UsersPage, businessErrorOf, refetchOnWindowFocus, retryUnlessSignedOut, sessionAccess, signInFailedAccess, signOut, useSessionState, whyNotFromMe, type RecordKey, type RecordNav, type ShellAccess, type ShellPage } from '@uniops/base-ui'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { BrowserRouter, useNavigate } from 'react-router-dom'
-import { api, identity, type Me } from './api'
+import { api, identity, identityPolls, session, type Me } from './api'
 import ContactsPage from './contacts/ContactsPage'
 import HomePage from './HomePage'
 import { Gallery } from './gallery/Gallery'
-import { currentImpersonation, currentNetwork, currentPerson, impersonationTarget, keepImpersonation, NETWORKS, PEOPLE, pickNetwork, pickPerson, SESSION_EVENT, type DemoNetwork, type Login } from './devIdentity'
+import { currentNetwork, NETWORKS, pickNetwork, type DemoNetwork } from './devNetwork'
 
-// A Login-as session the server ended (Back elsewhere, expired, rights changed): forget it; the app reads everything
-// again as the real person and the banner goes.
-const ended = (e: unknown) => { if (businessErrorOf(e)?.code === 'impersonation.ended') keepImpersonation(null) }
+// The frame: a new one (every tab, kept-alive page and cached answer dropped) whenever whom the requests act as
+// changes (a Login-as started or ended, here or in another tab, or a network picked): App keys the shell on it.
+const FRAME_EVENT = 'demo-frame'
+const newFrame = () => window.dispatchEvent(new Event(FRAME_EVENT))
+
+// A Login-as session the server ended (Back elsewhere, expired, rights changed): the app reads everything again as the
+// real person and the banner goes (Login-as rides on the sign-in session: nothing to forget here).
+const ended = (e: unknown) => { if (businessErrorOf(e)?.code === 'impersonation.ended') newFrame() }
 
 const queryClient: QueryClient = new QueryClient({
-  // Window focus refetches only failed queries (base-ui shell/recoverFailedQueries).
-  defaultOptions: { queries: { retry: 1, refetchOnWindowFocus } },
+  // Window focus refetches only failed queries (base-ui shell/recoverFailedQueries). A 401 is never retried: the
+  // session is over and the page says so (P1.3 §6: no loop).
+  defaultOptions: { queries: { retry: retryUnlessSignedOut, refetchOnWindowFocus } },
   queryCache: new QueryCache({ onError: ended }),
   // A write that worked: everything on screen is read again (as in Sales).
   mutationCache: new MutationCache({ onSuccess: () => queryClient.invalidateQueries(), onError: ended }),
@@ -48,7 +54,7 @@ function AuditLogScreen() {
  *  they may open: ux §7 M3), not from the administrator's screen they no longer may hold. */
 function UsersScreen() {
   const navigate = useNavigate()
-  return <UsersPage client={identity} onLoginAs={(s) => { keepImpersonation(s.session_id, s.target_id); navigate('/') }} />
+  return <UsersPage client={identity} onLoginAs={() => { navigate('/'); newFrame() }} />
 }
 
 /** The demo's pages, declared once: the shell builds the menu, the routes and the tabs from them. */
@@ -69,22 +75,14 @@ const PAGES: ShellPage[] = [
   { path: '/gallery', label: 'Components', icon: 'LayoutGrid', permission: 'identity.roles.read', element: <Gallery />, section: 'Base UI' },
 ]
 
-function PersonPicker({ value, onPick }: { value: Login | null; onPick: (l: Login) => void }) {
-  return (
-    <Cluster gap={2} size="sm">
-      <Text tone="muted">Signed in as (demo)</Text>
-      <Select aria-label="Signed in as (demo)" value={value} placeholder="Pick a person" className="w-full sm:w-72"
-        onChange={(v) => { if (v) onPick(v as Login) }}
-        options={PEOPLE.map((p) => ({ value: p.login, label: `${p.name} (${p.note})` }))} />
-    </Cluster>
-  )
-}
-
-/** DEV ONLY: where the requests come from (P1.1b §10): the identity screens count only from the intranet. */
+/** DEV ONLY: where the requests come from (P1.1b §10): the identity screens count only from the intranet. Shown only
+ *  where the server takes a pretended address (/me's network.override). */
 function NetworkPicker({ value, onPick }: { value: DemoNetwork; onPick: (n: DemoNetwork) => void }) {
   return (
     <Cluster gap={2} size="sm">
-      <Text tone="muted">Network (demo)</Text>
+      <Text tone="muted" title="A demo-only setting: the server pretends your request comes from this network.">
+        Network (demo only: pretends your network)
+      </Text>
       <Select aria-label="Network (demo)" value={value} className="w-full sm:w-72"
         onChange={(v) => { if (v) onPick(v as DemoNetwork) }}
         options={NETWORKS.map((n) => ({ value: n.value, label: n.label }))} />
@@ -92,61 +90,87 @@ function NetworkPicker({ value, onPick }: { value: DemoNetwork; onPick: (n: Demo
   )
 }
 
-function Shell({ person, onPick, network, onNetwork }: {
-  person: Login | null; onPick: (l: Login) => void; network: DemoNetwork; onNetwork: (n: DemoNetwork) => void
-}) {
-  const me = useQuery({ queryKey: ['me', person, network], queryFn: () => api.get<Me>('/me'), enabled: person !== null })
-  const picker = <PersonPicker value={person} onPick={onPick} />
-  const header = <Cluster gap={4}>{picker}<NetworkPicker value={network} onPick={onNetwork} /></Cluster>
+// Where the demo's people and their passwords are, for the screens before signing in.
+const PEOPLE_HINT = 'The demo\'s people sign in with the passwords in .devstack/users.txt on the demo machine.'
+
+function Shell({ network, onNetwork }: { network: DemoNetwork; onNetwork: (n: DemoNetwork) => void }) {
+  const state = useSessionState(session)
+  const failedPage = window.location.pathname === '/auth/failed'  // where the server sends a failed sign-in (§6.5)
+  const reading = !failedPage && (state === 'unknown' || state === 'signed_in')  // the app reads only while signed in
+  const me = useQuery({
+    queryKey: ['me', network], enabled: reading,
+    queryFn: async () => { const m = await api.get<Me>('/me'); session.set('signed_in'); return m },
+  })
+  const header = me.data?.network?.override ? <NetworkPicker value={network} onPick={onNetwork} /> : null
   const seen = me.data?.network
   const where = seen ? `${seen.ip ?? 'unknown address'} · ${seen.zones.length ? seen.zones.join(', ') : 'no network zone'}` : null
-  const access: ShellAccess = person === null
-    ? { status: 'blocked', title: 'UniOps Base demo: choose who you are to try it.', detail: picker }
-    : me.isPending ? { status: 'loading' }
+  const signedOut = failedPage ? signInFailedAccess() : sessionAccess(state, { appName: 'the UniOps Base demo', detail: PEOPLE_HINT })
+  const access: ShellAccess = signedOut
+    ?? (me.isPending ? { status: 'loading' }
       : me.isError ? { status: 'error', message: me.error.message, unreachable: me.error instanceof TypeError, retry: () => void me.refetch(), retrying: me.isFetching }
-        : { status: 'ready', can: (k) => me.data.permissions.includes(k), whyNot: whyNotFromMe(me.data) }
-  // A Login-as session of this person's, in this tab or another (ux §7 H5): every tab's banner says so and can end it.
-  // Asked again every 30 s and on returning to the tab, so a session ended or expired elsewhere leaves this one too
-  // (the tab holding it gets 409 impersonation.ended, and forgets it).
+        : { status: 'ready', can: (k) => me.data.permissions.includes(k), whyNot: whyNotFromMe(me.data) })
+  // A Login-as session of this person's (ux §7 H5): it rides on the sign-in session, so every tab acts as the target
+  // and every banner can end it. Asked every 30 s (a background request: it never keeps an idle session alive) and on
+  // returning to the tab, so a session started, ended or expired elsewhere shows here too.
   const navigate = useNavigate()
-  const mine = useQuery({ queryKey: IMPERSONATION_MINE_KEY, queryFn: identity.myImpersonation, enabled: person !== null,
-    refetchInterval: 30_000, refetchOnWindowFocus: 'always' })
-  // "End this / that session": it ends on the server, is forgotten here (also when the server says it already has: a
-  // 409 impersonation.ended), and the administrator is back on that person's record in Users (ux §7 M3).
+  const mine = useQuery({ queryKey: IMPERSONATION_MINE_KEY, queryFn: identityPolls.myImpersonation,
+    enabled: reading && state === 'signed_in', refetchInterval: 30_000, refetchOnWindowFocus: 'always' })
+  // Started or ended in another tab: a newer answer of `mine` that disagrees with /me reads /me again (once per
+  // answer); a change of whom /me acts as then starts a new frame. Never more: two answers that stay out of step only
+  // cost a /me every 30 s, not a loop.
+  const acting = me.data ? (me.data.impersonator?.session_id ?? null) : undefined
+  const asked = useRef(0)
+  useEffect(() => {
+    if (acting === undefined || !mine.isSuccess || mine.dataUpdatedAt <= me.dataUpdatedAt || asked.current === mine.dataUpdatedAt) return
+    asked.current = mine.dataUpdatedAt
+    if ((acting !== null) !== (mine.data !== null)) void me.refetch()
+  }, [acting, mine.isSuccess, mine.dataUpdatedAt, mine.data, me])
+  const first = useRef(acting)
+  useEffect(() => {
+    if (acting === undefined) return
+    if (first.current === undefined) { first.current = acting; return }
+    if (first.current !== acting) newFrame()
+  }, [acting])
+  // "End this session": it ends on the server (also when it already has: a 409 impersonation.ended), and the
+  // administrator is back on that person's record in Users (ux §7 M3).
   const end = async () => {
-    const target = impersonationTarget() ?? mine.data?.target_id ?? null
+    const target = mine.data?.target_id ?? null
     try { await identity.endImpersonation() } finally {
-      keepImpersonation(null)
       if (target) navigate(`/users/${target}`)
+      newFrame()
     }
   }
   return (
     <AppShell appName="Base Demo" appId="demo" pages={PAGES} access={access} headerSlot={header}
-      banner={<ImpersonationBanner me={me.data} elsewhere={mine.data} onEnd={end} />}
+      banner={<ImpersonationBanner me={me.data} elsewhere={null} onEnd={end} />}
       user={me.data ? { id: me.data.user_id, name: me.data.name, detail: [where, me.data.permissions.join(', ')].filter(Boolean).join(' — ') } : undefined}
-      noAccessHint={<>Pick another person or network: {header}</>} />
+      userActions={me.data ? [{ label: 'Sign out', onSelect: () => { void signOut(session).finally(() => queryClient.clear()) } }] : undefined}
+      noAccessHint={header ? <>Pick another network: {header}</> : undefined} />
   )
 }
 
 export default function App() {
-  const [person, setPerson] = useState<Login | null>(currentPerson)
   const [network, setNetwork] = useState<DemoNetwork>(currentNetwork)
-  const pick = (l: Login) => { pickPerson(l); queryClient.clear(); setPerson(l) }
-  // Another address: everything read again from there (a new frame, as for a new person).
+  // Another address: everything read again from there (a new frame).
   const pickNet = (n: DemoNetwork) => { pickNetwork(n); queryClient.clear(); setNetwork(n) }
-  // A Login-as session started or ended: a new frame, everything read again as whoever the requests act as now.
-  const [session, setSession] = useState<string | null>(currentImpersonation)
+  // A Login-as started or ended (here, in another tab, or by the server): a new frame, everything read again as
+  // whoever the requests act as now.
+  const [frame, setFrame] = useState(0)
   useEffect(() => {
-    const changed = () => { queryClient.clear(); setSession(currentImpersonation()) }
-    window.addEventListener(SESSION_EVENT, changed)
-    return () => window.removeEventListener(SESSION_EVENT, changed)
+    const changed = () => { queryClient.clear(); setFrame((f) => f + 1) }
+    window.addEventListener(FRAME_EVENT, changed)
+    return () => window.removeEventListener(FRAME_EVENT, changed)
   }, [])
+  // Signed out (expired, deactivated, signed out here): nothing more is asked (§6: requests stop until a sign-in).
+  const state = useSessionState(session)
+  useEffect(() => {
+    if (state !== 'unknown' && state !== 'signed_in') void queryClient.cancelQueries()
+  }, [state])
   return (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
         <BrowserRouter>
-          {/* A new person: a new frame (tabs, kept-alive pages and their state belong to who opened them). */}
-          <Shell key={`${person ?? ''}@${network}#${session ?? ''}`} person={person} onPick={pick} network={network} onNetwork={pickNet} />
+          <Shell key={`${network}#${frame}`} network={network} onNetwork={pickNet} />
         </BrowserRouter>
         <AskHost />
       </ToastProvider>

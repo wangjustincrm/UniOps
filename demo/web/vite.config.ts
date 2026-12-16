@@ -1,9 +1,14 @@
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
 // The base UI and the shell are served as live source (not pre-bundled), as Sales serves the shell.
-// /api goes to the demo backend (DEMO_API_URL), so the page and the API share one origin.
+// /api and /auth go to the demo backend (DEMO_API_URL), so the page, the API and the sign-in's cookies share one
+// origin; /auth/failed is the page's own screen (P1.3 §6.5). DEMO_TLS_DIR (dev.sh --dev): https with dev.sh's
+// throw-away certificate (the __Host- cookies need it).
+const tls = process.env.DEMO_TLS_DIR
+const api = process.env.DEMO_API_URL ?? 'http://localhost:8799'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   optimizeDeps: { exclude: ['@uniops/shell', '@uniops/base-ui'] },
@@ -12,7 +17,12 @@ export default defineConfig({
     allowedHosts: true,
     port: Number(process.env.DEMO_WEB_PORT ?? 5199),
     strictPort: true,
+    https: tls ? { cert: readFileSync(`${tls}/server.crt`), key: readFileSync(`${tls}/server.key`) } : undefined,
     // xfwd: the browser's address in X-Forwarded-For (the api trusts it from this stack's network only: dev.sh)
-    proxy: { '/api': { target: process.env.DEMO_API_URL ?? 'http://localhost:8799', changeOrigin: true, xfwd: true } },
+    proxy: {
+      '/api': { target: api, changeOrigin: true, xfwd: true },
+      '/auth': { target: api, changeOrigin: true, xfwd: true,
+        bypass: (req) => (req.url?.startsWith('/auth/failed') ? '/index.html' : undefined) },
+    },
   },
 })

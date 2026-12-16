@@ -317,3 +317,53 @@ and its API keys and Bearer (not in P1.3).
      issuer through the bridge, a real browser sign-in) is checked where the demo runs, and in slice 3 with the page.
   2. The page (slice 3) still shows the person picker. In OIDC mode the api refuses its header, so the default stays
      the dev mode until the page signs in.
+- **After the review (7fa653233)**: `X-Demo-Client-IP` counts with the dev header, and with the sign-in only when
+  `DEMO_FAKE_CLIENT_IP=1`. The base default is off: with the sign-in, the header would otherwise name the zone and the
+  address a session keeps (a test shows it ignored, and counted when said). The demo's own dev.sh sets it to 1 (the
+  user tries the intranet and the outside from one browser; the reviewer's call, which the user may reverse), and
+  `/me`'s `network.override` says whether the server takes it: the page shows the "Network (demo)" picker, with a
+  note that it is a demo-only setting that pretends your network, only then.
+
+## 14. Slice 3 as built
+
+- **Base UI** (`platform-ui/session/session.ts`, domain-free):
+  - `createSessionClients(base, store)`: the API client echoes the `__Host-csrf` cookie in `X-CSRF-Token` with
+    `credentials: 'same-origin'`; its `background` twin adds `X-Request-Kind: background` (a poll never keeps an idle
+    session alive).
+  - The session's state comes from the server's answers: `/me` → signed in; a 401 `auth.user_inactive` → inactive;
+    any other 401 → expired (after a sign-in) or signed out (the first visit). `retryUnlessSignedOut`: a 401 is never
+    retried.
+  - `sessionAccess(state)`: AppShell's blocked screens: "Sign in to use …", "Your session ended. Sign in again.",
+    "You signed out." (each one link to `/auth/login?return_to=<this page>`), "This account is deactivated." (no
+    link). `signInFailedAccess()`: "Sign-in failed." with the reference to quote and "Try again". Nothing redirects by
+    itself (§6).
+  - `signOut(store)`: `POST /auth/logout` with the token, then "You signed out", also when the request fails.
+  - `/me`'s `network.override` (base `RequestNetwork.override`): the server takes a peer override (dev only).
+- **Demo page**:
+  - The person picker and `devIdentity.ts` are gone (Q3); the person's menu has "Sign out". The app reads only while
+    signed in: the queries are disabled and cancelled on any other state (§6 item 2).
+  - Login-as rides on the session: nothing is kept in the page. Starting lands on the person's Home, ending returns
+    to their record in Users (ux §7 M3); a Login-as started or ended in another tab shows once the 30 s poll (or a
+    return to the tab) says so, through one `/me` re-read (never a loop).
+  - The "Network (demo)" picker: only where `network.override` (§13).
+- **dev.sh**: Dex and https always (`DEMO_SIGN_IN` is gone from it); `DEMO_FAKE_CLIENT_IP=1` by default. nginx and
+  Vite (`--dev`, now https too) proxy `/auth/` to the api but serve `/auth/failed` from the page. Dex accepts both
+  ports' callbacks; the api's base URL is the port in use. The check: `/auth/login` through the web redirects to the
+  issuer.
+- **Tests**:
+  - base-ui `session.test.tsx`, 8: the headers, the 401 states, no retry, signing out, the screens.
+  - The demo's `loginAs.test.tsx`, 9:
+    - the first visit (one request, then the screen);
+    - the loop's shape (§6 item 6): a session that ends while every API answers 401 settles on "Your session ended",
+      with no request after and no navigation;
+    - inactive, the failed page, signing out;
+    - the picker only with `override`;
+    - polls as background requests;
+    - Login-as on the session (M3, and started in another tab).
+  - Base `test_network.py`: `override` both ways; the demo `test_sign_in.py`: `override` false in oidc mode, true
+    when said.
+- **Limits**:
+  1. No end-session redirect (Q9): Dex v2.41.1's discovery has no `end_session_endpoint` (checked), so signing
+     out is local, as the note expected. A provider that has one needs the page to go there after `/auth/logout`: not built.
+  2. The browser check through Dex (§10 item 3) needs the running stack: dev.sh's names are the live demo's, so it
+     is run where the demo runs.

@@ -28,7 +28,7 @@ def test_neither_sign_in_said_the_demo_does_not_start_and_either_one_does(monkey
     oidc = {"DEMO_SIGN_IN": "oidc", "DEMO_OIDC_ISSUER": "https://idp.test/dex", "DEMO_OIDC_CLIENT_ID": "c",
             "DEMO_OIDC_CLIENT_SECRET": "s", "DEMO_BASE_URL": "https://demo.test"}
     assert build(url, oidc).sign_in is not None  # admit: through the provider, with /auth/* mounted
-    assert build(url, {"DEMO_DEV_IDENTITY": "1"}).sign_in is None  # admit: the dev header (tests, until slice 3)
+    assert build(url, {"DEMO_DEV_IDENTITY": "1"}).sign_in is None  # admit: the dev header (the tests')
 
 
 def test_the_server_keeps_no_access_log():

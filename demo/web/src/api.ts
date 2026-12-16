@@ -1,19 +1,23 @@
-import { createHttpClient, createIdentityClient, IMPERSONATION_HEADER, type IdentityMe } from '@uniops/base-ui'
-import { currentImpersonation, currentNetwork, currentPerson, NETWORKS } from './devIdentity'
+import { createIdentityClient, createSessionClients, createSessionStore, type IdentityMe } from '@uniops/base-ui'
+import { currentNetwork, NETWORKS } from './devNetwork'
 
-/** The demo backend, under /api/v1 (same origin: Vite's proxy). Until P1.3 (OIDC): the person picked rides in a header,
- *  and so does the address picked in "Network (demo)" (none: the real one), and a live Login-as session. */
-export const api = createHttpClient('/api/v1', {
+/** Who is signed in (P1.3): the server's session (a cookie the page never sees). Its state comes from the server's
+ *  answers (a 401 signs the page out); the app reads only while signed in. */
+export const session = createSessionStore()
+
+/** The demo backend, under /api/v1 (same origin: nginx, or Vite). The address picked in "Network (demo)" rides in a
+ *  header (none: the real one); the server ignores it unless it says otherwise (devNetwork.ts). */
+const clients = createSessionClients('/api/v1', session, {
   headers: (): Record<string, string> => {
-    const p = currentPerson()
     const ip = NETWORKS.find((n) => n.value === currentNetwork())?.ip
-    const session = currentImpersonation()
-    return { ...(p ? { 'X-Demo-User': p } : {}), ...(ip ? { 'X-Demo-Client-IP': ip } : {}),
-      ...(session ? { [IMPERSONATION_HEADER]: session } : {}) }
+    return ip ? { 'X-Demo-Client-IP': ip } : {}
   },
 })
+export const api = clients.http
 
 export type Me = IdentityMe
 
 /** The base's identity screens (Users / Roles) on this backend. */
 export const identity = createIdentityClient(api)
+/** The same, for polls (the Login-as banner's every 30 s): they never keep an idle session alive. */
+export const identityPolls = createIdentityClient(clients.background)

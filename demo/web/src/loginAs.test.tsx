@@ -1,30 +1,42 @@
-// Login-as in the demo app (ux §7 H5, M3): every tab shows a live session and can end it; starting lands on the
-// person's own Home, ending returns to their record in Users. The server is a fetch stub.
+// The demo page signed in through the server (P1.3 slice 3): the screens before a session, no redirect loop (§6 item 6),
+// signing out, the network picker only where the server takes it, and Login-as riding on the session (ux §7 H5, M3):
+// starting lands on the person's own Home, ending returns to their record in Users. The server is a fetch stub; the
+// browser's session is `signedIn` (the cookie the page never sees).
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { focusManager } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import App from './App'
+import { session } from './api'
 
-const IVY = { user_id: 'u-ivy', name: 'Ivy Impersonator', permissions: ['identity.users.read', 'identity.users.impersonate'], impersonator: null }
-const CAL = { user_id: 'u-cal', name: 'Cal Clerk', permissions: ['contacts.read'],  // Home is his first page
+// The person returns to the tab: TanStack asks again what it asks on focus (the Login-as poll, always).
+const refocus = () => act(async () => { focusManager.setFocused(false); focusManager.setFocused(true) })
+
+const NET = { ip: '10.10.1.5', ingress: null, zones: ['intranet'], override: false }
+const IVY = { user_id: 'u-ivy', name: 'Ivy Impersonator', permissions: ['identity.users.read', 'identity.users.impersonate'], impersonator: null, network: NET }
+const CAL = { user_id: 'u-cal', name: 'Cal Clerk', permissions: ['contacts.read'], network: NET,  // Home is his first page
   impersonator: { user_id: 'u-ivy', name: 'Ivy Impersonator', session_id: 's-1', expires_at: '2026-12-15T15:30:00Z' } }
 const MINE = { target_id: 8, target_name: 'Cal Clerk', started_at: '2026-12-15T15:00:00Z', expires_at: '2026-12-15T15:30:00Z' }
 const CAL_ROW = { id: 8, user_id: 'u-cal', login: 'cal', display_name: 'Cal Clerk', email: null, active: true, version: 1 }
 
-type Call = { method: string; path: string; session: string | null }
+type Call = { method: string; path: string; kind: string | null; ip: string | null }
 let calls: Call[]
-let live: boolean  // the server's session
+let live: boolean       // the Login-as session on the server
+let signedIn: boolean   // the browser's sign-in session
+let override: boolean   // the server takes X-Demo-Client-IP
+let refusal: string     // the 401's code when not signed in
 
 function server() {
   calls = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(String(input instanceof Request ? input.url : input), 'http://t')
     const method = (init?.method ?? 'GET').toUpperCase()
-    const session = new Headers(init?.headers).get('X-Impersonation')
+    const h = new Headers(init?.headers)
     const path = url.pathname.replace(/^\/api\/v1/, '')
-    calls.push({ method, path, session })
+    calls.push({ method, path, kind: h.get('X-Request-Kind'), ip: h.get('X-Demo-Client-IP') })
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
-    if (session && !live) return json({ error: { code: 'impersonation.ended', message: 'ended', details: { cause: 'back' } } }, 409)
-    if (path === '/me') return json(session ? CAL : IVY)
+    if (path === '/auth/logout') { signedIn = false; live = false; return new Response(null, { status: 204 }) }
+    if (!signedIn) return json({ error: { code: refusal, message: 'no' } }, 401)
+    if (path === '/me') { const m = live ? CAL : IVY; return json({ ...m, network: { ...m.network, override } }) }
     if (path === '/identity/impersonation/mine') return json(live ? MINE : null)
     if (path === '/identity/impersonation/end') { live = false; return json({ ended: 1 }) }
     if (path === '/identity/users/8/impersonate') { live = true; return json({ session_id: 's-1', expires_at: MINE.expires_at, target_name: 'Cal Clerk', target_id: 8 }) }
@@ -37,33 +49,86 @@ function server() {
 
 beforeEach(() => {
   localStorage.clear(); sessionStorage.clear()
-  localStorage.setItem('demo-person', 'ivy')
-  live = false
+  live = false; signedIn = true; override = false; refusal = 'auth.unauthenticated'
+  session.set('unknown')
   server()
 })
-afterEach(() => { vi.restoreAllMocks(); window.history.replaceState(null, '', '/') })
+afterEach(() => { vi.restoreAllMocks(); focusManager.setFocused(undefined); window.history.replaceState(null, '', '/') })
 
-it('another tab of the same person: the banner says a session runs elsewhere, and ending it ends it there', async () => {
-  live = true  // started in another tab: this tab holds no session
-  window.history.replaceState(null, '', '/users')
+it('the first visit: one link to the sign-in, back to this page, and nothing else is asked', async () => {
+  signedIn = false
+  window.history.replaceState(null, '', '/contacts/7')
   render(<App />)
-  const band = await screen.findByRole('region', { name: 'Login-as session' })
-  expect(within(band).getByRole('status')).toHaveTextContent(/You are logged in as Cal Clerk in another tab until .+\. This tab acts as you \(Ivy Impersonator\)\./)
-  await act(async () => { fireEvent.click(within(band).getByRole('button', { name: 'End that session' })) })
-  expect(calls.some((c) => c.method === 'POST' && c.path === '/identity/impersonation/end' && c.session === null)).toBe(true)
-  await waitFor(() => expect(window.location.pathname).toBe('/users/8'))  // M3: back on the person's record
-  await waitFor(() => expect(screen.queryByRole('region', { name: 'Login-as session' })).toBeNull())
+  expect(await screen.findByText('Sign in to use the UniOps Base demo.')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/auth/login?return_to=%2Fcontacts%2F7')
+  expect(calls.map((c) => c.path)).toEqual(['/me'])  // one question, no retry
 })
 
-it('no session anywhere: no banner (the admission above has one)', async () => {
+it('§6 item 6, the loop\'s shape: a session that ends while every API answers 401 settles on "signed out", with no navigation', async () => {
+  window.history.replaceState(null, '', '/users')
+  const assign = vi.fn()
+  vi.stubGlobal('location', new Proxy(window.location, { get: (t, k) => (k === 'assign' || k === 'replace' ? assign : Reflect.get(t, k)) }))
+  try {
+    render(<App />)
+    await screen.findByRole('button', { name: 'Log in as' })  // signed in
+    signedIn = false  // expired on the server: every request is refused from now on
+    await refocus()  // the next question is refused: the page learns it from that answer
+    expect(await screen.findByText('Your session ended. Sign in again.')).toBeInTheDocument()
+    const settled = calls.length
+    await act(async () => { await new Promise((r) => setTimeout(r, 300)) })
+    expect(calls.length).toBe(settled)  // the requests stopped
+    expect(window.location.pathname).toBe('/users')  // and nothing navigated
+    expect(assign).not.toHaveBeenCalled()
+  } finally { vi.unstubAllGlobals() }
+})
+
+it('a deactivated account: said, with no way back in from here', async () => {
+  signedIn = false; refusal = 'auth.user_inactive'
+  render(<App />)
+  expect(await screen.findByText('This account is deactivated.')).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull()
+})
+
+it('a failed sign-in: the reference to quote and "Try again"; nothing is asked', async () => {
+  window.history.replaceState(null, '', '/auth/failed?cid=c0ffee')
+  render(<App />)
+  expect(await screen.findByText(/quote this reference: c0ffee/)).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Try again' })).toHaveAttribute('href', '/auth/login?return_to=%2F')
+  expect(calls).toEqual([])
+})
+
+it('the person\'s menu signs out: the server is told, and the page says so', async () => {
   window.history.replaceState(null, '', '/users')
   render(<App />)
   await screen.findByRole('button', { name: 'Log in as' })
-  await waitFor(() => expect(calls.some((c) => c.path === '/identity/impersonation/mine')).toBe(true))
-  expect(screen.queryByRole('region', { name: 'Login-as session' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /Ivy Impersonator/ }))
+  const menu = screen.getByRole('group', { name: 'Ivy Impersonator' })
+  await act(async () => { fireEvent.click(within(menu).getByRole('button', { name: 'Sign out' })) })
+  expect(calls.some((c) => c.method === 'POST' && c.path === '/auth/logout')).toBe(true)
+  expect(await screen.findByText('You signed out.')).toBeInTheDocument()
 })
 
-it('M3: Log in as lands on the person\'s own Home; End this session returns to their record in Users', async () => {
+it('the network picker shows only where the server takes a pretended address, and then its address is sent', async () => {
+  window.history.replaceState(null, '', '/users')
+  const { unmount } = render(<App />)
+  await screen.findByRole('button', { name: 'Log in as' })
+  expect(screen.queryByText(/Network \(demo only/)).toBeNull()  // deny: no dead control
+  unmount()
+  override = true; session.set('unknown')
+  render(<App />)
+  expect(await screen.findByText('Network (demo only: pretends your network)')).toBeInTheDocument()  // admit
+  expect(calls.filter((c) => c.path === '/me').every((c) => c.ip === '10.10.1.5')).toBe(true)
+})
+
+it('polls are background requests (they never keep an idle session alive); what the person does is not', async () => {
+  window.history.replaceState(null, '', '/users')
+  render(<App />)
+  await screen.findByRole('button', { name: 'Log in as' })
+  await waitFor(() => expect(calls.some((c) => c.path === '/identity/impersonation/mine' && c.kind === 'background')).toBe(true))
+  expect(calls.find((c) => c.path === '/me')?.kind).toBeNull()
+})
+
+it('M3: Log in as lands on the person\'s own Home, as the session; End this session returns to their record in Users', async () => {
   window.history.replaceState(null, '', '/users')
   render(<App />)
   fireEvent.click(await screen.findByRole('button', { name: 'Log in as' }))
@@ -72,9 +137,19 @@ it('M3: Log in as lands on the person\'s own Home; End this session returns to t
   const band = await screen.findByRole('region', { name: 'Login-as session' })
   expect(within(band).getByRole('status')).toHaveTextContent('You are acting as Cal Clerk. You are really Ivy Impersonator.')
   await waitFor(() => expect(window.location.pathname).toBe('/home'))  // his Home, not the administrator's screen
-  expect(sessionStorage.getItem('demo-impersonation')).toBe('s-1')
+  expect(sessionStorage.length).toBe(0)  // nothing kept in the page: the session carries it
   await act(async () => { fireEvent.click(within(band).getByRole('button', { name: 'End this session' })) })
   await waitFor(() => expect(window.location.pathname).toBe('/users/8'))
-  expect(sessionStorage.getItem('demo-impersonation')).toBeNull()
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Login-as session' })).toBeNull())
+})
+
+it('started in another tab: this tab acts as the target too once the poll says so', async () => {
+  window.history.replaceState(null, '', '/users')
+  render(<App />)
+  await screen.findByRole('button', { name: 'Log in as' })
+  expect(screen.queryByRole('region', { name: 'Login-as session' })).toBeNull()
+  live = true  // the other tab started it, on the same session
+  await refocus()
+  const band = await screen.findByRole('region', { name: 'Login-as session' }, { timeout: 3000 })
+  expect(within(band).getByRole('status')).toHaveTextContent('You are acting as Cal Clerk.')
 })
