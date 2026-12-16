@@ -8,6 +8,7 @@ table names are chosen here.
   executed after commit (at most once).
 - `sales_user_views`: each user's saved views of the lists (§13.19).
 - `sales_notifications`: each notification made (FR-OB-56 history; sales13).
+- `sales_table_settings`: a list's table settings for everyone, where an administrator changed them (sales39).
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ from app.db.base import Base
 from app.platform.audit import AuditRecordMixin
 from app.platform.auditing.models import AuditLogActionMixin, AuditLogMixin
 from app.platform.outbox import OutboxRecordMixin
+from app.platform.table_settings import TableSettingsMixin
 from app.platform.views import UserViewMixin
 
 
@@ -69,6 +71,12 @@ class UserView(UserViewMixin, Base):
         Index("uq_sales_user_views_default", "user_id", "resource", unique=True,
               postgresql_where=text("is_default")),
     )
+
+
+class TableSetting(TableSettingsMixin, Base):
+    __tablename__ = "sales_table_settings"
+    # One override per list.
+    __table_args__ = (Index("uq_sales_table_settings_resource", "resource", unique=True),)
 
 
 class NotificationRecord(Base):

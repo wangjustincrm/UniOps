@@ -267,8 +267,9 @@ class TableSettingsService:
         reason = stale_reason(row.doc, svc.repo_cls, in_row(svc)) if row is not None else None
         return TableSettingsRead(
             resource=resource, default=default, effective=row.doc if row is not None and reason is None else default,
-            saved=SavedSettings(doc=row.doc, version=row.version, updated_by_name=row.updated_by_name,
-                                updated_at=row.updated_at) if row is not None else None,
+            # "Saved by X on date": the last change, or the first save.
+            saved=SavedSettings(doc=row.doc, version=row.version, updated_by_name=row.updated_by_name or row.created_by_name,
+                                updated_at=row.updated_at or row.created_at) if row is not None else None,
             stale=reason is not None, stale_reason=reason, candidates=candidates(svc))
 
     @staticmethod

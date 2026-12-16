@@ -20,7 +20,7 @@ from app.models.lots import LotRow, ShippedRow
 from app.models.orders import Order, OrderLine
 from app.models.payment_list import PaymentRow
 from app.models.payments import OrderPayment, OrderRefund, OrderRefundAdjustment, OrderRefundLine
-from app.models.records import AuditLog, AuditLogAction, AuditRecord, NotificationRecord, OutboxRecord, UserView
+from app.models.records import AuditLog, AuditLogAction, AuditRecord, NotificationRecord, OutboxRecord, TableSetting, UserView
 from app.models.settlement_list import SettlementRow
 from app.models.shadow import ShadowMatch
 from app.models.shipments import Shipment, ShipmentRow
@@ -85,6 +85,7 @@ NOT_RECORDS: dict[type, str] = {
     LogEntry: "infrastructure: the log",
     Setting: "infrastructure: the settings store (SettingsGroup), not rows people name",
     UserView: "a person's saved view (a preference), not a business record",
+    TableSetting: "a list's table settings (configuration of a screen), not a business record",
     NotificationRecord: "infrastructure: the sent-notification log",
     DocumentLink: "the link mechanism itself (F0.4 resolves links); a record of links would be circular",
     ShadowMatch: "shadow-mode bookkeeping (shadow closed 2026-11-06), not a business record",

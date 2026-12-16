@@ -204,6 +204,9 @@ class RunRepository(Repository[Run]):
     enums = {"trigger": RUN_TRIGGERS, "status": RUN_STATUSES}
     default_sort = ("-started_at",)
     groupable = ("scope", "job", "trigger", "status")
+    # Followed on screen while a run runs, however long (platform/table_settings.py).
+    table_settings = {"schema": 1, "live": {"in_progress": [{"field": "status", "op": "eq", "value": "RUNNING"}],
+                                            "stop_after_quiet_minutes": None}}
     presets = (Preset("all", "All"),
                Preset("failed", "Failed or partial", {"filters": [{"field": "status", "op": "in", "value": ["FAILED", "PARTIAL"]}]}),
                Preset("system", "System job", {"filters": [{"field": "scope", "op": "eq", "value": "system"}]}),

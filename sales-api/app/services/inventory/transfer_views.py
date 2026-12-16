@@ -51,6 +51,9 @@ class TransferRepository(Repository[Transfer]):
     groupable = ("status", "from_warehouse_id", "to_warehouse_id", "receipt_date")
     summable = ("sent_ea", "received_ea")
     suggestable = ("transfer_number", "from_warehouse", "to_warehouse")
+    # Followed on screen while its 943 is on its way (platform/table_settings.py); Ready To Send is moved by the system
+    # job within a minute, which the quiet rule covers.
+    table_settings = {"schema": 1, "live": {"in_progress": [{"field": "status", "op": "in", "value": [T.GENERATED_943.value]}]}}
     presets = (
         Preset("all", "All"),
         Preset("open", "Open", {"filters": [{"field": "status", "op": "in", "value": [

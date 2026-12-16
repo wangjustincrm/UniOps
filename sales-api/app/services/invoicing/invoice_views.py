@@ -61,6 +61,8 @@ class InvoiceRepository(Repository[Invoice]):
     summable = ("total",)
     sum_currency = "currency"
     money_fields = ("subtotal", "total")
+    # Followed on screen while queued (platform/table_settings.py): the outbox sends them within about a minute.
+    table_settings = {"schema": 1, "live": {"in_progress": [{"field": "status", "op": "in", "value": [Inv.QUEUED.value]}]}}
     presets = (Preset("all", "All"),
                # Ready to send (user 2026-11-26): what a bulk Send takes, oldest first.
                Preset("ready", "Ready to send", {"filters": [{"field": "status", "op": "eq", "value": "Ready"}],

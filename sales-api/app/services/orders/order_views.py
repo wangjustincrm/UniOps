@@ -250,6 +250,11 @@ class OrderRepository(Repository[Order]):
                  "currency", "historical", "archive_suppressed", "shopify_financial_status", "source_name", "manual_reason",
                  "received_month", "payment_status")
     # System views (§13.19). Review reason is shown where it says something.
+    # Followed on screen while its 940 or its invoice is on its way (platform/table_settings.py). Waiting for the 997 is
+    # not: it can take up to edi.ack_timeout_minutes.
+    table_settings = {"schema": 1, "live": {"in_progress": [
+        {"field": "fulfillment_status", "op": "in", "value": [F.GENERATED_940.value]},
+        {"field": "invoice_status", "op": "in", "value": [Inv.QUEUED.value]}]}}
     presets = (
         # The first view is what Orders opens on (unless the person has a default of their own).
         Preset("open", "Open", {"filters": [{"field": "order_status", "op": "not_in", "value": list(NOT_OPEN_STATUSES)}],
