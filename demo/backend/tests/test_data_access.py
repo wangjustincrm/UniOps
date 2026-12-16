@@ -324,3 +324,22 @@ async def test_why_cant_ray_see_a_toronto_contact(http, demo):
     e = (await http.post("/identity/data-rules/explain", headers=as_("ava"),
                          json={"user_id": ray, "record_type": T, "record_id": seen})).json()
     assert e["sees"] is True and e["summary"].startswith("Ray Reader may see this contact")  # admit
+
+
+async def test_set_city_on_many_contacts_applies_each_one_s_rules(http, demo):
+    """UX round 4 M6: the demo's bulk action. Each contact is judged on its own: Eve's inactive one is refused by her
+    Edit While Active rule, her active one is done; Ray (no Edit key) may not run it at all."""
+    east = [c for c in (await http.get("/contacts?page_size=200", headers=as_("eve"))).json()["items"] if c["active"]]
+    on, off = east[0], east[1]
+    assert (await http.post(f"/contacts/{off['id']}/deactivate", headers=as_("ava"))).status_code == 200
+    off = await _contact(http, off["id"])
+    body = {"ids": {str(on["id"]): on["version"], str(off["id"]): off["version"]}, "input": {"city": "Moncton"}}
+    r = await http.post("/contacts/actions/set_city", json=body, headers=as_("eve"))
+    assert r.status_code == 200, r.text
+    status = {x["id"]: (x["status"], x.get("code")) for x in r.json()["results"]}
+    assert status[on["id"]] == ("done", None)                                               # admit: hers to edit
+    assert status[off["id"]] == ("failed", "data_rule.write_denied")                        # deny: inactive
+    assert (await _contact(http, on["id"]))["city"] == "Moncton"
+    assert (await _contact(http, off["id"]))["city"] != "Moncton"
+    r = await http.post("/contacts/actions/set_city", json=body, headers=as_("ray"))
+    assert r.status_code == 403, r.text                                                      # deny: no Edit key

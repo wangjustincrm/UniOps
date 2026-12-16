@@ -35,6 +35,9 @@ sync_base() {
 
 start_web() {
   stop_web
+  # Vite's dep cache keeps the old browserHash (?v=), so browsers keep the old base-ui modules (cached immutable): a
+  # synced base-ui then fails with "does not provide an export named ..." (12-16). A fresh cache = a new hash.
+  rm -rf "$HERE/web/node_modules/.vite"
   # In a container like the api: a port Docker publishes is reachable from the office network (the host's firewall
   # stops a port a host process opens). node:22-slim = the host's Node and glibc, so node_modules' native parts load.
   docker run -d --name "$WEB" --network "$NET" --user "$(id -u):$(id -g)" -p "$WEB_PORT:$WEB_PORT" \

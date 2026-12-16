@@ -31,6 +31,8 @@ import type { ResourceClient } from '../resource/ResourceClient'
 import { ActionHostContext, type ActionHost, type RecordAction } from './recordActions'
 import { useRowSelection } from './useRowSelection'
 import type { RecordKey } from './recordNav'
+import { NotFoundPage, useRecordRoute } from './recordRoute'
+import { Button } from '../primitives/shell'
 
 /** What a list needs from its resource client. */
 export interface ListResource<T> {
@@ -227,7 +229,29 @@ export function ListPage<T extends { id: number }>(props: ListPageProps<T>) {
     }
     ;(resource.get ? resource.get(req.id) : Promise.resolve(stub)).then(show, () => show(stub))
   }, [asked, renderDetail, resource, takes])
-  const setOpen = (row: T | null) => setOpenRaw(row)
+  // UX round 4 M2: on a record route the open record is in the address (/contacts/42): opening, prev / next and
+  // closing change it; an address (a reload, a link, Back) opens its record; one that cannot be read says so.
+  const address = useRecordRoute()
+  const inAddress = !!address && !!renderDetail && takes
+  const [missing, setMissing] = useState<string | null>(null)
+  const wanted = inAddress ? address.id : undefined
+  useEffect(() => {
+    if (!inAddress) return
+    if (wanted === undefined) { setMissing(null); setOpenRaw(null); return }
+    if (open && String(open.id) === wanted) return
+    const show = (row: T) => { setMissing(null); setOpening((n) => n + 1); setOpenRaw(row) }
+    const listed = rows.find((r) => String(r.id) === wanted)
+    if (listed) { show(listed); return }
+    const id = Number(wanted)
+    if (!Number.isSafeInteger(id) || !resource.get) { setMissing(wanted); return }
+    let live = true
+    resource.get(id).then((row) => { if (live) show(row) }, () => { if (live) { setOpenRaw(null); setMissing(wanted) } })
+    return () => { live = false }
+  }, [wanted, inAddress])  // eslint-disable-line react-hooks/exhaustive-deps
+  const setOpen = (row: T | null) => {
+    setOpenRaw(row)
+    if (inAddress && (row ? String(row.id) : undefined) !== wanted) address.go(row ? row.id : null)
+  }
   // The open record as the list now has it: an action, a re-check or another
   // user may have changed it since it was clicked.
   const current = open ? (rows.find((r) => r.id === open.id) ?? open) : null
@@ -287,7 +311,10 @@ export function ListPage<T extends { id: number }>(props: ListPageProps<T>) {
         helpSections={[{ title: 'Using lists', ids: listTools({ search: props.searchable ?? true, panel: hasPanel, views: !!view.tableProps.picker, export: canExport, select: selection.lead.length > 0,
           links: (meta?.fields ?? []).some((f) => f.ref && meta?.refs?.[f.ref.type]?.readable), scope: !!scope }) }]} />}
       {props.notice}
-      <QueryTable<T>
+      {missing !== null && address ? (
+        <NotFoundPage action={<Button variant="secondary" size="sm" onClick={() => { setMissing(null); address.go(null) }}>
+          Back to {props.title ?? 'the list'}</Button>} />
+      ) : <QueryTable<T>
         ariaLabel={props.title}
         columns={allColumns}
         defaultHidden={props.defaultHidden}
@@ -321,7 +348,7 @@ export function ListPage<T extends { id: number }>(props: ListPageProps<T>) {
         emptyText={props.emptyText}
         toolbar={selection.bar ?? toolbar}
         recordOpen={!!current}
-      />
+      />}
       {renderDetail && current && (
         <RecordSheetHostContext.Provider value={host}>
           <Fragment key={`${opening}:${current.id}`}><UnsavedBoundary scope={detailScope}>{renderDetail(current, close)}</UnsavedBoundary></Fragment>

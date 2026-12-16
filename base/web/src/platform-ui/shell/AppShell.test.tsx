@@ -2,13 +2,14 @@ import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { Link, MemoryRouter, useLocation } from 'react-router-dom'
 import { ActionButton } from '../patterns/ActionButton'
 import { AskHost } from '../patterns/AskHost'
 import { useCan } from '../patterns/permissions'
 import { AppShell, useShellNav, type AppShellProps, type ShellAccess } from './AppShell'
 import { routesOf, type ShellPage } from './pages'
 import { tabSession, useTabSession } from './tabSession'
+import { useRecordRoute } from '../patterns/recordRoute'
 
 // The app's frame, made generic from the first module's AppLayout: a module declares its pages once; the shell builds
 // the menu (filtered by permission), the tabs (keep-alive), the header with the person's menu, and the providers.
@@ -349,5 +350,44 @@ describe('a home page lists where one can go (UX round 4 M1)', () => {
   it('admit: an administrator sees Settings too', () => {
     app(ready(ADMIN), '/home', { pages })
     expect(places()).toEqual(['Home', 'People', 'Settings'])
+  })
+})
+
+describe('addresses (UX round 4 M2)', () => {
+  function Shown() {
+    const a = useRecordRoute()
+    return <><p data-testid="open">{a?.id ?? 'list'}</p><button type="button" onClick={() => a?.go(8)}>open 8</button>
+      <button type="button" onClick={() => a?.go(null)}>close</button></>
+  }
+  const pages: ShellPage[] = [PAGES[0]!, { ...PAGES[1]!, element: <Shown />, record: 'id' }, PAGES[2]!]
+
+  it('an unknown address says "Not found, or you cannot see this", never a silent Home; a known one does not', async () => {
+    app(ready(READER), '/nowhere', { pages })
+    expect(await screen.findByText('Not found, or you cannot see this')).toBeInTheDocument()  // deny
+    fireEvent.click(screen.getByRole('button', { name: 'Go to Home' }))
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/home'))
+    expect(screen.queryByText('Not found, or you cannot see this')).toBeNull()               // admit
+  })
+
+  it("a record route: /people/7 opens the People tab with 7; go() changes the address in the same tab", async () => {
+    app(ready(READER), '/people/7', { pages })
+    expect(await screen.findByTestId('open')).toHaveTextContent('7')
+    const before = tabs().length
+    fireEvent.click(screen.getByRole('button', { name: 'open 8' }))
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/people/8'))
+    expect(screen.getByTestId('open')).toHaveTextContent('8')
+    expect(tabs()).toHaveLength(before)                                                     // one tab, not one per record
+    fireEvent.click(screen.getByRole('button', { name: 'close' }))
+    await waitFor(() => expect(screen.getByTestId('open')).toHaveTextContent('list'))
+    expect(screen.queryByText('Not found, or you cannot see this')).toBeNull()
+  })
+
+  it('a link to another record while that tab shows one opens the linked record, not the old one', async () => {
+    const withLink: ShellPage[] = [{ ...PAGES[0]!, element: <Link to="/people/9">person 9</Link> }, ...pages.slice(1)]
+    app(ready(READER), '/people/7', { pages: withLink })
+    expect(await screen.findByTestId('open')).toHaveTextContent('7')
+    fireEvent.click(within(menu()).getByRole('link', { name: 'Home' }))
+    fireEvent.click(await screen.findByRole('link', { name: 'person 9' }))
+    await waitFor(() => expect(screen.getByTestId('open')).toHaveTextContent('9'))           // deny: not the old 7
   })
 })

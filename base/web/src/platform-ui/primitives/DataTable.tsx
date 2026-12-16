@@ -1,4 +1,4 @@
-import { useContext, Fragment, createElement, isValidElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { useContext, Fragment, createElement, isValidElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from 'react'
 import {
   getCoreRowModel, useReactTable,
   type ColumnDef, type SortingState, type Updater,
@@ -285,6 +285,10 @@ export function DataTable<T>({
   // The tips' rows: the first row shown (a folded group's rows are not), the first shown one with details.
   const shownRows = table.getRowModel().rows.filter((_, i, all) => !groupsAt(i, all).rowHidden)
   const firstRowId = shownRows[0]?.id
+  // UX round 4 M4: the rows are one Tab stop (a roving tabindex): the last row focused, else the first; the arrows,
+  // Home and End move between rows, Enter opens one.
+  const [activeRow, setActiveRow] = useState<string | null>(null)
+  const rovingRow = activeRow !== null && shownRows.some((r) => r.id === activeRow) ? activeRow : firstRowId
   const firstDetailId = expand ? shownRows.find((r) => expand(r.original) !== null)?.id : undefined
   const pager = pagination && pagination.total > 0 ? (cards ? <TourMark help="list.pages" slot="list.pages" className="inline-flex"><CompactPager {...pagination} /></TourMark> : (<TourMark help="list.pages" slot="list.pages" className="inline-flex">
     {/* The shell's pager: its "Per page" select has no label and too light a text; reported to the shell's owners,
@@ -365,9 +369,11 @@ export function DataTable<T>({
                   {!rowHidden && (
                     <li ref={r.id === firstRowId && onRowClick ? rowStop.attach : undefined} data-help={r.id === firstRowId && onRowClick ? 'list.rowOpen' : undefined} {...rowData} data-row-id={r.id} data-row-card data-highlight={flash || undefined}
                       onClick={onRowClick ? (e) => { if (clickOpensRow(e)) onRowClick(r.original) } : undefined}
-                      tabIndex={onRowClick ? 0 : undefined}
+                      tabIndex={onRowClick ? (r.id === rovingRow ? 0 : -1) : undefined}
+                      onFocus={onRowClick ? (e) => { if (e.target === e.currentTarget) setActiveRow(r.id) } : undefined}
                       onKeyDown={onRowClick ? (e) => {
-                        if (e.target === e.currentTarget && e.key === 'Enter') { e.preventDefault(); onRowClick(r.original) }
+                        if (e.target !== e.currentTarget) return
+                        if (e.key === 'Enter') { e.preventDefault(); onRowClick(r.original) } else moveRowFocus(e)
                       } : undefined}
                       className={cn('flex min-w-0 flex-col gap-1.5 px-3 py-2.5',
                         onRowClick && 'cursor-pointer hover:bg-neutral-50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500',
@@ -560,9 +566,11 @@ export function DataTable<T>({
                       data-row-id={r.id}
                       data-highlight={flash || undefined}
                       onClick={onRowClick ? (e) => { if (clickOpensRow(e)) onRowClick(r.original) } : undefined}
-                      tabIndex={onRowClick ? 0 : undefined}
+                      tabIndex={onRowClick ? (r.id === rovingRow ? 0 : -1) : undefined}
+                      onFocus={onRowClick ? (e) => { if (e.target === e.currentTarget) setActiveRow(r.id) } : undefined}
                       onKeyDown={onRowClick ? (e) => {
-                        if (e.target === e.currentTarget && e.key === 'Enter') { e.preventDefault(); onRowClick(r.original) }
+                        if (e.target !== e.currentTarget) return
+                        if (e.key === 'Enter') { e.preventDefault(); onRowClick(r.original) } else moveRowFocus(e)
                       } : undefined}
                       className={cn('border-t border-neutral-100', freezeLead && 'bg-white', onRowClick && 'cursor-pointer hover:bg-neutral-50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500', rowClass,
                         flash && 'bg-primary-50 animate-[platform-flash_2s_ease-out_forwards] motion-reduce:animate-none')}
@@ -695,4 +703,15 @@ function RenderDef<C>({ def, ctx }: { def: unknown; ctx: C }) {
     return createElement(def as ComponentType<C & object>, ctx as C & object)  // memo / forwardRef
   }
   return <>{def as ReactNode}</>
+}
+
+/** Arrow keys, Home and End on a focused row: the focus moves to that row of the same list (rows are the siblings
+ *  that carry data-row-id and a tabindex; a group head or a detail line is skipped). */
+function moveRowFocus(e: KeyboardEvent<HTMLElement>) {
+  const rows = Array.from(e.currentTarget.parentElement?.querySelectorAll<HTMLElement>(':scope > [data-row-id][tabindex]') ?? [])
+  const at = rows.indexOf(e.currentTarget)
+  const to = e.key === 'ArrowDown' ? at + 1 : e.key === 'ArrowUp' ? at - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1 : null
+  if (to === null || at < 0) return
+  e.preventDefault()
+  rows[Math.max(0, Math.min(rows.length - 1, to))]?.focus()
 }

@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'react'
-import { hashKey, useQueryClient, type QueryKey } from '@tanstack/react-query'
+import { hashKey, onlineManager, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { RecordSheetHostContext } from './recordSheetHost'
 import { changed, describeDiff, describeRecordChange, diffRows, type Key } from './refreshDiff'
 import { createNoticeStore, type NoticeStore, type NoticeTone } from './notices'
@@ -127,7 +127,20 @@ export function useRefresh<D>(query: QueryLike<D>, opts: RefreshOptions<D>): Ref
     notices.notify({ key: 'refresh', tone: 'info', text: 'Updating…', sticky: true })
     const started = Date.now()
     try {
-      const [r, ...more] = await Promise.all([query.refetch(), ...(opts.also ?? []).map((q) => q.refetch())])
+      // Offline (UX round 4 M3): TanStack pauses the read until the network is back, so the spinner would turn for ever.
+      // Stop, say since when the rows are, and read again on reconnect.
+      const reads = Promise.all([query.refetch(), ...(opts.also ?? []).map((q) => q.refetch())])
+      const offline = untilOffline()
+      const outcome = await Promise.race([reads, offline.promise]).finally(offline.cancel)
+      if (outcome === OFFLINE) {
+        asking.current = null
+        waitingForNetwork.current = true
+        const at = query.dataUpdatedAt ? new Date(query.dataUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null
+        notices.notify({ key: 'refresh', tone: 'error', sticky: true,
+          text: at ? `You're offline. Showing what was loaded at ${at}.` : "You're offline. Nothing could be loaded yet." })
+        return
+      }
+      const [r, ...more] = outcome
       if (r.isError || more.some((m) => m.isError)) {
         asking.current = null
         notices.notify({ key: 'refresh', tone: 'error', text: 'Refresh failed', action: { label: 'Try again', onClick: () => { void refreshRef.current() } } })
@@ -139,6 +152,11 @@ export function useRefresh<D>(query: QueryLike<D>, opts: RefreshOptions<D>): Ref
   }
   const refreshRef = useRef(refresh)
   useEffect(() => { refreshRef.current = refresh })
+  // Back online after a refresh that found the network gone: read again, visibly (its result replaces the offline line).
+  const waitingForNetwork = useRef(false)
+  useEffect(() => onlineManager.subscribe((online) => {
+    if (online && waitingForNetwork.current) { waitingForNetwork.current = false; void refreshRef.current() }
+  }), [])
   // The page's own Refresh (its app tab's menu): every list and record on it reads again, visibly.
   const pageTick = usePageRefreshTick()
   const seenTick = useRef(pageTick)
@@ -198,4 +216,15 @@ export function useRefresh<D>(query: QueryLike<D>, opts: RefreshOptions<D>): Ref
     refresh, busy, fetching: query.isFetching, notices, highlight, updatedAt: query.dataUpdatedAt,
     auto: opts.auto === 'follow' ? (host?.auto ?? 0) : seconds, setAuto: opts.setAuto, tick,
   }
+}
+
+const OFFLINE = Symbol('offline')
+/** Resolves (OFFLINE) as soon as the network is gone (at once when it already is); `cancel` stops listening. */
+function untilOffline(): { promise: Promise<typeof OFFLINE>; cancel: () => void } {
+  let off = () => {}
+  const promise = new Promise<typeof OFFLINE>((done) => {
+    if (!onlineManager.isOnline()) { done(OFFLINE); return }
+    off = onlineManager.subscribe((online) => { if (!online) done(OFFLINE) })
+  })
+  return { promise, cancel: () => off() }
 }

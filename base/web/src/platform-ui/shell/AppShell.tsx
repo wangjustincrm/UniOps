@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { TabHost, TabRouterSync, TabStoreProvider, useTabStore, type RouteDef } from '@uniops/shell'
+import { TabHost, TabRouterSync, TabStoreProvider, deriveTabMeta, resolveRoute, useTabStore, useTabStoreApi, type RouteDef } from '@uniops/shell'
+import { NotFoundPage } from '../patterns/recordRoute'
+import { Button } from '../primitives/shell'
 import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Lock, LogOut, Menu } from 'lucide-react'
 import { cn } from '../lib/cn'
 import type { Can, WhyNot } from '../patterns/permissions'
@@ -10,7 +12,7 @@ import { OpenRecordProvider } from '../patterns/OpenRecordProvider'
 import type { ViewsClient } from '../resource/viewsApi'
 import { DisabledReason, TourManager } from '../help'
 import { AppTabBar } from './AppTabBar'
-import { gatePages, navOf, routesOf, type NavEntry, type ShellPage } from './pages'
+import { gatePages, navOf, routePath, routesOf, type NavEntry, type ShellPage } from './pages'
 import { useRecoverFailedQueries } from './recoverFailedQueries'
 import { tabIcon } from './tabIcon'
 import { withTabActivity } from './tabRoutes'
@@ -236,9 +238,27 @@ function RecoverFailedQueries() {
   return null
 }
 
-function Framed({ appName, brand, backLink, user, userActions, headerSlot, wrap, routes, tabRoutes, nav, home }: AppShellProps & {
+/** An address into a list-with-record tab that is open but not active (a link to /contacts/7 while that tab shows
+ *  /contacts/5): the tab takes the new address before it is focused, so the link's record opens, not the old one (the
+ *  shell focuses an open static tab as it was). Runs before TabRouterSync (UX round 4 M2). */
+function RecordPathSync({ routes, pages }: { routes: RouteDef[]; pages: ShellPage[] }) {
+  const api = useTabStoreApi()
+  const { pathname, search } = useLocation()
+  useEffect(() => {
+    const meta = deriveTabMeta(routes, pathname, search)
+    if (!meta || !pages.some((p) => p.record && routePath(p) === meta.key)) return
+    const open = api.getState().tabs.find((t) => t.key === meta.key)
+    if (open && open.path !== meta.path && api.getState().activeKey !== meta.key) api.getState().setTabPath(meta.key, meta.path!)
+  }, [pathname, search, routes, pages, api])
+  return null
+}
+
+function Framed({ appName, brand, backLink, user, userActions, headerSlot, wrap, routes, tabRoutes, nav, home, pages }: AppShellProps & {
   routes: RouteDef[]; tabRoutes: RouteDef[]; nav: NavEntry[]; home: NavEntry
 }) {
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
+  const unknown = resolveRoute(routes, pathname) === null  // an address the app does not have: said, not a silent Home
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const body = (
@@ -248,11 +268,17 @@ function Framed({ appName, brand, backLink, user, userActions, headerSlot, wrap,
         collapsed={collapsed} onToggleCollapse={() => setCollapsed((v) => !v)} />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <Header user={user} actions={userActions} slot={headerSlot} onMobileMenuToggle={() => setMobileOpen((v) => !v)} />
+        <RecordPathSync routes={routes} pages={pages} />
         <TabRouterSync routes={routes} />
         <RecoverFailedQueries />
         <div data-shell-tabbar className="contents"><AppTabBar routes={routes} /></div>
         <main className="relative flex-1 overflow-hidden">
           <TabHost routes={tabRoutes} pageClassName="mx-auto max-w-[1440px] p-6" />
+          {unknown && (
+            <div className="absolute inset-0 overflow-y-auto bg-neutral-50 p-6">
+              <NotFoundPage action={<Button variant="secondary" size="sm" onClick={() => navigate(home.href)}>Go to {home.label}</Button>} />
+            </div>
+          )}
         </main>
       </div>
     </div>

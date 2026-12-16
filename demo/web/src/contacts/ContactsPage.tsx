@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { z } from 'zod'
-import { Badge, CrudPage, ExplainDialog, columnsOf, type ColumnDef, type FieldSpec } from '@uniops/base-ui'
+import { Badge, CrudPage, ExplainDialog, columnsOf, defineActions, type ColumnDef, type FieldSpec } from '@uniops/base-ui'
 import { identity } from '../api'
 import { contactsClient, type ContactCreate, type ContactRead, type ContactUpdate } from './contactsApi'
 
@@ -35,6 +35,13 @@ const columns: ColumnDef<ContactRead, unknown>[] = [
   { accessorKey: 'active', header: 'Status', meta: { card: 'badge' },
     cell: ({ row }) => <Badge variant={row.original.active ? 'success' : 'neutral'}>{row.original.active ? 'Active' : 'Inactive'}</Badge> },
 ]
+// UX round 4 M6: one harmless action on selected contacts; the server judges each one (its rows and fields rules)
+const ACTIONS = defineActions<ContactRead>([{
+  id: 'set_city', label: 'Set city', permission: 'contacts.manage', scope: 'group', placement: ['bulk'],
+  input: { schema: z.object({ city: z.string().trim().max(100) }), fields: [{ name: 'city', label: 'City' }], defaults: () => ({ city: '' }),
+    toBody: (v) => ({ city: String(v.city ?? '').trim() || null }) },
+  will: (n) => `${n} will get the new city`, done: (n) => `City set on ${n}`,
+}])
 const empty = { name: '', email: '', phone: '', company: '', city: '', active: true }
 const blankToNull = (r: ContactRead) => ({ ...r, phone: r.phone ?? '', company: r.company ?? '', city: r.city ?? '' })
 
@@ -49,7 +56,7 @@ export default function ContactsPage() {
       client={contactsClient} columns={columns}
       writePermission="contacts.manage" createSchema={schema} updateSchema={schema} fields={fields}
       emptyValues={empty} toFormValues={blankToNull}
-      csvImport
+      csvImport actions={ACTIONS}
       errorMessages={{ 'contact.email_taken': 'A contact with this email already exists.' }}
       recordTitle={(r) => r.name}
       recordSubtitle={(r) => r.email}

@@ -23,7 +23,8 @@ const queryClient: QueryClient = new QueryClient({
 /** The demo's pages, declared once: the shell builds the menu, the routes and the tabs from them. */
 const PAGES: ShellPage[] = [
   { path: '/home', label: 'Home', icon: 'Home', permission: 'contacts.read', element: <HomePage />, section: 'Demo' },
-  { path: '/contacts', label: 'Contacts', icon: 'Users', permission: 'contacts.read', element: <ContactsPage />, section: 'Records' },
+  // record: the open contact is in the address (/contacts/42): a reload or a link opens it (UX round 4 M2)
+  { path: '/contacts', label: 'Contacts', icon: 'Users', permission: 'contacts.read', element: <ContactsPage />, section: 'Records', record: 'id' },
   // The base's identity screens (base-ui identity/), over the demo's own API client: who may sign in, what each role may do.
   { path: '/users', label: 'Users', icon: 'UserCog', permission: 'identity.users.read', element: <UsersPage client={identity} onLoginAs={(s) => keepImpersonation(s.session_id)} />, section: 'Administration' },
   { path: '/roles', label: 'Roles', icon: 'ShieldCheck', permission: 'identity.roles.read', element: <RolesPage client={identity} />, section: 'Administration' },

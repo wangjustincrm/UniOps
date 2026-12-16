@@ -96,11 +96,12 @@ required marks on read-only fields), L2 (a record without the write key says why
 | H2: import errors in people's words by the column's label ("Row 2: Name is missing", "Email is not a valid address (name@company.com)"; `uniops_base/human_errors.py`) | done | UX round 4 |
 | H2 for the form's server errors: they come through the request handler (`request.invalid`), not the import's path | later | UX round 4 |
 | M1: Home lists the pages one may open (NavCards, from the menu); the keys behind "Details (for admins)" | done | UX round 4 |
-| M2: the record in the URL (/contacts/:id), "Not found, or you cannot see this" | open | UX round 4 |
-| M3: offline: stop the spinner, say since when, retry on reconnect | open | UX round 4 |
-| M4: the list grid one Tab stop (roving tabindex) | open | UX round 4 |
+| M2: the record in the URL (ShellPage `record`: /contacts/:id is the list's own tab; open, prev / next and close change it; a reload or a link opens it); an unknown address or an unreadable id says "Not found, or you cannot see this" | done | UX round 4 |
+| M2 / M4 in a real browser (reload keeps the record; Tab and the arrows): router-level tests only so far; needs a stack this agent may not start | open | UX round 4 |
+| M3: offline: a refresh stops, the status row says "You're offline. Showing what was loaded at <time>.", and reads again on reconnect (useRefresh) | done | UX round 4 |
+| M4: the list's rows one Tab stop (a roving tabindex): arrows, Home, End; Enter opens | done | UX round 4 |
 | M5: an empty required field says "Enter a …", a wrong value keeps the schema's message (SchemaForm, generic) | done | UX round 4 |
-| M6: a bulk action in the demo | open | UX round 4 |
+| M6: a bulk action in the demo: "Set city" for editors (CrudPage `actions`); each contact judged by its own rules | done | UX round 4 |
 | L1: Copy says "Copied" (a live region), or "Could not copy" | done | UX round 4 |
 | L2: the export hint is plain text: "Planning to edit and import back? Use All fields." | done | UX round 4 |
 | L3: the Components gallery for administrators only | done | UX round 4 |

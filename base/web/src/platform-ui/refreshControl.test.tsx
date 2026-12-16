@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, onlineManager, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ListPage, RecordSheet, ViewsProvider, compareRecord, useRefresh, type ColumnDef } from './index'
@@ -200,5 +200,31 @@ describe('the toolbar: icons with tooltips, and popovers', () => {
     fireEvent.change(within(pop).getByLabelText('View name'), { target: { value: 'Mine' } })
     fireEvent.click(within(pop).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(views.create).toHaveBeenCalledWith(expect.any(String), 'Mine', expect.objectContaining({ search: 'x' })))
+  })
+})
+
+describe('offline (UX round 4 M3)', () => {
+  afterEach(() => { act(() => onlineManager.setOnline(true)) })
+
+  it('a refresh with no network stops the spin, says since when the rows are, and reads again on reconnect', async () => {
+    const list = vi.fn(async () => ({ items: [{ id: 1, code: 'A1', version: 1 }], total: 1 }))
+    mountHarness(list)
+    await screen.findByText('A1')
+    act(() => onlineManager.setOnline(false))
+    fireEvent.click(refreshButton())
+    await waitFor(() => expect(message()).toHaveTextContent(/^You're offline\. Showing what was loaded at .+\.$/), { timeout: 1500 })
+    await waitFor(() => expect(refreshButton()).not.toHaveAttribute('aria-busy', 'true'), { timeout: 1500 })  // deny: no endless spin
+    expect(list).toHaveBeenCalledTimes(1)                                                    // nothing read while offline
+    act(() => onlineManager.setOnline(true))
+    await waitFor(() => expect(message()).toHaveTextContent('Up to date: no changes'), { timeout: 2500 })  // admit: read again
+    expect(list).toHaveBeenCalledTimes(2)
+  })
+
+  it('admit: online, a refresh never says offline', async () => {
+    mountHarness(vi.fn(async () => ({ items: [{ id: 1, code: 'A1', version: 1 }], total: 1 })))
+    await screen.findByText('A1')
+    fireEvent.click(refreshButton())
+    await waitFor(() => expect(message()).toHaveTextContent('Up to date: no changes'), { timeout: 1500 })
+    expect(message()).not.toHaveTextContent(/offline/)
   })
 })

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { RouteDef, TabSpec } from '@uniops/shell'
 import type { Can, WhyNot } from '../patterns/permissions'
+import { RecordRouteProvider } from './RecordRouteProvider'
 
 /** One page of a module, declared once: the shell builds its menu entry, its route and its tab from it.
  *
@@ -24,7 +25,13 @@ export interface ShellPage {
   title?: TabSpec['title']
   /** The page initialises itself from its query string (see TabSpec.reloadOnQuery). */
   reloadOnQuery?: boolean
+  /** A list whose open record is in the address (UX round 4 M2): `record: 'id'` makes `/contacts/:id` the same page and
+   *  tab as `/contacts`, with that record open (a ListPage / CrudPage reads it: useRecordRoute). */
+  record?: string
 }
+
+/** The route of a page: its path, and with `record` an optional record segment after it. */
+export const routePath = (p: ShellPage) => (p.record ? `${p.path}/:${p.record}?` : p.path)
 
 /** A menu entry: what the side nav lists. `disabledReason`: shown, not followed (a page the person holds elsewhere: a
  *  network zone), with why. */
@@ -33,8 +40,8 @@ export interface NavEntry { label: string; href: string; icon?: string; section?
 /** The pages as the shell's route table (one tab spec per page). */
 export function routesOf(pages: ShellPage[]): RouteDef[] {
   return pages.map((p) => ({
-    path: p.path,
-    element: p.element,
+    path: routePath(p),
+    element: p.record ? <RecordRouteProvider route={{ base: p.path, param: p.record }}>{p.element}</RecordRouteProvider> : p.element,
     tab: {
       title: p.title ?? p.label,
       icon: p.icon,

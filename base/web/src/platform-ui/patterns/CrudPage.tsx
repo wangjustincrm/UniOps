@@ -17,6 +17,7 @@ import { useCrudResource } from '../resource/useCrudResource'
 import { requestOpen } from '../resource/viewRequests'
 import type { ImportReport, ResourceClient } from '../resource/ResourceClient'
 import { useCan } from './permissions'
+import type { RecordAction } from './recordActions'
 import { createNoticeStore } from './notices'
 import { errorText } from '../resource/businessError'
 import { RecordSheet, type RecordFact, type RecordMenuItem, type RecordTab } from './RecordSheet'
@@ -61,6 +62,8 @@ export interface CrudPageProps<T extends Row, TCreate, TUpdate> {
   detailTabs?: (row: T, details: RecordTab) => RecordTab[]
   /** Buttons in the record sheet's header. */
   recordActions?: (row: T) => ReactNode
+  /** The list's record actions (defineActions; ListPage `actions`): 'bulk' ones on selected rows (UX round 4 M6). */
+  actions?: RecordAction<T & { version: number }>[]
   /** Further items in the record sheet's "⋯" (after Deactivate): e.g. "Who can see this?". */
   recordMore?: (row: T) => RecordMenuItem[]
   /** The record, when its type has a page of its own (RecordSheet `record`): Open in its tab, Copy link. */
@@ -126,6 +129,8 @@ export function CrudPage<T extends Row, TCreate, TUpdate>(props: CrudPageProps<T
     <ListPage<T>
       resource={client}
       title={props.title}
+      actions={props.actions}
+      recordName={props.recordTitle}
       columns={props.columns}
       rowRecord={props.recordKey}
       rowActions={props.rowActions}
