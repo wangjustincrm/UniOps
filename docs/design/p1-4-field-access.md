@@ -1,6 +1,6 @@
 # P1.4: field access, one mechanism for which fields a person sees and changes (design note)
 
-Status: r2, **approved with fixes 2026-12-16** (F1–F4 below are in; Q1–Q12 as recommended). Slices 1 and 2 are built (§11, §12). Branch `feat/base-demo`, on top of 74d4081e (P1.2
+Status: r2, **approved with fixes 2026-12-16** (F1–F4 below are in; Q1–Q12 as recommended). Slices 1, 2 and 3 are built (§11, §12, §13). Branch `feat/base-demo`, on top of 74d4081e (P1.2
 complete). The order approved by the user on 2026-12-15 is P1.2 → field access (this note) → P1.3 OIDC.
 
 This note was called L2 in P1.2 (`p1-2-data-rules.md` §12). The role screen already has a place for it: the legend
@@ -457,3 +457,42 @@ and probes 7–12.
   then refuses. Probe 10: email is the demo import's key, so "an import changing an email" is a row with another
   email, i.e. a new contact, refused naming email. Gated fields in saved views still only mark the view stale (as
   before); the trimming is for field access.
+
+## 13. Slice 3 as built
+
+The admin screens and the explainer, and probes 17–18. Proportionate, per the user's rule (correct and clear, not
+polished).
+
+- **Fields side panel** (role and unit → Access). The "Fields (later)" legend is gone. Under the matrix, per entity
+  that declares fields: "Fields (hide or lock one field of a record): Contact: 1 restricted" (fields below Editable as
+  drafted; "none restricted"). The button opens the side panel `Contact · Fields` (the same SidePanel as the rows; one
+  at a time). One line per field:
+  - a Select: "Default: Editable" / Hidden / Masked (sensitive fields only) / Read-only / Editable;
+  - "Now: …" (the saved level, "(set here)" when it is the owner's own);
+  - choices above your own level disabled, with "You see Company read-only yourself: choices above that are
+    disabled."; a field whose present level is above yours is locked entirely, with "… you cannot change a level
+    above yours." (the server's rule: your level must be at least the old and the new one);
+  - a refusal from the save, per field ("Refused: …"), from `role_access.refused` cells with `part: "field"`.
+- **Change bar**: "Contact › Phone: Hidden → Default", in the same draft, count and one save as keys and rows (role:
+  `fields` in the PATCH; unit: `fields` beside `scopes`). A refused field line is marked like a refused cell.
+- **Person view** (Users → a person → Access): under the matrix, a table per entity ("Contact: fields"): Field / Level
+  here / From, each source as "Contacts reader (View key): Hidden", ", not from here (only from intranet)" when its
+  zone does not count from this network.
+- **Explainer, values (4.7)**: a condition on a field the asker sees hidden (or masked: the value would leak) gives "a
+  value you cannot see" instead of the record's value. Ray still gets 403 (the P1.2 rule); Fay, who holds the
+  explainer keys but sees City hidden, gets the words without the value; Ava gets `is "Toronto"`.
+- **"Why can't X see field F"**: `POST /identity/data-rules/explain` takes an optional `field` (an access field of the
+  type, else 422 `field_access.invalid`). The answer gains `field: {name, label, level, level_words, summary ("Ray
+  Reader does not see Phone."), sources: [{name, key, level, counts_here, role_zone}]}`. The ExplainDialog takes
+  `fields` and then offers a Field select ("Whole record" by default); the demo Contacts page passes Phone, Email,
+  Company and City.
+- **Condition builder (4.9)**: `/identity/data-rules/types` leaves out fields whose access field (direct, or the
+  related type's through `through`) is hidden for the asker; storing a cell (`blocks.{i}`) or previewing a condition
+  naming one is 422 `data_rule.invalid` "City: a field you cannot see". A rule already stored stays and still works.
+- **Tests**: demo `tests/test_field_access.py` (probe 17, 4.9 offered and refused, why-can't-Ray-see-Phone, probe 18 on
+  the API); base-ui `identityAccess.test.tsx` (summary and panel, the change-bar line and the PATCH, disabled choices
+  and the lock, a refused field) and `identitySlice4.test.tsx` (the Field select and its answer).
+- **Limits**: the demo's Field delegate role carries Login-as, so only Ivy may change its levels (Ava lacks
+  `identity.users.impersonate`); the demo test sets City hidden on it as Ivy. The builder's generic
+  `data_rule.invalid` message is what the UI shows if an old client sends such a field; the builder itself no longer
+  offers it.
