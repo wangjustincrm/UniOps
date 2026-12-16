@@ -32,6 +32,14 @@ export function dateAndTime(iso: string | null | undefined): { day: string; time
   return Number.isNaN(d.getTime()) ? { day: iso, time: null } : { day: LOCAL_DAY.format(d), time: SHORT_TIME.format(d) }
 }
 
+/** A value that ends a sentence, without its own final period, so the sentence's is the only one: en-CA times end
+ *  in "p.m." ("ends at 8:20 p.m." — not "8:20 p.m.."). */
+export function beforePeriod(text: string): string
+export function beforePeriod(text: string | null): string | null
+export function beforePeriod(text: string | null): string | null {
+  return text == null ? null : text.replace(/\.+$/, '')
+}
+
 /** A moment for a narrow tile: the time alone when it is today, else the day and the time
  *  ("4:37 p.m." / "Nov 13, 2026 4:37 p.m."). */
 export function formatShortMoment(iso: string | null | undefined, now: number = Date.now()): string {

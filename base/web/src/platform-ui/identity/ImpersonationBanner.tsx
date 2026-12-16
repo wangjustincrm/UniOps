@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { UserRoundCog } from 'lucide-react'
-import { dateAndTime } from '../primitives/format'
+import { beforePeriod, dateAndTime } from '../primitives/format'
 import { Icon } from '../primitives/Icon'
 import type { IdentityMe, ImpersonationMine } from './client'
 
@@ -23,7 +23,7 @@ export function ImpersonationBanner({ me, elsewhere, onEnd }: {
   const by = me.impersonator
   const other = by ? null : elsewhere
   if (!by && !other) return null
-  const ends = dateAndTime((by ?? other)!.expires_at).time
+  const ends = beforePeriod(dateAndTime((by ?? other)!.expires_at).time)  // each sentence ends in one period
   const end = async () => {
     setPending(true)
     try { await onEnd() } finally { setPending(false) }

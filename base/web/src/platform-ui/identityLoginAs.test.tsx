@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
-import { ImpersonationBanner, NoticeScope, PermissionProvider, UsersPage, ViewsProvider, type IdentityClient } from './index'
+import { ImpersonationBanner, NoticeScope, PermissionProvider, UsersPage, ViewsProvider, beforePeriod, type IdentityClient } from './index'
 import { GrantHistory } from './identity/GrantHistory'
 import { LoginAsDialog } from './identity/LoginAsDialog'
 import { TreePage } from './patterns/TreePage'
@@ -161,5 +161,24 @@ describe('UsersPage: a Login-as session in another tab (ux §7 H5)', () => {
     renderUsers(null)
     await screen.findByText('Nia Nobody')
     await waitFor(() => expect(screen.getByRole('button', { name: 'Log in as' })).not.toHaveAttribute('aria-disabled', 'true'))
+  })
+})
+
+describe('a sentence ending in a time has one period (review nit: "8:20 p.m..")', () => {
+  it('beforePeriod drops the value\'s own final period, and keeps a value without one', () => {
+    expect(beforePeriod('8:20 p.m.')).toBe('8:20 p.m')
+    expect(`until ${beforePeriod('8:20 p.m.')}.`).toBe('until 8:20 p.m.')
+    expect(beforePeriod('20:20')).toBe('20:20')  // admit: nothing to drop
+    expect(beforePeriod(null)).toBeNull()
+  })
+  it('the banner, both modes, at an afternoon time: no double period', () => {
+    const pm = '2026-12-15T20:20:00Z'
+    const { unmount } = wrap(<ImpersonationBanner me={{ name: 'Nia Nobody', impersonator: { ...IMP, expires_at: pm } }} onEnd={vi.fn()} />)
+    expect(screen.getByRole('status').textContent).toMatch(/Ends at .+\.$/)
+    expect(screen.getByRole('status').textContent).not.toContain('..')
+    unmount()
+    wrap(<ImpersonationBanner me={{ name: 'Ivy Impersonator', impersonator: null }} elsewhere={{ target_name: 'Cal Clerk', expires_at: pm }} onEnd={vi.fn()} />)
+    expect(screen.getByRole('status').textContent).toMatch(/until .+\. This tab acts as you/)
+    expect(screen.getByRole('status').textContent).not.toContain('..')
   })
 })

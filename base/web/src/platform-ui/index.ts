@@ -32,7 +32,7 @@ export { DateRangeField, type DateRangeValue } from './primitives/DateRangeField
 export { FacetFilter, type Facet } from './primitives/FacetFilter'
 export { Kbd } from './primitives/Kbd'
 export {
-  dateAndTime, formatShortMoment, formatDateTime, formatDate, formatDuration, formatTime, formatMoney, formatNumber, registerStatusTones, statusTone, timeFromNow,
+  beforePeriod, dateAndTime, formatShortMoment, formatDateTime, formatDate, formatDuration, formatTime, formatMoney, formatNumber, registerStatusTones, statusTone, timeFromNow,
 } from './primitives/format'
 export { useNow } from './primitives/useNow'
 export { Autocomplete } from './primitives/Autocomplete'

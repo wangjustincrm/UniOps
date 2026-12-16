@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import { hashKey, onlineManager, useQueryClient, type QueryKey } from '@tanstack/react-query'
+import { beforePeriod } from '../primitives/format'
 import { RecordSheetHostContext } from './recordSheetHost'
 import { changed, describeDiff, describeRecordChange, diffRows, type Key } from './refreshDiff'
 import { createNoticeStore, type NoticeStore, type NoticeTone } from './notices'
@@ -137,7 +138,7 @@ export function useRefresh<D>(query: QueryLike<D>, opts: RefreshOptions<D>): Ref
         waitingForNetwork.current = true
         const at = query.dataUpdatedAt ? new Date(query.dataUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null
         notices.notify({ key: 'refresh', tone: 'error', sticky: true,
-          text: at ? `You're offline. Showing what was loaded at ${at}.` : "You're offline. Nothing could be loaded yet." })
+          text: at ? `You're offline. Showing what was loaded at ${beforePeriod(at)}.` : "You're offline. Nothing could be loaded yet." })
         return
       }
       const [r, ...more] = outcome
