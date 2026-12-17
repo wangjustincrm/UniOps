@@ -29,6 +29,8 @@ ENGINES = {
     "gateway_intake.AuthorizeNetIntake": "the scheduler (Authorize.Net settlements, read only)",
     "gateway_base.GatewayIntake": "the base of the gateway intakes (the scheduler, read only)",
     "paypal_intake.PayPalIntake": "the scheduler (PayPal transactions, read only)",
+    "amazon_intake.AmazonIntake": "the scheduler and read_amazon_history (Amazon orders, read only)",
+    "amazon_settlements.AmazonSettlements": "the scheduler and import_amazon_settlements (Amazon settlements, read only)",
     "invoicing.Invoicing": "InvoiceService / DeliveryService check first; the scheduler advances",
     "transfers.Transfers": "TransferService checks first; the scheduler queues and reads 997 / 944",
     "outbound.Outbound940": "the record actions send_940 / replace_940 (and amend) check first; the scheduler queues; the outbox sends",
@@ -56,7 +58,7 @@ def _checked_inline(fn) -> bool:
 def _service_modules():
     """Every module under app.services, its subpackages included (short name, module); a blind walk fails here."""
     names = [m.name for m in pkgutil.walk_packages(services.__path__, prefix="app.services.") if not m.ispkg]
-    assert len(names) == 69, names
+    assert len(names) == 71, names
     return [(n.rsplit(".", 1)[-1], importlib.import_module(n)) for n in names]
 
 
