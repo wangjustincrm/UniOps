@@ -1,6 +1,6 @@
 """Unlock (note §5.3, P1.1b R13): an administrator ends a person's lockout before it ends by itself.
 
-Only where the provider is hosted (its tables exist there): `with_unlock(identity_module)` gives the identity module
+Only where the provider is hosted (its tables exist there): `with_provider(identity_module)` gives the identity module
 the key `identity.users.unlock` (under `identity.users.read`, so the module's zone floor holds it too) and the routes:
 
 - `GET /identity/users/{id}/sign-in-lock`: whether the person is locked now (until when), their locks and the
@@ -139,10 +139,13 @@ class WithUnlock(PermissionDefinitionProvider):
                  parent=USERS_READ, sort=5)
 
 
-def with_unlock(module: ModuleDef) -> ModuleDef:
-    """The identity module where the provider is hosted: with Unlock (its key and routes)."""
+def with_provider(module: ModuleDef) -> ModuleDef:
+    """The identity module where the provider is hosted: with Unlock (its key and routes) and the company switch of
+    the e-mailed code (IDENTITY_EMAIL_CODE, second_step.py)."""
+    from uniops_base.identity.provider.second_step import EMAIL_CODE
     assert module.permissions is not None
-    return replace(module, permissions=WithUnlock(module.permissions), app_routers=(*module.app_routers, unlock_router))
+    return replace(module, permissions=WithUnlock(module.permissions), app_routers=(*module.app_routers, unlock_router),
+                   features=(*module.features, EMAIL_CODE))
 
 
-__all__ = ["USERS_UNLOCK", "SignInLock", "UnlockService", "WithUnlock", "unlock_router", "with_unlock"]
+__all__ = ["USERS_UNLOCK", "SignInLock", "UnlockService", "WithUnlock", "unlock_router", "with_provider"]

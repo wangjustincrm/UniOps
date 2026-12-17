@@ -10,7 +10,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, text
 from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -116,3 +116,32 @@ class ProviderUnlock(Audited, IdentityBase):
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("identity_users.user_id"),
                                                nullable=False, index=True)
     reason: Mapped[str] = mapped_column(String(500), nullable=False)
+
+
+class ProviderChallenge(IdentityBase):
+    """The second step (§5.2): after the right password, before the session. Named by the `__Host-idp-step` cookie
+    (its SHA-256 only); the code is kept as SHA-256(the cookie's secret, the code), so the table alone cannot be
+    tried against the million codes. `tries` wrong codes of the current one; `used_at` once it signed in (or ended).
+    `authorize`: the client's request, to finish it after the code."""
+    __tablename__ = "identity_provider_challenges"
+    id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("identity_users.user_id"),
+                                               nullable=False, index=True)
+    client_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    authorize: Mapped[str] = mapped_column(String(4000), nullable=False)
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    tries: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ProviderCodeSend(IdentityBase):
+    """One e-mailed code sent to a person: at most `code_resends_per_hour` an hour."""
+    __tablename__ = "identity_provider_code_sends"
+    __table_args__ = (Index("ix_identity_provider_code_sends_user_at", "user_id", "at"),)
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("identity_users.user_id"),
+                                               nullable=False)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

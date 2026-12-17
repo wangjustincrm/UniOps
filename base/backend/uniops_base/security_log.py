@@ -97,6 +97,8 @@ WORDS = {
     "idp_account_locked": "{who}: sign-in locked after too many failures, until {until}",
     "idp_address_locked": "sign-in from {ip} locked after too many failures, until {until}",
     "idp_account_unlocked": "{who}'s sign-in was unlocked ({reason})",
+    "idp_code_sent": "a sign-in code was sent to {who}",
+    "idp_code_resend_refused": "{who} asked for another sign-in code too soon: {reason}",
     "logout": "{who} signed out",
     "sessions_revoked": "{who}: {sessions} session(s) ended ({reason})",
     "impersonation_started": "{who} logged in as {target}: {reason}",

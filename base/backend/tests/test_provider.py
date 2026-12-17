@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import hashlib
 import html
 import logging
@@ -90,35 +91,42 @@ def client(**kw) -> ProviderClient:
                              "redirect_uris": (CALLBACK,), **kw})
 
 
-@pytest_asyncio.fixture
-async def stack(identity_tables, clean, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(crypto, "BCRYPT_ROUNDS", 4)  # the passwords below are made at 4: today's cost, no rehash
+@contextlib.asynccontextmanager
+async def make_stack(*, mailer=None, environ=ON, modules_identity=identity.MODULE):
+    """The provider, the base's sign-in through it, and the people with passwords (cal alone has an e-mail)."""
     clock = FixedClock(T0)
     use_clock(clock)
     transport = _LateASGI()
     oidc = OidcClient(OidcSettings(issuer=ISSUER, client_id=CLIENT_ID, client_secret=CLIENT_SECRET,
                                    redirect_uri=CALLBACK), transport=transport)
     sign_in = OidcSignIn(oidc, base_url=BASE)
-    provider = IdentityProvider(ProviderSettings(issuer=ISSUER, clients=(client(),), key=KEY))
+    provider = IdentityProvider(ProviderSettings(issuer=ISSUER, clients=(client(),), key=KEY, mailer=mailer))
     app = BaseApp(name="idp", database_url=ASYNC_URL, audit_model=AuditRow, actor=sign_in.current_actor,
-                  grants=identity.grants, network=NETWORK, environ=ON,
-                  modules=[identity.MODULE, ModuleDef(name="shop", permissions=Shop(), routers=(widgets,))])
+                  grants=identity.grants, network=NETWORK, environ=environ,
+                  modules=[modules_identity, ModuleDef(name="shop", permissions=Shop(), routers=(widgets,))])
     sign_in.bind(app)
-    provider.bind(app)
-    await seed(app)
-    async with app.session_factory() as s:
-        for login, password in PASSWORD.items():
-            uid = await s.scalar(sa.select(User.user_id).where(User.login == login))
-            s.add(Credential(user_id=uid, password_hash=hash_password(password, rounds=4), changed_at=T0))
-            s.add(ExternalIdentity(user_id=uid, issuer=ISSUER, subject=str(uid), created_at=T0,
-                                   created_by_name="SYSTEM"))
-        await s.execute(sa.update(User).where(User.login == "cal").values(email="cal@demo.test"))
-        await s.commit()
     try:
+        provider.bind(app)
+        await seed(app)
+        async with app.session_factory() as s:
+            for login, password in PASSWORD.items():
+                uid = await s.scalar(sa.select(User.user_id).where(User.login == login))
+                s.add(Credential(user_id=uid, password_hash=hash_password(password, rounds=4), changed_at=T0))
+                s.add(ExternalIdentity(user_id=uid, issuer=ISSUER, subject=str(uid), created_at=T0,
+                                       created_by_name="SYSTEM"))
+            await s.execute(sa.update(User).where(User.login == "cal").values(email="cal@demo.test"))
+            await s.commit()
         yield Stack(app, provider, sign_in, clock, transport)
     finally:
         use_clock(None)
         await app.engine.dispose()
+
+
+@pytest_asyncio.fixture
+async def stack(identity_tables, clean, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(crypto, "BCRYPT_ROUNDS", 4)  # the passwords below are made at 4: today's cost, no rehash
+    async with make_stack() as st:
+        yield st
 
 
 # ── helpers: a browser at the provider, and a client at /token ───────────────────────────────────────────────────

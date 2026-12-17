@@ -30,7 +30,7 @@ from uniops_base.auditing import use_store
 from uniops_base.auditing.sql_store import SqlAuditingStore
 from uniops_base.app import BaseApp, ModuleDef
 from uniops_base.identity.oidc import OidcClient, OidcSettings
-from uniops_base.identity.provider import IdentityProvider, SigningKey, with_unlock
+from uniops_base.identity.provider import IdentityProvider, SigningKey, with_provider
 from uniops_base.identity.sign_in import OidcSignIn, SessionConfig
 from uniops_base.network import ZoneResolver
 from uniops_base.security_log import SecurityLog
@@ -43,10 +43,11 @@ from demo_app.db import AuditRecord, DemoAuditLog, DemoAuditLogAction, DemoSecur
 from demo_app.dev_identity import DevSignIn, demo_client_ip
 from demo_app.lists import ContactsByUnit, DemoTableSettings, DemoViews
 from demo_app import provider as demo_provider
+from demo_app.outbox import DevOutbox
 
 # identity administered only from the intranet (a module floor: every identity key), with the provider's Unlock (the
 # demo always has the provider's tables; under the dev header nobody is ever locked, so there is just nothing to end)
-MODULES = [with_unlock(replace(identity.MODULE, zones=("intranet",))), CONTACTS,
+MODULES = [with_provider(replace(identity.MODULE, zones=("intranet",))), CONTACTS,
            # the audit log's lists (Requests tab, slice 1) over the demo's own tables
            audit_log_module(log_model=DemoAuditLog, action_model=DemoAuditLogAction, change_model=AuditRecord,
                             security_model=DemoSecurityLog),
@@ -69,6 +70,8 @@ class DemoApp(BaseApp):
             self.sign_in.mount(api)
         if self.provider is not None:
             self.provider.mount(api)
+            if isinstance(self.provider.settings.mailer, DevOutbox):  # DEV ONLY (DEMO_DEV_OUTBOX=1)
+                api.include_router(self.provider.settings.mailer.router())
         if self._in_process is not None:
             self._in_process.api = api  # the sign-in reaches the provider through this very application
         return api
@@ -76,8 +79,9 @@ class DemoApp(BaseApp):
 
 # a database older than the code (a column added since) refuses to start; there are no migrations in the demo (phase 2,
 # Q2): its database is seed data, made again from empty
-SCHEMA_ADVICE = ("The demo's database is seed data: start it from empty with `bash demo/dev.sh down`, "
-                 "`docker volume rm udemo-dev-pgdata`, `bash demo/dev.sh up`.")
+SCHEMA_ADVICE = ("Run `bash demo/dev.sh up` again: it adds the columns the demo knows about. If it still refuses, "
+                 "start from empty as the last resort, which also drops every password and record in it: "
+                 "`bash demo/dev.sh down`, `docker volume rm udemo-dev-pgdata`, `bash demo/dev.sh up`.")
 
 
 def oidc_sign_in(env: Mapping[str, str], transport: httpx.AsyncBaseTransport) -> OidcSignIn:
@@ -124,7 +128,9 @@ def build(database_url: str | None = None, environ: Mapping[str, str] | None = N
     limits = {demo_provider.LIMITS_PREFIX + k: v for k, v in app.provider.settings.limits.as_log().items()} \
         if oidc else {}
     SecurityLog(DemoSecurityLog, switches=lambda: {"DEMO_SIGN_IN": "oidc" if oidc else "dev header",
-                                                   "DEMO_FAKE_CLIENT_IP": fake_ip, **limits}, environ=env).install(app)
+                                                   "DEMO_FAKE_CLIENT_IP": fake_ip,
+                                                   **({"DEMO_DEV_OUTBOX": demo_provider.dev_outbox(env)} if oidc
+                                                      else {}), **limits}, environ=env).install(app)
     return app
 
 

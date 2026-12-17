@@ -13,7 +13,7 @@ from uniops_base.actors import SYSTEM_ACTOR
 from uniops_base.app import ModuleDef
 from uniops_base.clock import utc_now
 from uniops_base.identity.models import IdentityBase, User
-from uniops_base.identity.provider import USERS_UNLOCK, endpoints, with_unlock
+from uniops_base.identity.provider import USERS_UNLOCK, endpoints, with_provider
 from uniops_base.identity.provider.models import ProviderFailure, ProviderLock, ProviderUnlock
 from uniops_base.identity.seed import ensure_role, ensure_user
 from tests.conftest import AuditRow
@@ -21,7 +21,8 @@ from tests.test_identity import admin_keys, identity_tables  # noqa: F401 — id
 from tests.test_network_zones import IDENTITY, P, Shop, Vault, build, user_id, who
 
 SECURITY = "uniops_base.identity.security"
-MODULES = [with_unlock(IDENTITY), ModuleDef(name="shop", permissions=Shop()), ModuleDef(name="vault", permissions=Vault())]
+MODULES = [with_provider(IDENTITY), ModuleDef(name="shop", permissions=Shop()),
+           ModuleDef(name="vault", permissions=Vault())]
 
 
 @pytest_asyncio.fixture

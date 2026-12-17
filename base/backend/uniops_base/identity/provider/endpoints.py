@@ -50,6 +50,8 @@ from uniops_base.identity.provider.crypto import SigningKey, hash_password, need
 from uniops_base.identity.provider.oauth import (SCOPES, HookContext, IssuedCode, Person, ProviderClient,
                                                  ProviderRequest, build_server, run_with, user_info)
 from uniops_base.identity.provider.limits import ProviderLimits
+from uniops_base.identity.provider.mail import Mailer
+from uniops_base.identity.provider.second_step import SecondStep
 from uniops_base.identity.sign_in import _event, client_ip, digest, new_token, origin_of
 from uniops_base.network import network_of
 
@@ -78,6 +80,9 @@ class ProviderSettings:
     clients: tuple[ProviderClient, ...]
     key: SigningKey
     limits: ProviderLimits = field(default_factory=ProviderLimits)  # every number of the sign-in (limits.py)
+    mailer: Mailer | None = None  # the e-mailed code (second_step.py); needed where IDENTITY_EMAIL_CODE is on
+    # DEV ONLY: where the hosting application shows the mails it did not send (the code page links it, with a banner)
+    outbox_url: str | None = None
     code_ttl: timedelta = timedelta(seconds=60)
     id_token_ttl: timedelta = timedelta(minutes=5)
     access_token_ttl: timedelta = timedelta(minutes=5)
@@ -176,9 +181,11 @@ class IdentityProvider:
         # never receive its code); an injected form cannot send the password anywhere else
         origins = sorted({o for c in settings.clients for u in c.redirect_uris if (o := origin_of(u))})
         self.form_action = " ".join(["'self'", *origins])
+        self.second_step = SecondStep(self)
 
     def bind(self, app: BaseApp) -> None:
         self._app = app
+        self.second_step.check()
 
     @property
     def app(self) -> BaseApp:
@@ -347,6 +354,31 @@ class IdentityProvider:
 
     # the routes ────────────────────────────────────────────────────────────────────────────────────────────────────
 
+    async def _open(self, request: Request, params: dict[str, str], user_id: Any, person: Person, client_id: str,
+                    now: datetime, ip: str | None, amr: tuple[str, ...], *, rehashed: str | None = None) -> Response:
+        """The sign-in worked (the password, and the code where the second step is on): the provider session, then the
+        client's request answered."""
+        cookie_value, sid, cfg = new_token(), new_token(), self.settings.limits
+        async with self.app.engine.begin() as c:
+            await c.execute(_CLEAR_FAILURES, {"key": f"user:{user_id}"})  # a sign-in that works starts the count again
+            if rehashed is not None:
+                await c.execute(_REHASH, {"h": rehashed, "uid": user_id})
+            old = request.cookies.get(IDP_COOKIE)
+            if old:  # rotation: the session this browser held ends here
+                await c.execute(_END, {"h": digest(old), "now": now, "cause": "rotated"})
+            await c.execute(_INSERT_SESSION, {
+                "h": digest(cookie_value), "sid": sid, "uid": user_id, "now": now, "amr": list(amr),
+                "idle": min(now + cfg.session_idle, now + cfg.session_absolute),
+                "absolute": now + cfg.session_absolute, "ip": ip,
+                "ua": (request.headers.get("user-agent") or None) and request.headers["user-agent"][:512]})
+        await _event("idp_sign_in_succeeded", user_id=user_id, user_name=person.name, ip=ip, client_id=client_id,
+                     amr="pwd+email_code" if "mfa" in amr else "pwd")
+        live = _Live(digest(cookie_value), sid, person, now, amr)
+        res = await self._authorize(request, params, live, fresh=True)
+        _set(res, IDP_COOKIE, cookie_value, int(cfg.session_absolute.total_seconds()), samesite="lax")
+        res.delete_cookie(IDP_CSRF_COOKIE, path="/", secure=True, httponly=True, samesite="strict")
+        return res
+
     def discovery(self) -> dict[str, Any]:
         i = self.settings.issuer
         return {
@@ -470,27 +502,14 @@ class IdentityProvider:
             # a hash below today's cost is made again now (the password is at hand only here): the dummy check for a
             # name nobody has costs today's, so the answer's time tells nothing once every hash has it
             rehashed = await asyncio.to_thread(hash_password, password) if needs_rehash(row.password_hash) else None
-            cookie_value, sid, cfg = new_token(), new_token(), me.settings.limits
-            async with me.app.engine.begin() as c:
-                await c.execute(_CLEAR_FAILURES, {"key": account})  # a sign-in that works starts the count again
+            person = Person(str(row.user_id), row.display_name, row.email)
+            if me.second_step.on():  # the e-mailed code before the session (§5.2)
                 if rehashed is not None:
-                    await c.execute(_REHASH, {"h": rehashed, "uid": row.user_id})
-                old = request.cookies.get(IDP_COOKIE)
-                if old:  # rotation: the session this browser held ends here
-                    await c.execute(_END, {"h": digest(old), "now": now, "cause": "rotated"})
-                await c.execute(_INSERT_SESSION, {
-                    "h": digest(cookie_value), "sid": sid, "uid": row.user_id, "now": now, "amr": ["pwd"],
-                    "idle": min(now + cfg.session_idle, now + cfg.session_absolute),
-                    "absolute": now + cfg.session_absolute, "ip": ip,
-                    "ua": (request.headers.get("user-agent") or None) and request.headers["user-agent"][:512]})
-            await _event("idp_sign_in_succeeded", user_id=row.user_id, user_name=row.display_name, ip=ip,
-                         client_id=client.client_id)
-            live = _Live(digest(cookie_value), sid, Person(str(row.user_id), row.display_name, row.email), now,
-                         ("pwd",))
-            res = await me._authorize(request, params, live, fresh=True)
-            _set(res, IDP_COOKIE, cookie_value, int(cfg.session_absolute.total_seconds()), samesite="lax")
-            res.delete_cookie(IDP_CSRF_COOKIE, path="/", secure=True, httponly=True, samesite="strict")
-            return res
+                    async with me.app.engine.begin() as c:
+                        await c.execute(_REHASH, {"h": rehashed, "uid": row.user_id})
+                return await me.second_step.start(request, row.user_id, person, client, params, now, ip)
+            return await me._open(request, params, row.user_id, person, client.client_id, now, ip, ("pwd",),
+                                  rehashed=rehashed)
 
         @r.post("/token", include_in_schema=False)
         async def token(request: Request) -> Response:
@@ -562,6 +581,7 @@ class IdentityProvider:
             return JSONResponse(dict(info), headers={"Cache-Control": "no-store"})
 
         r.add_api_route("/userinfo", userinfo, methods=["GET", "POST"], include_in_schema=False)
+        me.second_step.routes(r)  # /code, /code/resend, /dev-outbox (second_step.py)
         return r
 
 
@@ -616,7 +636,7 @@ _STYLE = ("body{font-family:system-ui,sans-serif;background:#f5f6f8;color:#1f293
           "input{width:100%;box-sizing:border-box;padding:8px;border:1px solid #c1c7cd;border-radius:4px;"
           "font-size:14px}button{margin-top:20px;width:100%;padding:9px;border:0;border-radius:4px;"
           "background:#0f62fe;color:#fff;font-size:14px;cursor:pointer}.err{color:#a2191f;font-size:14px}"
-          "p{font-size:14px}")
+          "p{font-size:14px}button.secondary{background:#fff;color:#0f62fe;border:1px solid #0f62fe}")
 
 
 def _page(title: str, body: str, *, status: int = 200) -> HTMLResponse:

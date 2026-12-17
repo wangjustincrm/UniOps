@@ -170,7 +170,9 @@ const ACTIONS: { value: string; label: string }[] = [
   { value: 'idp_client_refused', label: 'Provider refused a client' },
   { value: 'idp_account_locked', label: 'Provider account locked' },
   { value: 'idp_address_locked', label: 'Provider address locked' },
-  { value: 'idp_account_unlocked', label: 'Provider account unlocked' }, { value: 'server_started', label: 'Server started' },
+  { value: 'idp_account_unlocked', label: 'Provider account unlocked' },
+  { value: 'idp_code_sent', label: 'Provider sign-in code sent' },
+  { value: 'idp_code_resend_refused', label: 'Provider code resend refused' }, { value: 'server_started', label: 'Server started' },
 ]
 const ACTION_LABEL = Object.fromEntries(ACTIONS.map((a) => [a.value, a.label]))
 const LEVELS = [{ value: 'WARNING', label: 'Warning' }, { value: 'INFO', label: 'Information' }]

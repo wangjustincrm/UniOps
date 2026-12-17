@@ -463,7 +463,7 @@ start, with a message that names the variable. The values in effect are in the s
 
 - **Key:** `identity.users.unlock`, under `identity.users.read` in the identity group, so the identity module's
   zone floor holds it too.
-- **Where it exists:** only where the provider is hosted. `with_unlock(identity_module)` adds the key and the routes,
+- **Where it exists:** only where the provider is hosted. `with_provider(identity_module)` adds the key and the routes,
   because the lockout tables exist only there. The demo always adds it, since it always has the provider's
   tables; under the dev header nobody is ever locked. The demo's Administrator role holds the key.
 - **Routes:**
@@ -481,6 +481,40 @@ start, with a message that names the variable. The values in effect are in the s
   - The tab's **Lockout** section shows "Locked until …" or "Not locked", an Unlock button (a reason first), the
     locks, and "Unlocked by an administrator".
 - An address lock belongs to no person. It ends by itself.
+
+### 16.4 The e-mailed code as built
+
+- **Order:** the password (with the lockout), then a code by e-mail, then the provider session. The ID token's
+  `amr` is `["pwd", "mfa"]`; the events say `pwd+email_code`.
+- **The company switch:** the feature `IDENTITY_EMAIL_CODE`, added by `with_provider` (the env ceiling: on only
+  where the server's environment says so). On without a mailer refuses to start. dev.sh's `up` turns it on.
+  - **Open:** the base has no screen or route that stores a feature value yet. So today the switch is the server's
+    environment only: no administrator can turn it off at run time, and nothing needs to be audited. A stored,
+    audited switch comes with a features screen.
+- **The code:**
+  - `CODE_LENGTH` digits (6), working `CODE_SECONDS` (600), and `CODE_TRIES` (5) wrong tries.
+  - Used once. A try is taken atomically before the compare, so parallel posts cannot pass the tries.
+  - Kept as SHA-256(the step cookie's secret, the code), so the table alone cannot be tried against every code.
+  - Never logged; the mail error log says only the exception's type.
+- **Resend:** after `CODE_RESEND_SECONDS` (60), at most `CODE_RESENDS_PER_HOUR` (5) codes an hour, the first one
+  included. A new code replaces the old one, and its tries start again.
+- **Wrong codes count toward the lockout**, under the same keys as wrong passwords, reserved before the compare.
+- **The step cookie** `__Host-idp-step` is HttpOnly, SameSite=Strict, and lives as long as the code; each new code
+  sets it again. The step lasts at most an hour on the server. A limit that follows: once a code has expired in
+  the browser, "Send a new code" finds no step, and the person starts again from the application.
+- **A person with no e-mail address** is refused with plain words ("There is no e-mail address for your sign-in
+  code. Ask an administrator to add one."), reason `no_email`. **For the user:** the note had no answer here. This
+  is the safe choice; the alternative would let such a person in with the password alone.
+- **A mail that cannot be sent** says so (503), and no session is opened.
+- **The demo:**
+  - It mails nothing. `DEMO_DEV_OUTBOX=1` (dev.sh's `up`) keeps the codes in memory in `demo_app/outbox.py`, never
+    in the base.
+  - `/idp/dev-outbox` shows them under the banner "Demo only: every code sent is visible here to anyone who can
+    open this page."
+  - It shows only sign-in codes' bodies; any other kind of mail shows who it was for and its subject.
+  - The code page links the outbox under its own banner. The start-up row records `DEMO_DEV_OUTBOX`.
+- **Events:** `idp_code_sent` (INFO), `idp_code_resend_refused` (`wait`, `hourly`), and `idp_sign_in_failed`
+  with `code_wrong`, `code_expired`, `code_spent` or `no_email`.
 
 ## 14. Questions (my recommendation first)
 

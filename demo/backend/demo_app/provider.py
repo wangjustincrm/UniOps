@@ -20,6 +20,10 @@ DEMO_IDP_CODE_TRIES, DEMO_IDP_CODE_RESEND_SECONDS, DEMO_IDP_CODE_RESENDS_PER_HOU
 uniops_base/identity/provider/limits.py). A value out of bounds refuses to start; the start-up row of the security log
 records the values in effect.
 
+The second step (the e-mailed code) follows IDENTITY_EMAIL_CODE (the base's switch: dev.sh turns it on). The demo
+mails nothing: with DEMO_DEV_OUTBOX=1 the codes go to the provider's dev outbox page (`${DEMO_BASE_URL}/idp/
+dev-outbox`, linked from the code page). The switch on without the outbox refuses to start (there is no mailer).
+
 Each seeded person is bound to the provider's subject for them, their `identity_users.user_id` (`seed_sign_in`), and
 gets the password dev.sh wrote into .devstack/users.txt (DEMO_PASSWORDS_FILE: `login email password` per line).
 """
@@ -32,6 +36,8 @@ import httpx
 
 from uniops_base.identity.provider import (IdentityProvider, ProviderClient, ProviderLimits, ProviderSettings,
                                            SigningKey, secret_hash)
+
+from demo_app import outbox as dev
 
 DEFAULT_CLIENT_ID = "uniops-demo"
 LIMITS_PREFIX = "DEMO_IDP_"
@@ -79,7 +85,15 @@ def provider(env: Mapping[str, str], key: SigningKey | None = None) -> IdentityP
                           redirect_uris=(f"{base_url(env)}/auth/callback",))
     return IdentityProvider(ProviderSettings(issuer=issuer(env), clients=(demo, *extra_clients(env)),
                                              key=key or SigningKey.from_file(env["DEMO_IDP_KEY_FILE"]),
-                                             limits=ProviderLimits.from_env(env, LIMITS_PREFIX)))
+                                             limits=ProviderLimits.from_env(env, LIMITS_PREFIX),
+                                             mailer=dev.DevOutbox() if dev_outbox(env) else None,
+                                             outbox_url=dev.PATH if dev_outbox(env) else None))
+
+
+def dev_outbox(env: Mapping[str, str]) -> bool:
+    """DEMO_DEV_OUTBOX=1 (DEV ONLY, dev.sh's `up`): the e-mailed code goes to the provider's outbox page, not to
+    anyone's mail (note §12, Q10)."""
+    return env.get("DEMO_DEV_OUTBOX") == "1"
 
 
 class InProcess(httpx.AsyncBaseTransport):

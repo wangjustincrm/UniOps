@@ -285,7 +285,7 @@ async def test_the_security_log_has_the_start_and_a_refusal_and_no_secret_value(
         rows = list((await s.execute(sa.select(DemoSecurityLog).order_by(DemoSecurityLog.id))).scalars())
     start, refused = [r for r in rows if r.action == "server_started"], [r for r in rows if r.level == "WARNING"]
     assert len(start) == 1 and start[0].detail["switches"] == {
-        "DEMO_SIGN_IN": "oidc", "DEMO_FAKE_CLIENT_IP": False, "DEMO_IDP_LOCK_FAILURES": 10,
+        "DEMO_SIGN_IN": "oidc", "DEMO_FAKE_CLIENT_IP": False, "DEMO_DEV_OUTBOX": False, "DEMO_IDP_LOCK_FAILURES": 10,
         "DEMO_IDP_LOCK_ADDRESS_FAILURES": 30, "DEMO_IDP_LOCK_WINDOW_SECONDS": 900, "DEMO_IDP_LOCK_SECONDS": 900,
         "DEMO_IDP_SESSION_IDLE_SECONDS": 7200, "DEMO_IDP_SESSION_ABSOLUTE_SECONDS": 43200, "DEMO_IDP_CODE_LENGTH": 6,
         "DEMO_IDP_CODE_SECONDS": 600, "DEMO_IDP_CODE_TRIES": 5, "DEMO_IDP_CODE_RESEND_SECONDS": 60,
@@ -354,6 +354,86 @@ async def test_probe_9_ray_is_locked_out_and_ava_unlocks_him(stack):
     async with stack.browser() as ray:
         await sign_in(stack, ray, "ray")  # at once, not after 15 minutes
         assert (await ray.get(f"{P}/identity/users/{rid}/sign-in-lock")).status_code == 403  # deny: not his key
+
+
+async def test_probe_10_with_the_switch_on_ray_signs_in_with_the_code_from_the_dev_outbox(stack):
+    """Provider slice 2 (3) through the real sign-in: the password, then the code from the dev outbox page."""
+    app = build(URL, {**environ(), "IDENTITY_EMAIL_CODE": "1", "DEMO_DEV_OUTBOX": "1"}, idp_key=KEY)
+    try:
+        api = app.create()
+        async with AsyncClient(transport=ASGITransport(app=api, raise_app_exceptions=False, client=(INTRANET, 50000)),
+                               base_url=BASE) as ray:
+            r = await ray.get("/auth/login", params={"return_to": "/contacts"})
+            r = await ray.get(r.headers["location"])
+            page = (await ray.get(r.headers["location"])).text
+            form = {k: html.unescape(v) for k, v in re.findall(r"name='(csrf|authorize)' value='([^']*)'", page)}
+            r = await ray.post("/idp/login", data={**form, "login": "ray", "password": PASSWORDS["ray"]},
+                               headers={"Origin": BASE})
+            assert r.status_code == 200 and "Enter the code" in r.text and "r…@example.com" in r.text  # no session
+            assert (await ray.get(f"{P}/me")).status_code == 401
+            box = (await ray.get("/idp/dev-outbox")).text
+            code = re.search(r"code is (\d{6})\.", box).group(1)
+            csrf = html.unescape(re.search(r"name='csrf' value='([^']*)'", r.text).group(1))
+            r = await ray.post("/idp/code", data={"csrf": csrf, "code": code}, headers={"Origin": BASE})
+            assert r.status_code == 302 and r.headers["location"].startswith(f"{BASE}/auth/callback?"), r.text[:300]
+            r = await ray.get(r.headers["location"])
+            assert r.status_code == 302 and r.headers["location"] == "/contacts"
+            assert (await ray.get(f"{P}/me")).json()["name"] == "Ray Reader"
+    finally:
+        await app.engine.dispose()
+
+
+async def test_the_dev_outbox_shows_only_sign_in_codes_under_a_banner_and_only_when_on():
+    from uniops_base.identity.provider import SIGN_IN_CODE
+    from demo_app.outbox import BANNER, DevOutbox
+    app = build(URL, {**environ(), "IDENTITY_EMAIL_CODE": "1", "DEMO_DEV_OUTBOX": "1"}, idp_key=KEY)
+    off = build(URL, environ(), idp_key=KEY)
+    try:
+        box = app.provider.settings.mailer
+        assert isinstance(box, DevOutbox) and app.provider.settings.outbox_url == "/idp/dev-outbox"
+        await box.send("ray@example.com", "Your UniOps sign-in code", "Your UniOps sign-in code is 123456.",
+                       kind=SIGN_IN_CODE)
+        await box.send("ray@example.com", "Reset your password", "https://x/reset?token=SECRET", kind="reset_link")
+        async with AsyncClient(transport=ASGITransport(app=app.create()), base_url=BASE) as http:
+            page = (await http.get("/idp/dev-outbox")).text
+        assert BANNER in page and "123456" in page and "Reset your password" in page  # admit: a code, the subject
+        assert "SECRET" not in page  # deny: any other kind of mail shows no body
+        async with AsyncClient(transport=ASGITransport(app=off.create()), base_url=BASE) as http:
+            assert (await http.get("/idp/dev-outbox")).status_code == 404  # deny: no outbox, no page
+        assert off.provider.settings.outbox_url is None
+    finally:
+        await app.engine.dispose()
+        await off.engine.dispose()
+
+
+async def test_dev_sh_up_brings_an_older_demo_database_up_to_date_before_the_schema_check():
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from uniops_base.db import CONNECT_ARGS
+    from uniops_base.identity.models import IdentityBase
+    from uniops_base.schema_check import missing
+    from demo_app.db import DemoBase
+    from demo_app.main import SCHEMA_ADVICE
+    from demo_app.seed import create_tables
+    engine = create_async_engine(URL, connect_args=CONNECT_ARGS)
+    tables = [IdentityBase.metadata, DemoBase.metadata]
+    try:
+        await create_tables(URL)
+        async with engine.begin() as c:  # a demo database from before dbd7b9b25
+            await c.execute(sa.text("ALTER TABLE identity_provider_codes DROP COLUMN reused_at"))
+        assert await missing(engine, tables) == ["identity_provider_codes.reused_at"]  # deny: the check would refuse
+        await create_tables(URL)  # what `dev.sh up` runs before the API starts
+        assert await missing(engine, tables) == []  # admit: the column is back, the API starts
+    finally:
+        await engine.dispose()
+    assert SCHEMA_ADVICE.startswith("Run `bash demo/dev.sh up` again")  # the volume comes last
+    assert SCHEMA_ADVICE.index("dev.sh up` again") < SCHEMA_ADVICE.index("docker volume rm")
+
+
+def test_the_code_switch_needs_the_dev_outbox_in_the_demo():
+    import pytest
+    with pytest.raises(RuntimeError, match="no mailer"):  # deny: on, and nothing to send with
+        build(URL, {**environ(), "IDENTITY_EMAIL_CODE": "1"}, idp_key=KEY)
+    assert build(URL, {**environ(), "IDENTITY_EMAIL_CODE": "1", "DEMO_DEV_OUTBOX": "1"}, idp_key=KEY)  # admit
 
 
 def test_extra_clients_are_opt_in_all_or_nothing():

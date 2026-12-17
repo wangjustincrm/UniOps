@@ -83,6 +83,8 @@ UPGRADE = [
     "ALTER TABLE identity_external_identities DROP CONSTRAINT IF EXISTS uq_identity_external_identities",
     "CREATE UNIQUE INDEX IF NOT EXISTS uq_identity_external_identities_live ON identity_external_identities "
     "(issuer, subject) WHERE revoked_at IS NULL",
+    # identity provider: a code that is used twice ends the session it opened (dbd7b9b25)
+    "ALTER TABLE identity_provider_codes ADD COLUMN IF NOT EXISTS reused_at timestamptz",
 ]
 
 

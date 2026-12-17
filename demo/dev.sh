@@ -206,7 +206,10 @@ up() {
     export DEMO_OIDC_CLIENT_SECRET DEMO_BASE_URL="https://$HOST:$web_port"
     DEMO_OIDC_CLIENT_SECRET="$(cat "$STATE/oidc.secret")"   # by name (-e VAR): the value never appears in argv
     # DEMO_FAKE_CLIENT_IP=1, DEV ONLY: the page's network picker counts with the sign-in too (one browser, both zones)
+    # IDENTITY_EMAIL_CODE=1: the e-mailed code after the password (the note's §5.2), into the DEV ONLY outbox
+    # (DEMO_DEV_OUTBOX=1: nothing is mailed; the code page links the outbox page, https://<host>/idp/dev-outbox)
     who=(-e DEMO_SIGN_IN=oidc -e DEMO_OIDC_CLIENT_SECRET -e DEMO_BASE_URL -e DEMO_FAKE_CLIENT_IP=1
+         -e IDENTITY_EMAIL_CODE=1 -e DEMO_DEV_OUTBOX=1
          -e DEMO_IDP_KEY_FILE=/idp/idp.pem -e DEMO_PASSWORDS_FILE=/idp/users.txt -v "$IDP:/idp:ro")
     ready="/idp/.well-known/openid-configuration"
   else
