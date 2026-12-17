@@ -250,3 +250,29 @@ the domain tuples), not written twice.
 9. Refunds after shipping: shown in Settlements/Payments linked to the order; should Home's goods value subtract
    Amazon refunds like Shopify's refunded lines? Recommend later (P2), noted in help.
 10. `shipped_ea` from Amazon's QuantityShipped (so Sales by group's Shipped EA counts Amazon) — recommend yes.
+
+## 12. dev2 steps (Phase 2, in this order; the coordinator runs them — the agent never touches dev2)
+
+dev2 runs `/srv/uniops/uniops-amir` live (container `uniops-dev2_sales_api`). The new columns break dev2 at save time
+until the migration has run, so steps 1–2 go together.
+
+1. **Backup** dev2's Sales tables (as for every migration), then merge `feat/sales-amazon` into the live tree.
+2. **Migrate at once**: `docker exec uniops-dev2_sales_api alembic upgrade head` → `sales40_amazon_channel`. Check
+   `alembic current` says sales40 and the Orders / Settlements / Payments lists read. (Downgrade refuses once any
+   Amazon row exists.) The frontend container picks up the new `sales/src` by itself (no shell change).
+3. The server's environment has `SALES_SECRET_AMAZON_CLIENT_ID`, `_CLIENT_SECRET`, `_REFRESH_TOKEN` (names only;
+   already on dev2 per the read test of 12-17).
+4. **Setup**: `docker exec uniops-dev2_sales_api python -m app.scripts.setup_amazon` (dry run: reads what it would
+   make), then `… setup_amazon --apply`. Both connections come with Read on, Write off and **no cursor**.
+5. Connections → each Amazon connection → **Test connection** (a read-only getOrders of one order).
+6. **Automatic runs Off** and the shadow run off (the history script refuses otherwise).
+7. **Order history**: `… python -m app.scripts.read_amazon_history` (dry run: the first pages), then
+   `… read_amazon_history --apply` (from 2024-12-19; ≈ 8–9 h, waits out Amazon's limits; stop and run it again to go
+   on — it resumes from the last window it noted). Every order is historical: no 940, no stock, no task.
+8. Set the **Amazon CA** (AMAZON) connection's cursor to the `started_at` the last history run printed (Reset cursor).
+9. **Old settlements**: download the flat files V2 from Seller Central (Payments → All statements) for the deposits
+   older than 90 days; `… python -m app.scripts.import_amazon_settlements /path/to/files` (dry run: parsed and added
+   up), then `--apply`. (The files must be inside the container, e.g. copied with `docker cp`.)
+10. Set the **Amazon settlements** connection's cursor to 89 days ago (what the Reports API still lists; a settlement
+    also imported from a file is applied again with no change).
+11. **Automatic runs On**. Orders, Settlements, Payments and Home show Amazon on the next cycle.
