@@ -58,7 +58,7 @@ def build(network: ZoneResolver = NETWORK, modules=None) -> BaseApp:
             return await identity.principal_by_login(s, x_login)
 
     app = BaseApp(name="zones", database_url=ASYNC_URL, audit_model=AuditRow, actor=current_actor,
-                  grants=identity.grants, network=network,
+                  grants=identity.grants, roles=identity.role_names, network=network,
                   modules=modules or [IDENTITY, ModuleDef(name="shop", permissions=Shop()),
                                       ModuleDef(name="vault", permissions=Vault())])
     holder["app"] = app
@@ -130,6 +130,13 @@ async def test_a_zoned_role_counts_only_from_its_zone_and_me_says_where_it_would
     assert outside["elsewhere"] == {"shop.operate": ["intranet"], "shop.read": ["intranet"]}
     assert (await me(http, "cal", VPN))["permissions"] == []  # another zone: not the role's
 
+
+
+async def test_me_names_the_roles_that_count_from_here(http):
+    assert (await me(http, "eve", INSIDE))["roles"] == ["Clerk in", "Reader"]  # admit: both count inside
+    assert (await me(http, "eve", OUTSIDE))["roles"] == ["Reader"]  # deny: the zoned role does not count outside
+    assert (await me(http, "cal", OUTSIDE))["roles"] == []
+    assert (await me(http, "nia", INSIDE))["roles"] == []  # no role: none named
 
 async def test_a_key_from_an_unzoned_role_or_a_direct_grant_still_counts_from_outside(http, app):
     eve = await me(http, "eve", OUTSIDE)

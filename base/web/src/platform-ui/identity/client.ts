@@ -81,6 +81,8 @@ export interface RequestNetwork { ip: string | null; ingress?: string | null; zo
  *  that do not count from this network, with the zones they count from. */
 export interface IdentityMe {
   user_id: string; name: string; permissions: string[]
+  /** The names of the roles that give a key from here, in plain words (BaseApp `roles`; absent: not wired). */
+  roles?: string[]
   network?: RequestNetwork; elsewhere?: Record<string, string[]>
   /** A Login-as session: the real person behind this one, and when it ends (null / absent: none). */
   impersonator?: Impersonator | null

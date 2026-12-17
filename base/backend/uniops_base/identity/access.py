@@ -92,6 +92,18 @@ async def grants(session: Any, actor: Actor, key: str) -> bool:
     return key in memo[mk]
 
 
+
+async def role_names(session: Any, actor: Actor) -> list[str]:
+    """BaseApp's `roles` (/me): the names of the active roles that give this person a key from this network, given
+    to them or through a unit (KEY_SOURCES, so the same live rows and zones as the gate), sorted. A role with no live
+    keys gives nothing and is not listed."""
+    if actor.user_id is None:
+        return []
+    zones = actor.network.zones if actor.network is not None else frozenset()
+    return sorted({r.role_label for r in await key_sources(session, actor.user_id)
+                   if r.role_label is not None and counts_from(r, zones)})
+
+
 def _actor(row: Any) -> Actor:
     if row is None:
         raise BusinessError("auth.unknown_user", "this person is not a user here", status_code=401)

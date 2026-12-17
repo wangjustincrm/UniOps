@@ -4,7 +4,8 @@ An application adds the module and wires the gate:
 
     from uniops_base import identity
 
-    app = BaseApp(..., modules=[identity.MODULE, *mine], actor=<sign-in>, grants=identity.grants)
+    app = BaseApp(..., modules=[identity.MODULE, *mine], actor=<sign-in>, grants=identity.grants,
+                  roles=identity.role_names)
 
 and creates `identity.IdentityBase.metadata` beside its own tables. The sign-in (the demo's picker today, OIDC in
 P1.3: `identity.sign_in.OidcSignIn`, its sessions and its `/auth/*` routes) resolves the request to a person with `principal_by_login` / `principal_by_id`, per request. Login-as
@@ -13,7 +14,8 @@ P1.3: `identity.sign_in.OidcSignIn`, its sessions and its `/auth/*` routes) reso
 the module's data filter policy: the rules of roles and units, read per unit of work (identity/data_rules.py).
 """
 from uniops_base.app import ModuleDef
-from uniops_base.identity.access import grants, held_keys, key_sources, principal_by_id, principal_by_login
+from uniops_base.identity.access import (grants, held_keys, key_sources, principal_by_id, principal_by_login,
+                                         role_names)
 from uniops_base.identity.data_rules import POLICY_INSTANCE, DataRuleService, opt_in, prepare_rules
 from uniops_base.identity.field_access import prepare_fields
 from uniops_base.identity.impersonation import impersonation_resolver
@@ -61,4 +63,5 @@ __all__ = ["IMPERSONATION", "MODULE", "DataRule", "DataRuleOptIn", "DataRuleServ
            "Impersonation", "OrgUnit", "OrgUnitMember",
            "OrgUnitRole", "Role", "RoleAccessService", "RolePermission", "RoleService", "User", "UserRole",
            "UserPermission",
-           "UserService", "grants", "held_keys", "key_sources", "opt_in", "principal_by_id", "principal_by_login"]
+           "UserService", "grants", "held_keys", "key_sources", "opt_in", "principal_by_id", "principal_by_login",
+           "role_names"]

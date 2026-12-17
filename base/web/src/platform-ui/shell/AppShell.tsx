@@ -40,7 +40,7 @@ export type ShellAccess =
    *  disabled with it, its actions say it. */
   | { status: 'ready'; can: Can; whyNot?: WhyNot }
 
-export interface ShellUser { id?: string; name: string; /** A second line under the name (a role). */ detail?: string }
+export interface ShellUser { id?: string; name: string; /** What goes under the name (a role; may be several lines, a disclosure). */ detail?: ReactNode }
 export interface ShellUserAction { label: string; onSelect: () => void; href?: string; danger?: boolean }
 
 export interface AppShellProps {
@@ -434,7 +434,7 @@ function Header({ user, actions, slot, onMobileMenuToggle }: {
                 fold ? 'w-[min(20rem,calc(100vw-2rem))]' : 'w-52')}>
               <div className="border-b border-neutral-100 px-3 py-2.5">
                 <p className="text-sm font-semibold text-neutral-900">{fullName}</p>
-                {user.detail && <p className="break-words text-xs text-neutral-500">{user.detail}</p>}
+                {user.detail && <div className="break-words text-xs text-neutral-500">{user.detail}</div>}
               </div>
               {fold && <div data-header-slot className="border-b border-neutral-100 px-3 py-2.5">{slot}</div>}
               {(actions ?? []).map((a) => {

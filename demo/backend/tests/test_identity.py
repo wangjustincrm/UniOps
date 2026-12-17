@@ -34,11 +34,13 @@ NOT_ADMIN = {"identity.users.impersonate", "audit.read_all", "audit.export", "au
 async def test_me_is_the_seeded_grants(http, demo):
     r = await http.get("/me", headers=as_("ray"))
     assert r.status_code == 200 and r.json()["name"] == "Ray Reader" and r.json()["permissions"] == ["contacts.read"]
+    assert r.json()["roles"] == ["Contacts reader"]  # the role in plain words (the person menu)
     r = await http.get("/me", headers=as_("ava"))
     # Q9: the administrator holds every key except Login-as (the Impersonator role's alone) and the Auditor's two (the
     # audit-log note's Q2: every change and the request log are not the administrator's silently)
     assert r.json()["permissions"] == sorted(k for k in demo.permissions.keys() if k not in NOT_ADMIN)
     assert (await http.get("/me", headers=as_("nia"))).json()["permissions"] == []
+    assert (await http.get("/me", headers=as_("nia"))).json()["roles"] == []
 
 
 async def test_the_identity_screens_need_their_keys(http):
@@ -141,12 +143,14 @@ async def test_without_network_zones_nobody_administers_and_the_start_says_so(ht
 # ── organization units (P1.1b slice 3) ───────────────────────────────────────
 async def test_a_unit_gives_its_role_to_the_members_below_it(http, demo):
     assert (await http.get("/me", headers=as_("tom"))).json()["permissions"] == ["contacts.read"]  # via North
+    assert (await http.get("/me", headers=as_("tom"))).json()["roles"] == ["Contacts reader"]  # through his unit
     tom = await _id(demo, User, User.login, "tom")
     live = (await http.get(f"/identity/users/{tom}/org-units", headers=as_("ava"))).json()["live"]
     assert [g["org_unit_path"] for g in live] == ["North › Toronto"]
     r = await http.post(f"/identity/users/{tom}/org-units/{live[0]['id']}/revoke", headers=as_("ava"))
     assert r.status_code == 200
     assert (await http.get("/me", headers=as_("tom"))).json()["permissions"] == []  # left the unit: nothing
+    assert (await http.get("/me", headers=as_("tom"))).json()["roles"] == []  # nor its role
     # the units' screens are identity's: from the intranet only
     r = await http.get("/identity/org-units/children", headers=as_("ava", OUTSIDE))
     assert r.status_code == 403 and r.json()["error"]["code"] == "auth.network_zone"

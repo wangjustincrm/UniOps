@@ -93,7 +93,8 @@ class BaseApp:
     def __init__(self, *, name: str, database_url: str, audit_model: type, modules: Sequence[ModuleDef],
                  actor: Callable[..., Awaitable[Actor]], grants: Grants,
                  feature_on: Callable[[str], bool] = lambda _name: True, api_prefix: str = "/api/v1",
-                 network: ZoneResolver | None = None, environ: Mapping[str, str] | None = None) -> None:
+                 network: ZoneResolver | None = None, environ: Mapping[str, str] | None = None,
+                 roles: Callable[[Any, Actor], Awaitable[list[str]]] | None = None) -> None:
         names = [m.name for m in modules]
         if len(set(names)) != len(names):
             raise ValueError(f"app.module_duplicate: {names}")
@@ -108,6 +109,7 @@ class BaseApp:
         self.engine = create_async_engine(database_url, connect_args=CONNECT_ARGS)
         self.session_factory = async_sessionmaker(self.engine, **SESSION_OPTIONS)
         self._grants = grants
+        self._roles = roles  # /me's role names in plain words (identity.role_names); None: /me lists none
         self._actor = actor
         defined = [f for m in modules for f in m.features]
         self.features = FeatureManager(defined, EnvFlags(os.environ if environ is None else environ))
@@ -216,8 +218,9 @@ class BaseApp:
                         keys.append(k)
                     elif zs := await base.zones_where(session, person, k):
                         elsewhere[k] = zs  # granted, but not from this network: the screens say where it counts
+                roles = await base._roles(session, person) if base._roles and person.user_id is not None else []
             net = person.network.as_dict() if person.network else {"ip": None, "zones": []}
-            return {"user_id": str(person.user_id), "name": person.name, "permissions": keys,
+            return {"user_id": str(person.user_id), "name": person.name, "permissions": keys, "roles": roles,
                     "network": net, "elsewhere": elsewhere, "impersonator": person.impersonation}
 
         return r

@@ -12,7 +12,7 @@ import { session } from './api'
 const refocus = () => act(async () => { focusManager.setFocused(false); focusManager.setFocused(true) })
 
 const NET = { ip: '10.10.1.5', ingress: null, zones: ['intranet'], override: false }
-const IVY = { user_id: 'u-ivy', name: 'Ivy Impersonator', permissions: ['identity.users.read', 'identity.users.impersonate'], impersonator: null, network: NET }
+const IVY = { user_id: 'u-ivy', name: 'Ivy Impersonator', permissions: ['identity.users.read', 'identity.users.impersonate'], impersonator: null, network: NET, roles: ['Impersonator'] }
 const CAL = { user_id: 'u-cal', name: 'Cal Clerk', permissions: ['contacts.read'], network: NET,  // Home is his first page
   impersonator: { user_id: 'u-ivy', name: 'Ivy Impersonator', session_id: 's-1', expires_at: '2026-12-15T15:30:00Z' } }
 const MINE = { target_id: 8, target_name: 'Cal Clerk', started_at: '2026-12-15T15:00:00Z', expires_at: '2026-12-15T15:30:00Z' }
@@ -106,6 +106,19 @@ it('the person\'s menu signs out: the server is told, and the page says so', asy
   await act(async () => { fireEvent.click(within(menu).getByRole('button', { name: 'Sign out' })) })
   expect(calls.some((c) => c.method === 'POST' && c.path === '/auth/logout')).toBe(true)
   expect(await screen.findByText('You signed out.')).toBeInTheDocument()
+})
+
+it('the person\'s menu names the roles in plain words; the raw keys only behind "Details (for admins)"', async () => {
+  window.history.replaceState(null, '', '/users')
+  render(<App />)
+  await screen.findByRole('button', { name: 'Log in as' })
+  fireEvent.click(screen.getByRole('button', { name: /Ivy Impersonator/ }))
+  const menu = screen.getByRole('group', { name: 'Ivy Impersonator' })
+  expect(within(menu).getByText('Roles: Impersonator')).toBeInTheDocument()
+  expect(within(menu).queryByText('identity.users.impersonate')).toBeNull()  // deny: no keys at first sight
+  fireEvent.click(within(menu).getByRole('button', { name: /Details \(for admins\)/ }))
+  expect(within(menu).getByText('identity.users.impersonate')).toBeInTheDocument()  // admit: one click away
+  expect(within(menu).getByRole('button', { name: 'Sign out' }).className).not.toMatch(/danger/)  // nothing is lost
 })
 
 it('the network picker shows only where the server takes a pretended address, and then its address is sent', async () => {

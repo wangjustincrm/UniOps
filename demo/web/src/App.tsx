@@ -1,5 +1,5 @@
 import { useQuery, MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { AppShell, AskHost, AUDIT_HELP, AuditLogPage, Cluster, HelpProvider, PLATFORM_HELP, createAuditLogClient, RecordNavContext, useCan, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, Text, ToastProvider, UsersPage, businessErrorOf, refetchOnWindowFocus, retryUnlessSignedOut, sessionAccess, signInFailedAccess, signOut, useSessionState, whyNotFromMe, type RecordKey, type RecordNav, type ShellAccess, type ShellPage } from '@uniops/base-ui'
+import { AppShell, AskHost, AUDIT_HELP, AuditLogPage, Cluster, Collapsible, HelpProvider, PLATFORM_HELP, createAuditLogClient, RecordNavContext, useCan, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, Text, ToastProvider, UsersPage, businessErrorOf, refetchOnWindowFocus, retryUnlessSignedOut, sessionAccess, signInFailedAccess, signOut, useSessionState, whyNotFromMe, type RecordKey, type RecordNav, type ShellAccess, type ShellPage } from '@uniops/base-ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BrowserRouter, useNavigate } from 'react-router-dom'
 import { api, identity, identityPolls, session, type Me } from './api'
@@ -143,8 +143,8 @@ function Shell({ network, onNetwork }: { network: DemoNetwork; onNetwork: (n: De
   return (
     <AppShell appName="Base Demo" appId="demo" pages={PAGES} access={access} headerSlot={header}
       banner={<ImpersonationBanner me={me.data} elsewhere={null} onEnd={end} />}
-      user={me.data ? { id: me.data.user_id, name: me.data.name, detail: [where, me.data.permissions.join(', ')].filter(Boolean).join(' — ') } : undefined}
-      userActions={me.data ? [{ label: 'Sign out', danger: true, onSelect: () => { void signOut(session).finally(() => queryClient.clear()) } }] : undefined}
+      user={me.data ? { id: me.data.user_id, name: me.data.name, detail: <PersonDetail me={me.data} where={where} /> } : undefined}
+      userActions={me.data ? [{ label: 'Sign out', onSelect: () => { void signOut(session).finally(() => queryClient.clear()) } }] : undefined}
       noAccessHint={header ? <>Pick another network: {header}</> : undefined} />
   )
 }
@@ -175,5 +175,24 @@ export default function App() {
         <AskHost />
       </ToastProvider>
     </QueryClientProvider>
+  )
+}
+
+/** Under the name in the person menu: the roles in plain words and the network; the raw keys only behind
+ *  "Details (for admins)", as on Home (UX round 4 M1). */
+function PersonDetail({ me, where }: { me: Me; where: string | null }) {
+  const roles = me.roles ?? []
+  return (
+    <div className="space-y-1.5">
+      <p>{roles.length ? `Roles: ${roles.join(', ')}` : 'No roles'}</p>
+      {where && <p>{where}</p>}
+      {me.permissions.length > 0 && (
+        <Collapsible title="Details (for admins)" className="text-neutral-700">
+          <ul aria-label="Your permissions" className="space-y-0.5 px-3 pb-2">
+            {me.permissions.map((k) => <li key={k}><code>{k}</code></li>)}
+          </ul>
+        </Collapsible>
+      )}
+    </div>
   )
 }

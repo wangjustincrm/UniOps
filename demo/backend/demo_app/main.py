@@ -80,7 +80,7 @@ def build(database_url: str | None = None, environ: Mapping[str, str] | None = N
     fake_ip = not oidc or env.get("DEMO_FAKE_CLIENT_IP") == "1"
     network = ZoneResolver.from_env(env, peer_override=demo_client_ip if fake_ip else None)
     app = DemoApp(name="demo", database_url=database_url or env["DEMO_DATABASE_URL"], audit_model=AuditRecord,
-                  modules=MODULES, actor=sign_in.current_actor, grants=identity.grants, network=network,
+                  modules=MODULES, actor=sign_in.current_actor, grants=identity.grants, roles=identity.role_names, network=network,
                   environ=env)  # IDENTITY_IMPERSONATION (Login-as) from the same environment: on only where it says
     if oidc:
         sign_in.bind(app)
