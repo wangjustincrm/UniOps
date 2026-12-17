@@ -82,7 +82,6 @@ _ROWS = (
         cast(func.coalesce(_B.transaction_count, 0), Integer).label("transaction_count"),
         cast(_matched, Numeric(14, 2)).label("matched_net"), cast(_diff, Numeric(14, 2)).label("difference"),
         _transfer.label("transfer_amount"), _carried.label("carried_amount"), _S.raw["notes"].astext.label("notes"),
-        _S.raw["breakdown"].label("breakdown"),  # Amazon: the file's lines added up by type (the record's By type tab)
         cast(_unmatched, Integer).label("unmatched_count"),
         cast(func.coalesce(_B.probable_count, 0), Integer).label("probable_count"),
         _S.transactions_read_at.label("transactions_read_at"),

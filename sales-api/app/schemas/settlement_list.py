@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
@@ -44,6 +43,19 @@ class SettlementRowRead(BaseModel):
     transfer_amount: Decimal | None = None   # PayPal: what went to the bank
     carried_amount: Decimal | None = None    # PayPal: the transfer less the period's Net
     notes: str | None = None                 # PayPal: the period's other events
-    # Amazon: its lines added up by type — [{transaction_type, amount_type, amount_description, amount, count}]
-    breakdown: list[dict[str, Any]] | None = None
     issue: str | None = None
+
+
+class SettlementLineType(BaseModel):
+    """One kind of line in an Amazon settlement file (Order · ItemFees · Commission …), added up."""
+    transaction_type: str
+    amount_type: str
+    amount_description: str
+    amount: Decimal
+    count: int
+    currency: str  # the settlement's
+
+
+class SettlementDetail(SettlementRowRead):
+    """The settlement with what only its record shows: Amazon's lines added up by type (its By type tab)."""
+    breakdown: list[SettlementLineType] = []

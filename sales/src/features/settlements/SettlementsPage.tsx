@@ -1,23 +1,25 @@
 import { useMemo } from 'react'
-import { ListPage, LocalTable, RecordSheet, StatusCell, ViewFileButton, formatDateTime, formatMoney, type ColumnDef } from '@/platform-ui'
+import { ListPage, LocalTable, RecordSheet, StatusCell, ViewFileButton, columnsOf, formatDateTime, formatMoney, useRecord } from '@/platform-ui'
 import { EMPTY_TEXT } from '@/features/help/pageHelp'
 import { paymentsClient, type PaymentRowRead } from '@/features/payments/paymentsApi'
 import { hiddenPaymentColumns, paymentColumns } from '@/features/payments/paymentsColumns'
-import { settlementPdf, settlementsClient, settlementsReportPdf, type SettlementLineType, type SettlementRowRead } from './settlementsApi'
+import { fetchSettlement, settlementPdf, settlementsClient, settlementsReportPdf, type SettlementLineType, type SettlementRowRead } from './settlementsApi'
 import { hiddenSettlementColumns, settlementColumns } from './settlementsColumns'
 
-const byTypeColumns = (currency: string): ColumnDef<SettlementLineType, unknown>[] => [
-  { accessorKey: 'transaction_type', header: 'Transaction' },
-  { accessorKey: 'amount_type', header: 'Amount type' },
-  { accessorKey: 'amount_description', header: 'Description' },
-  { accessorKey: 'count', header: 'Lines' },
-  { accessorKey: 'amount', header: 'Amount', cell: ({ row }) => formatMoney(row.original.amount, currency) },
+const line = columnsOf<SettlementLineType>()
+const byTypeColumns = [
+  line.text('transaction_type', 'Transaction'),
+  line.text('amount_type', 'Amount type'),
+  line.text('amount_description', 'Description'),
+  line.number('count', 'Lines'),
+  line.money('amount', 'Amount', { currency: 'currency' }),
 ]
 
 /** One deposit: its figures, and the payments in it (the Payments list, kept to this batch); a settlement that
  *  comes as a file of lines (Amazon) also its lines by type. */
 export function SettlementDetail({ s }: { s: SettlementRowRead }) {
   const columns = useMemo(() => paymentColumns(), [])
+  const breakdown = useRecord(settlementsClient, s.id, fetchSettlement, { errors: 'inline' }).data?.breakdown ?? []
   const money = (v: string | null) => (v == null ? '—' : formatMoney(v, s.currency))
   return (
     <RecordSheet
@@ -52,8 +54,8 @@ export function SettlementDetail({ s }: { s: SettlementRowRead }) {
             fixed={[{ field: 'settlement_id', op: 'eq', value: String(s.id), label: `Settlement ${s.id}` }]} searchable={false}
             emptyTitle="No settled transactions read for this batch" />
         ) },
-        ...(s.breakdown?.length ? [{ id: 'by-type', label: 'By type', render: () => (
-          <LocalTable<SettlementLineType> ariaLabel="By type" columns={byTypeColumns(s.currency)} rows={s.breakdown!}
+        ...(breakdown.length ? [{ id: 'by-type', label: 'By type', render: () => (
+          <LocalTable<SettlementLineType> ariaLabel="By type" columns={byTypeColumns} rows={breakdown}
             rowKey={(b) => `${b.transaction_type}|${b.amount_type}|${b.amount_description}`} />
         ) }] : []),
       ]}

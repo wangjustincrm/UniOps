@@ -139,7 +139,13 @@ async def test_a_settlement_settles_its_orders_and_shows_in_settlements_and_paym
     [row] = await stl.rows(SettlementRow)
     assert (row.gateway, row.unmatched_count, row.matched_net, row.difference, row.issue) == (
         "Amazon", 1, Decimal("34.99"), Decimal("39.99"), "Unmatched transactions")
-    assert any(b["amount_type"] == "Cost of Advertising" and b["amount"] == "-29.99" for b in row.breakdown)  # By type
+    # By type: on the record only, never a list field or a CSV column
+    from app.services.payments.settlement_list import SettlementRowRepository, SettlementRowService
+    assert "breakdown" not in SettlementRowRepository.list_fields and not hasattr(row, "breakdown")
+    from tests.test_orders import OP
+    async with stl.env.factory(OP) as u:
+        detail = await SettlementRowService(u).detail(row.id)
+    assert any(b.amount_type == "Cost of Advertising" and b.amount == Decimal("-29.99") for b in detail.breakdown)
     # Payments: Amazon's transactions with their order and no issue; the other one "not in Sales"
     pay = await stl.rows(PaymentRow, PaymentRow.method == "Amazon")
     mine = [p for p in pay if p.order_id == o1.id]

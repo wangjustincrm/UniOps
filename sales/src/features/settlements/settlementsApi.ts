@@ -47,8 +47,6 @@ export interface SettlementRowRead {
   transfer_amount: string | null
   carried_amount: string | null
   notes: string | null
-  /** Amazon: the settlement file's lines added up by type (the record's By type tab). */
-  breakdown?: SettlementLineType[] | null
   /** Why Finance should look at it. */
   issue: string | null
 }
@@ -60,9 +58,18 @@ export interface SettlementLineType {
   amount_description: string
   amount: string
   count: number
+  /** The settlement's. */
+  currency: string
+}
+
+/** The settlement with what only its record shows (sales-api SettlementDetail). */
+export interface SettlementDetail extends SettlementRowRead {
+  /** Amazon: the settlement file's lines added up by type (the record's By type tab); empty for the others. */
+  breakdown: SettlementLineType[]
 }
 
 export const settlementsClient = createResourceClient<SettlementRowRead, never>(api, '/settlements')
+export const fetchSettlement = (id: number) => api.get<SettlementDetail>(`/settlements/${id}`)
 
 /** One deposit's settlement statement (PDF), in the viewer (Download / Print there). */
 export const settlementPdf = (s: Pick<SettlementRowRead, 'id' | 'batch_id'>): FileSource => ({

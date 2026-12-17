@@ -2,6 +2,8 @@
 Read-only; sales.read to look."""
 from __future__ import annotations
 
+from sqlalchemy import select
+
 from app.models.gateways import GatewaySettlement
 from app.models.settlement_list import GATEWAY_NAMES, ISSUES, SettlementRow
 from app.platform.authorization import requires
@@ -10,7 +12,7 @@ from app.platform.repository import Repository
 from app.platform.resource import RecordFile, Resource
 from app.platform.services import ReadOnlyService
 from app.platform.views import Preset
-from app.schemas.settlement_list import SettlementRowRead
+from app.schemas.settlement_list import SettlementDetail, SettlementRowRead
 
 READ = "sales.read"
 _NEWEST = [{"field": "settled_at", "desc": True}]
@@ -35,7 +37,7 @@ class SettlementRowRepository(Repository[SettlementRow]):
                    "net_amount", "declined_count", "voided_count", "chargeback_amount", "chargeback_count", "returned_amount",
                    "returned_count", "other_count", "pending_count", "transaction_count", "matched_net", "difference",
                    "unmatched_count", "probable_count", "transactions_read_at", "transfer_amount", "carried_amount", "notes",
-                   "breakdown", "issue")
+                   "issue")
     labels = {"id": "Settlement no.", "batch_id": "Batch / transfer ID", "settled_at": "Settled", "settled_date": "Date", "settled_week": "Week",
               "settled_month": "Month", "state": "State", "payment_method": "Payment method", "sales_amount": "Sales",
               "sales_count": "Sales (count)", "refund_amount": "Refunds", "refund_count": "Refunds (count)",
@@ -46,7 +48,7 @@ class SettlementRowRepository(Repository[SettlementRow]):
               "chargeback_count": "Chargebacks (count)", "returned_amount": "Returned items",
               "returned_count": "Returned items (count)", "other_count": "Other transactions",
               "pending_count": "Still matching", "transfer_amount": "Transferred to the bank",
-              "carried_amount": "Carried balance", "notes": "Other events", "breakdown": "By type"}
+              "carried_amount": "Carried balance", "notes": "Other events"}
     enums = {"gateway": GATEWAY_NAMES, "issue": ISSUES}
     default_sort = ("-settled_at", "-id")
     groupable = ("gateway", "settled_week", "settled_month", "state", "issue", "currency")
@@ -76,7 +78,14 @@ class SettlementRowService(ReadOnlyService[SettlementRow, SettlementRowRead]):
     read_permission = READ
     record_type = "sales.gateway_settlement"  # a page of its own (platform/record_types.py; the client declares it once)
     resource = Resource(path="/settlements", tags=("settlements",),
-                        files=(RecordFile("report/settlements.pdf", "report_pdf", over="list"), RecordFile("statement.pdf", "statement_pdf")))
+                        files=(RecordFile("report/settlements.pdf", "report_pdf", over="list"), RecordFile("statement.pdf", "statement_pdf")),
+                        detail=SettlementDetail)
+
+    async def _detail(self, id: int) -> SettlementDetail:
+        base = await self._read_one(await self.repo.get(id))
+        raw = (await self.uow.session.execute(select(GatewaySettlement.raw).where(GatewaySettlement.id == id))).scalar_one()
+        lines = [{**b, "currency": base.currency} for b in (raw or {}).get("breakdown") or []]
+        return SettlementDetail(**base.model_dump(), breakdown=lines)
 
     @requires(READ)
     async def statement_pdf(self, id: int) -> tuple[str, bytes]:
