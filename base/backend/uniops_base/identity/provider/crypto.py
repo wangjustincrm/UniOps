@@ -33,7 +33,8 @@ def hash_password(password: str, *, rounds: int = BCRYPT_ROUNDS) -> str:
 
 
 def verify_password(password: str, password_hash: str | None) -> bool:
-    """True when the password matches; with no hash (nobody, or no password set) a dummy check runs and says False."""
+    """True when the password matches; with no hash (nobody, or no password set) a dummy check runs and says False.
+    Blocking (bcrypt's whole cost): an async caller runs it with `asyncio.to_thread`, as hash_password."""
     if not password_hash:
         bcrypt.checkpw(_bytes(password or "x"), _DUMMY)
         return False

@@ -20,12 +20,14 @@ sign-in page), `/token`, `/userinfo`.
   cookie's SHA-256; 2 h idle / 12 h absolute; a deactivated person's session ends at its next use. The `__Host-`
   prefix requires `Path=/`: the cookie is the provider host's, sent only to that host.
 - **The sign-in page** is server-rendered, without a script. CSRF: the deployment's `Origin` (or `Referer`) and a
-  double-submit token (`__Host-idp-csrf` cookie = form field). Every failure says the same thing.
+  double-submit token (`__Host-idp-csrf` cookie = form field). Every failure says the same thing. The password check
+  runs in a worker thread, never on the event loop.
 - **Security events** (§9): `idp_sign_in_succeeded`, `idp_sign_in_failed` (with its reason), `idp_client_refused`
   (with its reason): never a password, a secret, a code or a token.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import hmac
@@ -338,7 +340,9 @@ class IdentityProvider:
             async with me.app.engine.connect() as c:
                 rows = (await c.execute(_FIND_PERSON, {"name": name})).all() if name else []
             row = rows[0] if rows and (rows[0].by_login or len(rows) == 1) else None
-            ok = verify_password(password, row.password_hash if row is not None else None)  # always one bcrypt check
+            # always one bcrypt check (100-300 ms of CPU), in a worker thread: on the event loop it would stop every
+            # other request of this process for as long
+            ok = await asyncio.to_thread(verify_password, password, row.password_hash if row is not None else None)
             reason = ("unknown_name" if row is None else "no_password" if row.password_hash is None
                       else "wrong_password" if not ok else "user_inactive" if not row.active else None)
             if reason is not None:

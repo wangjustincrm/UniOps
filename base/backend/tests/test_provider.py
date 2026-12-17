@@ -10,6 +10,7 @@ beside it. The controller's conditions (2026-12-17), one block each:
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import html
@@ -17,6 +18,8 @@ import logging
 import os
 import re
 import secrets
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -577,6 +580,39 @@ async def test_the_sign_in_form_needs_its_origin_and_csrf_token(stack, caplog):
         r = await submit(http, page, "cal", PASSWORD["cal"])
         assert r.status_code == 302 and "code" in query(r)  # admit
     assert len(events(caplog, "idp_sign_in_failed")) == 4
+
+
+async def test_the_password_check_never_stops_other_requests(stack, monkeypatch):
+    """bcrypt costs 100-300 ms of CPU: on the event loop, two sign-ins would stop every request of the process."""
+    inside, lock = [0], threading.Lock()
+
+    def slow_verify(password, password_hash):  # blocking, as bcrypt is
+        with lock:
+            inside[0] += 1
+        time.sleep(0.3)
+        with lock:
+            inside[0] -= 1
+        return verify_password(password, password_hash)
+
+    _, challenge = pkce()
+    async with stack.browser() as a, stack.browser() as b, stack.browser() as other:
+        pages = [await password_page(a, authorize_params(challenge)), await password_page(b, authorize_params(challenge))]
+        monkeypatch.setattr(endpoints, "verify_password", slow_verify)
+
+        async def cheap() -> float:
+            deadline = time.perf_counter() + 2
+            while inside[0] == 0:  # wait until a password check is running (never seen if it holds the loop)
+                assert time.perf_counter() < deadline, "the event loop never ran while a password was checked"
+                await asyncio.sleep(0.005)
+            t = time.perf_counter()
+            r = await other.get("/idp/.well-known/openid-configuration")
+            assert r.status_code == 200
+            return time.perf_counter() - t
+
+        ra, rb, took = await asyncio.gather(submit(a, pages[0], "cal", PASSWORD["cal"]),
+                                            submit(b, pages[1], "ava", PASSWORD["ava"]), cheap())
+    assert took < 0.1, took  # deny: not held behind the two checks
+    assert ra.status_code == rb.status_code == 302 and "code" in query(ra) and "code" in query(rb)  # admit
 
 
 async def test_every_failure_says_the_same_and_is_logged_with_its_reason(stack, caplog):
