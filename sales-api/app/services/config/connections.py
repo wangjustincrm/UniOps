@@ -33,7 +33,10 @@ from app.schemas.connections import (
 )
 from app.services.intake.cycle import window_of
 from app.services.intake.intake import ConnectionSnapshot
-from app.services.system.problems import AMAZON_AUTH_FAILED, SFTP_AUTH_FAILED
+from app.services.system.problems import AMAZON_AUTH_FAILED, SFTP_AUTH_FAILED, SHOPIFY_AUTH_FAILED
+
+# The task a refused login raised, by kind (the payment gateways latch without one): cleared with the latch.
+AUTH_PROBLEM = {"SFTP": SFTP_AUTH_FAILED, "SHOPIFY": SHOPIFY_AUTH_FAILED, "AMAZON": AMAZON_AUTH_FAILED}
 from app.services.config.settings import (
     ACK_TIMEOUT_MINUTES, EDI_CONNECTION_ID, INVOICE_CONNECTION_ID, INVOICE_INTERNAL_EMAILS,
     OPERATOR_USER_ID, SCHEDULER_PAUSED, SETTINGS, automatic_runs_on,
@@ -282,8 +285,8 @@ class ConnectionService(CrudService[Connection, ConnectionRead, ConnectionCreate
         entity.auth_failed_at = None
         entity.auth_failed_reason = None
         await self.uow.session.flush()
-        await tasks.resolve_problem(self.uow.session, AMAZON_AUTH_FAILED if entity.kind == "AMAZON" else SFTP_AUTH_FAILED,
-                                    entity.id, by=self.uow.actor.user_id)
+        if (event := AUTH_PROBLEM.get(entity.kind)) is not None:
+            await tasks.resolve_problem(self.uow.session, event, entity.id, by=self.uow.actor.user_id)
         return await self._read_one(entity)
 
 

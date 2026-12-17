@@ -406,6 +406,26 @@ async def test_ac48_a_refused_login_is_reported_once_and_not_retried_until_clear
     assert env.fake.count("list") == 2  # tried again once cleared
 
 
+@pytest.mark.parametrize(("kind", "event"), [("SHOPIFY", "shopify_auth_failed"), ("AMAZON", "amazon_auth_failed")])
+async def test_clearing_a_store_latch_completes_its_login_task(env, kind, event):
+    """Each kind's refused-login task closes with the latch, not only the SFTP one."""
+    from app.services.config.connections import ConnectionService
+    from app.services.system.problems import problem
+    c = await env.add_conn(name=f"{kind.lower()}-store", kind=kind)
+    async with env.factory(SYSTEM_ACTOR) as uow:
+        row = await uow.session.get(Connection, c.id)
+        row.auth_failed_at, row.auth_failed_reason = NOW, "login refused"
+        await env.tasks.raise_problem(uow.session, event, c.id, problem(event, "login refused", "x", urgent=True))
+        await uow.commit()
+    op = SimpleNamespace(user_id=uuid.uuid4(), name="Op", role="sales_operator", is_system=False)
+    async with env.factory(op) as uow:
+        await ConnectionService(uow).clear_latch(c.id, env.tasks)
+        await uow.commit()
+    [task] = await env.q("SELECT is_completed FROM tasks WHERE type = :t", t=f"sales_{event}")
+    assert task["is_completed"] is True
+    assert (await env.snap(c.id)).auth_failed_at is None
+
+
 async def test_a_refused_login_mid_pass_latches_and_balances(env):
     c = await env.add_conn()
     env.fake.files.update({"/in/a.945": x12("945", "000000001"), "/in/b.945": x12("945", "000000002")})
