@@ -155,7 +155,7 @@ class PartnerCodeRepository(Repository[ItemPartnerCode]):
     model = ItemPartnerCode
     refs = {"item_code": Ref("sales.item")}
     search_fields = ("partner_code", "buyer_part", "item_code")
-    list_fields = ("partner_code", "buyer_part", "item_code", "created_at", "updated_at")
+    list_fields = ("partner_code", "buyer_part", "item_code", "unit", "created_at", "updated_at")
     default_sort = ("partner_code", "buyer_part")
     groupable = ("partner_code", "item_code")
     presets = (Preset("all", "All"),)
@@ -171,16 +171,29 @@ class PartnerCodeService(CrudService[ItemPartnerCode, PartnerCodeRead, PartnerCo
     resource = Resource(path="/config/partner-codes", tags=("partner-codes",), history=True)
     write_permission = CONFIG
     csv_key = ("partner_code", "buyer_part")
-    csv_columns = ("partner_code", "buyer_part", "item_code")
+    csv_columns = ("partner_code", "buyer_part", "item_code", "unit")
     unique_constraints = {"uq_sales_item_partner_codes_partner_part": ("partner_code.taken", "buyer_part")}
 
     async def validate_create(self, data: PartnerCodeCreate) -> None:
         s = self.uow.session
         await _require(s, Partner, Partner.code, data.partner_code, "partner_code", "partner")
         await _require(s, Item, Item.item_code, data.item_code, "item_code", "item")
+        await _require_unit(s, data.item_code, data.unit)
 
     async def before_update(self, entity: ItemPartnerCode, changes: dict[str, Any]) -> None:
         await _require(self.uow.session, Item, Item.item_code, changes.get("item_code"), "item_code", "item")
+        if "item_code" in changes or "unit" in changes:
+            await _require_unit(self.uow.session, changes.get("item_code", entity.item_code), changes.get("unit", entity.unit))
+
+
+async def _require_unit(session, item_code: str, unit: str | None) -> None:
+    """A partner code's unit is one of its item's units (EA always is): never a factor guessed later."""
+    if unit is None or unit == "EA":
+        return
+    found = (await session.execute(select(ItemUnit.id).where(ItemUnit.item_code == item_code, ItemUnit.unit == unit,
+                                                             ItemUnit.active.is_(True)))).scalar_one_or_none()
+    if found is None:
+        raise InvalidInput("partner_code.unit_unknown", f"item {item_code} has no unit {unit}", {"field": "unit"})
 
 
 _ADDRESS = ("address1", "city", "province", "zip")

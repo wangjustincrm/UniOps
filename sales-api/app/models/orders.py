@@ -25,7 +25,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, aliased, column_property, mapped_column, undefer_group
 
 from app.db.base import Base
-from app.domain.orders import HOLD_REASONS, LINE_STATUSES, SOURCE_TYPES
+from app.domain.orders import FULFILLED_BY, HOLD_REASONS, LINE_STATUSES, SOURCE_TYPES
 from app.domain.status import FULFILLMENT, INVOICE, Fulfillment, Invoice
 from app.models.config import Connection, Partner, one_of
 from app.platform.clock import business_time_sql
@@ -48,6 +48,7 @@ class Order(Record, Classified, Audited, Versioned, Base, record_type="sales.ord
         one_of("fulfillment_status", tuple(s.value for s in Fulfillment), "ck_sales_orders_fulfillment_status"),
         one_of("invoice_status", tuple(s.value for s in Invoice), "ck_sales_orders_invoice_status"),
         one_of("hold_reason", HOLD_REASONS, "ck_sales_orders_hold_reason"),
+        one_of("fulfilled_by", FULFILLED_BY, "ck_sales_orders_fulfilled_by"),
         Index("ix_sales_orders_fulfillment_status", "fulfillment_status"),
         # The Order ref (A.3 source reference), unique (sales15).
         Index("uq_sales_orders_source_reference", "source_reference", unique=True,
@@ -121,6 +122,8 @@ class Order(Record, Classified, Audited, Versioned, Base, record_type="sales.ord
     finance_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     shopify_fulfillment_status: Mapped[str | None] = mapped_column(String(30), nullable=True)
     shopify_fulfillment_id: Mapped[str | None] = mapped_column(String(40), nullable=True)  # AC-OB-72
+    # sales40: who ships it (app/domain/orders.FULFILLED_BY). NULL: our warehouse through the 940; AMAZON: Amazon (FBA).
+    fulfilled_by: Mapped[str | None] = mapped_column(String(20), nullable=True)
     warehouse_order_number_received: Mapped[str | None] = mapped_column(String(40), nullable=True)  # FR-OB-28
     zoho_order_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
     # sales35 (user 2026-11-19 / 11-23): Payment — Settled by hand by a finance user (sales.settle): the date the money

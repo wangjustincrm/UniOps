@@ -80,6 +80,7 @@ class GatewayTransaction(Record, Audited, Base, record_type="sales.gateway_trans
         Index("uq_sales_gateway_transactions_payment", "payment_row_id", unique=True,
               postgresql_where=text("payment_row_id IS NOT NULL")),
         Index("ix_sales_gateway_transactions_settlement", "settlement_id"),
+        Index("ix_sales_gateway_transactions_order", "order_id"),
         Index("ix_sales_gateway_transactions_submitted_at", "submitted_at"),
     )
 
@@ -100,6 +101,8 @@ class GatewayTransaction(Record, Audited, Base, record_type="sales.gateway_trans
     ref_external_id: Mapped[str | None] = mapped_column(String(64), nullable=True)  # a refund's original transaction
     details_read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     payment_row_id: Mapped[int | None] = mapped_column(ForeignKey("sales_order_payments.id"), nullable=True)
+    # sales40: a gateway that names the order itself (Amazon's order-id): the order, with match_method ORDER_ID.
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("sales_orders.id"), nullable=True)
     match_method: Mapped[str | None] = mapped_column(String(20), nullable=True)
     matched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     raw: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)

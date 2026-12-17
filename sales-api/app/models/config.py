@@ -23,7 +23,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 from app.domain.config import (
-    AFTER_READ, CHANNELS, CONNECTION_KINDS, INVOICE_METHODS, NOTIFICATION_CHANNELS,
+    AFTER_READ, CHANNELS, CONNECTION_KINDS, INVOICE_METHODS, NOTIFICATION_CHANNELS, STORE_KINDS,
     SENDING_MODES, SETTLEMENT_MODES, WAREHOUSE_ROLES,
 )
 from app.platform.entities import Audited, Deactivatable, Versioned
@@ -118,6 +118,9 @@ class ItemPartnerCode(Record, Audited, Versioned, Base, record_type="sales.item_
     buyer_part: Mapped[str] = mapped_column(String(100), nullable=False)
     item_code: Mapped[str] = mapped_column(
         String(50), ForeignKey("sales_items.item_code"), nullable=False)
+    # sales40: the unit this code is sold in (Amazon's case-of-6 listing: CASE), used when the order's line names no
+    # unit itself — an 850's UOM always wins. Empty: the line's own unit.
+    unit: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
 
 class DcRouting(Record, Audited, Versioned, Deactivatable, Base, record_type="sales.dc_routing", label="Partner location",
@@ -174,7 +177,8 @@ class Connection(Record, Audited, Versioned, Deactivatable, Base, record_type="s
         one_of("after_read", AFTER_READ, "ck_sales_connections_after_read"),
         # The store's orders belong to one partner; an SFTP channel's partner
         # comes from each file's content (850 TradingPartner). sales04.
-        CheckConstraint("kind = 'SHOPIFY' OR partner_code IS NULL", name="ck_sales_connections_partner_shopify_only"),
+        CheckConstraint("kind IN (" + ", ".join(f"'{k}'" for k in STORE_KINDS) + ") OR partner_code IS NULL",
+                        name="ck_sales_connections_partner_store_only"),
         CheckConstraint("page_size IS NULL OR page_size BETWEEN 1 AND 250", name="ck_sales_connections_page_size"),
         CheckConstraint("schedule_minutes >= 1", name="ck_sales_connections_schedule_minutes"),
         CheckConstraint("(active_from IS NULL) = (active_to IS NULL)", name="ck_sales_connections_active_window"),

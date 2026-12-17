@@ -12,8 +12,8 @@ from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Fie
 
 from app.schemas.common import not_excel_number
 
-Channel = Literal["SHOPIFY", "TRUECOMMERCE", "MANUAL"]
-SettlementMode = Literal["PREPAID", "INVOICE"]
+Channel = Literal["SHOPIFY", "TRUECOMMERCE", "MANUAL", "AMAZON"]
+SettlementMode = Literal["PREPAID", "INVOICE", "MARKETPLACE"]
 SendingMode = Literal["AUTOMATIC", "MANUAL"]
 InvoiceMethod = Literal["810_JSON", "EMAIL", "NONE"]
 

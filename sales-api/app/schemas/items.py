@@ -102,13 +102,16 @@ class PartnerCodeCreate(BaseModel):
     partner_code: Code
     buyer_part: BuyerPart
     item_code: Code
+    # The unit this code is sold in (sales40: Amazon's case-of-6 listing → CASE); empty: the order line's own unit.
+    unit: UnitName | None = None
 
 
 class PartnerCodeUpdate(BaseModel):
-    """The partner and buyer part are the key; only the item changes."""
+    """The partner and buyer part are the key; the item and its unit change."""
     model_config = ConfigDict(extra="forbid")
 
     item_code: Code = None  # type: ignore[assignment]
+    unit: UnitName | None = None
 
 
 class PartnerCodeRead(BaseModel):
@@ -118,6 +121,7 @@ class PartnerCodeRead(BaseModel):
     partner_code: str
     buyer_part: str
     item_code: str
+    unit: str | None = None
     version: int
     created_at: datetime
     created_by_name: str

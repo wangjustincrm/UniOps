@@ -5,8 +5,8 @@ which direction; `kind_of` / `settled_of` turn them into the one shape every gat
 """
 from __future__ import annotations
 
-GATEWAYS = ("AUTHORIZE_NET", "PAYPAL")
-LABELS = {"AUTHORIZE_NET": "Authorize.Net", "PAYPAL": "PayPal"}  # as Finance says it (the Method column)
+GATEWAYS = ("AUTHORIZE_NET", "PAYPAL", "AMAZON")
+LABELS = {"AUTHORIZE_NET": "Authorize.Net", "PAYPAL": "PayPal", "AMAZON": "Amazon"}  # as Finance says it (the Method column)
 # Shopify's names of the gateways we read (OrderPayment.gateway, lower-cased); any other (AlphaPay, a gift card…) is not ours.
 # authorize_net: the store's Authorize.Net before 2025-09-18 (the same account; its payments are matched and settled alike).
 SHOPIFY_GATEWAYS = ("authorize.net", "authorize_net", "paypal")
@@ -15,10 +15,11 @@ PAYPAL_IN_BALANCE = "In PayPal balance"
 TX_KINDS = ("sale", "refund", "void", "other")
 # How a gateway transaction was found to be a Shopify payment, strongest first. AMOUNT_TIME is a
 # probable match only (same amount, same kind, within minutes, the only candidate).
-MATCH_METHODS = ("TRANSACTION_ID", "SHOPIFY_PAYMENT_ID", "ORDER_NUMBER", "AMOUNT_TIME")
+# ORDER_ID (Amazon, sales40): the gateway names the order itself (its amazon-order-id): linked to the order, no payment.
+MATCH_METHODS = ("TRANSACTION_ID", "SHOPIFY_PAYMENT_ID", "ORDER_NUMBER", "AMOUNT_TIME", "ORDER_ID")
 # A match by a key the gateway gives (its id, Shopify's payment id, the order number): an order's payment may name its
 # gateway transaction and settlement (item 41). AMOUNT_TIME is probable only: never named, never linked.
-EXACT_MATCH_METHODS = ("TRANSACTION_ID", "SHOPIFY_PAYMENT_ID", "ORDER_NUMBER")
+EXACT_MATCH_METHODS = ("TRANSACTION_ID", "SHOPIFY_PAYMENT_ID", "ORDER_NUMBER", "ORDER_ID")
 PROBABLE = frozenset({"AMOUNT_TIME"})
 
 # Authorize.Net: money taken from the card / given back, once settled.
