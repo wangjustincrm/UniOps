@@ -8,11 +8,17 @@ in PEM that dev.sh makes, mode 600, never in git, never logged.
 The demo's own sign-in (the base's OidcClient) talks to the provider in process, through the app itself: no network,
 no certificate between the two (the browser still goes through https, the only way the __Host- cookies work).
 
+DEMO_IDP_EXTRA_CLIENTS (opt-in, the conformance run only; dev.sh's `up` never sets it): more clients, as JSON
+`[{"client_id", "name", "secret", "redirect_uris": [...]}]`, under the same rules as the demo's own (the secret kept
+as its SHA-256, client_secret_basic, exact https redirect URIs). Anything malformed refuses to start: no client is
+registered from a value that is partly wrong.
+
 Each seeded person is bound to the provider's subject for them, their `identity_users.user_id` (`seed_sign_in`), and
 gets the password dev.sh wrote into .devstack/users.txt (DEMO_PASSWORDS_FILE: `login email password` per line).
 """
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 
 import httpx
@@ -34,12 +40,35 @@ def client_id(env: Mapping[str, str]) -> str:
     return env.get("DEMO_OIDC_CLIENT_ID") or DEFAULT_CLIENT_ID
 
 
+def extra_clients(env: Mapping[str, str]) -> tuple[ProviderClient, ...]:
+    """DEMO_IDP_EXTRA_CLIENTS, all or nothing (a ValueError names what is wrong, never a secret)."""
+    raw = env.get("DEMO_IDP_EXTRA_CLIENTS")
+    if not raw:
+        return ()
+    try:
+        items = json.loads(raw)
+    except ValueError:
+        raise ValueError("DEMO_IDP_EXTRA_CLIENTS is not JSON") from None
+    if not isinstance(items, list) or not items:
+        raise ValueError("DEMO_IDP_EXTRA_CLIENTS must be a non-empty JSON list")
+    out = []
+    for i, c in enumerate(items):
+        if not isinstance(c, dict) or set(c) != {"client_id", "name", "secret", "redirect_uris"}:
+            raise ValueError(f"DEMO_IDP_EXTRA_CLIENTS[{i}]: exactly client_id, name, secret, redirect_uris")
+        if not all(isinstance(c[k], str) and c[k] for k in ("client_id", "name", "secret")) \
+                or not isinstance(c["redirect_uris"], list) or not all(isinstance(u, str) for u in c["redirect_uris"]):
+            raise ValueError(f"DEMO_IDP_EXTRA_CLIENTS[{i}]: client_id, name and secret are text, redirect_uris a list")
+        out.append(ProviderClient(client_id=c["client_id"], name=c["name"], secret_hash=secret_hash(c["secret"]),
+                                  redirect_uris=tuple(c["redirect_uris"])))  # its own checks: https, exact, …
+    return tuple(out)
+
+
 def provider(env: Mapping[str, str], key: SigningKey | None = None) -> IdentityProvider:
     """`key`: the tests' (else DEMO_IDP_KEY_FILE, refused unless mode 600)."""
     demo = ProviderClient(client_id=client_id(env), name="UniOps Base demo",
                           secret_hash=secret_hash(env["DEMO_OIDC_CLIENT_SECRET"]),
                           redirect_uris=(f"{base_url(env)}/auth/callback",))
-    return IdentityProvider(ProviderSettings(issuer=issuer(env), clients=(demo,),
+    return IdentityProvider(ProviderSettings(issuer=issuer(env), clients=(demo, *extra_clients(env)),
                                              key=key or SigningKey.from_file(env["DEMO_IDP_KEY_FILE"])))
 
 

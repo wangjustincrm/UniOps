@@ -318,6 +318,62 @@ async def test_the_provider_session_is_its_own_and_signing_out_of_the_demo_keeps
         assert r.headers["location"].startswith(f"{BASE}/auth/callback?code=")  # no page: the provider's session
 
 
+CONFORMANCE = {"client_id": "conformance", "name": "Conformance", "secret": "a-conformance-secret",
+               "redirect_uris": ["https://localhost.emobix.co.uk:8443/test/a/uniops/callback"]}
+
+
+def test_extra_clients_are_opt_in_all_or_nothing():
+    import json
+    import pytest
+    env = environ()
+    assert [c.client_id for c in build(URL, env, idp_key=KEY).provider.settings.clients] == ["uniops-demo"]  # off
+    bad = [CONFORMANCE, {**CONFORMANCE, "client_id": "two", "redirect_uris": ["http://plain.test/cb"]}]
+    for value in ("not json", "[]", "{}", json.dumps([{**CONFORMANCE, "extra": 1}]),
+                  json.dumps([{**CONFORMANCE, "secret": ""}]), json.dumps([{**CONFORMANCE, "redirect_uris": "x"}]),
+                  json.dumps(bad), json.dumps([CONFORMANCE, CONFORMANCE])):
+        with pytest.raises(ValueError) as e:  # deny: refuses to start, nothing registered
+            build(URL, {**env, "DEMO_IDP_EXTRA_CLIENTS": value}, idp_key=KEY)
+        assert CONFORMANCE["secret"] not in str(e.value)
+
+
+async def test_an_extra_client_signs_in_under_the_same_rules(stack):
+    import base64
+    import hashlib
+    import json
+    import secrets as pysecrets
+    app = build(URL, {**environ(), "DEMO_IDP_EXTRA_CLIENTS": json.dumps([CONFORMANCE])}, idp_key=KEY)
+    try:
+        extra = app.provider.clients["conformance"]
+        assert CONFORMANCE["secret"] not in repr(extra)
+        assert extra.secret_hash == hashlib.sha256(CONFORMANCE["secret"].encode()).hexdigest()
+        callback = CONFORMANCE["redirect_uris"][0]
+        verifier = pysecrets.token_urlsafe(48)
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+        params = {"response_type": "code", "client_id": "conformance", "scope": "openid", "state": "s",
+                  "nonce": "n", "code_challenge": challenge, "code_challenge_method": "S256"}
+        async with AsyncClient(transport=ASGITransport(app=app.create(), raise_app_exceptions=False,
+                                                       client=(INTRANET, 50000)), base_url=BASE) as http:
+            r = await http.get("/idp/authorize", params={**params, "redirect_uri": callback + "/x"})
+            assert r.status_code == 400  # deny: not its exact redirect URI
+            r = await http.get("/idp/authorize", params={**params, "redirect_uri": callback})
+            page = (await http.get(r.headers["location"])).text
+            form = {n: html.unescape(v) for n, v in re.findall(r"name='(csrf|authorize)' value='([^']*)'", page)}
+            r = await http.post("/idp/login", data={**form, "login": "ray", "password": PASSWORDS["ray"]},
+                                headers={"Origin": BASE})
+            assert r.headers["location"].startswith(callback + "?")
+            code_ = parse_qs(urlsplit(r.headers["location"]).query)["code"][0]
+            form = {"grant_type": "authorization_code", "code": code_, "redirect_uri": callback,
+                    "code_verifier": verifier}
+            r = await http.post("/idp/token", data={**form, "client_id": "conformance",
+                                                    "client_secret": CONFORMANCE["secret"]})
+            assert r.status_code == 401  # deny: client_secret_post
+            auth = base64.b64encode(f"conformance:{CONFORMANCE['secret']}".encode()).decode()
+            r = await http.post("/idp/token", data=form, headers={"Authorization": f"Basic {auth}"})
+            assert r.status_code == 200 and "id_token" in r.json()  # admit: basic, the same code
+    finally:
+        await app.engine.dispose()
+
+
 async def test_with_the_sign_in_there_is_no_people_list(stack):
     """The dev header's people list (dev_identity.py) is not mounted with the sign-in: nobody is listed unasked."""
     async with stack.browser() as http:
