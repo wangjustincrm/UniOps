@@ -1,0 +1,342 @@
+# UniOps as its own OpenID provider (design note r1, no code)
+
+Status: **draft for the user.** No provider code until the user approves. Branch `feat/base-demo`.
+
+Decided so far:
+- **OIDC sign-in: yes.** P1.3 is approved and built: the base's server sign-in, `uniops_base.identity.sign_in` and
+  `oidc.py`.
+- **Dex: no** (2026-12-17). UniOps' own identity becomes the OpenID provider.
+- Until it exists, the demo uses its dev header again (ae1f5afc9).
+
+This note says how the provider is built: what it reuses from today's identity-api, what it adds, and how the modules
+that take identity-api's token move over.
+
+Everything about today's system is read from `origin/main` at d27d52307 (2026-12-17) with `git show`. Nothing was run
+against a live system.
+
+## 1. What UniOps does today
+
+| Part | Today (origin/main) | Where |
+|---|---|---|
+| Who signs in | The `users` table in the EPMS database (`email`, `hashed_password`, `is_active`, `role`, `must_change_password`, `password_changed_at`, `mfa_enabled`, `mfa_secret`) | `identity-api/app/models/user.py`, a copy of epms-api's |
+| Password hashing | bcrypt through passlib (`passlib==1.7.4`, `bcrypt==4.0.1` pinned) | `app/core/security.py` |
+| Second step | **An emailed 6-digit code**, not TOTP. It is kept in Redis for 10 minutes, and resend is allowed after 60 s. It is on for everyone unless the company config turns it off. `mfa_secret` exists but nothing uses it. | `api/v1/auth.py` `login`, `mfa_challenge`, `mfa_resend` |
+| Lockout | **None.** No failure counter, no lock, and no limit on tries at the emailed code. | — |
+| Password reset | **No self-service.** An administrator types a new password (EPMS Users) or imports people from the ERP; both set `must_change_password`. | `epms-api/app/api/v1/users.py` |
+| Password expiry | A company policy: an expired password sets `must_change_password`, and Portal forces a change before anything else. | `auth.py` `_password_expired`, Portal `ForcePasswordChangePage` |
+| Tokens | One HS256 secret (`JWT_SECRET_KEY`) shared by every API: the access token lasts 8 h (`sub` = user id, `role`); the refresh token lasts 7 days, with a Redis blacklist on use and on logout. 20 services read the secret through `api-common` in `docker-compose.prod.yml`. | `core/security.py`, `core/config.py` |
+| Getting into a module | Portal keeps both tokens in `localStorage` (`portal-auth`). A module whose token ran out sends the person to `portal…?returnUrl=…`; Portal's `ReturnUrlGate` sends them back with `#__session=<both tokens>` in the address; the module keeps them in its own `localStorage`. Every module has its own origin (`epms.`, `oa.`, `vms.`, `booking.`, `finance.`, `mrp.`, `inventory.`) and its own API host. | `portal/src/App.tsx`, `portal/src/lib/api.ts`, each `AppLayout.tsx` |
+| Audit | `audit_log` rows for `login`, `login_failed`, `mfa_failed`, `password_changed`, `password_expired`, and MFA on/off (FIN-AUD-001: append-only, kept for 6 years or more) | `auth.py` `_audit` |
+
+### 1.1 What the provider reuses
+
+- **The people and their passwords as they are.** User ids stay the same: today's `sub`, the `users.id` UUID, stays
+  the subject, so nothing a module stored about a person changes.
+- **The bcrypt hashes**, verified as they are. Nobody has to choose a new password because of the move.
+- **The emailed code** as the second step people already know, and the company's switch for it.
+- **The password-expiry policy** and **"must change password"**.
+- **The audit events**, under the same names where they mean the same thing (§9).
+- **Portal's `safeReturnUrl` rule** (only our own origins), which becomes the provider's exact `redirect_uri` match.
+
+### 1.2 What it does not carry over
+
+- **Tokens in the page.** Today they sit in `localStorage`, travel in the address (`#__session=`) and can be read by
+  any script on any module. With the provider, no browser ever holds a token (P1.3 §1–§2).
+- **One shared signing secret.** Today any of the 20 services that hold it can mint a token for anyone. The provider
+  signs with a private key only it holds; modules verify with the public key (JWKS).
+- **The emailed code written to the log when mail fails** (`logger.warning("SMTP unavailable — OTP for …")`). A code
+  never goes to a log.
+- **Unlimited tries** at the password and at the code (§5.3).
+- **One fixed initial password for imported and new people** (`INITIAL_PASSWORD`, a literal in epms-api's config; its
+  comment says the EPMS frontend has it too). Anyone who knows it can sign in as any of those people who have not
+  changed it yet; only the emailed code stands in the way. The provider gives new people a one-time set-password link
+  instead (§5.4). *Today's value is a production matter, outside this note: see Q6.*
+- Public self-registration was already removed on main (a201502ad, SEC-001). The provider has none.
+
+## 2. The shape
+
+```
+              browser
+   ┌──────────────┼─────────────────────┐
+   │ module A     │ module B            │  provider (UniOps identity)
+   │ page + /api  │ page + /api         │  /authorize  /token  /userinfo  /jwks
+   │ __Host-session cookie (P1.3)        │  /end_session  sign-in page
+   │              │                     │  __Host-idp cookie (its own session)
+   └── OIDC client (base OidcSignIn) ───┘
+        code + PKCE → server-side exchange (internal network)
+        back-channel logout ← provider (internal network)
+```
+
+- **The provider is a base module**, `uniops_base.identity.provider`. One application mounts it:
+  - in production, the identity service, rebuilt on the base at its own host (Q2);
+  - in the demo, the demo app itself (§12).
+- **Every module stays an ordinary OIDC client** through the P1.3 sign-in it already has. The module that hosts the
+  provider is a client of it too.
+- **Single sign-on falls out of the provider's own cookie:**
+  - Module B's "Sign in" goes to `/authorize`.
+  - The provider sees its live session and answers at once, without a password.
+  - No cookie is shared between hosts, and nothing travels in the address but a one-time code.
+- **The base keeps its rule:** it stores who someone is (`identity_users`). The new credentials table (§5) belongs to
+  the provider module only; a module that does not host the provider never reads it.
+
+## 3. The protocol, and nothing more
+
+| Endpoint | Rules |
+|---|---|
+| `GET /.well-known/openid-configuration` | Discovery. It lists only what is offered below. |
+| `GET /jwks` | The public keys: the current one, the next, and the previous until its last ID token has expired (§8). |
+| `GET /authorize` | **Code flow only** (`response_type=code`). **PKCE S256 required** (`plain` refused). `redirect_uri` must **exactly** equal one registered for the client. `state` and `nonce` are required. `prompt=none` and `prompt=login`, `max_age` honoured. An error before the redirect URI is known gives the provider's own error page and never a redirect. The response carries `iss` (RFC 9207). |
+| `POST /token` | `authorization_code` only. The client authenticates with `client_secret_basic` (our client's method). The code lasts 60 s, works once (a second use revokes what the first gave), and is bound to the client, the redirect URI and the PKCE challenge. It returns an ID token (5 min, RS256, `sub`, `sid`, `auth_time`, `amr`, `nonce`) and an access token for `/userinfo` only. **No refresh tokens** (§6). |
+| `GET /userinfo` | `sub`, `name`, `email`. Nothing about roles: what a person may do stays in each module (P1.1). |
+| `GET /end_session` | RP-initiated logout: `id_token_hint` and a registered `post_logout_redirect_uri` (§7). |
+
+**Not offered:**
+- implicit, hybrid, password or client-credentials grants;
+- dynamic client registration;
+- a consent screen;
+- `request` objects;
+- front-channel logout.
+
+Each of these can come later with its own note.
+
+## 4. Clients: first-party only
+
+- **One client per module**, declared in the hosting application's configuration (not in the database, not through a
+  screen).
+- **Each declaration has:**
+  - `client_id`;
+  - the exact `redirect_uris`;
+  - the `post_logout_redirect_uris`;
+  - the `backchannel_logout_uri`;
+  - the secret.
+- **The secret** comes from the environment (by name, as dev.sh does today) and is stored only as a hash.
+- **No consent:** every client is ours, and the person is told what they sign in to (the client's display name on the
+  sign-in page).
+- **An unknown client, a wrong secret or an unregistered redirect URI** is refused and goes to the security log (§9).
+
+## 5. The sign-in page: password, second step, lockout, reset
+
+The page is the provider's own, on its host: a small server-rendered page with the base's look (Q8). It runs no
+script that could read a token, because there is none to read.
+
+### 5.1 Password
+
+- **A new table, `identity_credentials`** (user id, password hash, `must_change`, `changed_at`, second-step settings,
+  failure counter, lock columns). `identity_users` itself does not change.
+- **Hashes:** bcrypt, with the `bcrypt` library directly (passlib is unmaintained). Imported hashes verify as they are
+  (Q9).
+- **An unknown email** still costs one bcrypt check, and every failure says the same thing: "Email or password is
+  wrong". The page never tells whether an account exists.
+- **"Must change"** and **expiry** work as today: after the password, the provider asks for a new one before it lets
+  the person in.
+
+### 5.2 Second step
+
+- **The emailed 6-digit code, as today** (Q3), with these changes:
+  - kept **hashed** in the database instead of Redis (the base has no Redis);
+  - **5 tries per code**, used once, lasting 10 minutes;
+  - resend after 60 s, at most 5 an hour.
+- **The company switch** decides who gets the second step, as today.
+- **TOTP** (an authenticator app) can come later as a choice per person (`amr` then says `otp`).
+
+### 5.3 Lockout
+
+Today there is none. P1.1b Q1 ("Unlock") was deferred to P1.3, and P1.3 §8 gave it to the provider. With UniOps as
+the provider, it comes back here:
+
+- **10 failures in 15 minutes** (wrong password or wrong code) lock the account for **15 minutes**, and it then
+  unlocks by itself (Q4). The screen says "Too many attempts. Try again later or ask an administrator", the same words
+  for every account.
+- **Per address:** a separate limit on failures, so one machine cannot lock many people in a row.
+- **Unlock now**, as P1.1b drafted it:
+  - key `identity.users.unlock`;
+  - rule R13: not yourself, and the target's keys ⊆ yours;
+  - an **Unlock** row action on Users.
+  
+  The lock columns go on `identity_credentials`, not on `identity_users`.
+- **A deactivated person** is refused at the password step, as at every module (P1.3).
+
+### 5.4 Reset and first password
+
+- **A one-time link instead of a typed or shared password.** It works once, lasts 30 minutes, and is stored as a hash
+  (the token pattern of `qr-one-time-tokens.md`).
+  - An administrator sends a "set your password" link.
+  - New and imported people get the same link instead of `INITIAL_PASSWORD`.
+- **"Forgot password"** on the sign-in page sends the same link to the email on file (Q5). The page always says "If
+  the address is known, a link is on its way".
+- **A completed reset** ends the person's provider sessions and signs them out of the modules (§7).
+
+## 6. Sessions: the provider's and each module's
+
+| | Provider session | Module session (P1.3, unchanged) |
+|---|---|---|
+| Cookie | `__Host-idp` on the provider's host | `__Host-session` on the module's host |
+| Kept | A server-side row with the cookie's hash only (P1.3's pattern) | The same |
+| Idle / absolute | **2 h / 12 h** (Q7) | 30 min / 12 h |
+| Ends at | Sign out, reset, lock by an administrator, deactivate, "Sign out everywhere" | Its own sign out, its timeouts, or the provider's back-channel message (§7) |
+
+- **No refresh tokens.** A module's session is server-side. When it ends, the module's "Sign in" goes back to
+  `/authorize`, which answers at once while the provider session lives.
+- **The ID token's `sid`** names the provider session. Each module keeps it on its own session row, so the provider
+  can name which module sessions to end.
+- **`auth_time` and `max_age`** let a module ask for a fresh password before something sensitive (e.g. starting
+  Login-as). This is offered, not used in the first slices.
+
+## 7. Signing out of every module
+
+- **Sign out in a module:**
+  1. The module ends its own session.
+  2. It sends the browser to `/end_session` with the ID token and its registered `post_logout_redirect_uri`.
+  3. The provider ends its session.
+  4. Server to server, the provider sends a **back-channel logout token** (a signed JWT with `sid` and the logout
+     event) to every module that had a session under that `sid`.
+  5. Each module ends those sessions.
+  
+  The other tabs and modules learn it at their next request (401 → "You have been signed out", P1.3 §6).
+- **"Sign out everywhere"** on a person (P1.3 slice 4), a reset, a lock by an administrator, or a deactivation: the
+  provider ends all their provider sessions and sends the back-channel message for each.
+- **Limit:** a module that is down when the message is sent keeps that session until its own idle timeout (30 min).
+  The provider tries again for a few minutes and logs each failure.
+- **Client side, in the base:** `OidcSignIn` gains `end_session` (P1.3 Q9 assumed the provider would have it) and a
+  `POST /auth/backchannel-logout` receiver that verifies the logout token like an ID token. Both are small and are
+  tested against the provider and against the fake provider used by the tests.
+
+## 8. Signing keys and rotation
+
+- **RS256** (our client accepts RS256, ES256 and PS256, so any of them works; RS256 is the most widely supported).
+- **Where the keys live:** the private keys are in the provider's database, encrypted with a key from the
+  environment (`IDENTITY_KEY_ENCRYPTION_KEY`). Only the provider's process reads them.
+- **The cycle:**
+  - The **next** key is published in `/jwks` at least a day before it signs.
+  - The **current** key signs.
+  - The **previous** key stays published until its last ID token has expired (minutes).
+- **Rotation runs by itself every 90 days**, and an administrator can rotate now (a security log event).
+- **Our client already copes:** it reads `/jwks` again when it meets an unknown `kid` (`oidc.py` `_key(refresh=True)`),
+  so a rotation needs no module change.
+
+## 9. Audit and security log
+
+**Every event goes to the base's security log** (append-only) **and** to the `uniops_base.identity.security` logger,
+as P1.3's do. **None ever contains** a password, a code, a token, a cookie, a link's secret, or a client secret.
+
+| Event | Details |
+|---|---|
+| `sign_in_succeeded` | client, `amr` (`pwd`, `pwd+email_code`), address |
+| `sign_in_failed` | reason: `bad_password`, `unknown_account`, `locked`, `inactive`, `code_wrong`, `code_expired` |
+| `code_sent` / `code_resend_refused` | — |
+| `account_locked` / `account_unlocked` | by the limit, or by whom (Unlock) |
+| `password_changed` / `password_expired` / `reset_link_sent` / `reset_completed` | who sent the link |
+| `provider_session_ended` | cause: `signed_out`, `idle`, `absolute`, `reset`, `locked`, `deactivated`, `everywhere` |
+| `backchannel_failed` | client, after the last try |
+| `client_refused` | unknown client, bad secret, unregistered redirect URI, PKCE missing or wrong, code reused |
+| `key_rotated` | by the schedule or by whom |
+
+- Today's FIN-AUD-001 names (`login`, `login_failed`, `password_changed` and so on) map onto these one to one. The
+  migration (§11) keeps the old rows where they are.
+
+## 10. Build or use a library
+
+| | A. Authlib's provider parts | B. Our own, on PyJWT + cryptography | C. idpy-oidc (the SATOSA family) | D. A product (Keycloak, Zitadel, node `oidc-provider`) |
+|---|---|---|---|---|
+| Maintained | Yes, active (BSD-3). One main maintainer. | By us | Yes, smaller community | Yes |
+| Gives us | The code grant with PKCE, the OpenID ID token with nonce, request checks, metadata, JWK sets (joserfc) | Exactly §3, nothing extra | A full provider, including logout and sessions | Everything, including the screens |
+| We still write | The sign-in page, sessions, second step, lockout, reset, key storage and rotation, back-channel logout, and **an adapter**: its provider side has Flask and Django integrations, not FastAPI. Its storage hooks are synchronous, and our database access is async. | All of §3 plus the same list | Its configuration, storage and page integration (synchronous, framework-specific) | Integration only. A new service to run and patch, with its own user store beside ours. |
+| Fit | Good for the protocol core. The async adapter is the risk. | Small surface (first-party, code + PKCE only); the risk is in the details | Heavy for first-party only | **Ruled out:** the user chose UniOps' own provider (as for Dex) |
+
+**Recommendation (Q1): A.**
+- **Start with a short spike:** discovery, authorize and token against our own `OidcClient`. If the async adapter
+  grows past a small, readable layer, switch to B and say so before building on.
+- **Either way, before we rely on it,** run the OpenID Foundation's conformance suite (open source, runs locally in
+  Docker) against the demo's provider, with the Basic OP profile limited to what §3 offers. Our own `OidcClient` is
+  the first consumer in the tests.
+
+## 11. Moving the modules that take identity-api's token
+
+The provider and identity-api run side by side for a while. The order:
+
+- **M0. The provider stands up beside identity-api.**
+  - **Credentials** (`hashed_password`, `must_change_password`, `password_changed_at`, `mfa_enabled`) are copied into
+    `identity_credentials` under the same user id.
+  - **Lockout** applies only to the provider's page.
+  - **No module changes.**
+  - The copy runs again until M1, so a password changed the old way still works; from M1 on, passwords change only in
+    the provider.
+- **M1. Portal signs in through the provider.**
+  - Portal's backend becomes an OIDC client.
+  - For the modules that still take the old token, Portal then mints today's HS256 access and refresh tokens and hands
+    them over as now (`#__session=`).
+  - **No legacy module changes.**
+  - From here, `/auth/login` on identity-api is closed: every sign-in passes the provider's lockout and second step.
+- **M2. Modules move one at a time** to the P1.3 sign-in (a server session, page and API on one origin).
+  - Modules built on the base first (Sales, HR, VMS as they move onto it); each needs only its client entry and its
+    environment.
+  - A legacy SPA with a separate API host needs its API served under its page's host (the edge proxy) first. That is
+    one small change per module, planned with its owner.
+- **M3. Retire the old path** once no module takes the HS256 token:
+  - remove identity-api's token endpoints, Portal's minting and `#__session=`;
+  - rotate `JWT_SECRET_KEY` one last time and remove it.
+
+**Calls between services** that carry today's token (the authz endpoints, approval-api) are not sign-ins. They keep
+working until their own note (P1.3 Q12: Bearer tokens later).
+
+## 12. The demo
+
+- **Same stack, no outside service:**
+  - The demo app mounts the provider at `https://<host>:5198/idp` and is its only client.
+  - The two cookies (`__Host-idp`, `__Host-session`) share the host under different names.
+  - The back-channel message goes to itself.
+- **https returns to dev.sh** (the throw-away CA of 2d23e86d3, without Dex).
+- **The seeded people get passwords** made once into `.devstack/users.txt` (never printed), as before.
+- **Mail:** the demo sends none. An emailed code or a reset link goes to a **dev-only outbox** that the page shows
+  only where the server says it has one (like the network picker) (Q10).
+- **Tests:** the demo's sign-in tests move from the fake provider to the real one in process, and the base keeps its
+  fake provider for the client's own tests.
+
+## 13. Slices (after the user's answers)
+
+1. **Protocol core.**
+   - The library spike (Q1) comes first.
+   - Discovery, JWKS (one key), authorize (S256, exact redirect), token, userinfo.
+   - Clients from configuration, the provider session, password only.
+   - The demo signs in through it (dev.sh https again).
+   - The conformance suite's basic run.
+2. **Second step and lockout.**
+   - The emailed code with the dev outbox.
+   - The limits of §5.3.
+   - Unlock (key, R13, row action).
+   - The §9 events.
+3. **Signing out everywhere.**
+   - `end_session` and back-channel logout (provider and base client).
+   - "Sign out everywhere", reset, lock and deactivate reaching every module.
+4. **Reset and first password:** the one-time links, "Forgot password", "must change" and expiry.
+5. **Key rotation:** the schedule, "rotate now", and a read-only screen of keys and clients.
+6. **The bridge for today's modules** (M0–M1, §11). It touches production modules and Portal, so it gets its own
+   approval and its own release plan.
+
+## 14. Questions (my recommendation first)
+
+- **Q1. Library?** **Authlib's provider parts, after a short spike**, with our own on PyJWT as the fallback (said
+  before building on); the conformance suite either way (§10).
+- **Q2. Where does the provider run in production?** **The identity service, rebuilt on the base, at its own host**
+  (the name is yours to choose). The alternative is inside Portal's application: one fewer service, but Portal's
+  releases would then carry sign-in.
+- **Q3. Second step?** **The emailed code as today** (hashed, 5 tries, no code in logs); TOTP later as a choice per
+  person. The alternative is TOTP now for administrators only.
+- **Q4. Lockout numbers?** **10 failures in 15 minutes → 15 minutes locked, then unlocked by itself; Unlock for
+  administrators now.** The alternative is a lock until an administrator unlocks: safer against guessing, but anyone
+  could lock out a colleague by typing wrong passwords.
+- **Q5. Reset?** **Administrators send a link, and "Forgot password" sends one too**, only to the email on file. The
+  alternative is administrators only, as today but with links.
+- **Q6. The shared initial password?** **The provider stops using it** (set-password links). Separately, and only if
+  you want it: today's value is in epms-api's config and, by its comment, in the EPMS frontend. Ask whoever owns EPMS
+  whether to change it and expire the accounts still on it. I have not touched it.
+- **Q7. Session lengths?** **Provider 2 h idle / 12 h absolute; modules unchanged (30 min / 12 h).** Trial values,
+  set per deployment.
+- **Q8. The sign-in page?** **Server-rendered on the provider's host** with the base's look. The alternative is a
+  base-ui page: more consistent, but script on the page that handles passwords and codes.
+- **Q9. Password hashes?** **bcrypt, through the `bcrypt` library**: today's hashes work, and there is no new
+  dependency. The alternative is argon2id, rehashing each person at their next sign-in.
+- **Q10. Mail in the demo?** **A dev-only outbox page**, shown only where the server has one. The alternative is
+  the second step off in the demo.
+- **Q11. Signing out of other modules?** **Back-channel logout** (§7). The alternative is to rely on short module
+  sessions only: simpler, but a signed-out person stays in other modules for up to 30 minutes.
