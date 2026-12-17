@@ -3,7 +3,7 @@ the previous period and the same period last year, and the weeks around it.
 
 What counts and how much, from app/services/system/sales_measures.py (the definitions Sales by group uses):
 - Orders neither Draft nor Cancelled; removed lines left out; historical orders (read from Zoho / Shopify) count.
-- Value: the goods value before shipping — online: the Shopify subtotal less refunded lines; other: the lines at the PO
+- Value: the goods value before shipping — online: the Shopify or Amazon subtotal less refunded lines (Amazon refunds: P2); other: the lines at the PO
   price. Per product, an order's value is split over its lines by their amount at the PO price (by their EA when the
   lines have no price), so the products add up to the order.
 - Units: EA ordered net of returns (`net_ordered_ea`), not EA shipped: the value is priced on the ordered quantity, an
@@ -49,7 +49,7 @@ from app.platform.clock import business_date_sql, clock
 from app.platform.errors import InvalidInput
 from app.platform.services import Service
 from app.services.system.sales_measures import (
-    NOT_COUNTED, ONLINE, counted, goods_value, line_counts, net_ordered_ea, order_lines, order_refunds, po_amount,
+    NOT_COUNTED, ONLINE, OWN_STORE, counted, goods_value, line_counts, net_ordered_ea, order_lines, order_refunds, po_amount,
 )
 
 READ = "sales.read"
@@ -197,11 +197,11 @@ class SalesOverview(Service):
         ids = select(base.c.id)
         lines = order_lines(ids)
         refunds = order_refunds(ids)
-        online = base.c.source_type == ONLINE
+        online = base.c.source_type.in_(OWN_STORE)  # the Online store section: our own store only (Amazon is not)
         node = aliased(CustomerNode)
         account = aliased(CustomerNode)
         account_id = cast(func.nullif(func.split_part(node.path, "/", 3), ""), Integer)
-        value = goods_value(online, base.c.subtotal, lines.c.po, refunds.c.refunded).cast(Numeric(16, 2))
+        value = goods_value(base.c.source_type.in_(ONLINE), base.c.subtotal, lines.c.po, refunds.c.refunded).cast(Numeric(16, 2))
         q = (select(base.c.id, base.c.day, base.c.currency, online.label("online"), base.c.customer_id, base.c.place_id,
                     base.c.partner_code, account.id.label("account_id"), account.name.label("account_name"),
                     Partner.name.label("partner_name"), value.label("value"), func.coalesce(lines.c.po, 0).label("po"))
@@ -227,7 +227,7 @@ class SalesOverview(Service):
         """Each buyer's first counted online order day, ever."""
         if not customers:
             return {}
-        q = (select(Order.customer_id, func.min(sale_day())).where(counted(), Order.source_type == ONLINE,
+        q = (select(Order.customer_id, func.min(sale_day())).where(counted(), Order.source_type.in_(OWN_STORE),
                                                                      Order.customer_id.in_(customers))
              .group_by(Order.customer_id))
         return dict((await self.s.execute(q)).all())

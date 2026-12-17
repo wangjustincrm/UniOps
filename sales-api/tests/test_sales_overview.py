@@ -7,6 +7,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import select as sa_select
 
 from app.models.customers import Customer
 from app.models.orders import Order, OrderLine
@@ -214,3 +215,39 @@ async def test_a_reader_is_admitted_one_without_sales_read_refused_and_a_bad_per
     assert r.status_code == 422 and r.json()["error"]["code"] == "overview.range"
     assert (await _read(shop, period="weekly")).status_code == 422
     assert (await _read(shop, period="custom", **{"from": "2026-05-01", "to": "2026-05-01"})).status_code == 200
+
+
+async def test_amazon_and_shopify_are_separate_channel_rows_and_amazon_is_not_the_online_store(shop, today):  # noqa: F811
+    """Amazon CA is filed by itself under Online D2C (core/customer_tree.CHANNELS): its own account node, so Home's
+    channel (the depth-2 node) shows it beside the Shopify store; its value is its subtotal; the Online store section
+    is our own store only (user 2026-12-17)."""
+    from app.models.config import Partner
+    from app.models.customers import CustomerNode
+    from app.services.config.customer_tree import file_order
+    await _order(shop, "shp", "SHOP", partner="SHOP", src="SHOPIFY", subtotal=Decimal("50.00"), lines=[("CF0092", 2, "25")])
+    async with shop.env.factory(SYSTEM_ACTOR) as u:
+        s = u.session
+        s.add(Partner(code="AmazonCA", name="Amazon CA", abbrev="AMZ", channel="AMAZON", settlement_mode="MARKETPLACE",
+                      sending_mode="AUTOMATIC", delay_minutes=0, invoice_method="NONE", dc_routing_required=False, version=1))
+        await s.flush()
+        o = Order(partner_code="AmazonCA", source_type="AMAZON", source_order_id="702-0000000-0000001", fulfillment_status="Shipped",
+                  invoice_status="Not Required", first_received_at=at("2026-12-14"), order_date=D("2026-12-14"), version=1,
+                  subtotal=Decimal("74.98"), currency="CAD", fulfilled_by="AMAZON",
+                  ship_to={"city": "Testville", "province": "ON", "zip": "A1A 1A1", "country": "CA"})
+        s.add(o)
+        await s.flush()
+        s.add(OrderLine(order_id=o.id, line_no=1, source={}, item_code="CF0092", ordered_qty=Decimal(2), qty_ea=2,
+                        unit_price=Decimal("39.99")))
+        filing = await file_order(s, o)
+        account = (await s.execute(sa_select(CustomerNode).where(CustomerNode.partner_code == "AmazonCA"))).scalar_one()
+        await u.commit()
+    assert account.kind == "account" and account.depth == 2 and account.parent_id == shop.ids["online-d2c"]
+    assert filing.customer_node_id != account.id  # filed deeper (province → city), counted at its account
+    body = (await _read(shop, period="this_week")).json()
+    amazon = _by(body["channels"], "key", f"node:{account.id}")
+    store = _by(body["channels"], "key", f"node:{shop.ids['SHOP']}")
+    assert amazon["name"] == "Amazon CA" and amazon["current"]["value"] == "74.98" and amazon["current"]["orders"] == 1
+    assert store["name"] == "Shop" and store["current"]["value"] == "50.00" and store["current"]["orders"] == 1
+    k = body["kpis"]["current"]
+    assert (k["sell_in"]["orders"], k["sell_in"]["value"]) == (2, "124.98")
+    assert (k["online"]["orders"], k["online"]["value"]) == (1, "50.00")  # the Online store: Shopify only

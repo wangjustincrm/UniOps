@@ -9,8 +9,9 @@ Both reports read these expressions, so a change of a definition changes both.
 - Ordered EA: what was ordered net of returns, per line max(qty_ea − returned_ea, 0) (`net_ordered_ea`): the quantity
   the goods value is priced on, known from the day the order arrives (shipped EA is 0 until the warehouse ships, and
   the Shopify history read from the store has no shipments).
-- Goods value, before shipping (`goods_value`): an online (Shopify) order's subtotal (Shopify's subtotal_price: after
-  discounts, before shipping and taxes) less its refunded lines; any other order's lines at the PO price (the Orders
+- Goods value, before shipping (`goods_value`): an online (Shopify, Amazon) order's subtotal (Shopify's subtotal_price;
+  Amazon's item prices less promotions: after discounts, before shipping and taxes) less its refunded lines (Amazon's
+  refunds are not subtracted yet: P2, user 2026-12-17); any other order's lines at the PO price (the Orders
   list's Total for an order without a source total) — so a retail order has its value before it is invoiced.
 - Currencies are never added together (each report keeps a value per currency).
 """
@@ -20,11 +21,13 @@ from typing import Any
 
 from sqlalchemy import case, func, select
 
+from app.domain.channels import OWN_STORE_SOURCES, SUBTOTAL_SOURCES
 from app.domain.status import Fulfillment
 from app.models.orders import Order, OrderLine
 from app.models.payments import OrderRefund
 
-ONLINE = "SHOPIFY"  # Order.source_type of an online order
+ONLINE = SUBTOTAL_SOURCES       # Order.source_type of an online order (its value is its subtotal)
+OWN_STORE = OWN_STORE_SOURCES   # … of an order from our own online store (Home's Online store section)
 NOT_COUNTED = (Fulfillment.DRAFT.value, Fulfillment.CANCELLED.value)  # the Order status Draft / Cancelled
 
 

@@ -52,7 +52,7 @@ def _facts(orders):
     ids = select(orders.c.id)
     lines = order_lines(ids)
     refunds = order_refunds(ids)
-    online = orders.c.source_type == ONLINE
+    online = orders.c.source_type.in_(ONLINE)
     one = literal(1, Integer)
     value = goods_value(online, orders.c.subtotal, lines.c.po, refunds.c.refunded)
     return (select(orders.c.id.label("record_id"), orders.c.node_id, orders.c.currency,

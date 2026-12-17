@@ -32,6 +32,7 @@ PLACE_UNDER: dict[str, frozenset[str | None]] = {
 CHANNELS: dict[str, tuple[str, str]] = {
     "TRUECOMMERCE": ("retail-edi", "Retail EDI"),
     "SHOPIFY": ("online-d2c", "Online D2C"),
+    "AMAZON": ("online-d2c", "Online D2C"),
     "MANUAL": ("direct-manual", "Direct / Manual"),
 }
 
