@@ -5,17 +5,21 @@ in every note: the base is not weaker than the module it replaces, and keeps no 
 
 ## 1. Where we stand
 
-- **`platform/`**: Sales' `app/platform/` is the base's origin. Every file in it is now in `uniops_base` except
-  **`table_settings.py`** (336 lines). The base has since grown past it: identity, data rules, field access, network
-  zones, units, Login-as and OIDC.
-- **base-ui** has every Sales `platform-ui` file except the **table settings** parts (`TableSettingsDialog`,
-  `tableSettingsForm`, `liveInterval`, `tableSettingsApi`) and the **chart kit** (`LineChart`, `StackedBarChart`,
-  `ChartParts`, `DeltaBadge`, `chartKit`). Sales' own `lib/session.ts`, `signOut.ts` and `usePermissions.ts` are
+- **`platform/`**: Sales' `app/platform/` is the base's origin. Every file in it is now in `uniops_base` (the last,
+  `table_settings.py`, since 08d40067f). The base has since grown past it: identity, data rules, field access,
+  network zones, units, Login-as and OIDC.
+- **base-ui** has every Sales `platform-ui` file except the **chart kit** (`LineChart`, `StackedBarChart`,
+  `ChartParts`, `DeltaBadge`, `chartKit`); the table settings parts came with 225902d4a. Sales' own `lib/session.ts`, `signOut.ts` and `usePermissions.ts` are
   replaced by the base's session module (P1.3).
 - The rest of Sales' generic code sits **outside** `platform/`, in `integrations/`, `services/system/`,
   `services/config/`, `models/` and `scripts/`, mixed with Sales' own business code. That code is the list below.
 
 ## 2. The gaps
+
+Built since r1 (2026-12-16): **10** security log (b2fb0ca69, 076a94955, b73b38db0), **12** table settings
+(08d40067f, 225902d4a; the demo's Contacts 8dda3f678), **14** one-off scripts (a47bbdae8, `uniops_base/scripts.py`),
+**15** help texts registry (57c1e236b, `uniops_base/help_texts.py`; Sales' own texts and next-step table stay in
+Sales), **16** P1.3 slice 4 (p1-3 §15). The table below is r1 as written.
 
 Size: **S** ≈ a day with tests; **M** ≈ 2–4 days; **L** ≈ a week or more. "VMS note" = covered by an existing note:
 (a) `public-routes.md`, (b) `notification-rules.md`, (c) `qr-one-time-tokens.md`.

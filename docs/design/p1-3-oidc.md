@@ -387,9 +387,12 @@ and its API keys and Bearer (not in P1.3).
 - **Every action**:
   - needs a reason (`sign_in.reason_required`), kept on the row and as the audit rows' reason;
   - is refused on your own account (`sign_in.self`);
-  - is refused on a person holding a key you lack from here (`sign_in.escalation`).
+  - is refused on a person holding a key you lack (`sign_in.escalation`). Unlike Login-as, a linked account signs
+    in from ANY network, so both sides are taken in every configured zone at once (security read 2026-12-16,
+    c98d9c86b).
+  Reading a person's accounts or sessions is refused the same way for a stronger person; your own you may read.
   Linking also signs in as the person from then on, so it is also refused:
-  - for a person who sees rows or fields you do not (the Login-as checks);
+  - for a person who sees rows or fields you do not, from any zone (the Login-as checks, on that person);
   - for a deactivated person (a later reactivation would hand the account over).
   An account already live anywhere: `sign_in.account_taken`.
 - **Routes**, under `/identity/users/{id}`:
@@ -404,7 +407,8 @@ and its API keys and Bearer (not in P1.3).
   partial index instead of the old constraint; old rows read "SYSTEM"). Production adopts it through Alembic (phase 2
   gap 1).
 - **Tests**:
-  - base `test_sign_in_admin.py`, 8, each refusal with its admission;
+  - base `test_sign_in_admin.py`, each refusal with its admission (13 since c98d9c86b: a key from another zone,
+    reading a stronger person's), and `test_sign_in_admin_zones.py` (rows from another zone);
   - demo `test_sign_in.py` probe 8 through the real sign-in (signed out everywhere → 401; unlinked → the callback
     fails; linked again → signs in);
   - base-ui `identitySignIn.test.tsx`, 5.

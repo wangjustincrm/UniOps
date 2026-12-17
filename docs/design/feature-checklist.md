@@ -31,6 +31,11 @@ Notes: `p1-1b` = `p1-1b-identity-admin.md`, `p1-2` = `p1-2-data-rules.md`, `p1-4
 | P1.3 slices 2–3: Dex in the demo, the page | done | p1-3 §13, §14 |
 | P1.3 slice 4: admin (a person's sign-in accounts and sessions, Sign out everywhere) | built | p1-3 §15 |
 | Phase 2 gap 10: the security log (refusals, a data filter turned off, the start-up switches and secret names; `uniops_base/security_log.py`, the demo's `demo_security_log`, append-only) | built | phase-2-plan §2 row 10; module docstring |
+| Phase 2 gap 12: table settings ("in progress" rows, live polling; `uniops_base/table_settings.py`, base-ui `TableSettingsDialog` / `useLiveInterval`); the demo's Contacts keeps saved views and table settings | built | commits 08d40067f, 225902d4a, 8dda3f678 |
+| Phase 2 gap 14: one-off scripts base (dry run unless `--apply`, no SQL echoed; `uniops_base/scripts.py`) | built | commit a47bbdae8 |
+| Phase 2 gap 15: help texts registry on the server (`GET /help/texts`, sections by key; `uniops_base/help_texts.py`) | built | commit 57c1e236b |
+| Security read 2026-12-16: sign-in admin judged across every zone, a request's parameters withheld when its changes are hidden | built | commits c98d9c86b, 88c6800a2; p1-3 §15, audit-log §9 |
+| UX round 5: filter values in words (Yes / No, dates), the security sheet, Person = who did it, flags in table settings | built | commits a9df8b53f, a36794ab8, 79feb5d2e |
 
 ## Queued: for VMS, the first pilot module to move onto the base
 
