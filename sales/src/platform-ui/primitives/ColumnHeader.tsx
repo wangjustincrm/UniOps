@@ -40,9 +40,10 @@ export interface ColumnHeaderProps {
   /** What is on besides the sort (e.g. its search): always shown after the name. */
   marks?: ReactNode
   sort?: { dir: SortDir; priority: number; onCycle: () => void }
-  /** Grouping by this column: its level (0: not grouped; 1 the outermost), why it cannot be grouped now (null: it can),
-   *  its icon (the list's), and the press (group as the next level, or stop). A button beside the sort; a mark at rest. */
-  group?: { level: number; refusal: string | null; icon: ReactNode; onToggle: () => void }
+  /** Grouping by this column: its level (0: not grouped; 1 the outermost), its direction, why it cannot be grouped now
+   *  (null: it can), its icon (the list's), and the press: not grouped → ascending → descending → not grouped. Not
+   *  grouped: a button in the expanded header; grouped: the mark beside the name is that button (user 2026-12-17). */
+  group?: { level: number; desc?: boolean; refusal: string | null; icon: ReactNode; onToggle: () => void }
   /** The list's tools for this column (its search, its ▾ menu): in the expanded header. */
   tools?: ReactNode
   help?: HelpId
@@ -63,6 +64,8 @@ export interface ColumnHeaderProps {
 
 const sortName = (label: string, dir: SortDir) =>
   dir === 'asc' ? `Sort ${label} descending` : dir === 'desc' ? `Clear the sort on ${label}` : `Sort ${label} ascending`
+const groupName = (label: string, level: number, desc: boolean) =>
+  level === 0 ? `Group by ${label}` : desc ? `Stop grouping by ${label}` : `Group by ${label} descending`
 
 export function ColumnHeader({ id, name, label, marks, sort, group, tools, help, grip, width, resize, cell, narrow = false, least = MIN_WIDTH }: ColumnHeaderProps) {
   const cellRef = useRef<HTMLTableCellElement>(null)
@@ -232,7 +235,8 @@ export function ColumnHeader({ id, name, label, marks, sort, group, tools, help,
       return
     }
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
-    const items = [nameRef.current, ...(strip.current?.querySelectorAll<HTMLElement>('button, [tabindex="-1"]') ?? []), handle.current]
+    const marksOn = nameBlock.current?.querySelectorAll<HTMLElement>('[data-column-sorted], [data-column-grouped]') ?? []
+    const items = [nameRef.current, ...marksOn, ...(strip.current?.querySelectorAll<HTMLElement>('button, [tabindex="-1"]') ?? []), handle.current]
       .filter((el): el is HTMLElement => !!el && !(el as HTMLButtonElement).disabled)
     const at = items.indexOf(t)
     if (at < 0) return
@@ -336,15 +340,24 @@ export function ColumnHeader({ id, name, label, marks, sort, group, tools, help,
           ) : (
             <span data-column-label className={cn('min-w-0', !ex ? rest : side === 'cap' ? 'truncate' : 'whitespace-nowrap')}>{name}</span>
           )}
-          {dir && <span className="flex-none text-primary-700" role="img" aria-label={dir === 'asc' ? 'sorted ascending' : 'sorted descending'}>
-            {dir === 'asc' ? <ArrowUp aria-hidden className="h-3 w-3" /> : <ArrowDown aria-hidden className="h-3 w-3" />}
-          </span>}
-          {(sort?.priority ?? 0) > 0 && <sup className="flex-none text-[10px] text-primary-700">{sort!.priority}</sup>}
+          {/* What is on is its own button, as a searched column's mark is (user 2026-12-17): the sort's arrow cycles
+              it (ascending → descending → off), the group's mark its group (ascending → descending → off). */}
+          {sort && dir && (
+            <button type="button" tabIndex={-1} data-column-sorted={id} aria-label={`Sorted ${dir === 'asc' ? 'ascending' : 'descending'}. ${sortName(label, dir)}`}
+              title={sortName(label, dir)} onClick={(e) => { e.stopPropagation(); sort.onCycle() }}
+              className={cn(MARK, 'text-primary-700')}>
+              {dir === 'asc' ? <ArrowUp aria-hidden className="h-3 w-3" /> : <ArrowDown aria-hidden className="h-3 w-3" />}
+              {sort.priority > 0 && <sup className="text-[10px]">{sort.priority}</sup>}
+            </button>
+          )}
           {group && group.level > 0 && (
-            <span data-column-grouped={group.level} role="img" aria-label={`grouped, level ${group.level}`}
-              className="flex flex-none items-center text-primary-700 [&_svg]:h-3 [&_svg]:w-3">
+            <button type="button" tabIndex={-1} data-column-grouped={group.level}
+              aria-label={`Grouped, level ${group.level}, ${group.desc ? 'descending' : 'ascending'}. ${groupName(label, group.level, !!group.desc)}`}
+              title={groupName(label, group.level, !!group.desc)} onClick={(e) => { e.stopPropagation(); group.onToggle() }}
+              className={cn(MARK, 'text-primary-700 [&_svg]:h-3 [&_svg]:w-3')}>
               {group.icon}<sup className="text-[10px]">{group.level}</sup>
-            </span>
+              {group.desc ? <ArrowDown aria-hidden className="h-2.5 w-2.5" /> : <ArrowUp aria-hidden className="h-2.5 w-2.5" />}
+            </button>
           )}
           {marks && <span className="flex flex-none items-center">{marks}</span>}
         </span>
@@ -352,20 +365,19 @@ export function ColumnHeader({ id, name, label, marks, sort, group, tools, help,
           // Laid out, hidden, while closed (measured as it opens).
           <span ref={strip} data-column-strip={id} role="toolbar" aria-label={`${label} column`}
             className={cn('flex flex-none items-center gap-0.5 normal-case tracking-normal text-neutral-800', ex ? 'visible' : 'invisible absolute')}>
-            {sort && (
-              <button type="button" data-column-sort={id} aria-label={sortName(label, dir)} title={sortName(label, dir)} onClick={sort.onCycle}
-                className={cn(TOOL, dir ? 'text-primary-700' : 'text-neutral-500')}>
-                {dir === 'asc' ? <ArrowUp aria-hidden className="h-3.5 w-3.5" /> : dir === 'desc' ? <ArrowDown aria-hidden className="h-3.5 w-3.5" />
-                  : <ArrowUpDown aria-hidden className="h-3.5 w-3.5" />}
+            {sort && !dir && (
+              <button type="button" data-column-sort={id} aria-label={sortName(label, false)} title={sortName(label, false)} onClick={sort.onCycle}
+                className={cn(TOOL, 'text-neutral-500')}>
+                <ArrowUpDown aria-hidden className="h-3.5 w-3.5" />
               </button>
             )}
-            {group && (() => {
-              const blocked = group.level === 0 && group.refusal !== null  // aria-disabled: ← → still reach it, and its reason
-              const name = blocked ? group.refusal! : group.level > 0 ? `Stop grouping by ${label}` : `Group by ${label}`
+            {group && group.level === 0 && (() => {
+              const blocked = group.refusal !== null  // aria-disabled: ← → still reach it, and its reason
+              const name = blocked ? group.refusal! : groupName(label, 0, false)
               return (
                 <button type="button" data-column-group={id} aria-label={name} title={name} aria-disabled={blocked || undefined}
                   onClick={() => { if (!blocked) group.onToggle() }}
-                  className={cn(TOOL, '[&_svg]:h-3.5 [&_svg]:w-3.5', group.level > 0 ? 'text-primary-700' : 'text-neutral-500', blocked && 'cursor-not-allowed opacity-40')}>
+                  className={cn(TOOL, '[&_svg]:h-3.5 [&_svg]:w-3.5 text-neutral-500', blocked && 'cursor-not-allowed opacity-40')}>
                   {group.icon}
                 </button>
               )
@@ -451,6 +463,9 @@ function oneLine(el: HTMLElement): number {
   copy.remove()
   return w
 }
+
+/** What is on, beside the name, as a button (a sorted or grouped column's mark): small, its own hover. */
+const MARK = 'inline-flex flex-none items-center rounded px-0.5 hover:bg-neutral-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600'
 
 /** A header tool: a round 24 px button with its own hover, and a teal ring for the keyboard. */
 const TOOL = 'inline-flex h-6 w-6 items-center justify-center rounded-full hover:bg-neutral-200 hover:text-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600'

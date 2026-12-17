@@ -101,18 +101,18 @@ describe('column headers', () => {
     expect(head('Code').querySelector('[data-column-tint], [data-column-held]')).toBeNull()
   })
 
-  it('one sort button: none → ascending → descending → none; the sorted name shows its teal arrow', () => {
+  it('one sort: none → ascending → descending → none; sorted, its teal arrow beside the name is the button (no second one)', () => {
     let t = table()
     fireEvent.click(within(t.strip('Code')).getByRole('button', { name: 'Sort Code ascending' }))
     expect(t.onSortChange).toHaveBeenLastCalledWith({ id: 'code', desc: false })
     document.body.innerHTML = ''
     t = table({ sort: { id: 'code', desc: false } })
-    expect(within(t.head('Code')).getByRole('img', { name: 'sorted ascending' })).toBeInTheDocument()
-    fireEvent.click(within(t.strip('Code')).getByRole('button', { name: 'Sort Code descending' }))
+    expect(within(t.strip('Code')).queryByRole('button', { name: /Sort Code|Clear the sort/ })).toBeNull()  // the mark only (user 2026-12-17)
+    fireEvent.click(within(t.head('Code')).getByRole('button', { name: 'Sorted ascending. Sort Code descending' }))
     expect(t.onSortChange).toHaveBeenLastCalledWith({ id: 'code', desc: true })
     document.body.innerHTML = ''
     t = table({ sort: { id: 'code', desc: true } })
-    fireEvent.click(within(t.strip('Code')).getByRole('button', { name: 'Clear the sort on Code' }))
+    fireEvent.click(within(t.head('Code')).getByRole('button', { name: 'Sorted descending. Clear the sort on Code' }))
     expect(t.onSortClear).toHaveBeenCalledWith('code')
     expect(within(t.head('EA')).queryByRole('button', { name: /Sort EA/ })).toBeNull()  // not sortable: no sort button
   })

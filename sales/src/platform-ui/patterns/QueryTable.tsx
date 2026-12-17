@@ -482,9 +482,12 @@ function QueryTableView<T>({
         columnGroup={meta ? (id) => {
           // Only a list field (never the selection or row-tools columns: their header is not a column of data).
           if (!fields.has(id)) return undefined
-          const level = (spec.group ?? []).findIndex((g) => g.field === id) + 1
-          return { level, refusal: groupRefusal(id), icon: QUERY_KINDS.group.icon,
-            onToggle: () => change(level > 0 ? removeGroup(spec, id) : groupBy(spec, id, false)) }
+          const at = (spec.group ?? []).findIndex((g) => g.field === id)
+          const level = at + 1
+          const desc = level > 0 && !!spec.group![at].desc
+          // Not grouped → ascending → descending → not grouped, like the sort (user 2026-12-17).
+          return { level, desc, refusal: groupRefusal(id), icon: QUERY_KINDS.group.icon,
+            onToggle: () => change(level === 0 ? groupBy(spec, id, false) : !desc ? groupBy(spec, id, true) : removeGroup(spec, id)) }
         } : undefined}
         headerAddon={(id) => {
           const members = membersOf(id)
