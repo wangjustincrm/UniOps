@@ -163,7 +163,8 @@ class SecondStep:
         from uniops_base.identity.provider.endpoints import _set
         lim = self.p.settings.limits
         if not person.email:
-            await _event("idp_sign_in_failed", user_id=user_id, ip=ip, reason="no_email", client_id=client.client_id)
+            await _event("idp_sign_in_failed", user_id=user_id, user_name=person.name, ip=ip, reason="no_email",
+                         client_id=client.client_id)
             return self._login_again(client, params, NO_EMAIL, 403)
         secret = new_token()
         code, code_hash = self._new_code(secret)
@@ -243,23 +244,27 @@ class SecondStep:
         keys = [f"user:{step.user_id}", *([f"ip:{ip}"] if ip else [])]
         locked, reserved = await self.p._reserve(keys, now)
         if locked:
-            await _event("idp_sign_in_failed", user_id=step.user_id, ip=ip, reason="locked",
+            await _event("idp_sign_in_failed", user_id=step.user_id,
+                         user_name=step.display_name, ip=ip, reason="locked",
                          locked="account" if keys[0] in locked else "address", client_id=step.client_id)
             return self._with_csrf(client, step.email, error=LOCKED, status=429)
         if step.expires_at <= now:
             await self.p._release(keys, reserved, now)  # not a guess: nothing was compared
-            await _event("idp_sign_in_failed", user_id=step.user_id, ip=ip, reason="code_expired",
+            await _event("idp_sign_in_failed", user_id=step.user_id,
+                         user_name=step.display_name, ip=ip, reason="code_expired",
                          client_id=step.client_id)
             return self._with_csrf(client, step.email, error=CODE_EXPIRED, status=401)
         async with self.p.app.engine.begin() as c:
             tries = (await c.execute(_TRY, {"h": step.id_hash, "max": lim.code_tries})).scalar_one_or_none()
         if tries is None:  # this code's tries are spent (or it was just used)
             await self.p._release(keys, reserved, now)
-            await _event("idp_sign_in_failed", user_id=step.user_id, ip=ip, reason="code_spent",
+            await _event("idp_sign_in_failed", user_id=step.user_id,
+                         user_name=step.display_name, ip=ip, reason="code_spent",
                          client_id=step.client_id)
             return self._with_csrf(client, step.email, error=CODE_SPENT, status=401)
         if not hmac.compare_digest(digest(f"{secret}:{typed}").encode(), step.code_hash.encode()):
-            await _event("idp_sign_in_failed", user_id=step.user_id, ip=ip, reason="code_wrong",
+            await _event("idp_sign_in_failed", user_id=step.user_id,
+                         user_name=step.display_name, ip=ip, reason="code_wrong",
                          client_id=step.client_id)
             if await self.p._failed(keys, step.user_id, step.display_name, now, ip):
                 return self._with_csrf(client, step.email, error=LOCKED, status=429)
@@ -271,11 +276,13 @@ class SecondStep:
         if not used:
             return self._ended()
         if locked:
-            await _event("idp_sign_in_failed", user_id=step.user_id, ip=ip, reason="locked",
+            await _event("idp_sign_in_failed", user_id=step.user_id,
+                         user_name=step.display_name, ip=ip, reason="locked",
                          locked="account" if keys[0] in locked else "address", client_id=step.client_id)
             return self._with_csrf(client, step.email, error=LOCKED, status=429)
         if not step.active or client is None:  # deactivated while the code was on its way
-            await _event("idp_sign_in_failed", user_id=step.user_id, ip=ip, reason="user_inactive",
+            await _event("idp_sign_in_failed", user_id=step.user_id,
+                         user_name=step.display_name, ip=ip, reason="user_inactive",
                          client_id=step.client_id)
             return self._ended()
         params = dict(parse_qsl(step.authorize, keep_blank_values=True))

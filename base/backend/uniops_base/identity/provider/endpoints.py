@@ -470,7 +470,8 @@ class IdentityProvider:
                 return res
 
             def refused(locked: set[str]) -> Any:
-                return _event("idp_sign_in_failed", user_id=row.user_id if row is not None else None, ip=ip,
+                return _event("idp_sign_in_failed", user_id=row.user_id if row is not None else None,
+                              user_name=row.display_name if row is not None else None, ip=ip,
                               reason="locked", locked="account" if account in locked else "address",
                               client_id=client.client_id)
 
@@ -485,7 +486,8 @@ class IdentityProvider:
             reason = ("unknown_name" if row is None else "no_password" if row.password_hash is None
                       else "wrong_password" if not ok else "user_inactive" if not row.active else None)
             if reason is not None:
-                await _event("idp_sign_in_failed", user_id=row.user_id if row is not None else None, ip=ip,
+                await _event("idp_sign_in_failed", user_id=row.user_id if row is not None else None,
+                             user_name=row.display_name if row is not None else None, ip=ip,
                              reason=reason, client_id=client.client_id)
                 if reason == "user_inactive":  # the right password: nothing guessed, nothing counted (the same
                     await me._release(keys, reserved, now)  # database work as a failure's: no faster answer)

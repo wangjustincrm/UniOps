@@ -516,6 +516,19 @@ start, with a message that names the variable. The values in effect are in the s
 - **Events:** `idp_code_sent` (INFO), `idp_code_resend_refused` (`wait`, `hourly`), and `idp_sign_in_failed`
   with `code_wrong`, `code_expired`, `code_spent` or `no_email`.
 
+### 16.5 The §9 events in words (slice 2's)
+
+- `uniops_base.security_log.REASONS` puts the provider's reason codes into words: "Tom Toronto could not sign in to
+  the identity provider: wrong password", "Ray Reader was refused another sign-in code: asked again before the wait
+  was over". A reason a person typed (Unlock's) is shown as typed; a code not in the list is shown as it is.
+- A test reads the provider's source for every `reason="..."` it writes and fails on one without words.
+- A failed sign-in names the person where the account is known (`user_name`); an unknown name stays "someone".
+- A lock's end reads `2026-12-17 09:30 UTC` (the line is written once, on the server).
+- The Security tab of the Audit log (`audit.security.read`, the Auditor's in the demo) shows them; checked in a real
+  browser, with no raw code on the page.
+- Slice 2's §9 events: `sign_in_succeeded`, `sign_in_failed`, `code_sent`, `code_resend_refused`, `account_locked`,
+  `address_locked`, `account_unlocked`. `client_refused` came with slice 1. The rest of §9 comes with slices 3–5.
+
 ## 14. Questions (my recommendation first)
 
 - **Q1. Library?** **Authlib's provider parts, after a short spike**, with our own on PyJWT as the fallback (said

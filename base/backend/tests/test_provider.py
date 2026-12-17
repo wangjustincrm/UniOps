@@ -862,9 +862,47 @@ def test_the_lock_events_read_in_words():
     until = "2026-12-17T09:30:00+00:00"
     detail = {"by": "limit", "until": until}
     assert describe(SecurityEvent("idp_account_locked", user_name="Cal Clerk", detail=detail)) \
-        == f"Cal Clerk: sign-in locked after too many failures, until {until}"
+        == "Cal Clerk: sign-in locked after too many failures, until 2026-12-17 09:30 UTC"
     assert describe(SecurityEvent("idp_address_locked", client_ip="10.10.1.5", detail=detail)) \
-        == f"sign-in from 10.10.1.5 locked after too many failures, until {until}"
+        == "sign-in from 10.10.1.5 locked after too many failures, until 2026-12-17 09:30 UTC"
+
+
+def test_the_provider_s_reasons_read_in_words_and_a_person_s_own_words_are_kept():
+    from uniops_base.security import SecurityEvent
+    from uniops_base.security_log import describe
+
+    def line(action, **kw):
+        return describe(SecurityEvent(action, **kw))
+    assert line("idp_sign_in_failed", user_name="Cal Clerk", detail={"reason": "wrong_password"}) \
+        == "Cal Clerk could not sign in to the identity provider: wrong password"
+    assert line("idp_sign_in_failed", detail={"reason": "unknown_name"}) \
+        == "someone could not sign in to the identity provider: no account has that sign-in name"
+    assert line("idp_sign_in_failed", user_name="Cal Clerk", detail={"reason": "code_expired"}) \
+        == "Cal Clerk could not sign in to the identity provider: the code had expired"
+    assert line("idp_code_resend_refused", user_name="Cal Clerk", detail={"reason": "hourly"}) \
+        == "Cal Clerk was refused another sign-in code: too many codes in the last hour"
+    assert line("idp_client_refused", detail={"reason": "wrong_secret"}) \
+        == "the identity provider refused a client: the client's secret is wrong"
+    # deny the mapping where a person wrote the reason: Unlock's reason is shown as typed
+    assert line("idp_account_unlocked", user_name="Ava Admin",
+                detail={"reason": "called the help desk", "target_name": "Tom", "target_user_id": "x"}) \
+        == "Ava Admin unlocked Tom's sign-in (called the help desk)"
+    assert line("idp_sign_in_failed", detail={"reason": "some_new_code"}).endswith(": some_new_code")  # as it is
+
+
+def test_every_reason_the_provider_writes_has_words():
+    import pathlib
+    from uniops_base.security_log import REASONS
+    src = "".join(p.read_text() for p in (pathlib.Path(__file__).parents[1] / "uniops_base/identity/provider")
+                  .glob("*.py"))
+    written = set(re.findall(r'reason="(\w+)"', src)) | set(re.findall(r'why = "(\w+)"', src))
+    written |= set(re.findall(r'"(\w+)" if ', src)) & {"unknown_name", "no_password", "wrong_password",
+                                                       "user_inactive", "no_basic_auth", "unknown_client",
+                                                       "wrong_secret", "hourly"}
+    written |= set(re.findall(r'_refused\(request, "(\w+)"', src))
+    assert {"csrf", "locked", "no_email", "code_wrong", "code_expired", "code_spent", "wait", "code_reused",
+            "wrong_password", "unknown_name"} <= written  # the scan finds them (admit)
+    assert written - REASONS.keys() == set()  # deny: a reason without words
 
 
 def test_every_number_is_a_setting_from_the_environment_with_today_s_values_as_defaults():

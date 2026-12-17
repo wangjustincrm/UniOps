@@ -24,7 +24,7 @@ import logging
 import os
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import DateTime, Integer, String, Text
@@ -78,10 +78,11 @@ def describe(e: SecurityEvent) -> str:
         d = e.detail
         by_admin = d.get("target_name") and d.get("target_user_id")  # done to someone else
         words = WORDS_BY.get(e.action, WORDS[e.action]) if by_admin else WORDS[e.action]
-        text = words.format(who=e.user_name or "someone", reason=d.get("reason") or "no reason given",
+        reason = d.get("reason")
+        text = words.format(who=e.user_name or "someone", reason=REASONS.get(reason, reason) or "no reason given",
                                       target=d.get("target_name") or "someone", cause=d.get("cause") or "",
                                       issuer=d.get("issuer") or "", sessions=d.get("sessions", ""),
-                                      until=d.get("until") or "", ip=e.client_ip or "an unknown address")
+                                      until=_when(d.get("until")), ip=e.client_ip or "an unknown address")
     else:
         text = f"refused: {who} " + (f"needs {e.permission}" if e.permission else e.action.replace("_", " "))
     return text + (f" on {e.route}" if e.route else "")
@@ -92,13 +93,13 @@ WORDS = {
     "login_succeeded": "{who} signed in",
     "login_failed": "a sign-in failed: {reason}",
     "idp_sign_in_succeeded": "{who} signed in to the identity provider",
-    "idp_sign_in_failed": "a sign-in to the identity provider failed: {reason}",
+    "idp_sign_in_failed": "{who} could not sign in to the identity provider: {reason}",
     "idp_client_refused": "the identity provider refused a client: {reason}",
     "idp_account_locked": "{who}: sign-in locked after too many failures, until {until}",
     "idp_address_locked": "sign-in from {ip} locked after too many failures, until {until}",
     "idp_account_unlocked": "{who}'s sign-in was unlocked ({reason})",
     "idp_code_sent": "a sign-in code was sent to {who}",
-    "idp_code_resend_refused": "{who} asked for another sign-in code too soon: {reason}",
+    "idp_code_resend_refused": "{who} was refused another sign-in code: {reason}",
     "logout": "{who} signed out",
     "sessions_revoked": "{who}: {sessions} session(s) ended ({reason})",
     "impersonation_started": "{who} logged in as {target}: {reason}",
@@ -106,6 +107,43 @@ WORDS = {
     "sign_in_account_linked": "{who} linked an account at {issuer} to {target}",
     "sign_in_account_unlinked": "{who} unlinked an account at {issuer} from {target}",
 }
+# The identity provider's reason codes (docs/design/identity-provider.md §9) in words; any other reason (a person's
+# own words, a code not listed) is shown as it is
+REASONS = {
+    "wrong_password": "wrong password",
+    "unknown_name": "no account has that sign-in name",
+    "no_password": "the account has no password yet",
+    "user_inactive": "the account is deactivated",
+    "locked": "sign-in is locked after too many failures",
+    "csrf": "the form did not come from this browser's sign-in page",
+    "code_wrong": "wrong code",
+    "code_expired": "the code had expired",
+    "code_spent": "the code's tries were used up",
+    "no_email": "there is no e-mail address for the code",
+    "wait": "asked again before the wait was over",
+    "hourly": "too many codes in the last hour",
+    "no_basic_auth": "the client did not say who it is",
+    "unknown_client": "no such client",
+    "wrong_secret": "the client's secret is wrong",
+    "code_reused": "an authorization code was used twice",
+    # OAuth's own error codes, from the authorization request
+    "invalid_request": "the sign-in request was malformed",
+    "unauthorized_client": "the client may not ask for this",
+    "unsupported_response_type": "the client asked for an answer this provider does not give",
+    "invalid_scope": "the client asked for an unknown scope",
+}
+
+
+def _when(iso: str | None) -> str:
+    """`until` as a person reads it: 2026-12-17 09:30 UTC."""
+    if not iso:
+        return ""
+    try:
+        return datetime.fromisoformat(iso).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    except ValueError:
+        return iso
+
+
 # Done by an administrator to someone else (the detail names them): the person is who did it (UX round 5)
 WORDS_BY = {
     "sessions_revoked": "{who} ended {target}'s {sessions} session(s) ({reason})",
