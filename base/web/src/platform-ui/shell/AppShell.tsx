@@ -108,6 +108,26 @@ function NoPage({ appName, page, reason }: { appName: string; page: ShellPage; r
 
 const NO_REASON: WhyNot = () => null
 
+/** A screen before the app (signed out, a session ended, an inactive account, a sign-in that did not work): the app's
+ *  name, the words as the page's heading, and its one action as a real button (a 40 px target, the first stop of Tab).
+ *  AppShell draws it for a `blocked` access; sessionAccess and signInFailedAccess give the words. */
+export function BlockedScreen({ appName, brandName, access }: {
+  appName: string; brandName?: string; access: Extract<ShellAccess, { status: 'blocked' }>
+}) {
+  const a = access.action
+  const action = 'inline-flex min-h-10 items-center justify-center rounded-md bg-primary-700 px-5 text-sm font-medium text-white hover:bg-primary-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-700'
+  return (
+    <Centered>
+      <p className="text-xs font-semibold uppercase tracking-wide text-neutral-400">{`${brandName || 'UniOps'} ${appName}`}</p>
+      <h1 className="text-lg font-semibold text-neutral-800">{access.title}</h1>
+      {access.detail && <div className="max-w-md">{access.detail}</div>}
+      {a && (a.href
+        ? <a href={a.href} className={cn(action, 'mt-2')}>{a.label}</a>
+        : <button type="button" onClick={a.onClick} className={cn(action, 'mt-2')}>{a.label}</button>)}
+    </Centered>
+  )
+}
+
 export function AppShell(props: AppShellProps) {
   return (
     <div className="flex h-screen flex-col">
@@ -139,22 +159,7 @@ function ShellContent(props: AppShellProps) {
   // The entries that open: where "/" lands and the first tab (a disabled entry is only listed).
   const open = nav.filter((e) => !e.disabledReason)
 
-  // A screen before the app (signed out, a session ended, an inactive account): the app's name, the words as the
-  // page's heading, and its one action as a real button (a 40 px target, the first stop of Tab).
-  if (access.status === 'blocked') {
-    const a = access.action
-    const action = 'inline-flex min-h-10 items-center justify-center rounded-md bg-primary-700 px-5 text-sm font-medium text-white hover:bg-primary-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-700'
-    return (
-      <Centered>
-        <p className="text-xs font-semibold uppercase tracking-wide text-neutral-400">{`${props.brand?.name || 'UniOps'} ${appName}`}</p>
-        <h1 className="text-lg font-semibold text-neutral-800">{access.title}</h1>
-        {access.detail && <div className="max-w-md">{access.detail}</div>}
-        {a && (a.href
-          ? <a href={a.href} className={cn(action, 'mt-2')}>{a.label}</a>
-          : <button type="button" onClick={a.onClick} className={cn(action, 'mt-2')}>{a.label}</button>)}
-      </Centered>
-    )
-  }
+  if (access.status === 'blocked') return <BlockedScreen appName={appName} brandName={props.brand?.name} access={access} />
 
   // Wait for the permission list before deciding what to show.
   if (access.status === 'loading') return <div className="flex h-full items-center justify-center text-sm text-neutral-500">Loading…</div>
