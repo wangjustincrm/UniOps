@@ -34,6 +34,7 @@ from app.domain.channels import UNIT_FOUND_BY_SALES
 from app.domain.items import barcode_key, titles_list
 from app.domain.order_rules import payment_satisfied, to_ea, unit_from_title
 from app.domain.orders import FROM_945
+from app.domain.order_status import FULFILLED_BY_WORDS
 from app.domain.sources import SourceLine, SourceOrder
 from app.domain.status import FULFILLMENT, Fulfillment as F
 from app.domain.status import Invoice as Inv
@@ -485,7 +486,7 @@ class OrderSync:
             return
         for ln in lines:
             ln.shipped_ea, ln.line_status = ln.qty_ea, "Shipped"
-        self._to(order, F.SHIPPED, f"shipped by {order.fulfilled_by.title()} (the marketplace)")
+        self._to(order, F.SHIPPED, f"shipped by {FULFILLED_BY_WORDS.get(order.fulfilled_by, order.fulfilled_by)} (the marketplace)")
 
     async def _cancelled_after_940(self, order: Order, h: dict) -> bool:
         """FR-OB-18 / AC-OB-40: cancelled at source after the 940 was made. Not

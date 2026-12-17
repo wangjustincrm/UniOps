@@ -111,7 +111,8 @@ class AmazonIntake:
         await oplog.write_alone(self.uow_factory, level, STEP, message, run_id=run_id, connection_id=conn.id,
                                 context=context or None)
 
-    async def _abbrev(self, conn: ConnectionSnapshot) -> str | None:
+    async def abbrev(self, conn: ConnectionSnapshot) -> str | None:
+        """The partner's abbreviation (the Order ref's prefix); also read by read_amazon_history."""
         async with self.uow_factory(SYSTEM_ACTOR) as uow:
             partner = (await uow.session.execute(select(Partner).where(Partner.code == conn.partner_code))).scalar_one_or_none()
         return partner.abbrev if partner else None
@@ -130,7 +131,7 @@ class AmazonIntake:
         if conn.cursor_updated_at is None:
             report.status = "cursor_not_set"
             return report
-        abbrev = await self._abbrev(conn)
+        abbrev = await self.abbrev(conn)
         cursor = conn.cursor_updated_at
         latest = self.clock() - SETTLE_LAG
         self.budget, self.item_reads = MAX_ITEM_READS, 0

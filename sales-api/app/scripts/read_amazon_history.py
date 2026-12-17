@@ -94,7 +94,7 @@ async def run(uow_factory, amazon, *, apply: bool, first: date = FIRST_DAY, last
     started_at = began or now  # a resumed run keeps the first run's start: the live cursor goes there
     problems = ReportedProblems()
     intake = AmazonIntake(uow_factory=uow_factory, amazon=amazon, tasks=problems, clock=clock, pause=sleep, historical=True)
-    abbrev = await intake._abbrev(conn)
+    abbrev = await intake.abbrev(conn)
     n: collections.Counter = collections.Counter()
     pages = 0
     at = start
