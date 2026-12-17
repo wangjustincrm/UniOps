@@ -9,6 +9,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from uniops_base.audit import AuditRecordMixin
 from uniops_base.auditing.models import AuditLogActionMixin, AuditLogMixin
+from uniops_base.security_log import SecurityLogRecordMixin
 
 
 class DemoBase(DeclarativeBase):
@@ -34,4 +35,9 @@ class DemoAuditLogAction(AuditLogActionMixin, DemoBase):
                                                     nullable=False, index=True)
 
 
-APPEND_ONLY = ("demo_audit", "demo_audit_logs", "demo_audit_log_actions")
+# The security log (phase 2 gap 10): refusals, a data filter turned off, what the server started with.
+class DemoSecurityLog(SecurityLogRecordMixin, DemoBase):
+    __tablename__ = "demo_security_log"
+
+
+APPEND_ONLY = ("demo_audit", "demo_audit_logs", "demo_audit_log_actions", "demo_security_log")

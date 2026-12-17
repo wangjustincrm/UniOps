@@ -1,0 +1,172 @@
+"""The security log (≈ ABP SecurityLog; phase 2 gap 10, ported from the first module's own, with no business names).
+What the module decides about who may do what, as `SecurityEvent`s saved in a table of the module's own
+(`SecurityLogRecordMixin`; the module names it, as the audit table):
+
+- every refusal (a 403 from the gate: `authorization.on_denied`), with the person, the key, the route, the address
+  and the request id;
+- a data filter turned off by a person (`data_filter.disabled`), with the reason; a failure to write it stops the
+  bypass (fail closed);
+- at start-up, what the server runs with: every feature's effective value, the switches the composition root names
+  (values), and the NAMES of the secret variables that are set — never a value. Also one JSON line on the logger.
+
+Each row is written in a session and transaction of its own: the refused request's unit of work rolls back, the row
+stays. `SecurityLog(model).install(app)` registers the listeners; installing another app's log replaces them (one
+process, one log), and with none installed a data filter's bypass is refused as before.
+"""
+from __future__ import annotations
+
+import fnmatch
+import json
+import logging
+import os
+import uuid
+from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import DateTime, Integer, String, Text
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from uniops_base import correlation
+from uniops_base.authorization import off_denied, on_denied
+from uniops_base.clock import clock
+from uniops_base.data_filter import off_filter_disabled, on_filter_disabled
+from uniops_base.request_log import current_route
+from uniops_base.security import SecurityEvent
+
+if TYPE_CHECKING:
+    from uniops_base.app import BaseApp
+
+logger = logging.getLogger("uniops_base.security_log")
+# names that hold a secret: only whether they are set is ever written
+SECRET_PATTERNS = ("*SECRET*", "*PASSWORD*", "*_TOKEN", "*_API_KEY", "*_PRIVATE_KEY")
+
+
+class SecurityLogRecordMixin:
+    """One security event. Append-only in a module that installs the trigger (append_only), as the audit log."""
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    level: Mapped[str] = mapped_column(String(10), nullable=False)  # INFO | WARNING
+    action: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
+    text: Mapped[str] = mapped_column(Text, nullable=False)  # the line a person reads
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    user_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    role: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    permission: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    route: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    correlation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    client_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    detail: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+
+
+def describe(e: SecurityEvent) -> str:
+    """The line a person reads."""
+    who = f"{e.user_name or 'unknown'} ({e.role or 'no role'})"
+    if e.action == "data_filter_disabled":
+        text = f"data filter off: {who} turned \"{e.detail.get('filter')}\" off — {e.detail.get('reason')}"
+    elif e.action == "server_started":
+        text = str(e.detail.get("summary", "server started"))
+    else:
+        text = f"refused: {who} " + (f"needs {e.permission}" if e.permission else e.action.replace("_", " "))
+    return text + (f" on {e.route}" if e.route else "")
+
+
+def secrets_set(environ: Mapping[str, str], patterns: Sequence[str] = SECRET_PATTERNS) -> list[str]:
+    """The names (only) of the variables holding a secret that are set."""
+    return sorted(k for k, v in environ.items() if v and any(fnmatch.fnmatchcase(k.upper(), p) for p in patterns))
+
+
+class SqlSecurityLogStore:
+    """A `SecurityLogStore`: one row per event in the module's table, in a session of its own."""
+
+    def __init__(self, model: type, session_factory: Any) -> None:
+        self.model, self.session_factory = model, session_factory
+
+    async def save(self, event: SecurityEvent, uow: Any = None, *, level: str = "WARNING") -> None:
+        uid = uuid.UUID(event.user_id) if event.user_id else None
+        async with self.session_factory() as s:
+            s.add(self.model(at=clock().now(), level=level, action=event.action, text=describe(event), user_id=uid,
+                             user_name=event.user_name, role=event.role, permission=event.permission,
+                             route=event.route, correlation_id=event.correlation_id, client_ip=event.client_ip,
+                             detail=event.detail or None))
+            await s.commit()
+
+
+def _ip(actor: Any) -> str | None:
+    ip = getattr(getattr(actor, "network", None), "ip", None)
+    return str(ip) if ip is not None else None  # an address object on the network
+
+
+class SecurityLog:
+    """What a composition root installs. `switches`: the module's own on/off values to record at start-up (never a
+    secret); `secret_patterns`: which variable names hold secrets (their names are recorded when set); `environ`: the
+    environment the app was built from (default: the process's)."""
+    _current: SecurityLog | None = None
+
+    def __init__(self, model: type, *, switches: Callable[[], Mapping[str, Any]] | None = None,
+                 secret_patterns: Sequence[str] = SECRET_PATTERNS, environ: Mapping[str, str] | None = None) -> None:
+        self.model, self.switches, self.secret_patterns = model, switches, tuple(secret_patterns)
+        self.environ = environ
+        self.store: SqlSecurityLogStore | None = None
+        self.app: BaseApp | None = None
+
+    async def _refused(self, uow: Any, key: str) -> None:
+        a = uow.actor
+        assert self.store is not None
+        await self.store.save(SecurityEvent(
+            action="permission_denied", user_id=str(a.user_id) if a.user_id else None, user_name=a.name, role=a.role,
+            permission=key, route=current_route(), correlation_id=correlation.current(), client_ip=_ip(a)))
+
+    async def _filter_off(self, actor: Any, name: str, reason: str) -> None:
+        assert self.store is not None
+        await self.store.save(SecurityEvent(
+            action="data_filter_disabled", user_id=str(actor.user_id) if actor and actor.user_id else None,
+            user_name=actor.name if actor else "no actor", role=actor.role if actor else None, route=current_route(),
+            correlation_id=correlation.current(), client_ip=_ip(actor), detail={"filter": name, "reason": reason}))
+
+    def install(self, app: BaseApp) -> SecurityLog:
+        """This app's log hears every refusal and bypass from now on (the previous one's no longer does), and writes
+        the start-up row when the app starts."""
+        if SecurityLog._current is not None:
+            SecurityLog._current.uninstall()
+        self.app, self.store = app, SqlSecurityLogStore(self.model, app.session_factory)
+        on_denied(self._refused)
+        on_filter_disabled(self._filter_off)
+        app.startup.append(self.log_startup)
+        SecurityLog._current = self
+        return self
+
+    def uninstall(self) -> None:
+        off_denied(self._refused)
+        off_filter_disabled(self._filter_off)
+        if SecurityLog._current is self:
+            SecurityLog._current = None
+
+    def running_with(self, environ: Mapping[str, str] | None = None) -> dict[str, Any]:
+        """What the server runs with: features (effective), the module's switches, the secrets' names."""
+        assert self.app is not None
+        env = environ if environ is not None else self.environ if self.environ is not None else os.environ
+        return {"features": {f["name"]: bool(f["effective"]) for f in self.app.features.state()},
+                "switches": dict(self.switches()) if self.switches else {},
+                "secrets_set": secrets_set(env, self.secret_patterns)}
+
+    async def log_startup(self, environ: Mapping[str, str] | None = None) -> None:
+        line = self.running_with(environ)
+        logger.info(json.dumps({"event": "startup_switches", **line}, separators=(",", ":"), default=str))
+
+        def on(values: Mapping[str, Any]) -> str:
+            return ", ".join(f"{k}={'on' if v is True else 'off' if v is False else v}" for k, v in values.items()) \
+                or "none"
+        summary = (f"server started: features {on(line['features'])}; switches {on(line['switches'])}; "
+                   f"secrets set: {', '.join(line['secrets_set']) or 'none'}")
+        try:
+            assert self.store is not None
+            await self.store.save(SecurityEvent(action="server_started", user_name="SYSTEM",
+                                                detail={**line, "summary": summary}), level="INFO")
+        except Exception:  # noqa: BLE001 — a log row never stops the server starting
+            logger.exception("could not write the start-up row to the security log")
+
+
+__all__ = ["SECRET_PATTERNS", "SecurityLog", "SecurityLogRecordMixin", "SqlSecurityLogStore", "describe",
+           "secrets_set"]

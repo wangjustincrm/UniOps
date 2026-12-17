@@ -73,6 +73,12 @@ def on_denied(listener: DeniedListener) -> DeniedListener:
     return listener
 
 
+def off_denied(listener: DeniedListener) -> None:
+    """No longer told (an app's security log replaced by the next one's)."""
+    if listener in _denied_listeners:
+        _denied_listeners.remove(listener)
+
+
 async def _refuse(uow: Any, key: str, actor: Actor) -> PermissionDenied:
     for listener in _denied_listeners:
         try:

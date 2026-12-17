@@ -98,8 +98,8 @@ async def create_tables(url: str) -> None:
 
 
 ADMIN_KEYS = ("identity.users.read", "identity.users.manage", "identity.users.roles", "identity.users.permissions",
-              "identity.users.sign_in", "identity.users.sessions", "identity.roles.read", "identity.roles.manage", "identity.org_units.read", "identity.org_units.manage",
-              "identity.org_units.members", "identity.data_rules.read", "identity.data_rules.manage",
+              "identity.users.sign_in", "identity.users.sessions", "identity.roles.read", "identity.roles.manage",
+              "identity.org_units.read", "identity.org_units.manage", "identity.org_units.members", "identity.data_rules.read", "identity.data_rules.manage",
               "contacts.read", "contacts.manage", "audit.read")
 # Q9: the administrator does NOT hold Login-as; the Impersonator role carries it alone. Nobody can grant that role in
 # the screens (R2: granting a role needs every key of it, and no one else holds identity.users.impersonate), so the

@@ -866,6 +866,12 @@ def on_filter_disabled(listener: DisabledListener) -> DisabledListener:
     return listener
 
 
+def off_filter_disabled(listener: DisabledListener) -> None:
+    """No longer told; with none left a bypass is refused again (fail closed)."""
+    if listener in _disabled_listeners:
+        _disabled_listeners.remove(listener)
+
+
 @asynccontextmanager
 async def disabled(session: AsyncSession | Session, name: str, *, reason: str):
     """A person's bypass of one filter, for this session, for the block. Told to the listeners first (the security

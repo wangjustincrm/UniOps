@@ -17,6 +17,7 @@ from uniops_base.identity.sign_in import CSRF_COOKIE
 from tests.fake_idp import CLIENT_ID, CLIENT_SECRET, ISSUER, FakeIdp  # the base's (PYTHONPATH /base)
 
 from demo_app import dex
+from demo_app.db import DemoSecurityLog
 from demo_app.main import build
 from demo_app.seed import PEOPLE, seed
 
@@ -246,3 +247,20 @@ async def test_probe_8_ava_signs_ray_out_everywhere_and_an_unlinked_account_sign
         assert r.status_code == 200, r.text
     async with stack.browser() as ray:
         await sign_in(stack, ray, "ray")  # admit: linked again
+
+
+async def test_the_security_log_has_the_start_and_a_refusal_and_no_secret_value(stack):
+    """Phase 2 gap 10: at start-up how the demo signs in, whether it takes a pretended address and which secrets are
+    set (names only); a refusal with who, what and where."""
+    async with stack.api.router.lifespan_context(stack.api):
+        async with stack.browser() as ray:
+            await sign_in(stack, ray, "ray")
+            assert (await ray.get(f"{P}/identity/users")).status_code == 403
+            assert (await ray.get(f"{P}/contacts?page_size=1")).status_code == 200  # admitted: not written
+    async with stack.app.session_factory() as s:
+        rows = list((await s.execute(sa.select(DemoSecurityLog).order_by(DemoSecurityLog.id))).scalars())
+    start, refused = [r for r in rows if r.action == "server_started"], [r for r in rows if r.level == "WARNING"]
+    assert len(start) == 1 and start[0].detail["switches"] == {"DEMO_SIGN_IN": "oidc", "DEMO_FAKE_CLIENT_IP": False}
+    assert "DEMO_OIDC_CLIENT_SECRET" in start[0].detail["secrets_set"]
+    assert CLIENT_SECRET not in start[0].text + str(start[0].detail)  # never the value
+    assert [(r.user_name, r.permission) for r in refused] == [("Ray Reader", "identity.users.read")]

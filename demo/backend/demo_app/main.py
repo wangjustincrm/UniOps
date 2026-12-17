@@ -33,9 +33,10 @@ from uniops_base.app import BaseApp
 from uniops_base.identity.oidc import OidcClient, OidcSettings
 from uniops_base.identity.sign_in import OidcSignIn, SessionConfig
 from uniops_base.network import ZoneResolver
+from uniops_base.security_log import SecurityLog
 
 from demo_app.contacts import MODULE as CONTACTS
-from demo_app.db import AuditRecord, DemoAuditLog, DemoAuditLogAction
+from demo_app.db import AuditRecord, DemoAuditLog, DemoAuditLogAction, DemoSecurityLog
 from demo_app.dev_identity import DevSignIn, demo_client_ip
 
 # identity administered only from the intranet (a module floor: every identity key)
@@ -80,14 +81,18 @@ def build(database_url: str | None = None, environ: Mapping[str, str] | None = N
     fake_ip = not oidc or env.get("DEMO_FAKE_CLIENT_IP") == "1"
     network = ZoneResolver.from_env(env, peer_override=demo_client_ip if fake_ip else None)
     app = DemoApp(name="demo", database_url=database_url or env["DEMO_DATABASE_URL"], audit_model=AuditRecord,
-                  modules=MODULES, actor=sign_in.current_actor, grants=identity.grants, roles=identity.role_names, network=network,
-                  environ=env)  # IDENTITY_IMPERSONATION (Login-as) from the same environment: on only where it says
+                  modules=MODULES, actor=sign_in.current_actor, grants=identity.grants, roles=identity.role_names,
+                  network=network, environ=env)  # IDENTITY_IMPERSONATION (Login-as) from the same environment: on only where it says
     if oidc:
         sign_in.bind(app)
         app.sign_in = sign_in
     else:
         sign_in.bind(app.session_factory)
     use_store(SqlAuditingStore(app.session_factory, DemoAuditLog, DemoAuditLogAction))  # the request log, saved
+    # the security log (gap 10): refusals, a filter turned off, and at start-up how the demo signs in, whether it
+    # takes a pretended address, and which secrets are set (names only)
+    SecurityLog(DemoSecurityLog, switches=lambda: {"DEMO_SIGN_IN": "oidc" if oidc else "dev header",
+                                                   "DEMO_FAKE_CLIENT_IP": fake_ip}, environ=env).install(app)
     return app
 
 

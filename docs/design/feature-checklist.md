@@ -30,6 +30,7 @@ Notes: `p1-1b` = `p1-1b-identity-admin.md`, `p1-2` = `p1-2-data-rules.md`, `p1-4
 | P1.3: OIDC login with Dex — slice 1 (server sign-in in the base) | done | p1-3 §12 |
 | P1.3 slices 2–3: Dex in the demo, the page | done | p1-3 §13, §14 |
 | P1.3 slice 4: admin (a person's sign-in accounts and sessions, Sign out everywhere) | built | p1-3 §15 |
+| Phase 2 gap 10: the security log (refusals, a data filter turned off, the start-up switches and secret names; `uniops_base/security_log.py`, the demo's `demo_security_log`, append-only) | built | phase-2-plan §2 row 10; module docstring |
 
 ## Queued: for VMS, the first pilot module to move onto the base
 

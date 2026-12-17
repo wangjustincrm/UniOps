@@ -110,6 +110,8 @@ class BaseApp:
         self.session_factory = async_sessionmaker(self.engine, **SESSION_OPTIONS)
         self._grants = grants
         self._roles = roles  # /me's role names in plain words (identity.role_names); None: /me lists none
+        # run once when the app starts, after the record types are checked (e.g. the security log's start-up row)
+        self.startup: list[Callable[[], Awaitable[None]]] = []
         self._actor = actor
         defined = [f for m in modules for f in m.features]
         self.features = FeatureManager(defined, EnvFlags(os.environ if environ is None else environ))
@@ -239,6 +241,8 @@ class BaseApp:
         @asynccontextmanager
         async def lifespan(_app: FastAPI):
             self.check_record_types()
+            for hook in self.startup:
+                await hook()
             yield
             await self.engine.dispose()
 

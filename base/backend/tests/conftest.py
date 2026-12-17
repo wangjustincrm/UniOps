@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from uniops_base.db import CONNECT_ARGS, SESSION_OPTIONS
+from uniops_base.security_log import SecurityLogRecordMixin
 from uniops_base.audit import AuditRecordMixin, AuditTrail
 from uniops_base.entities import Audited, CreationAudited, Deactivatable, Entity, SoftDeletable, Versioned
 from uniops_base.jobs import RunRecordMixin
@@ -95,6 +96,10 @@ class AuditRow(AuditRecordMixin, PTBase):
 
 class OutboxRow(OutboxRecordMixin, PTBase):
     __tablename__ = "pt_outbox"
+
+
+class SecurityRow(SecurityLogRecordMixin, PTBase):
+    __tablename__ = "pt_security_log"
 
 
 class RunRow(RunRecordMixin, PTBase):
