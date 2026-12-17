@@ -10,6 +10,8 @@ USERS_MANAGE = "identity.users.manage"
 USERS_ROLES = "identity.users.roles"
 USERS_PERMISSIONS = "identity.users.permissions"
 USERS_IMPERSONATE = "identity.users.impersonate"
+USERS_SIGN_IN = "identity.users.sign_in"
+USERS_SESSIONS = "identity.users.sessions"
 ROLES_READ = "identity.roles.read"
 ROLES_MANAGE = "identity.roles.manage"
 ORG_UNITS_READ = "identity.org_units.read"
@@ -34,6 +36,10 @@ class IdentityPermissions(PermissionDefinitionProvider):
         users.child(USERS_PERMISSIONS, "Grant and revoke a person's own permissions", sort=4)
         users.child(USERS_IMPERSONATE, "Log in as a person who holds no key you lack (Login-as)", sort=5,
                     requires_feature=IMPERSONATION.name)
+        # P1.3 slice 4: one key per action
+        users.child(USERS_SIGN_IN, "View, link and unlink a person's sign-in accounts (provider and subject)",
+                    sort=5)
+        users.child(USERS_SESSIONS, "View a person's sign-in sessions and sign them out everywhere", sort=5)
         roles = g.add(ROLES_READ, "View roles, their permissions and the permission list", sort=5)
         roles.child(ROLES_MANAGE, "Create, rename and retire roles; set their permissions and the Default flag", sort=6)
         units = g.add(ORG_UNITS_READ, "View organization units, their members and roles", sort=7)

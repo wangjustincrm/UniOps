@@ -39,6 +39,8 @@ from uniops_base.identity.role_access import RoleAccessService
 from uniops_base.identity.routes import (data_rules_router, identity_router, impersonation_router, org_units_router,
                                          role_access_router)
 from uniops_base.identity.services import GrantService, RoleService, UserService
+from uniops_base.identity.sign_in_admin import SignInAdminService, sign_in_admin_router
+
 
 def prepare_identity(app):
     """What the data filter reads for a person, once per unit of work: their data rules (P1.2) and field plans
@@ -53,7 +55,7 @@ def prepare_identity(app):
 
 MODULE = ModuleDef(name="identity", services=(UserService, RoleService),
                    app_routers=(identity_router, org_units_router, impersonation_router, data_rules_router,
-                                role_access_router),
+                                role_access_router, sign_in_admin_router),
                    permissions=IdentityPermissions(), features=(IMPERSONATION,),
                    actor_resolvers=(impersonation_resolver,),
                    scope_policy=POLICY_INSTANCE, scope_prepare=prepare_identity)
@@ -61,7 +63,8 @@ MODULE = ModuleDef(name="identity", services=(UserService, RoleService),
 __all__ = ["IMPERSONATION", "MODULE", "DataRule", "DataRuleOptIn", "DataRuleService", "FieldAccessLevel",
            "GrantService", "IdentityBase",
            "Impersonation", "OrgUnit", "OrgUnitMember",
-           "OrgUnitRole", "Role", "RoleAccessService", "RolePermission", "RoleService", "User", "UserRole",
+           "OrgUnitRole", "Role", "RoleAccessService", "RolePermission", "RoleService", "SignInAdminService",
+           "User", "UserRole",
            "UserPermission",
            "UserService", "grants", "held_keys", "key_sources", "opt_in", "principal_by_id", "principal_by_login",
            "role_names"]

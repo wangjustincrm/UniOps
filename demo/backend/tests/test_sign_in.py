@@ -215,3 +215,34 @@ async def test_the_demo_client_ip_header_is_ignored_with_the_sign_in_unless_said
             assert (await http.get(f"{P}/me")).json()["network"]["override"] is True  # the page's picker works
     finally:
         await app.engine.dispose()
+
+
+async def test_probe_8_ava_signs_ray_out_everywhere_and_an_unlinked_account_signs_nobody_in(stack):
+    """P1.3 slice 4 through the real sign-in: each action with a reason; the effect on the next request."""
+    async with stack.browser() as ray, stack.browser() as ava:
+        await sign_in(stack, ray, "ray")
+        await sign_in(stack, ava, "ava")
+        rid = await uid(stack, "ray")
+        live = (await ava.get(f"{P}/identity/users/{rid}/sessions")).json()["live"]
+        assert len(live) == 1 and live[0]["login_as"] is False
+        r = await ava.post(f"{P}/identity/users/{rid}/sessions/sign-out-everywhere", json={"reason": "lost laptop"},
+                           headers=unsafe(ava))
+        assert r.status_code == 200 and r.json()["signed_out"][0]["sessions"] == 1, r.text
+        r = await ray.get(f"{P}/me")
+        assert r.status_code == 401 and code(r) == "auth.unauthenticated"  # deny: his session is over
+        assert (await ava.get(f"{P}/me")).status_code == 200  # admit: hers is not
+        [acct] = (await ava.get(f"{P}/identity/users/{rid}/sign-in-accounts")).json()["live"]
+        r = await ava.post(f"{P}/identity/users/{rid}/sign-in-accounts/{acct['id']}/unlink",
+                           json={"reason": "left the provider"}, headers=unsafe(ava))
+        assert r.status_code == 200, r.text
+    async with stack.browser() as ray:
+        code_, state = await start(stack, ray, "ray")
+        assert failed(await ray.get("/auth/callback", params={"code": code_, "state": state}))  # deny: unlinked
+    async with stack.browser() as ava:
+        await sign_in(stack, ava, "ava")
+        r = await ava.post(f"{P}/identity/users/{rid}/sign-in-accounts",
+                           json={"issuer": acct["issuer"], "subject": acct["subject"], "reason": "back"},
+                           headers=unsafe(ava))
+        assert r.status_code == 200, r.text
+    async with stack.browser() as ray:
+        await sign_in(stack, ray, "ray")  # admit: linked again

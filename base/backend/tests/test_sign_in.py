@@ -39,7 +39,8 @@ async def link(app: BaseApp, *logins: str) -> None:
     async with app.session_factory() as s:
         for login in logins:
             person = await s.scalar(sa.select(User.user_id).where(User.login == login))
-            s.add(ExternalIdentity(user_id=person, issuer=ISSUER, subject=sub(login), created_at=T0))
+            s.add(ExternalIdentity(user_id=person, issuer=ISSUER, subject=sub(login), created_at=T0,
+                                   created_by_name="SYSTEM"))  # a plain session: no actor fills it
         await s.commit()
 
 

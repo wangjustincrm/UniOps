@@ -384,3 +384,57 @@ class RoleClone(BaseModel):
     key: RoleKey
     label: Name
     reason: str = Field(max_length=1000)
+
+
+# ── P1.3 slice 4: a person's sign-in accounts and sessions ─────────────────────────────────
+Reason = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+
+
+class SignInAccount(GrantRow):
+    """A provider account (issuer, subject) linked to a person, live or unlinked; `reason`: why linked (None: the
+    seed), `revoke_reason`: why unlinked."""
+    issuer: str
+    subject: str
+    reason: str | None
+    revoke_reason: str | None
+
+
+class SignInAccounts(BaseModel):
+    user_id: int
+    live: list[SignInAccount]
+    history: list[SignInAccount]
+
+
+class LinkAccount(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    issuer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    subject: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+    reason: Reason = ""
+
+
+class WithReason(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: Reason = ""
+
+
+class LiveSignInSession(BaseModel):
+    """A live session, as an administrator sees it: never its cookie or hash."""
+    started_at: datetime
+    last_seen_at: datetime
+    ends_at: datetime  # the sooner of the idle and the absolute end
+    ip: str | None
+    browser: str | None
+    login_as: bool  # it carries a Login-as
+
+
+class SessionRevocationRead(BaseModel):
+    at: datetime
+    by_name: str
+    reason: str
+    sessions: int
+
+
+class SignInSessions(BaseModel):
+    user_id: int
+    live: list[LiveSignInSession]
+    signed_out: list[SessionRevocationRead]  # every "Sign out everywhere", newest first

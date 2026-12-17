@@ -180,7 +180,8 @@ INSERT_SESSION = text("""INSERT INTO identity_sessions (id_hash, user_id, csrf_h
     idle_expires_at, absolute_expires_at, ip, user_agent) VALUES (:h, :uid, :csrf, :now, :now, :idle, :absolute, :ip,
     :ua)""")
 FIND_USER = text("""SELECT u.user_id, u.display_name, u.active FROM identity_external_identities e
-JOIN identity_users u ON u.user_id = e.user_id WHERE e.issuer = :issuer AND e.subject = :subject""")
+JOIN identity_users u ON u.user_id = e.user_id
+WHERE e.issuer = :issuer AND e.subject = :subject AND e.revoked_at IS NULL""")  # an unlinked account: nobody
 INSERT_LOGIN = text("""INSERT INTO identity_login_states (id_hash, state, nonce, code_verifier, return_to, created_at,
     expires_at) VALUES (:h, :state, :nonce, :verifier, :return_to, :now, :expires)""")
 TAKE_LOGIN = text("""UPDATE identity_login_states SET used_at = :now

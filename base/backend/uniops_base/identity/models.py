@@ -192,17 +192,28 @@ class Impersonation(IdentityBase):
     correlation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
-class ExternalIdentity(IdentityBase):
+class ExternalIdentity(Revocable, Audited, IdentityBase):
     """P1.3: (issuer, subject) at an OpenID provider → a person. Never matched by e-mail. Linked by the seed or an
-    administrator (slice 4); one row per provider account."""
+    administrator (slice 4), with a reason; unlinked by revoking (the rows are the history): one LIVE row per provider
+    account, and only a live row signs anyone in."""
     __tablename__ = "identity_external_identities"
-    __table_args__ = (UniqueConstraint("issuer", "subject", name="uq_identity_external_identities"),)
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    __table_args__ = (_live_unique("uq_identity_external_identities_live", "issuer", "subject"),)
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("identity_users.user_id"), nullable=False,
                                                index=True)
     issuer: Mapped[str] = mapped_column(String(500), nullable=False)
     subject: Mapped[str] = mapped_column(String(255), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    reason: Mapped[str | None] = mapped_column(String(500), nullable=True)  # why linked (None: the seed)
+    revoke_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)  # why unlinked
+
+
+class SessionRevocation(Audited, IdentityBase):
+    """P1.3 slice 4: "Sign out everywhere" on a person: who did it, when, why, and how many live sessions it ended.
+    The sessions themselves are bookkeeping (not audited); this row is the audited fact."""
+    __tablename__ = "identity_session_revocations"
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("identity_users.user_id"), nullable=False,
+                                               index=True)
+    reason: Mapped[str] = mapped_column(String(500), nullable=False)
+    sessions: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
 class LoginState(IdentityBase):

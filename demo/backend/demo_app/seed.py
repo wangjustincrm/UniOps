@@ -62,7 +62,7 @@ def _disposable(url: str) -> None:
         raise RuntimeError("seed writes only to a database whose name ends in _demo or _test")
 
 
-# P1.2: a demo database made before contacts had these columns gets them (create_all makes only missing tables)
+# A demo database made before these columns gets them (create_all makes only missing tables)
 UPGRADE = [
     "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS owner_id uuid",
     "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS org_unit_id integer",
@@ -73,6 +73,15 @@ UPGRADE = [
     "CREATE INDEX IF NOT EXISTS ix_contacts_city ON contacts (city)",
     "CREATE INDEX IF NOT EXISTS ix_contacts_active ON contacts (active)",
     "CREATE INDEX IF NOT EXISTS ix_contacts_created_at ON contacts (created_at)",
+    # P1.3 slice 4: sign-in accounts became revocable and audited (linked by the seed before: "SYSTEM")
+    *(f"ALTER TABLE identity_external_identities ADD COLUMN IF NOT EXISTS {c}" for c in (
+        "created_by uuid", "created_by_name varchar(255) NOT NULL DEFAULT 'SYSTEM'", "updated_at timestamptz",
+        "updated_by uuid", "updated_by_name varchar(255)", "revoked_at timestamptz", "revoked_by uuid",
+        "revoked_by_name varchar(255)", "reason varchar(500)", "revoke_reason varchar(500)")),
+    "ALTER TABLE identity_external_identities ALTER COLUMN created_at SET DEFAULT now()",
+    "ALTER TABLE identity_external_identities DROP CONSTRAINT IF EXISTS uq_identity_external_identities",
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_identity_external_identities_live ON identity_external_identities "
+    "(issuer, subject) WHERE revoked_at IS NULL",
 ]
 
 
@@ -89,7 +98,7 @@ async def create_tables(url: str) -> None:
 
 
 ADMIN_KEYS = ("identity.users.read", "identity.users.manage", "identity.users.roles", "identity.users.permissions",
-              "identity.roles.read", "identity.roles.manage", "identity.org_units.read", "identity.org_units.manage",
+              "identity.users.sign_in", "identity.users.sessions", "identity.roles.read", "identity.roles.manage", "identity.org_units.read", "identity.org_units.manage",
               "identity.org_units.members", "identity.data_rules.read", "identity.data_rules.manage",
               "contacts.read", "contacts.manage", "audit.read")
 # Q9: the administrator does NOT hold Login-as; the Impersonator role carries it alone. Nobody can grant that role in
