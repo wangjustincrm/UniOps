@@ -11,6 +11,7 @@ import type { ColumnDef } from '../primitives/DataTable'
 import type { Filter, Page, QuerySpec } from '../resource/querySpec'
 import { createResourceClient, type HttpClient } from '../resource/ResourceClient'
 import { Tabs } from '../primitives/Tabs'
+import { formatDateTime } from '../primitives/format'
 import './auditHelp'
 import { AuditChangesList, type AuditChangeEntry, type AuditChangeRow } from './AuditChanges'
 import { AuditLogSheet, type AuditLogDetailShape } from './AuditLogSheet'
@@ -180,6 +181,9 @@ const securityColumns: ColumnDef<SecurityLogRow, unknown>[] = [
   sec.text('client_ip', 'IP'),
 ]
 
+/** A detail's key as a line's label: "by" → "By", "client_ip" → "Client ip". */
+const label = (k: string) => { const t = k.replace(/_/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1) }
+
 /** A value of the detail, as a line a person reads (lists joined, objects as their own key: value pairs). */
 function shown(v: unknown): string {
   if (v === null || v === undefined || v === '') return '—'
@@ -222,10 +226,10 @@ function SecurityList({ resource }: { resource: ListResource<SecurityLogRow> }) 
         description={r?.text}>
         {r && (
           <DetailList items={[
-            ['Time', new Date(r.at).toLocaleString()], ['Level', r.level === 'WARNING' ? 'Warning' : 'Information'],
+            ['Time', formatDateTime(r.at)], ['Level', r.level === 'WARNING' ? 'Warning' : 'Information'],
             ['Person', r.user_name ?? '—'], ['Role', r.role ?? '—'], ['Permission', r.permission ?? '—'],
             ['Route', r.route ?? '—'], ['IP', r.client_ip ?? '—'], ['Correlation id', r.correlation_id ?? '—'],
-            ...Object.entries(r.detail ?? {}).filter(([k]) => k !== 'summary').map(([k, v]): [string, string] => [k.replace(/_/g, ' '), shown(v)]),
+            ...Object.entries(r.detail ?? {}).filter(([k]) => k !== 'summary').map(([k, v]): [string, string] => [label(k), shown(v)]),
           ]} />
         )}
       </Sheet>

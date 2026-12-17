@@ -123,7 +123,7 @@ class SignInAdminService(Service):
             raise BusinessError("sign_in.account_taken", "this account already signs in another person",
                                 status_code=409) from None
         await _event("sign_in_account_linked", user_id=user.user_id, user_name=user.display_name, issuer=data.issuer,
-               by=str(self.uow.actor.user_id))
+               by=self.uow.actor.name)  # who did it, as people read it (the request log has the id)
         return await self._accounts(user)
 
     @requires(USERS_SIGN_IN)
@@ -146,7 +146,7 @@ class SignInAdminService(Service):
         if data.sign_out:  # the sessions it may have opened: ended too, the same path as "Sign out everywhere"
             await self._sign_out(user, reason)
         await _event("sign_in_account_unlinked", user_id=user.user_id, user_name=user.display_name, issuer=row.issuer,
-               by=str(actor.user_id))
+               by=actor.name)
         return await self._accounts(user)
 
     # ── sessions ────────────────────────────────────────────────────────────────────────

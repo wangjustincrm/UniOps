@@ -27,7 +27,8 @@ const queryClient: QueryClient = new QueryClient({
 })
 
 const auditLog = createAuditLogClient(api)
-// The lists' saved views and table settings (demo_app/lists.py): Contacts has both.
+// The lists' saved views and table settings (demo_app/lists.py): only Contacts keeps them, so only its page gets the
+// provider (another list would ask /views for a list the server does not know: 422).
 const views = createViewsClient(api)
 
 // The record types with a page here (its record route): a change of one links to it; any other is named only.
@@ -64,7 +65,7 @@ function UsersScreen() {
 const PAGES: ShellPage[] = [
   { path: '/home', label: 'Home', icon: 'Home', permission: 'contacts.read', element: <HomePage />, section: 'Demo' },
   // record: the open contact is in the address (/contacts/42): a reload or a link opens it (UX round 4 M2)
-  { path: '/contacts', label: 'Contacts', icon: 'Users', permission: 'contacts.read', element: <ContactsPage />, section: 'Records', record: 'id' },
+  { path: '/contacts', label: 'Contacts', icon: 'Users', permission: 'contacts.read', element: <ViewsProvider client={views}><ContactsPage /></ViewsProvider>, section: 'Records', record: 'id' },
   // The base's identity screens (base-ui identity/), over the demo's own API client: who may sign in, what each role may do.
   // record: /users/7 opens that person (where "End this session" returns, ux §7 M3)
   { path: '/users', label: 'Users', icon: 'UserCog', permission: 'identity.users.read', element: <UsersScreen />, section: 'Administration', record: 'id' },
@@ -172,11 +173,9 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-        <ViewsProvider client={views}>
-          <BrowserRouter>
-            <Shell key={`${network}#${frame}`} network={network} onNetwork={pickNet} />
-          </BrowserRouter>
-        </ViewsProvider>
+        <BrowserRouter>
+          <Shell key={`${network}#${frame}`} network={network} onNetwork={pickNet} />
+        </BrowserRouter>
         <AskHost />
       </ToastProvider>
     </QueryClientProvider>

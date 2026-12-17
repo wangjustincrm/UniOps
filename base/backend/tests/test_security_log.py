@@ -158,6 +158,7 @@ async def test_an_account_linked_by_an_administrator_is_in_the_security_log(http
     assert r.status_code == 200, r.text
     [row] = [x for x in await rows(app) if x.action == "sign_in_account_linked"]
     assert row.text == "an account at https://idp.example was linked to Nia Nobody"
+    assert row.detail["by"] == "Ava Admin"  # who did it, by name: never a bare id an auditor cannot read
 
 
 def test_the_security_tabs_key_exists_only_with_a_security_log():

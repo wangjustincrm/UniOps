@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
+import { formatDateTime } from './primitives/format'
 import { AUDIT_HELP, AuditLogPage, AuditLogSheet, HelpProvider, NoticeScope, PLATFORM_HELP, PermissionProvider, RecordNavContext, ViewsProvider, type AuditChangeEntry, type AuditChangeRow, type AuditLogClient, type AuditLogDetailShape, type RecordNav } from './index'
 
 // The audit log page (audit-log note slices 1–2: the Changes and Requests tabs) and its entries: the Login-as person
@@ -198,7 +199,8 @@ describe('AuditLogPage, Security tab', () => {
     const sheet = await screen.findByRole('dialog')
     expect(within(sheet).getByText('Refused')).toBeInTheDocument()
     expect(within(sheet).getByText('identity.users.read')).toBeInTheDocument()
-    expect(within(sheet).getByText('zones')).toBeInTheDocument()
+    expect(within(sheet).getByText('Zones')).toBeInTheDocument()  // a key as a label
+    expect(within(sheet).getByText(formatDateTime(EVENT.at))).toBeInTheDocument()  // the time as the list shows it
     expect(within(sheet).getByText('intranet')).toBeInTheDocument()
     expect(within(sheet).getByText('off')).toBeInTheDocument()  // a boolean in words
   })
