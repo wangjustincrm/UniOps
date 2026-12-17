@@ -114,7 +114,8 @@ async def test_the_history_reads_every_order_historical_with_nothing_queued_move
         async with e.factory(SYSTEM_ACTOR) as u:
             await sync(u)
             await u.commit()
-        return await e.q("SELECT 1 FROM sales_stock_moves WHERE source_type = 'order_line'")
+        return await e.q("SELECT 1 FROM sales_stock_moves m JOIN sales_orders o ON o.id = m.order_id "
+                         "WHERE m.source_type = 'order_line' AND o.source_order_id = :o", o=mfn)
     assert await moves() == []
     # … where the same order, not historical, would take it (the guard is what stops it)
     async with e.factory(SYSTEM_ACTOR) as u:

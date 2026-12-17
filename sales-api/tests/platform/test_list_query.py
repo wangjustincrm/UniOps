@@ -149,7 +149,7 @@ def test_every_listed_resource_names_each_field_once_and_keeps_its_schema_fields
         for f in svc.repo_cls.field_meta(svc.read_schema):  # a declared enum is offered as one
             assert (f["type"] == "enum") == (f["name"] in svc.repo_cls.enums), (svc.__name__, f["name"])
     partner = {f["name"]: f for f in PartnerService.repo_cls.field_meta(PartnerService.read_schema)}
-    assert partner["channel"]["enum_values"] == ["SHOPIFY", "TRUECOMMERCE", "MANUAL"] and partner["channel"]["filterable"]
+    assert partner["channel"]["enum_values"] == ["SHOPIFY", "TRUECOMMERCE", "MANUAL", "AMAZON"] and partner["channel"]["filterable"]
 
 
 

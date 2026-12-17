@@ -49,7 +49,7 @@ async def store_report(uow_factory, conn_id: int, data: bytes, name: str) -> int
         if found is not None:
             return found
         doc = Document(direction="IN", origin="PARTNER", system="AMAZON", connection_id=conn_id, kind="GATEWAY_REPORT",
-                       remote_name=name[:255], size=len(data), sha256=sha, content=data,
+                       remote_name=name, size=len(data), sha256=sha, content=data,
                        processing_status=InboundFile.PROCESSED.value, shadow=await SETTINGS.get(s, SHADOW_MODE))
         s.add(doc)
         await s.flush()
@@ -92,7 +92,7 @@ async def apply_settlement(uow, conn_id: int, sf: SettlementFile, *, document_id
         values: dict[str, Any] = {
             "settlement_id": row.id, "kind": t.kind, "status": STATE, "settled": True, "amount": t.amount,
             "fee_amount": t.fee_amount, "currency": sf.currency, "submitted_at": t.submitted_at,
-            "invoice_number": t.order_id, "description": t.description[:500],
+            "invoice_number": t.order_id, "description": t.description,
             "raw": {"lines": [{k: v for k, v in ln.items() if v} for ln in t.lines]},
             "details_read_at": tx.details_read_at or now}
         if order_id is not None and tx.order_id is None:

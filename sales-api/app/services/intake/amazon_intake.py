@@ -253,7 +253,7 @@ class AmazonIntake:
         if found is not None:
             return found
         doc = Document(direction="IN", origin="PARTNER", system="AMAZON", connection_id=conn.id, kind="AMAZON_ORDER_JSON",
-                       remote_name=f"Amazon order {o.get('AmazonOrderId')} as of {o.get('LastUpdateDate')}"[:255],
+                       remote_name=f"Amazon order {o.get('AmazonOrderId')} as of {o.get('LastUpdateDate')}",
                        size=len(data), sha256=sha, content=data, processing_status=InboundFile.PROCESSED.value,
                        shadow=await SETTINGS.get(s, SHADOW_MODE))
         s.add(doc)

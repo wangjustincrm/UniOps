@@ -11,6 +11,7 @@ ALLOWED = {
     ("services/intake/cycle.py", "update", "t"): "a connection's last run / next run: bookkeeping every run (the run is in sales_runs)",
     ("services/intake/gateway_base.py", "update", "Connection"): "the gateway read cursor: bookkeeping every run",
     ("services/intake/shopify_intake.py", "update", "Connection"): "the Shopify read cursor: bookkeeping every run",
+    ("services/intake/amazon_intake.py", "update", "Connection"): "the Amazon orders read cursor: bookkeeping every run",
     ("services/intake/gateway_intake.py", "update", "G"): "marks a transaction whose details could not be read (raw.details_failed): retry bookkeeping",
     ("services/inventory/stock_counts.py", "delete", "StockMove"): "a count's own moves on Undo: each recorded first with audit_also",
     ("platform/views.py", "update", "m"): "a person's other saved views lose the default flag: a preference, not a record",

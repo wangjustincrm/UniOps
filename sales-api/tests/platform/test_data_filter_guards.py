@@ -36,6 +36,7 @@ STATEMENTS = {
     ("scripts/start_orders_from.py", "run", "DocumentLink"): (ORM, "a script, SYSTEM actor (unrestricted)"),
     ("services/config/customer_tree.py", "_file_order", "Order"): (ORM, "filing bookkeeping, under integrity()"),
     ("services/intake/cycle.py", "on_closed", "t"): (CORE, "the job's own connection row: cursor and run state"),
+    ("services/intake/amazon_intake.py", "_advance", "Connection"): (ORM, "the job's own connection cursor (SYSTEM)"),
     ("services/intake/gateway_base.py", "_advance", "Connection"): (ORM, "the job's own connection cursor (SYSTEM)"),
     ("services/intake/gateway_intake.py", "_details_failed", "G"): (CORE, "a gateway row's fetch bookkeeping (SYSTEM)"),
     ("services/intake/shopify_intake.py", "run_pass", "Connection"): (ORM, "the job's own connection cursor (SYSTEM)"),

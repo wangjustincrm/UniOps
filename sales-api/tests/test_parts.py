@@ -23,7 +23,7 @@ NOT_PARTS = {
     ("Invoice", "order_id"): OWN_RECORD, ("ItemPartnerCode", "item_code"): OWN_RECORD, ("ItemPartnerCode", "partner_code"): OWN_RECORD,
     ("LogEntry", "connection_id"): FOUND, ("Order", "connection_id"): NAMES, ("Order", "parent_order_id"): NAMES,
     ("OrderLine", "item_code"): NAMES, ("TransferLine", "item_code"): NAMES,
-    ("OrderPayment", "order_id"): FOUND, ("OrderRefund", "order_id"): FOUND,
+    ("OrderPayment", "order_id"): FOUND, ("OrderRefund", "order_id"): FOUND, ("GatewayTransaction", "order_id"): FOUND,
     ("OrderReturn", "order_id"): "recorded beside the order, once; record_return moves the order itself (a press once)",
     ("Receipt", "transfer_id"): FOUND, ("ShadowMatch", "order_id"): OWN_RECORD, ("Shipment", "order_id"): OWN_RECORD,
     ("Transfer", "from_warehouse_id"): NAMES, ("Transfer", "to_warehouse_id"): NAMES,

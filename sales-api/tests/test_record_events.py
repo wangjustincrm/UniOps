@@ -198,6 +198,7 @@ BYPASS_ALLOWED = {
     ("app/services/intake/gateway_base.py", "update", "Connection"): "a gateway's read cursor: scheduler bookkeeping, no new "
                                                               "version or audit row (an open edit form stays valid)",
     ("app/services/intake/shopify_intake.py", "update", "Connection"): "Shopify's read cursor: scheduler bookkeeping, as above",
+    ("app/services/intake/amazon_intake.py", "update", "Connection"): "Amazon's orders read cursor: scheduler bookkeeping, as above",
     ("app/services/inventory/stock_counts.py", "delete", "StockMove"): "undoing a Radiant count: each move is audited one by one "
                                                              "(audit_also) before the bulk delete; no event per move",
 }
