@@ -30,6 +30,8 @@ from typing import Any, Protocol
 
 import httpx
 
+from app.domain.connections import secret_variables
+
 HOSTS = ("sellingpartnerapi-na.amazon.com",)
 TOKEN_URL = "https://api.amazon.com/auth/o2/token"
 TIMEOUT = httpx.Timeout(60.0, connect=10.0)
@@ -153,7 +155,7 @@ class HttpAmazon:
         name = (getattr(conn, "secret_name", None) or "").strip()
         if not name:
             raise AmazonRefused("no secret name: set it to the variables' prefix, e.g. SALES_SECRET_AMAZON")
-        values = [self.secret(f"{name}_{suffix}") for suffix in ("CLIENT_ID", "CLIENT_SECRET", "REFRESH_TOKEN")]
+        values = [self.secret(v) for v in secret_variables("AMAZON", name)]
         if not all(values):
             raise AmazonRefused(f"no credentials: set {name}_CLIENT_ID, _CLIENT_SECRET and _REFRESH_TOKEN in the server "
                                 "environment")

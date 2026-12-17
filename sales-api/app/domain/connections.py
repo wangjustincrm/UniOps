@@ -108,3 +108,18 @@ def check_connection(values: dict[str, Any]) -> None:
     if values.get("after_read") == "MOVE" and not values.get("processed_folder"):
         raise InvalidInput("connection.field_required", "an archive folder is required when after-read is Move",
                            {"field": "processed_folder"})
+
+
+AMAZON_SECRET_PARTS = ("CLIENT_ID", "CLIENT_SECRET", "REFRESH_TOKEN")
+
+
+def secret_variables(kind: str | None, secret_name: str | None) -> tuple[str, ...]:
+    """The server variables a connection's secret name stands for: the name itself, or for Amazon the prefix of its
+    three (<name>_CLIENT_ID, _CLIENT_SECRET, _REFRESH_TOKEN). The one answer for the page's "secret present" and the
+    client that reads them."""
+    name = (secret_name or "").strip()
+    if not name:
+        return ()
+    if kind in ("AMAZON", "AMAZON_SETTLEMENT"):
+        return tuple(f"{name}_{part}" for part in AMAZON_SECRET_PARTS)
+    return (name,)

@@ -10,7 +10,7 @@ from app.core.config import settings as app_settings
 from app.domain.schedule import is_overdue
 
 from app.domain.config import AFTER_READ, CONNECTION_KINDS
-from app.domain.connections import check_connection
+from app.domain.connections import check_connection, secret_variables
 from app.integrations import shopify as shopify_mod
 from app.integrations.sftp import readable
 from app.models.config import Partner
@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 READ = "sales.read"
 CONFIG = "sales.config"
 FILE_RETRY = "sales.file.retry"
-DEFAULT_MINUTES = {"SFTP": 5, "SHOPIFY": 10, "AUTHORIZE_NET": 60, "PAYPAL": 60, "AMAZON": 15, "AMAZON_SETTLEMENT": 360}  # a new connection's schedule (user 2026-11-02; batches settle daily)
+DEFAULT_MINUTES = {"SFTP": 5, "SHOPIFY": 10, "AUTHORIZE_NET": 60, "PAYPAL": 60, "AMAZON": 360, "AMAZON_SETTLEMENT": 360}  # a new connection's schedule (user 2026-11-02; batches settle daily; Amazon every 6 h, user 2026-12-17)
 
 
 _RULE_FIELDS = ("kind", "host", "username", "inbound_folder", "outbound_folder", "error_folder", "secret_name",
@@ -133,7 +133,8 @@ class ConnectionService(CrudService[Connection, ConnectionRead, ConnectionCreate
 
     def to_read(self, entity: Connection) -> ConnectionRead:
         out = super().to_read(entity)
-        out.secret_present = bool(entity.secret_name and self.environ.get(entity.secret_name))
+        names = secret_variables(entity.kind, entity.secret_name)
+        out.secret_present = bool(names) and all(self.environ.get(n) for n in names)
         return out
 
     async def _partner_exists(self, code: str | None) -> None:
