@@ -66,6 +66,12 @@ describe('useLiveInterval', () => {
     expect(matchesRule(r, { field: 'status', op: 'in', value: ['Sent'] })).toBe(false)
     expect(matchesRule(r, { field: 'note', op: 'is_null', value: null })).toBe(true)
     expect(matchesRule(r, { field: 'note', op: 'not_null', value: null })).toBe(false)
+    // the server keeps a rule's values as text; a row's are typed: a flag or a number still matches (admit), and
+    // a different value or a missing one does not (deny)
+    expect(matchesRule({ active: false }, { field: 'active', op: 'eq', value: 'false' })).toBe(true)
+    expect(matchesRule({ active: true }, { field: 'active', op: 'eq', value: 'false' })).toBe(false)
+    expect(matchesRule({ n: 3 }, { field: 'n', op: 'in', value: ['2', '3'] })).toBe(true)
+    expect(matchesRule({ n: null }, { field: 'n', op: 'eq', value: 'null' })).toBe(false)
     const either: LiveSettings = { ...LIVE, in_progress: [{ field: 'status', op: 'eq', value: 'Sent' }, { field: 'note', op: 'not_null', value: null }] }
     expect(inProgress([r, { ...r, id: 2, status: 'Sent' }, { ...r, id: 3, note: 'x' }], either).map((x) => x.id)).toEqual([2, 3])
   })

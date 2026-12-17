@@ -18,12 +18,16 @@ export interface LiveInterval<R> {
   reset: () => void
 }
 
+// A rule's values are kept as text (the filter grammar's: "false", "3"); a row's are typed (false, 3): compared as text.
+const asText = (x: unknown) => (x === null || x === undefined ? null : String(x))
+
 /** Whether a row matches one rule (the view filter grammar, the ops a table setting allows). */
 export function matchesRule(row: unknown, rule: LiveRule): boolean {
   const v = (row as Record<string, unknown> | null | undefined)?.[rule.field]
+  const t = asText(v)
   switch (rule.op) {
-    case 'eq': return v === rule.value
-    case 'in': return Array.isArray(rule.value) && rule.value.includes(v)
+    case 'eq': return t !== null && t === asText(rule.value)
+    case 'in': return t !== null && Array.isArray(rule.value) && rule.value.map(asText).includes(t)
     case 'is_null': return v === null || v === undefined || v === ''
     case 'not_null': return !(v === null || v === undefined || v === '')
     default: return false
