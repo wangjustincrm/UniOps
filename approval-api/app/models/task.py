@@ -5,9 +5,11 @@ from decimal import Decimal
 
 from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Numeric, String, Text
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, validates
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKey
+
+TITLE_MAX = 255
 
 
 class Task(UUIDPrimaryKey, TimestampMixin, Base):
@@ -22,7 +24,7 @@ class Task(UUIDPrimaryKey, TimestampMixin, Base):
     assigned_user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
-    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    title: Mapped[str] = mapped_column(String(TITLE_MAX), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     amount: Mapped[Decimal | None] = mapped_column(Numeric(15, 2), nullable=True)
@@ -32,3 +34,12 @@ class Task(UUIDPrimaryKey, TimestampMixin, Base):
     completed_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+
+    @validates("title")
+    def _fit_title(self, _key: str, value: str) -> str:
+        """Cut a title the column cannot hold. Titles end in free text (an OA
+        claim's purpose, up to 500 characters); Postgres refuses the overflow
+        and the whole Submit / Approve / Return fails with a 500."""
+        if value and len(value) > TITLE_MAX:
+            return value[:TITLE_MAX - 1].rstrip() + "…"
+        return value
