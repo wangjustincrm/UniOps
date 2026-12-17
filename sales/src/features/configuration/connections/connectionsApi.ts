@@ -9,24 +9,30 @@ export const KIND_LABEL: Record<(typeof KINDS)[number], string> = {
   SFTP: 'SFTP', SHOPIFY: 'Shopify', AUTHORIZE_NET: 'Authorize.Net', PAYPAL: 'PayPal', AMAZON: 'Amazon orders', AMAZON_SETTLEMENT: 'Amazon settlements',
 }
 
-/** A read-only API (Finance's payment gateways: Authorize.Net 2026-11-17, PayPal 2026-11-19; Amazon's orders and
- *  settlements 2026-12-17): its words once here; the form, its rules, the checklist and the list read them (a new one
- *  is a new entry). */
-export interface GatewayKind {
+/** What every connection to an API says of itself: its words once here; the form, its rules, the checklist and the
+ *  list read them (a new kind is a new entry). */
+interface ApiKind {
   label: string
-  /** Production first, then the sandbox if there is one (the server allows only these). */
-  hosts: readonly [string] | readonly [string, string]
   about: string
+  /** The Read tick's words ("Sales reads …"). */
   reads: string
   /** Where what it reads is shown ("Payments, Settlements"). */
   shownIn: string
   /** What the cursor is the start of ("batches settled from"). */
   cursorWhat: string
-  /** The User name field's words; none: the login is all in the secrets (Amazon). */
+  /** Production first, then the sandbox if there is one (the server allows only these); none: the store's own address. */
+  hosts?: readonly [string] | readonly [string, string]
+  /** The User name field's words; none: the login is all in the secrets (Amazon) or the store's token (Shopify). */
   login?: string
+  /** The Password name field's words; none: the general words. */
+  secret?: string
+}
+
+/** A read-only API (Finance's payment gateways: Authorize.Net 2026-11-17, PayPal 2026-11-19; Amazon's settlements
+ *  2026-12-17). Mirrors sales-api domain/connections.py read_only_apis(). */
+export interface GatewayKind extends ApiKind {
+  hosts: readonly [string] | readonly [string, string]
   secret: string
-  /** Its orders are one partner's (a store): the Partner field's words. */
-  partner?: string
 }
 export const GATEWAY_KINDS: Partial<Record<(typeof KINDS)[number], GatewayKind>> = {
   AUTHORIZE_NET: {
@@ -44,22 +50,45 @@ export const GATEWAY_KINDS: Partial<Record<(typeof KINDS)[number], GatewayKind>>
     secret: 'The name of the app\'s Secret on the server, e.g. SALES_SECRET_PAYPAL. The Secret itself is never typed here.',
     shownIn: 'Payments, Settlements',
   },
-  AMAZON: {
-    label: 'Amazon', hosts: [AMAZON_HOST],
-    about: 'Amazon.ca: the marketplace\'s orders, into Orders like the store\'s. It only reads; Amazon ships them (FBA), so no 940 is ever sent.',
-    reads: 'Sales reads the Amazon.ca orders that changed (every 15 minutes by default).', shownIn: 'Orders', cursorWhat: 'orders changed from',
-    secret: AMAZON_SECRET, partner: 'Whose orders they are (the Amazon partner, settlement Marketplace).',
-  },
   AMAZON_SETTLEMENT: {
     label: 'Amazon', hosts: [AMAZON_HOST],
-    about: 'Amazon.ca: the settlement reports Amazon makes when it pays out (about every 14 days), for Finance. It only reads, and never asks Amazon for a report.',
+    about: 'Amazon.ca: the settlement reports Amazon makes when it pays out (about every 14 days), for Finance. It only reads, and never asks Amazon for a report. Its orders are those of the partner whose Amazon orders connection has the same password name (the same seller account).',
     reads: 'Sales reads the settlement reports Amazon made (the last 90 days; older ones are imported from Seller Central files).',
     shownIn: 'Payments, Settlements', cursorWhat: 'reports made from', secret: AMAZON_SECRET,
   },
 }
 export const gatewayOf = (kind: unknown): GatewayKind | null => GATEWAY_KINDS[kind as (typeof KINDS)[number]] ?? null
+
+/** A store: whose orders the connection brings in, one partner's (sales-api domain/config.py STORE_KINDS). */
+export interface StoreKind extends ApiKind {
+  /** The Partner field's words. */
+  partner: string
+  /** What writing does; none: it only reads. */
+  writes?: string
+  /** What the test does. */
+  test: string
+}
+export const STORE_KINDS: Partial<Record<(typeof KINDS)[number], StoreKind>> = {
+  SHOPIFY: {
+    label: 'Shopify', about: '', reads: "Sales pulls the store's orders.", shownIn: 'Orders', cursorWhat: 'orders changed from',
+    partner: "Whose orders the store's are.", writes: 'Sales sends fulfilments and tracking to the store and closes orders.',
+    test: "The test reads the store's name and currency. Nothing is written.",
+  },
+  AMAZON: {
+    label: 'Amazon', hosts: [AMAZON_HOST], secret: AMAZON_SECRET,
+    about: 'Amazon.ca: the marketplace\'s orders, into Orders like the store\'s. It only reads; Amazon ships them (FBA), so no 940 is ever sent.',
+    reads: 'Sales reads the Amazon.ca orders that changed (every 15 minutes by default).', shownIn: 'Orders', cursorWhat: 'orders changed from',
+    partner: 'Whose orders they are (the Amazon partner, settlement Marketplace).',
+    test: 'The test only checks the login and the marketplace. Nothing is written to Amazon.',
+  },
+}
+export const storeOf = (kind: unknown): StoreKind | null => STORE_KINDS[kind as (typeof KINDS)[number]] ?? null
 /** Whose orders the connection brings in (a store): Shopify, Amazon. */
-export const isStore = (kind: unknown) => kind === 'SHOPIFY' || !!gatewayOf(kind)?.partner
+export const isStore = (kind: unknown) => !!storeOf(kind)
+/** A gateway's or a store's words; null for SFTP. */
+export const apiOf = (kind: unknown): ApiKind | null => gatewayOf(kind) ?? storeOf(kind)
+/** It only reads: a gateway, or a store that writes nothing. */
+export const readsOnly = (kind: unknown) => !!gatewayOf(kind) || (isStore(kind) && !storeOf(kind)!.writes)
 export const AFTER_READ = ['LEAVE', 'MOVE', 'DELETE'] as const
 // An SFTP connection's folders: reading has its folder, its archive (after-read Move) and its error folder;
 // writing has one folder (user 2026-11-12: no Test / Live mode, no test folders; a Read and a Write tick).

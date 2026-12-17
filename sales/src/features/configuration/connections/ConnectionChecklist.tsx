@@ -7,7 +7,7 @@ import {
 import { RunNowButton } from './RunNowButton'
 import { connectionHealth } from './connectionHealth'
 import { useEdiSettings } from './connectionSettings'
-import { clearAuthLatch, connectionsClient, gatewayOf, pinHostKey, resetCursor, testConnection, type ConnectionRead, type ConnectionTest } from './connectionsApi'
+import { apiOf, clearAuthLatch, connectionsClient, gatewayOf, pinHostKey, readsOnly, storeOf, resetCursor, testConnection, type ConnectionRead, type ConnectionTest } from './connectionsApi'
 
 const CONFIG = 'sales.config'
 const TICK_ERRORS: Record<string, string> = {
@@ -47,13 +47,13 @@ const folderColumns: ColumnDef<FolderRow, unknown>[] = [
   { accessorKey: 'files', header: 'Files', cell: ({ row }) => row.original.files ?? '—' },
 ]
 
-/** Shopify / Authorize.Net: the pull cursor, read-only; a person resets it (audited). */
+/** A store's or a gateway's cursor, read-only; a person resets it (audited). */
 function Cursor({ c, onDone }: { c: ConnectionRead; onDone: () => void }) {
   const [value, setValue] = useState<string | null>(null)  // ISO with its zone
   return (
     <Stack gap={1}>
-      <p>{gatewayOf(c.kind) ? `Next read: ${gatewayOf(c.kind)!.cursorWhat} ` : 'Next pull from: '}<Text weight="medium">{c.cursor_updated_at ? formatDateTime(c.cursor_updated_at) : 'not set: nothing is pulled'}</Text></p>
-      {gatewayOf(c.kind) && !c.cursor_updated_at && <Hint>To read the history, set it to the first day you want (e.g. Jun 1, 2024).</Hint>}
+      <p>{c.kind === 'SHOPIFY' ? 'Next pull from: ' : `Next read: ${apiOf(c.kind)?.cursorWhat} `}<Text weight="medium">{c.cursor_updated_at ? formatDateTime(c.cursor_updated_at) : 'not set: nothing is pulled'}</Text></p>
+      {c.kind !== 'SHOPIFY' && !c.cursor_updated_at && <Hint>To read the history, set it to the first day you want (e.g. Jun 1, 2024).</Hint>}
       <Cluster gap={2} align="center">
         <DateTimeInput aria-label="New cursor" value={value} onChange={setValue} className="h-8 max-w-[14rem] text-xs" />
         <ActionButton size="sm" variant="secondary" permission={CONFIG} disabled={!value} disabledReason="Choose the new date and time first."
@@ -76,10 +76,10 @@ export function ConnectionChecklist({ connection: c }: { connection: ConnectionR
   const doesOf = (which: 'can_read' | 'can_write') => {
     const sftpFolder = which === 'can_read' ? c.inbound_folder : c.outbound_folder
     const what = which === 'can_read'
-      ? (sftp ? `Sales will read the files in ${sftpFolder ?? '(no read folder)'}` : gatewayOf(c.kind) ? gatewayOf(c.kind)!.reads : "Sales will pull the store's orders")
+      ? (sftp ? `Sales will read the files in ${sftpFolder ?? '(no read folder)'}` : api!.reads.replace(/\.$/, ''))
       : (sftp ? `Sales will put the files it sends (940, 943, 810) in ${sftpFolder ?? '(no write folder)'}`
         + (c.after_read !== 'LEAVE' ? ` and ${c.after_read === 'MOVE' ? `move what it reads to ${c.processed_folder}` : 'delete what it reads'}` : '')
-        : 'Sales will send fulfilments and tracking to the store and close orders')
+        : (store?.writes ?? '').replace(/\.$/, ''))
     return `${what}. This is real work on the partner's side.`
   }
   const toggle = async (which: 'can_read' | 'can_write') => {
@@ -102,7 +102,10 @@ export function ConnectionChecklist({ connection: c }: { connection: ConnectionR
   )
   const sftp = c.kind === 'SFTP'
   const gateway = gatewayOf(c.kind)  // a payment gateway: no folders, no host key, reads only
+  const store = storeOf(c.kind)  // a store: one partner's orders
+  const api = apiOf(c.kind)
   const anet = !!gateway
+  const readOnly = readsOnly(c.kind)
   const key = result?.host_key
   const testButton = (
     <ActionButton size="sm" variant="secondary" permission={CONFIG} refreshes={false} after={(r) => setResult(r as ConnectionTest)} onAction={() => testConnection(c.id)}>Test connection</ActionButton>
@@ -143,7 +146,7 @@ export function ConnectionChecklist({ connection: c }: { connection: ConnectionR
           {c.auth_failed_at ? `Refused, and skipped since ${formatDateTime(c.auth_failed_at)}: ${c.auth_failed_reason ?? 'no reason given'}. Fix the login, then clear this.`
             : 'No refusal recorded.'}
         </Step>
-        <Step label={sftp ? 'Folders reachable' : anet ? `${gateway!.label} reachable` : 'Store reachable'} status={reached} action={(!sftp || c.host_key) && testButton}>
+        <Step label={sftp ? 'Folders reachable' : `${c.kind === 'SHOPIFY' ? 'Store' : api!.label} reachable`} status={reached} action={(!sftp || c.host_key) && testButton}>
           {!result ? (sftp && !c.host_key ? 'Pin the key first, then the test lists the folders.' : 'Test the connection to check.')
             : reached === 'done' ? 'The test reached everything.' : (result.error ?? `${failedFolders} folder(s) could not be reached.`)}
         </Step>
@@ -155,11 +158,11 @@ export function ConnectionChecklist({ connection: c }: { connection: ConnectionR
                 : <>; after reading, left in place (moving and deleting need Write)</>)
                 : <>; after reading, left in place</>}
               {c.error_folder && c.can_write ? <>; a file that cannot be read goes to <code>{c.error_folder}</code></> : null}.</>
-              : anet ? `${gateway!.reads.replace(/^Sales reads /, '').replace(/\.$/, '')} (${gateway!.shownIn}).` : "The store's orders."}
+              : c.kind === 'SHOPIFY' ? "The store's orders." : `${api!.reads.replace(/^Sales reads /, '').replace(/\.$/, '')} (${api!.shownIn}).`}
         </Step>
-        {!anet && <Step label="Writes" status={c.can_write ? 'done' : usedFor ? 'todo' : 'unknown'} action={tickButton('can_write')}>
+        {!readOnly && <Step label="Writes" status={c.can_write ? 'done' : usedFor ? 'todo' : 'unknown'} action={tickButton('can_write')}>
           {c.can_write
-            ? (sftp ? <>Into <code>{c.outbound_folder}</code>{usedFor ? ` (the ${usedFor})` : ''}. The server must also allow this address.</> : 'Fulfilments and tracking to the store, and closing orders.')
+            ? (sftp ? <>Into <code>{c.outbound_folder}</code>{usedFor ? ` (the ${usedFor})` : ''}. The server must also allow this address.</> : store?.writes)
             : usedFor ? <>Write is off: this is the {usedFor}, so what it sends is kept and not sent (Suppressed).</>
               : 'Write is off: nothing is written.'}
         </Step>}
@@ -173,17 +176,17 @@ export function ConnectionChecklist({ connection: c }: { connection: ConnectionR
       <Hint as="p">
         {sftp ? 'The test lists the folders. Nothing is created, moved or deleted.'
           : anet ? 'The test only checks the login. Sales never charges, pays, refunds or voids anything.'
-            : "The test reads the store's name and currency. Nothing is written."}
+            : store?.test}
       </Hint>
       {result?.shop && (
         <p>Store: <Text weight="medium">{result.shop.name}</Text> · {result.shop.myshopify_domain ?? result.shop.domain} · {result.shop.currency}</p>
       )}
-      {result?.gateway && <p>{gateway?.label ?? 'Gateway'}: <Text weight="medium">{result.gateway.host}</Text> · login {result.gateway.login}
+      {result?.gateway && <p>{api?.label ?? 'Gateway'}: <Text weight="medium">{result.gateway.host}</Text> · login {result.gateway.login}
         {result.gateway.marketplace ? ` · ${result.gateway.marketplace}` : ''}</p>}
       {result && result.folders.length > 0 && (
         <LocalTable<FolderRow> ariaLabel="Test result" columns={folderColumns} rows={result.folders} rowKey={(f) => f.folder} />
       )}
-      {(c.kind === 'SHOPIFY' || anet) && <Cursor c={c} onDone={refresh} />}
+      {api && <Cursor c={c} onDone={refresh} />}
       <ConfirmAction open={writing} onOpenChange={setWriting} title={`Turn writing on for ${c.name}?`} description={doesOf('can_write')} destructive
         confirmLabel="Turn on" reason={{ label: 'Why it is turned on' }} errorMessages={TICK_ERRORS} done="Writing turned on" invalidates={changed}
         onConfirm={(why) => connectionsClient.update(c.id, { can_write: true, reason: why }, c.version)} />

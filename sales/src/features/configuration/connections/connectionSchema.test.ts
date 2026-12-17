@@ -52,4 +52,19 @@ describe('connection form schema', () => {
     const kind = connectionFields.find((f) => f.name === 'kind')!
     expect(kind.options?.map((o) => o.label)).toEqual(['SFTP', 'Shopify', 'Authorize.Net', 'PayPal', 'Amazon orders', 'Amazon settlements'])
   })
+  it('Amazon orders is a store (its partner, like Shopify) at a fixed address with no login field; it never writes', () => {
+    const amazon = { ...connectionEmptyValues, name: 'Amazon CA', kind: 'AMAZON', host: 'sellingpartnerapi-na.amazon.com',
+      username: '', secret_name: 'SALES_SECRET_AMAZON', partner_code: 'AmazonCA', inbound_folder: null }
+    expect(issues(connectionCreateSchema.safeParse(amazon))).toEqual({})
+    expect(issues(connectionCreateSchema.safeParse({ ...amazon, partner_code: '', host: 'example.myshopify.com', can_write: true }))).toEqual({
+      partner_code: 'Required for an Amazon connection', host: 'sellingpartnerapi-na.amazon.com', can_write: 'An Amazon connection only reads' })
+    const settlements = { ...amazon, kind: 'AMAZON_SETTLEMENT', partner_code: '' }
+    expect(issues(connectionCreateSchema.safeParse(settlements))).toEqual({})
+    expect(issues(connectionCreateSchema.safeParse({ ...settlements, partner_code: 'AmazonCA' }))).toMatchObject({ partner_code: expect.stringMatching(/^Only for a store/) })
+    const shown = (kind: string) => connectionFields.filter((f) => !f.showWhen || f.showWhen({ ...amazon, kind })).map((f) => f.name)
+    expect(shown('AMAZON')).toEqual(expect.arrayContaining(['partner_code']))
+    expect(shown('AMAZON')).not.toEqual(expect.arrayContaining(['username']))
+    expect(shown('AMAZON')).not.toContain('can_write')
+    expect(shown('SHOPIFY')).toEqual(expect.arrayContaining(['partner_code', 'can_write']))
+  })
 })
