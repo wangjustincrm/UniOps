@@ -34,13 +34,14 @@ from uniops_base.identity.oidc import OidcClient, OidcSettings
 from uniops_base.identity.sign_in import OidcSignIn, SessionConfig
 from uniops_base.network import ZoneResolver
 from uniops_base.security_log import SecurityLog
+from uniops_base.rollup import rollup_router
 from uniops_base.table_settings import table_settings_router
 from uniops_base.views import views_router
 
 from demo_app.contacts import MODULE as CONTACTS
 from demo_app.db import AuditRecord, DemoAuditLog, DemoAuditLogAction, DemoSecurityLog
 from demo_app.dev_identity import DevSignIn, demo_client_ip
-from demo_app.lists import DemoTableSettings, DemoViews
+from demo_app.lists import ContactsByUnit, DemoTableSettings, DemoViews
 
 # identity administered only from the intranet (a module floor: every identity key)
 MODULES = [replace(identity.MODULE, zones=("intranet",)), CONTACTS,
@@ -49,7 +50,9 @@ MODULES = [replace(identity.MODULE, zones=("intranet",)), CONTACTS,
                             security_model=DemoSecurityLog),
            # saved views and table settings of the lists (demo_app/lists.py): each read checks the list's own key
            ModuleDef(name="lists", app_routers=(lambda a: views_router(DemoViews, uow=a.get_uow),
-                                                lambda a: table_settings_router(DemoTableSettings, uow=a.get_uow)))]
+                                                lambda a: table_settings_router(DemoTableSettings, uow=a.get_uow),
+                                                lambda a: rollup_router(ContactsByUnit, uow=a.get_uow,
+                                                                        prefix="/rollups/contacts-by-unit")))]
 
 
 class DemoApp(BaseApp):

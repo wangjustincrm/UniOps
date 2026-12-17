@@ -2,6 +2,7 @@
 import type { GallerySection } from '../types'
 import { actions } from './actions'
 import { cells } from './cells'
+import { charts } from './charts'
 import { feedback } from './feedback'
 import { forms } from './forms'
 import { frame } from './frame'
@@ -14,4 +15,4 @@ import { records } from './records'
 import { tables } from './tables'
 import { theme } from './theme'
 
-export const SECTIONS: GallerySection[] = [theme, frame, layout, feedback, actions, forms, cells, tables, records, live, matrix, identity, help]
+export const SECTIONS: GallerySection[] = [theme, frame, layout, feedback, actions, forms, cells, tables, records, live, charts, matrix, identity, help]

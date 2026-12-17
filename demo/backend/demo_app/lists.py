@@ -1,6 +1,12 @@
 """The demo's lists that keep saved views and table settings: one registry for both stores (the base's views.py and
 table_settings.py). Changing a list's table settings (for everyone) takes the key that changes the list's records:
-whoever may add and change contacts may set how the Contacts list behaves."""
+whoever may add and change contacts may set how the Contacts list behaves.
+
+ContactsByUnit: the Home page's chart, contacts per organization unit (one level at a time), active and not. Through the
+Contacts list's own query, so each person counts only the contacts they could open (their data rules)."""
+from uniops_base.identity.models import OrgUnit
+from uniops_base.identity.permissions import ORG_UNITS_READ
+from uniops_base.rollup import RollupService
 from uniops_base.table_settings import TableSettingsService
 from uniops_base.views import ViewService
 
@@ -20,3 +26,11 @@ class DemoTableSettings(TableSettingsService):
     model = DemoTableSetting
     lists = LISTS
     write_permission = MANAGE
+
+
+class ContactsByUnit(RollupService):
+    records = ContactService
+    tree = OrgUnit
+    filed = "org_unit_id"
+    tree_read = ORG_UNITS_READ
+    split = ("active", (True, False))
