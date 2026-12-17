@@ -34,9 +34,6 @@ from app.schemas.connections import (
 from app.services.intake.cycle import window_of
 from app.services.intake.intake import ConnectionSnapshot
 from app.services.system.problems import AMAZON_AUTH_FAILED, SFTP_AUTH_FAILED, SHOPIFY_AUTH_FAILED
-
-# The task a refused login raised, by kind (the payment gateways latch without one): cleared with the latch.
-AUTH_PROBLEM = {"SFTP": SFTP_AUTH_FAILED, "SHOPIFY": SHOPIFY_AUTH_FAILED, "AMAZON": AMAZON_AUTH_FAILED}
 from app.services.config.settings import (
     ACK_TIMEOUT_MINUTES, EDI_CONNECTION_ID, INVOICE_CONNECTION_ID, INVOICE_INTERNAL_EMAILS,
     OPERATOR_USER_ID, SCHEDULER_PAUSED, SETTINGS, automatic_runs_on,
@@ -49,6 +46,8 @@ READ = "sales.read"
 CONFIG = "sales.config"
 FILE_RETRY = "sales.file.retry"
 DEFAULT_MINUTES = {"SFTP": 5, "SHOPIFY": 10, "AUTHORIZE_NET": 60, "PAYPAL": 60, "AMAZON": 15, "AMAZON_SETTLEMENT": 360}  # a new connection's schedule (user 2026-11-02; batches settle daily)
+# The task a refused login raised, by kind (the payment gateways latch without one): cleared with the latch.
+AUTH_PROBLEM = {"SFTP": SFTP_AUTH_FAILED, "SHOPIFY": SHOPIFY_AUTH_FAILED, "AMAZON": AMAZON_AUTH_FAILED}
 
 
 _RULE_FIELDS = ("kind", "host", "username", "inbound_folder", "outbound_folder", "error_folder", "secret_name",
