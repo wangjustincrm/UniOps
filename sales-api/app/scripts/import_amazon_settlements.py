@@ -7,7 +7,7 @@ same `apply_settlement` to the AMAZON_SETTLEMENT connection's settlements; then 
 Amazon orders Sales has (by amazon-order-id). Applying a settlement again changes nothing. Nothing is asked of Amazon.
 
     python -m app.scripts.import_amazon_settlements FILE_OR_FOLDER ...           # dry run: parse and add up, nothing written
-    python -m app.scripts.import_amazon_settlements FILE_OR_FOLDER ... --apply
+    python -m app.scripts.import_amazon_settlements FILE_OR_FOLDER ... --apply     # automatic runs off, shadow off (as every import)
 """
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from app.models.config import Connection
 from app.platform.actors import SYSTEM_ACTOR
 from app.platform.clock import utc_now
 from app.scripts.base import ScriptArgs, script_main
+from app.scripts.import_zoho_history import refuse_unless_quiet
 from app.services.intake.amazon_settlements import AmazonSettlements, apply_settlement, store_report
 from app.services.system import oplog
 
@@ -35,6 +36,8 @@ def files_of(paths: list[str]) -> list[Path]:
 
 
 async def run(uow_factory, paths: list[str], *, apply: bool, clock=utc_now) -> dict[str, Any]:
+    if apply:
+        await refuse_unless_quiet(uow_factory)
     async with uow_factory(SYSTEM_ACTOR) as u:
         conn = (await u.session.execute(select(Connection).where(Connection.kind == "AMAZON_SETTLEMENT")
                                         .order_by(Connection.active.desc(), Connection.id).limit(1))).scalar_one_or_none()

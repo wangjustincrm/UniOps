@@ -184,6 +184,15 @@ async def test_seller_central_files_import_the_same_way_once(stl, tmp_path):
     dry = await import_files(stl.env.factory, [str(tmp_path)], apply=False)
     assert [s["settlement"] for s in dry["settlements"]] == [SID] and dry["refused"][0]["file"] == "bad.txt"
     assert await stl.rows(GatewaySettlement) == []
+    from app.services.config.settings import SCHEDULER_PAUSED, SETTINGS
+    for paused in (False, True):  # like every import: refused while automatic runs are on
+        async with stl.env.factory(SYSTEM_ACTOR) as u:
+            await SETTINGS.set(u.session, SCHEDULER_PAUSED, paused)
+            await u.commit()
+        if not paused:
+            with pytest.raises(SystemExit, match="automatic runs are on"):
+                await import_files(stl.env.factory, [str(tmp_path)], apply=True)
+            assert await stl.rows(GatewaySettlement) == []
     out = await import_files(stl.env.factory, [str(tmp_path)], apply=True)
     assert out["settlements"][0]["changed"] is True and (await stl.payment(O1))[0] == SETTLED
     again = await import_files(stl.env.factory, [str(tmp_path / "old.txt")], apply=True)
