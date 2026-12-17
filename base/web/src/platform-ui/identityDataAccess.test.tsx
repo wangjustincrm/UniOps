@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { DataRuleType, RuleNode } from './index'
 import { describe as words, toGroup, toNode } from './identity/dataRules'
+import { formatDate } from './primitives/format'
 
 // Data access (P1.2 slice 1): the condition's round trip and its words. The cells themselves are the role screen's
 // matrix now (identityAccess.test.tsx).
@@ -32,5 +33,11 @@ describe('the condition model', () => {
     expect(words({ any: [OWN, { field: 'city', op: 'eq', value: 'Toronto' }] }, fields)).toBe('Owner is Me, or City is "Toronto"')
     expect(words({ not: { field: 'city', op: 'is_empty' } }, fields)).toBe('not (City is empty)')
     expect(words({ field: 'gone', op: 'eq', value: 1 }, fields)).toBe('gone (no longer offered) is 1')
+    // as a list's chips say them: a flag Yes / No, a date as the tables show it (never the stored text)
+    const info = (name: string, label: string, kind: string) => ({ name, label, kind, tree: null, ops: ['eq', 'gte'], choices: [], variables: [] })
+    const more = [info('active', 'Active', 'bool'), info('since', 'Since', 'date')]
+    expect(words({ field: 'active', op: 'eq', value: false }, more)).toBe('Active is No')
+    expect(words({ field: 'since', op: 'gte', value: '2026-11-01' }, more)).toBe(`Since is from / at least ${formatDate('2026-11-01')}`)
+    expect(formatDate('2026-11-01')).not.toBe('2026-11-01')
   })
 })

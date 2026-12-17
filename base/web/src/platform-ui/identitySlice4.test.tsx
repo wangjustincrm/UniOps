@@ -272,7 +272,7 @@ describe("a person's Access", () => {
     const edit = await screen.findByRole('button', { name: /^Contact, Edit rows: While Active/ })
     fireEvent.click(edit)
     const li = (t: string) => (_: string, el: Element | null) => el?.tagName === 'LI' && el.textContent === t
-    expect(await screen.findByText(li('Writer: Active is yes'))).toBeInTheDocument()       // admit: the Edit row's source
+    expect(await screen.findByText(li('Writer: Active is Yes'))).toBeInTheDocument()       // admit: the Edit row's source
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
     fireEvent.click(screen.getByRole('button', { name: /^Contact, Delete rows: Same as View/ }))
     expect(await screen.findByText(li('Writer: Same as View (its View rows)'))).toBeInTheDocument()

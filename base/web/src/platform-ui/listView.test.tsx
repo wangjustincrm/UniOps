@@ -108,7 +108,7 @@ describe('QueryTable with /meta', () => {
     const chips = await screen.findByRole('group', { name: 'Active search, grouping and sort' })
     expect(within(chips).getByRole('img', { name: 'Sort: Item code, ascending' })).toBeInTheDocument()  // each chip says its kind
     expect(within(chips).getByText('Item code contains "l" or "m"')).toBeInTheDocument()
-    expect(within(chips).getByText('Status is "Review"')).toBeInTheDocument()
+    expect(within(chips).getByText('Status is Review')).toBeInTheDocument()
     expect(within(chips).queryByRole('button', { name: /Remove Status/ })).toBeNull()  // locked
     fireEvent.click(within(chips).getByText('Item code'))
     expect(t.last().sort).toEqual([{ field: 'code', desc: true }, { field: 'price', desc: true }])
@@ -329,18 +329,18 @@ describe("a column's search and a Search chip (#32 a, c, A, E)", () => {
 
   it('a Search chip opens its field there with its value; Clear then Search removes it; Escape changes nothing', async () => {
     const t = renderTable({ initial: { page: 1, pageSize: 50, filters: [{ field: 'price', op: 'gte', value: '5' }, { field: 'code', op: 'contains', value: 'CF' }] } })
-    fireEvent.click(await screen.findByRole('button', { name: 'Price ≥ "5"' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Price ≥ 5' }))
     let pop = await screen.findByRole('dialog', { name: 'Search Price' })
     expect(within(pop).getByLabelText('Price: value')).toHaveValue(5)
     fireEvent.keyDown(pop, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Search Price' })).toBeNull())
-    expect(screen.getByRole('button', { name: 'Price ≥ "5"' })).toHaveFocus()          // back to the chip
-    fireEvent.click(screen.getByRole('button', { name: 'Price ≥ "5"' }))
+    expect(screen.getByRole('button', { name: 'Price ≥ 5' })).toHaveFocus()          // back to the chip
+    fireEvent.click(screen.getByRole('button', { name: 'Price ≥ 5' }))
     pop = await screen.findByRole('dialog', { name: 'Search Price' })
     fireEvent.change(within(pop).getByLabelText('Price: value'), { target: { value: '7' } })
     fireEvent.click(within(pop).getByRole('button', { name: 'Search' }))
     await waitFor(() => expect(t.request().getAll('filter')).toEqual(['code:contains:CF', 'price:gte:7']))  // replaced, not added
-    fireEvent.click(await screen.findByRole('button', { name: 'Price ≥ "7"' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Price ≥ 7' }))
     pop = await screen.findByRole('dialog', { name: 'Search Price' })
     fireEvent.click(within(pop).getByRole('button', { name: 'Clear' }))
     fireEvent.click(within(pop).getByRole('button', { name: 'Search' }))

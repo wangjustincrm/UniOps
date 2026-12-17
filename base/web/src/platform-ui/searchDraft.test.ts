@@ -3,7 +3,8 @@ import type { FieldMeta } from './resource/listMeta'
 import type { Filter, FilterOp } from './resource/querySpec'
 import { RELATIVE_DATES } from './resource/relativeDates'
 import { cleared, draftFrom, filterFrom } from './patterns/searchDraft'
-import { filterText, opLabel, panelOps } from './patterns/listView'
+import { filterText, opLabel, panelOps, valueText } from './patterns/listView'
+import { formatDate } from './primitives/format'
 
 const ORDERED: FilterOp[] = ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'between', 'in', 'not_in', 'is_null', 'not_null']
 const field = (name: string, type: FieldMeta['type'], operators: FilterOp[] = ORDERED, enum_values: string[] = []): FieldMeta =>
@@ -29,6 +30,20 @@ const CASES: [FieldMeta, Filter][] = [
 describe('a search draft', () => {
   it.each(CASES.map(([f, x]) => [f.type, JSON.stringify(x.value), f, x] as const))('%s %s: the filter comes back as it was', (_t, _v, f, x) => {
     expect(filterFrom(f, draftFrom(f, [x]))).toEqual(x)
+  })
+
+  it('a chip says a value as the user reads it: Yes / No, a date as the tables show it, no quotes but on typed text', () => {
+    expect(filterText({ field: 'active', op: 'eq', value: 'true' }, F.bool)).toBe('Active is Yes')
+    expect(filterText({ field: 'active', op: 'ne', value: 'false' }, F.bool)).toBe('Active is not No')
+    expect(filterText({ field: 'status', op: 'in', value: ['A', 'B'] }, F.enum)).toBe('Status is A or B')
+    expect(filterText({ field: 'price', op: 'gte', value: '5' }, F.number)).toBe('Price ≥ 5')
+    const day = formatDate('2026-11-01')
+    expect(day).not.toBe('2026-11-01')  // the tables' format, never the wire's
+    expect(filterText({ field: 'ordered', op: 'gte', value: '2026-11-01' }, F.date)).toBe(`Ordered ≥ ${day}`)
+    expect(filterText({ field: 'ordered', op: 'between', value: ['2026-11-01', '2026-11-26'] }, F.date))
+      .toBe(`Ordered between ${day} and ${formatDate('2026-11-26')}`)
+    expect(filterText({ field: 'code', op: 'contains', value: ['a'] }, F.text)).toBe('Code contains "a"')  // typed text: quoted
+    expect(valueText('maybe', 'bool')).toBe('maybe')  // a value that is no flag: as it is
   })
 
   it('a period is "within" in the draft and eq with its token on the wire; a chip says its words', () => {

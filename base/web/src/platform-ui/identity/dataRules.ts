@@ -1,6 +1,7 @@
 // Data access (P1.2): the condition editor's model — a stored condition (RuleNode, the server's JSON) as a tree of
 // groups the builder edits, back again unchanged in shape, and the summary in words a cell shows.
 import type { RuleAtom, RuleFieldInfo, RuleNode } from './client'
+import { formatDate, formatDateTime } from '../primitives/format'
 
 export type GroupMode = 'all' | 'any' | 'none'
 export interface Group { kind: 'group'; mode: GroupMode; items: Item[] }
@@ -74,7 +75,9 @@ function words(field: RuleFieldInfo | undefined, v: unknown): string {
   if (Array.isArray(v)) return v.length ? v.map((x) => words(field, x)).join(', ') : '…'
   const choice = field?.choices.find((c) => String(c.value) === String(v))
   if (choice) return choice.label
-  if (typeof v === 'boolean') return v ? 'yes' : 'no'
+  if (typeof v === 'boolean') return v ? 'Yes' : 'No'  // as a list's chips say it
+  if (typeof v === 'string' && field?.kind === 'date') return formatDate(v)
+  if (typeof v === 'string' && field?.kind === 'datetime') return formatDateTime(v)
   return typeof v === 'string' && field?.kind === 'text' ? `"${v}"` : String(v)
 }
 

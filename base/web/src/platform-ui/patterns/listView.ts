@@ -1,6 +1,7 @@
 import type { FieldMeta, FieldKind } from '../resource/listMeta'
 import type { Filter, FilterOp } from '../resource/querySpec'
 import { relativeDate } from '../resource/relativeDates'
+import { formatDate, formatDateTime } from '../primitives/format'
 import type { DraftOp } from './searchDraft'
 
 // What the search panel offers per field type, how each operator reads, and
@@ -43,6 +44,16 @@ export function panelOps(field: FieldMeta): DraftOp[] {
 
 const quote = (v: string) => `"${v}"`
 
+/** A filter's value as the user reads it (UX round 5): Yes / No, a date as the tables show it, an enum or a number as
+ *  it is; only typed text is quoted (`Name contains "ann"`). The wire value stays as it was. */
+export function valueText(v: string, type: FieldKind | undefined): string {
+  if (type === 'bool') return v === 'true' ? 'Yes' : v === 'false' ? 'No' : v
+  if (type === 'date') return formatDate(v)
+  if (type === 'datetime') return formatDateTime(v)
+  if (type === 'enum' || type === 'number') return v
+  return quote(v)
+}
+
 /** `Item name contains "l" or "m"` — an active filter as a chip reads it. */
 export function filterText(f: Filter, field: FieldMeta | undefined): string {
   const label = field?.label ?? f.field
@@ -52,12 +63,13 @@ export function filterText(f: Filter, field: FieldMeta | undefined): string {
   if (period) return `${label}: ${period.label.toLowerCase()}`  // "Order date: last 7 days", never the token
   if (f.op === 'between' || f.op === 'range') {
     const [low, high] = (f.value ?? [null, null]) as [string | null, string | null]
-    if (low && high) return `${label} between ${low} and ${high}`
-    return low ? `${label} ≥ ${low}` : `${label} ≤ ${high ?? ''}`
+    const shown = (v: string) => valueText(v, field?.type === 'text' ? 'number' : field?.type)  // a bound is never quoted
+    if (low && high) return `${label} between ${shown(low)} and ${shown(high)}`
+    return low ? `${label} ≥ ${shown(low)}` : `${label} ≤ ${high ? shown(high) : ''}`
   }
   const values = Array.isArray(f.value) ? (f.value as string[]) : [String(f.value ?? '')]
   // Under nodes of a tree: their names are in the filter's label (set where they were chosen); without it, their ids.
   if (f.op === 'under') return `${label} under ${values.map((v) => `#${v}`).join(' or ')}`
   const negative = f.op === 'ne' || f.op === 'not_contains' || f.op === 'not_in'
-  return `${label} ${op} ${values.map(quote).join(negative ? ' nor ' : ' or ')}`
+  return `${label} ${op} ${values.map((v) => valueText(v, field?.type)).join(negative ? ' nor ' : ' or ')}`
 }
