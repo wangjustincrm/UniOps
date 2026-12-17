@@ -81,9 +81,9 @@ NOW = datetime(2026, 11, 16, 12, tzinfo=timezone.utc)
 
 
 def step(status, fulfillment=F.PENDING.value, reason=None, invoice=Inv.PENDING.value, delay_over=True, runs_on=True, shadow=False,
-         **detail):
+         fulfilled_by="", **detail):
     d = Display(status, reason, False)
-    f = StatusFacts(fulfillment=fulfillment, invoice=invoice, delay_over=delay_over, shadow=shadow)
+    f = StatusFacts(fulfillment=fulfillment, invoice=invoice, delay_over=delay_over, shadow=shadow, fulfilled_by=fulfilled_by)
     return next_step_key(d, f, DetailFacts(**detail), TODAY, runs_on=runs_on)
 
 
@@ -107,6 +107,8 @@ def test_the_step_follows_the_orders_own_facts():
     assert step(WAITING_997, F.SENT_940.value) == "sent"
     assert step(WAITING_945, F.ACCEPTED_940.value) == "fulfilling"
     assert step(WAITING_945, F.SHIPPED.value) == "fulfilling.tracking"
+    # Amazon ships it (FBA): no warehouse, no 945 — it moves on by itself
+    assert step(WAITING_945, F.PENDING.value, invoice=Inv.NOT_REQUIRED.value, fulfilled_by="AMAZON") == "fulfilling.marketplace"
     # Shipped: only "waiting for delivery confirmation" takes Confirm delivery
     assert step(WAITING_DELIVERY, F.SHIPPED.value, invoice=WAITING, delivery_due=TODAY) == "shipped"
     assert step(WAITING_DELIVERY, F.SHIPPED.value, invoice=WAITING) == "shipped"
@@ -142,7 +144,9 @@ def test_every_step_is_reachable():
                     for delay_over in (True, False):
                         for detail in ({}, {"manual_sending": True}, {"send_at": NOW},
                                        {"delivery_due": TODAY - timedelta(days=1)}, {"delivery_due": TODAY + timedelta(days=1)}):
-                            seen.add(step(status, fulfillment.value, invoice=invoice.value, runs_on=runs_on, delay_over=delay_over, **detail))
+                            for by in ("", "AMAZON"):
+                                seen.add(step(status, fulfillment.value, invoice=invoice.value, runs_on=runs_on,
+                                              delay_over=delay_over, fulfilled_by=by, **detail))
     assert set(STEPS) <= seen, set(STEPS) - seen
     st = next_step(Display(ON_HOLD, "997 Timeout", False), StatusFacts(fulfillment=F.TIMEOUT_940.value), DetailFacts(), TODAY)
     assert (st.who, st.text) == (YOU, "Check with the warehouse, then Send 940 now, or Cancel order if it should not go.")

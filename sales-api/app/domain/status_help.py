@@ -43,14 +43,15 @@ STATUS_HELP: dict[str, Help] = {
         "the 940: Cancel order opens once no 997 comes in time (997 Timeout). Don't Send 940 now meanwhile.",
         ("Cancel order", "Send 940 now")),
     WAITING_945: Help(
-        "The warehouse accepted it and is picking; waiting for the 945. A Shopify order is already fulfilled and "
-        "archived in Shopify; the 945 adds the tracking and tells the customer. \"Writing the tracking to Shopify\": "
-        "the 945 arrived and the tracking is being written."),
+        "The warehouse is picking; waiting for its 945, which adds the tracking (a Shopify order is already fulfilled "
+        "in Shopify). \"Writing the tracking to Shopify\": the 945 came and it is being written. \"Amazon ships it\": "
+        "an Amazon order; it moves on by itself when Amazon reports it shipped."),
     WAITING_DELIVERY: Help(
         "Invoiced partners only: the 945 arrived. Confirm delivery when it is due; that makes the invoice.",
         ("Confirm delivery",)),
     WAITING_INVOICE: Help("Delivery confirmed; the invoice is ready to send or queued."),
-    COMPLETED: Help("Nothing left to do. A partner without invoicing comes here straight after the 945."),
+    COMPLETED: Help("Nothing left to do. A partner without invoicing comes here straight after the 945; an Amazon order "
+                    "when Amazon reports it shipped (\"Shipped by Amazon\")."),
     ON_HOLD: Help("Stopped until someone acts; the reason says why."),
     CANCELLED: Help("Cancelled; nothing more is sent. A retailer's PO cancelled before any 940 was made: "
                     "Reopen order puts it back in Review.", ("Reopen order",)),
@@ -87,14 +88,15 @@ HOLD_HELP: dict[str, Help] = {
 # Payment (app/domain/order_payment.py, user 2026-11-23): beside the Status; Settled is a finance user's mark.
 PAYMENT_HELP: dict[str, Help] = {
     NOT_SETTLED: Help("Finance hasn't marked the money received yet. A finance user uses Mark settled with the date it came "
-                      "and a reference (bank, cheque or remittance no.).", ("Mark settled",)),
+                      "and a reference (bank, cheque or remittance no.). An Amazon order settles by itself once an Amazon "
+                      "settlement holds it (about every 14 days).", ("Mark settled",)),
     DUE: Help("Invoiced; the terms (Net N days from the invoice date) are not up yet. Mark settled when the money comes.",
               ("Mark settled",)),
     OVERDUE: Help("Invoiced and past its terms (the invoice date + Net N days). Follow up with the partner; Mark settled "
                   "when the money comes.", ("Mark settled",)),
-    SETTLED: Help("The money came. Settled (auto): a Shopify order whose payments are in a gateway settlement (named on "
-                  "the order). Otherwise Finance marked it, with the date and reference; Undo settled (with a reason) "
-                  "undoes only that mark.", ("Undo settled",)),
+    SETTLED: Help("The money came. Settled (auto): a Shopify order whose payments are in a gateway settlement, or an "
+                  "Amazon order in an Amazon settlement (named on the order). Otherwise Finance marked it, with the date "
+                  "and reference; Undo settled (with a reason) undoes only that mark.", ("Undo settled",)),
     WAITING: Help("Shopify order: its payments are with the gateway (Authorize.Net, or in the PayPal balance) but in no "
                   "settlement yet. It becomes Settled (auto) by itself; nothing to do."),
     NOT_NEEDED: Help("No money is expected: cancelled and never invoiced, a Shopify order with nothing left to receive "
@@ -144,6 +146,7 @@ STEPS: dict[str, Step] = {
     "sent": Step(WAREHOUSE, "Waiting for the warehouse's 997."),
     "fulfilling": Step(WAREHOUSE, "Waiting for the warehouse's 945."),
     "fulfilling.tracking": Step(NOBODY, "The tracking is being written to Shopify."),
+    "fulfilling.marketplace": Step(NOBODY, "Amazon ships it; it moves on by itself."),
     "send.runs_off": Step(YOU, "Automatic runs are off: Send 940 now, or turn them on in Connections.", ("Send 940 now",)),
     "send.made_runs_off": Step(YOU, "Automatic runs are off: the 940 is made and goes out once they are turned on in Connections."),
     "shipped": Step(YOU, "Confirm delivery once it has been delivered.", ("Confirm delivery",)),
@@ -192,6 +195,8 @@ def next_step_key(d: Display, f: StatusFacts, n: DetailFacts, today: date, *, ru
     if s == WAITING_997:
         return "sent"
     if s == WAITING_945:
+        if f.fulfilled_by:  # Amazon (FBA): no 945 comes; Amazon's own report moves it on
+            return "fulfilling.marketplace"
         return "fulfilling.tracking" if f.fulfillment == F.SHIPPED else "fulfilling"
     if s == WAITING_DELIVERY:  # only this invoice state takes Confirm delivery (invoicing.confirm)
         if f.invoice == Inv.WAITING_FOR_DELIVERY_CONFIRMATION.value:

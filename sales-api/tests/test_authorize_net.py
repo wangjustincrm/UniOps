@@ -553,7 +553,7 @@ def test_the_report_in_two_currencies_has_a_box_per_currency_and_no_single_total
     from app.services.invoicing.pdf_layout import Company
     from app.services.invoicing.print_docs import settlements_report_pdf_from
     from tests.test_order_ref import pdf_text
-    rows = [_row(0, "CAD", "100.00"), _row(1, "USD", "40.00"), _row(2, "CAD", "50.00", issue="Differs from Shopify")]
+    rows = [_row(0, "CAD", "100.00"), _row(1, "USD", "40.00"), _row(2, "CAD", "50.00", issue="Differs from Sales")]
     t = pdf_text(settlements_report_pdf_from(rows, company=Company("Co", []), period="October 2026", truncated=False)).decode("latin-1")
     assert "NET DEPOSITS \\(CAD\\)" in t and "150.00" in t and "NET DEPOSITS \\(USD\\)" in t and "40.00" in t
     assert "Total \\(" not in t  # no one-currency footer

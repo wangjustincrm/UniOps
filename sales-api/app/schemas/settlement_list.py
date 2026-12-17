@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
@@ -43,4 +44,6 @@ class SettlementRowRead(BaseModel):
     transfer_amount: Decimal | None = None   # PayPal: what went to the bank
     carried_amount: Decimal | None = None    # PayPal: the transfer less the period's Net
     notes: str | None = None                 # PayPal: the period's other events
+    # Amazon: its lines added up by type — [{transaction_type, amount_type, amount_description, amount, count}]
+    breakdown: list[dict[str, Any]] | None = None
     issue: str | None = None

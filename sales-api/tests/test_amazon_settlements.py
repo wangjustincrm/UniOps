@@ -139,6 +139,7 @@ async def test_a_settlement_settles_its_orders_and_shows_in_settlements_and_paym
     [row] = await stl.rows(SettlementRow)
     assert (row.gateway, row.unmatched_count, row.matched_net, row.difference, row.issue) == (
         "Amazon", 1, Decimal("34.99"), Decimal("39.99"), "Unmatched transactions")
+    assert any(b["amount_type"] == "Cost of Advertising" and b["amount"] == "-29.99" for b in row.breakdown)  # By type
     # Payments: Amazon's transactions with their order and no issue; the other one "not in Sales"
     pay = await stl.rows(PaymentRow, PaymentRow.method == "Amazon")
     mine = [p for p in pay if p.order_id == o1.id]

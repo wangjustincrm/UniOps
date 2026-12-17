@@ -400,7 +400,7 @@ async def settlement_pdf(s, row) -> bytes:
     reconciliation = [("Net after fees" if fees else "Net (gateway)", L.money(row.net_amount))]
     if transfer is not None:
         reconciliation += [("Transferred to the bank", L.money(transfer)), ("Carried balance", L.money(row.carried_amount))]
-    reconciliation += [("Matched in Shopify", L.money(row.matched_net)), ("Difference", L.money(row.difference)),
+    reconciliation += [("Matched in Sales", L.money(row.matched_net)), ("Difference", L.money(row.difference)),
                        ("Unmatched", str(row.unmatched_count)), ("Probable matches", str(row.probable_count))]
     story = [
         L.header(company, th, "Settlement statement", f"Settlement {row.id}",
@@ -427,13 +427,14 @@ async def settlement_pdf(s, row) -> bytes:
                  Col("Matched by", 1.4), Col("Amount", 1.05, "RIGHT", strong=True)],
                 table, th, foot=["Total settled", "", "", "", "", "", L.money(settled_net)]),
         L.gap(5),
-        L.closing("Notes", [f"Read from {row.gateway}'s reporting API; matched to Shopify payments in Sales.",
+        L.closing("Notes", [f"Read from {row.gateway}'s reporting API; matched to the Shopify payments in Sales, or (a "
+                            "marketplace's) to the orders it names.",
                             ("Fees are the provider's own, per transaction; Net is after them." if fees
                              else "The gateway reports no fees per deposit: they are billed monthly."),
                             "Declined transactions moved no money and are not listed."],
                   [("Sales", L.money(row.sales_amount)), ("Refunds", L.money(-row.refund_amount)),
                    *([("Fees", L.money(-row.fee_amount))] if fees else []),
-                   ("Difference with Shopify", L.money(row.difference)), (f"Net deposit ({cur})", L.money(row.net_amount)),
+                   ("Difference with Sales", L.money(row.difference)), (f"Net deposit ({cur})", L.money(row.net_amount)),
                    *([(f"Transferred to the bank ({cur})", L.money(transfer))] if transfer is not None else [])], th),
     ]
     return L.build(story, company=company, title=f"Settlement statement {row.id}", theme=th)
@@ -465,7 +466,7 @@ def settlements_report_pdf_from(rows, *, company: Company, period: str, truncate
                          "(or another view) for a complete report.", th), L.gap(2)]
     story += [
         L.items([Col("Date", 1.15), Col("Gateway", 1.35), Col("Settlement", 1.25), Col("Sales", 1.1, "RIGHT"), Col("Refunds", 1.0, "RIGHT"),
-                 Col("Net", 1.1, "RIGHT", strong=True), Col("Matched in Shopify", 1.15, "RIGHT"), Col("Difference", 1.05, "RIGHT"),
+                 Col("Net", 1.1, "RIGHT", strong=True), Col("Matched in Sales", 1.15, "RIGHT"), Col("Difference", 1.05, "RIGHT"),
                  Col("Issue", 1.6)], table, th, foot=foot),
         L.gap(5),
     ]
@@ -473,10 +474,10 @@ def settlements_report_pdf_from(rows, *, company: Company, period: str, truncate
            for label, v in (("Sales", t["sales_amount"]), ("Refunds", -t["refund_amount"]), ("Difference", t["difference"]),
                             ("Net deposits", t["net_amount"]))]
     story.append(L.closing("Notes", ["This report lists the deposits as the Settlements list was filtered and sorted when it was made.",
-                                     "Net and the batch figures are the payment provider's own; Matched in Shopify adds up the "
-                                     "Shopify payments matched to each deposit's transactions.",
-                                     "A difference is money in a deposit that is no Shopify payment (e.g. a refund made in the "
-                                     "gateway), or a transaction not matched yet."], box or [("Batches", "0")], th))
+                                     "Net and the batch figures are the payment provider's own; Matched in Sales adds up the "
+                                     "Shopify payments (or, Amazon, the orders) matched to each deposit's transactions.",
+                                     "A difference is money in a deposit that is not in Sales (e.g. a refund made in the "
+                                     "gateway, an order Sales has not read), or a transaction not matched yet."], box or [("Batches", "0")], th))
     return L.build(story, company=company, title=f"Settlements report {period}", theme=th)
 
 

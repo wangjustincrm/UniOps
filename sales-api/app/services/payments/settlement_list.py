@@ -35,18 +35,18 @@ class SettlementRowRepository(Repository[SettlementRow]):
                    "net_amount", "declined_count", "voided_count", "chargeback_amount", "chargeback_count", "returned_amount",
                    "returned_count", "other_count", "pending_count", "transaction_count", "matched_net", "difference",
                    "unmatched_count", "probable_count", "transactions_read_at", "transfer_amount", "carried_amount", "notes",
-                   "issue")
+                   "breakdown", "issue")
     labels = {"id": "Settlement no.", "batch_id": "Batch / transfer ID", "settled_at": "Settled", "settled_date": "Date", "settled_week": "Week",
               "settled_month": "Month", "state": "State", "payment_method": "Payment method", "sales_amount": "Sales",
               "sales_count": "Sales (count)", "refund_amount": "Refunds", "refund_count": "Refunds (count)",
               "fee_amount": "Fees", "net_amount": "Net", "declined_count": "Declined", "voided_count": "Voided",
-              "transaction_count": "Transactions", "matched_net": "Matched in Shopify", "difference": "Difference",
+              "transaction_count": "Transactions", "matched_net": "Matched in Sales", "difference": "Difference",
               "unmatched_count": "Unmatched", "probable_count": "Probable matches",
               "transactions_read_at": "Transactions read", "issue": "Issue", "chargeback_amount": "Chargebacks",
               "chargeback_count": "Chargebacks (count)", "returned_amount": "Returned items",
               "returned_count": "Returned items (count)", "other_count": "Other transactions",
               "pending_count": "Still matching", "transfer_amount": "Transferred to the bank",
-              "carried_amount": "Carried balance", "notes": "Other events"}
+              "carried_amount": "Carried balance", "notes": "Other events", "breakdown": "By type"}
     enums = {"gateway": GATEWAY_NAMES, "issue": ISSUES}
     default_sort = ("-settled_at", "-id")
     groupable = ("gateway", "settled_week", "settled_month", "state", "issue", "currency")
