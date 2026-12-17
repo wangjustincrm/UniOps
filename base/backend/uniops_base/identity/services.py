@@ -119,7 +119,8 @@ class UserService(CrudService[User, UserRead, UserCreate, UserUpdate]):
         transaction (the session lookup refuses them anyway; this ends what they left open)."""
         from uniops_base.identity.impersonation import end_login_as_of
         from uniops_base.identity.sign_in import revoke_sessions
-        await revoke_sessions(self.s, entity.user_id, "user_deactivated")
+        await revoke_sessions(self.s, entity.user_id, "user_deactivated", by=self.uow.actor,
+                              target_name=entity.display_name)
         await end_login_as_of(self.s, entity.user_id, "user_deactivated")
 
     async def before_update(self, entity: User, changes: dict[str, Any]) -> None:

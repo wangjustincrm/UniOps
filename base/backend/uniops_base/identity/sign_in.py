@@ -193,11 +193,16 @@ END_LOGIN_AS = text("""UPDATE identity_impersonations SET ended_at = :now, end_c
 WHERE id = :id AND ended_at IS NULL""")
 
 
-async def revoke_sessions(session: Any, user_id: uuid.UUID, reason: str) -> int:
-    """Every live session of a person, revoked in the caller's transaction (deactivation, "Sign out everywhere")."""
+async def revoke_sessions(session: Any, user_id: uuid.UUID, reason: str, *, by: Any = None,
+                          target_name: str | None = None) -> int:
+    """Every live session of a person, revoked in the caller's transaction (deactivation, "Sign out everywhere").
+    `by`: the administrator who did it — the security log's person then, with `target_name` in the sentence."""
     n = (await session.execute(REVOKE_ALL, {"uid": user_id, "now": clock().now(), "reason": reason})).rowcount
-    if n:
-        await _event("sessions_revoked", user_id=user_id, reason=reason, sessions=n)
+    if n and by is not None and by.user_id is not None:
+        await _event("sessions_revoked", user_id=by.user_id, user_name=by.name, reason=reason, sessions=n,
+                     target_name=target_name, target_user_id=str(user_id))
+    elif n:
+        await _event("sessions_revoked", user_id=user_id, user_name=target_name, reason=reason, sessions=n)
     return n
 
 

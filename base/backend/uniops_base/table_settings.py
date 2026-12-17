@@ -107,7 +107,10 @@ def _check_rule(i: int, rule: Any, repo: Any, in_row: set[str] | None) -> dict[s
         raise _bad(f"in takes a list of 1…{MAX_IN_VALUES} values", f"{at}.value")
     if not all(v is not None and _scalar(v) for v in values):
         raise _bad("a value is text, a number or true / false", f"{at}.value")
-    enum = repo.enums.get(field)
+    if repo.field_kind(field) == "bool":  # a flag: kept as the filter grammar's text, true / false
+        values = [("true" if v else "false") if isinstance(v, bool) else v for v in values]
+        value = values if op == "in" else values[0]
+    enum = ("true", "false") if repo.field_kind(field) == "bool" else repo.enums.get(field)
     if enum is not None:
         unknown_values = [v for v in values if v not in enum]
         if unknown_values:
@@ -181,8 +184,10 @@ def candidates(svc: Any) -> list[dict[str, Any]]:
             continue
         ops = [o for o in LIVE_OPS if o in repo.field_ops(name)]
         if ops:
-            out.append({"name": name, "label": _label(repo, name), "type": repo.field_kind(name), "ops": ops,
-                        "enum_values": list(repo.enums.get(name, ()))})
+            kind = repo.field_kind(name)
+            # a flag's values as the filter grammar keeps them (text): the form shows them as Yes / No
+            values = ["true", "false"] if kind == "bool" else list(repo.enums.get(name, ()))
+            out.append({"name": name, "label": _label(repo, name), "type": kind, "ops": ops, "enum_values": values})
     return out
 
 

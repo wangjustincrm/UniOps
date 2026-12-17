@@ -89,12 +89,22 @@ async def test_a_log_that_cannot_write_stops_the_bypass(app, monkeypatch):
     assert entered is False
 
 
+def test_a_known_public_name_is_no_secret_and_an_app_may_give_its_own_list():
+    from uniops_base.security_log import secrets_set
+    env = {"GPG_KEY": "k", "SOME_API_KEY": "k", "BUILD_KEY": "k"}
+    assert secrets_set(env) == ["BUILD_KEY", "SOME_API_KEY"]  # deny: GPG_KEY is left out by default
+    assert secrets_set(env, not_secrets=("BUILD_KEY",)) == ["GPG_KEY", "SOME_API_KEY"]  # the app's own list instead
+    assert secrets_set(env, not_secrets=()) == ["BUILD_KEY", "GPG_KEY", "SOME_API_KEY"]  # admit: none excluded
+
+
 async def test_the_start_records_features_switches_and_only_the_names_of_secrets(app):
-    env = {"DEMO_OIDC_CLIENT_SECRET": "s3cr3t-value", "DB_PASSWORD": "", "SOME_API_KEY": "k-123", "PLAIN": "x"}
+    env = {"DEMO_OIDC_CLIENT_SECRET": "s3cr3t-value", "DB_PASSWORD": "", "SOME_API_KEY": "k-123", "PLAIN": "x",
+           "GPG_KEY": "A035C8C19219BA821ECEA86B64E628F8D684696D"}  # a known public name (NOT_SECRETS)
     await app.security_log.log_startup(env)
     [row] = await rows(app)
     assert row.level == "INFO" and row.action == "server_started"
     assert row.detail["secrets_set"] == ["DEMO_OIDC_CLIENT_SECRET", "SOME_API_KEY"]  # an empty one is not "set"
+
     assert row.detail["switches"] == {"OUTBOUND_EMAIL": False, "SIGN_IN": "oidc"}
     assert row.detail["features"] == {"IDENTITY_IMPERSONATION": False}
     assert "OUTBOUND_EMAIL=off" in row.text and "SIGN_IN=oidc" in row.text and "IDENTITY_IMPERSONATION=off" in row.text
@@ -157,8 +167,21 @@ async def test_an_account_linked_by_an_administrator_is_in_the_security_log(http
                         headers=who("ava"))
     assert r.status_code == 200, r.text
     [row] = [x for x in await rows(app) if x.action == "sign_in_account_linked"]
-    assert row.text == "an account at https://idp.example was linked to Nia Nobody"
-    assert row.detail["by"] == "Ava Admin"  # who did it, by name: never a bare id an auditor cannot read
+    # the person is who did it (UX round 5), the one it was done to in the sentence and by id in the detail
+    assert (row.user_name, row.text) == ("Ava Admin", "Ava Admin linked an account at https://idp.example to Nia Nobody")
+    assert row.detail["target_name"] == "Nia Nobody" and row.detail["target_user_id"]
+
+
+def test_an_administrators_act_names_them_and_the_person_it_was_done_to():
+    from uniops_base.security import SecurityEvent
+    from uniops_base.security_log import describe
+    by_admin = SecurityEvent(action="sessions_revoked", user_name="Ava Admin",
+                             detail={"reason": "signed_out_everywhere", "sessions": 2, "target_name": "Ray Reader",
+                                     "target_user_id": "u-ray"})
+    assert describe(by_admin) == "Ava Admin ended Ray Reader's 2 session(s) (signed_out_everywhere)"
+    own = SecurityEvent(action="sessions_revoked", user_name="Ray Reader", detail={"reason": "user_deactivated",
+                                                                                    "sessions": 1})
+    assert describe(own) == "Ray Reader: 1 session(s) ended (user_deactivated)"  # no one else's act: as before
 
 
 def test_the_security_tabs_key_exists_only_with_a_security_log():

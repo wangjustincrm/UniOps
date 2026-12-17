@@ -122,8 +122,9 @@ class SignInAdminService(Service):
         except IntegrityError:  # linked at the same moment elsewhere: the live-unique index decides
             raise BusinessError("sign_in.account_taken", "this account already signs in another person",
                                 status_code=409) from None
-        await _event("sign_in_account_linked", user_id=user.user_id, user_name=user.display_name, issuer=data.issuer,
-               by=self.uow.actor.name)  # who did it, as people read it (the request log has the id)
+        # the person is who did it; the one it was done to is in the sentence (and by id in the detail)
+        await _event("sign_in_account_linked", user_id=self.uow.actor.user_id, user_name=self.uow.actor.name,
+                     issuer=data.issuer, target_name=user.display_name, target_user_id=str(user.user_id))
         return await self._accounts(user)
 
     @requires(USERS_SIGN_IN)
@@ -145,8 +146,8 @@ class SignInAdminService(Service):
         await self.s.flush()
         if data.sign_out:  # the sessions it may have opened: ended too, the same path as "Sign out everywhere"
             await self._sign_out(user, reason)
-        await _event("sign_in_account_unlinked", user_id=user.user_id, user_name=user.display_name, issuer=row.issuer,
-               by=actor.name)
+        await _event("sign_in_account_unlinked", user_id=actor.user_id, user_name=actor.name, issuer=row.issuer,
+                     target_name=user.display_name, target_user_id=str(user.user_id))
         return await self._accounts(user)
 
     # ── sessions ────────────────────────────────────────────────────────────────────────
@@ -184,7 +185,8 @@ class SignInAdminService(Service):
         """Every live session revoked, every Login-as by or of the person ended, one audited revocation row."""
         self.audit_reason(reason)
         n = len((await self._sessions(user)).live)  # the live ones it ends (a timed-out row is closed too, uncounted)
-        await revoke_sessions(self.s, user.user_id, "signed_out_everywhere")
+        await revoke_sessions(self.s, user.user_id, "signed_out_everywhere", by=self.uow.actor,
+                              target_name=user.display_name)
         await end_login_as_of(self.s, user.user_id, "signed_out")
         self.s.add(SessionRevocation(user_id=user.user_id, reason=reason, sessions=n, created_at=clock().now()))
         await self.s.flush()

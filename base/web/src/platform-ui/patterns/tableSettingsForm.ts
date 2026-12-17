@@ -13,6 +13,10 @@ const OPS: { value: LiveRule['op']; label: string }[] = [
 ]
 const valuesField = (i: number, c: TableSettingsCandidate) => `rule${i}_v_${c.name}`
 const takesValue = (op: unknown) => op === 'eq' || op === 'in'
+const isFlag = (c: TableSettingsCandidate) => c.type === 'bool'
+const FLAG = [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }]
+/** The values chosen in a rule's values field: a list (multi-select) or one (a flag's select). */
+const chosen = (raw: unknown): string[] => (Array.isArray(raw) ? raw.map(String) : raw ? [String(raw)] : [])
 
 /** The form's fields: up to four rules (a field, a test, its values), then the timing. */
 export function fieldsOf(candidates: TableSettingsCandidate[]): FieldSpec[] {
@@ -27,8 +31,9 @@ export function fieldsOf(candidates: TableSettingsCandidate[]): FieldSpec[] {
     out.push({ name: `rule${i}_op`, label: `Rule ${i + 1}: test`, type: 'select', section, options: OPS,
       showWhen: (v) => shown(v) && !!v[`rule${i}_field`] })
     for (const c of candidates.filter((x) => x.enum_values.length > 0)) {
-      out.push({ name: valuesField(i, c), label: `Rule ${i + 1}: values`, type: 'multiselect', section,
-        options: c.enum_values.map((x) => ({ value: x, label: x })),
+      out.push({ name: valuesField(i, c), label: `Rule ${i + 1}: ${isFlag(c) ? 'value' : 'values'}`, section,
+        ...(isFlag(c) ? { type: 'select' as const, options: FLAG }
+          : { type: 'multiselect' as const, options: c.enum_values.map((x) => ({ value: x, label: x })) }),
         showWhen: (v) => shown(v) && v[`rule${i}_field`] === c.name && takesValue(v[`rule${i}_op`]) })
     }
     out.push({ name: `rule${i}_text`, label: `Rule ${i + 1}: values`, type: 'text', section, hint: 'Several values: separate them with a comma.',
@@ -53,7 +58,8 @@ export function valuesOf(doc: TableSettingsDoc, candidates: TableSettingsCandida
     out[`rule${i}_op`] = r?.op ?? 'in'
     out[`rule${i}_text`] = r && takesValue(r.op) ? (Array.isArray(r.value) ? r.value.join(', ') : String(r.value ?? '')) : ''
     for (const c of candidates.filter((x) => x.enum_values.length > 0)) {
-      out[valuesField(i, c)] = r?.field === c.name && takesValue(r.op) ? (Array.isArray(r.value) ? r.value : [r.value]) : []
+      const now = r?.field === c.name && takesValue(r.op) ? chosen(r.value) : []
+      out[valuesField(i, c)] = isFlag(c) ? (now[0] ?? 'true') : now
     }
   }
   return out
@@ -67,7 +73,7 @@ export function docOf(v: Record<string, unknown>, candidates: TableSettingsCandi
     if (typeof field !== 'string' || !field) break
     const op = (v[`rule${i}_op`] ?? 'in') as LiveRule['op']
     const c = candidates.find((x) => x.name === field)
-    const values = c?.enum_values.length ? ((v[valuesField(i, c)] as string[] | undefined) ?? [])
+    const values = c?.enum_values.length ? chosen(v[valuesField(i, c)])
       : String(v[`rule${i}_text`] ?? '').split(',').map((s) => s.trim()).filter(Boolean)
     rules.push({ field, op, value: op === 'in' ? values : op === 'eq' ? (values[0] ?? null) : null })
   }
@@ -87,7 +93,7 @@ export function schemaOf(candidates: TableSettingsCandidate[]) {
       if (c && !c.ops.includes(op)) ctx.addIssue({ code: 'custom', path: [`rule${i}_op`], message: `${c.label} allows: ${c.ops.map((o) => OPS.find((x) => x.value === o)?.label).join(', ')}` })
       if (!takesValue(op)) continue
       const name = c?.enum_values.length ? valuesField(i, c) : `rule${i}_text`
-      const n = c?.enum_values.length ? ((v[name] as string[] | undefined) ?? []).length : String(v[name] ?? '').split(',').filter((s) => s.trim()).length
+      const n = c?.enum_values.length ? chosen(v[name]).length : String(v[name] ?? '').split(',').filter((s) => s.trim()).length
       if (n === 0) ctx.addIssue({ code: 'custom', path: [name], message: 'Choose at least one value' })
       else if (op === 'eq' && n > 1) ctx.addIssue({ code: 'custom', path: [name], message: '"is" takes one value: use "is any of" for several' })
     }

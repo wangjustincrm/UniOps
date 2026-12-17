@@ -171,3 +171,15 @@ async def test_served_at_table_settings(store):
         saved = await c.put("/table-settings", params={"resource": "things"}, json={"doc": SENT})
     assert got.status_code == 200 and got.json()["saved"] is None
     assert saved.status_code == 200 and saved.json()["saved"]["version"] == 1
+
+
+def test_a_flag_is_offered_and_kept_as_true_or_false_text():
+    from tests.conftest import WidgetRepository, WidgetService
+    [active] = [c for c in candidates(WidgetService) if c["name"] == "active"]
+    assert active["type"] == "bool" and active["enum_values"] == ["true", "false"]  # the form shows Yes / No
+    doc = check_doc(live({"field": "active", "op": "eq", "value": False}), WidgetRepository)
+    assert doc["live"]["in_progress"][0]["value"] == "false"  # admit: a JSON flag, kept as text
+    assert check_doc(live({"field": "active", "op": "eq", "value": "true"}), WidgetRepository)  # text too
+    with pytest.raises(InvalidInput) as e:  # deny: no other value
+        check_doc(live({"field": "active", "op": "eq", "value": "maybe"}), WidgetRepository)
+    assert e.value.details["field"] == "doc.live.in_progress[0].value"

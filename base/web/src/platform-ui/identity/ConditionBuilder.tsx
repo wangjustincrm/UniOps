@@ -7,7 +7,7 @@ import { MultiSelect } from '../primitives/MultiSelect'
 import { Select } from '../primitives/Select'
 import { Button, Input } from '../primitives/shell'
 import type { RuleAtom, RuleFieldInfo } from './client'
-import { OP_LABEL, arity, blankValue, type Group, type GroupMode, type Item } from './dataRules'
+import { arity, blankValue, opWords, type Group, type GroupMode, type Item } from './dataRules'
 
 const MODES = [{ value: 'all', label: 'All of' }, { value: 'any', label: 'Any of' }, { value: 'none', label: 'None of' }]
 const LITERAL = '__value__'
@@ -84,7 +84,7 @@ function AtomLine({ atom, onChange, onRemove, fields, disabled }: {
           }} />
       <Cluster gap={2} align="start" className="col-span-2 row-start-2 @2xl:col-span-1 @2xl:col-start-2 @2xl:row-start-1">
         <Select aria-label="Operator" className="w-36 @2xl:w-44" value={atom.op} disabled={disabled}
-          options={ops.map((o) => ({ value: o, label: OP_LABEL[o] ?? o }))}
+          options={ops.map((o) => ({ value: o, label: opWords(o, field?.kind) }))}
           onChange={(op) => op && onChange({ ...atom, op, value: blankValue(op) })} />
         {arity(atom.op) !== 'none' && vars.length > 0 && (
           <Select aria-label="Value from" className="w-40 @2xl:w-52" value={source} disabled={disabled}

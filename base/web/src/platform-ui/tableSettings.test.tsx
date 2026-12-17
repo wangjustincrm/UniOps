@@ -5,6 +5,7 @@ import { ListPage, ViewsProvider, type ColumnDef } from './index'
 import type { ListMeta } from './resource/listMeta'
 import type { TableSettingsClient, TableSettingsRead } from './resource/tableSettingsApi'
 import type { ViewsClient } from './resource/viewsApi'
+import { docOf, fieldsOf, valuesOf } from './patterns/tableSettingsForm'
 
 // The Table settings entry at the foot of the Views popover ("This table"): shown only where /meta allows this person
 // to change them; the dialog is a form over the fields a rule may use, says who saved it and when, saves with the saved
@@ -86,5 +87,25 @@ describe('Table settings', () => {
     expect(within(dialog).getByText(/this list has no field 'gone' its rows carry/)).toBeInTheDocument()
     expect(within(dialog).getByLabelText('Rule 1: field')).toHaveTextContent('Status')
     expect(within(dialog).getByRole('button', { name: 'Reset to default' })).toBeInTheDocument()
+  })
+})
+
+describe('a flag in the Table settings form', () => {
+  const FLAG = { name: 'active', label: 'Active', type: 'bool', ops: ['eq' as const], enum_values: ['true', 'false'] }
+  const TEXT = { name: 'error', label: 'Error', type: 'text', ops: ['eq' as const], enum_values: [] }
+
+  it('is a Yes / No select, kept as true / false text', () => {
+    const field = fieldsOf([FLAG]).find((f) => f.name === 'rule0_v_active')!
+    expect(field.type).toBe('select')  // one value: not a multi-select, not a text box
+    expect(field.options).toEqual([{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }])
+    const doc = { schema: 1, live: { in_progress: [{ field: 'active', op: 'eq' as const, value: 'false' }], every_seconds: 5, stop_after_quiet_minutes: 3 } }
+    const v = valuesOf(doc, [FLAG])
+    expect(v.rule0_v_active).toBe('false')
+    expect(docOf(v, [FLAG]).live?.in_progress).toEqual([{ field: 'active', op: 'eq', value: 'false' }])  // back as it was
+  })
+
+  it('a text field keeps its free text box (no select)', () => {
+    expect(fieldsOf([TEXT]).some((f) => f.name.startsWith('rule0_v_'))).toBe(false)
+    expect(fieldsOf([TEXT]).find((f) => f.name === 'rule0_text')?.type).toBe('text')
   })
 })

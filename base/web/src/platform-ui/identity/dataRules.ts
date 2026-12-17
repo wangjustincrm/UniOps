@@ -49,6 +49,17 @@ export const OP_LABEL: Record<string, string> = {
   lte: 'is up to / at most', between: 'is between',
 }
 
+// An ordered comparison in the words of the field's kind (UX round 5): a date is "on or after", a number "at least".
+const DATE_OPS: Record<string, string> = { gt: 'is after', gte: 'is on or after', lt: 'is before', lte: 'is on or before' }
+const NUMBER_OPS: Record<string, string> = { gt: 'is more than', gte: 'is at least', lt: 'is less than', lte: 'is at most' }
+
+/** An operator's words for a field of this kind (the kind-free OP_LABEL otherwise). */
+export function opWords(op: string, kind: string | undefined): string {
+  if (kind === 'date' || kind === 'datetime') return DATE_OPS[op] ?? OP_LABEL[op] ?? op
+  if (kind === 'number') return NUMBER_OPS[op] ?? OP_LABEL[op] ?? op
+  return OP_LABEL[op] ?? op
+}
+
 /** Which value an operator takes: none, one, several (a list), or two (between). */
 export function arity(op: string): 'none' | 'one' | 'many' | 'two' {
   if (op === 'is_empty') return 'none'
@@ -96,7 +107,7 @@ export function describe(n: RuleNode | null, fields: RuleFieldInfo[]): string {
         if (hi == null) return `${label} is from ${words(f, lo)}`
         return `${label} is between ${words(f, lo)} and ${words(f, hi)}`
       }
-      return `${label} ${OP_LABEL[x.op] ?? x.op} ${words(f, x.value)}`
+      return `${label} ${opWords(x.op, f?.kind)} ${words(f, x.value)}`
     }
     if ('not' in x) return `not (${say(x.not, false)})`
     const parts = ('all' in x ? x.all : x.any).map((c) => say(c, true))

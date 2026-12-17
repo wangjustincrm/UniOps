@@ -37,7 +37,11 @@ describe('the condition model', () => {
     const info = (name: string, label: string, kind: string) => ({ name, label, kind, tree: null, ops: ['eq', 'gte'], choices: [], variables: [] })
     const more = [info('active', 'Active', 'bool'), info('since', 'Since', 'date')]
     expect(words({ field: 'active', op: 'eq', value: false }, more)).toBe('Active is No')
-    expect(words({ field: 'since', op: 'gte', value: '2026-11-01' }, more)).toBe(`Since is from / at least ${formatDate('2026-11-01')}`)
+    expect(words({ field: 'since', op: 'gte', value: '2026-11-01' }, more)).toBe(`Since is on or after ${formatDate('2026-11-01')}`)
     expect(formatDate('2026-11-01')).not.toBe('2026-11-01')
+    expect(words({ field: 'since', op: 'lte', value: '2026-11-01' }, more)).toBe(`Since is on or before ${formatDate('2026-11-01')}`)
+    const amount = [info('amount', 'Amount', 'number')]  // a number keeps "at least" / "at most"
+    expect(words({ field: 'amount', op: 'gte', value: 5 }, amount)).toBe('Amount is at least 5')
+    expect(words({ field: 'amount', op: 'lte', value: 5 }, amount)).toBe('Amount is at most 5')
   })
 })

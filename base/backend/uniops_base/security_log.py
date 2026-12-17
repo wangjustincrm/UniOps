@@ -45,6 +45,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger("uniops_base.security_log")
 # names that hold a secret: only whether they are set is ever written
 SECRET_PATTERNS = ("*SECRET*", "*PASS*", "*CREDENTIAL*", "*_TOKEN", "*_KEY")  # PASSWORD, PG_PASS, *_PASSWD, …
+# Known public names a pattern matches though they hold no secret (GPG_KEY: the python image's release-signing key id),
+# left out of the start-up row; an application may give its own list.
+NOT_SECRETS = ("GPG_KEY",)
 
 
 class SecurityLogRecordMixin:
@@ -73,7 +76,9 @@ def describe(e: SecurityEvent) -> str:
         text = str(e.detail.get("summary", "server started"))
     elif e.action in WORDS:
         d = e.detail
-        text = WORDS[e.action].format(who=e.user_name or "someone", reason=d.get("reason") or "no reason given",
+        by_admin = d.get("target_name") and d.get("target_user_id")  # done to someone else
+        words = WORDS_BY.get(e.action, WORDS[e.action]) if by_admin else WORDS[e.action]
+        text = words.format(who=e.user_name or "someone", reason=d.get("reason") or "no reason given",
                                       target=d.get("target_name") or "someone", cause=d.get("cause") or "",
                                       issuer=d.get("issuer") or "", sessions=d.get("sessions", ""))
     else:
@@ -89,14 +94,21 @@ WORDS = {
     "sessions_revoked": "{who}: {sessions} session(s) ended ({reason})",
     "impersonation_started": "{who} logged in as {target}: {reason}",
     "impersonation_ended": "{who}'s Login-as as {target} ended ({cause})",
-    "sign_in_account_linked": "an account at {issuer} was linked to {who}",
-    "sign_in_account_unlinked": "an account at {issuer} was unlinked from {who}",
+    "sign_in_account_linked": "{who} linked an account at {issuer} to {target}",
+    "sign_in_account_unlinked": "{who} unlinked an account at {issuer} from {target}",
+}
+# Done by an administrator to someone else (the detail names them): the person is who did it (UX round 5)
+WORDS_BY = {
+    "sessions_revoked": "{who} ended {target}'s {sessions} session(s) ({reason})",
 }
 
 
-def secrets_set(environ: Mapping[str, str], patterns: Sequence[str] = SECRET_PATTERNS) -> list[str]:
-    """The names (only) of the variables holding a secret that are set."""
-    return sorted(k for k, v in environ.items() if v and any(fnmatch.fnmatchcase(k.upper(), p) for p in patterns))
+def secrets_set(environ: Mapping[str, str], patterns: Sequence[str] = SECRET_PATTERNS,
+                not_secrets: Sequence[str] = NOT_SECRETS) -> list[str]:
+    """The names (only) of the variables holding a secret that are set (a known public name left out)."""
+    public = {n.upper() for n in not_secrets}
+    return sorted(k for k, v in environ.items() if v and k.upper() not in public
+                  and any(fnmatch.fnmatchcase(k.upper(), p) for p in patterns))
 
 
 class SqlSecurityLogStore:
@@ -122,13 +134,16 @@ def _ip(actor: Any) -> str | None:
 
 class SecurityLog:
     """What a composition root installs. `switches`: the module's own on/off values to record at start-up (never a
-    secret); `secret_patterns`: which variable names hold secrets (their names are recorded when set); `environ`: the
-    environment the app was built from (default: the process's)."""
+    secret); `secret_patterns`: which variable names hold secrets (their names are recorded when set); `not_secrets`:
+    known public names those patterns match (NOT_SECRETS); `environ`: the environment the app was built from (default:
+    the process's)."""
     _current: SecurityLog | None = None
 
     def __init__(self, model: type, *, switches: Callable[[], Mapping[str, Any]] | None = None,
-                 secret_patterns: Sequence[str] = SECRET_PATTERNS, environ: Mapping[str, str] | None = None) -> None:
+                 secret_patterns: Sequence[str] = SECRET_PATTERNS, not_secrets: Sequence[str] = NOT_SECRETS,
+                 environ: Mapping[str, str] | None = None) -> None:
         self.model, self.switches, self.secret_patterns = model, switches, tuple(secret_patterns)
+        self.not_secrets = tuple(not_secrets)
         self.environ = environ
         self.store: SqlSecurityLogStore | None = None
         self.app: BaseApp | None = None
@@ -178,7 +193,7 @@ class SecurityLog:
         env = environ if environ is not None else self.environ if self.environ is not None else os.environ
         return {"features": {f["name"]: bool(f["effective"]) for f in self.app.features.state()},
                 "switches": dict(self.switches()) if self.switches else {},
-                "secrets_set": secrets_set(env, self.secret_patterns)}
+                "secrets_set": secrets_set(env, self.secret_patterns, self.not_secrets)}
 
     async def log_startup(self, environ: Mapping[str, str] | None = None) -> None:
         line = self.running_with(environ)
@@ -197,5 +212,5 @@ class SecurityLog:
             logger.exception("could not write the start-up row to the security log")
 
 
-__all__ = ["SECRET_PATTERNS", "SecurityLog", "SecurityLogRecordMixin", "SqlSecurityLogStore", "describe",
+__all__ = ["NOT_SECRETS", "SECRET_PATTERNS", "SecurityLog", "SecurityLogRecordMixin", "SqlSecurityLogStore", "describe",
            "secrets_set"]
