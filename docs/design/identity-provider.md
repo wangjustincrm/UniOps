@@ -529,6 +529,20 @@ start, with a message that names the variable. The values in effect are in the s
 - Slice 2's §9 events: `sign_in_succeeded`, `sign_in_failed`, `code_sent`, `code_resend_refused`, `account_locked`,
   `address_locked`, `account_unlocked`. `client_refused` came with slice 1. The rest of §9 comes with slices 3–5.
 
+## 17. Slice 3 as it is built
+
+### 17.1 `/end_session` (RP-Initiated Logout 1.0)
+
+- GET or POST, under the issuer; discovery names it (`end_session_endpoint`). In `identity/provider/logout.py`.
+- `id_token_hint`: checked with the provider's key and issuer. An expired one still names its session (the spec
+  allows it). One the provider did not sign, or for an unknown client, is refused on our page.
+- `post_logout_redirect_uri`: only one the client registered (`ProviderClient.post_logout_redirect_uris`), exactly,
+  with `state` given back. Anything else is our 400 page, never a redirect.
+- The browser's provider session ends at once **only when the hint's `sid` is this browser's session**. Without a
+  hint, or with another session's, the provider asks first ("Sign out of UniOps?", its own form, CSRF cookie and
+  Origin checked): a link on another site signs no one out.
+- No session: the browser goes straight on. Event `idp_session_ended` (INFO), cause `signed_out`.
+
 ## 14. Questions (my recommendation first)
 
 - **Q1. Library?** **Authlib's provider parts, after a short spike**, with our own on PyJWT as the fallback (said

@@ -4,7 +4,7 @@
     provider.bind(app); provider.mount(api)
 
 Under the issuer's path (here `/idp`): `/.well-known/openid-configuration`, `/jwks`, `/authorize`, `/login` (the
-sign-in page), `/token`, `/userinfo`.
+sign-in page), `/token`, `/userinfo`; `/code` (second_step.py) and `/end_session` (logout.py).
 
 - **Database work never runs inside Authlib** (oauth.py): each endpoint loads what the hooks read first and writes what
   they queued after. `/authorize` stores the new code BEFORE the redirect leaves; if it cannot, the person gets an
@@ -50,6 +50,7 @@ from uniops_base.identity.provider.crypto import SigningKey, hash_password, need
 from uniops_base.identity.provider.oauth import (SCOPES, HookContext, IssuedCode, Person, ProviderClient,
                                                  ProviderRequest, build_server, run_with, user_info)
 from uniops_base.identity.provider.limits import ProviderLimits
+from uniops_base.identity.provider.logout import Logout
 from uniops_base.identity.provider.mail import Mailer
 from uniops_base.identity.provider.second_step import SecondStep
 from uniops_base.identity.sign_in import _event, client_ip, digest, new_token, origin_of
@@ -182,6 +183,7 @@ class IdentityProvider:
         origins = sorted({o for c in settings.clients for u in c.redirect_uris if (o := origin_of(u))})
         self.form_action = " ".join(["'self'", *origins])
         self.second_step = SecondStep(self)
+        self.logout = Logout(self)
 
     def bind(self, app: BaseApp) -> None:
         self._app = app
@@ -383,7 +385,7 @@ class IdentityProvider:
         i = self.settings.issuer
         return {
             "issuer": i, "authorization_endpoint": f"{i}/authorize", "token_endpoint": f"{i}/token",
-            "userinfo_endpoint": f"{i}/userinfo", "jwks_uri": f"{i}/jwks",
+            "userinfo_endpoint": f"{i}/userinfo", "jwks_uri": f"{i}/jwks", "end_session_endpoint": f"{i}/end_session",
             "response_types_supported": ["code"], "response_modes_supported": ["query"],
             "grant_types_supported": ["authorization_code"], "subject_types_supported": ["public"],
             "id_token_signing_alg_values_supported": ["RS256"], "scopes_supported": list(SCOPES),
@@ -583,7 +585,8 @@ class IdentityProvider:
             return JSONResponse(dict(info), headers={"Cache-Control": "no-store"})
 
         r.add_api_route("/userinfo", userinfo, methods=["GET", "POST"], include_in_schema=False)
-        me.second_step.routes(r)  # /code, /code/resend, /dev-outbox (second_step.py)
+        me.second_step.routes(r)  # /code, /code/resend (second_step.py)
+        me.logout.routes(r)  # /end_session, /end_session/confirm (logout.py)
         return r
 
 

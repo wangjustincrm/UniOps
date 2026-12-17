@@ -92,7 +92,7 @@ def client(**kw) -> ProviderClient:
 
 
 @contextlib.asynccontextmanager
-async def make_stack(*, mailer=None, environ=ON, modules_identity=identity.MODULE):
+async def make_stack(*, mailer=None, environ=ON, modules_identity=identity.MODULE, clients=None):
     """The provider, the base's sign-in through it, and the people with passwords (cal alone has an e-mail)."""
     clock = FixedClock(T0)
     use_clock(clock)
@@ -100,7 +100,8 @@ async def make_stack(*, mailer=None, environ=ON, modules_identity=identity.MODUL
     oidc = OidcClient(OidcSettings(issuer=ISSUER, client_id=CLIENT_ID, client_secret=CLIENT_SECRET,
                                    redirect_uri=CALLBACK), transport=transport)
     sign_in = OidcSignIn(oidc, base_url=BASE)
-    provider = IdentityProvider(ProviderSettings(issuer=ISSUER, clients=(client(),), key=KEY, mailer=mailer))
+    provider = IdentityProvider(ProviderSettings(issuer=ISSUER, clients=clients or (client(),), key=KEY,
+                                                   mailer=mailer))
     app = BaseApp(name="idp", database_url=ASYNC_URL, audit_model=AuditRow, actor=sign_in.current_actor,
                   grants=identity.grants, network=NETWORK, environ=environ,
                   modules=[modules_identity, ModuleDef(name="shop", permissions=Shop(), routers=(widgets,))])
@@ -881,6 +882,8 @@ def test_the_provider_s_reasons_read_in_words_and_a_person_s_own_words_are_kept(
         == "Cal Clerk could not sign in to the identity provider: the code had expired"
     assert line("idp_code_resend_refused", user_name="Cal Clerk", detail={"reason": "hourly"}) \
         == "Cal Clerk was refused another sign-in code: too many codes in the last hour"
+    assert line("idp_session_ended", user_name="Cal Clerk", detail={"cause": "signed_out"}) \
+        == "Cal Clerk's identity provider session ended: signed out"
     assert line("idp_client_refused", detail={"reason": "wrong_secret"}) \
         == "the identity provider refused a client: the client's secret is wrong"
     # deny the mapping where a person wrote the reason: Unlock's reason is shown as typed

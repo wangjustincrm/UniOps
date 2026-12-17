@@ -80,7 +80,7 @@ def describe(e: SecurityEvent) -> str:
         words = WORDS_BY.get(e.action, WORDS[e.action]) if by_admin else WORDS[e.action]
         reason = d.get("reason")
         text = words.format(who=e.user_name or "someone", reason=REASONS.get(reason, reason) or "no reason given",
-                                      target=d.get("target_name") or "someone", cause=d.get("cause") or "",
+                                      target=d.get("target_name") or "someone", cause=REASONS.get(d.get("cause"), d.get("cause")) or "",
                                       issuer=d.get("issuer") or "", sessions=d.get("sessions", ""),
                                       until=_when(d.get("until")), ip=e.client_ip or "an unknown address")
     else:
@@ -100,6 +100,7 @@ WORDS = {
     "idp_account_unlocked": "{who}'s sign-in was unlocked ({reason})",
     "idp_code_sent": "a sign-in code was sent to {who}",
     "idp_code_resend_refused": "{who} was refused another sign-in code: {reason}",
+    "idp_session_ended": "{who}'s identity provider session ended: {cause}",
     "logout": "{who} signed out",
     "sessions_revoked": "{who}: {sessions} session(s) ended ({reason})",
     "impersonation_started": "{who} logged in as {target}: {reason}",
@@ -126,6 +127,7 @@ REASONS = {
     "unknown_client": "no such client",
     "wrong_secret": "the client's secret is wrong",
     "code_reused": "an authorization code was used twice",
+    "signed_out": "signed out",
     # OAuth's own error codes, from the authorization request
     "invalid_request": "the sign-in request was malformed",
     "unauthorized_client": "the client may not ask for this",

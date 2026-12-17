@@ -31,7 +31,8 @@ Sink = Callable[[SecurityEvent, str], Awaitable[None]]
 _sink: Sink | None = None
 _log = logging.getLogger(__name__)
 # the rest are WARNING
-INFO_ACTIONS = frozenset({"login_succeeded", "logout", "idp_sign_in_succeeded", "idp_code_sent"})
+INFO_ACTIONS = frozenset({"login_succeeded", "logout", "idp_sign_in_succeeded", "idp_code_sent",
+                          "idp_session_ended"})
 
 
 def use_sink(sink: Sink | None) -> None:
