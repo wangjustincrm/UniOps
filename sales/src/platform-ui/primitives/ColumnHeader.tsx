@@ -100,7 +100,7 @@ export function ColumnHeader({ id, name, label, marks, sort, group, tools, help,
   // The tools are reached with ← → from the name (one Tab stop per header), not with Tab: set when they change.
   useLayoutEffect(() => {
     strip.current?.querySelectorAll<HTMLElement>('button, a[href], input, [tabindex]').forEach((el) => { if (el.tabIndex !== -1) el.tabIndex = -1 })
-  }, [tools, help, !!sort])  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tools, help, !!sort, sort?.dir, group?.level])  // eslint-disable-line react-hooks/exhaustive-deps
 
   // The edge says its width (a focusable separator has a value): the one set, or as laid out — measured when the width
   // changes and when the edge takes the focus, never on every render (a list renders its headers on each refetch).
@@ -293,11 +293,28 @@ export function ColumnHeader({ id, name, label, marks, sort, group, tools, help,
   }
 
   const dir = sort?.dir ?? false
+  // A press on a mark or on the strip's sort / group button. On a touch screen a tap on a collapsed header only expands
+  // it (as a tap on the name does): never a sort or grouping by accident. The button pressed may go (a sorted column's
+  // strip has no sort button; a cleared sort has no mark): a keyboard focus left on nothing comes back to the name.
+  const press = (e: { stopPropagation: () => void }, act: () => void) => {
+    e.stopPropagation()
+    if (touch.current && !open) { show(); setTouchOpen(true); return }
+    const hadFocus = !!th()?.contains(document.activeElement)
+    act()
+    if (hadFocus) requestAnimationFrame(() => {
+      const a = document.activeElement
+      if ((!a || a === document.body) && nameRef.current?.isConnected) nameRef.current.focus()
+    })
+  }
+  const onTouch = (e: ReactPointerEvent<HTMLElement>) => { touch.current = e.pointerType === 'touch' }
   const onName = () => {
     if (touch.current) { if (open) { setOpen(false); setTouchOpen(false) } else { show(); setTouchOpen(true) } return }  // a tap expands it, never a sort by accident
     if (sort) sort.onCycle()
     else show()
   }
+  // Not grouped: the strip's group button, refused with its reason (aria-disabled: ← → still reach it, and its reason).
+  const groupBlocked = !!group && group.level === 0 && group.refusal !== null
+  const groupTool = groupBlocked ? group!.refusal! : groupName(label, 0, false)
   const ex = side ? geo : null  // expanded (never while resizing)
   const set = width !== undefined
   const cut = !ex && set  // narrower than its name, perhaps: two lines, then …
@@ -343,8 +360,8 @@ export function ColumnHeader({ id, name, label, marks, sort, group, tools, help,
           {/* What is on is its own button, as a searched column's mark is (user 2026-12-17): the sort's arrow cycles
               it (ascending → descending → off), the group's mark its group (ascending → descending → off). */}
           {sort && dir && (
-            <button type="button" tabIndex={-1} data-column-sorted={id} aria-label={`Sorted ${dir === 'asc' ? 'ascending' : 'descending'}. ${sortName(label, dir)}`}
-              title={sortName(label, dir)} onClick={(e) => { e.stopPropagation(); sort.onCycle() }}
+            <button type="button" tabIndex={-1} draggable={false} data-column-sorted={id} aria-label={`Sorted ${dir === 'asc' ? 'ascending' : 'descending'}. ${sortName(label, dir)}`}
+              title={sortName(label, dir)} onPointerDown={onTouch} onClick={(e) => press(e, sort.onCycle)}
               className={cn(MARK, 'text-primary-700')}>
               {dir === 'asc' ? <ArrowUp aria-hidden className="h-3 w-3" /> : <ArrowDown aria-hidden className="h-3 w-3" />}
               {sort.priority > 0 && <sup className="text-[10px]">{sort.priority}</sup>}
@@ -353,10 +370,10 @@ export function ColumnHeader({ id, name, label, marks, sort, group, tools, help,
           {group && group.level > 0 && (
             <button type="button" tabIndex={-1} data-column-grouped={group.level}
               aria-label={`Grouped, level ${group.level}, ${group.desc ? 'descending' : 'ascending'}. ${groupName(label, group.level, !!group.desc)}`}
-              title={groupName(label, group.level, !!group.desc)} onClick={(e) => { e.stopPropagation(); group.onToggle() }}
-              className={cn(MARK, 'text-primary-700 [&_svg]:h-3 [&_svg]:w-3')}>
+              title={groupName(label, group.level, !!group.desc)} draggable={false} onPointerDown={onTouch} onClick={(e) => press(e, group.onToggle)}
+              className={cn(MARK, 'gap-px text-primary-700 [&_svg]:h-3 [&_svg]:w-3')}>
               {group.icon}<sup className="text-[10px]">{group.level}</sup>
-              {group.desc ? <ArrowDown aria-hidden className="h-2.5 w-2.5" /> : <ArrowUp aria-hidden className="h-2.5 w-2.5" />}
+              {group.desc ? <ArrowDown aria-hidden className="ml-px !h-2.5 !w-2.5" /> : <ArrowUp aria-hidden className="ml-px !h-2.5 !w-2.5" />}
             </button>
           )}
           {marks && <span className="flex flex-none items-center">{marks}</span>}
@@ -366,22 +383,18 @@ export function ColumnHeader({ id, name, label, marks, sort, group, tools, help,
           <span ref={strip} data-column-strip={id} role="toolbar" aria-label={`${label} column`}
             className={cn('flex flex-none items-center gap-0.5 normal-case tracking-normal text-neutral-800', ex ? 'visible' : 'invisible absolute')}>
             {sort && !dir && (
-              <button type="button" data-column-sort={id} aria-label={sortName(label, false)} title={sortName(label, false)} onClick={sort.onCycle}
+              <button type="button" data-column-sort={id} aria-label={sortName(label, false)} title={sortName(label, false)} onClick={(e) => press(e, sort.onCycle)}
                 className={cn(TOOL, 'text-neutral-500')}>
                 <ArrowUpDown aria-hidden className="h-3.5 w-3.5" />
               </button>
             )}
-            {group && group.level === 0 && (() => {
-              const blocked = group.refusal !== null  // aria-disabled: ← → still reach it, and its reason
-              const name = blocked ? group.refusal! : groupName(label, 0, false)
-              return (
-                <button type="button" data-column-group={id} aria-label={name} title={name} aria-disabled={blocked || undefined}
-                  onClick={() => { if (!blocked) group.onToggle() }}
-                  className={cn(TOOL, '[&_svg]:h-3.5 [&_svg]:w-3.5 text-neutral-500', blocked && 'cursor-not-allowed opacity-40')}>
-                  {group.icon}
-                </button>
-              )
-            })()}
+            {group && group.level === 0 && (
+              <button type="button" data-column-group={id} aria-label={groupTool} title={groupTool} aria-disabled={groupBlocked || undefined}
+                onClick={(e) => press(e, () => { if (!groupBlocked) group.onToggle() })}
+                className={cn(TOOL, '[&_svg]:h-3.5 [&_svg]:w-3.5 text-neutral-500', groupBlocked && 'cursor-not-allowed opacity-40')}>
+                {group.icon}
+              </button>
+            )}
             {help && <HelpTip id={help} className={cn(TOOL, 'm-0 text-neutral-500')} />}
             {tools}
           </span>
@@ -465,7 +478,7 @@ function oneLine(el: HTMLElement): number {
 }
 
 /** What is on, beside the name, as a button (a sorted or grouped column's mark): small, its own hover. */
-const MARK = 'inline-flex flex-none items-center rounded px-0.5 hover:bg-neutral-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600'
+const MARK = 'inline-flex h-6 min-w-6 flex-none items-center justify-center rounded-full px-1 hover:bg-neutral-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600'
 
 /** A header tool: a round 24 px button with its own hover, and a teal ring for the keyboard. */
 const TOOL = 'inline-flex h-6 w-6 items-center justify-center rounded-full hover:bg-neutral-200 hover:text-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600'
