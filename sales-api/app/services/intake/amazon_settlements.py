@@ -23,6 +23,7 @@ from sqlalchemy import select
 from app.domain.amazon_settlement import SettlementFile, SettlementFileError, parse_settlement
 from app.domain.status import InboundFile
 from app.integrations.amazon import AmazonAuthFailed, AmazonThrottled, readable
+from app.models.config import Connection
 from app.models.documents import Document
 from app.models.gateways import GatewaySettlement, GatewayTransaction
 from app.models.orders import Order
@@ -80,7 +81,7 @@ async def apply_settlement(uow, conn_id: int, sf: SettlementFile, *, document_id
         changed = True
     await s.flush()
     txs = sf.transactions()
-    orders = await _orders(s, {t.order_id for t in txs if t.order_id and t.kind != "other"})
+    orders = await _orders(s, conn_id, {t.order_id for t in txs if t.order_id and t.kind != "other"})
     existing = {t.external_id: t for t in (await s.execute(select(GatewayTransaction).where(
         GatewayTransaction.gateway == GATEWAY, GatewayTransaction.external_id.in_([t.external_id for t in txs])))).scalars()}
     for t in txs:
@@ -102,12 +103,16 @@ async def apply_settlement(uow, conn_id: int, sf: SettlementFile, *, document_id
     return changed, len(txs)
 
 
-async def _orders(s, ids: set[str]) -> dict[str, int]:
-    """amazon-order-id → the Sales order (an Amazon order of any Amazon partner)."""
+async def _orders(s, conn_id: int, ids: set[str]) -> dict[str, int]:
+    """amazon-order-id → the Sales order, among the orders of the partner(s) this settlement connection belongs to:
+    the partners of the AMAZON connections of the same seller account (the same secret)."""
     if not ids:
         return {}
+    account = select(Connection.secret_name).where(Connection.id == conn_id).scalar_subquery()
+    partners = select(Connection.partner_code).where(Connection.kind == "AMAZON", Connection.secret_name == account,
+                                                     Connection.partner_code.is_not(None))
     rows = (await s.execute(select(Order.source_order_id, Order.id).where(
-        Order.source_type == "AMAZON", Order.source_order_id.in_(list(ids))))).all()
+        Order.source_type == "AMAZON", Order.partner_code.in_(partners), Order.source_order_id.in_(list(ids))))).all()
     return {sid: oid for sid, oid in rows}
 
 
@@ -200,15 +205,16 @@ class AmazonSettlements(GatewayIntake):
         return True
 
     async def match(self, connection_id: int) -> int:
-        """Link the transactions whose order came into Sales since (by amazon-order-id); no Shopify payment is involved."""
+        """Link the connection's transactions whose order came into Sales since (by amazon-order-id); no Shopify
+        payment is involved."""
         async with self.uow_factory(SYSTEM_ACTOR) as uow:
             s = uow.session
             txs = (await s.execute(select(GatewayTransaction).where(
-                GatewayTransaction.gateway == GATEWAY, GatewayTransaction.kind.in_(("sale", "refund")),
+                GatewayTransaction.connection_id == connection_id, GatewayTransaction.kind.in_(("sale", "refund")),
                 GatewayTransaction.order_id.is_(None), GatewayTransaction.invoice_number.is_not(None)))).scalars().all()
             if not txs:
                 return 0
-            orders = await _orders(s, {t.invoice_number for t in txs})
+            orders = await _orders(s, connection_id, {t.invoice_number for t in txs})
             found = [t for t in txs if t.invoice_number in orders]
             if not found:
                 return 0

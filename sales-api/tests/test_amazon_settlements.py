@@ -198,3 +198,22 @@ async def test_seller_central_files_import_the_same_way_once(stl, tmp_path):
     again = await import_files(stl.env.factory, [str(tmp_path / "old.txt")], apply=True)
     assert again["settlements"][0]["changed"] is False and len(await stl.rows(GatewaySettlement)) == 1
     assert len(await stl.env.q("SELECT 1 FROM sales_documents WHERE kind = 'GATEWAY_REPORT'")) == 1  # stored once
+
+
+async def test_a_settlement_links_only_the_orders_of_its_own_seller_account(stl):
+    """As the base matches the connection's own transactions: the orders are those of the partner(s) whose AMAZON
+    connection reads the same seller account (the same secret), not any Amazon partner's."""
+    stl.add(amz_order(1), [amz_item(1, qty=2, price="79.98")])
+    await stl.pull()
+    async with stl.env.factory(SYSTEM_ACTOR) as u:
+        (await u.session.get(Connection, stl.stl_conn)).secret_name = "SALES_SECRET_AMAZON_OTHER"
+        await u.commit()
+    await stl.stl_run()
+    [sale] = await stl.rows(GatewayTransaction, GatewayTransaction.invoice_number == O1, GatewayTransaction.kind == "sale")
+    assert sale.order_id is None  # another account's settlement: AmazonCA's order is not its
+    async with stl.env.factory(SYSTEM_ACTOR) as u:
+        (await u.session.get(Connection, stl.stl_conn)).secret_name = "SALES_SECRET_AMAZON"
+        await u.commit()
+    intake = AmazonSettlements(uow_factory=stl.env.factory, gateway=stl.fake, clock=lambda: T0 + timedelta(hours=2))
+    assert await intake.match(stl.stl_conn + 1) == 0  # another connection's id: none of its transactions
+    assert await intake.match(stl.stl_conn) == 2  # the sale and the refund of O1
