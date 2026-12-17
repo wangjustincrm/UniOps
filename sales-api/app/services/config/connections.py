@@ -237,7 +237,7 @@ class ConnectionService(CrudService[Connection, ConnectionRead, ConnectionCreate
                 logger.warning("connection test %s: paypal: %r", entity.name, e)
                 return ConnectionTestRead(host_key=None, folders=[], error=pp.readable(e))
             return ConnectionTestRead(host_key=None, folders=[], gateway=info)
-        if entity.kind in ("AMAZON", "AMAZON_SETTLEMENT"):  # the token and one order (a read)
+        if entity.kind in ("AMAZON", "AMAZON_SETTLEMENT"):  # the token and one read: an order, or a settlement report
             from app.integrations import amazon as amz
             try:
                 info = await amazon.test(snap)

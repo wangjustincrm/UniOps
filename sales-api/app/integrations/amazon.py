@@ -230,10 +230,15 @@ class HttpAmazon:
         raise AmazonError(f"Amazon answered HTTP {r.status_code}")
 
     async def test(self, conn: Any) -> dict[str, Any]:
+        """The token and one read of what the connection reads: a settlements connection lists one settlement report,
+        an orders connection one order."""
+        seen = {"host": self._host(conn), "login": "accepted", "marketplace": MARKETPLACES[MARKETPLACE_CA]}
+        if getattr(conn, "kind", None) == "AMAZON_SETTLEMENT":
+            data = await self._get(conn, "/reports/2021-06-30/reports", {"reportTypes": SETTLEMENT_REPORT, "pageSize": 1})
+            return {**seen, "reports_seen": len(data.get("reports") or [])}
         data = await self._get(conn, "/orders/v0/orders", {"MarketplaceIds": MARKETPLACE_CA, "MaxResultsPerPage": 1,
                                                            "CreatedAfter": "2024-12-20T00:00:00Z"})
-        return {"host": self._host(conn), "login": "accepted", "marketplace": MARKETPLACES[MARKETPLACE_CA],
-                "orders_seen": len((data.get("payload") or {}).get("Orders") or [])}
+        return {**seen, "orders_seen": len((data.get("payload") or {}).get("Orders") or [])}
 
     async def orders_page(self, conn: Any, *, updated_after: datetime | None = None, updated_before: datetime | None = None,
                           created_after: datetime | None = None, created_before: datetime | None = None,
@@ -329,7 +334,10 @@ class FakeAmazon:
 
     async def test(self, conn: Any) -> dict[str, Any]:
         self._count("test")
-        return {"host": getattr(conn, "host", None), "login": "accepted", "marketplace": "Amazon.ca", "orders_seen": 1}
+        seen = {"host": getattr(conn, "host", None), "login": "accepted", "marketplace": "Amazon.ca"}
+        if getattr(conn, "kind", None) == "AMAZON_SETTLEMENT":
+            return {**seen, "reports_seen": min(len(self.report_list), 1)}
+        return {**seen, "orders_seen": min(len(self.orders), 1)}
 
     async def orders_page(self, conn: Any, *, updated_after: datetime | None = None, updated_before: datetime | None = None,
                           created_after: datetime | None = None, created_before: datetime | None = None,

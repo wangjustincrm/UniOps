@@ -283,3 +283,30 @@ async def test_not_shipped_yet_stays_pending(amz, status):
     await amz.pull()
     o, _ = await amz.order("702-0000000-0000040")
     assert o.fulfillment_status == F.PENDING.value
+
+
+@pytest.mark.parametrize(("kind", "path", "params", "seen"), [
+    ("AMAZON", "/orders/v0/orders", {"MaxResultsPerPage": "1"}, "orders_seen"),
+    ("AMAZON_SETTLEMENT", "/reports/2021-06-30/reports",
+     {"reportTypes": "GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE_V2", "pageSize": "1"}, "reports_seen"),
+])
+async def test_the_connection_test_reads_one_of_what_the_connection_reads(kind, path, params, seen):
+    """Orders: one order (getOrders). Settlements: one settlement report listed — a read-only GET, nothing requested."""
+    import httpx
+
+    from app.integrations.amazon import HttpAmazon
+    calls: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        if request.url.host == "api.amazon.com":
+            return httpx.Response(200, json={"access_token": "t", "expires_in": 3600})
+        return httpx.Response(200, json={"payload": {"Orders": [{}]}, "reports": [{}]})
+
+    client = HttpAmazon(secret=lambda n: "x", transport=httpx.MockTransport(answer))
+    conn = SimpleNamespace(kind=kind, host="sellingpartnerapi-na.amazon.com", secret_name="SALES_SECRET_AMAZON", id=1)
+    info = await client.test(conn)
+    assert info[seen] == 1 and info["login"] == "accepted"
+    [api] = [r for r in calls if r.url.host != "api.amazon.com"]
+    assert (api.method, api.url.path) == ("GET", path)
+    assert {k: api.url.params[k] for k in params} == params
