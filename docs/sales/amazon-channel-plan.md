@@ -268,7 +268,7 @@ until the migration has run, so steps 1–2 go together.
 6. **Automatic runs Off** and the shadow run off (the history script refuses otherwise).
 7. **Order history**: `… python -m app.scripts.read_amazon_history` (dry run: the first pages), then
    `… read_amazon_history --apply` (from 2024-12-19; ≈ 8–9 h, waits out Amazon's limits; stop and run it again to go
-   on — it resumes from the last window it noted). Every order is historical: no 940, no stock, no task.
+   on — it resumes from the last window it noted). Every order is historical: no 940, no task; stock as for any source (FBA none, seller-shipped from Radiant).
 8. Set the **Amazon CA** (AMAZON) connection's cursor to the `started_at` the last history run printed (Reset cursor).
 9. **Old settlements**: download the flat files V2 from Seller Central (Payments → All statements) for the deposits
    older than 90 days; `… python -m app.scripts.import_amazon_settlements /path/to/files` (dry run: parsed and added

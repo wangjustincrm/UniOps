@@ -3,7 +3,8 @@
 Through the same path as the connection's own pass (`AmazonIntake.one`: `from_amazon` → `OrderSync.upsert`, the order
 and its items kept as one AMAZON_ORDER_JSON document), by `PurchaseDate` in windows of WINDOW, oldest first:
 - every order it reads is **historical**: never sent, never chased for payment (Payment shows Settled only when an
-  Amazon settlement holds it), never stock out of Radiant (app/services/inventory/stock.py);
+  Amazon settlement holds it); stock as for every source (app/services/inventory/stock.py: an Amazon-shipped order
+  never takes Radiant's stock, a seller-shipped one Shipped with no 945 does);
 - problems are counted for the report, never raised as tasks (`ReportedProblems`); nothing is queued, nothing is
   written to Amazon;
 - slow on purpose: Amazon's rate limits (getOrders about one page a minute, items 0.5 a second) are waited out, not

@@ -1,5 +1,5 @@
 """The Amazon channel's two scripts (2026-12-17): setup_amazon (through the Configuration services, dry run first,
-idempotent) and read_amazon_history (every order historical: no stock, nothing queued, no task; Settled by its
+idempotent) and read_amazon_history (every order historical: nothing queued, no task, stock as for any source; Settled by its
 settlement still; waits out a 429; resumable from the last window read whole)."""
 from datetime import date, timedelta
 from decimal import Decimal
@@ -71,7 +71,7 @@ class _ThrottleOnce(FakeAmazon):
         return await super().order_items(conn, order_id)
 
 
-async def test_the_history_reads_every_order_historical_with_nothing_queued_moved_or_raised(amz):  # noqa: F811
+async def test_the_history_reads_every_order_historical_with_nothing_queued_or_raised(amz):  # noqa: F811
     e = amz.env
     fake = _ThrottleOnce()
     day = T0 - timedelta(days=30)
@@ -104,28 +104,26 @@ async def test_the_history_reads_every_order_historical_with_nothing_queued_move
     await Outbound940(uow_factory=e.factory, tasks=e.tasks, sftp=None, clock=lambda: T0 + timedelta(days=30)).queue_due()
     assert await e.q("SELECT 1 FROM sales_documents WHERE kind = '940_EDI'") == []
     assert await e.q("SELECT 1 FROM sales_outbox") == []
-    # the seller-shipped (MFN) one, Shipped with no 945: still no stock out of Radiant, as it is Amazon's history …
-    mfn = "702-0000000-0000003"
+    # stock follows the order's own facts, historical or not (as for every source): the Amazon-shipped (FBA) order,
+    # Shipped with no 945, takes nothing from Radiant; the seller-shipped (MFN) one does
+    mfn, fba = "702-0000000-0000003", "702-0000000-0000001"
     async with e.factory(SYSTEM_ACTOR) as u:
-        await u.session.execute(sa.update(Order).where(Order.source_order_id == mfn).values(fulfillment_status="Shipped"))
+        await u.session.execute(sa.update(Order).where(Order.source_order_id.in_((mfn, fba))).values(fulfillment_status="Shipped"))
+        await u.commit()
+    async with e.factory(SYSTEM_ACTOR) as u:
+        await sync(u)
         await u.commit()
 
-    async def moves():
-        async with e.factory(SYSTEM_ACTOR) as u:
-            await sync(u)
-            await u.commit()
+    async def moves(order):
         return await e.q("SELECT 1 FROM sales_stock_moves m JOIN sales_orders o ON o.id = m.order_id "
-                         "WHERE m.source_type = 'order_line' AND o.source_order_id = :o", o=mfn)
-    assert await moves() == []
-    # … where the same order, not historical, would take it (the guard is what stops it)
-    async with e.factory(SYSTEM_ACTOR) as u:
-        await u.session.execute(sa.update(Order).where(Order.source_order_id == mfn).values(historical=False))
-        await u.commit()
-    assert len(await moves()) == 1  # (the ledger is append-only: the order is left so)
+                         "WHERE m.source_type = 'order_line' AND o.source_order_id = :o", o=order)
+    assert [r["fulfilled_by"] for r in rows if r["source_order_id"] in (mfn, fba)] == ["AMAZON", None]
+    assert await moves(fba) == []
+    assert len(await moves(mfn)) == 1
     # resumable: a second run starts where the first ended and keeps the first run's start for the live cursor
     again = await read_amazon_history.run(e.factory, fake, apply=True, first=day.date(), sleep=sleep,
                                           clock=lambda: T0 + timedelta(hours=2))
     assert again["from"] == out["through"] and again["started_at"] == out["started_at"]
     assert again["outcome"].get("created", 0) == 0
     async with e.factory(SYSTEM_ACTOR) as u:
-        assert await u.session.scalar(sa.select(sa.func.count()).select_from(Order).where(Order.historical.is_(False))) == 1  # the MFN one, above
+        assert await u.session.scalar(sa.select(sa.func.count()).select_from(Order).where(Order.historical.is_(False))) == 0
