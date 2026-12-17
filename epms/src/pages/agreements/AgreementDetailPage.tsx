@@ -284,7 +284,7 @@ export default function AgreementDetailPage() {
     vendor_invoice_number: (inv) => inv.vendor_invoice_number,
     total_amount: (inv) => Number(inv.total_amount),
     invoice_date: (inv) => inv.invoice_date,
-    status: (inv) => (invoiceStatusCfg(inv.status).label),
+    status: (inv) => invoiceStatusCfg(inv.status).label,
     receipt: (inv) => (inv.legacy_settlement ? 'Settled without receipt' : null),
   })
   const legacySettlementCount = invoices.filter((inv) => inv.legacy_settlement).length

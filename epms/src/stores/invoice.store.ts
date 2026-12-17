@@ -9,6 +9,7 @@ export type InvoiceStatus =
   | 'approved'      // approved for payment application
   | 'partially_paid' // a prepayment carrying it was paid (INV-009)
   | 'paid'          // paid
+  | 'cancelled'
 
 export interface InvoiceRecord {
   id: string

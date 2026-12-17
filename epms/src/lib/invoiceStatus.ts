@@ -14,10 +14,13 @@ export const INVOICE_STATUS_CFG: Record<InvoiceStatus, { label: string; variant:
   approved:       { label: 'Approved',       variant: 'success' },
   partially_paid: { label: 'Partially Paid', variant: 'warning' },
   paid:           { label: 'Paid',           variant: 'dark' },
+  cancelled:      { label: 'Cancelled',      variant: 'outline' },
 }
 
-/** An unknown status shows its own words instead of breaking the page. */
-export function invoiceStatusCfg(status: string): { label: string; variant: BadgeTone } {
+/** An unknown or missing status shows its own words, or a dash, instead of
+ *  breaking the page. */
+export function invoiceStatusCfg(status: string | null | undefined): { label: string; variant: BadgeTone } {
+  if (!status) return { label: '—', variant: 'neutral' }
   return (INVOICE_STATUS_CFG as Record<string, { label: string; variant: BadgeTone }>)[status]
     ?? { label: status.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase()), variant: 'neutral' }
 }

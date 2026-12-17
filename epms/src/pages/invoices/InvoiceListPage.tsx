@@ -57,7 +57,7 @@ const MATCHABLE_PO_STATUSES = ['issued', 'approved', 'partially_received', 'full
 
 // ─── Status badge ─────────────────────────────────────────────────────────────
 
-function InvoiceStatusBadge({ status }: { status: InvoiceStatus | string }) {
+function InvoiceStatusBadge({ status }: { status: InvoiceStatus }) {
   const c = invoiceStatusCfg(status)
   return (
     <Badge variant={c.variant} dot>
