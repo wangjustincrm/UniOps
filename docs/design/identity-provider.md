@@ -1,6 +1,7 @@
 # UniOps as its own OpenID provider (design note r1, no code)
 
-Status: **draft for the user.** No provider code until the user approves. Branch `feat/base-demo`.
+Status: **approved by the user 2026-12-17, Q1–Q11 as recommended.** Slices in §13, built in order; slice 1 starts
+with the library spike (Q1), reported before anything is built on it. Branch `feat/base-demo`.
 
 Decided so far:
 - **OIDC sign-in: yes.** P1.3 is approved and built: the base's server sign-in, `uniops_base.identity.sign_in` and

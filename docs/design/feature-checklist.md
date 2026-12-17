@@ -2,10 +2,10 @@
 
 Branch `feat/base-demo` (worktree `/srv/uniops/uniops-base-demo`). One row per feature. **Status** is one of: built,
 in progress, next, queued (agreed, not started) or later (deferred, no date). **Where** names the design note and
-section, or the commits when no note exists. Updated 2026-12-16.
+section, or the commits when no note exists. Updated 2026-12-17.
 
 Notes: `p1-1b` = `p1-1b-identity-admin.md`, `p1-2` = `p1-2-data-rules.md`, `p1-4` = `p1-4-field-access.md`,
-`ux` = `role-management-ux.md`, `p1-3` = `p1-3-oidc.md`.
+`ux` = `role-management-ux.md`, `p1-3` = `p1-3-oidc.md`, `idp` = `identity-provider.md`.
 
 ## Done and next
 
@@ -30,6 +30,10 @@ Notes: `p1-1b` = `p1-1b-identity-admin.md`, `p1-2` = `p1-2-data-rules.md`, `p1-4
 | P1.3: OIDC login with Dex — slice 1 (server sign-in in the base) | done | p1-3 §12 |
 | P1.3 slices 2–3: Dex in the demo, the page | done | p1-3 §13, §14 |
 | P1.3 slice 4: admin (a person's sign-in accounts and sessions, Sign out everywhere) | built | p1-3 §15 |
+| Dex dropped (the user, 2026-12-17): the demo signs in with its dev header again until the provider exists | built | commit ae1f5afc9 |
+| Charts on ECharts behind the same components (StackedBarChart, LineChart, DeltaBadge, RollupChart), plus PieChart, Gauge and a zoom on long lines (the user, 2026-12-17) | next | commits to come |
+| UniOps as its own OpenID provider (approved 2026-12-17, Q1–Q11 as recommended): slice 1 = the Authlib spike, then the protocol core | next | idp §13, §14 |
+| Provider slices 2–6: second step and lockout with Unlock, signing out everywhere, reset links, key rotation, the bridge for today's modules | queued | idp §13 |
 | Phase 2 gap 10: the security log (refusals, a data filter turned off, the start-up switches and secret names; `uniops_base/security_log.py`, the demo's `demo_security_log`, append-only) | built | phase-2-plan §2 row 10; module docstring |
 | Phase 2 gap 12: table settings ("in progress" rows, live polling; `uniops_base/table_settings.py`, base-ui `TableSettingsDialog` / `useLiveInterval`); the demo's Contacts keeps saved views and table settings | built | commits 08d40067f, 225902d4a, 8dda3f678 |
 | Phase 2 gap 14: one-off scripts base (dry run unless `--apply`, no SQL echoed; `uniops_base/scripts.py`) | built | commit a47bbdae8 |
@@ -51,7 +55,7 @@ From vms-co, with the user's OK on 2026-12-16. Not designed yet: each gets its o
 
 | Row | Status | Where |
 |---|---|---|
-| Unlock (Q1): no `locked_*` columns, no `identity.users.unlock`; the identity provider locks accounts | later (in P1.3) | p1-1b §0 Q1; p1-3 |
+| Unlock (Q1): reopened by the provider: lock columns on `identity_credentials`, `identity.users.unlock`, R13, an Unlock row action | queued (provider slice 2) | p1-1b §0 Q1; idp §5.3 |
 | Alembic migrations (the base uses create_all) | later (first adopter) | p1-1b §0 Q6 |
 | Role screen: Compare, Copy from and Clone (the clone API exists); "View as" | later | ux §7 (§3.4, §3.7) |
 | Filters over the matrix (search, only given, only conditional, locked, changed) | later | ux §7 (§3.3) |
