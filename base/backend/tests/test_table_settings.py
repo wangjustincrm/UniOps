@@ -152,3 +152,22 @@ async def test_the_lists_meta_carries_the_effective_settings_and_who_may_change_
     assert meta["capabilities"]["table_settings"] == {"allowed": False}  # deny
     async with store(actor_with("pt.read", "pt.config")) as u:
         assert (await ThingService(u).meta())["capabilities"]["table_settings"] == {"allowed": True}  # admit
+
+
+async def test_served_at_table_settings(store):
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    from uniops_base.table_settings import table_settings_router
+    admin = actor_with("pt.read", "pt.config")
+
+    async def uow():
+        async with store(admin) as u:
+            yield u
+    api = FastAPI()
+    api.include_router(table_settings_router(PtTableSettings, uow=uow))
+    async with AsyncClient(transport=ASGITransport(app=api), base_url="http://t") as c:
+        got = await c.get("/table-settings", params={"resource": "things"})
+        saved = await c.put("/table-settings", params={"resource": "things"}, json={"doc": SENT})
+    assert got.status_code == 200 and got.json()["saved"] is None
+    assert saved.status_code == 200 and saved.json()["saved"]["version"] == 1
