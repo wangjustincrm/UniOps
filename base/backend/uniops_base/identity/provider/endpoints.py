@@ -46,7 +46,7 @@ from sqlalchemy import text
 
 from uniops_base.clock import clock
 from uniops_base.identity.provider import models as _models  # noqa: F401  (registers the provider's tables)
-from uniops_base.identity.provider.crypto import SigningKey, verify_password
+from uniops_base.identity.provider.crypto import SigningKey, hash_password, needs_rehash, verify_password
 from uniops_base.identity.provider.oauth import (SCOPES, HookContext, IssuedCode, Person, ProviderClient,
                                                  ProviderRequest, build_server, run_with, user_info)
 from uniops_base.identity.provider.limits import ProviderLimits
@@ -127,7 +127,9 @@ FROM identity_users u LEFT JOIN identity_credentials c ON c.user_id = u.user_id
 WHERE lower(u.login) = lower(:name) OR lower(u.email) = lower(:name) ORDER BY by_login DESC LIMIT 2""")
 _LOCKED = text("""SELECT key FROM identity_provider_locks
 WHERE key = ANY(:keys) AND until > :now AND unlocked_at IS NULL""")
-_ADD_FAILURE = text("INSERT INTO identity_provider_failures (key, at) VALUES (:key, :now)")
+_KEY_LOCK = text("SELECT pg_advisory_xact_lock(4243, hashtext(:key))")  # 4243: the lockout's own space
+_RESERVE = text("INSERT INTO identity_provider_failures (key, at) VALUES (:key, :now) RETURNING id")
+_DROP_RESERVED = text("DELETE FROM identity_provider_failures WHERE id = ANY(:ids)")
 _COUNT_FAILURES = text("SELECT count(*) FROM identity_provider_failures WHERE key = :key AND at > :since")
 _CLEAR_FAILURES = text("DELETE FROM identity_provider_failures WHERE key = :key")
 _PURGE_FAILURES = text("DELETE FROM identity_provider_failures WHERE at < :before")
@@ -147,12 +149,20 @@ _USED_CODE = text("""SELECT 1 FROM identity_provider_codes
 WHERE code_hash = :h AND client_id = :client_id AND used_at IS NOT NULL""")
 _REVOKE_FROM_CODE = text("""UPDATE identity_provider_tokens SET revoked_at = :now
 WHERE code_hash = :h AND revoked_at IS NULL""")
+_MARK_REUSED = text("""UPDATE identity_provider_codes SET reused_at = :now
+WHERE code_hash = :h AND client_id = :client_id AND reused_at IS NULL""")
+_CODE_REUSED = text("SELECT reused_at IS NOT NULL FROM identity_provider_codes WHERE code_hash = :h FOR UPDATE")
+_REHASH = text("UPDATE identity_credentials SET password_hash = :h WHERE user_id = :uid")
 _INSERT_TOKEN = text("""INSERT INTO identity_provider_tokens (token_hash, code_hash, client_id, user_id, scope,
     created_at, expires_at) VALUES (:h, :code_hash, :client_id, :uid, :scope, :now, :expires)""")
 _PURGE_TOKENS = text("DELETE FROM identity_provider_tokens WHERE expires_at < :before")
 _FIND_TOKEN = text("""SELECT u.user_id, u.display_name, u.email, t.scope
 FROM identity_provider_tokens t JOIN identity_users u ON u.user_id = t.user_id
 WHERE t.token_hash = :h AND t.revoked_at IS NULL AND t.expires_at > :now AND u.active""")
+
+
+class _CodeReused(Exception):
+    pass
 
 
 class IdentityProvider:
@@ -277,18 +287,53 @@ class IdentityProvider:
         response.headers["Cache-Control"] = "no-store"
         return response
 
-    async def _count_failure(self, keys: list[str], user_id: Any, user_name: str | None, now: datetime,
-                             ip: str | None) -> bool:
-        """One failure under each key; a key at its limit within the window is locked for `lock_for` (its failures
-        go: after the lock the count starts again). True when this failure locked the account or the address."""
+    # the lockout (§5.3): an attempt is counted BEFORE its password is checked, one key at a time (an advisory lock
+    # per key), so parallel requests cannot all read "not locked" and then each run its bcrypt check: at most the
+    # limit's attempts per window are ever checked
+    async def _reserve(self, keys: list[str], now: datetime) -> tuple[set[str], list[int]]:
+        """(the keys that refuse this attempt, the rows reserving it). A key refuses when it is locked, or when this
+        attempt would be over its limit (the attempts before it are still being checked)."""
+        cfg = self.settings.limits
+        async with self.app.engine.begin() as c:
+            for key in sorted(keys):  # one order for every request: no deadlock
+                await c.execute(_KEY_LOCK, {"key": key})
+            await c.execute(_PURGE_FAILURES, {"before": now - timedelta(days=1)})
+            locked = set((await c.execute(_LOCKED, {"keys": keys, "now": now})).scalars())
+            if locked:
+                return locked, []
+            ids = [(await c.execute(_RESERVE, {"key": key, "now": now})).scalar_one() for key in keys]
+            over = {key for key in keys
+                    if (await c.execute(_COUNT_FAILURES, {"key": key, "since": now - cfg.window})).scalar_one()
+                    > (cfg.address_limit if key.startswith("ip:") else cfg.account_limit)}
+            if over:
+                await c.execute(_DROP_RESERVED, {"ids": ids})
+                return over, []
+            return set(), ids
+
+    async def _release(self, keys: list[str], ids: list[int], now: datetime) -> set[str]:
+        """The attempt was not a guess that failed (the right password): its reservation goes. The keys locked
+        meanwhile (by attempts that failed in parallel): they refuse it all the same."""
+        async with self.app.engine.begin() as c:
+            for key in sorted(keys):
+                await c.execute(_KEY_LOCK, {"key": key})
+            await c.execute(_DROP_RESERVED, {"ids": ids})
+            return set((await c.execute(_LOCKED, {"keys": keys, "now": now})).scalars())
+
+    async def _failed(self, keys: list[str], user_id: Any, user_name: str | None, now: datetime,
+                      ip: str | None) -> bool:
+        """The attempt failed: its reservation is the failure. A key at its limit within the window (and not locked
+        yet) is locked for `lock_for`, and its failures go: after the lock the count starts again. True when this
+        failure locked the account or the address."""
         cfg = self.settings.limits
         locked_now: list[str] = []
         async with self.app.engine.begin() as c:
-            await c.execute(_PURGE_FAILURES, {"before": now - timedelta(days=1)})
+            for key in sorted(keys):
+                await c.execute(_KEY_LOCK, {"key": key})
+            already = set((await c.execute(_LOCKED, {"keys": keys, "now": now})).scalars())
             for key in keys:
-                await c.execute(_ADD_FAILURE, {"key": key, "now": now})
                 limit = cfg.address_limit if key.startswith("ip:") else cfg.account_limit
-                if (await c.execute(_COUNT_FAILURES, {"key": key, "since": now - cfg.window})).scalar_one() >= limit:
+                if key not in already and (await c.execute(
+                        _COUNT_FAILURES, {"key": key, "since": now - cfg.window})).scalar_one() >= limit:
                     await c.execute(_LOCK, {"key": key, "uid": user_id if key.startswith("user:") else None,
                                             "now": now, "until": now + cfg.lock_for})
                     await c.execute(_CLEAR_FAILURES, {"key": key})
@@ -392,13 +437,15 @@ class IdentityProvider:
                 _set(res, IDP_CSRF_COOKIE, csrf, 3600, samesite="strict")
                 return res
 
-            async with me.app.engine.connect() as c:
-                locked = set((await c.execute(_LOCKED, {"keys": keys, "now": now})).scalars())
+            def refused(locked: set[str]) -> Any:
+                return _event("idp_sign_in_failed", user_id=row.user_id if row is not None else None, ip=ip,
+                              reason="locked", locked="account" if account in locked else "address",
+                              client_id=client.client_id)
+
+            locked, reserved = await me._reserve(keys, now)
             if locked:  # the same words for every account; the password is not looked at (one dummy check: timing)
                 await asyncio.to_thread(verify_password, password, None)
-                await _event("idp_sign_in_failed", user_id=row.user_id if row is not None else None, ip=ip,
-                             reason="locked", locked="account" if account in locked else "address",
-                             client_id=client.client_id)
+                await refused(locked)
                 return again(LOCKED, 429)
             # always one bcrypt check (100-300 ms of CPU), in a worker thread: on the event loop it would stop every
             # other request of this process for as long
@@ -408,16 +455,26 @@ class IdentityProvider:
             if reason is not None:
                 await _event("idp_sign_in_failed", user_id=row.user_id if row is not None else None, ip=ip,
                              reason=reason, client_id=client.client_id)
-                if reason == "user_inactive":  # the right password: nothing guessed, nothing counted
+                if reason == "user_inactive":  # the right password: nothing guessed, nothing counted (the same
+                    await me._release(keys, reserved, now)  # database work as a failure's: no faster answer)
                     return again(WRONG, 401)
-                if await me._count_failure(keys, row.user_id if row is not None else None,
-                                            row.display_name if row is not None else None, now, ip):
+                if await me._failed(keys, row.user_id if row is not None else None,
+                                    row.display_name if row is not None else None, now, ip):
                     return again(LOCKED, 429)  # this failure set the lock
                 return again(WRONG, 401)
+            locked = await me._release(keys, reserved, now)
+            if locked:  # locked by attempts that failed in parallel: the right password is refused all the same
+                await refused(locked)
+                return again(LOCKED, 429)
 
+            # a hash below today's cost is made again now (the password is at hand only here): the dummy check for a
+            # name nobody has costs today's, so the answer's time tells nothing once every hash has it
+            rehashed = await asyncio.to_thread(hash_password, password) if needs_rehash(row.password_hash) else None
             cookie_value, sid, cfg = new_token(), new_token(), me.settings.limits
             async with me.app.engine.begin() as c:
                 await c.execute(_CLEAR_FAILURES, {"key": account})  # a sign-in that works starts the count again
+                if rehashed is not None:
+                    await c.execute(_REHASH, {"h": rehashed, "uid": row.user_id})
                 old = request.cookies.get(IDP_COOKIE)
                 if old:  # rotation: the session this browser held ends here
                     await c.execute(_END, {"h": digest(old), "now": now, "cause": "rotated"})
@@ -459,7 +516,9 @@ class IdentityProvider:
                                                          "now": now})).one_or_none()
                     reused = row is None and (await c.execute(_USED_CODE, {"h": h, "client_id": client.client_id})
                                               ).first() is not None
-                    if reused:
+                    if reused:  # the row is marked under its lock first: the first redemption's tokens, if not
+                        # stored yet, are then refused when they would be (below)
+                        await c.execute(_MARK_REUSED, {"h": h, "client_id": client.client_id, "now": now})
                         await c.execute(_REVOKE_FROM_CODE, {"h": h, "now": now})
                 if reused:
                     await me._refused(request, "code_reused", client.client_id)
@@ -473,11 +532,15 @@ class IdentityProvider:
             try:
                 async with me.app.engine.begin() as c:
                     await c.execute(_PURGE_TOKENS, {"before": now - timedelta(days=1)})
+                    if ctx.new_tokens and (await c.execute(_CODE_REUSED, {"h": digest(code)})).scalar():
+                        raise _CodeReused  # redeemed again since it was claimed: this answer never leaves
                     for t in ctx.new_tokens:
                         await c.execute(_INSERT_TOKEN, {
                             "h": digest(t.access_token), "code_hash": digest(code), "client_id": t.client_id,
                             "uid": t.user_id, "scope": t.scope, "now": now,
                             "expires": now + timedelta(seconds=t.expires_in)})
+            except _CodeReused:
+                return _oauth_json({"error": "invalid_grant", "error_description": "the code was used twice"}, 400)
             except Exception:  # noqa: BLE001 — a token that was not stored must not leave
                 _log.exception("could not store an access token")
                 return _oauth_json({"error": "server_error"}, 500)

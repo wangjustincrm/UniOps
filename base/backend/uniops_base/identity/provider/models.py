@@ -65,6 +65,9 @@ class ProviderCode(IdentityBase):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # a second redemption: the tokens of the first are revoked, and ones not stored yet never are (checked under
+    # this row's lock when they are)
+    reused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ProviderToken(IdentityBase):

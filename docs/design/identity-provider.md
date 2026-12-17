@@ -440,6 +440,24 @@ start, with a message that names the variable. The values in effect are in the s
   administrator's lock.
 - On the dev stack (`DEMO_FAKE_CLIENT_IP=1`) the address limit counts the pretended address, so it can be dodged
   there. That is dev only.
+- **Parallel requests:** each attempt is counted before its password is checked. Under a per-key
+  `pg_advisory_xact_lock`, it reserves a failure row, and an attempt over the limit is refused with no check. So
+  however many arrive at once, at most the limit's checks run per window. After the check, a failure keeps its
+  row and sets the lock at the limit. A right password gives its row back and checks the lock again: a lock set
+  meanwhile refuses it.
+- **Timing:**
+  - A deactivated person's right password does the same database work as a failure.
+  - The dummy check for a name nobody has costs today's bcrypt cost. A stored hash below that cost is made
+    again at the next sign-in that works, so the two converge.
+- **Stated limits:**
+  - A person's failures count under one key, whether their login or their e-mail was typed. A name that
+    matches nobody counts under its own key (`name:` + its SHA-256). So guesses spread over names that do not
+    exist never lock a real person: only the address limit holds them.
+  - A guesser who knows only one of a person's login and e-mail gets no more tries from also guessing the other.
+    They lead to the same key.
+- **A code redeemed twice:** the second redemption marks the code row under its lock. The first redemption's
+  tokens are stored under the same lock, after checking that mark. So whichever comes second is seen: the
+  first's tokens are either revoked or never leave.
 
 ### 16.3 Unlock as built
 

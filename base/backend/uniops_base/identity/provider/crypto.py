@@ -11,32 +11,47 @@ import hmac
 import os
 import stat
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import bcrypt
 from joserfc.jwk import RSAKey
 
-BCRYPT_ROUNDS = 12
+BCRYPT_ROUNDS = 12  # the cost of new hashes; a stored hash below it is made again at the next sign-in
 _MAX_BYTES = 72
-# verified when nobody matches the sign-in name, so a wrong name costs as long as a wrong password
-_DUMMY = bcrypt.hashpw(b"not anyone's password", bcrypt.gensalt(BCRYPT_ROUNDS))
+
+
+@lru_cache(maxsize=4)
+def _dummy(rounds: int) -> bytes:
+    """Verified when nobody matches the sign-in name, at today's cost: as every stored hash comes to have it (made
+    again at sign-in), a wrong name costs as long as a wrong password."""
+    return bcrypt.hashpw(b"not anyone's password", bcrypt.gensalt(rounds))
+
+
+def needs_rehash(password_hash: str) -> bool:
+    """A hash made at a lower cost than today's (an older one, or one moved from elsewhere)."""
+    try:
+        return int(password_hash.split("$")[2]) < BCRYPT_ROUNDS
+    except (IndexError, ValueError):
+        return False
 
 
 def _bytes(password: str) -> bytes:
     return password.encode("utf-8")[:_MAX_BYTES]
 
 
-def hash_password(password: str, *, rounds: int = BCRYPT_ROUNDS) -> str:
-    """`rounds` below the default is for tests only (a hash keeps its own cost: verifying needs no setting)."""
+def hash_password(password: str, *, rounds: int | None = None) -> str:
+    """`rounds` (else today's BCRYPT_ROUNDS) below the default is for tests only (a hash keeps its own cost:
+    verifying needs no setting)."""
     if not password:
         raise ValueError("an empty password")
-    return bcrypt.hashpw(_bytes(password), bcrypt.gensalt(rounds)).decode("ascii")
+    return bcrypt.hashpw(_bytes(password), bcrypt.gensalt(rounds or BCRYPT_ROUNDS)).decode("ascii")
 
 
 def verify_password(password: str, password_hash: str | None) -> bool:
     """True when the password matches; with no hash (nobody, or no password set) a dummy check runs and says False.
     Blocking (bcrypt's whole cost): an async caller runs it with `asyncio.to_thread`, as hash_password."""
     if not password_hash:
-        bcrypt.checkpw(_bytes(password or "x"), _DUMMY)
+        bcrypt.checkpw(_bytes(password or "x"), _dummy(BCRYPT_ROUNDS))
         return False
     try:
         return bcrypt.checkpw(_bytes(password), password_hash.encode("ascii"))

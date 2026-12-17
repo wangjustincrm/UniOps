@@ -41,6 +41,7 @@ from uniops_base.identity.oidc import OidcClient, OidcSettings
 from uniops_base.identity.provider import (IDP_COOKIE, IdentityProvider, ProviderClient, ProviderSettings, S256Only,
                                            SigningKey, SigningKeyError, hash_password, secret_hash)
 from uniops_base.identity.provider import ProviderLimits, endpoints, oauth
+from uniops_base.identity.provider import crypto
 from uniops_base.identity.provider.crypto import verify_password
 from uniops_base.identity.provider.models import (Credential, ProviderCode, ProviderFailure, ProviderLock,
                                                   ProviderSession, ProviderToken)
@@ -90,7 +91,8 @@ def client(**kw) -> ProviderClient:
 
 
 @pytest_asyncio.fixture
-async def stack(identity_tables, clean):  # noqa: F811
+async def stack(identity_tables, clean, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(crypto, "BCRYPT_ROUNDS", 4)  # the passwords below are made at 4: today's cost, no rehash
     clock = FixedClock(T0)
     use_clock(clock)
     transport = _LateASGI()
@@ -742,6 +744,60 @@ async def test_an_unlocked_lock_lets_the_person_in_at_once(stack):
         assert (await code_for(http, "cal"))[0]  # admit: no wait for the 15 minutes
 
 
+async def test_parallel_guesses_get_no_more_password_checks_than_the_limit(stack, monkeypatch):
+    """30 wrong passwords at once and the right one among them (limit 10): every attempt is counted before its
+    password is checked, so at most 10 checks run against cal's hash, and the right password is no way past it."""
+    checked, lock = [0], threading.Lock()
+
+    def slow_verify(password, password_hash):  # blocking, as bcrypt is: the requests pile up behind it
+        if password_hash is not None:
+            with lock:
+                checked[0] += 1
+        time.sleep(0.05)
+        return verify_password(password, password_hash)
+
+    _, challenge = pkce()
+    browsers = [stack.browser() for _ in range(31)]
+    try:
+        pages = [await password_page(b, authorize_params(challenge)) for b in browsers]
+        monkeypatch.setattr(endpoints, "verify_password", slow_verify)
+        out = await asyncio.gather(*(submit(b, p, "cal", PASSWORD["cal"] if i == 15 else f"guess-{i}")
+                                     for i, (b, p) in enumerate(zip(browsers, pages, strict=True))))
+    finally:
+        for b in browsers:
+            await b.aclose()
+    codes = [r.status_code for r in out]
+    assert checked[0] <= 10, checked[0]  # deny: never more checks than the limit, however many arrive at once
+    assert codes.count(401) <= 10 and set(codes) <= {401, 429, 302}, codes
+    assert all(endpoints.LOCKED in r.text for r in out if r.status_code == 429)
+    async with stack.browser() as http:  # and once they have failed, cal is locked: the right password is refused
+        if codes.count(401) == 10:
+            assert await tries(stack, http, "cal", PASSWORD["cal"], 1) == [429]
+    monkeypatch.undo()
+    async with stack.browser() as http:  # admit: someone else is not held up by it (the address is under its 30)
+        assert (await code_for(http, "ava"))[0]
+
+
+async def test_the_right_password_is_refused_when_failures_in_parallel_locked_the_account_meanwhile(stack,
+                                                                                                    monkeypatch):
+    """The lock is checked again after the password check: one that landed meanwhile refuses the right password."""
+    real = endpoints.IdentityProvider._release
+
+    async def lock_meanwhile(self, keys, ids, now):
+        async with self.app.engine.begin() as c:  # as nine failures in parallel and a tenth would
+            await c.execute(endpoints._LOCK, {"key": keys[0], "uid": None, "now": now,
+                                              "until": now + timedelta(minutes=15)})
+        return await real(self, keys, ids, now)
+
+    async with stack.browser() as http:
+        monkeypatch.setattr(endpoints.IdentityProvider, "_release", lock_meanwhile)
+        assert await tries(stack, http, "cal", PASSWORD["cal"], 1) == [429]  # deny
+        assert IDP_COOKIE not in http.cookies
+    async with stack.app.session_factory() as s:
+        assert await s.scalar(sa.select(sa.func.count()).select_from(ProviderFailure)
+                              .where(ProviderFailure.key.like("user:%"))) == 0  # its reservation went
+
+
 async def test_a_locked_name_nobody_has_looks_the_same_as_a_locked_account(stack):
     _, challenge = pkce()
     async with stack.browser() as http:
@@ -891,6 +947,49 @@ async def test_userinfo_gives_the_scopes_claims_and_never_a_role(stack):
         assert (await http.get("/idp/userinfo", headers={"Authorization": f"Bearer {access}"})).status_code == 401
     async with stack.app.session_factory() as s:
         assert access not in (await s.execute(sa.select(ProviderToken.token_hash))).scalars().all()
+
+
+async def test_a_hash_below_today_s_cost_is_made_again_at_sign_in(stack, monkeypatch):
+    monkeypatch.setattr(crypto, "BCRYPT_ROUNDS", 5)
+    async def stored(login: str) -> str:
+        async with stack.app.session_factory() as s:
+            return await s.scalar(sa.select(Credential.password_hash).join(User, User.user_id == Credential.user_id)
+                                  .where(User.login == login))
+    assert (await stored("cal")).startswith("$2b$04$")
+    async with stack.browser() as http:
+        assert (await code_for(http, "cal"))[0]
+    new = await stored("cal")
+    assert new.startswith("$2b$05$") and verify_password(PASSWORD["cal"], new)  # admit: the same password, today's cost
+    assert (await stored("ava")).startswith("$2b$04$")  # deny: only at a sign-in that works
+    async with stack.browser() as http:
+        assert await tries(stack, http, "ava", "wrong", 1) == [401]
+    assert (await stored("ava")).startswith("$2b$04$")
+
+
+def test_the_dummy_check_costs_today_s_cost(monkeypatch):
+    seen = []
+    real = crypto.bcrypt.checkpw
+    monkeypatch.setattr(crypto.bcrypt, "checkpw", lambda p, h: seen.append(h[:7]) or real(p, h))
+    for rounds in (4, 5):
+        monkeypatch.setattr(crypto, "BCRYPT_ROUNDS", rounds)
+        assert not verify_password("x", None)
+    assert seen == [b"$2b$04$", b"$2b$05$"]
+
+
+async def test_tokens_of_a_code_redeemed_again_meanwhile_never_leave(stack, monkeypatch):
+    """A second redemption between the first's claim and its tokens being stored: the first's answer is refused
+    (there would be no token row for the second to revoke)."""
+    async with stack.browser() as http:
+        code, verifier = await code_for(http)
+        monkeypatch.setattr(endpoints, "_PURGE_TOKENS", sa.text(  # as a second redemption landing just then
+            "UPDATE identity_provider_codes SET reused_at = now() WHERE CAST(:before AS timestamptz) IS NOT NULL"))
+        r = await token(http, code, verifier)
+        assert r.status_code == 400 and r.json()["error"] == "invalid_grant" and "access_token" not in r.text  # deny
+        monkeypatch.undo()
+        monkeypatch.setattr(crypto, "BCRYPT_ROUNDS", 4)
+        code, verifier = await code_for(http)
+        assert (await token(http, code, verifier)).status_code == 200  # admit: a code used once
+    assert await count(stack, ProviderToken) == 1
 
 
 def test_passwords_bcrypt_and_the_72_byte_rule():
