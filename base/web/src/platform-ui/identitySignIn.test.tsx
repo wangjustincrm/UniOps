@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
 import { NoticeScope, PermissionProvider, type IdentityClient, type SignInAccounts, type SignInLock, type SignInSessions } from './index'
@@ -137,6 +137,17 @@ describe('UserSignInTab', () => {
     expect(client.unlock).toHaveBeenCalledWith(7, 'called the help desk')  // admit
     await waitFor(() => expect(screen.getByText('Not locked')).toBeInTheDocument())
     expect(screen.getByRole('table', { name: 'Unlocked by an administrator' })).toHaveTextContent(/Ava.*called the help desk/)
+  })
+  it('while the person is locked the Lockout section comes first, else last', async () => {
+    setup({ locked: true })
+    await screen.findByText(/^Locked until /)
+    const order = () => screen.getAllByRole('heading').map((h) => h.textContent)
+    await waitFor(() => expect(order()[0]).toBe('Lockout'))
+    cleanup()
+    setup()
+    await screen.findByText('Not locked')
+    expect(order()[0]).not.toBe('Lockout')
+    expect(order()).toContain('Lockout')
   })
   it('on your own record Unlock is disabled with why', async () => {
     setup({ me: 'u-rex', locked: true })

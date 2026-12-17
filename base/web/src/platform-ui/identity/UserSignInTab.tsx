@@ -230,11 +230,16 @@ export function UserSignInTab({ client, user }: { client: IdentityClient; user: 
   const accounts = useCan('identity.users.sign_in')
   const sessions = useCan('identity.users.sessions')
   const unlock = useCan('identity.users.unlock')
+  // while the person is locked out the Lockout section comes first: the row's Unlock action opens this tab, and the
+  // administrator sees what they came for without scrolling (the same query as the section's: read once)
+  const lock = useLookup(unlock ? ['identity', 'sign-in-lock', user.id] : null, () => client.signInLock(user.id))
+  const lockFirst = Boolean(lock.data?.locked_until)
   return (
     <Stack gap={6}>
+      {unlock && lockFirst && <Lock client={client} user={user} own={own} />}
       {accounts && <Accounts client={client} user={user} own={own} />}
       {sessions && <Sessions client={client} user={user} own={own} />}
-      {unlock && <Lock client={client} user={user} own={own} />}
+      {unlock && !lockFirst && <Lock client={client} user={user} own={own} />}
     </Stack>
   )
 }
