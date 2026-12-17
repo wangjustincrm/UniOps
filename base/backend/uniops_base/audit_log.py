@@ -101,7 +101,7 @@ class SecurityLogRead(BaseModel):
 SECURITY_ACTIONS = ("permission_denied", "data_filter_disabled", "server_started", "login_succeeded", "login_failed",
                     "logout", "sessions_revoked", "impersonation_started", "impersonation_ended",
                     "sign_in_account_linked", "sign_in_account_unlinked", "idp_sign_in_succeeded",
-                    "idp_sign_in_failed", "idp_client_refused")
+                    "idp_sign_in_failed", "idp_client_refused", "idp_account_locked", "idp_address_locked")
 
 
 class AuditLogRead(BaseModel):

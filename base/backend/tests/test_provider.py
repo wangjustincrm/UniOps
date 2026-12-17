@@ -42,7 +42,8 @@ from uniops_base.identity.provider import (IDP_COOKIE, IdentityProvider, Provide
                                            SigningKey, SigningKeyError, hash_password, secret_hash)
 from uniops_base.identity.provider import endpoints, oauth
 from uniops_base.identity.provider.crypto import verify_password
-from uniops_base.identity.provider.models import Credential, ProviderCode, ProviderSession, ProviderToken
+from uniops_base.identity.provider.models import (Credential, ProviderCode, ProviderFailure, ProviderLock,
+                                                  ProviderSession, ProviderToken)
 from uniops_base.identity.sign_in import SESSION_COOKIE, OidcSignIn
 from tests.conftest import ASYNC_URL, AuditRow
 from tests.test_identity import identity_tables  # noqa: F401 — the fixture
@@ -689,6 +690,113 @@ async def test_every_failure_says_the_same_and_is_logged_with_its_reason(stack, 
     assert [re.search(r"'reason': '(\w+)'", m).group(1) for m in failed] == ["wrong_password", "unknown_name",
                                                                            "no_password"]
     assert len(events(caplog, "idp_sign_in_succeeded")) == 1
+
+
+# ── §5.3 the lockout ──────────────────────────────────────────────────────────────────────────────────────────────
+
+async def tries(st: Stack, http: AsyncClient, login: str, password: str, n: int) -> list[int]:
+    _, challenge = pkce()
+    out = []
+    for _ in range(n):
+        out.append((await submit(http, await password_page(http, authorize_params(challenge)), login, password))
+                   .status_code)
+    return out
+
+
+def lockout(st: Stack, **kw) -> None:
+    import dataclasses
+    st.provider.settings = dataclasses.replace(st.provider.settings, lockout=endpoints.LockoutConfig(**kw))
+
+
+async def test_ten_failures_lock_the_account_for_15_minutes_then_it_unlocks_by_itself(stack, caplog):
+    caplog.set_level(logging.INFO, logger=SECURITY)
+    _, challenge = pkce()
+    async with stack.browser() as http:
+        assert await tries(stack, http, "cal", "wrong", 9) == [401] * 9
+        assert await tries(stack, http, "cal", "wrong", 1) == [429]  # the 10th locks
+        r = await submit(http, await password_page(http, authorize_params(challenge)), "cal", PASSWORD["cal"])
+        assert r.status_code == 429 and endpoints.LOCKED in r.text and IDP_COOKIE not in http.cookies  # deny
+        r = await submit(http, await password_page(http, authorize_params(challenge)), "CAL@demo.test",
+                         PASSWORD["cal"])
+        assert r.status_code == 429  # by e-mail too: the lock is the person's, not the name typed
+        assert (await code_for(http, "ava"))[0]  # admit: someone else from the same address is not locked
+        http.cookies.clear()
+        stack.clock.advance(timedelta(minutes=14, seconds=59))
+        assert await tries(stack, http, "cal", PASSWORD["cal"], 1) == [429]
+        stack.clock.advance(timedelta(seconds=1))
+        assert (await code_for(http, "cal"))[0]  # admit: it unlocked by itself
+    locked = events(caplog, "idp_account_locked")
+    assert len(locked) == 1 and "'by': 'limit'" in locked[0] and "'user_name': 'Cal" in locked[0]
+    reasons = [re.search(r"'reason': '(\w+)'", m).group(1) for m in events(caplog, "idp_sign_in_failed")]
+    assert reasons == ["wrong_password"] * 10 + ["locked"] * 3
+    assert await count(stack, ProviderLock) == 1
+
+
+async def test_a_locked_name_nobody_has_looks_the_same_as_a_locked_account(stack):
+    _, challenge = pkce()
+    async with stack.browser() as http:
+        await tries(stack, http, "nobody", "x", 10)
+        await tries(stack, http, "cal", "wrong", 10)
+        bodies = []
+        for login in ("NOBODY", "cal"):
+            r = await submit(http, await password_page(http, authorize_params(challenge)), login, "x")
+            assert r.status_code == 429 and endpoints.LOCKED in r.text
+            bodies.append(re.sub(r"value='[^']*'", "", r.text))
+        assert bodies[0] == bodies[1]  # the page tells nobody whether the name exists
+
+
+async def test_only_failures_within_15_minutes_count_and_a_sign_in_that_works_starts_again(stack):
+    async with stack.browser() as http:
+        assert await tries(stack, http, "cal", "wrong", 9) == [401] * 9
+        stack.clock.advance(timedelta(minutes=15, seconds=1))
+        assert await tries(stack, http, "cal", "wrong", 9) == [401] * 9  # the first nine are out of the window
+        assert (await code_for(http, "cal"))[0]
+        http.cookies.clear()
+        assert await tries(stack, http, "cal", "wrong", 9) == [401] * 9  # the sign-in started the count again
+        assert await tries(stack, http, "cal", "wrong", 1) == [429]  # deny: the tenth in a row still locks
+    async with stack.app.session_factory() as s:  # a lock takes the account's failures; the address keeps all 28
+        keys = (await s.scalars(sa.select(ProviderFailure.key))).all()  # (19 in its window: under its 30)
+    assert len(keys) == 28 and all(k.startswith("ip:") for k in keys)
+
+
+async def test_the_right_password_of_a_deactivated_person_is_not_a_failure(stack):
+    async with stack.app.session_factory() as s:
+        await s.execute(sa.update(User).where(User.login == "cal").values(active=False))
+        await s.commit()
+    async with stack.browser() as http:
+        assert await tries(stack, http, "cal", PASSWORD["cal"], 12) == [401] * 12
+    assert await count(stack, ProviderLock) == 0 and await count(stack, ProviderFailure) == 0
+
+
+async def test_one_address_cannot_lock_many_people_in_a_row(stack, caplog):
+    caplog.set_level(logging.INFO, logger=SECURITY)
+    lockout(stack, address_limit=5)
+    _, challenge = pkce()
+    async with stack.browser() as http:
+        assert [s for login in ("ava", "cal", "nia", "x1", "x2") for s in await tries(stack, http, login, "w", 1)] \
+            == [401, 401, 401, 401, 429]
+        r = await submit(http, await password_page(http, authorize_params(challenge)), "nia", PASSWORD["nia"])
+        assert r.status_code == 429 and endpoints.LOCKED in r.text  # deny: the address is locked, for everyone
+        http.headers["X-Test-Peer"] = "10.10.1.77"
+        assert (await code_for(http, "nia"))[0]  # admit: from another address (nia is not locked)
+    assert len(events(caplog, "idp_address_locked")) == 1 and not events(caplog, "idp_account_locked")
+
+
+def test_the_lock_events_read_in_words():
+    from uniops_base.security import SecurityEvent
+    from uniops_base.security_log import describe
+    until = "2026-12-17T09:30:00+00:00"
+    assert describe(SecurityEvent("idp_account_locked", user_name="Cal Clerk", detail={"by": "limit", "until": until})) \
+        == f"Cal Clerk: sign-in locked after too many failures, until {until}"
+    assert describe(SecurityEvent("idp_address_locked", client_ip="10.10.1.5", detail={"by": "limit", "until": until})) \
+        == f"sign-in from 10.10.1.5 locked after too many failures, until {until}"
+
+
+def test_the_lockout_limits_must_make_sense():
+    for kw in ({"account_limit": 0}, {"address_limit": 0}, {"window": timedelta(0)}, {"lock_for": timedelta(0)}):
+        with pytest.raises(ValueError):
+            endpoints.LockoutConfig(**kw)
+    assert endpoints.LockoutConfig() == endpoints.LockoutConfig(10, 30, timedelta(minutes=15), timedelta(minutes=15))
 
 
 async def test_after_signing_out_the_page_s_sign_in_again_asks_for_the_password_and_rotates(stack):

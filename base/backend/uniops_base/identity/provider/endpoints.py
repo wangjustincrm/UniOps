@@ -55,6 +55,7 @@ from uniops_base.network import network_of
 if TYPE_CHECKING:
     from uniops_base.app import BaseApp
 
+LOCKED = "Too many attempts. Try again later or ask an administrator."
 IDP_COOKIE = "__Host-idp"
 IDP_CSRF_COOKIE = "__Host-idp-csrf"
 WRONG = "Email or password is wrong."
@@ -79,6 +80,22 @@ class ProviderSessionConfig:
 
 
 @dataclass(frozen=True)
+class LockoutConfig:
+    """§5.3 / Q4: `account_limit` failures within `window` lock the account (or the name) for `lock_for`, then it
+    unlocks by itself; `address_limit` failures from one address within `window` lock that address the same way (one
+    machine cannot lock many people in a row, or try many names)."""
+    account_limit: int = 10
+    address_limit: int = 30
+    window: timedelta = timedelta(minutes=15)
+    lock_for: timedelta = timedelta(minutes=15)
+
+    def __post_init__(self) -> None:
+        if min(self.account_limit, self.address_limit) < 1 or self.window <= timedelta(0) \
+                or self.lock_for <= timedelta(0):
+            raise ValueError("lockout: the limits must be >= 1 and the times > 0")
+
+
+@dataclass(frozen=True)
 class ProviderSettings:
     """`issuer`: the provider's https URL (its path is where the endpoints are mounted). `clients`: the first-party
     modules (§4), from the hosting application's configuration."""
@@ -86,6 +103,7 @@ class ProviderSettings:
     clients: tuple[ProviderClient, ...]
     key: SigningKey
     session: ProviderSessionConfig = field(default_factory=ProviderSessionConfig)
+    lockout: LockoutConfig = field(default_factory=LockoutConfig)
     code_ttl: timedelta = timedelta(seconds=60)
     id_token_ttl: timedelta = timedelta(minutes=5)
     access_token_ttl: timedelta = timedelta(minutes=5)
@@ -133,6 +151,14 @@ _FIND_PERSON = text("""SELECT u.user_id, u.display_name, u.email, u.active, c.pa
     lower(u.login) = lower(:name) AS by_login
 FROM identity_users u LEFT JOIN identity_credentials c ON c.user_id = u.user_id
 WHERE lower(u.login) = lower(:name) OR lower(u.email) = lower(:name) ORDER BY by_login DESC LIMIT 2""")
+_LOCKED = text("""SELECT key FROM identity_provider_locks
+WHERE key = ANY(:keys) AND until > :now AND unlocked_at IS NULL""")
+_ADD_FAILURE = text("INSERT INTO identity_provider_failures (key, at) VALUES (:key, :now)")
+_COUNT_FAILURES = text("SELECT count(*) FROM identity_provider_failures WHERE key = :key AND at > :since")
+_CLEAR_FAILURES = text("DELETE FROM identity_provider_failures WHERE key = :key")
+_PURGE_FAILURES = text("DELETE FROM identity_provider_failures WHERE at < :before")
+_LOCK = text("""INSERT INTO identity_provider_locks (key, user_id, locked_at, until)
+VALUES (:key, :uid, :now, :until)""")
 _INSERT_CODE = text("""INSERT INTO identity_provider_codes (code_hash, client_id, user_id, sid, redirect_uri, scope,
     nonce, code_challenge, code_challenge_method, auth_time, amr, created_at, expires_at)
 VALUES (:h, :client_id, :uid, :sid, :redirect_uri, :scope, :nonce, :challenge, :method, :auth_time, :amr, :now,
@@ -277,6 +303,29 @@ class IdentityProvider:
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    async def _count_failure(self, keys: list[str], user_id: Any, user_name: str | None, now: datetime,
+                             ip: str | None) -> bool:
+        """One failure under each key; a key at its limit within the window is locked for `lock_for` (its failures
+        go: after the lock the count starts again). True when this failure locked the account or the address."""
+        cfg = self.settings.lockout
+        locked_now: list[str] = []
+        async with self.app.engine.begin() as c:
+            await c.execute(_PURGE_FAILURES, {"before": now - timedelta(days=1)})
+            for key in keys:
+                await c.execute(_ADD_FAILURE, {"key": key, "now": now})
+                limit = cfg.address_limit if key.startswith("ip:") else cfg.account_limit
+                if (await c.execute(_COUNT_FAILURES, {"key": key, "since": now - cfg.window})).scalar_one() >= limit:
+                    await c.execute(_LOCK, {"key": key, "uid": user_id if key.startswith("user:") else None,
+                                            "now": now, "until": now + cfg.lock_for})
+                    await c.execute(_CLEAR_FAILURES, {"key": key})
+                    locked_now.append(key)
+        for key in locked_now:
+            await _event("idp_account_locked" if not key.startswith("ip:") else "idp_address_locked",
+                         user_id=user_id if key.startswith("user:") else None,
+                         user_name=user_name if key.startswith("user:") else None, ip=ip, by="limit",
+                         until=(now + cfg.lock_for).isoformat())
+        return bool(locked_now)
+
     # the routes ────────────────────────────────────────────────────────────────────────────────────────────────────
 
     def discovery(self) -> dict[str, Any]:
@@ -359,6 +408,24 @@ class IdentityProvider:
             async with me.app.engine.connect() as c:
                 rows = (await c.execute(_FIND_PERSON, {"name": name})).all() if name else []
             row = rows[0] if rows and (rows[0].by_login or len(rows) == 1) else None
+            account = f"user:{row.user_id}" if row is not None else "name:" + digest(name.lower())
+            keys = [account, *([f"ip:{ip}"] if ip else [])]
+
+            def again(message: str, status: int) -> Response:
+                csrf = new_token()
+                res = _login_page(me.settings.prefix, client.name, params, csrf, error=message, login=name,
+                                  status=status, form_action=me.form_action)
+                _set(res, IDP_CSRF_COOKIE, csrf, 3600, samesite="strict")
+                return res
+
+            async with me.app.engine.connect() as c:
+                locked = set((await c.execute(_LOCKED, {"keys": keys, "now": now})).scalars())
+            if locked:  # the same words for every account; the password is not looked at (one dummy check: timing)
+                await asyncio.to_thread(verify_password, password, None)
+                await _event("idp_sign_in_failed", user_id=row.user_id if row is not None else None, ip=ip,
+                             reason="locked", locked="account" if account in locked else "address",
+                             client_id=client.client_id)
+                return again(LOCKED, 429)
             # always one bcrypt check (100-300 ms of CPU), in a worker thread: on the event loop it would stop every
             # other request of this process for as long
             ok = await asyncio.to_thread(verify_password, password, row.password_hash if row is not None else None)
@@ -367,14 +434,16 @@ class IdentityProvider:
             if reason is not None:
                 await _event("idp_sign_in_failed", user_id=row.user_id if row is not None else None, ip=ip,
                              reason=reason, client_id=client.client_id)
-                csrf = new_token()
-                res = _login_page(me.settings.prefix, client.name, params, csrf, error=WRONG, login=name, status=401,
-                                  form_action=me.form_action)
-                _set(res, IDP_CSRF_COOKIE, csrf, 3600, samesite="strict")
-                return res
+                if reason == "user_inactive":  # the right password: nothing guessed, nothing counted
+                    return again(WRONG, 401)
+                if await me._count_failure(keys, row.user_id if row is not None else None,
+                                            row.display_name if row is not None else None, now, ip):
+                    return again(LOCKED, 429)  # this failure set the lock
+                return again(WRONG, 401)
 
             cookie_value, sid, cfg = new_token(), new_token(), me.settings.session
             async with me.app.engine.begin() as c:
+                await c.execute(_CLEAR_FAILURES, {"key": account})  # a sign-in that works starts the count again
                 old = request.cookies.get(IDP_COOKIE)
                 if old:  # rotation: the session this browser held ends here
                     await c.execute(_END, {"h": digest(old), "now": now, "cause": "rotated"})

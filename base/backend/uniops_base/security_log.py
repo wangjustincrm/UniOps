@@ -80,7 +80,8 @@ def describe(e: SecurityEvent) -> str:
         words = WORDS_BY.get(e.action, WORDS[e.action]) if by_admin else WORDS[e.action]
         text = words.format(who=e.user_name or "someone", reason=d.get("reason") or "no reason given",
                                       target=d.get("target_name") or "someone", cause=d.get("cause") or "",
-                                      issuer=d.get("issuer") or "", sessions=d.get("sessions", ""))
+                                      issuer=d.get("issuer") or "", sessions=d.get("sessions", ""),
+                                      until=d.get("until") or "", ip=e.client_ip or "an unknown address")
     else:
         text = f"refused: {who} " + (f"needs {e.permission}" if e.permission else e.action.replace("_", " "))
     return text + (f" on {e.route}" if e.route else "")
@@ -93,6 +94,8 @@ WORDS = {
     "idp_sign_in_succeeded": "{who} signed in to the identity provider",
     "idp_sign_in_failed": "a sign-in to the identity provider failed: {reason}",
     "idp_client_refused": "the identity provider refused a client: {reason}",
+    "idp_account_locked": "{who}: sign-in locked after too many failures, until {until}",
+    "idp_address_locked": "sign-in from {ip} locked after too many failures, until {until}",
     "logout": "{who} signed out",
     "sessions_revoked": "{who}: {sessions} session(s) ended ({reason})",
     "impersonation_started": "{who} logged in as {target}: {reason}",

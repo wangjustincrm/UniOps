@@ -2,7 +2,9 @@
 registered only when the provider is imported: an application that does not host it never creates or reads them.
 
 Every secret is kept as its SHA-256 only (a code, a session cookie, an access token); a password as its bcrypt hash.
-`identity_users` itself does not change: a person's password lives in `identity_credentials`."""
+`identity_users` itself does not change: a person's password lives in `identity_credentials`. The lockout (§5.3) keeps
+its own rows (failures and locks, by key), not columns on `identity_credentials`: a name nobody has and an address
+lock too, and they have no credentials row."""
 from __future__ import annotations
 
 import uuid
@@ -75,3 +77,32 @@ class ProviderToken(IdentityBase):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ProviderFailure(IdentityBase):
+    """A failed sign-in, counted for the lockout (§5.3): under the account's key (`user:<id>`, or `name:<SHA-256>` for
+    a name nobody has: an unknown name locks the same way, so the lock tells nothing about who exists) and under the
+    address's (`ip:<address>`). Removed when a lock is set on that key, when it is unlocked, and (the account's) at a
+    sign-in that works."""
+    __tablename__ = "identity_provider_failures"
+    __table_args__ = (Index("ix_identity_provider_failures_key_at", "key", "at"),)
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    key: Mapped[str] = mapped_column(String(100), nullable=False)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ProviderLock(IdentityBase):
+    """A lock (§5.3): set by the limit for `lock_for`, then over by itself; or ended early by an administrator's
+    Unlock (who, why). `user_id` when the key is a person's (Unlock finds it by it)."""
+    __tablename__ = "identity_provider_locks"
+    __table_args__ = (Index("ix_identity_provider_locks_key", "key", "until"),)
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    key: Mapped[str] = mapped_column(String(100), nullable=False)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("identity_users.user_id"),
+                                                      nullable=True, index=True)
+    locked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    until: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    unlocked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    unlocked_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    unlocked_by_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    unlock_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
