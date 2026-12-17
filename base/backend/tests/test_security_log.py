@@ -122,3 +122,38 @@ async def test_installing_another_apps_log_replaces_the_listeners(http, app):
 def test_secret_names_match_by_pattern():
     assert secrets_set({"X_TOKEN": "a", "TOKENS": "b", "my_secret_thing": "c", "PASSWORD_FILE": "d"}) == [
         "PASSWORD_FILE", "X_TOKEN", "my_secret_thing"]
+
+
+# ── identity's own events through the same store (the controller's limit 2) ─────────────────────────────────────────
+async def test_identity_events_are_saved_in_words_with_their_level_and_not_once_uninstalled(app):
+    from uniops_base import security
+    from uniops_base.security import SecurityEvent
+    await security.record(SecurityEvent(action="login_succeeded", user_id=None, user_name="Ava Admin"))
+    await security.record(SecurityEvent(action="login_failed", detail={"reason": "state_mismatch"}))
+    [ok, bad] = await rows(app)
+    assert (ok.level, ok.text) == ("INFO", "Ava Admin signed in")
+    assert (bad.level, bad.text) == ("WARNING", "a sign-in failed: state_mismatch")
+    app.security_log.uninstall()
+    await security.record(SecurityEvent(action="logout", user_name="Ava Admin"))  # no log: the logger line only
+    assert len(await rows(app)) == 2
+    app.security_log.install(app)
+
+
+async def test_a_failing_store_never_fails_the_sign_in_event(app, monkeypatch):
+    from uniops_base import security
+    from uniops_base.security import SecurityEvent
+
+    async def broken(*_a, **_k):
+        raise OSError("disk full")
+    monkeypatch.setattr(app.security_log.store, "save", broken)
+    await security.record(SecurityEvent(action="logout", user_name="Ava Admin"))  # does not raise
+
+
+async def test_an_account_linked_by_an_administrator_is_in_the_security_log(http, app):
+    nia = (await http.get(f"{P}/identity/users?search=nia", headers=who("ava"))).json()["items"][0]["id"]
+    r = await http.post(f"{P}/identity/users/{nia}/sign-in-accounts",
+                        json={"issuer": "https://idp.example", "subject": "nia-1", "reason": "first laptop"},
+                        headers=who("ava"))
+    assert r.status_code == 200, r.text
+    [row] = [x for x in await rows(app) if x.action == "sign_in_account_linked"]
+    assert row.text == "an account at https://idp.example was linked to Nia Nobody"

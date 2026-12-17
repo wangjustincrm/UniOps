@@ -47,6 +47,7 @@ from uniops_base.errors import BusinessError
 from uniops_base.identity.access import principal_by_id
 from uniops_base.identity.oidc import OidcClient, OidcError, Pkce
 from uniops_base.network import network_of
+from uniops_base import security
 from uniops_base.security import SecurityEvent
 
 if TYPE_CHECKING:
@@ -130,11 +131,12 @@ def csrf_refused() -> BusinessError:
     return BusinessError("auth.csrf", "the request is not from this application's page", status_code=403)
 
 
-def _event(action: str, *, user_id: Any = None, user_name: str | None = None, ip: str | None = None,
+async def _event(action: str, *, user_id: Any = None, user_name: str | None = None, ip: str | None = None,
            **detail: Any) -> None:
     e = SecurityEvent(action=action, user_id=str(user_id) if user_id else None, user_name=user_name,
                       correlation_id=correlation.current(), client_ip=ip, detail=detail)
     security_log.warning("security event %s", asdict(e))
+    await security.record(e)
 
 
 @dataclass(frozen=True)
@@ -195,7 +197,7 @@ async def revoke_sessions(session: Any, user_id: uuid.UUID, reason: str) -> int:
     """Every live session of a person, revoked in the caller's transaction (deactivation, "Sign out everywhere")."""
     n = (await session.execute(REVOKE_ALL, {"uid": user_id, "now": clock().now(), "reason": reason})).rowcount
     if n:
-        _event("sessions_revoked", user_id=user_id, reason=reason, sessions=n)
+        await _event("sessions_revoked", user_id=user_id, reason=reason, sessions=n)
     return n
 
 
@@ -294,7 +296,7 @@ class OidcSignIn:
             return client_ip(str(net) if net is not None else None), request.headers.get("user-agent")
 
         async def failed(request: Request, reason: str) -> Response:
-            _event("login_failed", ip=meta(request)[0], reason=reason)
+            await _event("login_failed", ip=meta(request)[0], reason=reason)
             res = RedirectResponse(f"{me.failed_path}?{urlencode({'cid': correlation.current() or ''})}",
                                    status_code=303)
             _clear(res, LOGIN_COOKIE, httponly=True, samesite="lax")
@@ -356,7 +358,7 @@ class OidcSignIn:
                     "h": digest(session), "uid": user.user_id, "csrf": digest(csrf), "now": now,
                     "idle": min(now + me.config.idle, now + me.config.absolute),
                     "absolute": now + me.config.absolute, "ip": ip, "ua": (ua or None) and ua[:512]})
-            _event("login_succeeded", user_id=user.user_id, user_name=user.display_name, ip=ip)
+            await _event("login_succeeded", user_id=user.user_id, user_name=user.display_name, ip=ip)
             res = RedirectResponse(return_to, status_code=302)
             age = int(me.config.absolute.total_seconds())  # the cookies never outlive the absolute expiry
             _set(res, SESSION_COOKIE, session, age, httponly=True, samesite="lax")
@@ -376,7 +378,7 @@ class OidcSignIn:
                 me._verify_csrf(request, live)
                 async with me.app.engine.begin() as c:
                     await me._end(c, live.id_hash, now, "logout")
-                _event("logout", user_id=live.user_id, ip=meta(request)[0])
+                await _event("logout", user_id=live.user_id, ip=meta(request)[0])
             res = Response(status_code=204, headers={"Clear-Site-Data": '"cache"', "Cache-Control": "no-store"})
             _clear(res, SESSION_COOKIE, httponly=True, samesite="lax")
             _clear(res, CSRF_COOKIE, httponly=False, samesite="strict")
@@ -403,7 +405,7 @@ class OidcSignIn:
             ended = (await c.execute(END_LOGIN_AS, {"id": row.impersonation_id, "now": now,
                                                     "cause": "signed_out"})).rowcount
             if ended:
-                _event("impersonation_ended", session_id=str(row.impersonation_id), cause="signed_out")
+                await _event("impersonation_ended", session_id=str(row.impersonation_id), cause="signed_out")
 
 
 def _set(res: Response, name: str, value: str, max_age: int, *, httponly: bool, samesite: str) -> None:

@@ -263,4 +263,17 @@ async def test_the_security_log_has_the_start_and_a_refusal_and_no_secret_value(
     assert len(start) == 1 and start[0].detail["switches"] == {"DEMO_SIGN_IN": "oidc", "DEMO_FAKE_CLIENT_IP": False}
     assert "DEMO_OIDC_CLIENT_SECRET" in start[0].detail["secrets_set"]
     assert CLIENT_SECRET not in start[0].text + str(start[0].detail)  # never the value
-    assert [(r.user_name, r.permission) for r in refused] == [("Ray Reader", "identity.users.read")]
+    assert [(r.user_name, r.permission) for r in refused if r.action == "permission_denied"] == [
+        ("Ray Reader", "identity.users.read")]
+    assert [r.text for r in rows if r.action == "login_succeeded"] == ["Ray Reader signed in"]  # identity's events too
+
+
+async def test_the_security_log_has_a_failed_sign_in_and_a_sign_out(stack):
+    async with stack.browser() as ray:
+        code_, state = await start(stack, ray, "ray")
+        assert failed(await ray.get("/auth/callback", params={"code": code_, "state": state + "x"}))
+        await sign_in(stack, ray, "ray")
+        assert (await ray.post("/auth/logout", headers=unsafe(ray))).status_code in (200, 204, 303)
+    async with stack.app.session_factory() as s:
+        actions = list((await s.execute(sa.select(DemoSecurityLog.action).order_by(DemoSecurityLog.id))).scalars())
+    assert actions == ["login_failed", "login_succeeded", "logout"]

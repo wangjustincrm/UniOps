@@ -16,8 +16,8 @@
 - `GET /identity/impersonation/mine`: the caller's live session, also from a request that does not carry it (another
   browser tab: its banner says so and can end it, ux §7 H5); no session id in it.
 
-Base has no SecurityEvent store yet: start and end are logged as security events on the `uniops_base.identity.security`
-logger (WARNING), beside the session row.
+Start and end are security events: a line on the `uniops_base.identity.security` logger (WARNING) and, where the app
+installs one, a row in its security log (`security.record`), beside the session row.
 """
 from __future__ import annotations
 
@@ -41,6 +41,7 @@ from uniops_base.identity.data_rules import check_login_as_rows
 from uniops_base.identity.field_access import check_login_as_fields
 from uniops_base.identity.models import Impersonation, User
 from uniops_base.identity.permissions import USERS_IMPERSONATE
+from uniops_base import security
 from uniops_base.security import SecurityEvent
 from uniops_base.services import Service
 
@@ -70,17 +71,18 @@ async def end_login_as_of(session: Any, user_id: uuid.UUID, cause: str) -> int:
     now = clock().now()
     for r in rows:
         r.ended_at, r.end_cause = now, cause
-        _event("impersonation_ended", r, cause=cause)
+        await _event("impersonation_ended", r, cause=cause)
     await detach(session, [r.id for r in rows])
     return len(rows)
 
 
-def _event(action: str, row: Impersonation, **detail: Any) -> None:
+async def _event(action: str, row: Impersonation, **detail: Any) -> None:
     e = SecurityEvent(action=action, user_id=str(row.actor_user_id), user_name=row.actor_name,
                       permission=USERS_IMPERSONATE, correlation_id=correlation.current(),
                       detail={"session_id": str(row.id), "target_user_id": str(row.target_user_id),
                               "target_name": row.target_name, "reason": row.reason, **detail})
     security_log.warning("security event %s", asdict(e))
+    await security.record(e)
 
 
 def ended(cause: str | None) -> BusinessError:
@@ -146,7 +148,7 @@ def impersonation_resolver(app: BaseApp):
                 row.ended_at, row.end_cause = now, cause
                 await detach(s, [row.id])
                 await s.commit()
-                _event("impersonation_ended", row, cause=cause)
+                await _event("impersonation_ended", row, cause=cause)
                 raise ended(cause)
         assert target is not None
         if request.method not in SAFE and path.startswith(identity_paths) and path != end_path:
@@ -208,7 +210,7 @@ class ImpersonationService(Service):
         await self.s.flush()
         if on_session is not None:  # P1.3: this browser session (every tab) carries it
             await self.s.execute(ATTACH, {"id": row.id, "h": on_session})
-        _event("impersonation_started", row)
+        await _event("impersonation_started", row)
         return {"session_id": row.id, "expires_at": row.expires_at, "target_name": row.target_name,
                 "target_id": target.id}
 
@@ -237,7 +239,7 @@ class ImpersonationService(Service):
         now = clock().now()
         for r in rows:
             r.ended_at, r.end_cause = now, "back"
-            _event("impersonation_ended", r, cause="back")
+            await _event("impersonation_ended", r, cause="back")
         await detach(self.s, [r.id for r in rows])
         await self.s.flush()
         return {"ended": len(rows)}

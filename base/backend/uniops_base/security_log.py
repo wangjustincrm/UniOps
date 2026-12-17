@@ -6,6 +6,9 @@ What the module decides about who may do what, as `SecurityEvent`s saved in a ta
   and the request id;
 - a data filter turned off by a person (`data_filter.disabled`), with the reason; a failure to write it stops the
   bypass (fail closed);
+- identity's own events (`security.record`): signed in, a sign-in failed, signed out, sessions ended, Login-as started
+  and ended, an account linked or unlinked; the logger line stays beside the row. Written as they happen, in their own
+  transaction (an event whose request then rolls back stays recorded, as a refusal does);
 - at start-up, what the server runs with: every feature's effective value, the switches the composition root names
   (values), and the NAMES of the secret variables that are set — never a value. Also one JSON line on the logger.
 
@@ -33,6 +36,7 @@ from uniops_base.authorization import off_denied, on_denied
 from uniops_base.clock import clock
 from uniops_base.data_filter import off_filter_disabled, on_filter_disabled
 from uniops_base.request_log import current_route
+from uniops_base import security
 from uniops_base.security import SecurityEvent
 
 if TYPE_CHECKING:
@@ -67,9 +71,27 @@ def describe(e: SecurityEvent) -> str:
         text = f"data filter off: {who} turned \"{e.detail.get('filter')}\" off — {e.detail.get('reason')}"
     elif e.action == "server_started":
         text = str(e.detail.get("summary", "server started"))
+    elif e.action in WORDS:
+        d = e.detail
+        text = WORDS[e.action].format(who=e.user_name or "someone", reason=d.get("reason") or "no reason given",
+                                      target=d.get("target_name") or "someone", cause=d.get("cause") or "",
+                                      issuer=d.get("issuer") or "", sessions=d.get("sessions", ""))
     else:
         text = f"refused: {who} " + (f"needs {e.permission}" if e.permission else e.action.replace("_", " "))
     return text + (f" on {e.route}" if e.route else "")
+
+
+# identity's own events (saved through security.record), in words
+WORDS = {
+    "login_succeeded": "{who} signed in",
+    "login_failed": "a sign-in failed: {reason}",
+    "logout": "{who} signed out",
+    "sessions_revoked": "{who}: {sessions} session(s) ended ({reason})",
+    "impersonation_started": "{who} logged in as {target}: {reason}",
+    "impersonation_ended": "{who}'s Login-as as {target} ended ({cause})",
+    "sign_in_account_linked": "an account at {issuer} was linked to {who}",
+    "sign_in_account_unlinked": "an account at {issuer} was unlinked from {who}",
+}
 
 
 def secrets_set(environ: Mapping[str, str], patterns: Sequence[str] = SECRET_PATTERNS) -> list[str]:
@@ -118,6 +140,10 @@ class SecurityLog:
             action="permission_denied", user_id=str(a.user_id) if a.user_id else None, user_name=a.name, role=a.role,
             permission=key, route=current_route(), correlation_id=correlation.current(), client_ip=_ip(a)))
 
+    async def _identity_event(self, event: SecurityEvent, level: str) -> None:
+        assert self.store is not None
+        await self.store.save(event, level=level)
+
     async def _filter_off(self, actor: Any, name: str, reason: str) -> None:
         assert self.store is not None
         await self.store.save(SecurityEvent(
@@ -133,6 +159,7 @@ class SecurityLog:
         self.app, self.store = app, SqlSecurityLogStore(self.model, app.session_factory)
         on_denied(self._refused)
         on_filter_disabled(self._filter_off)
+        security.use_sink(self._identity_event)
         app.startup.append(self.log_startup)
         SecurityLog._current = self
         return self
@@ -140,6 +167,8 @@ class SecurityLog:
     def uninstall(self) -> None:
         off_denied(self._refused)
         off_filter_disabled(self._filter_off)
+        if security.current_sink() == self._identity_event:
+            security.use_sink(None)
         if SecurityLog._current is self:
             SecurityLog._current = None
 
