@@ -348,6 +348,25 @@ async def test_an_unknown_client_or_redirect_uri_gets_our_page_never_a_redirect(
     assert len(events(caplog, "idp_client_refused")) == 1
 
 
+async def test_authorize_by_post_with_a_form_works_as_get(stack):
+    """OIDC Core 3.1.2.1: GET and POST. Found by the conformance run (oidcc-ensure-post-request-succeeds: 405)."""
+    _, challenge = pkce()
+    async with stack.browser() as http:
+        r = await http.post("/idp/authorize", data=authorize_params(challenge))
+        assert r.status_code == 302 and r.headers["location"].startswith("/idp/login?")  # admit: no session, the page
+        await code_for(http)
+        r = await http.post("/idp/authorize", data=authorize_params(challenge))
+        assert r.status_code == 302 and "code" in query(r) and query(r)["iss"] == ISSUER  # admit: the session answers
+        r = await http.post("/idp/authorize", data=authorize_params(challenge, nonce=None))
+        assert query(r)["error"] == "invalid_request"  # the same rules as GET
+        r = await http.post("/idp/authorize", json=authorize_params(challenge))
+        assert r.status_code == 400 and "location" not in r.headers  # deny: not a form
+        r = await http.post("/idp/authorize?client_id=demo", data=authorize_params(challenge))
+        assert r.status_code == 400 and "location" not in r.headers  # deny: a query and a form at once
+        r = await http.put("/idp/authorize", data=authorize_params(challenge))
+        assert r.status_code == 405
+
+
 async def test_a_repeated_parameter_is_refused(stack):
     _, challenge = pkce()
     async with stack.browser() as http:

@@ -9,7 +9,7 @@ sign-in page), `/token`, `/userinfo`.
 - **Database work never runs inside Authlib** (oauth.py): each endpoint loads what the hooks read first and writes what
   they queued after. `/authorize` stores the new code BEFORE the redirect leaves; if it cannot, the person gets an
   error page, never a redirect carrying a code that was not stored.
-- **/authorize**: `response_type=code` only; S256 PKCE, `state` and `nonce` required; the `openid` scope required;
+- **/authorize** (GET, or POST with a form): `response_type=code` only; S256 PKCE, `state` and `nonce` required; the `openid` scope required;
   `request`, `request_uri` and any `response_mode` but `query` refused. An error before the redirect URI is known to be
   the client's is the provider's own page (400), never a redirect. `prompt=none` without a usable provider session
   answers `login_required` to the redirect URI and never shows a page; `prompt=login` and `max_age` ask for the
@@ -307,9 +307,19 @@ class IdentityProvider:
         async def jwks() -> JSONResponse:
             return JSONResponse(me.settings.key.public_jwks(), headers={"Cache-Control": "public, max-age=300"})
 
-        @r.get("/authorize", include_in_schema=False)
+        @r.api_route("/authorize", methods=["GET", "POST"], include_in_schema=False)
         async def authorize(request: Request) -> Response:
-            params, repeated = _single(request.query_params.multi_items())
+            """GET with the query, or POST with a form body (OIDC Core 3.1.2.1: both MUST be supported); a POST with
+            a query as well, or any other body, is refused (which values would count is not something to guess). A
+            POST from another site carries no SameSite=Lax cookie: it finds no provider session and asks for the
+            password."""
+            if request.method == "POST":
+                if request.headers.get("content-type", "").split(";")[0].strip().lower() != _FORM \
+                        or request.url.query:
+                    return _page("Sign-in request refused", "<p>This sign-in request is not valid.</p>", status=400)
+                params, repeated = _single((await request.form()).multi_items())
+            else:
+                params, repeated = _single(request.query_params.multi_items())
             if repeated:
                 return _page("Sign-in request refused", "<p>This sign-in request is not valid (a parameter is "
                              "repeated).</p>", status=400)
