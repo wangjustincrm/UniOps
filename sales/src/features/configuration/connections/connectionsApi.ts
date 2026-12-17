@@ -47,7 +47,7 @@ export const GATEWAY_KINDS: Partial<Record<(typeof KINDS)[number], GatewayKind>>
   AMAZON: {
     label: 'Amazon', hosts: [AMAZON_HOST],
     about: 'Amazon.ca: the marketplace\'s orders, into Orders like the store\'s. It only reads; Amazon ships them (FBA), so no 940 is ever sent.',
-    reads: 'Sales reads the Amazon.ca orders that changed (every 6 hours by default).', shownIn: 'Orders', cursorWhat: 'orders changed from',
+    reads: 'Sales reads the Amazon.ca orders that changed (every 15 minutes by default).', shownIn: 'Orders', cursorWhat: 'orders changed from',
     secret: AMAZON_SECRET, partner: 'Whose orders they are (the Amazon partner, settlement Marketplace).',
   },
   AMAZON_SETTLEMENT: {

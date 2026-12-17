@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 READ = "sales.read"
 CONFIG = "sales.config"
 FILE_RETRY = "sales.file.retry"
-DEFAULT_MINUTES = {"SFTP": 5, "SHOPIFY": 10, "AUTHORIZE_NET": 60, "PAYPAL": 60, "AMAZON": 360, "AMAZON_SETTLEMENT": 360}  # a new connection's schedule (user 2026-11-02; batches settle daily; Amazon every 6 h, user 2026-12-17)
+DEFAULT_MINUTES = {"SFTP": 5, "SHOPIFY": 10, "AUTHORIZE_NET": 60, "PAYPAL": 60, "AMAZON": 15, "AMAZON_SETTLEMENT": 360}  # a new connection's schedule (user 2026-11-02; batches settle daily)
 
 
 _RULE_FIELDS = ("kind", "host", "username", "inbound_folder", "outbound_folder", "error_folder", "secret_name",

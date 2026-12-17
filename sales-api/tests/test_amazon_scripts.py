@@ -54,7 +54,7 @@ async def test_setup_makes_the_partner_buyer_parts_and_connections_once_through_
         assert all(c.cursor_updated_at is None and c.can_read and not c.can_write and c.secret_name == "SALES_SECRET_AMAZON"
                    for c in conns.values())
         assert conns["AMAZON"].partner_code == "AmazonCA" and conns["AMAZON_SETTLEMENT"].partner_code is None
-        assert (conns["AMAZON"].schedule_minutes, conns["AMAZON_SETTLEMENT"].schedule_minutes) == (360, 360)
+        assert (conns["AMAZON"].schedule_minutes, conns["AMAZON_SETTLEMENT"].schedule_minutes) == (15, 360)
     again = await setup_amazon.run(env.factory, apply=True)
     assert again["made"] == {"partner": [], "buyer_parts": [], "connections": []}
     assert again["already_there"]["partner"] == ["AmazonCA"] and len(again["already_there"]["buyer_parts"]) == 5
