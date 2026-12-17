@@ -326,7 +326,9 @@ function QueryTableView<T>({
   const shownIds = shownKey.split(',')
 
   // The summed fields, in the response's order; labelled when there are several.
-  const summed = useMemo(() => [...new Set((totals ?? []).flatMap((t) => Object.keys(t.sums)))], [totals])
+  const summed = useMemo(() => [...new Set((totals ?? []).flatMap((t) => [...Object.keys(t.sums), ...Object.keys(t.withheld ?? {})]))], [totals])
+  // A total withheld from this person (a field they see masked): its cell says why, in words, instead of a number.
+  const withheld = useMemo(() => Object.assign({}, ...(totals ?? []).map((t) => t.withheld ?? {})) as Record<string, string>, [totals])
 
   // Counts (and totals) per group prefix (level 0…n), from the whole-result group list.
   const grouping = useMemo<Grouping<T> | undefined>(() => {
@@ -420,6 +422,7 @@ function QueryTableView<T>({
   const footer = totals && totals.length > 0 && visible.some((c) => summed.includes(columnId(c)))
     ? visible.map((c, i) => {
       const id = columnId(c)
+      if (withheld[id]) return <span data-total={id} className="whitespace-normal text-xs text-neutral-500">{withheld[id]}</span>
       if (summed.includes(id)) {
         return <span data-total={id} className="flex flex-col">
           {totals.filter((t) => id in t.sums).map((t) => <span key={t.currency ?? ''}>{formatSum(t.sums[id], t.currency)}</span>)}

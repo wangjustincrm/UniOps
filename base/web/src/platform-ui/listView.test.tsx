@@ -249,6 +249,15 @@ describe('list totals (summed by the server over the whole filtered result)', ()
     expect(review.querySelector('[data-group-summary]')).toHaveTextContent('Total 1,000.00 CAD')
   })
 
+  it('a total withheld from this person says why in its cell, and never a number', async () => {
+    const reason = 'Not totalled: you see this field only in part'
+    renderTable({ totals: [{ currency: 'CAD', count: 30, sums: {}, withheld: { price: reason } }] })
+    const cell = (await screen.findByText(reason)).closest('[data-total]')!                // deny: the words, no sum
+    expect(cell).toHaveAttribute('data-total', 'price')
+    expect(cell.closest('tfoot')).not.toHaveTextContent(/\d+\.\d\d CAD/)
+    expect(cell.closest('tfoot')).toHaveTextContent('Total · 30 rows')
+  })
+
   it('no summed column shown: no footer', async () => {
     renderTable({ totals: [{ currency: null, count: 1, sums: { sku_count: '3' } }] })
     await screen.findByText('CF0092')

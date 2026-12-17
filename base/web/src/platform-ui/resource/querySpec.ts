@@ -51,6 +51,8 @@ export interface ListTotal {
   count: number
   /** field → sum, as text */
   sums: Record<string, string>
+  /** field → why it is not summed for this person (a field they see masked), in words; a hidden field is absent. */
+  withheld?: Record<string, string> | null
 }
 
 export interface GroupCount {
