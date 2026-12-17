@@ -54,6 +54,16 @@ export interface PermissionGrant extends GrantRow { key: string; label: string |
 export interface RolePermissions { role_id: number; role_active: boolean; role_zone: string | null; keys: string[]; history: PermissionGrant[] }
 export interface UserRoleGrant extends GrantRow { role_id: number; role_key: string; role_label: string; role_active: boolean }
 export interface UserRoles { user_id: number; live: UserRoleGrant[]; history: UserRoleGrant[] }
+/** P1.3 slice 4: a provider account that signs a person in (live) or did (unlinked); the reasons as given. */
+export interface SignInAccount extends GrantRow { issuer: string; subject: string; reason: string | null; revoke_reason: string | null }
+export interface SignInAccounts { user_id: number; live: SignInAccount[]; history: SignInAccount[] }
+/** A live session as an administrator sees it (never its cookie). `ends_at`: the sooner of idle and absolute. */
+export interface LiveSignInSession { started_at: string; last_seen_at: string; ends_at: string; ip: string | null; browser: string | null; login_as: boolean }
+export interface SignInSessions {
+  user_id: number; live: LiveSignInSession[]
+  /** Every "Sign out everywhere", newest first. */
+  signed_out: { at: string; by_name: string; reason: string; sessions: number }[]
+}
 /** One key of the permission tree. A key whose feature is off is not in the tree at all. `held`: whether the person
  *  asking holds it — only a held key may be given (the server refuses the rest). */
 export interface PermissionNode {
@@ -322,6 +332,15 @@ export function createIdentityClient(http: IdentityHttp) {
     userRoles: (id: number) => http.get<UserRoles>(`/identity/users/${id}/roles`),
     grantRole: (id: number, roleId: number) => http.post<UserRoles>(`/identity/users/${id}/roles`, { role_id: roleId }),
     revokeRole: (id: number, grantId: number) => http.post<UserRoles>(`/identity/users/${id}/roles/${grantId}/revoke`),
+    /** P1.3 slice 4 (identity.users.sign_in / identity.users.sessions): every change takes a reason. */
+    signInAccounts: (id: number) => http.get<SignInAccounts>(`/identity/users/${id}/sign-in-accounts`),
+    linkAccount: (id: number, issuer: string, subject: string, reason: string) =>
+      http.post<SignInAccounts>(`/identity/users/${id}/sign-in-accounts`, { issuer, subject, reason }),
+    unlinkAccount: (id: number, accountId: number, reason: string) =>
+      http.post<SignInAccounts>(`/identity/users/${id}/sign-in-accounts/${accountId}/unlink`, { reason }),
+    signInSessions: (id: number) => http.get<SignInSessions>(`/identity/users/${id}/sessions`),
+    signOutEverywhere: (id: number, reason: string) =>
+      http.post<SignInSessions>(`/identity/users/${id}/sessions/sign-out-everywhere`, { reason }),
     /** The organization units as a tree (the base tree API). */
     orgUnits: createTreeClient(http, '/identity/org-units'),
     orgUnitMembers: (id: number) => http.get<OrgUnitMembers>(`/identity/org-units/${id}/members`),
@@ -387,6 +406,11 @@ export type IdentityClient = ReturnType<typeof createIdentityClient>
 /** The identity service's refusals in the screens' words. `{keys}` is filled from the refusal's details (errorText). */
 export const IDENTITY_ERRORS: Record<string, string> = {
   'impersonation.self': 'You cannot log in as yourself.',
+  'sign_in.self': 'You cannot change your own sign-in: another administrator has to.',
+  'sign_in.escalation': 'This person holds permissions you do not hold, so you cannot change their sign-in: {keys}.',
+  'sign_in.reason_required': 'Say why first.',
+  'sign_in.account_taken': 'This account already signs someone in. Unlink it there first.',
+  'sign_in.account_unlinked': 'This account is already unlinked.',
   'impersonation.escalation': 'This person holds permissions you do not hold, so you cannot log in as them: {keys}.',
   'impersonation.nested': 'You are already logged in as someone, maybe in another tab: end that session first (the bar at the top).',
   'impersonation.reason_required': 'Say why you log in as this person.',

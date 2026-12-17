@@ -1,0 +1,174 @@
+import { useState } from 'react'
+import { ActionButton } from '../patterns/ActionButton'
+import { FormDialog } from '../patterns/FormDialog'
+import { useCan } from '../patterns/permissions'
+import { QueryState } from '../patterns/QueryState'
+import { Section } from '../patterns/Section'
+import { useLookup } from '../patterns/useRecord'
+import type { ColumnDef } from '../primitives/DataTable'
+import { Textarea } from '../primitives/FieldInputs'
+import { formatDateTime } from '../primitives/format'
+import { Cluster, Stack } from '../primitives/Layout'
+import { LocalTable } from '../primitives/LocalTable'
+import { Badge, Input } from '../primitives/shell'
+import { Text } from '../primitives/Text'
+import { IDENTITY_ERRORS, type IdentityClient, type LiveSignInSession, type SignInAccount, type SignInSessions, type UserRead } from './client'
+
+const OWN = 'You cannot change your own sign-in; another administrator has to.'
+
+/** A reason, then the action: the dialog every change on this tab goes through (the server refuses an empty one). */
+function ReasonDialog({ title, description, action, permission, onDone, onClose }: {
+  title: string; description: string; action: string; permission: string
+  onDone: (reason: string) => Promise<unknown>; onClose: () => void
+}) {
+  const [reason, setReason] = useState('')
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose() }} title={title} description={description}>
+      <Stack gap={3}>
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="font-medium text-neutral-700">Reason (required)</span>
+          <Textarea rows={3} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
+        </label>
+        <Cluster gap={2} className="justify-end">
+          <ActionButton variant="secondary" onAction={onClose}>Cancel</ActionButton>
+          <ActionButton permission={permission} errorMessages={IDENTITY_ERRORS} done="Done"
+            disabled={!reason.trim()} disabledReason="Say why first."
+            onAction={async () => { await onDone(reason.trim()); onClose() }}>{action}</ActionButton>
+        </Cluster>
+      </Stack>
+    </FormDialog>
+  )
+}
+
+function Accounts({ client, user, own }: { client: IdentityClient; user: Pick<UserRead, 'id' | 'display_name'>; own: boolean }) {
+  const q = useLookup(['identity', 'sign-in-accounts', user.id], () => client.signInAccounts(user.id))
+  const [issuer, setIssuer] = useState('')
+  const [subject, setSubject] = useState('')
+  const [reason, setReason] = useState('')
+  const [unlink, setUnlink] = useState<SignInAccount | null>(null)
+  const live: ColumnDef<SignInAccount, unknown>[] = [
+    { id: 'issuer', header: 'Provider', cell: ({ row }) => row.original.issuer },
+    { id: 'subject', header: 'Account', cell: ({ row }) => <code className="break-all">{row.original.subject}</code> },
+    { id: 'linked', header: 'Linked', cell: ({ row }) => `${formatDateTime(row.original.granted_at)} · ${row.original.granted_by_name}` },
+    { id: 'reason', header: 'Reason', cell: ({ row }) => row.original.reason ?? '—' },
+    { id: 'unlink', header: '', meta: { card: 'badge' }, cell: ({ row }) => (
+      <ActionButton size="sm" variant="secondary" permission="identity.users.sign_in" disabled={own} disabledReason={OWN}
+        onAction={() => setUnlink(row.original)}>Unlink</ActionButton>
+    ) },
+  ]
+  const history: ColumnDef<SignInAccount, unknown>[] = [
+    { id: 'account', header: 'Account', cell: ({ row }) => `${row.original.issuer} · ${row.original.subject}` },
+    { id: 'linked', header: 'Linked', cell: ({ row }) => `${formatDateTime(row.original.granted_at)} · ${row.original.granted_by_name}${row.original.reason ? ` — ${row.original.reason}` : ''}` },
+    { id: 'status', header: 'Status', cell: ({ row }) => row.original.revoked_at
+      ? `Unlinked ${formatDateTime(row.original.revoked_at)} · ${row.original.revoked_by_name ?? ''}${row.original.revoke_reason ? ` — ${row.original.revoke_reason}` : ''}`
+      : <Badge variant="success">Active</Badge> },
+  ]
+  return (
+    <QueryState q={q}>
+      {(data) => {
+        const defaultIssuer = data.history[0]?.issuer ?? ''
+        const iss = issuer || defaultIssuer
+        const missing = !iss.trim() || !subject.trim() ? 'Enter the provider and the account first.' : !reason.trim() ? 'Say why first.' : null
+        return (
+          <Stack gap={4}>
+            <Section title="Sign-in accounts">
+              <Text size="sm" tone="muted">The accounts at the sign-in provider that sign {user.display_name} in. Nobody is ever matched by e-mail.</Text>
+              <LocalTable<SignInAccount> ariaLabel="Sign-in accounts" columns={live} rows={data.live} rowKey={(r) => r.id}
+                emptyTitle="No account: this person cannot sign in" />
+              <Stack gap={2}>
+                <Cluster gap={2}>
+                  <Input aria-label="Provider" placeholder="Provider (issuer URL)" value={iss} disabled={own} className="w-72"
+                    onChange={(e) => setIssuer(e.target.value)} />
+                  <Input aria-label="Account" placeholder="Account (subject)" value={subject} disabled={own} className="w-64"
+                    onChange={(e) => setSubject(e.target.value)} />
+                  <Input aria-label="Reason for linking" placeholder="Reason (required)" value={reason} disabled={own} className="w-64"
+                    maxLength={500} onChange={(e) => setReason(e.target.value)} />
+                  <ActionButton size="sm" permission="identity.users.sign_in" errorMessages={IDENTITY_ERRORS} done="Linked"
+                    disabled={own || missing !== null} disabledReason={own ? OWN : missing ?? undefined}
+                    onAction={async () => {
+                      await client.linkAccount(user.id, iss.trim(), subject.trim(), reason.trim())
+                      setSubject(''); setReason('')
+                    }}>Link account</ActionButton>
+                </Cluster>
+                <Text size="sm" tone="muted">
+                  {own ? OWN : 'A linked account signs in as this person from then on. Unlinking does not end sessions already open: use "Sign out everywhere" below too.'}
+                </Text>
+              </Stack>
+            </Section>
+            <Section title="Account history">
+              <LocalTable<SignInAccount> ariaLabel="Account history" columns={history} rows={data.history} rowKey={(r) => r.id} emptyTitle="No history yet" />
+            </Section>
+            {unlink && (
+              <ReasonDialog title={`Unlink ${unlink.subject}`} permission="identity.users.sign_in" action="Unlink"
+                description="This account will no longer sign this person in. The row stays in the history."
+                onDone={(r) => client.unlinkAccount(user.id, unlink.id, r)} onClose={() => setUnlink(null)} />
+            )}
+          </Stack>
+        )
+      }}
+    </QueryState>
+  )
+}
+
+function Sessions({ client, user, own }: { client: IdentityClient; user: Pick<UserRead, 'id' | 'display_name'>; own: boolean }) {
+  const q = useLookup(['identity', 'sign-in-sessions', user.id], () => client.signInSessions(user.id))
+  const [asking, setAsking] = useState(false)
+  const live: ColumnDef<LiveSignInSession, unknown>[] = [
+    { id: 'started', header: 'Signed in', cell: ({ row }) => formatDateTime(row.original.started_at) },
+    { id: 'seen', header: 'Last active', cell: ({ row }) => formatDateTime(row.original.last_seen_at) },
+    { id: 'ends', header: 'Ends', cell: ({ row }) => formatDateTime(row.original.ends_at) },
+    { id: 'ip', header: 'Address', cell: ({ row }) => row.original.ip ?? '—' },
+    { id: 'browser', header: 'Browser', cell: ({ row }) => <span className="break-all">{row.original.browser ?? '—'}</span> },
+    { id: 'login_as', header: 'Login-as', cell: ({ row }) => row.original.login_as ? <Badge variant="warning">Acting as someone</Badge> : '—' },
+  ]
+  type Done = SignInSessions['signed_out'][number]
+  const done: ColumnDef<Done, unknown>[] = [
+    { id: 'at', header: 'When', cell: ({ row }) => `${formatDateTime(row.original.at)} · ${row.original.by_name}` },
+    { id: 'reason', header: 'Reason', cell: ({ row }) => row.original.reason },
+    { id: 'sessions', header: 'Sessions ended', cell: ({ row }) => String(row.original.sessions) },
+  ]
+  return (
+    <QueryState q={q}>
+      {(data) => (
+        <Stack gap={4}>
+          <Section title="Sessions">
+            <LocalTable<LiveSignInSession> ariaLabel="Live sessions" columns={live} rows={data.live} rowKey={(r) => r.started_at + (r.ip ?? '')}
+              emptyTitle="Not signed in anywhere" />
+            <Cluster gap={2}>
+              <ActionButton size="sm" permission="identity.users.sessions" disabled={own} disabledReason={OWN}
+                onAction={() => setAsking(true)}>Sign out everywhere</ActionButton>
+            </Cluster>
+            <Text size="sm" tone="muted">
+              {own ? OWN : 'For a lost laptop or a suspected stolen session: every live session ends at once, and so does any Login-as by or of this person.'}
+            </Text>
+          </Section>
+          <Section title="Signed out by an administrator">
+            <LocalTable<Done> ariaLabel="Signed out by an administrator" columns={done} rows={data.signed_out} rowKey={(r) => r.at} emptyTitle="Never" />
+          </Section>
+          {asking && (
+            <ReasonDialog title={`Sign ${user.display_name} out everywhere`} permission="identity.users.sessions" action="Sign out everywhere"
+              description="Every live session of this person ends now. They can sign in again unless their account is unlinked or deactivated."
+              onDone={(r) => client.signOutEverywhere(user.id, r)} onClose={() => setAsking(false)} />
+          )}
+        </Stack>
+      )}
+    </QueryState>
+  )
+}
+
+/** A person's sign-in (P1.3 slice 4): their accounts at the provider (identity.users.sign_in) and their sessions
+ *  (identity.users.sessions); each part only with its key. Every change takes a reason; on your own record they are
+ *  shown disabled with why (the server refuses them anyway: sign_in.self), and a person holding a key you lack is
+ *  refused by the server (sign_in.escalation), said in place. */
+export function UserSignInTab({ client, user }: { client: IdentityClient; user: Pick<UserRead, 'id' | 'user_id' | 'display_name'> }) {
+  const me = useLookup(['identity', 'me'], client.me)
+  const own = me.data !== undefined && me.data.user_id === user.user_id
+  const accounts = useCan('identity.users.sign_in')
+  const sessions = useCan('identity.users.sessions')
+  return (
+    <Stack gap={6}>
+      {accounts && <Accounts client={client} user={user} own={own} />}
+      {sessions && <Sessions client={client} user={user} own={own} />}
+    </Stack>
+  )
+}

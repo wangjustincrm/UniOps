@@ -367,3 +367,50 @@ and its API keys and Bearer (not in P1.3).
      out is local, as the note expected. A provider that has one needs the page to go there after `/auth/logout`: not built.
   2. The browser check through Dex (§10 item 3) needs the running stack: dev.sh's names are the live demo's, so it
      is run where the demo runs.
+
+## 15. Slice 4 as built (admin: a person's sign-in accounts and sessions)
+
+- **Keys**: one per area (the controller's rule "each action its own key"; this replaces §8's
+  `identity.users.manage` for "Sign out everywhere"). Both are children of `identity.users.read`:
+  - `identity.users.sign_in`: view, link and unlink a person's accounts;
+  - `identity.users.sessions`: view a person's live sessions and "Sign out everywhere".
+  The demo's administrator holds both.
+- **Accounts** (`identity_external_identities`):
+  - now Revocable and Audited, with `reason` / `revoke_reason`;
+  - unique among live rows only (`uq_identity_external_identities_live`); only a live row signs anyone in
+    (`FIND_USER`);
+  - unlinking revokes the row; linking again makes a new one, so the rows are the history.
+- **Sign out everywhere**:
+  - revokes the person's live sessions (`signed_out_everywhere`) and ends every Login-as by or of them (`signed_out`);
+  - writes an audited `identity_session_revocations` row: who, whom, why, how many live sessions it ended.
+  - The sessions list never includes the cookie or its hash.
+- **Every action**:
+  - needs a reason (`sign_in.reason_required`), kept on the row and as the audit rows' reason;
+  - is refused on your own account (`sign_in.self`);
+  - is refused on a person holding a key you lack from here (`sign_in.escalation`).
+  Linking also signs in as the person from then on, so it is also refused:
+  - for a person who sees rows or fields you do not (the Login-as checks);
+  - for a deactivated person (a later reactivation would hand the account over).
+  An account already live anywhere: `sign_in.account_taken`.
+- **Routes**, under `/identity/users/{id}`:
+  - `GET|POST sign-in-accounts`, `POST sign-in-accounts/{aid}/unlink`;
+  - `GET sessions`, `POST sessions/sign-out-everywhere`.
+- **base-ui**:
+  - a person's **Sign-in** tab (`UserSignInTab`), shown with either key, each part only with its own key;
+  - accounts (link inline with a reason, unlink through a reason dialog, the history with both reasons);
+  - live sessions, "Sign out everywhere" through a reason dialog, and who signed the person out and why;
+  - on your own record everything is disabled, with why.
+- **Demo database**: the seed's `UPGRADE` brings an existing accounts table up to date (columns, the default, the
+  partial index instead of the old constraint; old rows read "SYSTEM"). Production adopts it through Alembic (phase 2
+  gap 1).
+- **Tests**:
+  - base `test_sign_in_admin.py`, 8, each refusal with its admission;
+  - demo `test_sign_in.py` probe 8 through the real sign-in (signed out everywhere → 401; unlinked → the callback
+    fails; linked again → signs in);
+  - base-ui `identitySignIn.test.tsx`, 5.
+- **Limits**:
+  1. Unlinking does not end sessions already open (a session does not record which account started it): the screen
+     says to use "Sign out everywhere" too.
+  2. A link refused for rows or fields says so in Login-as's words (`impersonation.data_escalation`, the shared
+     check).
+  3. The issuer is free text (several providers are allowed); the field is filled with the one already used.

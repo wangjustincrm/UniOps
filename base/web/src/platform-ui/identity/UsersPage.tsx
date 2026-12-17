@@ -15,6 +15,8 @@ import { LoginAsDialog } from './LoginAsDialog'
 import { UserPermissionsTab } from './UserPermissionsTab'
 import { UserOrgUnitsTab } from './UserOrgUnitsTab'
 import { UserRolesTab } from './UserRolesTab'
+import { UserSignInTab } from './UserSignInTab'
+import { useCan } from '../patterns/permissions'
 import { PersonAccess } from './AccessScreen'
 
 const col = columnsOf<UserRead>()
@@ -51,6 +53,8 @@ const columns: ColumnDef<UserRead, unknown>[] = [
  *  only with it and identity.users.impersonate, disabled on your own row and while you already act as someone (in this tab or another). */
 export function UsersPage({ client, onLoginAs }: { client: IdentityClient; onLoginAs?: (session: ImpersonationStarted) => void }) {
   const [loginAs, setLoginAs] = useState<UserRead | null>(null)
+  const accountsKey = useCan('identity.users.sign_in'), sessionsKey = useCan('identity.users.sessions')  // P1.3 slice 4
+  const signIn = accountsKey || sessionsKey
   const me = useLookup(['identity', 'me'], client.me)
   // a session in another tab refuses a second one too (409 nested): say so on the row, before the dialog
   const mine = useLookup(onLoginAs ? IMPERSONATION_MINE_KEY : null, client.myImpersonation)
@@ -70,7 +74,8 @@ export function UsersPage({ client, onLoginAs }: { client: IdentityClient; onLog
         { id: 'roles', label: 'Roles', render: () => <UserRolesTab client={client} user={r} /> },
         { id: 'org-units', label: 'Organization units', render: () => <UserOrgUnitsTab client={client} user={r} /> },
         { id: 'permissions', label: 'Permissions', render: () => <UserPermissionsTab client={client} user={r} /> },
-        { id: 'access', label: 'Access', render: () => <PersonAccess client={client} userId={r.id} /> }]}
+        { id: 'access', label: 'Access', render: () => <PersonAccess client={client} userId={r.id} /> },
+        { id: 'sign-in', label: 'Sign-in', hidden: !signIn, render: () => <UserSignInTab client={client} user={r} /> }]}
       rowActions={(r) => <RowActions actions={[{ key: 'permissions', label: 'Permissions', icon: <Icon icon={KeyRound} />,
         permission: 'identity.users.read', onAction: () => requestOpen(client.users.basePath, r.id, 'permissions') },
         { key: 'login-as', label: 'Log in as', icon: <Icon icon={UserRoundCog} />, permission: 'identity.users.impersonate',
