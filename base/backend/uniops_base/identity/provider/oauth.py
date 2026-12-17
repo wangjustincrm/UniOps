@@ -201,8 +201,19 @@ class CodeGrant(grants.AuthorizationCodeGrant):
     TOKEN_ENDPOINT_AUTH_METHODS = ["client_secret_basic"]
 
     def validate_authorization_request(self) -> str:
-        redirect_uri = super().validate_authorization_request()
         d = self.request.payload.data
+        # A request object is refused FIRST, as soon as the redirect URI is known to be the client's: its parameters
+        # (PKCE, nonce, …) may be inside it, and any other check would answer about those instead of saying
+        # "request_not_supported" (found by the conformance run). An unknown client or redirect URI: Authlib's
+        # checks below give the provider's own page.
+        if "request" in d or "request_uri" in d:
+            client = self.server.query_client(d.get("client_id") or "")
+            uri = d.get("redirect_uri")
+            if client is not None and uri and client.check_redirect_uri(uri):
+                error = RequestNotSupportedError() if "request" in d else RequestURINotSupportedError()
+                error.redirect_uri = uri  # type: ignore[attr-defined]
+                raise error
+        redirect_uri = super().validate_authorization_request()
         error: Exception | None = None
         if "request" in d:
             error = RequestNotSupportedError()

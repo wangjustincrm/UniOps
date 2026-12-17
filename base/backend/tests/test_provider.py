@@ -285,6 +285,22 @@ async def test_request_objects_are_refused(stack, param, error):
         assert "code" in query(r)  # admit
 
 
+@pytest.mark.parametrize("param,error", [("request", "request_not_supported"),
+                                         ("request_uri", "request_uri_not_supported")])
+async def test_a_request_object_is_refused_before_anything_inside_it_is_missed(stack, param, error):
+    """The suite puts PKCE, nonce and state inside the request object: the answer must still be *_not_supported,
+    not a complaint about what is inside (found by the conformance run)."""
+    async with stack.browser() as http:
+        await code_for(http)
+        bare = {"response_type": "code", "client_id": CLIENT_ID, "redirect_uri": CALLBACK, "scope": "openid",
+                "state": "st-1", param: "eyJhbGciOiJub25lIn0.e30."}
+        r = await http.get("/idp/authorize", params=bare)
+        assert r.headers["location"].startswith(CALLBACK + "?") and query(r)["error"] == error  # deny, at the client
+        assert "code" not in query(r)
+        r = await http.get("/idp/authorize", params={**bare, "redirect_uri": f"{BASE}/elsewhere"})
+        assert r.status_code == 400 and "location" not in r.headers  # an unregistered redirect URI: our page
+
+
 @pytest.mark.parametrize("missing", ["nonce", "state"])
 async def test_nonce_and_state_are_required(stack, missing):
     async with stack.browser() as http:
