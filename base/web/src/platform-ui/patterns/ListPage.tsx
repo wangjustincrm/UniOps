@@ -8,7 +8,8 @@ import type { HelpId } from '../help'
 import { listTools } from './listHelp'
 import { TourMark, TourScope } from '../help'
 import { useListMeta } from '../resource/listMeta'
-import { usePageActive } from './pageActivity'
+import { usePageActive, usePageRefreshTick } from './pageActivity'
+import { liveText, useLiveInterval } from './liveInterval'
 import { Sheet } from '../primitives/Sheet'
 import type { ListMeta } from '../resource/listMeta'
 import { queryKeys } from '../resource/queryKeys'
@@ -112,7 +113,8 @@ export interface ListPageProps<T extends { id: number }> {
   exportable?: boolean
   /** Between the header and the table (e.g. a page-level error). */
   notice?: ReactNode
-  /** Poll while something is running, e.g. rows => rows.some(running) ? 3000 : false. */
+  /** Poll while something is running, e.g. rows => rows.some(running) ? 3000 : false. Rarely needed: by default a list
+   *  follows its rows "in progress" as its table settings say (/meta table_settings.live, useLiveInterval); given, this wins. */
   refetchInterval?: (rows: T[]) => number | false
   /** The table card's height: 'viewport' (default) fills what is left of the page's view, the status
    *  row always on screen; a number caps it (a list inside another page). */
@@ -183,6 +185,9 @@ export function ListPage<T extends { id: number }>(props: ListPageProps<T>) {
   }
   const listKey = [...queryKeys.list(resource), spec]
   const pageActive = usePageActive()
+  // Following the rows in progress (the list's table settings), unless the page polls by itself.
+  const live = useLiveInterval<T>(meta?.table_settings?.live)
+  const poll = props.refetchInterval ?? live
   const list = useQuery({
     queryKey: listKey,
     queryFn: () => resource.list(spec),
@@ -190,7 +195,7 @@ export function ListPage<T extends { id: number }>(props: ListPageProps<T>) {
     enabled: view.ready,
     // Only the page's own polling (something running) is TanStack's interval — an
     // incidental fetch, quiet unless something changed. Auto-refresh is useRefresh's.
-    refetchInterval: (q) => (pageActive && props.refetchInterval?.(q.state.data?.items ?? [])) || false,  // not while its tab is hidden
+    refetchInterval: (q) => (pageActive && poll(q.state.data?.items ?? [])) || false,  // not while its tab is hidden
     refetchIntervalInBackground: false,
     // Back to the window: refetch only rows older than 30 s (or a failed load).
     refetchOnWindowFocus: (q) => q.state.status === 'error' || Date.now() - q.state.dataUpdatedAt > 30_000,
@@ -199,7 +204,11 @@ export function ListPage<T extends { id: number }>(props: ListPageProps<T>) {
   const [exportCols, setExportCols] = useState<ExportColumns>({ ids: [], left: [] })  // what of the visible columns an export writes (QueryTable)
   const [ownNotices] = useState(createNoticeStore)
   const notices = props.notices ?? ownNotices
-  const refresh = useRefresh(list, { queryKey: listKey, compare: compareRows<T>((r) => r.id), auto, setAuto, notices })
+  const read = useRefresh(list, { queryKey: listKey, compare: compareRows<T>((r) => r.id), auto, setAuto, notices })
+  // A Refresh, the page's own Refresh, or coming back to the page: rows still in progress are followed again.
+  const refresh = { ...read, refresh: () => { live.reset(); return read.refresh() } }
+  const pageTick = usePageRefreshTick()
+  useEffect(() => { if (pageActive) live.reset() }, [pageActive, pageTick])  // eslint-disable-line react-hooks/exhaustive-deps
   // A new page / sort / filter / view on its way, and a load that failed over rows already shown: in the status row.
   const stale = list.isPlaceholderData && list.isFetching
   useEffect(() => {
@@ -213,6 +222,14 @@ export function ListPage<T extends { id: number }>(props: ListPageProps<T>) {
       action: { label: 'Try again', onClick: () => { void refresh.refresh() } } })
   }, [loadError])  // eslint-disable-line react-hooks/exhaustive-deps
   const rows = list.data?.items ?? []
+  // The status row while rows are followed: "2 in progress · refreshing", then, once quiet, "Still in progress · Refresh".
+  const liveNow = props.refetchInterval || !pageActive ? { kind: 'off' as const } : live.status(rows)
+  const liveSaid = liveText(liveNow)
+  useEffect(() => {
+    if (!liveSaid) { notices.clear('live'); return }
+    notices.notify({ key: 'live', tone: 'info', text: liveSaid, sticky: true, state: true,
+      ...(liveNow.kind === 'quiet' ? { action: { label: 'Refresh', onClick: () => { void refresh.refresh() } } } : {}) })
+  }, [liveSaid])  // eslint-disable-line react-hooks/exhaustive-deps
   // A record asked for from elsewhere (a Task Inbox link): fetched by its id
   // when the client can, then opened like a clicked row.
   const asked = useOpenRequest(resource.basePath)
@@ -309,7 +326,8 @@ export function ListPage<T extends { id: number }>(props: ListPageProps<T>) {
     <div className="flex flex-col gap-4">
       {props.title && <PageHeader title={props.title} help={props.help}
         helpSections={[{ title: 'Using lists', ids: listTools({ search: props.searchable ?? true, panel: hasPanel, views: !!view.tableProps.picker, export: canExport, select: selection.lead.length > 0,
-          links: (meta?.fields ?? []).some((f) => f.ref && meta?.refs?.[f.ref.type]?.readable), scope: !!scope }) }]} />}
+          links: (meta?.fields ?? []).some((f) => f.ref && meta?.refs?.[f.ref.type]?.readable), scope: !!scope,
+          tableSettings: !!view.tableProps.picker?.tableSettings }) }]} />}
       {props.notice}
       {missing !== null && address ? (
         <NotFoundPage action={<Button variant="secondary" size="sm" onClick={() => { setMissing(null); address.go(null) }}>

@@ -75,6 +75,29 @@ export interface ListMeta {
   search_fields?: string[]
   /** Of those, the ones matched only by their whole value (sensitive or masked): said so beside the name. */
   search_whole?: string[]
+  /** How the list behaves for everyone (the server's table settings: an administrator's saved ones, else the code's). */
+  table_settings?: TableSettingsDoc
+}
+
+/** A rule of what is "in progress" (the view filter grammar; any rule matching is enough). */
+export interface LiveRule {
+  field: string
+  op: 'eq' | 'in' | 'is_null' | 'not_null'
+  value: unknown
+}
+
+/** While rows match, the list reads itself again every `every_seconds`; it stops when nothing in progress has changed for
+ *  `stop_after_quiet_minutes` (null: no limit). */
+export interface LiveSettings {
+  in_progress: LiveRule[]
+  every_seconds: number
+  stop_after_quiet_minutes: number | null
+}
+
+/** A list's table settings document (`schema`: its version). Null `live`: nothing is followed. */
+export interface TableSettingsDoc {
+  schema: number
+  live: LiveSettings | null
 }
 
 export interface ListCapabilities {
@@ -90,6 +113,8 @@ export interface ListCapabilities {
   actions: { id: string; allowed: boolean; label?: string; bulk?: boolean; reason?: string; confirm?: string | null; sends?: string | null }[]
   /** Whether this person may create one, and why not (P1.4: a required field they may not set). Absent: no create. */
   create?: { allowed: boolean; reason: string | null }
+  /** The list's table settings: whether this person may change them (null / absent: not offered). */
+  table_settings?: { allowed: boolean } | null
 }
 
 /** What a page and its server disagree on about column ids (2026-11-10): the system views' ids that

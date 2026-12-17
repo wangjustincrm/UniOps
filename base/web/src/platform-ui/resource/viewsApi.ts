@@ -1,5 +1,6 @@
 import type { HttpClient } from './ResourceClient'
 import type { ViewState } from './viewState'
+import { createTableSettingsClient, type TableSettingsClient } from './tableSettingsApi'
 
 // `/views` (design §13.19): the signed-in user's own saved views of a list.
 
@@ -21,6 +22,8 @@ export interface ViewsClient {
   update: (id: number, data: { name?: string; state?: ViewState }, version?: number) => Promise<SavedView>
   remove: (id: number) => Promise<void>
   setDefault: (id: number, on: boolean) => Promise<SavedView>
+  /** The lists' table settings (for everyone), offered at the foot of the views where /meta allows it. */
+  tableSettings?: TableSettingsClient
 }
 
 export function createViewsClient(http: HttpClient & { delete: <T>(path: string) => Promise<T> }): ViewsClient {
@@ -30,6 +33,7 @@ export function createViewsClient(http: HttpClient & { delete: <T>(path: string)
     update: (id, data, version) => http.put<SavedView>(version === undefined ? `/views/${id}` : `/views/${id}?version=${version}`, data),
     remove: (id) => http.delete<void>(`/views/${id}`),
     setDefault: (id, on) => http.post<SavedView>(`/views/${id}/default?on=${on}`),
+    tableSettings: createTableSettingsClient(http),
   }
 }
 

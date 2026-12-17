@@ -18,6 +18,8 @@ export interface NoticeInput {
   sticky?: boolean
   /** A notice with the same key replaces the earlier one (e.g. 'refresh'). */
   key?: string
+  /** A state, not news (e.g. "2 in progress · refreshing"): shown, not kept in the history. */
+  state?: boolean
 }
 
 export interface Notice extends NoticeInput {
@@ -74,7 +76,7 @@ export function createNoticeStore(): NoticeStore {
       if (input.key) drop((x) => x.key === input.key)
       active = [...active, n]
       // "Updating…" is a state, not news: it is not kept in the history.
-      if (!(input.key === 'refresh' && input.tone === 'info' && sticky)) {
+      if (!input.state && !(input.key === 'refresh' && input.tone === 'info' && sticky)) {
         history = [n, ...history].slice(0, HISTORY)
         unseen += 1
       }

@@ -111,3 +111,27 @@ describe("a page's own polling", () => {
     await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(first))
   })
 })
+
+describe('a list following its rows in progress (table settings)', () => {
+  it('a kept-alive page that is not shown does not poll; shown again, it goes on', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const live: ListMeta = { ...meta, table_settings: { schema: 1, live: { in_progress: [{ field: 'code', op: 'eq', value: 'Q' }],
+      every_seconds: 5, stop_after_quiet_minutes: null } } }
+    const list = vi.fn(async () => ({ items: [{ id: 1, code: 'Q', version: 1 }], total: 1 }))
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={qc}><ViewsProvider client={views}><Tab>
+      <ListPage<Row> resource={{ basePath: `/live${Math.random()}`, meta: async () => live, list }} title="Things" columns={columns} />
+    </Tab></ViewsProvider></QueryClientProvider>)
+    await screen.findByText('Q')
+    await waitFor(() => expect(document.querySelector('[data-status-bar] [data-tone]')).toHaveTextContent('1 in progress · refreshing'))
+    await at(6_000)
+    await waitFor(() => expect(list.mock.calls.length).toBeGreaterThanOrEqual(2))   // shown: it polls
+    act(() => held.control(false))                                                    // another tab is shown
+    const away = list.mock.calls.length
+    await at(60_000)
+    expect(list.mock.calls.length).toBe(away)
+    act(() => held.control(true))
+    await at(6_000)
+    await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(away))
+  })
+})

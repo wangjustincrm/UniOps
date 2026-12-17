@@ -4,6 +4,7 @@ import { useListMeta, type ListMeta, type SystemView } from '../resource/listMet
 import type { Filter, QuerySpec } from '../resource/querySpec'
 import { takeViewRequest, useViewRequest } from '../resource/viewRequests'
 import { resourceKey, type SavedView, type ViewsClient } from '../resource/viewsApi'
+import type { TableSettingsClient } from '../resource/tableSettingsApi'
 import {
   layoutOf, normalizeView, sameView, specOf, viewStateOf, type Layout, type ViewState,
 } from '../resource/viewState'
@@ -31,6 +32,15 @@ export interface ViewPickerModel {
   rename: (id: number, name: string) => Promise<void>
   remove: (id: number) => Promise<void>
   setDefault: (id: number, on: boolean) => Promise<void>
+  /** The list's table settings, when this person may change them (/meta capabilities.table_settings.allowed). */
+  tableSettings?: TableSettingsTarget
+}
+
+/** Whose table settings: the list (its resource key, without a scope) and where they are kept. */
+export interface TableSettingsTarget {
+  resource: string
+  basePath: string
+  client: TableSettingsClient
 }
 
 export interface ListView {
@@ -134,8 +144,10 @@ export function useListView(
   const m = useMutation({ mutationFn: (fn: () => Promise<unknown>) => fn(), onSuccess: refresh })
   const run = (fn: () => Promise<unknown>) => m.mutateAsync(fn).then(() => undefined)
 
+  const tableSettings = client?.tableSettings && meta.data?.capabilities?.table_settings?.allowed
+    ? { resource: resourceKey(resource.basePath), basePath: resource.basePath, client: client.tableSettings } : undefined
   const picker: ViewPickerModel | undefined = enabled ? {
-    system, mine, current, dirty, busy: m.isPending, error: m.error,
+    system, mine, current, dirty, busy: m.isPending, error: m.error, tableSettings,
     stale: current?.kind === 'mine' && !!mine.find((x) => x.id === current.id)?.stale,
     select: (v) => { const s = stateOf(v); if (s) apply(v, s) },
     reset: () => { if (current && baseline) apply(current, baseline) },

@@ -3,6 +3,8 @@ import { hashKey, useQueries, useQuery, type QueryKey, type UseQueryResult } fro
 import { queryKeys } from '../resource/queryKeys'
 import { errorText } from '../resource/businessError'
 import { usePageActive } from './pageActivity'
+import { useListMeta, type ListMeta } from '../resource/listMeta'
+import { useLiveInterval } from './liveInterval'
 import type { Page, QuerySpec } from '../resource/querySpec'
 import { useNotices } from './notices'
 
@@ -12,7 +14,11 @@ import { useNotices } from './notices'
 // says a failure the same way: in the page's or sheet's status row, with Retry (or, `errors: 'inline'`, where the
 // page shows it itself: QueryState, a RecordSheet's `error`).
 
-interface Resource { basePath: string }
+interface Resource {
+  basePath: string
+  /** The resource's /meta: a record follows its work as the list's table settings say (useLiveInterval). */
+  meta?: () => Promise<ListMeta>
+}
 
 type Interval = number | false | ((data: unknown) => number | false)
 
@@ -66,11 +72,15 @@ export function useRecord<T>(resource: Resource & { get?: (id: number) => Promis
   if (!read && import.meta.env.DEV) console.error(`useRecord(${resource.basePath}): no fetch and no get — it would never load`)
   const queryKey = queryKeys.detail(resource, id ?? 'none')
   const active = usePageActive()
+  // No polling of its own: the record is followed while it is in progress, as its list's table settings say.
+  const own = opts.refetchInterval !== undefined
+  const meta = useListMeta(!own && resource.meta && id != null ? { basePath: resource.basePath, meta: resource.meta } : undefined)
+  const live = useLiveInterval<unknown>(meta.data?.table_settings?.live)
   const q = useQuery({
     queryKey,
     queryFn: () => read!(id as number),
     enabled: id != null && !!read && opts.enabled !== false,
-    refetchInterval: interval(opts.refetchInterval, active),
+    refetchInterval: interval(own ? opts.refetchInterval : (data: unknown) => live(data == null ? [] : [data]), active),
     staleTime: opts.staleTime,
   })
   useReadErrors(q, queryKey, opts)
