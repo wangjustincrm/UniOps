@@ -1,7 +1,10 @@
 """The demo is an application of the base: it imports the base, the base never imports it."""
 import pathlib
 
+from joserfc.jwk import RSAKey
+
 import uniops_base
+from uniops_base.identity.provider import SigningKeyError
 
 import demo_app
 from demo_app.main import build
@@ -15,7 +18,7 @@ def test_the_base_never_names_the_demo():
     assert any("from uniops_base" in p.read_text() for p in here.rglob("*.py"))  # the rule's positive half
 
 
-def test_neither_sign_in_said_the_demo_does_not_start_and_either_one_does(monkeypatch):
+def test_neither_sign_in_said_the_demo_does_not_start_and_either_one_does(monkeypatch, tmp_path):
     monkeypatch.delenv("DEMO_DEV_IDENTITY", raising=False)
     monkeypatch.delenv("DEMO_SIGN_IN", raising=False)
     url = "postgresql+asyncpg://x/y_test"
@@ -25,9 +28,21 @@ def test_neither_sign_in_said_the_demo_does_not_start_and_either_one_does(monkey
         assert "DEMO_SIGN_IN=oidc" in str(e)  # deny
     else:
         raise AssertionError("started with no sign-in")
-    oidc = {"DEMO_SIGN_IN": "oidc", "DEMO_OIDC_ISSUER": "https://idp.test/dex", "DEMO_OIDC_CLIENT_ID": "c",
-            "DEMO_OIDC_CLIENT_SECRET": "s", "DEMO_BASE_URL": "https://demo.test"}
-    assert build(url, oidc).sign_in is not None  # admit: through the provider, with /auth/* mounted
+    key = tmp_path / "idp.pem"
+    key.write_bytes(RSAKey.generate_key(2048).as_pem(private=True))
+    key.chmod(0o644)
+    oidc = {"DEMO_SIGN_IN": "oidc", "DEMO_OIDC_CLIENT_SECRET": "s", "DEMO_BASE_URL": "https://demo.test",
+            "DEMO_IDP_KEY_FILE": str(key)}
+    try:
+        build(url, oidc)
+    except SigningKeyError as e:
+        assert "chmod 600" in str(e)  # deny: a key file others can read
+    else:
+        raise AssertionError("started with a key file others can read")
+    key.chmod(0o600)
+    app = build(url, oidc)
+    assert app.sign_in is not None and app.provider is not None  # admit: through its own provider
+    assert app.provider.settings.issuer == "https://demo.test/idp"
     assert build(url, {"DEMO_DEV_IDENTITY": "1"}).sign_in is None  # admit: the dev header (the tests')
 
 

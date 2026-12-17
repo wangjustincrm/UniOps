@@ -28,10 +28,11 @@ from uniops_base.db import CONNECT_ARGS
 from uniops_base.clock import clock, utc_now
 from uniops_base.identity import DataRule, IdentityBase, OrgUnit, Role, RolePermission, User, opt_in
 from uniops_base.identity.models import ExternalIdentity, FieldAccessLevel, OrgUnitAttribute, OrgUnitManager
+from uniops_base.identity.provider import hash_password
+from uniops_base.identity.provider.models import Credential
 from uniops_base.identity.seed import ensure_org_unit, ensure_role, ensure_user
 from uniops_base.tree import add as add_node
 
-from demo_app import dex
 from demo_app.contacts.models import Company, Contact, Region
 from demo_app.db import APPEND_ONLY, DemoBase
 
@@ -190,9 +191,10 @@ async def seed_identity(app) -> None:
         await uow.commit()
 
 
-async def seed_sign_in(app, issuer: str) -> int:
-    """P1.3 slice 2: each seeded person bound to the subject the demo's Dex signs them in as (demo_app.dex), at this
-    issuer. Once per (issuer, subject); never by e-mail. Returns how many were added."""
+async def seed_sign_in(app, issuer: str, passwords: dict[str, str] | None = None) -> int:
+    """Each seeded person bound to the subject the demo's provider signs them in as (their user_id), at this issuer;
+    once per (issuer, subject), never by e-mail. With `passwords` (dev.sh's users.txt), a seeded person with no
+    password gets theirs: once (a password changed later is kept). Returns how many bindings were added."""
     added = 0
     async with app.uow_factory(SYSTEM_ACTOR, reason="seed") as uow:
         s = uow.session
@@ -200,10 +202,16 @@ async def seed_sign_in(app, issuer: str) -> int:
                                      .where(ExternalIdentity.issuer == issuer))).scalars())
         people = dict((await s.execute(select(User.login, User.user_id).where(User.login.in_(PEOPLE)))).all())
         for login in PEOPLE:
-            if dex.subject(login) not in bound and login in people:
-                s.add(ExternalIdentity(user_id=people[login], issuer=issuer, subject=dex.subject(login),
+            if login in people and str(people[login]) not in bound:
+                s.add(ExternalIdentity(user_id=people[login], issuer=issuer, subject=str(people[login]),
                                        created_at=utc_now()))
                 added += 1
+        if passwords:
+            have = set((await s.execute(select(Credential.user_id))).scalars())
+            for login, password in passwords.items():
+                if login in people and people[login] not in have:
+                    hashed = await asyncio.to_thread(hash_password, password)  # bcrypt: off the event loop
+                    s.add(Credential(user_id=people[login], password_hash=hashed, changed_at=utc_now()))
         await uow.commit()
     return added
 
@@ -386,9 +394,10 @@ async def seed_field_access(app) -> bool:
     return True
 
 
-async def seed(url: str, issuer: str | None = None) -> int:
+async def seed(url: str, issuer: str | None = None, passwords: dict[str, str] | None = None) -> int:
     """Tables, the roles and people, then the contacts through the base's unit of work (audited, as SYSTEM): the
-    contacts only into an empty table. With an OIDC issuer (DEMO_OIDC_ISSUER), the people are bound to Dex."""
+    contacts only into an empty table. With the provider's issuer, the people are bound to it (and given
+    `passwords`)."""
     from demo_app.main import build
     await create_tables(url)
     app = build(url)
@@ -409,11 +418,16 @@ async def seed(url: str, issuer: str | None = None) -> int:
         await seed_team_rules(app)
         await seed_field_access(app)
         if issuer:
-            await seed_sign_in(app, issuer)
+            await seed_sign_in(app, issuer, passwords)
         return added
     finally:
         await app.engine.dispose()
 
 
 if __name__ == "__main__":
-    print(f"seeded {asyncio.run(seed(os.environ['DEMO_DATABASE_URL'], os.environ.get('DEMO_OIDC_ISSUER')))} contacts")
+    from demo_app import provider
+    env = os.environ
+    oidc = env.get("DEMO_SIGN_IN") == "oidc"
+    pw = provider.read_passwords(env["DEMO_PASSWORDS_FILE"]) if oidc and env.get("DEMO_PASSWORDS_FILE") else None
+    print(f"seeded {asyncio.run(seed(env['DEMO_DATABASE_URL'], provider.issuer(env) if oidc else None, pw))} "
+          "contacts")

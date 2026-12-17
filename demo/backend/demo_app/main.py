@@ -1,14 +1,12 @@
 """The demo application: its modules listed once; the base builds the rest (uniops_base.app.BaseApp). What a person
 may do comes from the base's identity (roles and grants in the database); who they are from the sign-in:
 
-- DEMO_SIGN_IN=oidc (P1.3 slice 2): the base's server sign-in through the demo's Dex (uniops_base.identity.sign_in),
-  configured by DEMO_OIDC_ISSUER, DEMO_OIDC_CLIENT_ID, DEMO_OIDC_CLIENT_SECRET (a secret: dev.sh makes it, never
-  printed), DEMO_BASE_URL (the page's https origin), DEMO_OIDC_CA_FILE (dev.sh's throw-away CA) and
-  DEMO_SESSION_IDLE_SECONDS / DEMO_SESSION_ABSOLUTE_SECONDS (1800 / 43200). The /auth/* routes are mounted at the
-  root (DemoApp.create).
-- else DEMO_DEV_IDENTITY=1: the X-Demo-User header (dev_identity.py), the tests' and dev.sh's until the UniOps
-  provider exists (docs/design/identity-provider.md); GET /api/v1/dev/people lists whom the page may pick. Neither
-  set: the app refuses to start.
+- DEMO_SIGN_IN=oidc: the base's server sign-in (uniops_base.identity.sign_in) through UniOps' own provider, hosted
+  by the demo itself at ${DEMO_BASE_URL}/idp (demo_app/provider.py: DEMO_OIDC_CLIENT_ID, DEMO_OIDC_CLIENT_SECRET,
+  DEMO_IDP_KEY_FILE), and DEMO_SESSION_IDLE_SECONDS / DEMO_SESSION_ABSOLUTE_SECONDS (1800 / 43200). The /auth/* and
+  /idp/* routes are mounted at the root (DemoApp.create). dev.sh's default.
+- else DEMO_DEV_IDENTITY=1: the X-Demo-User header (dev_identity.py), the tests' and `dev.sh up --header`; GET
+  /api/v1/dev/people lists whom the page may pick. Neither set: the app refuses to start.
 - X-Demo-Client-IP (the page's "Network (demo)" picker) counts with the dev header, and with the sign-in only when
   DEMO_FAKE_CLIENT_IP=1.
 
@@ -32,6 +30,7 @@ from uniops_base.auditing import use_store
 from uniops_base.auditing.sql_store import SqlAuditingStore
 from uniops_base.app import BaseApp, ModuleDef
 from uniops_base.identity.oidc import OidcClient, OidcSettings
+from uniops_base.identity.provider import IdentityProvider, SigningKey
 from uniops_base.identity.sign_in import OidcSignIn, SessionConfig
 from uniops_base.network import ZoneResolver
 from uniops_base.security_log import SecurityLog
@@ -43,6 +42,7 @@ from demo_app.contacts import MODULE as CONTACTS
 from demo_app.db import AuditRecord, DemoAuditLog, DemoAuditLogAction, DemoSecurityLog
 from demo_app.dev_identity import DevSignIn, demo_client_ip
 from demo_app.lists import ContactsByUnit, DemoTableSettings, DemoViews
+from demo_app import provider as demo_provider
 
 # identity administered only from the intranet (a module floor: every identity key)
 MODULES = [replace(identity.MODULE, zones=("intranet",)), CONTACTS,
@@ -57,35 +57,41 @@ MODULES = [replace(identity.MODULE, zones=("intranet",)), CONTACTS,
 
 
 class DemoApp(BaseApp):
-    """BaseApp with the sign-in's /auth/* routes at the root, when the sign-in is OIDC (slice 1: BaseApp unchanged)."""
+    """BaseApp with the sign-in's /auth/* and the provider's /idp/* routes at the root, when the sign-in is OIDC."""
     sign_in: OidcSignIn | None = None
+    provider: IdentityProvider | None = None
+    _in_process: demo_provider.InProcess | None = None
 
     def create(self) -> FastAPI:
         api = super().create()
         if self.sign_in is not None:
             self.sign_in.mount(api)
+        if self.provider is not None:
+            self.provider.mount(api)
+        if self._in_process is not None:
+            self._in_process.api = api  # the sign-in reaches the provider through this very application
         return api
 
 
-def oidc_sign_in(env: Mapping[str, str], transport: httpx.AsyncBaseTransport | None = None) -> OidcSignIn:
-    base_url = env["DEMO_BASE_URL"].rstrip("/")
-    settings = OidcSettings(issuer=env["DEMO_OIDC_ISSUER"], client_id=env["DEMO_OIDC_CLIENT_ID"],
-                            client_secret=env["DEMO_OIDC_CLIENT_SECRET"], redirect_uri=f"{base_url}/auth/callback",
-                            ca_file=env.get("DEMO_OIDC_CA_FILE") or None)
+def oidc_sign_in(env: Mapping[str, str], transport: httpx.AsyncBaseTransport) -> OidcSignIn:
+    base_url = demo_provider.base_url(env)
+    settings = OidcSettings(issuer=demo_provider.issuer(env), client_id=demo_provider.client_id(env),
+                            client_secret=env["DEMO_OIDC_CLIENT_SECRET"], redirect_uri=f"{base_url}/auth/callback")
     config = SessionConfig(idle=timedelta(seconds=int(env.get("DEMO_SESSION_IDLE_SECONDS") or 1800)),
                            absolute=timedelta(seconds=int(env.get("DEMO_SESSION_ABSOLUTE_SECONDS") or 43200)))
     return OidcSignIn(OidcClient(settings, transport=transport), base_url=base_url, config=config)
 
 
 def build(database_url: str | None = None, environ: Mapping[str, str] | None = None, *,
-          oidc_transport: httpx.AsyncBaseTransport | None = None) -> DemoApp:
-    """`oidc_transport`: the tests' in-process provider (base tests/fake_idp.py); a running demo uses the network."""
+          idp_key: SigningKey | None = None) -> DemoApp:
+    """`idp_key`: the tests' signing key (a running demo reads DEMO_IDP_KEY_FILE)."""
     env = os.environ if environ is None else environ
     oidc = env.get("DEMO_SIGN_IN") == "oidc"
     if not oidc and env.get("DEMO_DEV_IDENTITY") != "1":
-        raise RuntimeError("the demo signs in through Dex (DEMO_SIGN_IN=oidc) or, on a dev machine, with its dev "
-                           "header (DEMO_DEV_IDENTITY=1)")
-    sign_in: Any = oidc_sign_in(env, oidc_transport) if oidc else DevSignIn()
+        raise RuntimeError("the demo signs in through its provider (DEMO_SIGN_IN=oidc) or, on a dev machine, with its "
+                           "dev header (DEMO_DEV_IDENTITY=1)")
+    in_process = demo_provider.InProcess() if oidc else None
+    sign_in: Any = oidc_sign_in(env, in_process) if oidc else DevSignIn()
     # X-Demo-Client-IP (DEV ONLY, §7 of the note): one browser can try the intranet and the outside. With the dev
     # header only, or said so (DEMO_FAKE_CLIENT_IP=1): with the sign-in, anyone could otherwise name their own zone
     # and the address a session keeps
@@ -99,6 +105,9 @@ def build(database_url: str | None = None, environ: Mapping[str, str] | None = N
     if oidc:
         sign_in.bind(app)
         app.sign_in = sign_in
+        app.provider = demo_provider.provider(env, idp_key)
+        app.provider.bind(app)
+        app._in_process = in_process
     else:
         sign_in.bind(app.session_factory)
     use_store(SqlAuditingStore(app.session_factory, DemoAuditLog, DemoAuditLogAction))  # the request log, saved

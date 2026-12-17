@@ -1,22 +1,26 @@
-"""P1.3 slice 2: the demo signs in through its provider (DEMO_SIGN_IN=oidc), the seeded people bound by the seed
-(demo_app.dex), against the in-process provider (base tests/fake_idp.py). The note's probes (docs/design/p1-3-oidc.md
-§10), each refusal beside its admission."""
+"""The demo signs in through its own provider (DEMO_SIGN_IN=oidc; docs/design/identity-provider.md §12): the
+provider mounted at /idp, the seeded people bound to it and given passwords by the seed, the browser through the
+real sign-in page. The P1.3 note's probes (docs/design/p1-3-oidc.md §10), each refusal beside its admission."""
 from __future__ import annotations
 
+import html
 import os
+import re
 from datetime import timedelta
+from urllib.parse import parse_qs, urlsplit
 
 import pytest_asyncio
 import sqlalchemy as sa
 from httpx import ASGITransport, AsyncClient
+from joserfc.jwk import RSAKey
 
 from uniops_base.clock import FixedClock, use_clock, utc_now
 from uniops_base.identity import User
 from uniops_base.identity.models import ExternalIdentity, SignInSession
+from uniops_base.identity.provider import IDP_COOKIE, SigningKey
+from uniops_base.identity.provider.models import Credential
 from uniops_base.identity.sign_in import CSRF_COOKIE
-from tests.fake_idp import CLIENT_ID, CLIENT_SECRET, ISSUER, FakeIdp  # the base's (PYTHONPATH /base)
 
-from demo_app import dex
 from demo_app.db import DemoSecurityLog
 from demo_app.main import build
 from demo_app.seed import PEOPLE, seed
@@ -24,19 +28,23 @@ from demo_app.seed import PEOPLE, seed
 URL = os.environ["DEMO_DATABASE_URL"]  # the disposable *_test database (conftest refuses any other)
 BASE = "https://demo.test"
 P = "/api/v1"
+ISSUER = f"{BASE}/idp"
+CLIENT_SECRET = "a-demo-client-secret-for-tests"
 INTRANET, OUTSIDE = "10.10.1.5", "203.0.113.9"  # placeholders: scripts/test.sh sets NETWORK_ZONES=intranet=10.10.0.0/16
+KEY = SigningKey.from_pem(RSAKey.generate_key(2048).as_pem(private=True))
+# the people the probes sign in as (bcrypt per password: only these)
+PASSWORDS = {"ray": "ray-pass-1", "ava": "ava-pass-1", "ivy": "ivy-pass-1"}
 
 
 def environ() -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if k != "DEMO_DEV_IDENTITY"}  # the header mode off: OIDC only
-    env.update(DEMO_SIGN_IN="oidc", DEMO_OIDC_ISSUER=ISSUER, DEMO_OIDC_CLIENT_ID=CLIENT_ID,
-               DEMO_OIDC_CLIENT_SECRET=CLIENT_SECRET, DEMO_BASE_URL=BASE)
+    env.update(DEMO_SIGN_IN="oidc", DEMO_OIDC_CLIENT_SECRET=CLIENT_SECRET, DEMO_BASE_URL=BASE)
     return env
 
 
 class Stack:
-    def __init__(self, idp: FakeIdp, app, clock: FixedClock) -> None:
-        self.idp, self.app, self.clock = idp, app, clock
+    def __init__(self, app, clock: FixedClock) -> None:
+        self.app, self.clock = app, clock
         self.api = app.create()
 
     def browser(self, at: str = INTRANET) -> AsyncClient:
@@ -47,22 +55,31 @@ class Stack:
 
 @pytest_asyncio.fixture
 async def stack():
-    assert await seed(URL, ISSUER) == 120  # the seed binds every person to the provider
+    assert await seed(URL, ISSUER, PASSWORDS) == 120  # the seed binds every person to the provider
     clock = FixedClock(utc_now())
     use_clock(clock)
-    idp = FakeIdp(clock, redirect_uri=f"{BASE}/auth/callback")
-    app = build(URL, environ(), oidc_transport=idp.transport())
+    app = build(URL, environ(), idp_key=KEY)
     try:
-        yield Stack(idp, app, clock)
+        yield Stack(app, clock)
     finally:
         use_clock(None)
         await app.engine.dispose()
 
 
 async def start(st: Stack, http: AsyncClient, login: str, return_to: str = "/contacts") -> tuple[str, str]:
+    """The browser's way to a code: the sign-in → the provider (its page and the person's password, unless its
+    session answers at once) → back at the callback (not followed: the caller does)."""
     r = await http.get("/auth/login", params={"return_to": return_to})
-    assert r.status_code == 302, r.text
-    return st.idp.authorize(r.headers["location"], dex.subject(login))
+    assert r.status_code == 302 and r.headers["location"].startswith(f"{ISSUER}/authorize?"), r.text
+    r = await http.get(r.headers["location"])
+    if r.headers["location"].startswith("/idp/login?"):
+        page = (await http.get(r.headers["location"])).text
+        form = {n: html.unescape(v) for n, v in re.findall(r"name='(csrf|authorize)' value='([^']*)'", page)}
+        r = await http.post("/idp/login", data={**form, "login": login, "password": PASSWORDS[login]},
+                            headers={"Origin": BASE})
+    assert r.status_code == 302 and r.headers["location"].startswith(f"{BASE}/auth/callback?"), r.text[:300]
+    q = parse_qs(urlsplit(r.headers["location"]).query)
+    return q["code"][0], q["state"][0]
 
 
 async def sign_in(st: Stack, http: AsyncClient, login: str) -> None:
@@ -94,16 +111,23 @@ async def total(http: AsyncClient) -> int:
     return r.json()["total"]
 
 
-async def test_the_seed_binds_every_person_once_and_the_header_is_not_read():
-    assert await seed(URL, ISSUER) == 120
-    assert await seed(URL, ISSUER) == 0  # a second start adds no contact and no second binding
-    app = build(URL, environ())
+async def test_the_seed_binds_every_person_once_gives_passwords_once_and_the_header_is_not_read():
+    assert await seed(URL, ISSUER, PASSWORDS) == 120
+    assert await seed(URL, ISSUER, {"ray": "another"}) == 0  # a second start: no contact, no second binding
+    app = build(URL, environ(), idp_key=KEY)
     try:
         async with app.session_factory() as s:
             bound = dict((await s.execute(sa.select(User.login, ExternalIdentity.subject)
                                           .join(ExternalIdentity, ExternalIdentity.user_id == User.user_id)
                                           .where(ExternalIdentity.issuer == ISSUER))).all())
-        assert bound == {login: dex.subject(login) for login in PEOPLE}
+            ids = dict((await s.execute(sa.select(User.login, User.user_id))).all())
+            hashes = dict((await s.execute(sa.select(User.login, Credential.password_hash)
+                                           .join(Credential, Credential.user_id == User.user_id))).all())
+        assert bound == {login: str(ids[login]) for login in PEOPLE}  # the provider's subject: the user_id
+        assert set(hashes) == set(PASSWORDS) and all(h.startswith("$2b$12$") for h in hashes.values())
+        assert PASSWORDS["ray"] not in hashes["ray"]
+        from uniops_base.identity.provider.crypto import verify_password
+        assert verify_password(PASSWORDS["ray"], hashes["ray"])  # the first password kept, not "another"
         async with AsyncClient(transport=ASGITransport(app=app.create(), raise_app_exceptions=False),
                                base_url=BASE) as http:
             r = await http.get(f"{P}/me", headers={"X-Demo-User": "ava", "X-Demo-Client-IP": INTRANET})
@@ -206,7 +230,7 @@ async def test_the_demo_client_ip_header_is_ignored_with_the_sign_in_unless_said
         assert (await http.get(f"{P}/me")).json()["network"]["override"] is False  # and the page offers no picker
     async with stack.app.session_factory() as s:
         assert set((await s.execute(sa.select(SignInSession.ip))).scalars()) == {OUTSIDE}  # nor the kept address
-    app = build(URL, {**environ(), "DEMO_FAKE_CLIENT_IP": "1"}, oidc_transport=stack.idp.transport())
+    app = build(URL, {**environ(), "DEMO_FAKE_CLIENT_IP": "1"}, idp_key=KEY)
     try:
         async with AsyncClient(transport=ASGITransport(app=app.create(), raise_app_exceptions=False,
                                                        client=(OUTSIDE, 50000)), base_url=BASE) as http:
@@ -276,7 +300,22 @@ async def test_the_security_log_has_a_failed_sign_in_and_a_sign_out(stack):
         assert (await ray.post("/auth/logout", headers=unsafe(ray))).status_code in (200, 204, 303)
     async with stack.app.session_factory() as s:
         actions = list((await s.execute(sa.select(DemoSecurityLog.action).order_by(DemoSecurityLog.id))).scalars())
-    assert actions == ["login_failed", "login_succeeded", "logout"]
+    # the provider's own sign-in once (its session answers the second time), then the demo's
+    assert actions == ["idp_sign_in_succeeded", "login_failed", "login_succeeded", "logout"]
+
+
+async def test_the_provider_session_is_its_own_and_signing_out_of_the_demo_keeps_it(stack):
+    """Slice 1's limit (slice 3 brings end_session): the demo's sign-out ends the demo's session only; the next sign-in
+    is answered by the provider's session, without the password."""
+    async with stack.browser() as http:
+        await sign_in(stack, http, "ray")
+        idp = http.cookies.get(IDP_COOKIE)
+        assert idp and idp != http.cookies.get("__Host-session")
+        assert (await http.post("/auth/logout", headers=unsafe(http))).status_code == 204
+        assert (await http.get(f"{P}/me")).status_code == 401  # deny: the demo's session is over
+        assert http.cookies.get(IDP_COOKIE) == idp
+        r = await http.get((await http.get("/auth/login")).headers["location"])
+        assert r.headers["location"].startswith(f"{BASE}/auth/callback?code=")  # no page: the provider's session
 
 
 async def test_with_the_sign_in_there_is_no_people_list(stack):
