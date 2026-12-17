@@ -22,6 +22,9 @@ ORDER_ARCHIVED = "order_archived"        # entity: order id (FR-OB-03d)
 SHOPIFY_FETCH_FAILED = "shopify_fetch_failed"  # entity: connection id (FR-OB-51)
 SHOPIFY_AUTH_FAILED = "shopify_auth_failed"    # entity: connection id (FR-OB-50)
 ORDER_FILE_UNREADABLE = "order_file_bad"       # entity: document id (FR-OB-70)
+# The Amazon channel (2026-12-17): its orders' connection, as Shopify's
+AMAZON_FETCH_FAILED = "amazon_fetch_failed"    # entity: connection id
+AMAZON_AUTH_FAILED = "amazon_auth_failed"      # entity: connection id
 # P4 (940 / 997)
 EDI_940_FAILED = "940_failed"             # entity: order id (FR-OB-24, FR-OB-29a)
 EDI_940_REJECTED = "940_rejected"         # entity: order id (FR-OB-22a, AC-OB-32)
@@ -81,7 +84,8 @@ async def _operator(session):
 # tasks — they would be real problems after the cutover too. Every other
 # problem (review, archive, 940, 997, …) is logged instead: Zoho is live.
 SHADOW_RAISED = frozenset({UNREADABLE_FILE, SFTP_FETCH_FAILED, SFTP_AUTH_FAILED, FILE_NOT_STORED,
-                           SHOPIFY_FETCH_FAILED, SHOPIFY_AUTH_FAILED, ORDER_FILE_UNREADABLE})
+                           SHOPIFY_FETCH_FAILED, SHOPIFY_AUTH_FAILED, ORDER_FILE_UNREADABLE, AMAZON_FETCH_FAILED,
+                           AMAZON_AUTH_FAILED})
 
 
 class SalesTasks(TaskService):

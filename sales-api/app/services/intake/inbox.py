@@ -30,7 +30,7 @@ BY_ORDER = {"order_review", "order_archived", "changed_after_940", "940_failed",
             "short_shipment", "second_945", "invoice_hold", "order_return", "cancel_after_940"}
 BY_DOCUMENT = {"unreadable_file", "order_file_bad", "997_unmatched"}
 BY_CONNECTION = {"sftp_fetch_failed", "sftp_auth_failed", "file_not_stored", "shopify_fetch_failed",
-                 "shopify_auth_failed"}
+                 "shopify_auth_failed", "amazon_fetch_failed", "amazon_auth_failed"}
 BY_SHIPMENT = {"945_no_order", "945_line", "shopify_write", "945_validation"}
 BY_TRANSFER = {"transfer_failed", "943_rejected", "943_timeout", "transfer_discrepancy", "partial_receipt", "second_944"}
 
@@ -40,7 +40,8 @@ ORDER_TAB = {"order_review": "overview", "order_archived": "overview", "cancel_a
              "short_shipment": "shipments", "second_945": "shipments", "945_line": "shipments", "945_validation": "shipments",
              "shopify_write": "shipments", "invoice_hold": "invoice", "order_return": "invoice", "invoice_failed": "invoice"}
 CONNECTION_TAB = {"sftp_fetch_failed": "schedule", "shopify_fetch_failed": "schedule", "file_not_stored": "files",
-                  "sftp_auth_failed": "overview", "shopify_auth_failed": "overview"}
+                  "sftp_auth_failed": "overview", "shopify_auth_failed": "overview", "amazon_fetch_failed": "schedule",
+                  "amazon_auth_failed": "overview"}
 TRANSFER_TAB = {"transfer_discrepancy": "receipts", "partial_receipt": "receipts", "second_944": "receipts"}
 
 

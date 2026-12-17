@@ -32,6 +32,8 @@ SUGGESTED = {
     "app.services.outbound.outbound": "Outbound files (940, 810…)",
     "app.services.intake.gateway_intake": "Authorize.Net intake",
     "app.services.intake.paypal_intake": "PayPal intake",
+    "app.services.intake.amazon_intake": "Amazon intake",
+    "app.services.intake.amazon_settlements": "Amazon settlements",
     "app.integrations": "The clients: SFTP, Shopify, gateways, email",
     "app.platform.jobs": "The scheduler's jobs",
     "sqlalchemy.engine": "SQL statements (very loud)",

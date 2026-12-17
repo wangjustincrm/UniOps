@@ -75,7 +75,8 @@ class ConnectionJob(ScheduledJob):
     lock_key = CONNECTION_LOCK_KEY
 
     def __init__(self, conn_id: int, *, intake: Intake, shopify_intake=None, edi_intake=None, outbound=None,
-                 shipments=None, transfers=None, gateway_intake=None, paypal_intake=None, **kw) -> None:
+                 shipments=None, transfers=None, gateway_intake=None, paypal_intake=None, amazon_intake=None,
+                 amazon_settlements=None, **kw) -> None:
         super().__init__(stale_after=STALE_AFTER, **kw)
         self.conn_id = conn_id
         self.scope = scope_of(conn_id)
@@ -83,7 +84,8 @@ class ConnectionJob(ScheduledJob):
         self.outbound, self.shipments, self.transfers = outbound, shipments, transfers
         self.gateway_intake = gateway_intake
         # Finance: each payment gateway's pull, by the connection's kind (read only)
-        self.gateways = {"AUTHORIZE_NET": gateway_intake, "PAYPAL": paypal_intake}
+        self.gateways = {"AUTHORIZE_NET": gateway_intake, "PAYPAL": paypal_intake, "AMAZON_SETTLEMENT": amazon_settlements}
+        self.amazon_intake = amazon_intake  # Amazon's orders (2026-12-17), as a store's
 
     async def audit_label(self, session) -> str:
         """Every kind of connection the same way: "connection <its name>" (the run id follows, platform/jobs.py)."""
@@ -119,6 +121,13 @@ class ConnectionJob(ScheduledJob):
             counts[snap.kind.lower()] = g.as_dict()
             counts["text"] = g.text
             return RunSummary(counts=counts, partial=g.failed > 0 or g.status in ("fetch_failed", "latched"))
+        if snap.kind == "AMAZON":
+            if self.amazon_intake is None:
+                return RunSummary(counts=counts)
+            a = await self.amazon_intake.run_pass(snap, run_id=run.id)
+            counts["amazon"] = a.as_dict()
+            counts["text"] = a.text
+            return RunSummary(counts=counts, partial=a.failed > 0 or a.status in ("fetch_failed", "latched", "not_advanced"))
         if snap.kind == "SHOPIFY":
             if self.shopify_intake is None:
                 return RunSummary(counts=counts)
@@ -237,9 +246,10 @@ class SalesScheduler:
 
     def __init__(self, *, uow_factory, run_model, intake: Intake, outbox_worker, shopify_intake=None, edi_intake=None,
                  outbound=None, shadow=None, shipments=None, invoicing=None, transfers=None, tasks=None,
-                 gateway_intake=None, paypal_intake=None) -> None:
+                 gateway_intake=None, paypal_intake=None, amazon_intake=None, amazon_settlements=None) -> None:
         self.uow_factory, self.run_model = uow_factory, run_model
         self.gateway_intake, self.paypal_intake = gateway_intake, paypal_intake
+        self.amazon_intake, self.amazon_settlements = amazon_intake, amazon_settlements
         self.intake, self.shopify_intake, self.edi_intake = intake, shopify_intake, edi_intake
         self.outbound, self.shadow, self.shipments = outbound, shadow, shipments
         self.invoicing, self.transfers, self.outbox_worker = invoicing, transfers, outbox_worker
@@ -252,7 +262,9 @@ class SalesScheduler:
             return Schedule(timedelta(minutes=5))
         return ConnectionJob(conn_id, intake=self.intake, shopify_intake=self.shopify_intake, edi_intake=self.edi_intake,
                              outbound=self.outbound, shipments=self.shipments, transfers=self.transfers,
-                             gateway_intake=self.gateway_intake, paypal_intake=self.paypal_intake, run_model=self.run_model, uow_factory=self.uow_factory, schedule=unused)
+                             gateway_intake=self.gateway_intake, paypal_intake=self.paypal_intake,
+                             amazon_intake=self.amazon_intake, amazon_settlements=self.amazon_settlements,
+                             run_model=self.run_model, uow_factory=self.uow_factory, schedule=unused)
 
     async def active_connections(self) -> list[int]:
         async with self.uow_factory(SYSTEM_ACTOR) as uow:

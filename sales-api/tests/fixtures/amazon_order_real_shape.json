@@ -1,0 +1,115 @@
+{
+ "_note": "Trimmed from real Amazon.ca SP-API answers (2026-12-17); ids, city and postal code replaced.",
+ "order": {
+  "BuyerInfo": {},
+  "AmazonOrderId": "702-0000000-0000001",
+  "EarliestShipDate": "2024-12-19T07:59:59Z",
+  "SalesChannel": "Amazon.ca",
+  "OrderStatus": "Shipped",
+  "NumberOfItemsShipped": 1,
+  "OrderType": "StandardOrder",
+  "IsPremiumOrder": false,
+  "IsPrime": false,
+  "FulfillmentChannel": "AFN",
+  "NumberOfItemsUnshipped": 0,
+  "HasRegulatedItems": false,
+  "IsReplacementOrder": "false",
+  "IsSoldByAB": false,
+  "LatestShipDate": "2024-12-19T07:59:59Z",
+  "ShipServiceLevel": "Expedited",
+  "IsISPU": false,
+  "MarketplaceId": "A2EUQ1WTGCTBG2",
+  "PurchaseDate": "2024-12-19T06:41:07Z",
+  "ShippingAddress": {
+   "StateOrRegion": "ON",
+   "PostalCode": "A1A 1A1",
+   "City": "Testville",
+   "CountryCode": "CA"
+  },
+  "IsAccessPointOrder": false,
+  "SellerOrderId": "702-0000000-0000001",
+  "PaymentMethod": "Other",
+  "IsBusinessOrder": false,
+  "OrderTotal": {
+   "CurrencyCode": "CAD",
+   "Amount": "39.99"
+  },
+  "PaymentMethodDetails": [
+   "Standard"
+  ],
+  "IsGlobalExpressEnabled": false,
+  "LastUpdateDate": "2024-12-19T11:01:25Z",
+  "ShipmentServiceLevelCategory": "Expedited"
+ },
+ "items": [
+  {
+   "ProductInfo": {
+    "NumberOfItems": "1"
+   },
+   "BuyerInfo": {},
+   "ItemTax": {
+    "CurrencyCode": "CAD",
+    "Amount": "0.00"
+   },
+   "QuantityShipped": 6,
+   "AmazonPrograms": {
+    "Programs": [
+     "SUBSCRIBE_AND_SAVE"
+    ]
+   },
+   "ItemPrice": {
+    "CurrencyCode": "CAD",
+    "Amount": "236.82"
+   },
+   "ASIN": "B0CN1M9DSG",
+   "SellerSKU": "RN-60MN-OSI8",
+   "Title": "Niuriss Infant Formula, 0-12 months, 700g | Complete Nutrition* with OPO Lipids, GOS fiber, and Canadian milk (No Hormones and No Antibiotics)",
+   "IsGift": "false",
+   "IsTransparency": false,
+   "QuantityOrdered": 6,
+   "PromotionDiscountTax": {
+    "CurrencyCode": "CAD",
+    "Amount": "0.00"
+   },
+   "PromotionIds": [
+    "FBA Subscribe & Save Discount"
+   ],
+   "PromotionDiscount": {
+    "CurrencyCode": "CAD",
+    "Amount": "23.68"
+   },
+   "OrderItemId": "10000000000001"
+  }
+ ],
+ "cancelled": {
+  "BuyerInfo": {},
+  "AmazonOrderId": "702-0000000-0000002",
+  "EarliestShipDate": "2024-12-20T07:59:59Z",
+  "SalesChannel": "Amazon.ca",
+  "OrderStatus": "Canceled",
+  "NumberOfItemsShipped": 0,
+  "OrderType": "StandardOrder",
+  "IsPremiumOrder": false,
+  "IsPrime": false,
+  "FulfillmentChannel": "AFN",
+  "NumberOfItemsUnshipped": 0,
+  "HasRegulatedItems": false,
+  "IsReplacementOrder": "false",
+  "IsSoldByAB": false,
+  "LatestShipDate": "2024-12-20T07:59:59Z",
+  "ShipServiceLevel": "Expedited",
+  "IsISPU": false,
+  "MarketplaceId": "A2EUQ1WTGCTBG2",
+  "PurchaseDate": "2024-12-19T16:14:28Z",
+  "IsAccessPointOrder": false,
+  "SellerOrderId": "702-0000000-0000002",
+  "PaymentMethod": "Other",
+  "IsBusinessOrder": false,
+  "PaymentMethodDetails": [
+   "Standard"
+  ],
+  "IsGlobalExpressEnabled": false,
+  "LastUpdateDate": "2024-12-19T16:33:29Z",
+  "ShipmentServiceLevelCategory": "Expedited"
+ }
+}

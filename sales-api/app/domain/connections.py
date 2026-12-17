@@ -58,10 +58,32 @@ def check_connection(values: dict[str, Any]) -> None:
             if not values.get(field):
                 raise InvalidInput("connection.field_required", f"{field} is required for a SHOPIFY connection",
                                    {"field": field})
+    elif values.get("kind") == "AMAZON":
+        if not values.get("partner_code"):
+            raise InvalidInput("connection.field_required", "partner_code is required for an AMAZON connection",
+                               {"field": "partner_code"})
     elif values.get("partner_code"):
         raise InvalidInput("connection.partner_shopify_only",
-                           "partner_code is for SHOPIFY connections only; an SFTP channel's partner comes from each file",
-                           {"field": "partner_code"})
+                           "partner_code is for SHOPIFY and AMAZON connections only; an SFTP channel's partner comes from "
+                           "each file", {"field": "partner_code"})
+    # Amazon (2026-12-17): its orders (AMAZON) and its settlement reports (AMAZON_SETTLEMENT), read-only, through the
+    # Selling Partner API's North America host. The secret name is the prefix of the three server variables
+    # (<name>_CLIENT_ID, _CLIENT_SECRET, _REFRESH_TOKEN); there is no user name, folder or host key.
+    if values.get("kind") in ("AMAZON", "AMAZON_SETTLEMENT"):
+        from app.integrations.amazon import HOSTS as AMAZON_HOSTS
+        if str(values.get("host") or "").strip().lower() not in AMAZON_HOSTS:
+            raise InvalidInput("connection.amazon_host", f"host must be {AMAZON_HOSTS[0]}", {"field": "host"})
+        if not values.get("secret_name"):
+            raise InvalidInput("connection.field_required", "secret_name is required for an Amazon connection",
+                               {"field": "secret_name"})
+        if values.get("can_write"):
+            raise InvalidInput("connection.read_only_kind", "an Amazon connection only reads: Write stays off",
+                               {"field": "can_write"})
+        for field in ("host_key", "inbound_folder", "outbound_folder", "processed_folder", "error_folder"):
+            if values.get(field):
+                raise InvalidInput("connection.not_for_kind", f"{field} must be empty for an Amazon connection. Keys "
+                                   "never go in the CSV; put them in the server environment under secret_name.",
+                                   {"field": field})
     # A payment gateway (Finance: Authorize.Net 2026-11-17, PayPal 2026-11-19): its reporting API only. The
     # user name is its login id (Authorize.Net's API Login ID, PayPal's Client ID), the secret its key (Transaction
     # Key, Secret) in the server environment; it never writes, and has no folder or host key.

@@ -32,7 +32,7 @@ connections = resource_router(ConnectionService, uow=get_uow)
 @own_commit("reads only: lists folders, never writes (FR-OB-74)")
 async def connection_test(u: UoW, rt: Rt, id: int):
     return await ConnectionService(u).test(id, rt.container.sftp, rt.container.shopify, rt.container.authorize_net,
-                                               rt.container.paypal)  # reads only
+                                               rt.container.paypal, rt.container.amazon)  # reads only
 
 
 @connections.post("/{id}/run-now", response_model=RunStarted, status_code=202)

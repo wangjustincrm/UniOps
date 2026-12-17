@@ -19,8 +19,9 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.integrations import authorize_net, email, paypal, sftp, shopify
+from app.integrations import amazon, authorize_net, email, paypal, sftp, shopify
 from app.integrations.authorize_net import FakeAuthorizeNet
+from app.integrations.amazon import FakeAmazon
 from app.integrations.paypal import FakePayPal
 from app.integrations.email import FakeEmail
 from app.integrations.sftp import FakeSftp
@@ -81,9 +82,12 @@ class Container:
     authorize_net: Any = None
     # Finance (user 2026-11-19): PayPal's Transaction Search and Balances. No write method either.
     paypal: Any = None
+    # Amazon (2026-12-17): the Selling Partner API's orders and settlement reports. No write method either.
+    amazon: Any = None
 
 
 def build_container(settings: Any, *, real_sftp=None, real_email=None, real_shopify=None, real_authorize_net=None, real_paypal=None,
+                    real_amazon=None,
                     refusal_sink: RefusalSink | None = None) -> Container:
     if not is_test(settings) and refusal_sink is None:
         raise TypeError("outside tests a refusal_sink is required: refused writes must be logged (§5.5)")
@@ -118,5 +122,10 @@ def build_container(settings: Any, *, real_sftp=None, real_email=None, real_shop
             settings, real=real_paypal or _not_built_yet("PayPal", "Finance"), fake=FakePayPal,
             guarded=paypal.guarded(PARTNER_WRITES_SWITCH), reads=paypal.READS, name="paypal",
             allow=sftp.write_on, summarise=paypal.summary, on_refused=on_refused,
+        ),
+        amazon=gateway(
+            settings, real=real_amazon or _not_built_yet("Amazon", "the Amazon channel"), fake=FakeAmazon,
+            guarded=amazon.guarded(PARTNER_WRITES_SWITCH), reads=amazon.READS, name="amazon",
+            allow=sftp.write_on, summarise=amazon.summary, on_refused=on_refused,
         ),
     )

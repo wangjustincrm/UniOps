@@ -33,7 +33,7 @@ from app.schemas.connections import (
 )
 from app.services.intake.cycle import window_of
 from app.services.intake.intake import ConnectionSnapshot
-from app.services.system.problems import SFTP_AUTH_FAILED
+from app.services.system.problems import AMAZON_AUTH_FAILED, SFTP_AUTH_FAILED
 from app.services.config.settings import (
     ACK_TIMEOUT_MINUTES, EDI_CONNECTION_ID, INVOICE_CONNECTION_ID, INVOICE_INTERNAL_EMAILS,
     OPERATOR_USER_ID, SCHEDULER_PAUSED, SETTINGS, automatic_runs_on,
@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 READ = "sales.read"
 CONFIG = "sales.config"
 FILE_RETRY = "sales.file.retry"
-DEFAULT_MINUTES = {"SFTP": 5, "SHOPIFY": 10, "AUTHORIZE_NET": 60, "PAYPAL": 60}  # a new connection's schedule (user 2026-11-02; batches settle daily)
+DEFAULT_MINUTES = {"SFTP": 5, "SHOPIFY": 10, "AUTHORIZE_NET": 60, "PAYPAL": 60, "AMAZON": 15, "AMAZON_SETTLEMENT": 360}  # a new connection's schedule (user 2026-11-02; batches settle daily)
 
 
 _RULE_FIELDS = ("kind", "host", "username", "inbound_folder", "outbound_folder", "error_folder", "secret_name",
@@ -203,8 +203,8 @@ class ConnectionService(CrudService[Connection, ConnectionRead, ConnectionCreate
         The only way a person changes the cursor — audited. Shopify: orders updated from then;
         Authorize.Net: batches settled from then; PayPal: transactions from then."""
         entity = await self.repo.get(id, for_update=True)
-        if entity.kind not in ("SHOPIFY", "AUTHORIZE_NET", "PAYPAL"):
-            raise InvalidInput("connection.cursor_shopify_only", "only a Shopify, Authorize.Net or PayPal connection has a cursor",
+        if entity.kind not in ("SHOPIFY", "AUTHORIZE_NET", "PAYPAL", "AMAZON", "AMAZON_SETTLEMENT"):
+            raise InvalidInput("connection.cursor_shopify_only", "only a Shopify, Amazon, Authorize.Net or PayPal connection has a cursor",
                                {"field": "cursor_updated_at"})
         self.uow.set_reason("reset cursor")
         entity.cursor_updated_at = cursor
@@ -212,7 +212,7 @@ class ConnectionService(CrudService[Connection, ConnectionRead, ConnectionCreate
         return await self._read_one(entity)
 
     @requires(CONFIG)
-    async def test(self, id: int, sftp, shopify=None, authorize_net=None, paypal=None) -> ConnectionTestRead:
+    async def test(self, id: int, sftp, shopify=None, authorize_net=None, paypal=None, amazon=None) -> ConnectionTestRead:
         """Reads only (FR-OB-74). SFTP: the host key is read without logging
         in; the folders are listed only when the server's key is the pinned
         one. Shopify: the store's shop info, through its own gateway."""
@@ -233,6 +233,14 @@ class ConnectionService(CrudService[Connection, ConnectionRead, ConnectionCreate
             except Exception as e:  # noqa: BLE001
                 logger.warning("connection test %s: paypal: %r", entity.name, e)
                 return ConnectionTestRead(host_key=None, folders=[], error=pp.readable(e))
+            return ConnectionTestRead(host_key=None, folders=[], gateway=info)
+        if entity.kind in ("AMAZON", "AMAZON_SETTLEMENT"):  # the token and one order (a read)
+            from app.integrations import amazon as amz
+            try:
+                info = await amazon.test(snap)
+            except Exception as e:  # noqa: BLE001
+                logger.warning("connection test %s: amazon: %r", entity.name, e)
+                return ConnectionTestRead(host_key=None, folders=[], error=amz.readable(e))
             return ConnectionTestRead(host_key=None, folders=[], gateway=info)
         if entity.kind == "SHOPIFY":  # never SSH against a Shopify host
             try:
@@ -273,7 +281,8 @@ class ConnectionService(CrudService[Connection, ConnectionRead, ConnectionCreate
         entity.auth_failed_at = None
         entity.auth_failed_reason = None
         await self.uow.session.flush()
-        await tasks.resolve_problem(self.uow.session, SFTP_AUTH_FAILED, entity.id, by=self.uow.actor.user_id)
+        await tasks.resolve_problem(self.uow.session, AMAZON_AUTH_FAILED if entity.kind == "AMAZON" else SFTP_AUTH_FAILED,
+                                    entity.id, by=self.uow.actor.user_id)
         return await self._read_one(entity)
 
 

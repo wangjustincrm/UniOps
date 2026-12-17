@@ -31,6 +31,8 @@ EVENT_TYPES: tuple[EventType, ...] = (
     EventType("shopify_fetch_failed", "Shopify fetch failed"),
     EventType("shopify_auth_failed", "Shopify authentication failed", gate=True),
     EventType("order_file_bad", "Order file could not be read"),
+    EventType("amazon_fetch_failed", "Amazon fetch failed"),
+    EventType("amazon_auth_failed", "Amazon authentication failed"),
     # orders (FR-OB-15 / 03d / 16)
     EventType("order_review", "Order needs review (unmapped item, unit, partner, DC, address)"),
     EventType("order_archived", "Paid order archived in Shopify before its 940", gate=True),
