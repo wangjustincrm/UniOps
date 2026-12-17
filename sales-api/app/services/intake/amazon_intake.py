@@ -221,7 +221,7 @@ class AmazonIntake:
     async def _items(self, conn, oid: str, run_id) -> list[dict[str, Any]]:
         if self.budget <= 0:
             raise Stop("more_to_read")
-        if MAX_ITEM_READS - self.budget >= BURST:
+        if self.item_reads >= BURST:  # after the burst, spaced (the history script lifts the budget, not this)
             await self.pause(SPACING)
         self.budget -= 1
         try:

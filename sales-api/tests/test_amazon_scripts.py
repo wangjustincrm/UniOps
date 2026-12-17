@@ -1,0 +1,130 @@
+"""The Amazon channel's two scripts (2026-12-17): setup_amazon (through the Configuration services, dry run first,
+idempotent) and read_amazon_history (every order historical: no stock, nothing queued, no task; Settled by its
+settlement still; waits out a 429; resumable from the last window read whole)."""
+from datetime import date, timedelta
+from decimal import Decimal
+
+import pytest
+import sqlalchemy as sa
+
+from app.integrations.amazon import AmazonThrottled, FakeAmazon
+from app.models.config import Connection, Item, ItemPartnerCode, ItemUnit, Partner
+from app.models.documents import Document
+from app.models.orders import Order
+from app.models.transfers import Receipt
+from app.platform.actors import SYSTEM_ACTOR
+from app.scripts import read_amazon_history, setup_amazon
+from app.services.inventory.stock import sync
+from app.services.outbound.outbound import Outbound940
+from tests.test_amazon_orders import T0, amz, amz_item, amz_order  # noqa: F401 — amz is a fixture
+from tests.test_orders import env  # noqa: F401 — the fixture
+
+
+async def _items(env):  # noqa: F811
+    async with env.factory(SYSTEM_ACTOR) as u:
+        for code in ("CF0093", "CF0102", "CF0103"):
+            u.session.add(Item(item_code=code, sku=f"{code}-SKU", warehouse_held=True, version=1))
+            await u.session.flush()
+            u.session.add(ItemUnit(item_code=code, unit="EA", factor_ea=Decimal(1), version=1))
+        await u.commit()
+
+
+async def test_setup_makes_the_partner_buyer_parts_and_connections_once_through_the_services(env):  # noqa: F811
+    async def count(model, *where):
+        async with env.factory(SYSTEM_ACTOR) as u:
+            return await u.session.scalar(sa.select(sa.func.count()).select_from(model).where(*where))
+
+    with pytest.raises(SystemExit, match="CF0093"):  # an item missing: nothing is made
+        await setup_amazon.run(env.factory, apply=True)
+    await _items(env)
+    dry = await setup_amazon.run(env.factory, apply=False)
+    assert dry["would_make"]["partner"] == ["AmazonCA"] and len(dry["would_make"]["buyer_parts"]) == 5
+    assert len(dry["would_make"]["connections"]) == 2 and await count(Partner, Partner.code == "AmazonCA") == 0
+    out = await setup_amazon.run(env.factory, apply=True)
+    assert out["made"]["partner"] == ["AmazonCA"]
+    async with env.factory(SYSTEM_ACTOR) as u:
+        s = u.session
+        p = (await s.execute(sa.select(Partner).where(Partner.code == "AmazonCA"))).scalar_one()
+        assert (p.channel, p.settlement_mode, p.invoice_method, p.abbrev) == ("AMAZON", "MARKETPLACE", "NONE", "AMZ")
+        parts = dict((await s.execute(sa.select(ItemPartnerCode.buyer_part, ItemPartnerCode.unit)
+                                      .where(ItemPartnerCode.partner_code == "AmazonCA"))).all())
+        assert parts["T7-7AH6-4VR4"] == "CASE" and parts["RN-60MN-OSI8"] == "EA" and len(parts) == 5
+        conns = {c.kind: c for c in (await s.execute(sa.select(Connection).where(Connection.kind.like("AMAZON%")))).scalars()}
+        assert set(conns) == {"AMAZON", "AMAZON_SETTLEMENT"}
+        assert all(c.cursor_updated_at is None and c.can_read and not c.can_write and c.secret_name == "SALES_SECRET_AMAZON"
+                   for c in conns.values())
+        assert conns["AMAZON"].partner_code == "AmazonCA" and conns["AMAZON_SETTLEMENT"].partner_code is None
+        assert (conns["AMAZON"].schedule_minutes, conns["AMAZON_SETTLEMENT"].schedule_minutes) == (15, 360)
+    again = await setup_amazon.run(env.factory, apply=True)
+    assert again["made"] == {"partner": [], "buyer_parts": [], "connections": []}
+    assert again["already_there"]["partner"] == ["AmazonCA"] and len(again["already_there"]["buyer_parts"]) == 5
+
+
+class _ThrottleOnce(FakeAmazon):
+    """A 429 on the first items read only (the history waits it out)."""
+    hit = False
+
+    async def order_items(self, conn, order_id):
+        if not self.hit:
+            self.hit = True
+            raise AmazonThrottled("429", retry_after=1.0)
+        return await super().order_items(conn, order_id)
+
+
+async def test_the_history_reads_every_order_historical_with_nothing_queued_moved_or_raised(amz):  # noqa: F811
+    e = amz.env
+    fake = _ThrottleOnce()
+    day = T0 - timedelta(days=30)
+    fake.orders = [amz_order(1, updated=day), amz_order(2, updated=day + timedelta(days=9), status="Unshipped"),
+                   amz_order(3, updated=day + timedelta(days=2), channel="MFN"),
+                   {**amz_order(4, updated=day + timedelta(days=3)), "OrderStatus": "Shipped"}]
+    fake.items = {o["AmazonOrderId"]: [amz_item(i, sku="UNKNOWN-SKU" if i == 4 else "RN-60MN-OSI8")]
+                  for i, o in enumerate(fake.orders, 1)}
+    waits: list[float] = []
+
+    async def sleep(s):
+        waits.append(s)
+
+    # Radiant's first receipt is before them all: the "shipped without our 945" stock rule would apply if allowed
+    async with e.factory(SYSTEM_ACTOR) as u:
+        doc = Document(direction="IN", origin="PARTNER", system="RADIANT", kind="944_EDI", remote_name="944", size=1,
+                       content=b"x", sha256="y" * 64, processing_status="Processed")
+        u.session.add(doc)
+        await u.session.flush()
+        u.session.add(Receipt(document_id=doc.id, receipt_date=date(2024, 1, 1), applied=True))
+        await u.commit()
+    dry = await read_amazon_history.run(e.factory, fake, apply=False, first=day.date(), sleep=sleep, clock=lambda: T0)
+    assert dry["outcome"]["would_read"] == 4 and await e.q("SELECT id FROM sales_orders") == []
+    out = await read_amazon_history.run(e.factory, fake, apply=True, first=day.date(), sleep=sleep, clock=lambda: T0)
+    assert out["done"] and out["outcome"]["created"] == 4 and out["outcome"]["waits"] >= 1 and waits
+    assert out["would_be_tasks"]  # the unknown SKU's review: counted, not raised
+    assert await amz.tasks() == []
+    rows = await e.q("SELECT source_order_id, historical, fulfillment_status, fulfilled_by FROM sales_orders ORDER BY id")
+    assert len(rows) == 4 and all(r["historical"] for r in rows)
+    await Outbound940(uow_factory=e.factory, tasks=e.tasks, sftp=None, clock=lambda: T0 + timedelta(days=30)).queue_due()
+    assert await e.q("SELECT 1 FROM sales_documents WHERE kind = '940_EDI'") == []
+    assert await e.q("SELECT 1 FROM sales_outbox") == []
+    # the seller-shipped (MFN) one, Shipped with no 945: still no stock out of Radiant, as it is Amazon's history …
+    mfn = "702-0000000-0000003"
+    async with e.factory(SYSTEM_ACTOR) as u:
+        await u.session.execute(sa.update(Order).where(Order.source_order_id == mfn).values(fulfillment_status="Shipped"))
+        await u.commit()
+
+    async def moves():
+        async with e.factory(SYSTEM_ACTOR) as u:
+            await sync(u)
+            await u.commit()
+        return await e.q("SELECT 1 FROM sales_stock_moves WHERE source_type = 'order_line'")
+    assert await moves() == []
+    # … where the same order, not historical, would take it (the guard is what stops it)
+    async with e.factory(SYSTEM_ACTOR) as u:
+        await u.session.execute(sa.update(Order).where(Order.source_order_id == mfn).values(historical=False))
+        await u.commit()
+    assert len(await moves()) == 1  # (the ledger is append-only: the order is left so)
+    # resumable: a second run starts where the first ended and keeps the first run's start for the live cursor
+    again = await read_amazon_history.run(e.factory, fake, apply=True, first=day.date(), sleep=sleep,
+                                          clock=lambda: T0 + timedelta(hours=2))
+    assert again["from"] == out["through"] and again["started_at"] == out["started_at"]
+    assert again["outcome"].get("created", 0) == 0
+    async with e.factory(SYSTEM_ACTOR) as u:
+        assert await u.session.scalar(sa.select(sa.func.count()).select_from(Order).where(Order.historical.is_(False))) == 1  # the MFN one, above
