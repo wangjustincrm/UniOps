@@ -254,3 +254,13 @@ Both lists are `ListPage` with saved views, URL state and the existing filter ba
   3. The live demo needs a re-seed again for the Auditor's new key (`ensure_role` adds a key to an existing role
      once, so a restart is enough).
 
+## 9. A request's parameters (security read, 2026-12-16)
+
+- `GET /audit-logs/{id}/detail` leaves the actions' parameters out (`parameters_withheld`, in words) when the reader
+  may not see all the request changed: a change outside their rows (`changes_hidden`) or a field their field access
+  hides (an entry's `withheld`). The request body carries those values.
+- Only `@requires` methods (and export, detail, reveal) record an action; plain create / update record none, so their
+  bodies are not in the log at all.
+- **Limit**: a refused or failed write changes nothing, so nothing counts as hidden and its body shows to whoever reads
+  the request log (`audit.requests.read`). That is what someone tried to send, not stored data; accepted (no
+  "read_all only" rule for now).
