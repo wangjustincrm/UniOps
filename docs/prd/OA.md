@@ -495,6 +495,7 @@ Lists what the user must do in OA, from the expense service (independent of, and
 | TASK-001 | Approval items come from the shared task table (department-routed, role union, delegation); there is no System Admin bypass — the admin's company-wide view is the list page. |
 | TASK-002 | Only OA document types are read (EXP, MIL, TRV, TRA, CFM); EPMS tasks and PAs never appear here. |
 | TASK-003 | Each document appears once; up to 200 claims; newest first; grouped by task type. |
+| TASK-004 | An approval or revise task is titled with the form name, the claim number and the claim's purpose (the claimant's name when there is none). A title longer than 255 characters is cut and ends with "…"; the claim keeps its full purpose, and a long purpose never blocks Submit, Approve or Return. |
 | TASK-004 | Stat cards for Approve, Revise and Pay; tabs All / Needs My Action / My Submissions; filter by document type. |
 | TASK-005 | A card opens the claim (TRAs open on the Travel route and are labelled Travel Application). |
 | TASK-006 | The sidebar badge counts Approve + Revise + Pay items and refreshes every 60 seconds. |

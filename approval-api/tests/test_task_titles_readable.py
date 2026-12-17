@@ -80,6 +80,48 @@ async def test_custom_form_is_named_after_its_form(engine_db_session):
     assert title == f"Approve Training Request: {c.claim_number} — Employee One"
 
 
+_LONG = "Visit the Beijing, Gannan and Harbin plants. " * 10   # 450; column allows 500
+
+
+@pytest.mark.asyncio
+async def test_long_purpose_is_cut_and_the_claim_moves_on(engine_db_session):
+    """TRV-20261216-0001: a 318-character purpose made a 361-character title,
+    tasks.title holds 255, so Submit / Approve / Return answered 500."""
+    db = engine_db_session
+    dept = uuid.uuid4()
+    emp, dm, fm = (User(full_name=n, id=uuid.uuid4(), role=r, department_id=d, is_active=True)
+                   for n, r, d in (("Employee One", "requester", dept),
+                                   ("Dept Manager", "dept_manager", dept),
+                                   ("Finance Manager", "finance_manager", None)))
+    db.add_all([emp, dm, fm])
+    db.add(CompanyConfig(id=uuid.uuid4(), workflow_defs={"trv": _CHAIN + [
+        {"id": "finance_manager", "role": "finance_manager", "label": "Finance Manager"}]}))
+    await db.flush()
+
+    async def open_title(doc_id):
+        return (await db.execute(sa.select(Task.title).where(
+            Task.document_id == doc_id, Task.is_completed.is_(False)))).scalars().one()
+
+    c, title = await _submit(db, emp, "TRV", purpose=_LONG)
+    start = f"Approve Travel Expense: {c.claim_number} — Visit the Beijing"
+    assert title.startswith(start) and title.endswith("…") and len(title) == 255
+
+    await execute_action(db, "trv", c.id, "approve", dm.id, "dept_manager")
+    title = await open_title(c.id)
+    assert title.startswith(start) and len(title) == 255
+    assert c.approval_step_idx == 1
+
+    await execute_action(db, "trv", c.id, "return", fm.id, "finance_manager")
+    title = await open_title(c.id)
+    assert title.startswith(f"Revise Travel Expense: {c.claim_number}") and len(title) == 255
+    assert c.purpose == _LONG   # the claim itself keeps the full text
+
+
+def test_title_at_the_limit_is_left_alone():
+    assert Task(title="x" * 255).title == "x" * 255
+    assert Task(title="x" * 256).title == "x" * 254 + "…"
+
+
 def test_labels_for_budget_plan_and_short_names_kept():
     assert _DOC_META["budget_plan"]["labels"] == {"doc": "Budget Plan", "revise": "Budget Plan"}
     for dt in ("pr", "po", "pa", "agr"):
