@@ -15,7 +15,7 @@ from uniops_base.identity.seed import ensure_role, ensure_user
 from uniops_base.identity.sign_in import FIND_USER
 from tests.conftest import AuditRow
 from tests.test_identity import admin_keys, identity_tables  # noqa: F401 — identity_tables: the fixture
-from tests.test_network_zones import INSIDE, P, build, user_id, who
+from tests.test_network_zones import P, build, user_id, who
 
 ISSUER = "https://idp.example/dex"
 SIGNER = ["identity.users.read", "identity.users.sign_in", "identity.users.sessions", "shop.read"]
@@ -253,7 +253,7 @@ async def test_unlink_with_sign_out_needs_the_sessions_key_and_changes_nothing_w
 # ── stronger from any zone (security read 2026-12-16) ─────────────────────────────────────
 async def zoned_role(app, key: str, keys: list[str], zone: str, login: str) -> None:
     """A role counting only from `zone`, given to `login` too (ensure_user leaves an existing person as they are)."""
-    from uniops_base.identity.models import Role, UserRole
+    from uniops_base.identity.models import UserRole
     async with app.uow_factory(SYSTEM_ACTOR) as uow:
         role = await ensure_role(uow.session, app.permissions, key, keys)
         role.zone = zone

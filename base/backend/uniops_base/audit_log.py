@@ -37,7 +37,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, field_serializer
-from sqlalchemy import String, and_, cast, false, or_, select, tuple_
+from sqlalchemy import String, and_, cast, false, or_, select
 
 from uniops_base.app import ModuleDef
 from uniops_base.authorization import may, requires

@@ -222,10 +222,6 @@ async def read_related(session: Any, rt: RecordType, conditions: Iterable[Any], 
             b.related[key] = frozenset((await session.execute(q)).scalars().all())
 
 
-async def _my_units(session: Any, user_id: uuid.UUID) -> list[int]:
-    return [i for i, _ in await _my_unit_paths(session, user_id)]
-
-
 async def _my_unit_paths(session: Any, user_id: uuid.UUID) -> list[tuple[int, str]]:
     return [(i, p) for i, p in (await session.execute(
         select(OrgUnit.id, OrgUnit.path).join(OrgUnitMember, OrgUnitMember.org_unit_ref == OrgUnit.id)
