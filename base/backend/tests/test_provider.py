@@ -40,7 +40,7 @@ from uniops_base.identity.models import ExternalIdentity, User
 from uniops_base.identity.oidc import OidcClient, OidcSettings
 from uniops_base.identity.provider import (IDP_COOKIE, IdentityProvider, ProviderClient, ProviderSettings, S256Only,
                                            SigningKey, SigningKeyError, hash_password, secret_hash)
-from uniops_base.identity.provider import endpoints, oauth
+from uniops_base.identity.provider import ProviderLimits, endpoints, oauth
 from uniops_base.identity.provider.crypto import verify_password
 from uniops_base.identity.provider.models import (Credential, ProviderCode, ProviderFailure, ProviderLock,
                                                   ProviderSession, ProviderToken)
@@ -705,7 +705,7 @@ async def tries(st: Stack, http: AsyncClient, login: str, password: str, n: int)
 
 def lockout(st: Stack, **kw) -> None:
     import dataclasses
-    st.provider.settings = dataclasses.replace(st.provider.settings, lockout=endpoints.LockoutConfig(**kw))
+    st.provider.settings = dataclasses.replace(st.provider.settings, limits=ProviderLimits(**kw))
 
 
 async def test_ten_failures_lock_the_account_for_15_minutes_then_it_unlocks_by_itself(stack, caplog):
@@ -770,7 +770,7 @@ async def test_the_right_password_of_a_deactivated_person_is_not_a_failure(stack
 
 async def test_one_address_cannot_lock_many_people_in_a_row(stack, caplog):
     caplog.set_level(logging.INFO, logger=SECURITY)
-    lockout(stack, address_limit=5)
+    lockout(stack, account_limit=3, address_limit=5)
     _, challenge = pkce()
     async with stack.browser() as http:
         assert [s for login in ("ava", "cal", "nia", "x1", "x2") for s in await tries(stack, http, login, "w", 1)] \
@@ -786,17 +786,50 @@ def test_the_lock_events_read_in_words():
     from uniops_base.security import SecurityEvent
     from uniops_base.security_log import describe
     until = "2026-12-17T09:30:00+00:00"
-    assert describe(SecurityEvent("idp_account_locked", user_name="Cal Clerk", detail={"by": "limit", "until": until})) \
+    detail = {"by": "limit", "until": until}
+    assert describe(SecurityEvent("idp_account_locked", user_name="Cal Clerk", detail=detail)) \
         == f"Cal Clerk: sign-in locked after too many failures, until {until}"
-    assert describe(SecurityEvent("idp_address_locked", client_ip="10.10.1.5", detail={"by": "limit", "until": until})) \
+    assert describe(SecurityEvent("idp_address_locked", client_ip="10.10.1.5", detail=detail)) \
         == f"sign-in from 10.10.1.5 locked after too many failures, until {until}"
 
 
-def test_the_lockout_limits_must_make_sense():
-    for kw in ({"account_limit": 0}, {"address_limit": 0}, {"window": timedelta(0)}, {"lock_for": timedelta(0)}):
-        with pytest.raises(ValueError):
-            endpoints.LockoutConfig(**kw)
-    assert endpoints.LockoutConfig() == endpoints.LockoutConfig(10, 30, timedelta(minutes=15), timedelta(minutes=15))
+def test_every_number_is_a_setting_from_the_environment_with_today_s_values_as_defaults():
+    d = ProviderLimits()
+    assert d.as_log() == {"LOCK_FAILURES": 10, "LOCK_ADDRESS_FAILURES": 30, "LOCK_WINDOW_SECONDS": 900,
+                          "LOCK_SECONDS": 900, "SESSION_IDLE_SECONDS": 7200, "SESSION_ABSOLUTE_SECONDS": 43200,
+                          "CODE_LENGTH": 6, "CODE_SECONDS": 600, "CODE_TRIES": 5, "CODE_RESEND_SECONDS": 60,
+                          "CODE_RESENDS_PER_HOUR": 5}
+    assert ProviderLimits.from_env({}, "X_") == d and ProviderLimits.from_env({"X_LOCK_FAILURES": " "}, "X_") == d
+    got = ProviderLimits.from_env({"X_LOCK_FAILURES": "3", "X_LOCK_SECONDS": "120", "X_SESSION_IDLE_SECONDS": "600",
+                                   "X_CODE_LENGTH": "8", "LOCK_FAILURES": "50"}, "X_")  # admit; no prefix: not read
+    assert (got.account_limit, got.lock_for, got.session_idle, got.code_length) == (3, timedelta(minutes=2),
+                                                                                     timedelta(minutes=10), 8)
+
+
+@pytest.mark.parametrize("env, says", [
+    ({"X_LOCK_FAILURES": "2"}, "X_LOCK_FAILURES must be a whole number from 3 to 100"),
+    ({"X_LOCK_FAILURES": "ten"}, "X_LOCK_FAILURES must be a whole number, not 'ten'"),
+    ({"X_LOCK_FAILURES": "-5"}, "X_LOCK_FAILURES must be a whole number, not '-5'"),
+    ({"X_LOCK_SECONDS": "1.5"}, "X_LOCK_SECONDS must be a whole number"),
+    ({"X_LOCK_WINDOW_SECONDS": "90000"}, "X_LOCK_WINDOW_SECONDS must be a whole number from 60 to 86400 (seconds)"),
+    ({"X_CODE_TRIES": "0"}, "X_CODE_TRIES must be a whole number from 1 to 10"),
+    ({"X_LOCK_FAILURES": "40"}, "X_LOCK_ADDRESS_FAILURES must be at least X_LOCK_FAILURES"),
+    ({"X_SESSION_IDLE_SECONDS": "50000"}, "X_SESSION_ABSOLUTE_SECONDS must be at least X_SESSION_IDLE_SECONDS"),
+    ({"X_CODE_RESEND_SECONDS": "600", "X_CODE_SECONDS": "600"},
+     "X_CODE_RESEND_SECONDS must be shorter than X_CODE_SECONDS"),
+])
+def test_a_bad_limit_refuses_with_a_plain_message_naming_the_variable(env, says):
+    with pytest.raises(ValueError) as e:
+        ProviderLimits.from_env(env, "X_")
+    assert says in str(e.value)
+
+
+async def test_a_changed_limit_really_changes_what_happens(stack):
+    lockout(stack, account_limit=3, lock_for=timedelta(minutes=2))
+    async with stack.browser() as http:
+        assert await tries(stack, http, "cal", "wrong", 3) == [401, 401, 429]  # 3 failures lock
+        stack.clock.advance(timedelta(minutes=2))
+        assert (await code_for(http, "cal"))[0]  # and the lock lasted 2 minutes
 
 
 async def test_after_signing_out_the_page_s_sign_in_again_asks_for_the_password_and_rotates(stack):

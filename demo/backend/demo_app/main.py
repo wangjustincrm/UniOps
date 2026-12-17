@@ -113,8 +113,11 @@ def build(database_url: str | None = None, environ: Mapping[str, str] | None = N
     use_store(SqlAuditingStore(app.session_factory, DemoAuditLog, DemoAuditLogAction))  # the request log, saved
     # the security log (gap 10): refusals, a filter turned off, and at start-up how the demo signs in, whether it
     # takes a pretended address, and which secrets are set (names only)
+    # and, with the provider, every number of its sign-in in effect
+    limits = {demo_provider.LIMITS_PREFIX + k: v for k, v in app.provider.settings.limits.as_log().items()} \
+        if oidc else {}
     SecurityLog(DemoSecurityLog, switches=lambda: {"DEMO_SIGN_IN": "oidc" if oidc else "dev header",
-                                                   "DEMO_FAKE_CLIENT_IP": fake_ip}, environ=env).install(app)
+                                                   "DEMO_FAKE_CLIENT_IP": fake_ip, **limits}, environ=env).install(app)
     return app
 
 

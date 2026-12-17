@@ -284,7 +284,13 @@ async def test_the_security_log_has_the_start_and_a_refusal_and_no_secret_value(
     async with stack.app.session_factory() as s:
         rows = list((await s.execute(sa.select(DemoSecurityLog).order_by(DemoSecurityLog.id))).scalars())
     start, refused = [r for r in rows if r.action == "server_started"], [r for r in rows if r.level == "WARNING"]
-    assert len(start) == 1 and start[0].detail["switches"] == {"DEMO_SIGN_IN": "oidc", "DEMO_FAKE_CLIENT_IP": False}
+    assert len(start) == 1 and start[0].detail["switches"] == {
+        "DEMO_SIGN_IN": "oidc", "DEMO_FAKE_CLIENT_IP": False, "DEMO_IDP_LOCK_FAILURES": 10,
+        "DEMO_IDP_LOCK_ADDRESS_FAILURES": 30, "DEMO_IDP_LOCK_WINDOW_SECONDS": 900, "DEMO_IDP_LOCK_SECONDS": 900,
+        "DEMO_IDP_SESSION_IDLE_SECONDS": 7200, "DEMO_IDP_SESSION_ABSOLUTE_SECONDS": 43200, "DEMO_IDP_CODE_LENGTH": 6,
+        "DEMO_IDP_CODE_SECONDS": 600, "DEMO_IDP_CODE_TRIES": 5, "DEMO_IDP_CODE_RESEND_SECONDS": 60,
+        "DEMO_IDP_CODE_RESENDS_PER_HOUR": 5}  # the provider's limits in effect
+    assert "DEMO_IDP_LOCK_FAILURES=10" in start[0].text
     assert "DEMO_OIDC_CLIENT_SECRET" in start[0].detail["secrets_set"]
     assert CLIENT_SECRET not in start[0].text + str(start[0].detail)  # never the value
     assert [(r.user_name, r.permission) for r in refused if r.action == "permission_denied"] == [
@@ -334,6 +340,17 @@ def test_extra_clients_are_opt_in_all_or_nothing():
         with pytest.raises(ValueError) as e:  # deny: refuses to start, nothing registered
             build(URL, {**env, "DEMO_IDP_EXTRA_CLIENTS": value}, idp_key=KEY)
         assert CONFORMANCE["secret"] not in str(e.value)
+
+
+def test_the_provider_limits_come_from_the_environment_and_a_bad_one_refuses_to_start():
+    import pytest
+    limits = build(URL, {**environ(), "DEMO_IDP_LOCK_FAILURES": "3", "DEMO_IDP_LOCK_SECONDS": "120"},
+                   idp_key=KEY).provider.settings.limits
+    assert (limits.account_limit, limits.lock_for.total_seconds(), limits.address_limit) == (3, 120, 30)  # admit
+    for bad, says in (({"DEMO_IDP_LOCK_FAILURES": "0"}, "DEMO_IDP_LOCK_FAILURES must be a whole number from 3 to 100"),
+                      ({"DEMO_IDP_CODE_TRIES": "five"}, "DEMO_IDP_CODE_TRIES must be a whole number, not 'five'")):
+        with pytest.raises(ValueError, match=says):  # deny: refuses to start
+            build(URL, {**environ(), **bad}, idp_key=KEY)
 
 
 async def test_an_extra_client_signs_in_under_the_same_rules(stack):

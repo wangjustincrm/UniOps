@@ -13,6 +13,13 @@ DEMO_IDP_EXTRA_CLIENTS (opt-in, the conformance run only; dev.sh's `up` never se
 as its SHA-256, client_secret_basic, exact https redirect URIs). Anything malformed refuses to start: no client is
 registered from a value that is partly wrong.
 
+Every number of the sign-in (lockout, the provider session's times, the e-mailed code) is a setting:
+DEMO_IDP_LOCK_FAILURES, DEMO_IDP_LOCK_ADDRESS_FAILURES, DEMO_IDP_LOCK_WINDOW_SECONDS, DEMO_IDP_LOCK_SECONDS,
+DEMO_IDP_SESSION_IDLE_SECONDS, DEMO_IDP_SESSION_ABSOLUTE_SECONDS, DEMO_IDP_CODE_LENGTH, DEMO_IDP_CODE_SECONDS,
+DEMO_IDP_CODE_TRIES, DEMO_IDP_CODE_RESEND_SECONDS, DEMO_IDP_CODE_RESENDS_PER_HOUR (defaults and bounds:
+uniops_base/identity/provider/limits.py). A value out of bounds refuses to start; the start-up row of the security log
+records the values in effect.
+
 Each seeded person is bound to the provider's subject for them, their `identity_users.user_id` (`seed_sign_in`), and
 gets the password dev.sh wrote into .devstack/users.txt (DEMO_PASSWORDS_FILE: `login email password` per line).
 """
@@ -23,9 +30,11 @@ from collections.abc import Mapping
 
 import httpx
 
-from uniops_base.identity.provider import IdentityProvider, ProviderClient, ProviderSettings, SigningKey, secret_hash
+from uniops_base.identity.provider import (IdentityProvider, ProviderClient, ProviderLimits, ProviderSettings,
+                                           SigningKey, secret_hash)
 
 DEFAULT_CLIENT_ID = "uniops-demo"
+LIMITS_PREFIX = "DEMO_IDP_"
 
 
 def base_url(env: Mapping[str, str]) -> str:
@@ -69,7 +78,8 @@ def provider(env: Mapping[str, str], key: SigningKey | None = None) -> IdentityP
                           secret_hash=secret_hash(env["DEMO_OIDC_CLIENT_SECRET"]),
                           redirect_uris=(f"{base_url(env)}/auth/callback",))
     return IdentityProvider(ProviderSettings(issuer=issuer(env), clients=(demo, *extra_clients(env)),
-                                             key=key or SigningKey.from_file(env["DEMO_IDP_KEY_FILE"])))
+                                             key=key or SigningKey.from_file(env["DEMO_IDP_KEY_FILE"]),
+                                             limits=ProviderLimits.from_env(env, LIMITS_PREFIX)))
 
 
 class InProcess(httpx.AsyncBaseTransport):

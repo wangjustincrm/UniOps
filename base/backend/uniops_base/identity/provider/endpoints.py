@@ -49,6 +49,7 @@ from uniops_base.identity.provider import models as _models  # noqa: F401  (regi
 from uniops_base.identity.provider.crypto import SigningKey, verify_password
 from uniops_base.identity.provider.oauth import (SCOPES, HookContext, IssuedCode, Person, ProviderClient,
                                                  ProviderRequest, build_server, run_with, user_info)
+from uniops_base.identity.provider.limits import ProviderLimits
 from uniops_base.identity.sign_in import _event, client_ip, digest, new_token, origin_of
 from uniops_base.network import network_of
 
@@ -70,40 +71,13 @@ _PAGE_HEADERS = {"Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referr
 
 
 @dataclass(frozen=True)
-class ProviderSessionConfig:
-    idle: timedelta = timedelta(hours=2)
-    absolute: timedelta = timedelta(hours=12)
-
-    def __post_init__(self) -> None:
-        if self.idle <= timedelta(0) or self.absolute < self.idle:
-            raise ValueError("provider session expiry: idle must be > 0 and absolute >= idle")
-
-
-@dataclass(frozen=True)
-class LockoutConfig:
-    """§5.3 / Q4: `account_limit` failures within `window` lock the account (or the name) for `lock_for`, then it
-    unlocks by itself; `address_limit` failures from one address within `window` lock that address the same way (one
-    machine cannot lock many people in a row, or try many names)."""
-    account_limit: int = 10
-    address_limit: int = 30
-    window: timedelta = timedelta(minutes=15)
-    lock_for: timedelta = timedelta(minutes=15)
-
-    def __post_init__(self) -> None:
-        if min(self.account_limit, self.address_limit) < 1 or self.window <= timedelta(0) \
-                or self.lock_for <= timedelta(0):
-            raise ValueError("lockout: the limits must be >= 1 and the times > 0")
-
-
-@dataclass(frozen=True)
 class ProviderSettings:
     """`issuer`: the provider's https URL (its path is where the endpoints are mounted). `clients`: the first-party
     modules (§4), from the hosting application's configuration."""
     issuer: str
     clients: tuple[ProviderClient, ...]
     key: SigningKey
-    session: ProviderSessionConfig = field(default_factory=ProviderSessionConfig)
-    lockout: LockoutConfig = field(default_factory=LockoutConfig)
+    limits: ProviderLimits = field(default_factory=ProviderLimits)  # every number of the sign-in (limits.py)
     code_ttl: timedelta = timedelta(seconds=60)
     id_token_ttl: timedelta = timedelta(minutes=5)
     access_token_ttl: timedelta = timedelta(minutes=5)
@@ -231,7 +205,7 @@ class IdentityProvider:
             if not row.active:
                 await c.execute(_END, {"h": h, "now": now, "cause": "inactive"})
                 return None
-            await c.execute(_TOUCH, {"h": h, "now": now, "idle_until": now + self.settings.session.idle})
+            await c.execute(_TOUCH, {"h": h, "now": now, "idle_until": now + self.settings.limits.session_idle})
         return _Live(h, row.sid, Person(str(row.user_id), row.display_name, row.email), row.auth_time, tuple(row.amr))
 
     def _oauth_request(self, request: Request, path: str, query: dict[str, str], form: dict[str, str],
@@ -307,7 +281,7 @@ class IdentityProvider:
                              ip: str | None) -> bool:
         """One failure under each key; a key at its limit within the window is locked for `lock_for` (its failures
         go: after the lock the count starts again). True when this failure locked the account or the address."""
-        cfg = self.settings.lockout
+        cfg = self.settings.limits
         locked_now: list[str] = []
         async with self.app.engine.begin() as c:
             await c.execute(_PURGE_FAILURES, {"before": now - timedelta(days=1)})
@@ -441,7 +415,7 @@ class IdentityProvider:
                     return again(LOCKED, 429)  # this failure set the lock
                 return again(WRONG, 401)
 
-            cookie_value, sid, cfg = new_token(), new_token(), me.settings.session
+            cookie_value, sid, cfg = new_token(), new_token(), me.settings.limits
             async with me.app.engine.begin() as c:
                 await c.execute(_CLEAR_FAILURES, {"key": account})  # a sign-in that works starts the count again
                 old = request.cookies.get(IDP_COOKIE)
@@ -449,14 +423,15 @@ class IdentityProvider:
                     await c.execute(_END, {"h": digest(old), "now": now, "cause": "rotated"})
                 await c.execute(_INSERT_SESSION, {
                     "h": digest(cookie_value), "sid": sid, "uid": row.user_id, "now": now, "amr": ["pwd"],
-                    "idle": min(now + cfg.idle, now + cfg.absolute), "absolute": now + cfg.absolute, "ip": ip,
+                    "idle": min(now + cfg.session_idle, now + cfg.session_absolute),
+                    "absolute": now + cfg.session_absolute, "ip": ip,
                     "ua": (request.headers.get("user-agent") or None) and request.headers["user-agent"][:512]})
             await _event("idp_sign_in_succeeded", user_id=row.user_id, user_name=row.display_name, ip=ip,
                          client_id=client.client_id)
             live = _Live(digest(cookie_value), sid, Person(str(row.user_id), row.display_name, row.email), now,
                          ("pwd",))
             res = await me._authorize(request, params, live, fresh=True)
-            _set(res, IDP_COOKIE, cookie_value, int(cfg.absolute.total_seconds()), samesite="lax")
+            _set(res, IDP_COOKIE, cookie_value, int(cfg.session_absolute.total_seconds()), samesite="lax")
             res.delete_cookie(IDP_CSRF_COOKIE, path="/", secure=True, httponly=True, samesite="strict")
             return res
 

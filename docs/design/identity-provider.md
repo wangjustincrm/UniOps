@@ -399,6 +399,37 @@ Reviewed and approved by base-demo-co, commit by commit.
   was refused (`Referrer-Policy: no-referrer` makes a browser send `Origin: null`). Every stack check of the sign-in
   now includes a Playwright Chromium run.
 
+## 16. Slice 2 as it is built
+
+### 16.1 Every number is a setting
+
+The user asked (2026-12-17) for every number of the sign-in to be configuration. They are one object,
+`ProviderLimits` (`uniops_base/identity/provider/limits.py`), with today's values as defaults. The hosting
+application reads it from its environment with a prefix (the demo's is `DEMO_IDP_`).
+
+A value out of its bounds, a value that is not a whole number, or two values that do not fit together refuse to
+start, with a message that names the variable. The values in effect are in the start-up row of the security log.
+
+| Variable (demo) | Default | Bounds | What |
+|---|---|---|---|
+| `DEMO_IDP_LOCK_FAILURES` | 10 | 3–100 | failures within the window that lock an account (§5.3) |
+| `DEMO_IDP_LOCK_ADDRESS_FAILURES` | 30 | 3–10000, ≥ the one above | the same, from one address |
+| `DEMO_IDP_LOCK_WINDOW_SECONDS` | 900 | 60–86400 | the window the failures are counted in |
+| `DEMO_IDP_LOCK_SECONDS` | 900 | 60–86400 | how long a lock lasts; it then ends by itself |
+| `DEMO_IDP_SESSION_IDLE_SECONDS` | 7200 | 300–86400 | the provider session ends after this long unused |
+| `DEMO_IDP_SESSION_ABSOLUTE_SECONDS` | 43200 | 300–604800, ≥ idle | and after this long in any case |
+| `DEMO_IDP_CODE_LENGTH` | 6 | 6–10 | digits of the e-mailed code (§5.2) |
+| `DEMO_IDP_CODE_SECONDS` | 600 | 60–3600 | how long a code works |
+| `DEMO_IDP_CODE_TRIES` | 5 | 1–10 | wrong tries one code allows |
+| `DEMO_IDP_CODE_RESEND_SECONDS` | 60 | 10–600, < the code's life | the wait before another code |
+| `DEMO_IDP_CODE_RESENDS_PER_HOUR` | 5 | 1–20 | codes one person can be sent in an hour |
+
+- The provider session's two times were already settings in the code (`ProviderSessionConfig`), but not read from
+  the environment. They are now part of this object.
+- The module's own session (`DEMO_SESSION_IDLE_SECONDS` / `DEMO_SESSION_ABSOLUTE_SECONDS`) is unchanged.
+- The protocol's times (a code 60 s, the ID and access tokens 5 min) are not sign-in numbers. They stay as
+  they are in `ProviderSettings`.
+
 ## 14. Questions (my recommendation first)
 
 - **Q1. Library?** **Authlib's provider parts, after a short spike**, with our own on PyJWT as the fallback (said

@@ -1,0 +1,102 @@
+"""Every number of the provider's sign-in (note §5.2, §5.3, §8): one settings object, today's values as defaults.
+
+The hosting application reads it from its environment (`ProviderLimits.from_env(env, prefix)`, the names below after
+the prefix) and hands it to `ProviderSettings(limits=)`; a value out of its bounds, or two that do not fit together,
+refuse to start with a plain message naming the variable. `as_log()` is what the start-up row of the security log
+records.
+
+| name (after the prefix)      | default | bounds         | what                                                  |
+|------------------------------|---------|----------------|-------------------------------------------------------|
+| LOCK_FAILURES                | 10      | 3 – 100        | failures within the window that lock an account       |
+| LOCK_ADDRESS_FAILURES        | 30      | 3 – 10000      | the same, from one address (>= LOCK_FAILURES)         |
+| LOCK_WINDOW_SECONDS          | 900     | 60 – 86400     | the window the failures are counted in                |
+| LOCK_SECONDS                 | 900     | 60 – 86400     | how long a lock lasts (then it unlocks by itself)     |
+| SESSION_IDLE_SECONDS         | 7200    | 300 – 86400    | the provider session ends after this long unused      |
+| SESSION_ABSOLUTE_SECONDS     | 43200   | 300 – 604800   | and after this long in any case (>= the idle time)    |
+| CODE_LENGTH                  | 6       | 6 – 10         | digits of the e-mailed code                           |
+| CODE_SECONDS                 | 600     | 60 – 3600      | how long a code works                                 |
+| CODE_TRIES                   | 5       | 1 – 10         | wrong tries one code allows                           |
+| CODE_RESEND_SECONDS          | 60      | 10 – 600       | the wait before another code (< CODE_SECONDS)         |
+| CODE_RESENDS_PER_HOUR        | 5       | 1 – 20         | codes one person can be sent in an hour               |
+"""
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, fields
+from datetime import timedelta
+from typing import Any
+
+# field → (environment name after the prefix, lower bound, upper bound); times in seconds
+_SPEC: dict[str, tuple[str, int, int]] = {
+    "account_limit": ("LOCK_FAILURES", 3, 100),
+    "address_limit": ("LOCK_ADDRESS_FAILURES", 3, 10000),
+    "window": ("LOCK_WINDOW_SECONDS", 60, 86400),  # at most a day: failures older than a day are removed
+    "lock_for": ("LOCK_SECONDS", 60, 86400),
+    "session_idle": ("SESSION_IDLE_SECONDS", 300, 86400),
+    "session_absolute": ("SESSION_ABSOLUTE_SECONDS", 300, 604800),
+    "code_length": ("CODE_LENGTH", 6, 10),
+    "code_ttl": ("CODE_SECONDS", 60, 3600),
+    "code_tries": ("CODE_TRIES", 1, 10),
+    "code_resend_wait": ("CODE_RESEND_SECONDS", 10, 600),
+    "code_resends_per_hour": ("CODE_RESENDS_PER_HOUR", 1, 20),
+}
+_NAMES = re.compile(r"\b(" + "|".join(sorted((s[0] for s in _SPEC.values()), key=len, reverse=True)) + r")\b")
+
+
+@dataclass(frozen=True)
+class ProviderLimits:
+    account_limit: int = 10
+    address_limit: int = 30
+    window: timedelta = timedelta(minutes=15)
+    lock_for: timedelta = timedelta(minutes=15)
+    session_idle: timedelta = timedelta(hours=2)
+    session_absolute: timedelta = timedelta(hours=12)
+    code_length: int = 6
+    code_ttl: timedelta = timedelta(minutes=10)
+    code_tries: int = 5
+    code_resend_wait: timedelta = timedelta(seconds=60)
+    code_resends_per_hour: int = 5
+
+    def __post_init__(self) -> None:
+        problems = [f"{_SPEC[k][0]} must be a whole number from {lo} to {hi}{' (seconds)' if self._time(k) else ''}"
+                    for k, (_, lo, hi) in _SPEC.items() if not lo <= self._number(k) <= hi]
+        if self.address_limit < self.account_limit:
+            problems.append("LOCK_ADDRESS_FAILURES must be at least LOCK_FAILURES")
+        if self.session_absolute < self.session_idle:
+            problems.append("SESSION_ABSOLUTE_SECONDS must be at least SESSION_IDLE_SECONDS")
+        if self.code_resend_wait >= self.code_ttl:
+            problems.append("CODE_RESEND_SECONDS must be shorter than CODE_SECONDS")
+        if problems:
+            raise ValueError("the provider's limits: " + "; ".join(problems))
+
+    def _time(self, name: str) -> bool:
+        return isinstance(getattr(self, name), timedelta)
+
+    def _number(self, name: str) -> float:
+        v = getattr(self, name)
+        return v.total_seconds() if isinstance(v, timedelta) else v
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str], prefix: str) -> ProviderLimits:
+        """The limits named `prefix + name` in `env`; a name not set (or empty) keeps its default."""
+        values: dict[str, Any] = {}
+        for f in fields(cls):
+            name = prefix + _SPEC[f.name][0]
+            raw = (env.get(name) or "").strip()
+            if not raw:
+                continue
+            if not (raw.isascii() and raw.isdigit()):
+                raise ValueError(f"the provider's limits: {name} must be a whole number, not {raw[:20]!r}")
+            values[f.name] = timedelta(seconds=int(raw)) if isinstance(f.default, timedelta) else int(raw)
+        try:
+            return cls(**values)
+        except ValueError as e:  # the full names, as they are set
+            raise ValueError(_NAMES.sub(lambda m: prefix + m.group(0), str(e))) from None
+
+    def as_log(self) -> dict[str, int]:
+        """The effective values, by their environment name (without the prefix), times in seconds."""
+        return {_SPEC[k][0]: int(self._number(k)) for k in _SPEC}
+
+
+__all__ = ["ProviderLimits"]
