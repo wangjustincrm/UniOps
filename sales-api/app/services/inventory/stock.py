@@ -207,6 +207,7 @@ async def sync(uow) -> dict:
         rows = (await s.execute(select(OrderLine.id, OrderLine.item_code, OrderLine.qty_ea, Order.id, Order.order_date)
                                 .join(Order, Order.id == OrderLine.order_id)
                                 .where(Order.fulfillment_status == F.SHIPPED.value, ~has_945, Order.order_date >= start,
+                                       Order.fulfilled_by.is_(None),  # Amazon (FBA) ships from its own stock, not Radiant's
                                        OrderLine.removed.is_(False), OrderLine.qty_ea.is_not(None)))).all()
         for line_id, code, qty, oid, odate in rows:
             w.add("order_line", str(line_id), at=_at(odate), item_code=code, qty=qty, frm=RADIANT, to=CUSTOMER, order_id=oid)

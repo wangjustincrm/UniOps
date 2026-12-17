@@ -34,6 +34,7 @@ FACTS = SimpleNamespace(
     cancelled_at_source=Order.source_cancelled_at.is_not(None),
     has_945=Order.has_945_sql, shopify_failed=Order.shopify_failed_sql, shopify_pending=Order.shopify_pending_sql,
     invoicing=func.coalesce(Order.partner_invoice_method_sql, "NONE") != "NONE",
+    fulfilled_by=func.coalesce(Order.fulfilled_by, ""),
     delay_over=func.coalesce(DELAY_START_SQL + Order.partner_delay_minutes_sql * text("interval '1 minute'") <= func.now(), False),
 )
 _B = Sql()

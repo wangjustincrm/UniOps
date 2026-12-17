@@ -48,11 +48,12 @@ SEND_940_FROM = (F.PENDING, F.REJECTED_940, F.TIMEOUT_940, F.FAILED_940)  # now,
 REPLACE_940_FROM = (F.SENT_940, F.ACCEPTED_940)                          # a live 940: only as a confirmed replacement
 
 
-def send_940_action(fulfillment: str, *, source_type: str, historical: bool, has_945: bool) -> str | None:
+def send_940_action(fulfillment: str, *, source_type: str, historical: bool, has_945: bool,
+                    fulfilled_by: str | None = None) -> str | None:
     """What Send 940 offers: "send", "replace" or nothing. Never once the goods have left (a 945),
-    for an order made from a 945, or for a historical one. A shadow order is offered as in production;
-    the server refuses it when used."""
-    if historical or has_945 or source_type == FROM_945:
+    for an order made from a 945, for a historical one, or for one another shipper ships (Amazon FBA). A shadow
+    order is offered as in production; the server refuses it when used."""
+    if historical or has_945 or source_type == FROM_945 or fulfilled_by:
         return None
     if fulfillment in SEND_940_FROM:
         return "send"
@@ -72,11 +73,12 @@ def hold_exits(fulfillment: str, before: str | None, *, cancelled_at_source: boo
 
 # ── payment (FR-OB-03d, FR-OB-12) ────────────────────────────────────────────
 def payment_satisfied(settlement_mode: str, source_type: str, financial_status: str | None) -> bool:
-    """INVOICE partners are billed after delivery: no payment check. PREPAID:
+    """INVOICE partners are billed after delivery: no payment check; MARKETPLACE partners (Amazon) were paid through
+    the marketplace, which pays out in its settlements. PREPAID:
     Shopify's financial status `paid` or `partially_refunded`. A submitted
     manual order counts as paid (a person entered it; there is no Shopify
     status to wait for)."""
-    if settlement_mode == "INVOICE" or source_type == "MANUAL":
+    if settlement_mode in ("INVOICE", "MARKETPLACE") or source_type == "MANUAL":
         return True
     return financial_status in PAYMENT_SATISFIED
 
@@ -94,6 +96,7 @@ class OrderFacts:
     first_received_at: datetime
     paid_at: datetime | None
     shadow: bool = False  # received during the shadow run (§5.4): Zoho handles it
+    fulfilled_by: str | None = None  # another shipper ships it (Amazon FBA): never a 940
 
 
 @dataclass(frozen=True)
@@ -107,7 +110,7 @@ def facts_of(order: Any, partner: Any) -> tuple[OrderFacts, PartnerFacts]:
     """The eligibility facts of an order row and its partner row."""
     return (OrderFacts(order.fulfillment_status, order.invoice_status, order.source_type, order.shopify_financial_status,
                        order.shopify_fulfillment_status, order.archived_in_shopify_at is not None, order.historical,
-                       order.first_received_at, order.paid_at, bool(order.shadow)),
+                       order.first_received_at, order.paid_at, bool(order.shadow), order.fulfilled_by),
             PartnerFacts(partner.settlement_mode, partner.sending_mode, partner.delay_minutes))
 
 
@@ -128,6 +131,7 @@ def qualifies(o: OrderFacts, p: PartnerFacts, now: datetime) -> tuple[bool, str]
         (not o.historical, "historical order"),
         (not o.shadow, "received during the shadow run (Zoho handles it)"),
         (o.source_type != FROM_945, "created from a 945: it has already shipped"),
+        (o.fulfilled_by is None, "shipped by the marketplace, not by our warehouse"),
         (p.sending_mode == "AUTOMATIC", "partner sends manually"),
     )
     for ok, why in checks:

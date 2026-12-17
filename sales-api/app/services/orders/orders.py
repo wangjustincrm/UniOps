@@ -30,6 +30,7 @@ from typing import Any
 from sqlalchemy import select
 
 from app.domain.address import FROM_BOOK, FROM_SHIP_TO, address_problem, filled, missing_parts
+from app.domain.channels import UNIT_FOUND_BY_SALES
 from app.domain.items import barcode_key, titles_list
 from app.domain.order_rules import payment_satisfied, to_ea, unit_from_title
 from app.domain.orders import FROM_945
@@ -53,7 +54,7 @@ AFTER_940 = {F.GENERATED_940, F.SENT_940, F.ACCEPTED_940, F.REJECTED_940, F.TIME
 _HEADER_COLUMNS = (
     "order_type", "department", "edi_mailbox", "agreement_id", "order_date", "requested_delivery_date", "do_not_deliver_after", "cancel_date",
     "ship_to", "bill_to", "contact", "notes", "currency", "subtotal", "tax", "shipping", "discount", "total",
-    "shopify_financial_status", "shopify_fulfillment_status", "shipping_method", "archived_in_shopify_at",
+    "shopify_financial_status", "shopify_fulfillment_status", "shipping_method", "archived_in_shopify_at", "fulfilled_by",
 )
 
 
@@ -79,6 +80,7 @@ class Catalog:
     by_gtin_key: dict[str, list[Item]] = field(default_factory=dict)    # barcode_key → items (Shopify)
     by_upc_key: dict[str, list[Item]] = field(default_factory=dict)
     buyer_parts: dict[tuple[str, str], str] = field(default_factory=dict)  # (partner, part) → item code
+    part_units: dict[tuple[str, str], str] = field(default_factory=dict)   # (partner, part) → the unit it is sold in
     dc_glns: set[tuple[str, str]] = field(default_factory=set)              # (partner, gln), active
     addresses: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)  # (partner, its code), active
 
@@ -95,6 +97,8 @@ class Catalog:
                     keyed.setdefault(k, []).append(it)
         for pc in (await session.execute(select(ItemPartnerCode))).scalars():
             c.buyer_parts[(pc.partner_code.casefold(), pc.buyer_part.strip().casefold())] = pc.item_code
+            if pc.unit:
+                c.part_units[(pc.partner_code.casefold(), pc.buyer_part.strip().casefold())] = pc.unit
         for d in (await session.execute(select(DcRouting).where(DcRouting.active.is_(True)))).scalars():
             if d.dc_number:  # a location may hold an address only: it routes nothing
                 c.dc_glns.add((d.partner_code.casefold(), d.ship_to_gln.strip()))
@@ -136,6 +140,11 @@ class Catalog:
                 code = self.buyer_parts.get((src.partner_code.casefold(), ids["buyer_part"]))
                 item = self.by_code.get(code.casefold()) if code else None
         return (item, None) if item else (None, "item not in the Item Master")
+
+    def part_unit(self, src: SourceOrder, line: SourceLine) -> str | None:
+        """The unit the partner's code of this line is sold in (Item partner codes), if one is recorded."""
+        part = str(line.identifiers.get("buyer_part") or "").strip().casefold()
+        return self.part_units.get((src.partner_code.casefold(), part)) if part else None
 
 
 class BarcodeLookup:
@@ -200,8 +209,11 @@ def plan_lines(src: SourceOrder, catalog: Catalog) -> list[LinePlan]:
             out.append(LinePlan(ln, None, ln.unit, None, None, why))
             continue
         units = catalog.units(item)
-        from_title = src.source_type == "SHOPIFY" and not ln.unit  # an 850 line without a UOM is never guessed
-        unit = unit_from_title(ln.identifiers.get("variant_title"), units, catalog.titles(item)) if from_title else ln.unit
+        from_title = src.source_type == "SHOPIFY" and not ln.unit  # Shopify's variant title; an 850 without a UOM never guessed
+        # A line naming no unit takes the unit its partner code is sold in (Amazon's case-of-6 listing), else — for a source
+        # whose unit Sales finds (Amazon: one listing unit) — EA. An 850's UOM wins; an 850 without one is never guessed.
+        unit = (unit_from_title(ln.identifiers.get("variant_title"), units, catalog.titles(item)) if from_title
+                else ln.unit or catalog.part_unit(src, ln) or ("EA" if src.source_type in UNIT_FOUND_BY_SALES else None))
         qty_ea, why = to_ea(ln.quantity, unit, units)
         if unit is None and from_title:
             why = "the variant title looks like a pack size this item has no unit for"
@@ -271,7 +283,9 @@ def review_reasons(src: SourceOrder, partner: Partner | None, plans: list[LinePl
         gln = str((src.header.get("ship_to") or {}).get("gln") or "").strip()
         if (partner.code.casefold(), gln) not in catalog.dc_glns:
             reasons.append(f"no DC number for ship-to {gln or '(none)'}: set it under Configuration → Partner locations")
-    if why := address_problem(src.header.get("ship_to")):  # FR-OB-29a: checked before any 940, offline
+    if src.header.get("fulfilled_by"):
+        pass  # shipped by the marketplace (Amazon FBA): no 940 needs its address, and the marketplace gives only the city
+    elif why := address_problem(src.header.get("ship_to")):  # FR-OB-29a: checked before any 940, offline
         reasons.append(f"ship-to {why}")
     reasons += incomplete_850(src, partner)
     for p in plans:
@@ -434,6 +448,7 @@ class OrderSync:
             await self._resolve(ORDER_ARCHIVED, order)
             await self._resolve(ORDER_REVIEW, order)
             return
+        await self._shipped_at_source(order)
         if src.source_type != "SHOPIFY":
             return
         archived_at = h.get("archived_in_shopify_at")
@@ -453,6 +468,24 @@ class OrderSync:
             await self._resolve(ORDER_ARCHIVED, order)
         elif status == F.ARCHIVE_SUPPRESSED and not paid:
             await self._resolve(ORDER_ARCHIVED, order)  # refunded or voided: the condition is gone
+
+    async def _shipped_at_source(self, order: Order) -> None:
+        """Shipped by the marketplace (Amazon FBA, sales40): a Pending order another shipper ships is Shipped once the source
+        says every line shipped (`quantity_shipped` on its lines) — Pending → Shipped as a 945 would take it, with no 940,
+        no 945 and nothing raised: it is how such an order ends, not an exception. Lines left Review stay there until a
+        re-check brings the order to Pending; this runs again then."""
+        if not order.fulfilled_by or order.fulfillment_status != F.PENDING.value:
+            return
+        lines = [ln for ln in (await self.s.execute(select(OrderLine).where(OrderLine.order_id == order.id))).scalars()
+                 if not ln.removed]
+
+        def shipped(ln: OrderLine) -> Decimal:
+            return Decimal(str((ln.source or {}).get("quantity_shipped") or 0))
+        if not lines or any(ln.qty_ea is None or shipped(ln) < Decimal(ln.ordered_qty) for ln in lines):
+            return
+        for ln in lines:
+            ln.shipped_ea, ln.line_status = ln.qty_ea, "Shipped"
+        self._to(order, F.SHIPPED, f"shipped by {order.fulfilled_by.title()} (the marketplace)")
 
     async def _cancelled_after_940(self, order: Order, h: dict) -> bool:
         """FR-OB-18 / AC-OB-40: cancelled at source after the 940 was made. Not
@@ -498,10 +531,11 @@ class OrderSync:
             OrderLine.order_id == order.id).order_by(OrderLine.line_no))).scalars())
         src = SourceOrder(order.source_type, order.partner_code, order.source_order_id, order.source_order_number,
                           {"ship_to": order.ship_to, "bill_to": order.bill_to, "historical": order.historical,
+                           "fulfilled_by": order.fulfilled_by,
                            "requested_delivery_date": order.requested_delivery_date,
                            "archived_in_shopify_at": order.archived_in_shopify_at}, [
                               SourceLine(ln.line_no, Decimal(ln.ordered_qty),
-                                         ln.order_unit if order.source_type != "SHOPIFY" else None,
+                                         None if order.source_type in UNIT_FOUND_BY_SALES else ln.order_unit,
                                          {k: v for k, v in ln.source.items() if k != "inner_packs"},
                                          unit_price=ln.unit_price,
                                          inner_packs=Decimal(ln.source["inner_packs"]) if "inner_packs" in ln.source else None,

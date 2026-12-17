@@ -1,4 +1,4 @@
-"""Source orders: what a Shopify order or a retailer 850 says, in one shape
+"""Source orders: what a Shopify order, an Amazon order or a retailer 850 says, in one shape
 (PRD A.8, A.11; FR-OB-10, -11b, -13). Pure mapping — matching items and
 converting units happens in the order service with the Item Master.
 """
@@ -136,6 +136,70 @@ def from_shopify(o: dict[str, Any], *, partner_code: str, partner_abbrev: str | 
             excluded=excluded,
         ))
     return SourceOrder("SHOPIFY", partner_code, str(o["id"]), number or None, header, lines, _ts(o.get("updated_at")))
+
+
+# ── Amazon (Selling Partner API Orders v0, 2026-12-17) ────────────────────────
+# What is read (no PII role: no buyer, the ship-to is city / postal code / province / country only):
+# order — AmazonOrderId, PurchaseDate, LastUpdateDate, OrderStatus (Pending, Unshipped, PartiallyShipped, Shipped,
+#   Canceled, Unfulfillable), FulfillmentChannel (AFN: Amazon ships, FBA; MFN: the seller), OrderTotal (none once
+#   cancelled), ShipServiceLevel, ShippingAddress;
+# its items — OrderItemId, SellerSKU (the partner's code: Item partner codes), ASIN, Title, QuantityOrdered,
+#   QuantityShipped, ItemPrice (the line's total, not a unit price), ItemTax, ShippingPrice, PromotionDiscount.
+AMAZON_SHIPPED_BY = {"AFN": "AMAZON"}  # FulfillmentChannel → Order.fulfilled_by; MFN is ours to ship (the 940 way)
+
+
+def _amount(m: Any) -> Decimal | None:
+    return _dec(m.get("Amount")) if isinstance(m, dict) else None
+
+
+def _sum(items: list[dict[str, Any]], key: str) -> Decimal | None:
+    found = [a for a in (_amount(i.get(key)) for i in items) if a is not None]
+    return sum(found, Decimal(0)) if found else None
+
+
+def _local_day(v: Any) -> date | None:
+    """An Amazon time (UTC, "…Z") as the business day it fell on (Toronto)."""
+    from app.platform.clock import business_zone
+    t = _ts(str(v).replace("Z", "+00:00")) if v else None
+    return t.astimezone(business_zone()).date() if t else None
+
+
+def from_amazon(o: dict[str, Any], items: list[dict[str, Any]], *, partner_code: str, partner_abbrev: str | None,
+                historical: bool = False) -> SourceOrder:
+    oid = str(o.get("AmazonOrderId") or "").strip()
+    if not oid:
+        raise SourceError("an Amazon order without an AmazonOrderId")
+    a = o.get("ShippingAddress") or {}
+    ship_to = {"city": a.get("City"), "province": a.get("StateOrRegion"), "zip": a.get("PostalCode"),
+               "country": a.get("CountryCode")} if a else None
+    cancelled = o.get("OrderStatus") == "Canceled"
+    price, promo = _sum(items, "ItemPrice"), _sum(items, "PromotionDiscount")
+    updated = _ts(str(o.get("LastUpdateDate") or "").replace("Z", "+00:00") or None)
+    header = {
+        "order_date": _local_day(o.get("PurchaseDate")),
+        "ship_to": ship_to, "bill_to": ship_to, "contact": {},
+        "shipping_method": o.get("ShipServiceLevel"),
+        "currency": (o.get("OrderTotal") or {}).get("CurrencyCode") or "CAD",
+        "subtotal": (price - (promo or 0)) if price is not None else None,
+        "tax": _sum(items, "ItemTax"), "shipping": _sum(items, "ShippingPrice"), "discount": promo,
+        "total": _amount(o.get("OrderTotal")),
+        "fulfilled_by": AMAZON_SHIPPED_BY.get(str(o.get("FulfillmentChannel") or "")),
+        "source_cancelled_at": updated if cancelled else None,
+        "source_reference": f"{partner_abbrev}-{oid}" if partner_abbrev else None,
+        "historical": historical,
+    }
+    lines = []
+    for it in items:
+        ordered = Decimal(str(it.get("QuantityOrdered") or 0))
+        line_price = _amount(it.get("ItemPrice"))
+        lines.append(SourceLine(
+            line_no=int(it["OrderItemId"]), quantity=ordered, unit=None,
+            unit_price=(line_price / ordered).quantize(Decimal("0.00001")) if line_price is not None and ordered else None,
+            identifiers={"buyer_part": it.get("SellerSKU"), "asin": it.get("ASIN"), "title": it.get("Title"),
+                         "quantity_shipped": it.get("QuantityShipped")},
+            excluded="cancelled at Amazon" if ordered <= 0 else None,
+        ))
+    return SourceOrder("AMAZON", partner_code, oid, oid, header, lines, updated)
 
 
 # ── retailer 850 JSON (PRD A.8) ──────────────────────────────────────────────

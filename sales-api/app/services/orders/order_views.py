@@ -329,7 +329,7 @@ def status_facts(o: Order) -> StatusFacts:
     """What the rules read of an order, from the row and what was loaded with it."""
     send_at = _send_at(o)
     return StatusFacts(
-        delay_over=send_at is not None and send_at <= clock().now(),
+        delay_over=send_at is not None and send_at <= clock().now(), fulfilled_by=o.fulfilled_by or "",
         fulfillment=o.fulfillment_status, invoice=o.invoice_status,
         source_type=o.source_type, shadow=bool(o.shadow), archived=o.archived_in_shopify_at is not None,
         fulfilled_in_shopify=o.shopify_fulfillment_status == "fulfilled", cancelled_at_source=o.source_cancelled_at is not None,
@@ -436,7 +436,7 @@ class OrderService(ReadOnlyService[Order, OrderRead]):
             cancellable=can_cancel(o.fulfillment_status),
             own_cancel=can_cancel(o.fulfillment_status) and await own_cancel_open(self.uow, o),
             send_940=send_940_action(o.fulfillment_status, source_type=o.source_type, historical=o.historical,
-                                     has_945=bool(shipments)),
+                                     has_945=bool(shipments), fulfilled_by=o.fulfilled_by),
             hold_exits=hold_exits(o.fulfillment_status, o.fulfillment_status_before_hold,
                                   cancelled_at_source=o.source_cancelled_at is not None,
                                   applied_945=any(x.applied for x in shipments)),

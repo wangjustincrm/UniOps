@@ -86,12 +86,14 @@ def eligible_clause(now: datetime) -> ColumnElement[bool]:
         # order state Active: with fulfillment Pending, only an invoice Blocked / Failed makes it On Hold
         o.fulfillment_status == F.PENDING.value,
         o.invoice_status.not_in((Inv.BLOCKED.value, Inv.FAILED.value)),
-        or_(p.settlement_mode == "INVOICE", o.source_type == "MANUAL", o.shopify_financial_status.in_(PAYMENT_SATISFIED)),
+        or_(p.settlement_mode.in_(("INVOICE", "MARKETPLACE")), o.source_type == "MANUAL",
+            o.shopify_financial_status.in_(PAYMENT_SATISFIED)),
         or_(o.shopify_fulfillment_status.is_(None), o.shopify_fulfillment_status != "fulfilled"),
         o.archived_in_shopify_at.is_(None),
         o.historical.is_(False),
         o.shadow.is_(False),
         o.source_type != FROM_945,
+        o.fulfilled_by.is_(None),
         p.sending_mode == "AUTOMATIC",
         or_(started, paid_started),
     )

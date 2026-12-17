@@ -31,6 +31,8 @@ INVOICE_WORK_STATUSES = (WAITING_DELIVERY, WAITING_INVOICE)
 ACTIVE_STATUSES = (*WAREHOUSE_STATUSES, *INVOICE_WORK_STATUSES)
 NOT_OPEN_STATUSES = (DRAFT, COMPLETED, CANCELLED)  # the Open view is everything else, On Hold included
 
+# Who ships an order that is not ours to ship (Order.fulfilled_by), as the Detail names them.
+FULFILLED_BY_WORDS = {"AMAZON": "Amazon"}
 NEEDS_REVIEW, PAYMENT_REQUIRED, ARCHIVED = "Needs Review", "Payment Required", "Archived in Shopify"
 REJECTED_940, FAILED_940, TIMEOUT_997 = "940 Rejected", "940 Failed", "997 Timeout"
 CANCELLED_AT_SOURCE, CONFLICT_945 = "Cancelled at Source", "945 Conflict"
@@ -57,6 +59,7 @@ class StatusFacts:
     invoicing: bool = False               # the partner's invoice method is not None
     short: bool = False                   # the 945 (applied or the shadow run's) left something unshipped
     delay_over: bool = False              # the partner's delay has passed (D20)
+    fulfilled_by: str = ""                # who ships it when not our warehouse (Order.fulfilled_by: "AMAZON"), else ""
 
 
 class Python:
@@ -123,6 +126,8 @@ def status_rules(f, b) -> Rules:
         (is_f(F.CANCELLED), CANCELLED),
         (is_f(F.DRAFT), DRAFT),
         (b.any_(*(c for c, _ in hold_rules(f, b))), ON_HOLD),
+        # Shipped by the marketplace (Amazon FBA, sales40): no 940 is ever ours to send — it is with them until they ship.
+        (b.all_(b.not_(b.is_(f.fulfilled_by, "")), is_f(F.PENDING)), WAITING_945),
         # The shadow run: Zoho sends the 940 and Sales cannot tell which 997 answers it, so what
         # shows is inferred. Only a 945 proves shipped; Sent and To Invoice never show.
         (b.all_(f.shadow, f.has_945, f.invoicing), WAITING_DELIVERY),
@@ -200,6 +205,10 @@ def status_detail(d: Display, f: StatusFacts, n: DetailFacts) -> tuple[str | Non
             SHOPIFY_FAILED: (_line(n.shopify_error), None),
             INVOICE_FAILED: (_line(n.invoice_error), None),
         }.get(reason, (None, None))
+    if f.fulfilled_by and s == WAITING_945:
+        return f"{FULFILLED_BY_WORDS.get(f.fulfilled_by, f.fulfilled_by)} ships it", None
+    if f.fulfilled_by and s == COMPLETED:
+        return f"Shipped by {FULFILLED_BY_WORDS.get(f.fulfilled_by, f.fulfilled_by)}", None
     if s == WAITING_TO_SEND and f.fulfillment == F.PENDING:
         if n.manual_sending:
             return "This partner sends by hand", None

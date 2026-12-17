@@ -358,6 +358,9 @@ class Shipments:
         status = F(order.fulfillment_status)
         if status == F.CANCELLED:
             p.checks.append(_check("order state", "the order is cancelled", found=status.value, expected="not cancelled"))
+        if order.fulfilled_by:  # Amazon (FBA) ships it from its own stock: a warehouse 945 for it is a mistake to look at
+            p.checks.append(_check("order state", f"the order is shipped by {order.fulfilled_by.title()}, not by our warehouse",
+                                   found=order.fulfilled_by, expected="our warehouse"))
         if sent is None:
             if not shadow:  # the shadow run: Zoho sent the 940 — compared on Shadow compare instead
                 p.checks.append(_check("order state", "no 940 was sent by Sales for this order", found=None,
