@@ -10,7 +10,9 @@ import pytest_asyncio
 from fastapi import Header
 from httpx import ASGITransport, AsyncClient
 from pydantic import BaseModel
-from sqlalchemy import String, select
+from decimal import Decimal
+
+from sqlalchemy import Numeric, String, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from uniops_base import data_filter as df
@@ -51,12 +53,14 @@ class C(Record):
 
 
 class Card(C, FieldAccess, Audited, CBase, record_type=T, label="Card", read="fa.read", write="fa.write",
-           access_fields={"email": AccessField("Email"), "phone": AccessField("Phone"), "note": AccessField("Note")}):
+           access_fields={"email": AccessField("Email"), "phone": AccessField("Phone"), "note": AccessField("Note"),
+                          "credit": AccessField("Credit")}):
     __tablename__ = "fa_cards"
     name: Mapped[str] = mapped_column(String(50), unique=True)
     email: Mapped[str | None] = mapped_column(String(100), nullable=True)
     phone: Mapped[str | None] = mapped_column(String(50), nullable=True)
     note: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    credit: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)  # summed in the list's totals
 
 
 declare(Card, {"phone": "phone"}, reveal="fa.reveal")
@@ -69,6 +73,7 @@ class CardRead(MaskedRead):
     email: str | None = None
     phone: str | None = None
     note: str | None = None
+    credit: Decimal | None = None
 
 
 class CardWrite(BaseModel):
@@ -88,7 +93,8 @@ class CardUpdate(BaseModel):
 class CardRepository(Repository[Card]):
     model = Card
     search_fields = ("name", "phone", "note")
-    list_fields = ("name", "email", "phone", "note")
+    list_fields = ("name", "email", "phone", "note", "credit")
+    summable = ("credit",)
     suggestable = ("note", "phone")
     groupable = ("note", "phone", "name")
     presets = (Preset("by_phone", "By phone", {"sort": [{"field": "phone", "desc": False}],
@@ -176,7 +182,8 @@ async def seed(a: BaseApp) -> None:
         await ensure_role(s, d, "admin", list(d.keys()), system=True)
         roles = {k: await ensure_role(s, d, k, keys) for k, keys in {
             "reader": ["fa.read", "fa.reveal"], "writer": ["fa.read", "fa.write", "fa.reveal"], "plain": ["fa.read"],
-            "zoned": ["fa.read"], "delegate": DELEGATE, "zoned_writer": ["fa.read", "fa.write"]}.items()}
+            "zoned": ["fa.read"], "delegate": DELEGATE, "zoned_writer": ["fa.read", "fa.write"],
+            "no_credit": ["fa.read"]}.items()}
         roles["zoned"].zone = roles["zoned_writer"].zone = "intranet"
         await ensure_user(s, "ava", "Ava Admin", roles=["admin"])
         await ensure_user(s, "ray", "Ray Reader", roles=["reader"])
@@ -186,6 +193,7 @@ async def seed(a: BaseApp) -> None:
         await ensure_user(s, "del", "Del Delegate", roles=["delegate"])
         await ensure_user(s, "nia", "Nia Nobody")
         await ensure_user(s, "zoe", "Zoe Zoned delegate", roles=["delegate", "zoned_writer"])
+        await ensure_user(s, "cal", "Cal No credit", roles=["no_credit"])
         dan = await ensure_user(s, "dan", "Dan Direct", roles=["reader"])
         dex = await ensure_user(s, "dex", "Dex Direct")
         await ensure_org_unit(s, "EAST", "East", roles=["plain"])
@@ -195,11 +203,12 @@ async def seed(a: BaseApp) -> None:
         # levels
         s.add(UserPermission(user_ref=dex.id, permission_key="fa.read"))   # a read key alone: no levels, the default
         levels = [("reader", "note", "hidden"), ("reader", "phone", "masked"), ("writer", "email", "read_only"),
-                  ("delegate", "note", "hidden"), ("delegate", "phone", "masked")]
+                  ("delegate", "note", "hidden"), ("delegate", "phone", "masked"), ("no_credit", "credit", "hidden")]
         s.add_all(FieldAccessLevel(role_ref=roles[r].id, record_type=T, field=f, level=lv) for r, f, lv in levels)
-        s.add_all([Card(name="Alpha", email="a@example.com", phone=PHONE, note="secret one", created_by_name="seed"),
+        s.add_all([Card(name="Alpha", email="a@example.com", phone=PHONE, note="secret one", credit=Decimal("1200.00"),
+                        created_by_name="seed"),
                    Card(name="Beta", email="b@example.com", phone="416-555-0102", note="secret two",
-                        created_by_name="seed")])
+                        credit=Decimal("300.50"), created_by_name="seed")])
         await uow.commit()
 
 
@@ -321,6 +330,23 @@ async def test_meta_leaves_out_a_hidden_field_and_says_the_whole_value_fields(ap
     assert wes["email"]["editable"] is False and "editable" not in wes["name"]
 
 
+async def test_a_total_over_a_field_you_cannot_see_whole_is_withheld(app, http, monkeypatch):
+    totals = lambda r: r.json()["totals"]  # noqa: E731
+    r = await http.get(f"{P}/cards", headers=who("cal"))                               # deny: credit hidden from Cal
+    assert r.status_code == 200 and "credit" not in r.text                             # no sum, no word, no column
+    assert totals(r) == [{"currency": None, "count": 2, "sums": {}, "withheld": None}]
+    r = await http.get(f"{P}/cards", headers=who("pia"))                               # admit: nothing set
+    assert totals(r) == [{"currency": None, "count": 2, "sums": {"credit": "1500.50"}, "withheld": None}]
+    r = await http.get(f"{P}/cards", params={"group": "name"}, headers=who("cal"))      # a group's totals too
+    assert r.status_code == 200 and "credit" not in r.text and "1200" not in r.text
+    # Masked: a level only of a sensitive path, and the sensitive kinds are words, so a money field is never masked
+    # by a role today; the rule is held all the same, with the plan as it would read.
+    monkeypatch.setattr(CardRepository, "_plan", lambda self: {"credit": "masked"})
+    r = await http.get(f"{P}/cards", headers=who("pia"))
+    assert totals(r) == [{"currency": None, "count": 2, "sums": {},
+                          "withheld": {"credit": "Not totalled: you see this field only in part"}}]
+
+
 # ── export, history, the eye ─────────────────────────────────────────────────
 async def test_export_has_no_hidden_column_and_a_masked_one_stays_masked(app, http):
     r = await http.get(f"{P}/cards/export.csv", params={"columns": "note"}, headers=who("ray"))
@@ -393,7 +419,7 @@ async def test_most_visible_wins_among_the_sources_and_a_zoned_source_counts_onl
     async with app.uow_factory(SYSTEM_ACTOR) as uow:
         ray = Actor((await uow.session.execute(select(User.user_id).where(User.login == "ray"))).scalar_one(), "Ray")
         plans = await compute_plans(uow.session, ray)
-    assert plans[T] == {"note": "hidden", "phone": "masked", "email": "read_only"}             # no write key: read-only
+    assert plans[T] == {"note": "hidden", "phone": "masked", "email": "read_only", "credit": "read_only"}             # no write key: read-only
 
 
 # ── setting a level (§6.1) ───────────────────────────────────────────────────
@@ -409,7 +435,7 @@ async def test_nobody_sets_a_level_above_their_own(app, http):
     r = await access(http, app, "plain", [{"record_type": T, "field": "note", "level": "hidden"}])
     assert r.status_code == 200, r.text                                                          # admit: Ava
     ent = next(e for m in r.json()["modules"] for e in m["entities"] if e["record_type"] == T)
-    assert {f["name"]: f["level"] for f in ent["fields"]} == {"email": "read_only", "phone": None, "note": "hidden"}
+    assert {f["name"]: f["level"] for f in ent["fields"]} == {"email": "read_only", "phone": None, "note": "hidden", "credit": None}
     assert "note" not in await card(http, "pia")
 
 
@@ -472,7 +498,7 @@ async def test_a_clone_copies_the_levels(app, http):
     assert r.status_code in (200, 201), r.text
     r = await http.get(f"{P}/identity/roles/{r.json()['id']}/access", headers=who("ava"))
     ent = next(e for m in r.json()["modules"] for e in m["entities"] if e["record_type"] == T)
-    assert {f["name"]: f["level"] for f in ent["fields"]} == {"email": None, "phone": "masked", "note": "hidden"}
+    assert {f["name"]: f["level"] for f in ent["fields"]} == {"email": None, "phone": "masked", "note": "hidden", "credit": None}
 
 
 # ── granting (§6.2) and Login-as (§4.8, F4) ──────────────────────────────────

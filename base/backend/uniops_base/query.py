@@ -102,6 +102,9 @@ class Total(BaseModel):
     currency: str | None = None
     count: int
     sums: dict[str, str]  # field → sum as text (no float rounding on the way)
+    # field → why it is not summed for this person (a masked or sensitive field: a sum would tell its values apart).
+    # A field hidden from them is simply absent, as a field the list does not have (P1.4 §4.3).
+    withheld: dict[str, str] | None = None
 
 
 class Group(BaseModel):

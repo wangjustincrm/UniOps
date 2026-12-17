@@ -49,6 +49,8 @@ from uniops_base.query import (  # noqa: F401 — FilterRule, parse_bool re-expo
 T = TypeVar("T")
 MAX_SUGGESTIONS = 20
 OTHER = "Other"
+# A total withheld from a person who sees the field masked (P1.4 §4.3), as the footer says it.
+TOTAL_WITHHELD = "Not totalled: you see this field only in part"
 
 
 def _tree_key(model: type) -> str:
@@ -279,25 +281,37 @@ class Repository(Generic[T]):
         return [str(r[0]) for r in rows]
 
     # ── totals (the list footer) ─────────────────────────────────────────────
-    def _sum_columns(self) -> tuple[Any, list[Any]]:
-        cur = self.sortable[self.sum_currency] if self.sum_currency else None
-        return cur, [func.sum(self.sortable[f]) for f in self.totalled]
+    def _summed(self) -> tuple[tuple[str, ...], dict[str, str]]:
+        """What this person's totals add up, and what they withhold (P1.4 §4.3): a field hidden from them is not
+        summed and not named; a masked or sensitive one is not summed either (a sum over a few rows tells their
+        values), and is said so in words."""
+        plan = self._plan()
+        gone, whole = hidden(plan), whole_value_only(self.model, plan)
+        kept = tuple(f for f in self.totalled if f not in gone and f not in whole)
+        withheld = {f: TOTAL_WITHHELD for f in self.totalled if f in whole and f not in gone}
+        return kept, withheld
 
-    def _total_of(self, currency: Any, count: int, sums: Sequence[Any]) -> Total:
-        return Total(currency=currency, count=count,
-                     sums={f: str(v if v is not None else 0) for f, v in zip(self.totalled, sums)})
+    def _sum_columns(self, fields: Sequence[str]) -> tuple[Any, list[Any]]:
+        cur = self.sortable[self.sum_currency] if self.sum_currency else None
+        return cur, [func.sum(self.sortable[f]) for f in fields]
+
+    @staticmethod
+    def _total_of(fields: Sequence[str], withheld: dict[str, str], currency: Any, count: int, sums: Sequence[Any]) -> Total:
+        return Total(currency=currency, count=count, withheld=withheld or None,
+                     sums={f: str(v if v is not None else 0) for f, v in zip(fields, sums)})
 
     async def _totals(self, q: Select) -> list[Total]:
         """The summable fields' sums over the whole filtered result, per currency."""
-        cur, sums = self._sum_columns()
+        fields, withheld = self._summed()
+        cur, sums = self._sum_columns(fields)
         cols = [cur] if cur is not None else []
         tq = self._only(q, *cols, func.count(), *sums).order_by(None)
         if cur is not None:
             tq = tq.group_by(cur).order_by(cur.asc().nulls_last())
         rows = (await self.session.execute(tq)).all()
         if cur is None:
-            return [self._total_of(None, r[0], r[1:]) for r in rows if r[0]]
-        return [self._total_of(r[0], r[1], r[2:]) for r in rows]
+            return [self._total_of(fields, withheld, None, r[0], r[1:]) for r in rows if r[0]]
+        return [self._total_of(fields, withheld, r[0], r[1], r[2:]) for r in rows]
 
     # ── grouping (design §13.19) ─────────────────────────────────────────────
     def _group_order(self, spec: QuerySpec) -> list[tuple[Any, Any]]:
@@ -328,7 +342,8 @@ class Repository(Generic[T]):
 
     async def _group_totals(self, q: Select, cols: list[Any], groups: list[Group]) -> None:
         """Each group's sums, per currency (one more GROUP BY over the same rows)."""
-        cur, sums = self._sum_columns()
+        fields, withheld = self._summed()
+        cur, sums = self._sum_columns(fields)
         by = [*cols, *([cur] if cur is not None else [])]
         rows = (await self.session.execute(
             self._only(q, *by, func.count(), *sums).group_by(*by)
@@ -341,7 +356,7 @@ class Repository(Generic[T]):
                 continue
             currency = r[n] if cur is not None else None
             rest = r[n + (1 if cur is not None else 0):]
-            g.totals = [*(g.totals or []), self._total_of(currency, rest[0], rest[1:])]
+            g.totals = [*(g.totals or []), self._total_of(fields, withheld, currency, rest[0], rest[1:])]
 
     async def add(self, entity: T) -> T:
         self.session.add(entity)
