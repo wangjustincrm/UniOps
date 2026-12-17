@@ -49,6 +49,7 @@ from uniops_base.repository import Repository, _humanise
 from uniops_base.resource import ResolvedResource, Resource, resolve
 from uniops_base.sensitive import (MaskedRead, mask_change, mask_paths, meta_of, register_parameters,
                                    reveal_permission_of, reveal_value, sensitive_of)
+from uniops_base.table_settings import effective_settings, settings_capability
 from uniops_base.uow import Savepoint
 
 T = TypeVar("T")
@@ -443,6 +444,8 @@ class ReadOnlyService(Service, Generic[T, R]):
                 "views": [{**v, "state": for_person(v["state"], gone, whole)}
                           for v in (p.as_dict() for p in repo.presets)],
                 "groups": repo.group_labels(), "relative_dates": relative_dates(),
+                # How the list behaves for everyone (table_settings.py): the saved override, else the code default.
+                "table_settings": await effective_settings(self.uow, type(self)),
                 "capabilities": await self.capabilities(), "refs": await self.ref_access(), **await self._sensitive_meta()}
 
     async def _sensitive_meta(self) -> dict[str, Any]:
@@ -474,6 +477,8 @@ class ReadOnlyService(Service, Generic[T, R]):
             "attachments": {"type": kind.entity_type, "allowed": await may(self.uow, kind.change), "max_bytes": kind.max_bytes,
                             "extensions": list(kind.extensions)} if (kind := res.attachments) is not None else None,
             "suggest": res.suggest and bool(self.repo_cls.suggestable),
+            # Whether this person may change the list's table settings (None: the list has no store for them).
+            "table_settings": await settings_capability(self.uow, type(self)),
             "files": [{"path": f.path, "media_type": f.media_type, "over": f.over,
                        "allowed": await may(self.uow, f.permission) if f.permission else True} for f in res.files],
             "actions": [{"id": a.id, "allowed": await may(self.uow, a.permission), "label": a.label, "bulk": a.bulk,

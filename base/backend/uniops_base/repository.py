@@ -135,6 +135,9 @@ class Repository(Generic[T]):
     # not exist — /meta leaves it out, and a query naming it (filter, scope, sort, group) is refused as an unknown
     # field, as one that is not there. Its holders use it as any other. Never for the system actor (`may`).
     gated: ClassVar[Mapping[str, str]] = {}
+    # The list's table settings in code (table_settings.py): e.g. which rows are "in progress", so a page showing them
+    # reads itself again until the work ends. None: nothing live. An administrator's saved override wins.
+    table_settings: ClassVar[Mapping[str, Any] | None] = None
 
     def __init_subclass__(cls, **kw: Any) -> None:
         super().__init_subclass__(**kw)
@@ -148,6 +151,12 @@ class Repository(Generic[T]):
         missing = [n for n in cls.suggestable if n not in cls.filterable]
         if missing:
             raise TypeError(f"{cls.__name__}.suggestable: not filterable: {missing}")
+        if cls.__dict__.get("table_settings") is not None:  # filterable, ops and enum values; in-row: a guard test
+            from uniops_base.table_settings import check_doc
+            try:
+                cls.table_settings = check_doc(cls.table_settings, cls)
+            except InvalidInput as e:
+                raise TypeError(f"{cls.__name__}.table_settings: {e.message}") from e
         if cls.money_fields and not (cls.money_currency or cls.sum_currency):
             raise TypeError(f"{cls.__name__}.money_fields: no currency field (money_currency or sum_currency)")
         if cls.money_fields and cls.sum_currency is None:

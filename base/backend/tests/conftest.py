@@ -17,6 +17,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from uniops_base.db import CONNECT_ARGS, SESSION_OPTIONS
 from uniops_base.security_log import SecurityLogRecordMixin
+from uniops_base.table_settings import TableSettingsMixin
 from uniops_base.audit import AuditRecordMixin, AuditTrail
 from uniops_base.entities import Audited, CreationAudited, Deactivatable, Entity, SoftDeletable, Versioned
 from uniops_base.jobs import RunRecordMixin
@@ -100,6 +101,11 @@ class OutboxRow(OutboxRecordMixin, PTBase):
 
 class SecurityRow(SecurityLogRecordMixin, PTBase):
     __tablename__ = "pt_security_log"
+
+
+class TableSettingRow(TableSettingsMixin, PTBase):
+    __tablename__ = "pt_table_settings"
+    __table_args__ = (sa.UniqueConstraint("resource", name="uq_pt_table_settings_resource"),)
 
 
 class RunRow(RunRecordMixin, PTBase):

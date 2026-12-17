@@ -69,7 +69,8 @@ async def test_meta_says_what_the_list_offers_and_whether_this_person_may(uow_fa
     async with uow_factory(RW) as u:
         m = await svc(u).meta()
         assert m["capabilities"] == {"create": {"allowed": True, "reason": None},  # P1.4 slice 2
-                                     "export": {"allowed": True, "computed": [{"id": "shout", "label": "Shout"}]}, "history": False, "attachments": None, "files": [], "suggest": False, "actions": []}
+                                     "export": {"allowed": True, "computed": [{"id": "shout", "label": "Shout"}]}, "history": False, "attachments": None, "files": [], "suggest": False, "actions": [],
+                                     "table_settings": None}  # no store for this list
     async with uow_factory(actor_with("pt.read")) as u:
         assert (await svc(u).meta())["capabilities"]["export"]["allowed"] is False
         with pytest.raises(PermissionDenied):
