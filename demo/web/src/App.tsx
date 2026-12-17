@@ -7,6 +7,7 @@ import ContactsPage from './contacts/ContactsPage'
 import HomePage from './HomePage'
 import { Gallery } from './gallery/Gallery'
 import { currentNetwork, NETWORKS, pickNetwork, type DemoNetwork } from './devNetwork'
+import { currentPerson, devPeople, keepImpersonation, pickPerson, setDevMode, type DevPerson } from './devPerson'
 
 // The frame: a new one (every tab, kept-alive page and cached answer dropped) whenever whom the requests act as
 // changes (a Login-as started or ended, here or in another tab, or a network picked): App keys the shell on it.
@@ -14,8 +15,9 @@ const FRAME_EVENT = 'demo-frame'
 const newFrame = () => window.dispatchEvent(new Event(FRAME_EVENT))
 
 // A Login-as session the server ended (Back elsewhere, expired, rights changed): the app reads everything again as the
-// real person and the banner goes (Login-as rides on the sign-in session: nothing to forget here).
-const ended = (e: unknown) => { if (businessErrorOf(e)?.code === 'impersonation.ended') newFrame() }
+// real person and the banner goes (with the sign-in, Login-as rides on the session; with the dev header, the page
+// forgets the session it sent).
+const ended = (e: unknown) => { if (businessErrorOf(e)?.code === 'impersonation.ended') { keepImpersonation(null); newFrame() } }
 
 const queryClient: QueryClient = new QueryClient({
   // Window focus refetches only failed queries (base-ui shell/recoverFailedQueries). A 401 is never retried: the
@@ -58,7 +60,7 @@ function AuditLogScreen() {
  *  they may open: ux §7 M3), not from the administrator's screen they no longer may hold. */
 function UsersScreen() {
   const navigate = useNavigate()
-  return <UsersPage client={identity} onLoginAs={() => { navigate('/'); newFrame() }} />
+  return <UsersPage client={identity} onLoginAs={(s) => { keepImpersonation(s.session_id); navigate('/'); newFrame() }} />
 }
 
 /** The demo's pages, declared once: the shell builds the menu, the routes and the tabs from them. */
@@ -94,22 +96,50 @@ function NetworkPicker({ value, onPick }: { value: DemoNetwork; onPick: (n: Demo
   )
 }
 
+/** DEV ONLY, until the UniOps provider exists: who the requests act as, with the dev header (devPerson.ts). Shown
+ *  only where the server lists its people (GET /dev/people). */
+function PersonPicker({ people, value, onPick }: { people: DevPerson[]; value: string | null; onPick: (login: string) => void }) {
+  return (
+    <Cluster gap={2} size="sm">
+      <Text tone="muted" title="Demo only: no password; the server acts as the person you pick, with their roles.">
+        Signed in as (demo only)
+      </Text>
+      <Select aria-label="Signed in as (demo only)" value={value} placeholder="Pick a person" className="w-full sm:w-72"
+        onChange={(v) => { if (v) onPick(v) }}
+        options={people.map((p) => ({ value: p.login, label: p.name }))} />
+    </Cluster>
+  )
+}
+
 // Where the demo's people and their passwords are, for the screens before signing in.
 const PEOPLE_HINT = 'This is a demo: ask the person who runs it which sign-in to use (they are listed on the demo machine, in .devstack/users.txt).'
 
-function Shell({ network, onNetwork }: { network: DemoNetwork; onNetwork: (n: DemoNetwork) => void }) {
+function Shell({ network, onNetwork, people, person, onPerson }: {
+  network: DemoNetwork; onNetwork: (n: DemoNetwork) => void
+  people: DevPerson[] | null | undefined; person: string | null; onPerson: (login: string | null) => void
+}) {
   const state = useSessionState(session)
   const failedPage = window.location.pathname === '/auth/failed'  // where the server sends a failed sign-in (§6.5)
-  const reading = !failedPage && (state === 'unknown' || state === 'signed_in')  // the app reads only while signed in
+  const reading = people !== undefined && (people ? person !== null : !failedPage)
+    && (state === 'unknown' || state === 'signed_in')  // the app reads only while signed in
   const me = useQuery({
     queryKey: ['me', network], enabled: reading,
     queryFn: async () => { const m = await api.get<Me>('/me'); session.set('signed_in'); return m },
   })
-  const header = me.data?.network?.override ? <NetworkPicker value={network} onPick={onNetwork} /> : null
+  const netPicker = me.data?.network?.override ? <NetworkPicker value={network} onPick={onNetwork} /> : null
+  const personPicker = people ? <PersonPicker people={people} value={person} onPick={onPerson} /> : null
+  const header = personPicker || netPicker ? <Cluster gap={4}>{personPicker}{netPicker}</Cluster> : null
   const seen = me.data?.network
   const where = seen ? `${seen.ip ?? 'unknown address'} · ${seen.zones.length ? seen.zones.join(', ') : 'no network zone'}` : null
-  const signedOut = failedPage ? signInFailedAccess() : sessionAccess(state, { appName: 'the UniOps Base demo', detail: PEOPLE_HINT })
-  const access: ShellAccess = signedOut
+  // With the dev header: nobody picked yet, or the one picked refused (deactivated, gone): the picker, no "Sign in".
+  const devBlocked: ShellAccess | null = !people ? null
+    : person === null ? { status: 'blocked', title: 'UniOps Base demo: choose who you are to try it.', detail: personPicker }
+      : state === 'inactive' ? { status: 'blocked', title: 'This person is deactivated: pick another.', detail: personPicker }
+        : state !== 'unknown' && state !== 'signed_in' ? { status: 'blocked', title: 'This person cannot sign in: pick another.', detail: personPicker }
+          : null
+  const signedOut = people ? devBlocked
+    : failedPage ? signInFailedAccess() : sessionAccess(state, { appName: 'the UniOps Base demo', detail: PEOPLE_HINT })
+  const access: ShellAccess = people === undefined ? { status: 'loading' } : signedOut
     ?? (me.isPending ? { status: 'loading' }
       : me.isError ? { status: 'error', message: me.error.message, unreachable: me.error instanceof TypeError, retry: () => void me.refetch(), retrying: me.isFetching }
         : { status: 'ready', can: (k) => me.data.permissions.includes(k), whyNot: whyNotFromMe(me.data) })
@@ -140,21 +170,36 @@ function Shell({ network, onNetwork }: { network: DemoNetwork; onNetwork: (n: De
   const end = async () => {
     const target = mine.data?.target_id ?? null
     try { await identity.endImpersonation() } finally {
+      keepImpersonation(null)
       if (target) navigate(`/users/${target}`)
       newFrame()
     }
   }
   return (
     <AppShell appName="Base Demo" appId="demo" pages={PAGES} access={access} headerSlot={header}
-      banner={<ImpersonationBanner me={me.data} elsewhere={null} onEnd={end} />}
+      // with the dev header a Login-as is this tab's only: another tab of the person's says so and can end it
+      banner={<ImpersonationBanner me={me.data} elsewhere={people ? mine.data ?? null : null} onEnd={end} />}
       user={me.data ? { id: me.data.user_id, name: me.data.name, detail: <PersonDetail me={me.data} where={where} /> } : undefined}
-      userActions={me.data ? [{ label: 'Sign out', onSelect: () => { void signOut(session).finally(() => queryClient.clear()) } }] : undefined}
-      noAccessHint={header ? <>Pick another network: {header}</> : undefined} />
+      userActions={me.data ? [{ label: 'Sign out', onSelect: people ? () => onPerson(null)
+        : () => { void signOut(session).finally(() => queryClient.clear()) } }] : undefined}
+      noAccessHint={header ? <>Pick another {personPicker ? 'person or network' : 'network'}: {header}</> : undefined} />
   )
 }
 
 export default function App() {
   const [network, setNetwork] = useState<DemoNetwork>(currentNetwork)
+  // With the dev header: another person (or none) is a new frame, read from the start as them.
+  const [person, setPerson] = useState<string | null>(currentPerson)
+  const pick = (login: string | null) => { pickPerson(login); session.set('unknown'); queryClient.clear(); setPerson(login) }
+  // The dev header or the sign-in, asked once before anything else (a list: the dev header; else the sign-in).
+  // (a failed sign-in's page is the sign-in's: nothing asked)
+  const [people, setPeople] = useState<DevPerson[] | null | undefined>(() => (window.location.pathname === '/auth/failed' ? null : undefined))
+  useEffect(() => {
+    if (people !== undefined) return
+    let live = true
+    void devPeople().then((p) => { if (live) { setDevMode(p !== null); setPeople(p) } })
+    return () => { live = false }
+  }, [people])
   // Another address: everything read again from there (a new frame).
   const pickNet = (n: DemoNetwork) => { pickNetwork(n); queryClient.clear(); setNetwork(n) }
   // A Login-as started or ended (here, in another tab, or by the server): a new frame, everything read again as
@@ -174,7 +219,7 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
         <BrowserRouter>
-          <Shell key={`${network}#${frame}`} network={network} onNetwork={pickNet} />
+          <Shell key={`${person ?? ''}@${network}#${frame}`} network={network} onNetwork={pickNet} people={people} person={person} onPerson={pick} />
         </BrowserRouter>
         <AskHost />
       </ToastProvider>

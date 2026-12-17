@@ -34,6 +34,7 @@ function server() {
     const path = url.pathname.replace(/^\/api\/v1/, '')
     calls.push({ method, path, kind: h.get('X-Request-Kind'), ip: h.get('X-Demo-Client-IP') })
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+    if (path === '/dev/people') return json({ error: { code: 'not_found', message: 'Not Found' } }, 404)  // the sign-in
     if (path === '/auth/logout') { signedIn = false; live = false; return new Response(null, { status: 204 }) }
     if (!signedIn) return json({ error: { code: refusal, message: 'no' } }, 401)
     if (path === '/me') { const m = live ? CAL : IVY; return json({ ...m, network: { ...m.network, override } }) }
@@ -61,7 +62,7 @@ it('the first visit: one link to the sign-in, back to this page, and nothing els
   render(<App />)
   expect(await screen.findByText('Sign in to use the UniOps Base demo.')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/auth/login?return_to=%2Fcontacts%2F7')
-  expect(calls.map((c) => c.path)).toEqual(['/me'])  // one question, no retry
+  expect(calls.map((c) => c.path)).toEqual(['/dev/people', '/me'])  // the sign-in's or the dev header's, then one question, no retry
 })
 
 it('§6 item 6, the loop\'s shape: a session that ends while every API answers 401 settles on "signed out", with no navigation', async () => {

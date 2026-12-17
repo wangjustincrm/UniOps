@@ -277,3 +277,10 @@ async def test_the_security_log_has_a_failed_sign_in_and_a_sign_out(stack):
     async with stack.app.session_factory() as s:
         actions = list((await s.execute(sa.select(DemoSecurityLog.action).order_by(DemoSecurityLog.id))).scalars())
     assert actions == ["login_failed", "login_succeeded", "logout"]
+
+
+async def test_with_the_sign_in_there_is_no_people_list(stack):
+    """The dev header's people list (dev_identity.py) is not mounted with the sign-in: nobody is listed unasked."""
+    async with stack.browser() as http:
+        assert (await http.get("/api/v1/dev/people")).status_code == 404  # deny
+        assert (await http.get("/auth/login")).status_code == 302  # the sign-in itself is there

@@ -183,3 +183,14 @@ async def test_login_as_acts_as_the_target_and_says_who_really_did_it(http, demo
     assert (await http.post("/identity/impersonation/end", headers=session)).json() == {"ended": 1}
     assert (await http.get("/me", headers=session)).status_code == 409  # the banner goes
     assert (await http.get("/me", headers=as_("ivy"))).json()["name"] == "Ivy Impersonator"
+
+
+async def test_the_dev_header_lists_the_active_people_with_no_sign_in_and_drops_a_deactivated_one(http, demo):
+    """GET /dev/people (the page's picker, dev header only): no X-Demo-User needed; a deactivated person goes."""
+    r = await http.get("/dev/people")  # admit: no header, no session
+    assert r.status_code == 200
+    people = {p["login"]: p["name"] for p in r.json()}
+    assert people["ava"] == "Ava Admin" and people["nia"] == "Nia Nobody" and len(people) == 11
+    nia = await _id(demo, User, User.login, "nia")
+    assert (await http.post(f"/identity/users/{nia}/deactivate", headers=as_("ava"))).status_code == 200
+    assert "nia" not in {p["login"] for p in (await http.get("/dev/people")).json()}  # deny: no longer offered

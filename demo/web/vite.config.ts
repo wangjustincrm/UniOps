@@ -5,8 +5,8 @@ import tailwindcss from '@tailwindcss/vite'
 
 // The base UI and the shell are served as live source (not pre-bundled), as Sales serves the shell.
 // /api and /auth go to the demo backend (DEMO_API_URL), so the page, the API and the sign-in's cookies share one
-// origin; /auth/failed is the page's own screen (P1.3 §6.5). DEMO_TLS_DIR (dev.sh --dev): https with dev.sh's
-// throw-away certificate (the __Host- cookies need it).
+// origin; /auth/failed is the page's own screen (P1.3 §6.5). DEMO_TLS_DIR: https with a certificate there (the
+// sign-in's __Host- cookies need it; dev.sh's dev header does not set it).
 const tls = process.env.DEMO_TLS_DIR
 const api = process.env.DEMO_API_URL ?? 'http://localhost:8799'
 export default defineConfig({

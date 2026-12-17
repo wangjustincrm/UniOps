@@ -6,8 +6,9 @@ may do comes from the base's identity (roles and grants in the database); who th
   printed), DEMO_BASE_URL (the page's https origin), DEMO_OIDC_CA_FILE (dev.sh's throw-away CA) and
   DEMO_SESSION_IDLE_SECONDS / DEMO_SESSION_ABSOLUTE_SECONDS (1800 / 43200). The /auth/* routes are mounted at the
   root (DemoApp.create).
-- else DEMO_DEV_IDENTITY=1: the X-Demo-User header (dev_identity.py), the tests' only (dev.sh signs in through
-  Dex). Neither set: the app refuses to start.
+- else DEMO_DEV_IDENTITY=1: the X-Demo-User header (dev_identity.py), the tests' and dev.sh's until the UniOps
+  provider exists (docs/design/identity-provider.md); GET /api/v1/dev/people lists whom the page may pick. Neither
+  set: the app refuses to start.
 - X-Demo-Client-IP (the page's "Network (demo)" picker) counts with the dev header, and with the sign-in only when
   DEMO_FAKE_CLIENT_IP=1.
 
@@ -90,8 +91,10 @@ def build(database_url: str | None = None, environ: Mapping[str, str] | None = N
     # and the address a session keeps
     fake_ip = not oidc or env.get("DEMO_FAKE_CLIENT_IP") == "1"
     network = ZoneResolver.from_env(env, peer_override=demo_client_ip if fake_ip else None)
+    # the dev header: its people list, for the page's picker (no sign-in: dev only)
+    modules = MODULES if oidc else [*MODULES, ModuleDef(name="dev", app_routers=(lambda _a: sign_in.people_router(),))]
     app = DemoApp(name="demo", database_url=database_url or env["DEMO_DATABASE_URL"], audit_model=AuditRecord,
-                  modules=MODULES, actor=sign_in.current_actor, grants=identity.grants, roles=identity.role_names,
+                  modules=modules, actor=sign_in.current_actor, grants=identity.grants, roles=identity.role_names,
                   network=network, environ=env)  # IDENTITY_IMPERSONATION (Login-as) from the same environment: on only where it says
     if oidc:
         sign_in.bind(app)

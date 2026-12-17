@@ -4,38 +4,30 @@
 #   api       the demo backend in a python:3.12 container, 127.0.0.1:${DEMO_API_PORT:-8799}
 #   web       the normal path: a vite build of demo/web served by nginx:alpine (udemo-dev-static, nginx.dev.conf) on
 #             :${DEMO_WEB_PORT:-5198}, /api proxied to the api; the build lives in .devstack/web (ignored by git)
-#   --dev     instead of the static web: the Vite dev server (udemo-dev-web) on :${DEMO_DEV_PORT:-5199}, also https
+#   --dev     instead of the static web: the Vite dev server (udemo-dev-web) on :${DEMO_DEV_PORT:-5199}
 #   sync      after a change in base/web: copies it into web/node_modules (npm installs a copy, as with the shell, and
 #             does not refresh it), then rebuilds and swaps the new build in at once (static), or restarts Vite (--dev)
-#   down      removes every container of the stack (static and dev web, api, Dex, database) and its network
+#   down      removes every container of the stack (static and dev web, api, database) and its network
 # Synthetic data only; never point it at a real database.
 # Network zones (P1.1b §10): PLACEHOLDERS, not the office's ranges — "intranet" is DEMO_NETWORK_ZONES (default
 # intranet=10.10.0.0/16) and the trusted proxy is this stack's docker network (nginx, or Vite, sets the browser's
 # address in X-Forwarded-For; the api believes it from that network only).
-# The page's "Network (demo)" picker fakes the address (X-Demo-Client-IP) or leaves the real one: on here
-# (DEMO_FAKE_CLIENT_IP=1, a demo-only setting the page says it is; DEMO_FAKE_CLIENT_IP=0 turns it off). The api honours
-# it nowhere else, and the page shows no picker where it is not honoured.
+# The page's "Network (demo)" picker fakes the address (X-Demo-Client-IP) or leaves the real one: the api honours it
+# with the dev header (and with a sign-in only when DEMO_FAKE_CLIENT_IP=1), and the page shows no picker elsewhere.
 # Login-as (P1.1b slice 4) is on here (IDENTITY_IMPERSONATION=1): demo only, off wherever the environment says nothing.
-# Sign-in through Dex (P1.3): the people sign in with a password (the dev header X-Demo-User is the tests' only):
-#   - a throw-away CA and a server certificate for the host address (.devstack/tls; ca.crt is the one to trust), valid
-#     90 days, made again when it is near the end or the address changes;
-#   - the web (nginx, or Vite with --dev) serves https and proxies /auth/ to the api (but /auth/failed, the page's own
-#     screen); Dex serves https on
-#     :${DEMO_DEX_PORT:-5197} at https://<host>:<port>/dex, with every seeded person as a static user (demo_app/dex.py);
-#   - the passwords are made once into .devstack/users.txt and the client secret into .devstack/oidc.secret (mode 600,
-#     never printed); the seed binds each person to their Dex subject;
-#   - the api joins Docker's default bridge as its gateway too: this host's firewall lets a container reach the host
-#     address (the issuer, the same URL the browser uses) from the default bridge only (platform-core's dev.sh).
+# Who signs in: DEV ONLY, the dev header (DEMO_DEV_IDENTITY=1) until the UniOps provider exists
+# (docs/design/identity-provider.md): the page lists the people (GET /api/v1/dev/people) and sends the one picked in
+# X-Demo-User, with no password, over plain http. The sign-in through Dex (P1.3 slices 2–3) is gone from here: the
+# user chose UniOps' own provider over Dex (12-17); the base's OIDC client and its tests stay, and the provider brings
+# its own stack setup. The Dex wiring is in git (2d23e86d3:demo/dev.sh).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BASE="$(cd "$HERE/../base/backend" && pwd)"
 STATE="$HERE/.devstack"; mkdir -p "$STATE"
 NET=udemo-dev; PG=udemo-dev-pg; API=udemo-dev-api; WEB=udemo-dev-web; STATIC=udemo-dev-static; VOL=udemo-dev-pgdata
-DEX=udemo-dev-dex
+DEX=udemo-dev-dex  # a Dex container a stack before 12-17 started: removed by down
 SHOWN=""; API_PORT="${DEMO_API_PORT:-8799}"; WEB_PORT="${DEMO_WEB_PORT:-5198}"; DEV_PORT="${DEMO_DEV_PORT:-5199}"
-FAKE_IP="${DEMO_FAKE_CLIENT_IP:-1}"; HOST="${DEMO_HOST:-$(hostname -I | awk '{print $1}')}"; DEX_PORT="${DEMO_DEX_PORT:-5197}"
-ISSUER="https://$HOST:$DEX_PORT/dex"; CLIENT_ID=udemo; TLS="$STATE/tls"
-rand() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
+HOST="${DEMO_HOST:-$(hostname -I | awk '{print $1}')}"
 DIST="$STATE/web"  # builds: dist-<time>/, and `current` -> the one served
 
 stop_web() {
@@ -71,9 +63,9 @@ start_dev_web() {
   # In a container like the api: a port Docker publishes is reachable from the office network (the host's firewall
   # stops a port a host process opens). node:22-slim = the host's Node and glibc, so node_modules' native parts load.
   docker run -d --name "$WEB" --network "$NET" --user "$(id -u):$(id -g)" -p "$DEV_PORT:$DEV_PORT" \
-    -e HOME=/tmp -e DEMO_API_URL="http://$API:8000" -e DEMO_WEB_PORT="$DEV_PORT" -e DEMO_TLS_DIR=/tls -v "$TLS:/tls:ro" \
+    -e HOME=/tmp -e DEMO_API_URL="http://$API:8000" -e DEMO_WEB_PORT="$DEV_PORT" \
     -v "$HERE/web:/web" -w /web node:22-slim node_modules/.bin/vite >/dev/null
-  timeout 60 bash -c "until curl -sf --cacert '$TLS/ca.crt' -o /dev/null https://$HOST:$DEV_PORT/; do sleep 0.5; done" || { docker logs --tail 20 "$WEB"; exit 1; }
+  timeout 60 bash -c "until curl -sf -o /dev/null http://127.0.0.1:$DEV_PORT/; do sleep 0.5; done" || { docker logs --tail 20 "$WEB"; exit 1; }
   SHOWN="$DEV_PORT"
 }
 
@@ -94,20 +86,17 @@ start_static_web() {
   stop_web
   # (\r: a checkout with core.autocrlf gives the .conf CRLF endings)
   sed -e 's/\r$//' -e "s/__PORT__/$WEB_PORT/" -e "s/__API__/$API/" "$HERE/nginx.dev.conf" > "$STATE/nginx.conf"
-  docker run -d --name "$STATIC" --network "$NET" -p "$WEB_PORT:$WEB_PORT" -v "$TLS:/tls:ro" \
+  docker run -d --name "$STATIC" --network "$NET" -p "$WEB_PORT:$WEB_PORT" \
     -v "$STATE/nginx.conf:/etc/nginx/conf.d/default.conf:ro" -v "$DIST:/srv/web:ro" nginx:alpine >/dev/null
-  local url="https://$HOST:$WEB_PORT"
-  timeout 30 bash -c "until curl -sf --cacert '$TLS/ca.crt' -o /dev/null $url/; do sleep 0.5; done" || { docker logs --tail 20 "$STATIC"; exit 1; }
+  timeout 30 bash -c "until curl -sf -o /dev/null http://127.0.0.1:$WEB_PORT/; do sleep 0.5; done" || { docker logs --tail 20 "$STATIC"; exit 1; }
   SHOWN="$WEB_PORT"
 }
 
-# Through the web's proxy, the api starts a sign-in: a redirect to the issuer (so it read the discovery from Dex). The
-# browser's address behind the proxy is the api's test (tests/test_sign_in.py): there is no header to name a person.
-check_sign_in() {
-  local url="https://$HOST:$SHOWN" to
-  to="$(curl -s --cacert "$TLS/ca.crt" -o /dev/null -w '%{redirect_url}' "$url/auth/login")"
-  case "$to" in "$ISSUER/auth?"*) ;; *) echo "[dev.sh] $url/auth/login did not go to $ISSUER (got '${to%%\?*}')" >&2
-    docker logs --tail 20 "$API"; exit 1 ;; esac
+# Through the web's proxy, the api lists its people (the page's picker): the dev header is what the page will use.
+check_people() {
+  local url="http://127.0.0.1:$SHOWN/api/v1/dev/people" got
+  got="$(curl -sf "$url" | python3 -I -c 'import json, sys; print(len(json.load(sys.stdin)))' || true)"
+  [ "${got:-0}" -gt 0 ] || { echo "[dev.sh] $url listed nobody" >&2; docker logs --tail 20 "$API"; exit 1; }
 }
 
 start_web() {
@@ -117,64 +106,6 @@ start_web() {
 # Which web runs now (sync rebuilds that one): --dev when the Vite container is there.
 current_mode() {
   docker inspect "$WEB" >/dev/null 2>&1 && echo --dev || echo ""
-}
-
-# A CA and a server certificate for the host address (platform-core's make_tls): kept while valid for a week more and
-# for this address; else made again (the CA key is deleted once it has signed: nothing more is ever signed).
-make_tls() {
-  if [ -f "$TLS/server.crt" ] && openssl x509 -in "$TLS/server.crt" -noout -checkend 604800 >/dev/null 2>&1 \
-     && openssl x509 -in "$TLS/server.crt" -noout -ext subjectAltName 2>/dev/null | grep -q "IP Address:$HOST\$"; then
-    return
-  fi
-  rm -rf "$TLS"; mkdir -m 700 -p "$TLS"
-  openssl req -x509 -newkey rsa:2048 -nodes -days 90 -keyout "$TLS/ca.key" -out "$TLS/ca.crt" \
-    -subj "/CN=udemo dev CA $(rand 3)" -addext "basicConstraints=critical,CA:TRUE" \
-    -addext "keyUsage=critical,keyCertSign,cRLSign" 2>/dev/null
-  openssl req -newkey rsa:2048 -nodes -keyout "$TLS/server.key" -out "$TLS/server.csr" -subj "/CN=$HOST" 2>/dev/null
-  printf 'subjectAltName=IP:%s\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n' \
-    "$HOST" > "$TLS/server.ext"
-  openssl x509 -req -in "$TLS/server.csr" -CA "$TLS/ca.crt" -CAkey "$TLS/ca.key" -CAcreateserial -days 90 \
-    -extfile "$TLS/server.ext" -out "$TLS/server.crt" 2>/dev/null
-  rm -f "$TLS/server.csr" "$TLS/server.ext" "$TLS/ca.srl" "$TLS/ca.key"
-  chmod 644 "$TLS/server.key" "$TLS/server.crt" "$TLS/ca.crt"   # read by Dex's and nginx's own users; the folder is 700
-}
-
-# Dex with every seeded person (demo_app/dex.py users): passwords made once (users.txt), hashed for Dex at each start.
-start_dex() {
-  chmod 700 "$STATE"   # the client secret and the passwords live here (the files Dex and nginx read are mounted)
-  make_tls
-  local people; people="$(python3 -I "$HERE/backend/demo_app/dex.py" users)"
-  (umask 077
-   [ -f "$STATE/oidc.secret" ] || rand 16 > "$STATE/oidc.secret"
-   [ -f "$STATE/users.txt" ] || while IFS=$'\t' read -r login email _; do
-     printf '%-6s %-22s %s\n' "$login" "$email" "$(rand 9)"; done <<<"$people" > "$STATE/users.txt")
-  local hashes
-  hashes="$(docker run --rm -i python:3.12-slim python -W ignore -c '
-import crypt, sys
-for line in sys.stdin:
-    login, email, password = line.split()
-    print(login, crypt.crypt(password, crypt.mksalt(crypt.METHOD_BLOWFISH, rounds=1 << 10)))' < "$STATE/users.txt")"
-  local secret; secret="$(cat "$STATE/oidc.secret")"
-  (umask 077; {
-    printf 'issuer: %s\nstorage:\n  type: memory\nweb:\n  https: 0.0.0.0:5556\n' "$ISSUER"
-    printf '  tlsCert: /etc/dex/tls/server.crt\n  tlsKey: /etc/dex/tls/server.key\n'
-    printf 'oauth2:\n  skipApprovalScreen: true\nenablePasswordDB: true\nstaticClients:\n'
-    printf '  - id: %s\n    name: UniOps base demo\n    secret: %s\n    redirectURIs:\n' "$CLIENT_ID" "$secret"
-    printf '      - https://%s:%s/auth/callback\n' "$HOST" "$WEB_PORT" "$HOST" "$DEV_PORT"
-    printf 'staticPasswords:\n'
-    while IFS=$'\t' read -r login email uid; do
-      printf '  - email: %s\n    username: %s\n    userID: %s\n    hash: "%s"\n' \
-        "$email" "$login" "$uid" "$(awk -v l="$login" '$1 == l {print $2}' <<<"$hashes")"
-    done <<<"$people"
-  } > "$STATE/dex.yaml")
-  chmod 644 "$STATE/dex.yaml"   # read by the Dex user in the container; .devstack stays the owner's
-  docker run -d --name "$DEX" --network "$NET" -p "$HOST:$DEX_PORT:5556" -v "$STATE/dex.yaml:/etc/dex/config.yaml:ro" \
-    -v "$TLS/server.crt:/etc/dex/tls/server.crt:ro" -v "$TLS/server.key:/etc/dex/tls/server.key:ro" \
-    ghcr.io/dexidp/dex:v2.41.1 dex serve /etc/dex/config.yaml >/dev/null
-  local got
-  got="$(timeout 30 bash -c "until curl -sf --cacert '$TLS/ca.crt' '$ISSUER/.well-known/openid-configuration'; do sleep 0.5; done" \
-         | python3 -I -c 'import json, sys; print(json.load(sys.stdin).get("issuer", ""))' || true)"
-  [ "$got" = "$ISSUER" ] || { echo "[dev.sh] Dex's discovery names '$got', not $ISSUER" >&2; docker logs --tail 20 "$DEX"; exit 1; }
 }
 
 up() {
@@ -195,29 +126,19 @@ up() {
     -v "$VOL:/var/lib/postgresql/data" postgres:15 >/dev/null
   timeout 90 bash -c "until docker exec '$PG' pg_isready -h 127.0.0.1 -U postgres -d base_demo -q; do sleep 0.5; done"
   export DEMO_DATABASE_URL="postgresql+asyncpg://postgres:${POSTGRES_PASSWORD}@${PG}:5432/base_demo"
-  start_dex
-  # the page's origin (Dex's redirect URI and the api's base URL): the static web's port, or Vite's with --dev
-  local web_port="$WEB_PORT"; [ "${1:-}" != "--dev" ] || web_port="$DEV_PORT"
-  export DEMO_SIGN_IN=oidc DEMO_OIDC_ISSUER="$ISSUER" DEMO_OIDC_CLIENT_ID="$CLIENT_ID" DEMO_OIDC_CLIENT_SECRET
-  export DEMO_BASE_URL="https://$HOST:$web_port" DEMO_FAKE_CLIENT_IP="$FAKE_IP"
-  DEMO_OIDC_CLIENT_SECRET="$(cat "$STATE/oidc.secret")"   # by name (-e VAR): the value never appears in argv
-  docker create --name "$API" --network "$NET" --user "$(id -u):$(id -g)" -p "127.0.0.1:$API_PORT:8000" \
-    -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PIP_NO_CACHE_DIR=1 -e DEMO_DATABASE_URL \
-    -e DEMO_SIGN_IN -e DEMO_OIDC_ISSUER -e DEMO_OIDC_CLIENT_ID -e DEMO_OIDC_CLIENT_SECRET -e DEMO_BASE_URL \
-    -e DEMO_OIDC_CA_FILE=/tls/ca.crt -v "$TLS:/tls:ro" -e DEMO_FAKE_CLIENT_IP \
+  # DEV ONLY: the dev header (no password); X-Demo-Client-IP counts with it (the page's network picker)
+  docker run -d --name "$API" --network "$NET" --user "$(id -u):$(id -g)" -p "127.0.0.1:$API_PORT:8000" \
+    -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PIP_NO_CACHE_DIR=1 -e DEMO_DATABASE_URL -e DEMO_DEV_IDENTITY=1 \
     -e NETWORK_ZONES -e TRUSTED_PROXIES -e IDENTITY_IMPERSONATION=1 \
     -e PYTHONPATH=/base:/work -v "$BASE:/base:ro" -v "$HERE/backend:/work" -w /work \
     python:3.12-slim bash scripts/in_container.sh --serve >/dev/null
-  # the issuer is the host's address (the browser's URL): reached through the default bridge (see the top)
-  docker network connect --gw-priority 1 bridge "$API"
-  docker start "$API" >/dev/null
   echo "[dev.sh] waiting for the api (the first start builds its venv)"
-  timeout 300 bash -c "until [ \"\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$API_PORT/auth/login)\" = 302 ]; do sleep 1; done" \
+  timeout 300 bash -c "until curl -sf -o /dev/null http://127.0.0.1:$API_PORT/api/v1/dev/people; do sleep 1; done" \
     || { docker logs --tail 40 "$API"; exit 1; }
   sync_base
   start_web "${1:-}"
-  check_sign_in
-  echo "[dev.sh] up: https://$HOST:$SHOWN/ (trust $TLS/ca.crt once; the people and their passwords: $STATE/users.txt)"
+  check_people
+  echo "[dev.sh] up: http://$HOST:$SHOWN/ (pick a person at the top: dev header, no password)"
 }
 
 status() {
