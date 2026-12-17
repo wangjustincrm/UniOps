@@ -10,7 +10,8 @@ What Authlib does not do our way, overridden here and pinned by tests:
 - `S256Only`: Authlib requires PKCE for public clients only, and takes a missing method as "plain". Every client here
   is confidential, and PKCE is required of each, with S256.
 - client authentication: `client_secret_basic` only, the secret compared in constant time over its SHA-256.
-- the ID token: RS256 with the key's `kid`, 5 minutes, and `sid` (the provider session) beside `auth_time` and `amr`.
+- the ID token: RS256 with the key's `kid`, 5 minutes, and `sid` (the provider session) beside `auth_time` and `amr`;
+  `sub` alone of the person's claims (name and e-mail from /userinfo).
 - the request and response adapters (Authlib's provider integrations are for Flask and Django only).
 - Authlib's logger held at INFO: at DEBUG it writes every issued token.
 """
@@ -266,7 +267,10 @@ class IdToken(OpenIDCode):
         return {**super().get_authorization_code_claims(authorization_code), "sid": authorization_code.sid}
 
     def generate_user_info(self, user: Person, scope: str) -> UserInfo:
-        return user_info(user, scope)
+        # The ID token names who signed in, nothing more: with an access token issued, the profile and email claims
+        # come from /userinfo (OIDC Core 5.4; the conformance run warned when the e-mail was in the ID token). The
+        # base's client reads only iss and sub from it.
+        return UserInfo({"sub": user.user_id})
 
 
 def user_info(user: Person, scope: str) -> UserInfo:

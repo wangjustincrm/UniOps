@@ -502,6 +502,8 @@ async def test_the_id_token_is_rs256_with_the_keys_kid_and_the_jwks_is_public_on
     assert claims["iss"] == ISSUER and claims["sub"] == str(cal) and claims["nonce"] == "no-1"
     assert claims["sid"] == sid and claims["amr"] == ["pwd"] and claims["exp"] - claims["iat"] == 300
     assert claims["auth_time"] == int(T0.timestamp()) and "role" not in claims and "roles" not in claims
+    # the person's claims come from /userinfo only (OIDC Core 5.4), even with the email and profile scopes
+    assert not {"email", "email_verified", "name"} & set(claims)
 
 
 def test_the_key_file_must_be_the_owners_only(tmp_path):
