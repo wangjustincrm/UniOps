@@ -19,6 +19,9 @@ sales_order_payments and sales_orders, nothing stored.
   settled gateway transaction that is no Shopify payment is a row of its own (no order), so the
   Exceptions view shows it; a Shopify Authorize.Net payment the gateway never settled, once the
   gateway's data covers its date, is an issue too.
+- A marketplace's transactions (Amazon, user 2026-12-17) are no Shopify payment: each names its order itself
+  (`order_id`, match "Order ID"), so it is a gateway row shown with its order and no issue; one whose order is not in
+  Sales is "In the gateway, not in Sales" — the one text for every gateway (the Method column names which).
 - Voided (review 2026-11-17): Shopify records a void as a sale plus a refund. The old Authorize.Net
   gateway marks the refund's authorization "…#void" (same id as the sale); with the new app the sale
   is matched to a voided gateway transaction, and a refund of the same amount on the order is its
@@ -37,7 +40,7 @@ from app.models.payments import OrderPayment
 from app.platform.clock import business_timezone
 
 ISSUES = ("Pending over 7 days", "Cancelled, not fully refunded", "Partially paid", "Failed on an open order",
-          "Paid, no payment", "Not settled in the gateway", "In the gateway, not in Shopify",
+          "Paid, no payment", "Not settled in the gateway", "In the gateway, not in Sales",
           "Details not available from the gateway", "Waiting for the gateway")
 # Shown, but not something Finance acts on (user 2026-11-19: "pending means nothing for us"): not in Exceptions.
 INFO_ISSUES = ("Waiting for the gateway",)
@@ -50,7 +53,7 @@ MATCHES = tuple(MATCH_WORDS.values())
 SETTLE_GRACE_DAYS = 3
 # The id of a gateway-only row: below every order's negative id.
 GATEWAY_ROW_OFFSET = 1_000_000_000
-METHODS = ("Authorize.Net", "PayPal", "AlphaPay", "Manual")
+METHODS = ("Authorize.Net", "PayPal", "AlphaPay", "Manual", "Amazon")
 KINDS = ("sale", "capture", "authorization", "refund", "void", "none")
 STATUSES = ("success", "pending", "failure", "error")
 SOURCES = ("Subscription", "One-off")
@@ -197,11 +200,12 @@ _NO_PAYMENT = (
 
 # A settled gateway transaction that is no Shopify payment (a sale typed in the gateway, a payment
 # Shopify does not show): a row of its own, so Finance sees all the money that was paid out.
+_OG = aliased(Order)  # the order a marketplace's transaction names itself (GatewayTransaction.order_id)
 _GATEWAY_ONLY = (
     select(
         (-(_T.id + GATEWAY_ROW_OFFSET)).label("id"), cast(null(), Integer).label("payment_row_id"),
-        cast(null(), Integer).label("order_id"), cast(null(), String).label("order_ref"), cast(null(), String).label("customer"),
-        false().label("customer_from_bill"),
+        _OG.id.label("order_id"), _OG.source_reference.label("order_ref"), _customer(_OG).label("customer"),
+        func.coalesce(_from_bill(_OG), false()).label("customer_from_bill"),
         case(*((_T.gateway == k, v) for k, v in LABELS.items()), else_=_T.gateway).label("method"),
         cast(null(), String).label("gateway"), _T.kind.label("kind"),
         literal("success").label("status"), _T.amount.label("amount"), _T.currency.label("currency"),
@@ -215,14 +219,14 @@ _GATEWAY_ONLY = (
         _local(func.coalesce(_T.submitted_at, _S.settled_at), "month").label("processed_month"),
         _T.external_id.label("gateway_ref"), cast(null(), String).label("shopify_payment_id"),
         cast(null(), String).label("order_source"), cast(null(), String).label("financial_status"),
-        literal(False).label("order_cancelled"), cast(null(), Numeric(14, 2)).label("discount"),
-        cast(null(), Numeric(14, 2)).label("shipping"), cast(null(), Numeric(14, 2)).label("order_total"),
+        func.coalesce(_OG.source_cancelled_at.is_not(None), False).label("order_cancelled"), _OG.discount.label("discount"),
+        _OG.shipping.label("shipping"), _OG.original_total.label("order_total"),
         literal(False).label("test"),
-        case((_T.details_read_at.is_(None), "Details not available from the gateway"),
-             else_="In the gateway, not in Shopify").label("issue"),
+        case((_OG.id.is_not(None), null()), (_T.details_read_at.is_(None), "Details not available from the gateway"),
+             else_="In the gateway, not in Sales").label("issue"),
         *_gateway_columns(_T, _S), literal(False).label("voided"),
     )
-    .select_from(_T).outerjoin(_S, _S.id == _T.settlement_id)
+    .select_from(_T).outerjoin(_S, _S.id == _T.settlement_id).outerjoin(_OG, _OG.id == _T.order_id)
     # Only once nothing better can come (its details were read and matching ran again): a first
     # history read shows no transaction here that a later pass will match.
     .where(_T.payment_row_id.is_(None), _T.settled.is_(True), _T.kind.in_(("sale", "refund")),

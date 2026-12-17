@@ -10,6 +10,9 @@ What a list shows (the rule, as SQL, is Order.payment_status_sql in models/invoi
   every captured payment is a gateway transaction (Authorize.Net / PayPal, as Payments matched it) that is in a closed
   settlement (PayPal: transferred to the bank, not "In PayPal balance"); its date and reference are the latest such
   settlement's. Undoing the manual mark falls back to this;
+- Settled also, for a marketplace partner's order (Amazon, settlement mode MARKETPLACE; user 2026-12-17): derived when
+  a sale of it is in a closed settlement of the marketplace (the settlement names the order itself); date and
+  reference are the latest such settlement's. No Waiting (there is no stage before it we read); otherwise as below;
 - Not needed: cancelled and never invoiced, or historical — unless a historical Shopify order's gateway says Settled or
   Waiting (user 2026-11-24: what the gateway proves is shown for the old orders too; nothing else is chased for them);
 - Not needed also: a Shopify order with nothing left to receive (net 0: fully refunded, or free);
@@ -46,15 +49,17 @@ def terms_days(terms: str | None) -> int | None:
 
 def payment_status(*, draft: bool, cancelled: bool, settled: bool, invoice_sent: bool, invoice_date: date | None,
                    terms: str | None, today: date, historical: bool = False, shopify: bool = False, net_zero: bool = False,
-                   captured: int = 0, other: int = 0, matched: int = 0, closed: int = 0) -> str | None:
+                   captured: int = 0, other: int = 0, matched: int = 0, closed: int = 0,
+                   marketplace_settled: bool = False) -> str | None:
     """The rule in Python (what the SQL does, for tests and the help). `settled`: the manual mark. For a Shopify order:
     its successful captured payments (`captured`), how many are not via our gateways (`other`), matched to a gateway
-    transaction (`matched`), and in a closed settlement (`closed`)."""
+    transaction (`matched`), and in a closed settlement (`closed`). `marketplace_settled`: a MARKETPLACE partner's order
+    with a sale in a closed settlement of the marketplace."""
     if settled:
         return SETTLED
     if draft:
         return None
-    if auto_settled(captured=captured, other=other, closed=closed):
+    if auto_settled(captured=captured, other=other, closed=closed) or marketplace_settled:
         return SETTLED
     if cancelled and not invoice_sent:
         return NOT_NEEDED

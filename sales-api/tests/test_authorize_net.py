@@ -275,7 +275,7 @@ async def test_a_pass_reads_batches_matches_payments_and_feeds_both_lists(env): 
                                                    "Shopify payment ID", "settledSuccessfully", "Visa")
     assert (by_ref["60010"].kind, by_ref["60010"].match_method) == ("refund", "Amount and time (probable)")
     only = by_ref["60005"]
-    assert (only.order_id, only.issue, only.sales_amount, only.kind) == (None, "In the gateway, not in Shopify", Decimal("40.00"), "sale")
+    assert (only.order_id, only.issue, only.sales_amount, only.kind) == (None, "In the gateway, not in Sales", Decimal("40.00"), "sale")
     [never] = [x for x in page.items if x.shopify_payment_id == "rNeverSettled123"]
     assert never.issue == "Not settled in the gateway"
     async with env.factory(OP) as u:
@@ -312,7 +312,7 @@ async def test_a_pass_reads_batches_matches_payments_and_feeds_both_lists(env): 
     assert (rows["902"].net_amount, rows["902"].matched_net, rows["902"].probable_count, rows["902"].issue) == (
         Decimal("-25.00"), Decimal("-25.00"), 1, None)
     assert rows["900"].issue is None and rows["900"].transaction_count == 0
-    assert [v["name"] for v in meta["views"]] == ["All", "By month", "Authorize.Net — by month", "PayPal — by month", "Needs a look"]
+    assert [v["name"] for v in meta["views"]] == ["All", "By month", "Authorize.Net — by month", "PayPal — by month", "Amazon — by month", "Needs a look"]
 
     # the PDFs: one deposit's statement, and the list as a report
     from tests.test_order_ref import pdf_text
@@ -321,7 +321,7 @@ async def test_a_pass_reads_batches_matches_payments_and_feeds_both_lists(env): 
         rname, rpdf = await SettlementRowService(u).report_pdf(QuerySpec(page_size=50))
     st, rp = pdf_text(spdf).decode("latin-1"), pdf_text(rpdf).decode("latin-1")
     assert sname == f"settlement-{b.id}.pdf" and spdf.startswith(b"%PDF")
-    assert "SETTLEMENT" in st and "STATEMENT" in st and f"Settlement {b.id}" in st and "901" in st and "60001" in st and "not in Shopify" in st
+    assert "SETTLEMENT" in st and "STATEMENT" in st and f"Settlement {b.id}" in st and "901" in st and "60001" in st and "not in Sales" in st
     assert "Shopify payment ID" in st and "340.00" in st and "300.00" in st and "40.00" in st
     assert rname == "settlements-2026-09-19-2026-10-04.pdf" and rpdf.startswith(b"%PDF")
     assert "SETTLEMENTS" in rp and "REPORT" in rp and "901" in rp and "902" in rp and "Authorize.Net" in rp and "Unmatched" in rp
@@ -417,7 +417,7 @@ async def test_voids_chargebacks_and_rows_only_once_their_details_are_read(env):
     assert (by["r5"].match_method, by["rVoidNewApp12345"].match_method) == ("Transaction ID", "Shopify payment ID")
     assert by["r5"].gateway_status == "voided"
     [only] = [x for x in pays if x.order_id is None]
-    assert (only.gateway_ref, only.issue) == ("70003", "In the gateway, not in Shopify")
+    assert (only.gateway_ref, only.issue) == ("70003", "In the gateway, not in Sales")
     assert (sets["910"].pending_count, sets["910"].unmatched_count) == (0, 1)
 
 
@@ -532,8 +532,8 @@ async def test_the_statement_names_the_order_of_a_refund_made_in_the_gateway(env
         _, pdf = await SettlementRowService(u).statement_pdf(b.id)
     st = pdf_text(pdf).decode("latin-1")
     assert (b.difference, b.unmatched_count) == (Decimal("-30.00"), 1)
-    assert "61002" in st and "SHOP-9311" in st and "not in Shopify" in st and "-30.00" in st
-    assert "are no Shopify payment" in st  # the note above the table
+    assert "61002" in st and "SHOP-9311" in st and "not in Sales" in st and "-30.00" in st
+    assert "are not in Sales" in st  # the note above the table
 
 
 def _row(i, cur, net, issue=None):

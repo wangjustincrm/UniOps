@@ -3,9 +3,10 @@ Authorize.Net settled batch — beside what Shopify says of the same money. A re
 sales_gateway_settlements, sales_gateway_transactions and sales_order_payments; nothing stored.
 
 - Sales / Refunds / Net: as the gateway counts them (its batch statistics).
-- Matched net: the Shopify payments matched to the batch's settled transactions (sales − refunds).
-- Difference: Net − Matched net. Zero when every settled transaction is a Shopify payment.
-- Unmatched: settled transactions not matched to a Shopify payment once their details were read
+- Matched net: the Shopify payments matched to the batch's settled transactions (sales − refunds); a marketplace's
+  transaction that names its Sales order itself (Amazon, `order_id`, user 2026-12-17) counts with its own amount.
+- Difference: Net − Matched net. Zero when every settled transaction is a Shopify payment (or a marketplace order).
+- Unmatched: settled transactions matched to no Shopify payment and no order once their details were read
   (Still matching: not read yet); Probable: matched by amount and time only.
 - Chargebacks / returned items: from the batch statistics, not in Net; with Other (chargeback,
   returned-item … transactions) they explain a difference with the bank deposit.
@@ -28,20 +29,23 @@ GATEWAY_NAMES = tuple(LABELS.values())
 
 _TZ = business_timezone()
 _S, _T, _P = GatewaySettlement, GatewayTransaction, OrderPayment
+# Linked: matched to a Shopify payment, or naming its Sales order itself (a marketplace's); what it counts for.
+_unlinked = _T.payment_row_id.is_(None) & _T.order_id.is_(None)
+_linked = func.coalesce(_P.amount, case((_T.order_id.is_not(None), _T.amount)), 0)
 
 _per_batch = (
     select(
         _T.settlement_id.label("settlement_id"),
-        func.count().filter(_T.settled.is_(True) & _T.payment_row_id.is_(None) & _T.kind.in_(("sale", "refund"))
+        func.count().filter(_T.settled.is_(True) & _unlinked & _T.kind.in_(("sale", "refund"))
                             & (_T.details_read_at.is_not(None) | (details_attempts(_T) >= 3))).label("unmatched_count"),
-        func.count().filter(_T.settled.is_(True) & _T.payment_row_id.is_(None) & _T.kind.in_(("sale", "refund"))
+        func.count().filter(_T.settled.is_(True) & _unlinked & _T.kind.in_(("sale", "refund"))
                             & _T.details_read_at.is_(None) & (details_attempts(_T) < 3)).label("pending_count"),
         # Authorize.Net's other transactions are chargebacks / returned items; PayPal's other events (holds, deposits
         # from the bank, the transfer itself) are in the settlement's notes, its chargebacks in its own columns.
         func.count().filter((_T.kind == "other") & (_T.gateway == "AUTHORIZE_NET")).label("other_count"),
         func.count().filter(_T.match_method == "AMOUNT_TIME").label("probable_count"),
         func.count().filter(_T.settled.is_(True)).label("transaction_count"),
-        func.coalesce(func.sum(case((_T.kind == "sale", _P.amount), (_T.kind == "refund", -_P.amount), else_=0))
+        func.coalesce(func.sum(case((_T.kind == "sale", _linked), (_T.kind == "refund", -_linked), else_=0))
                       .filter(_T.settled.is_(True)), 0).label("matched_net"),
     )
     .select_from(_T).outerjoin(_P, _P.id == _T.payment_row_id)

@@ -160,8 +160,23 @@ _LATEST = (select(GatewaySettlement.id).select_from(OrderPayment).join(GatewayTr
            .join(GatewaySettlement, GatewaySettlement.id == GatewayTransaction.settlement_id)
            .where(*_CAPTURED, *_CLOSED).order_by(GatewaySettlement.settled_at.desc(), GatewaySettlement.id.desc()).limit(1)
            .correlate_except(OrderPayment, GatewayTransaction, GatewaySettlement).scalar_subquery())
-AUTO_SETTLEMENT_ID = case((and_(Order.settled_on.is_(None), Order.fulfillment_status != F.DRAFT.value,
-                                Order.source_type == "SHOPIFY", AUTO), _LATEST), else_=null())
+# A marketplace partner's order (Amazon, settlement mode MARKETPLACE; user 2026-12-17): the marketplace collects the
+# money and its settlement names the order itself (GatewayTransaction.order_id). Settled once a sale of it is in a
+# closed settlement; date and reference are the latest such settlement's. No Waiting: there is no stage before it.
+_MARKETPLACE = (select(Partner.settlement_mode).where(Partner.code == Order.partner_code)
+                .correlate_except(Partner).scalar_subquery() == "MARKETPLACE")
+_MKT_CLOSED = (GatewayTransaction.order_id == Order.id, GatewayTransaction.kind == "sale", GatewayTransaction.settled.is_(True),
+               GatewaySettlement.id == GatewayTransaction.settlement_id, GatewaySettlement.state.is_distinct_from(PAYPAL_IN_BALANCE))
+MKT_AUTO = exists(select(GatewayTransaction.id).select_from(GatewayTransaction).join(
+    GatewaySettlement, GatewaySettlement.id == GatewayTransaction.settlement_id).where(*_MKT_CLOSED)
+    .correlate_except(GatewayTransaction, GatewaySettlement))
+_MKT_LATEST = (select(GatewaySettlement.id).select_from(GatewayTransaction)
+               .join(GatewaySettlement, GatewaySettlement.id == GatewayTransaction.settlement_id).where(*_MKT_CLOSED)
+               .order_by(GatewaySettlement.settled_at.desc(), GatewaySettlement.id.desc()).limit(1)
+               .correlate_except(GatewayTransaction, GatewaySettlement).scalar_subquery())
+_OPEN = (Order.settled_on.is_(None), Order.fulfillment_status != F.DRAFT.value)
+AUTO_SETTLEMENT_ID = case((and_(*_OPEN, Order.source_type == "SHOPIFY", AUTO), _LATEST),
+                          (and_(*_OPEN, _MARKETPLACE, MKT_AUTO), _MKT_LATEST), else_=null())
 
 
 def _payment_status_sql():
@@ -176,6 +191,7 @@ def _payment_status_sql():
         (Order.settled_on.is_not(None), SETTLED),                      # the manual mark always wins
         (Order.fulfillment_status == F.DRAFT.value, null()),
         (and_(shopify, AUTO), SETTLED),                                # derived: the gateway settled it
+        (and_(_MARKETPLACE, MKT_AUTO), SETTLED),                       # derived: the marketplace's settlement holds it
         (and_(Order.fulfillment_status == F.CANCELLED.value, not_(sent)), NOT_NEEDED),
         (and_(shopify, func.coalesce(Order.net_amount, Order.total) == 0), NOT_NEEDED),  # nothing left to receive
         (and_(shopify, CAPTURED_N > 0, OTHER_N == 0, MATCHED_N == CAPTURED_N, CLOSED_N == 0), WAITING),

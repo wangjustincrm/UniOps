@@ -13,7 +13,7 @@ from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.domain.carriers import tracking_url
 from app.integrations.branding import company_logo
@@ -361,7 +361,8 @@ async def settlement_pdf(s, row) -> bytes:
     from app.models.payments import OrderPayment as P
     company, th = await _company(), L.SETTLEMENT
     rows = (await s.execute(
-        select(T, Order.source_reference).outerjoin(P, P.id == T.payment_row_id).outerjoin(Order, Order.id == P.order_id)
+        select(T, Order.source_reference).outerjoin(P, P.id == T.payment_row_id)
+        .outerjoin(Order, Order.id == func.coalesce(P.order_id, T.order_id))  # a marketplace's names its order itself
         .where(T.settlement_id == row.id).order_by(T.submitted_at, T.id))).all()
     shown = [(t, ref) for t, ref in rows if t.settled or t.kind in ("void", "other")]
     # A refund made in the gateway itself is no Shopify payment: its original sale names the order.
@@ -377,14 +378,14 @@ async def settlement_pdf(s, row) -> bytes:
         order: object = ref or ""
         if ref is None and t.settled:
             origin = of_origin.get(t.ref_external_id or "")
-            order = (origin, "not in Shopify") if origin else "not in Shopify"
+            order = (origin, "not in Sales") if origin else "not in Sales"
         table.append([_when(t.submitted_at), t.external_id, (what, status) if status else what, t.card_type or "", order, _MATCH_WORDS.get(t.match_method or "", ""),
                       L.money(_signed(t.kind, t.amount)) if t.settled else ""])
     settled_net = sum((_signed(t.kind, t.amount) for t, _ in shown if t.settled), Decimal("0"))
     issues = []
     if row.unmatched_count:
-        issues.append(f"{row.unmatched_count} settled transaction(s) are no Shopify payment: refunded or charged in the "
-                      "gateway itself. Shopify's figures for those orders do not show them.")
+        issues.append(f"{row.unmatched_count} settled transaction(s) are not in Sales: charged or refunded in "
+                      f"{row.gateway} itself, or an order Sales has not read. Sales' figures do not show them.")
     if row.chargeback_count or row.returned_count or row.other_count:
         issues.append("This batch has chargebacks or returned items (not in Net).")
     if row.pending_count:

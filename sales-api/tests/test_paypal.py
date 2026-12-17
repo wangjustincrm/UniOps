@@ -260,7 +260,7 @@ async def test_a_pass_reads_transactions_with_fees_matches_by_paypal_s_id_and_fe
     sale = by_ref["5D158248WR160752Y"]
     assert (sale.gateway_fee, sale.net_after_fee, sale.match_method) == (Decimal("3.78"), Decimal("116.22"), "Transaction ID")
     assert by_ref["7RF00000AA000001X"].net_after_fee == Decimal("-29.10")  # the fee given back with the refund
-    assert by_ref["4TYPEDINPAYPAL004"].issue == "In the gateway, not in Shopify"
+    assert by_ref["4TYPEDINPAYPAL004"].issue == "In the gateway, not in Sales"
     assert by_ref["1NOTINPAYPAL00003"].issue == "Not settled in the gateway"
     assert not any(k and ("8WITHDRAW" in k or "2CONVERT" in k or "3FVHOLD" in k) for k in by_ref)  # neither a sale nor a refund
 
