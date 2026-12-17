@@ -322,6 +322,7 @@ _TASK_NO_STATUS_INVARIANT: dict[str, str] = {
     **{t: "sales-api 自己收口(问题消失即完成);document_type 'sales' 在 epms-api 没有 model。"
        for t in ("sales_unreadable_file", "sales_sftp_fetch_failed", "sales_sftp_auth_failed",
                  "sales_file_not_stored", "sales_shopify_fetch_failed", "sales_shopify_auth_failed",
+                 "sales_amazon_fetch_failed", "sales_amazon_auth_failed",
                  "sales_order_file_bad", "sales_order_review", "sales_order_archived", "sales_changed_after_940",
                  "sales_940_failed", "sales_940_rejected", "sales_940_timeout", "sales_997_unmatched",
                  "sales_send_refused", "sales_945_validation", "sales_short_shipment", "sales_second_945",

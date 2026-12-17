@@ -93,6 +93,8 @@ export const TASK_TYPE_LABELS: Record<string, string> = {
   sales_file_not_stored: 'Sales: Inbound file not stored',
   sales_shopify_fetch_failed: 'Sales: Shopify fetch failed',
   sales_shopify_auth_failed: 'Sales: Shopify authentication failed',
+  sales_amazon_fetch_failed: 'Sales: Amazon fetch failed',
+  sales_amazon_auth_failed: 'Sales: Amazon authentication failed',
   sales_order_file_bad: 'Sales: Order file could not be read',
   sales_order_review: 'Sales: Order needs review (unmapped item, unit, partner, DC, address)',
   sales_order_archived: 'Sales: Paid order archived in Shopify before its 940',

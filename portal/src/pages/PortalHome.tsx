@@ -292,6 +292,8 @@ const EPMS_TYPE_LABELS: Record<string, string> = {
   sales_file_not_stored: 'Inbound file not stored',
   sales_shopify_fetch_failed: 'Shopify fetch failed',
   sales_shopify_auth_failed: 'Shopify authentication failed',
+  sales_amazon_fetch_failed: 'Amazon fetch failed',
+  sales_amazon_auth_failed: 'Amazon authentication failed',
   sales_order_file_bad: 'Order file could not be read',
   sales_order_review: 'Order needs review (unmapped item, unit, partner, DC, address)',
   sales_order_archived: 'Paid order archived in Shopify before its 940',
