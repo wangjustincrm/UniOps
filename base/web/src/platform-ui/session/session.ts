@@ -111,9 +111,12 @@ export function sessionAccess(state: SessionState, opts: { appName: string; deta
   const signIn = { label: 'Sign in', href: signInHref() }
   switch (state) {
     case 'signed_out': return { status: 'blocked', title: `Sign in to use ${opts.appName}.`, detail: opts.detail, action: signIn }
-    case 'expired': return { status: 'blocked', title: 'Your session ended. Sign in again.', detail: opts.detail, action: signIn }
-    case 'left': return { status: 'blocked', title: 'You signed out.', detail: opts.detail, action: signIn }
-    case 'inactive': return { status: 'blocked', title: 'This account is deactivated.', detail: 'If you think this is a mistake, ask an administrator.' }
+    case 'expired': return { status: 'blocked', title: 'You have been signed out.',
+      detail: 'This can happen after a while without activity. Sign in again to continue where you were.', action: signIn }
+    case 'left': return { status: 'blocked', title: 'You signed out.', detail: 'You can close this window now.',
+      action: { label: 'Sign in again', href: signInHref() } }
+    case 'inactive': return { status: 'blocked', title: 'Your account is turned off.',
+      detail: 'You cannot sign in at the moment. If you think this is a mistake, ask your manager or an administrator.' }
     default: return null
   }
 }
@@ -123,8 +126,8 @@ export function sessionAccess(state: SessionState, opts: { appName: string; deta
 export function signInFailedAccess(search: string = typeof window === 'undefined' ? '' : window.location.search): ShellAccess {
   const cid = new URLSearchParams(search).get('cid')?.slice(0, 64) || null
   return {
-    status: 'blocked', title: 'Sign-in failed.',
-    detail: cid ? `We could not sign you in. If you ask for help, quote this reference: ${cid}` : 'We could not sign you in.',
+    status: 'blocked', title: 'Sign-in did not work.',
+    detail: cid ? `Please try again. If it keeps happening, ask for help and give this reference: ${cid}` : 'Please try again.',
     action: { label: 'Try again', href: signInHref('/') },
   }
 }

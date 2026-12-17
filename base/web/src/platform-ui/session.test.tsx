@@ -67,11 +67,12 @@ describe('the screens', () => {
 
   it('signed out, expired and left offer one link to the sign-in, back to this page; signed in shows none', () => {
     window.history.replaceState(null, '', '/contacts/7?q=a')
-    for (const [state, title] of [['signed_out', 'Sign in to use Demo.'], ['expired', 'Your session ended. Sign in again.'],
+    for (const [state, title] of [['signed_out', 'Sign in to use Demo.'], ['expired', 'You have been signed out.'],
       ['left', 'You signed out.']] as const) {
       const { unmount } = shell(sessionAccess(state, { appName: 'Demo' }))
-      expect(screen.getByText(title)).toBeInTheDocument()
-      expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/auth/login?return_to=%2Fcontacts%2F7%3Fq%3Da')
+      expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument()  // the page's heading
+      expect(screen.getByRole('link', { name: state === 'left' ? 'Sign in again' : 'Sign in' }))
+        .toHaveAttribute('href', '/auth/login?return_to=%2Fcontacts%2F7%3Fq%3Da')
       unmount()
     }
     expect(sessionAccess('signed_in', { appName: 'Demo' })).toBeNull()
@@ -81,18 +82,18 @@ describe('the screens', () => {
 
   it('inactive: said, with no way to sign in again from here', () => {
     shell(sessionAccess('inactive', { appName: 'Demo' }))
-    expect(screen.getByText('This account is deactivated.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Your account is turned off.' })).toBeInTheDocument()
     expect(screen.queryByRole('link')).toBeNull()
     expect(screen.queryByRole('button')).toBeNull()
   })
 
   it('a failed sign-in: the reference to quote and "Try again"; without one, the words alone', () => {
     const { unmount } = shell(signInFailedAccess('?cid=abc123'))
-    expect(screen.getByText('Sign-in failed.')).toBeInTheDocument()
-    expect(screen.getByText(/quote this reference: abc123/)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Sign-in did not work.' })).toBeInTheDocument()
+    expect(screen.getByText(/give this reference: abc123/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Try again' })).toHaveAttribute('href', signInHref('/'))
     unmount()
     shell(signInFailedAccess(''))
-    expect(screen.getByText('We could not sign you in.')).toBeInTheDocument()
+    expect(screen.getByText('Please try again.')).toBeInTheDocument()
   })
 })

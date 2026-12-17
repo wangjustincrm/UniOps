@@ -73,7 +73,7 @@ it('§6 item 6, the loop\'s shape: a session that ends while every API answers 4
     await screen.findByRole('button', { name: 'Log in as' })  // signed in
     signedIn = false  // expired on the server: every request is refused from now on
     await refocus()  // the next question is refused: the page learns it from that answer
-    expect(await screen.findByText('Your session ended. Sign in again.')).toBeInTheDocument()
+    expect(await screen.findByText('You have been signed out.')).toBeInTheDocument()
     const settled = calls.length
     await act(async () => { await new Promise((r) => setTimeout(r, 300)) })
     expect(calls.length).toBe(settled)  // the requests stopped
@@ -85,14 +85,14 @@ it('§6 item 6, the loop\'s shape: a session that ends while every API answers 4
 it('a deactivated account: said, with no way back in from here', async () => {
   signedIn = false; refusal = 'auth.user_inactive'
   render(<App />)
-  expect(await screen.findByText('This account is deactivated.')).toBeInTheDocument()
+  expect(await screen.findByText('Your account is turned off.')).toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull()
 })
 
 it('a failed sign-in: the reference to quote and "Try again"; nothing is asked', async () => {
   window.history.replaceState(null, '', '/auth/failed?cid=c0ffee')
   render(<App />)
-  expect(await screen.findByText(/quote this reference: c0ffee/)).toBeInTheDocument()
+  expect(await screen.findByText(/give this reference: c0ffee/)).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Try again' })).toHaveAttribute('href', '/auth/login?return_to=%2F')
   expect(calls).toEqual([])
 })
@@ -112,11 +112,11 @@ it('the network picker shows only where the server takes a pretended address, an
   window.history.replaceState(null, '', '/users')
   const { unmount } = render(<App />)
   await screen.findByRole('button', { name: 'Log in as' })
-  expect(screen.queryByText(/Network \(demo only/)).toBeNull()  // deny: no dead control
+  expect(screen.queryByText(/Pretend network/)).toBeNull()  // deny: no dead control
   unmount()
   override = true; session.set('unknown')
   render(<App />)
-  expect(await screen.findByText('Network (demo only: pretends your network)')).toBeInTheDocument()  // admit
+  expect(await screen.findByText('Pretend network (demo only)')).toBeInTheDocument()  // admit
   expect(calls.filter((c) => c.path === '/me').every((c) => c.ip === '10.10.1.5')).toBe(true)
 })
 

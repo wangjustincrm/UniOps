@@ -212,8 +212,8 @@ describe('before the page: loading, an error, no access, blocked', () => {
   it('blocked: the app\'s own words and action, nothing else', () => {
     const go = vi.fn()
     app({ status: 'blocked', title: 'This account is not active.', detail: 'Ask an administrator.', action: { label: 'Sign out', onClick: go } })
-    expect(screen.getByText('This account is not active.')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(screen.getByRole('heading', { level: 1, name: 'This account is not active.' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))  // a real button: the screen's one action
     expect(go).toHaveBeenCalled()
     expect(screen.queryByRole('navigation')).toBeNull()
   })
@@ -225,6 +225,7 @@ describe('the header and the frame', () => {
     app(ready(READER), '/', { userActions: [{ label: 'Sign out', onSelect: signOut, danger: true }], headerSlot: <span>slot here</span> })
     expect(screen.getByText('slot here')).toBeInTheDocument()
     const toggle = screen.getByRole('button', { name: /Ava Admin/ })
+    expect(toggle).toHaveAttribute('aria-label', 'Ava Admin')  // named where only the initials show (a phone)
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(toggle)
     expect(toggle).toHaveAttribute('aria-expanded', 'true')

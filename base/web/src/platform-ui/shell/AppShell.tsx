@@ -139,15 +139,19 @@ function ShellContent(props: AppShellProps) {
   // The entries that open: where "/" lands and the first tab (a disabled entry is only listed).
   const open = nav.filter((e) => !e.disabledReason)
 
+  // A screen before the app (signed out, a session ended, an inactive account): the app's name, the words as the
+  // page's heading, and its one action as a real button (a 40 px target, the first stop of Tab).
   if (access.status === 'blocked') {
     const a = access.action
+    const action = 'inline-flex min-h-10 items-center justify-center rounded-md bg-primary-700 px-5 text-sm font-medium text-white hover:bg-primary-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-700'
     return (
       <Centered>
-        <p className="font-medium text-neutral-700">{access.title}</p>
+        <p className="text-xs font-semibold uppercase tracking-wide text-neutral-400">{`${props.brand?.name || 'UniOps'} ${appName}`}</p>
+        <h1 className="text-lg font-semibold text-neutral-800">{access.title}</h1>
         {access.detail && <div className="max-w-md">{access.detail}</div>}
         {a && (a.href
-          ? <a href={a.href} className="font-medium text-primary-600 hover:underline">{a.label}</a>
-          : <button type="button" onClick={a.onClick} className="font-medium text-primary-600 hover:underline">{a.label}</button>)}
+          ? <a href={a.href} className={cn(action, 'mt-2')}>{a.label}</a>
+          : <button type="button" onClick={a.onClick} className={cn(action, 'mt-2')}>{a.label}</button>)}
       </Centered>
     )
   }
@@ -414,7 +418,9 @@ function Header({ user, actions, slot, onMobileMenuToggle }: {
       {user && (
         <div className="relative" ref={menuRef}>
           {/* A disclosure (button + the list it shows), not an ARIA menu: a menu role promises arrow-key handling. */}
+          {/* Named even where only the initials show (a narrow window): a screen reader says whose menu it is. */}
           <button type="button" onClick={() => setMenuOpen((v) => !v)} aria-expanded={menuOpen} aria-controls={panelId}
+            aria-label={fullName} title={fullName}
             className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-neutral-700 transition-colors hover:bg-neutral-50">
             <div aria-hidden className="flex h-7 w-7 items-center justify-center rounded-full bg-primary-700/10 text-xs font-semibold text-primary-700 ring-2 ring-primary-700/30">
               {initials}

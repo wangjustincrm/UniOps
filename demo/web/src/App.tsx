@@ -80,10 +80,10 @@ const PAGES: ShellPage[] = [
 function NetworkPicker({ value, onPick }: { value: DemoNetwork; onPick: (n: DemoNetwork) => void }) {
   return (
     <Cluster gap={2} size="sm">
-      <Text tone="muted" title="A demo-only setting: the server pretends your request comes from this network.">
-        Network (demo only: pretends your network)
+      <Text tone="muted" title="Demo only: the server treats your requests as coming from the network you pick, so you can try what works where.">
+        Pretend network (demo only)
       </Text>
-      <Select aria-label="Network (demo)" value={value} className="w-full sm:w-72"
+      <Select aria-label="Pretend network (demo only)" value={value} className="w-full sm:w-72"
         onChange={(v) => { if (v) onPick(v as DemoNetwork) }}
         options={NETWORKS.map((n) => ({ value: n.value, label: n.label }))} />
     </Cluster>
@@ -91,7 +91,7 @@ function NetworkPicker({ value, onPick }: { value: DemoNetwork; onPick: (n: Demo
 }
 
 // Where the demo's people and their passwords are, for the screens before signing in.
-const PEOPLE_HINT = 'The demo\'s people sign in with the passwords in .devstack/users.txt on the demo machine.'
+const PEOPLE_HINT = 'This is a demo: ask the person who runs it which sign-in to use (they are listed on the demo machine, in .devstack/users.txt).'
 
 function Shell({ network, onNetwork }: { network: DemoNetwork; onNetwork: (n: DemoNetwork) => void }) {
   const state = useSessionState(session)
@@ -144,7 +144,7 @@ function Shell({ network, onNetwork }: { network: DemoNetwork; onNetwork: (n: De
     <AppShell appName="Base Demo" appId="demo" pages={PAGES} access={access} headerSlot={header}
       banner={<ImpersonationBanner me={me.data} elsewhere={null} onEnd={end} />}
       user={me.data ? { id: me.data.user_id, name: me.data.name, detail: [where, me.data.permissions.join(', ')].filter(Boolean).join(' — ') } : undefined}
-      userActions={me.data ? [{ label: 'Sign out', onSelect: () => { void signOut(session).finally(() => queryClient.clear()) } }] : undefined}
+      userActions={me.data ? [{ label: 'Sign out', danger: true, onSelect: () => { void signOut(session).finally(() => queryClient.clear()) } }] : undefined}
       noAccessHint={header ? <>Pick another network: {header}</> : undefined} />
   )
 }
