@@ -409,8 +409,11 @@ and its API keys and Bearer (not in P1.3).
     fails; linked again → signs in);
   - base-ui `identitySignIn.test.tsx`, 5.
 - **Limits**:
-  1. Unlinking does not end sessions already open (a session does not record which account started it): the screen
-     says to use "Sign out everywhere" too.
+  1. A session does not record which account started it, so unlinking takes `sign_out` (the controller's follow-up):
+     the Unlink dialog's "Also sign out everywhere", ticked by default, ends every live session through the same path
+     and audit row as "Sign out everywhere" (and needs `identity.users.sessions` too; without it the choice is not
+     offered and the dialog says the sessions stay). "Sign out everywhere" is disabled, with why, while the person is
+     not signed in anywhere.
   2. A link refused for rows or fields says so in Login-as's words (`impersonation.data_escalation`, the shared
      check).
   3. The issuer is free text (several providers are allowed); the field is filled with the one already used.

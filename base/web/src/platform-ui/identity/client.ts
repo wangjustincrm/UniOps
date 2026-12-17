@@ -336,8 +336,9 @@ export function createIdentityClient(http: IdentityHttp) {
     signInAccounts: (id: number) => http.get<SignInAccounts>(`/identity/users/${id}/sign-in-accounts`),
     linkAccount: (id: number, issuer: string, subject: string, reason: string) =>
       http.post<SignInAccounts>(`/identity/users/${id}/sign-in-accounts`, { issuer, subject, reason }),
-    unlinkAccount: (id: number, accountId: number, reason: string) =>
-      http.post<SignInAccounts>(`/identity/users/${id}/sign-in-accounts/${accountId}/unlink`, { reason }),
+    /** `signOut`: also sign the person out everywhere, with the same reason (needs identity.users.sessions too). */
+    unlinkAccount: (id: number, accountId: number, reason: string, signOut = false) =>
+      http.post<SignInAccounts>(`/identity/users/${id}/sign-in-accounts/${accountId}/unlink`, { reason, sign_out: signOut }),
     signInSessions: (id: number) => http.get<SignInSessions>(`/identity/users/${id}/sessions`),
     signOutEverywhere: (id: number, reason: string) =>
       http.post<SignInSessions>(`/identity/users/${id}/sessions/sign-out-everywhere`, { reason }),

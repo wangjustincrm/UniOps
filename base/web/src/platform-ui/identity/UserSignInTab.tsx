@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { ActionButton } from '../patterns/ActionButton'
 import { FormDialog } from '../patterns/FormDialog'
 import { useCan } from '../patterns/permissions'
@@ -6,6 +7,7 @@ import { QueryState } from '../patterns/QueryState'
 import { Section } from '../patterns/Section'
 import { useLookup } from '../patterns/useRecord'
 import type { ColumnDef } from '../primitives/DataTable'
+import { Checkbox } from '../primitives/Checkbox'
 import { Textarea } from '../primitives/FieldInputs'
 import { formatDateTime } from '../primitives/format'
 import { Cluster, Stack } from '../primitives/Layout'
@@ -17,9 +19,11 @@ import { IDENTITY_ERRORS, type IdentityClient, type LiveSignInSession, type Sign
 const OWN = 'You cannot change your own sign-in; another administrator has to.'
 
 /** A reason, then the action: the dialog every change on this tab goes through (the server refuses an empty one). */
-function ReasonDialog({ title, description, action, permission, onDone, onClose }: {
+function ReasonDialog({ title, description, action, permission, onDone, onClose, children }: {
   title: string; description: string; action: string; permission: string
   onDone: (reason: string) => Promise<unknown>; onClose: () => void
+  /** More choices under the reason (Unlink's "Also sign out everywhere"). */
+  children?: ReactNode
 }) {
   const [reason, setReason] = useState('')
   return (
@@ -29,6 +33,7 @@ function ReasonDialog({ title, description, action, permission, onDone, onClose 
           <span className="font-medium text-neutral-700">Reason (required)</span>
           <Textarea rows={3} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
         </label>
+        {children}
         <Cluster gap={2} className="justify-end">
           <ActionButton variant="secondary" onAction={onClose}>Cancel</ActionButton>
           <ActionButton permission={permission} errorMessages={IDENTITY_ERRORS} done="Done"
@@ -46,6 +51,9 @@ function Accounts({ client, user, own }: { client: IdentityClient; user: Pick<Us
   const [subject, setSubject] = useState('')
   const [reason, setReason] = useState('')
   const [unlink, setUnlink] = useState<SignInAccount | null>(null)
+  // a session does not record which account opened it: unlinking a stolen account signs out too, unless unticked
+  const canSignOut = useCan('identity.users.sessions')
+  const [signOut, setSignOut] = useState(true)
   const live: ColumnDef<SignInAccount, unknown>[] = [
     { id: 'issuer', header: 'Provider', cell: ({ row }) => row.original.issuer },
     { id: 'subject', header: 'Account', cell: ({ row }) => <code className="break-all">{row.original.subject}</code> },
@@ -91,7 +99,7 @@ function Accounts({ client, user, own }: { client: IdentityClient; user: Pick<Us
                     }}>Link account</ActionButton>
                 </Cluster>
                 <Text size="sm" tone="muted">
-                  {own ? OWN : 'A linked account signs in as this person from then on. Unlinking does not end sessions already open: use "Sign out everywhere" below too.'}
+                  {own ? OWN : 'A linked account signs in as this person from then on.'}
                 </Text>
               </Stack>
             </Section>
@@ -101,7 +109,12 @@ function Accounts({ client, user, own }: { client: IdentityClient; user: Pick<Us
             {unlink && (
               <ReasonDialog title={`Unlink ${unlink.subject}`} permission="identity.users.sign_in" action="Unlink"
                 description="This account will no longer sign this person in. The row stays in the history."
-                onDone={(r) => client.unlinkAccount(user.id, unlink.id, r)} onClose={() => setUnlink(null)} />
+                onDone={(r) => client.unlinkAccount(user.id, unlink.id, r, canSignOut && signOut)}
+                onClose={() => { setUnlink(null); setSignOut(true) }}>
+                {canSignOut
+                  ? <Checkbox checked={signOut} onCheckedChange={setSignOut} label="Also sign out everywhere (sessions already open end now, with the same reason)" />
+                  : <Text size="sm" tone="muted">Sessions already open stay until they end: signing out everywhere needs another permission.</Text>}
+              </ReasonDialog>
             )}
           </Stack>
         )
@@ -135,7 +148,8 @@ function Sessions({ client, user, own }: { client: IdentityClient; user: Pick<Us
             <LocalTable<LiveSignInSession> ariaLabel="Live sessions" columns={live} rows={data.live} rowKey={(r) => r.started_at + (r.ip ?? '')}
               emptyTitle="Not signed in anywhere" />
             <Cluster gap={2}>
-              <ActionButton size="sm" permission="identity.users.sessions" disabled={own} disabledReason={OWN}
+              <ActionButton size="sm" permission="identity.users.sessions" disabled={own || data.live.length === 0}
+                disabledReason={own ? OWN : 'Not signed in anywhere: there is nothing to end.'}
                 onAction={() => setAsking(true)}>Sign out everywhere</ActionButton>
             </Cluster>
             <Text size="sm" tone="muted">

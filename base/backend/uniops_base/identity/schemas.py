@@ -417,6 +417,12 @@ class WithReason(BaseModel):
     reason: Reason = ""
 
 
+class UnlinkAccount(WithReason):
+    """`sign_out`: also sign the person out everywhere, with the same reason (the screen ticks it by default: a session
+    does not record which account opened it)."""
+    sign_out: bool = False
+
+
 class LiveSignInSession(BaseModel):
     """A live session, as an administrator sees it: never its cookie or hash."""
     started_at: datetime

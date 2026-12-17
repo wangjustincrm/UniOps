@@ -33,11 +33,13 @@ async def app(identity_tables, clean):  # noqa: F811
         await ensure_role(s, d, "signer", SIGNER)  # a lesser administrator: sign-in only
         await ensure_role(s, d, "reader", ["shop.read"])
         await ensure_role(s, d, "users_reader", ["identity.users.read"])
+        await ensure_role(s, d, "linker", ["identity.users.read", "identity.users.sign_in", "shop.read"])  # no sessions
         await ensure_user(s, "ava", "Ava Admin", roles=["admin"])
         await ensure_user(s, "sam", "Sam Signer", roles=["signer"])
         await ensure_user(s, "rex", "Rex Reader", roles=["reader"])
         await ensure_user(s, "uri", "Uri Usersreader", roles=["users_reader"])
         await ensure_user(s, "nia", "Nia Nobody")
+        await ensure_user(s, "lin", "Lin Linker", roles=["linker"])
         await uow.commit()
     yield a
     await a.engine.dispose()
@@ -205,3 +207,44 @@ async def test_sign_out_everywhere_refuses_yourself_and_a_stronger_person(http, 
                             headers=who("sam"))
         assert r.status_code == 403 and r.json()["error"]["code"] == code
         assert len((await http.get(f"{P}/identity/users/{uid}/sessions", headers=who("ava"))).json()["live"]) == 1
+
+
+# ── unlink, and its "Also sign out everywhere" (the controller's follow-up to limit 1) ─────────────────────────────
+async def live_of(app, login: str) -> int:
+    async with app.session_factory() as s:
+        uid = await s.scalar(sa.select(User.user_id).where(User.login == login))
+        return await s.scalar(sa.select(sa.func.count()).select_from(SignInSession).where(
+            SignInSession.user_id == uid, SignInSession.revoked_at.is_(None)))
+
+
+async def test_unlink_with_sign_out_ends_the_sessions_by_the_same_path(http, app):
+    rex = await user_id(app, "rex")
+    [a] = (await link(http, "sam", rex, "rex-1")).json()["live"]
+    await add_session(app, "rex", "a")
+    r = await http.post(f"{accounts(rex)}/{a['id']}/unlink", json={"reason": "stolen", "sign_out": True},
+                        headers=who("sam"))
+    assert r.status_code == 200, r.text
+    assert await live_of(app, "rex") == 0
+    [done] = (await http.get(f"{P}/identity/users/{rex}/sessions", headers=who("sam"))).json()["signed_out"]
+    assert (done["reason"], done["sessions"]) == ("stolen", 1)
+
+
+async def test_unlink_without_sign_out_leaves_the_sessions(http, app):
+    rex = await user_id(app, "rex")
+    [a] = (await link(http, "sam", rex, "rex-1")).json()["live"]
+    await add_session(app, "rex", "a")
+    r = await http.post(f"{accounts(rex)}/{a['id']}/unlink", json={"reason": "renamed"}, headers=who("sam"))
+    assert r.status_code == 200
+    assert await live_of(app, "rex") == 1
+    assert (await http.get(f"{P}/identity/users/{rex}/sessions", headers=who("sam"))).json()["signed_out"] == []
+
+
+async def test_unlink_with_sign_out_needs_the_sessions_key_and_changes_nothing_without_it(http, app):
+    rex = await user_id(app, "rex")
+    [a] = (await link(http, "lin", rex, "rex-1")).json()["live"]
+    await add_session(app, "rex", "a")
+    url = f"{accounts(rex)}/{a['id']}/unlink"
+    r = await http.post(url, json={"reason": "stolen", "sign_out": True}, headers=who("lin"))
+    assert r.status_code == 403  # deny: signing out is identity.users.sessions'
+    assert await signs_in(app, "rex-1") == "Rex Reader" and await live_of(app, "rex") == 1  # nothing changed
+    assert (await http.post(url, json={"reason": "stolen"}, headers=who("lin"))).status_code == 200  # admit: unlink only

@@ -22,7 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from uniops_base.actors import Actor
-from uniops_base.authorization import requires
+from uniops_base.authorization import authorize, requires
 from uniops_base.clock import clock
 from uniops_base.errors import BusinessError, NotFound
 from uniops_base.identity.data_rules import check_login_as_rows
@@ -31,7 +31,7 @@ from uniops_base.identity.impersonation import end_login_as_of, held
 from uniops_base.identity.models import ExternalIdentity, SessionRevocation, SignInSession, User
 from uniops_base.identity.permissions import USERS_SESSIONS, USERS_SIGN_IN
 from uniops_base.identity.schemas import (LinkAccount, LiveSignInSession, SessionRevocationRead, SignInAccount,
-                                          SignInAccounts, SignInSessions, WithReason)
+                                          SignInAccounts, SignInSessions, UnlinkAccount, WithReason)
 from uniops_base.identity.sign_in import _event, revoke_sessions
 from uniops_base.routes import Router
 from uniops_base.services import Service
@@ -113,9 +113,11 @@ class SignInAdminService(Service):
         return await self._accounts(user)
 
     @requires(USERS_SIGN_IN)
-    async def unlink(self, user_id: int, account_id: int, data: WithReason) -> SignInAccounts:
+    async def unlink(self, user_id: int, account_id: int, data: UnlinkAccount) -> SignInAccounts:
         user = await self._user(user_id, lock=True)
         reason = _reason(data.reason)
+        if data.sign_out:
+            await authorize(self.uow, USERS_SESSIONS)  # signing out is the sessions key's: asked before anything changes
         await self._may_act_on(user)
         row = await self.s.get(ExternalIdentity, account_id, with_for_update=True)
         if row is None or row.user_id != user.user_id:
@@ -127,6 +129,8 @@ class SignInAdminService(Service):
         row.revoked_at, row.revoked_by, row.revoked_by_name = clock().now(), actor.user_id, actor.name
         row.revoke_reason = reason
         await self.s.flush()
+        if data.sign_out:  # the sessions it may have opened: ended too, the same path as "Sign out everywhere"
+            await self._sign_out(user, reason)
         _event("sign_in_account_unlinked", user_id=user.user_id, user_name=user.display_name, issuer=row.issuer,
                by=str(actor.user_id))
         return await self._accounts(user)
@@ -157,13 +161,17 @@ class SignInAdminService(Service):
         user = await self._user(user_id, lock=True)
         reason = _reason(data.reason)
         await self._may_act_on(user)
+        await self._sign_out(user, reason)
+        return await self._sessions(user)
+
+    async def _sign_out(self, user: User, reason: str) -> None:
+        """Every live session revoked, every Login-as by or of the person ended, one audited revocation row."""
         self.audit_reason(reason)
         n = len((await self._sessions(user)).live)  # the live ones it ends (a timed-out row is closed too, uncounted)
         await revoke_sessions(self.s, user.user_id, "signed_out_everywhere")
         await end_login_as_of(self.s, user.user_id, "signed_out")
         self.s.add(SessionRevocation(user_id=user.user_id, reason=reason, sessions=n, created_at=clock().now()))
         await self.s.flush()
-        return await self._sessions(user)
 
 
 def sign_in_admin_router(app: Any) -> Router:
@@ -182,7 +190,7 @@ def sign_in_admin_router(app: Any) -> Router:
         return await svc(u).link(id, data)
 
     @r.post("/users/{id}/sign-in-accounts/{account_id}/unlink", response_model=SignInAccounts)
-    async def unlink(id: int, account_id: int, data: WithReason, u: Any = Depends(get_uow)):  # noqa: B008
+    async def unlink(id: int, account_id: int, data: UnlinkAccount, u: Any = Depends(get_uow)):  # noqa: B008
         return await svc(u).unlink(id, account_id, data)
 
     @r.get("/users/{id}/sessions", response_model=SignInSessions)

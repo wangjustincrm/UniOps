@@ -13,9 +13,9 @@ const ACCOUNT = { id: 1, issuer: ISSUER, subject: 'rex-1', reason: null, revoke_
 const SESSION = { started_at: '2026-12-16T09:00:00Z', last_seen_at: '2026-12-16T09:10:00Z', ends_at: '2026-12-16T09:40:00Z',
   ip: '10.10.1.9', browser: 'Firefox', login_as: false }
 
-function setup(opts: { me?: string; can?: (k: string) => boolean } = {}) {
+function setup(opts: { me?: string; can?: (k: string) => boolean; sessions?: typeof SESSION[] } = {}) {
   let accounts: SignInAccounts = { user_id: 7, live: [ACCOUNT], history: [ACCOUNT] }
-  let sessions: SignInSessions = { user_id: 7, live: [SESSION], signed_out: [] }
+  let sessions: SignInSessions = { user_id: 7, live: opts.sessions ?? [SESSION], signed_out: [] }
   const client = {
     me: async () => ({ user_id: opts.me ?? 'u-ava', name: 'Ava', permissions: [] }),
     signInAccounts: vi.fn(async () => accounts),
@@ -70,8 +70,30 @@ describe('UserSignInTab', () => {
     const client = setup()
     fireEvent.click(await screen.findByRole('button', { name: 'Unlink' }))
     await reason('lost phone')
-    expect(client.unlinkAccount).toHaveBeenCalledWith(7, 1, 'lost phone')
+    expect(client.unlinkAccount).toHaveBeenCalledWith(7, 1, 'lost phone', true)  // signs out too, by default
     await waitFor(() => expect(screen.getByRole('table', { name: 'Account history' })).toHaveTextContent(/Unlinked .* · Ava — lost phone/))
+  })
+  it('unticking "Also sign out everywhere" unlinks only', async () => {
+    const client = setup()
+    fireEvent.click(await screen.findByRole('button', { name: 'Unlink' }))
+    const box = await screen.findByRole('checkbox', { name: /Also sign out everywhere/ })
+    expect(box).toBeChecked()
+    fireEvent.click(box)
+    await reason('renamed at the provider')
+    expect(client.unlinkAccount).toHaveBeenCalledWith(7, 1, 'renamed at the provider', false)
+  })
+  it('without the sessions key the choice is not offered, and the dialog says the sessions stay', async () => {
+    const client = setup({ can: (k) => k === 'identity.users.sign_in' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Unlink' }))
+    expect(await screen.findByText(/Sessions already open stay/)).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    await reason('lost phone')
+    expect(client.unlinkAccount).toHaveBeenCalledWith(7, 1, 'lost phone', false)
+  })
+  it('"Sign out everywhere" is disabled with why while the person is not signed in anywhere', async () => {
+    setup({ sessions: [] })
+    expect(await screen.findByText('Not signed in anywhere')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign out everywhere' })).toHaveAttribute('aria-disabled', 'true')
   })
   it('signs the person out everywhere through a reason, and says who did it and why', async () => {
     const client = setup()
