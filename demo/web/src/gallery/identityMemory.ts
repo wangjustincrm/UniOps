@@ -8,6 +8,7 @@ import { createIdentityClient, type PermissionChanges, type PermissionGroup, typ
 import { accessMemory } from './accessMemory'
 import { explain } from './explainMemory'
 import { orgUnitMemory } from './orgUnitMemory'
+import { signInMemory } from './signInMemory'
 
 const AT = '2026-11-02T15:00:00Z'
 const stamp = { version: 1, created_at: AT, created_by_name: 'SYSTEM', updated_at: null, updated_by_name: null }
@@ -24,7 +25,7 @@ const roles: RoleRead[] = [
   { id: 3, key: 'auditor', label: 'Auditor', description: 'Closes the books', system: false, is_default: false, zone: null, active: true, ...stamp },
 ]
 const roleKeys = new Map<number, string[]>([
-  [1, ['identity.users.read', 'identity.users.roles', 'identity.roles.read', 'identity.roles.manage', 'identity.org_units.read',
+  [1, ['identity.users.read', 'identity.users.roles', 'identity.users.sign_in', 'identity.users.sessions', 'identity.roles.read', 'identity.roles.manage', 'identity.org_units.read',
     'identity.org_units.manage', 'identity.org_units.members', 'shop.read', 'shop.operate']],
   [2, ['shop.read', 'shop.operate']],
   [3, ['books.close']],
@@ -38,7 +39,9 @@ type Node = Omit<PermissionNode, 'held' | 'children'> & { children: Node[] }
 const TREE: (Omit<PermissionGroup, 'permissions'> & { permissions: Node[] })[] = [
   { name: 'identity', label: 'Users and roles', permissions: [
     { key: 'identity.users.read', label: 'View users', parent: null, zones: null, requires_feature: null, children: [
-      { key: 'identity.users.roles', label: "Grant and revoke a person's roles", parent: 'identity.users.read', zones: null, requires_feature: null, children: [] }] },
+      { key: 'identity.users.roles', label: "Grant and revoke a person's roles", parent: 'identity.users.read', zones: null, requires_feature: null, children: [] },
+      { key: 'identity.users.sign_in', label: "Link and unlink a person's sign-in accounts", parent: 'identity.users.read', zones: null, requires_feature: null, children: [] },
+      { key: 'identity.users.sessions', label: 'Sign a person out everywhere', parent: 'identity.users.read', zones: null, requires_feature: null, children: [] }] },
     { key: 'identity.roles.read', label: 'View roles', parent: null, zones: null, requires_feature: null, children: [
       { key: 'identity.roles.manage', label: 'Manage roles', parent: 'identity.roles.read', zones: null, requires_feature: null, children: [] }] },
     { key: 'identity.org_units.read', label: 'View organization units', parent: null, zones: null, requires_feature: null, children: [
@@ -94,6 +97,7 @@ function userPermissions(id: number) {
   return { user_id: id, user_active: true, keys: [...keys.values()].sort((a, b) => a.key.localeCompare(b.key)), history: [] }
 }
 const notHeld = (keys: string[]) => keys.filter((k) => !held().has(k)).sort()
+const signIn = signInMemory({ me: 1, myName: 'You (gallery)', keysOf: (id) => userPermissions(id).keys.map((k) => k.key), notHeld, refused: (c, m, d) => new Refused(c, m, d) })
 const userRoles = (id: number) => {
   const mine = grants.filter((g) => g.user === id).toReversed()
   return { user_id: id, live: mine.filter((g) => !g.revoked_at), history: mine }
@@ -121,6 +125,8 @@ function get(path: string): unknown {
   if (p === '/me') return { user_id: ME, name: 'You (gallery)', permissions: [...held()] }
   if (p === '/identity/network') return { zones: ZONES }
   if (p === '/identity/permissions') return TREE.map((g) => ({ ...g, permissions: withHeld(g.permissions) }))
+  const sign = signIn.get(p)
+  if (sign !== undefined) return sign
   if (!m) return notHere()
   const [, kind, id, sub] = m
   const rows: (UserRead | RoleRead)[] = kind === 'users' ? users : roles
@@ -138,6 +144,8 @@ function post(path: string, body?: unknown): unknown {
   if (path === '/identity/data-rules/explain') return explain(users, body as { user_id: number; action: string })
   const unit = orgUnitPost(path, body)
   if (unit !== undefined) return unit
+  const sign = signIn.post(path, body)
+  if (sign !== undefined) return sign
   const grant = path.match(/^\/identity\/users\/(\d+)\/roles$/)
   if (grant) {
     const [userId, roleId] = [Number(grant[1]), (body as { role_id: number }).role_id]

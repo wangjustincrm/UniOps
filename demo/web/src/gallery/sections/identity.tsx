@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Cluster, ExplainDialog, ImpersonationBanner, OrgUnitsPage, PermissionProvider, RolesPage, Stack, Text, UsersPage, ViewsProvider } from '@uniops/base-ui'
+import { Button, Cluster, ExplainDialog, ImpersonationBanner, OrgUnitsPage, PermissionProvider, RolesPage, Stack, Text, UserSignInTab, UsersPage, ViewsProvider } from '@uniops/base-ui'
 import type { GallerySection } from '../types'
 import { Sample } from '../Sample'
 import { galleryIdentity } from '../identityMemory'
@@ -7,7 +7,7 @@ import { memoryViews } from '../memoryClient'
 
 // The base's identity screens over an in-memory back end (identityMemory.ts) with the service's own rules: "you" are a
 // user administrator who holds the shop keys but not books.close.
-const GRANTED = new Set(['identity.users.read', 'identity.users.roles', 'identity.users.permissions', 'identity.roles.read', 'identity.roles.manage',
+const GRANTED = new Set(['identity.users.read', 'identity.users.roles', 'identity.users.permissions', 'identity.users.sign_in', 'identity.users.sessions', 'identity.roles.read', 'identity.roles.manage',
   'identity.org_units.read', 'identity.org_units.manage', 'identity.org_units.members', 'identity.data_rules.read'])
 
 export const identity: GallerySection = {
@@ -19,13 +19,17 @@ export const identity: GallerySection = {
     + "Advanced: all keys) or a person's Permissions (keys from roles are locked). "
     + "Organization units: North gives Clerk to everyone below it (Dana, in Toronto); try East (your own unit, refused) "
     + 'or giving a unit the Auditor role (a key you do not hold).',
-  shows: ['UsersPage', 'RolesPage', 'OrgUnitsPage', 'ImpersonationBanner', 'ExplainDialog'],
+  shows: ['UsersPage', 'UserSignInTab', 'RolesPage', 'OrgUnitsPage', 'ImpersonationBanner', 'ExplainDialog'],
   Demo: () => (
     <PermissionProvider can={(k) => GRANTED.has(k)}>
       <ViewsProvider client={memoryViews}>
         <Stack gap={4}>
           <Sample name="UsersPage" use="Who may sign in; a person's roles and permissions on the record's tabs (not your own)">
             <UsersPage client={galleryIdentity} />
+          </Sample>
+          <Sample name="UserSignInTab" use={"A person's Sign-in tab (on their record in UsersPage): the accounts that sign them in, the history, their live sessions and "
+            + 'who signed them out. Every change takes a reason. Unlink offers "Also sign out everywhere"; Sam holds a key you do not, so Sam\'s sign-in is refused'}>
+            <SignInSample />
           </Sample>
           <Sample name="RolesPage" use="Roles: Properties, Access (the matrix with zone and Default, one Save with a reason); Retire, never delete">
             <RolesPage client={galleryIdentity} />
@@ -53,6 +57,22 @@ function BannerSample() {
     ? <ImpersonationBanner me={{ name: 'Dana Clarke', impersonator: SESSION }} onEnd={() => setOn(false)} />
     : <Cluster gap={2}><Text size="sm">Back to your own account: the banner is gone.</Text>
       <button type="button" className="text-sm font-medium text-primary-600 hover:underline" onClick={() => setOn(true)}>Start again</button></Cluster>
+}
+
+// The tab as it sits on a record, for Dana or Sam (both in identityMemory.ts / signInMemory.ts).
+const PEOPLE = [{ id: 2, user_id: 'u-dana', display_name: 'Dana Clarke' }, { id: 3, user_id: 'u-sam', display_name: 'Sam Patel' }]
+function SignInSample() {
+  const [who, setWho] = useState(PEOPLE[0])
+  return (
+    <Stack gap={3}>
+      <Cluster gap={2}>
+        {PEOPLE.map((p) => (
+          <Button key={p.id} size="sm" variant={p.id === who.id ? 'primary' : 'secondary'} onClick={() => setWho(p)}>{p.display_name}</Button>
+        ))}
+      </Cluster>
+      <UserSignInTab key={who.id} client={galleryIdentity} user={who} />
+    </Stack>
+  )
 }
 
 function ExplainSample() {

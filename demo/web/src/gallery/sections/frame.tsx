@@ -1,4 +1,5 @@
-import { DetailList, NotFoundPage, Stack, Text } from '@uniops/base-ui'
+import { useState } from 'react'
+import { BlockedScreen, Button, Cluster, DetailList, NotFoundPage, Stack, Text, sessionAccess, signInFailedAccess, type SessionState, type ShellAccess } from '@uniops/base-ui'
 import type { GallerySection } from '../types'
 import { Sample } from '../Sample'
 
@@ -16,7 +17,7 @@ export const frame: GallerySection = {
   intro: 'The frame around every page of an application: the side menu, the tab bar, the header with the person, and the '
     + 'providers the pages expect. An application declares its pages once; the frame builds the menu (only what the '
     + 'person may open), the routes and the tabs from them.',
-  shows: ['AppShell', 'AppTabBar', 'NavCards', 'NotFoundPage'],
+  shows: ['AppShell', 'AppTabBar', 'NavCards', 'NotFoundPage', 'BlockedScreen'],
   Demo: () => (
     <Stack gap={4}>
       <Sample name="AppShell" use="Once per application, around everything: you are looking at it now (menu on the left, header on top)">
@@ -38,9 +39,40 @@ export const frame: GallerySection = {
       <Sample name="NotFoundPage" use="An address the app does not have, and a record that is missing or not yours to see: one answer for both">
         <NotFoundPage />
       </Sample>
+      <Sample name="BlockedScreen" use="What AppShell shows instead of the app when the person cannot use it: not signed in, signed out after a while, signed out by their own choice, an account turned off, or a sign-in that did not work. One heading, a short why, one button">
+        <BlockedSample />
+      </Sample>
       <Sample name="AppTabBar" use="Drawn by AppShell above the page: the open tabs, their menu (close others, reopen), the record-tab cap">
         <Text size="sm">Open Contacts and this page from the menu: both stay open as tabs above, and switching between them keeps each one as you left it.</Text>
       </Sample>
     </Stack>
   ),
+}
+
+// The five screens, with the words sessionAccess and signInFailedAccess give an app. In the app the button goes to the
+// sign-in page; here it only says so, so the gallery stays open.
+type Blocked = Extract<ShellAccess, { status: 'blocked' }>
+const SCREENS: { key: string; label: string; access: () => Blocked }[] = [
+  ...([['signed_out', 'Not signed in'], ['expired', 'Signed out after a while'], ['left', 'Signed out here'], ['inactive', 'Account turned off']] as [SessionState, string][])
+    .map(([state, label]) => ({ key: state, label, access: () => sessionAccess(state, { appName: 'Base Demo' }) as Blocked })),
+  { key: 'failed', label: 'Sign-in failed', access: () => signInFailedAccess('?cid=7f3a9c21') as Blocked },
+]
+function BlockedSample() {
+  const [key, setKey] = useState(SCREENS[0].key)
+  const [said, setSaid] = useState<string | null>(null)
+  const screen = SCREENS.find((s) => s.key === key)!.access()
+  const access: Blocked = { ...screen, action: screen.action && { label: screen.action.label, onClick: () => setSaid(`In the app, "${screen.action!.label}" opens the sign-in page.`) } }
+  return (
+    <Stack gap={3}>
+      <Cluster gap={2}>
+        {SCREENS.map((s) => (
+          <Button key={s.key} size="sm" variant={s.key === key ? 'primary' : 'secondary'} onClick={() => { setKey(s.key); setSaid(null) }}>{s.label}</Button>
+        ))}
+      </Cluster>
+      <div className="h-72 rounded-md border border-neutral-200 bg-neutral-50">
+        <BlockedScreen appName="Base Demo" access={access} />
+      </div>
+      {said && <Text size="sm" tone="muted">{said}</Text>}
+    </Stack>
+  )
 }

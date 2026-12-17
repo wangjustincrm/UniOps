@@ -404,13 +404,19 @@ export const galleryAuditLog: AuditLogClient = {
     list: async () => { await pause(); return { items: AUDIT_ROWS, total: AUDIT_ROWS.length } },
   },
   detail: loadAuditLog,
-  // the Security tab (audit.security.read): two events, enough to show the words and the levels
+  // the Security tab (audit.security.read): a refusal, an account linked by an administrator (its detail fills the
+  // sheet) and a sign-in, enough to show the words, the levels and the sheet
   security: {
     basePath: '/gallery/audit-security',
     meta: async (): Promise<ListMeta> => CHANGES_META as unknown as ListMeta,
     list: async () => {
       await pause()
       const items = [
+        { id: 3, at: '2026-12-01T15:20:00Z', level: 'WARNING' as const, action: 'sign_in_account_linked',
+          text: 'Lee Martin linked an account at https://sign-in.example.com to Dana Clarke', user_name: 'Lee Martin', role: null, permission: null,
+          route: '/identity/users/2/sign-in-accounts', client_ip: '10.10.1.3', correlation_id: 'g-3',
+          detail: { target_name: 'Dana Clarke', target_user_id: 'u-dana', issuer: 'https://sign-in.example.com', subject: 'dana.clarke',
+            reason: 'Replacement account after the lost phone' } },
         { id: 2, at: '2026-12-01T15:12:00Z', level: 'WARNING' as const, action: 'permission_denied', text: 'refused: Sam Ortiz needs companies.manage',
           user_name: 'Sam Ortiz', role: null, permission: 'companies.manage', route: '/companies', client_ip: '10.10.1.7', correlation_id: 'g-2', detail: null },
         { id: 1, at: '2026-12-01T15:00:00Z', level: 'INFO' as const, action: 'login_succeeded', text: 'Dana Clarke signed in',

@@ -26,7 +26,7 @@ export default defineConfig([
         why: "the gallery's own frame around each sample (section grid, sample captions) is laid out by hand" },
       { files: ['src/gallery/Gallery.tsx', 'src/gallery/sections/help.tsx'], groups: ['RAW_HEADINGS'],
         why: 'section titles of the gallery itself, and a mock form whose heading carries a help tip' },
-      { files: ['src/gallery/memoryClient.ts', 'src/gallery/sections/cells.tsx', 'src/gallery/sections/forms.tsx', 'src/gallery/sections/tables.tsx'],
+      { files: ['src/gallery/memoryClient.ts', 'src/gallery/jobsMemory.ts', 'src/gallery/signInMemory.ts', 'src/gallery/sections/cells.tsx', 'src/gallery/sections/forms.tsx', 'src/gallery/sections/tables.tsx'],
         groups: ['DATES'], why: 'synthetic sample values (dates relative to today) are made here, not shown by hand' },
       { files: ['src/gallery/memoryClient.ts', 'src/gallery/sections/*.tsx'], groups: ['MAX_LINES'],
         why: 'a catalogue: one sample per component, already split one file per section' },

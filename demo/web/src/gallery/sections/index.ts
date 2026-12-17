@@ -8,9 +8,10 @@ import { frame } from './frame'
 import { help } from './help'
 import { identity } from './identity'
 import { layout } from './layout'
+import { live } from './live'
 import { matrix } from './matrix'
 import { records } from './records'
 import { tables } from './tables'
 import { theme } from './theme'
 
-export const SECTIONS: GallerySection[] = [theme, frame, layout, feedback, actions, forms, cells, tables, records, matrix, identity, help]
+export const SECTIONS: GallerySection[] = [theme, frame, layout, feedback, actions, forms, cells, tables, records, live, matrix, identity, help]
