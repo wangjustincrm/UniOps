@@ -430,6 +430,17 @@ start, with a message that names the variable. The values in effect are in the s
 - The protocol's times (a code 60 s, the ID and access tokens 5 min) are not sign-in numbers. They stay as
   they are in `ProviderSettings`.
 
+### 16.2 The lockout as built (`ecbf50af0`)
+
+- The failures and locks are kept in two tables, `identity_provider_failures` and `identity_provider_locks`, by key:
+  `user:<id>`, `name:<SHA-256>`, or `ip:<address>` from the trusted-proxy resolver. They are not columns on
+  `identity_credentials`, because a name nobody has and an address lock too, and neither has a credentials row.
+- **Open, for the admin-lock slice:** a lock set by the limit stops new sign-ins only. Provider sessions the
+  person already holds keep working until they end. Ending them (cause `locked`, §9) belongs with an
+  administrator's lock.
+- On the dev stack (`DEMO_FAKE_CLIENT_IP=1`) the address limit counts the pretended address, so it can be dodged
+  there. That is dev only.
+
 ## 14. Questions (my recommendation first)
 
 - **Q1. Library?** **Authlib's provider parts, after a short spike**, with our own on PyJWT as the fallback (said
