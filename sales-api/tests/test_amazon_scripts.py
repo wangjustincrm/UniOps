@@ -110,13 +110,15 @@ async def test_the_history_reads_every_order_historical_with_nothing_queued_or_r
     async with e.factory(SYSTEM_ACTOR) as u:
         await u.session.execute(sa.update(Order).where(Order.source_order_id.in_((mfn, fba))).values(fulfillment_status="Shipped"))
         await u.commit()
+    # the ledger is append-only (other tests' moves stay): only what this sync wrote counts
+    [before] = await e.q("SELECT coalesce(max(id), 0) AS id FROM sales_stock_moves")
     async with e.factory(SYSTEM_ACTOR) as u:
         await sync(u)
         await u.commit()
 
     async def moves(order):
         return await e.q("SELECT 1 FROM sales_stock_moves m JOIN sales_orders o ON o.id = m.order_id "
-                         "WHERE m.source_type = 'order_line' AND o.source_order_id = :o", o=order)
+                         "WHERE m.source_type = 'order_line' AND o.source_order_id = :o AND m.id > :b", o=order, b=before["id"])
     assert [r["fulfilled_by"] for r in rows if r["source_order_id"] in (mfn, fba)] == ["AMAZON", None]
     assert await moves(fba) == []
     assert len(await moves(mfn)) == 1
