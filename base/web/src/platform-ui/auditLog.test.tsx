@@ -67,6 +67,25 @@ describe('AuditLogSheet', () => {
     expect(await within(sheet).findByText('1 change you may not see.')).toBeInTheDocument()
     expect(within(sheet).queryByText('No record changed.')).toBeNull()
   })
+
+  it("shows an action's parameters, unless the server withheld them (then why, and no value)", async () => {
+    const action = { id: 1, service_name: 'ContactService', method_name: 'update', parameters: { phone: '555-0100' }, execution_time: ROW.execution_time }
+    const actions = async () => {
+      const sheet = await screen.findByRole('dialog')
+      await act(async () => { fireEvent.mouseDown(await within(sheet).findByRole('tab', { name: /Actions/ })) })
+      await act(async () => { fireEvent.click(within(sheet).getByRole('tab', { name: /Actions/ })) })
+      return sheet
+    }
+    const shown = open({ ...DETAIL, actions: [action] })
+    let sheet = await actions()
+    expect(await within(sheet).findByText('ContactService.update')).toBeInTheDocument()  // admit: a Collapsible
+    shown.unmount()
+    open({ ...DETAIL, actions: [{ ...action, parameters: null }], parameters_withheld: 'Parameters withheld: you cannot see 1 field.' })
+    sheet = await actions()
+    expect(await within(sheet).findByText('Parameters withheld: you cannot see 1 field.')).toBeInTheDocument()  // deny
+    expect(within(sheet).getByText('ContactService.update')).toBeInTheDocument()
+    expect(within(sheet).queryByRole('button', { name: 'ContactService.update' })).toBeNull()  // nothing to open
+  })
 })
 
 const CHANGE: AuditChangeRow = { id: 11, at: '2026-12-16T15:00:00Z', user_name: 'Ava Admin', impersonator_name: null,

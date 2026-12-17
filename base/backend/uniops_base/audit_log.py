@@ -9,7 +9,9 @@ Pro's audit log UI, domain-free: the module gives its tables, the base gives the
 - `GET /audit-logs` (+ meta, suggest): the saved requests and background scopes, newest first; presets All, Failed,
   Changed records, Background, Login-as. Never exported (who did what, with parameters).
 - `GET /audit-logs/{id}/detail`: the log, its actions (parameters masked by sensitive.py) and the changes it made
-  that the reader may see in the Changes tab (with their values); the others only counted (`changes_hidden`).
+  that the reader may see in the Changes tab (with their values); the others only counted (`changes_hidden`). When
+  the reader may not see all it changed (a hidden change, a withheld field), the parameters are left out too
+  (`parameters_withheld` says why): the request body carries those values.
 - `GET /audit-changes` (+ meta, suggest, export.csv): the Changes tab (§3.5 row access). Without `audit.read_all`, a change is
   listed only when the reader holds its record type's read (and its parents') and the record is still visible to them
   (the list's own data scope, as a subquery: paging and totals stay exact); a part's change follows its root
@@ -184,6 +186,10 @@ class AuditLogDetail(AuditLogRead):
     actions: list[AuditLogActionRead] = []
     changes: list[ChangeEntry] = []
     changes_hidden: int = 0  # the request's changes the reader may not see in the Changes tab
+    # The actions' parameters are left out (None) when the reader may not see all of what the request changed: the
+    # body carries the values its changes hide (rows past their data rules, fields their field access hides). Why,
+    # in words; None: shown.
+    parameters_withheld: str | None = None
 
     @field_serializer("exceptions", when_used="json")
     def _masked_exceptions(self, value: str | None) -> str | None:
@@ -427,9 +433,20 @@ def audit_log_module(*, log_model: type, action_model: type, change_model: type,
             if (seen := await reader.where()) is not None:  # as in the Changes tab: the rest only counted
                 q = q.where(seen)
             visible = list((await s.execute(q)).scalars())
+            shown = await entries(reader, visible)
+            hidden, fields = total - len(visible), sum(e.withheld for e in shown)
+            withheld = None
+            if hidden or fields:
+                parts = ([f"{hidden} of its changes" if hidden < total else "its changes"] if hidden else []) + (
+                    [f"{fields} field{'s' if fields != 1 else ''}"] if fields else [])
+                withheld = f"Parameters withheld: you cannot see {' and '.join(parts)}."
+            reads = [AuditLogActionRead.model_validate(a) for a in actions]
+            if withheld:
+                for a in reads:
+                    a.parameters = None
             return AuditLogDetail(**self.to_read(row).model_dump(), exceptions=row.exceptions, comments=row.comments,
-                                  extra=row.extra, actions=[AuditLogActionRead.model_validate(a) for a in actions],
-                                  changes=await entries(reader, visible), changes_hidden=total - len(visible))
+                                  extra=row.extra, actions=reads, changes=shown, changes_hidden=hidden,
+                                  parameters_withheld=withheld)
 
     class ChangeRepository(Repository):
         model = change

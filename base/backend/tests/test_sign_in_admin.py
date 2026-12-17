@@ -248,3 +248,40 @@ async def test_unlink_with_sign_out_needs_the_sessions_key_and_changes_nothing_w
     assert r.status_code == 403  # deny: signing out is identity.users.sessions'
     assert await signs_in(app, "rex-1") == "Rex Reader" and await live_of(app, "rex") == 1  # nothing changed
     assert (await http.post(url, json={"reason": "stolen"}, headers=who("lin"))).status_code == 200  # admit: unlink only
+
+
+# ── stronger from any zone (security read 2026-12-16) ─────────────────────────────────────
+async def zoned_role(app, key: str, keys: list[str], zone: str, login: str) -> None:
+    """A role counting only from `zone`, given to `login` too (ensure_user leaves an existing person as they are)."""
+    from uniops_base.identity.models import Role, UserRole
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        role = await ensure_role(uow.session, app.permissions, key, keys)
+        role.zone = zone
+        uid = (await uow.session.execute(sa.select(User.id).where(User.login == login))).scalar_one()
+        uow.session.add(UserRole(user_ref=uid, role_ref=role.id))
+        await uow.commit()
+
+
+async def test_a_key_the_person_holds_only_from_another_zone_still_counts(http, app):
+    """A linked account signs in from ANY network: Rex's VPN-only key counts though Sam works from the intranet."""
+    await zoned_role(app, "operator_vpn", ["shop.read", "shop.operate"], "vpn", "rex")
+    rex = await user_id(app, "rex")
+    r = await link(http, "sam", rex, "rex-vpn")  # deny: Sam holds shop.operate from nowhere
+    assert r.status_code == 403 and r.json()["error"]["code"] == "sign_in.escalation", r.text
+    assert r.json()["error"]["details"]["keys"] == ["shop.operate"] and await signs_in(app, "rex-vpn") is None
+    r = await http.get(f"{P}/identity/users/{rex}/sessions", headers=who("sam"))  # deny: nor their sessions
+    assert r.status_code == 403 and r.json()["error"]["code"] == "sign_in.escalation"
+    assert (await http.get(accounts(rex), headers=who("sam"))).status_code == 403  # nor their accounts
+    await zoned_role(app, "operator_vpn_too", ["shop.read", "shop.operate"], "vpn", "sam")
+    assert (await link(http, "sam", rex, "rex-vpn")).status_code == 200  # admit: Sam holds it too, from the VPN
+    assert (await http.get(f"{P}/identity/users/{rex}/sessions", headers=who("sam"))).status_code == 200
+
+
+async def test_reading_a_stronger_persons_sign_in_is_refused_and_your_own_is_not(http, app):
+    ava, sam = await user_id(app, "ava"), await user_id(app, "sam")
+    for path in (accounts(ava), f"{P}/identity/users/{ava}/sessions"):  # deny: their subjects, addresses, browsers
+        r = await http.get(path, headers=who("sam"))
+        assert r.status_code == 403 and r.json()["error"]["code"] == "sign_in.escalation", path
+        assert (await http.get(path, headers=who("ava"))).status_code == 200  # admit: her own
+    assert (await http.get(accounts(sam), headers=who("sam"))).status_code == 200  # admit: Sam's own
+    assert (await http.get(accounts(sam), headers=who("ava"))).status_code == 200  # admit: a weaker person's

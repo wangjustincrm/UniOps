@@ -8,13 +8,18 @@
 
 Every action takes a reason (kept on the row and as the audit rows' reason) and is refused:
 - on your own account (`sign_in.self`): another administrator does it, as with roles;
-- on a person who holds a key you lack from here (`sign_in.escalation`), as Login-as. Linking is stronger still:
-  an account linked to a person signs in AS them from then on, so it is also refused for a person who sees rows or
-  fields you do not (P1.2 §3.7, P1.4 §4.8) or who is deactivated (a later reactivation would hand them over).
+- on a person who holds a key you lack (`sign_in.escalation`). Unlike Login-as (which acts from your own network),
+  a linked account signs in from ANY network: the keys are compared across every configured zone — theirs from
+  anywhere against yours from anywhere. Linking is stronger still: an account linked to a person signs in AS them
+  from then on, so it is also refused for a person who sees rows or fields you do not, from any zone (P1.2 §3.7,
+  P1.4 §4.8), or who is deactivated (a later reactivation would hand them over).
+Reading a person's accounts or sessions (their subjects, addresses, browsers) is refused the same way for a stronger
+person (`sign_in.escalation`); your own you may read.
 During Login-as every identity write is refused already (the module's actor resolver).
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends
@@ -33,6 +38,7 @@ from uniops_base.identity.permissions import USERS_SESSIONS, USERS_SIGN_IN
 from uniops_base.identity.schemas import (LinkAccount, LiveSignInSession, SessionRevocationRead, SignInAccount,
                                           SignInAccounts, SignInSessions, UnlinkAccount, WithReason)
 from uniops_base.identity.sign_in import _event, revoke_sessions
+from uniops_base.network import RequestNetwork
 from uniops_base.routes import Router
 from uniops_base.services import Service
 
@@ -59,13 +65,19 @@ class SignInAdminService(Service):
             raise NotFound("User", user_id)
         return user
 
-    async def _may_act_on(self, user: User) -> Actor:
+    async def _may_act_on(self, user: User, *, reading: bool = False) -> Actor:
+        """The person as they could sign in: in every configured zone at once (every zone check is "counts from one of
+        these zones", so this is the union of what they hold from anywhere). `reading`: your own is fine."""
         actor: Actor = self.uow.actor
+        everywhere = RequestNetwork(None, self.app.network.names)
+        target = Actor(user.user_id, user.display_name, role=user.login, network=everywhere)
         if user.user_id == actor.user_id:
+            if reading:
+                return target
             raise BusinessError("sign_in.self", "you cannot change your own sign-in: another administrator has to",
                                 status_code=403)
-        target = Actor(user.user_id, user.display_name, role=user.login, network=actor.network)
-        stronger = await held(self.app, self.s, target) - await held(self.app, self.s, actor)
+        stronger = (await held(self.app, self.s, target)
+                    - await held(self.app, self.s, replace(actor, network=everywhere)))
         if stronger:
             raise BusinessError("sign_in.escalation", "this person holds permissions you do not hold",
                                 {"keys": sorted(stronger)}, status_code=403)
@@ -83,7 +95,9 @@ class SignInAdminService(Service):
 
     @requires(USERS_SIGN_IN)
     async def accounts(self, user_id: int) -> SignInAccounts:
-        return await self._accounts(await self._user(user_id))
+        user = await self._user(user_id)
+        await self._may_act_on(user, reading=True)
+        return await self._accounts(user)
 
     @requires(USERS_SIGN_IN)
     async def link(self, user_id: int, data: LinkAccount) -> SignInAccounts:
@@ -154,7 +168,9 @@ class SignInAdminService(Service):
 
     @requires(USERS_SESSIONS)
     async def sessions(self, user_id: int) -> SignInSessions:
-        return await self._sessions(await self._user(user_id))
+        user = await self._user(user_id)
+        await self._may_act_on(user, reading=True)
+        return await self._sessions(user)
 
     @requires(USERS_SESSIONS)
     async def sign_out_everywhere(self, user_id: int, data: WithReason) -> SignInSessions:

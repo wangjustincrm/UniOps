@@ -32,6 +32,8 @@ export interface AuditLogDetailShape {
   changes: EntityChangeShape[]
   /** Changes of this request the reader may not see (counted, never named). */
   changes_hidden?: number
+  /** Why the actions' parameters are left out (the reader may not see all the request changed); absent: shown. */
+  parameters_withheld?: string | null
 }
 export interface EntityChangeShape {
   id: number; at: string; user_name?: string; action: string; entity: string; entity_id?: string | null
@@ -103,8 +105,10 @@ export function AuditLogSheet({ id, load, open, onOpenChange }: {
           { value: 'actions', label: 'Actions', count: d.actions.length, content: (
             <div className="flex flex-col gap-2">
               {d.actions.length === 0 && <Text tone="soft">No service action ran.</Text>}
-              {d.actions.map((a) => (
-                <Collapsible key={a.id} title={`${a.service_name}.${a.method_name}`}><Pre>{json(a.parameters)}</Pre></Collapsible>
+              {d.actions.length > 0 && d.parameters_withheld && <Text tone="soft">{d.parameters_withheld}</Text>}
+              {d.actions.map((a) => (d.parameters_withheld
+                ? <Text key={a.id}>{`${a.service_name}.${a.method_name}`}</Text>
+                : <Collapsible key={a.id} title={`${a.service_name}.${a.method_name}`}><Pre>{json(a.parameters)}</Pre></Collapsible>
               ))}
             </div>
           ) },

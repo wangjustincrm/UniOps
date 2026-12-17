@@ -129,3 +129,30 @@ async def test_the_security_tab_is_the_auditors_and_filters_by_level_action_pers
     assert later["items"] == []  # nothing from the future: the time filter applies
     meta = (await http.get("/audit-security/meta", headers=as_("ada"))).json()
     assert {f["name"] for f in meta["fields"]} >= {"at", "level", "action", "user_name"}
+
+
+async def test_a_requests_parameters_are_withheld_when_the_reader_cannot_see_what_it_changed(http, demo):
+    """The body carries the values its changes hold: when the reader may not see a change of the request (here a
+    sign-in account linked: identity's table, all-changes readers only), its parameters are left out and the detail
+    says why; a reader who sees every change gets them."""
+    async with demo.uow_factory(SYSTEM_ACTOR) as uow:
+        s = uow.session
+        ray = await s.scalar(sa.select(User).where(User.login == "ray"))
+        nia = await s.scalar(sa.select(User.id).where(User.login == "nia"))
+        for key in ("audit.read", "audit.requests.read"):  # the request log, without every change: this test only
+            s.add(UserPermission(user_ref=ray.id, permission_key=key))
+        await uow.commit()
+    r = await http.post(f"/identity/users/{nia}/sign-in-accounts", headers=as_("ava"),
+                        json={"issuer": "https://idp.example/dex", "subject": "nia-secret-subject", "reason": "test"})
+    assert r.status_code == 200, r.text
+    async with demo.session_factory() as s:
+        log_id = await s.scalar(sa.select(DemoAuditLog.id).where(DemoAuditLog.http_method == "POST",
+                                                                 DemoAuditLog.url.like("%sign-in-accounts%")))
+    url = f"/audit-logs/{log_id}/detail"
+    ray_sees = (await http.get(url, headers=as_("ray"))).json()  # deny: a change he may not see
+    assert ray_sees["changes_hidden"] >= 1 and ray_sees["actions"], ray_sees
+    assert all(a["parameters"] is None for a in ray_sees["actions"]) and "nia-secret-subject" not in str(ray_sees)
+    assert ray_sees["parameters_withheld"].startswith("Parameters withheld: you cannot see")
+    ada_sees = (await http.get(url, headers=as_("ada"))).json()  # admit: the Auditor sees every change
+    assert ada_sees["changes_hidden"] == 0 and ada_sees["parameters_withheld"] is None
+    assert "nia-secret-subject" in str([a["parameters"] for a in ada_sees["actions"]])
