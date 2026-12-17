@@ -72,6 +72,12 @@ _NEW_CODE = text("""UPDATE identity_provider_challenges SET code_hash = :code_ha
 _SENT = text("INSERT INTO identity_provider_code_sends (user_id, at) VALUES (:uid, :now)")
 _SENT_LAST_HOUR = text("SELECT count(*) FROM identity_provider_code_sends WHERE user_id = :uid AND at > :since")
 _PURGE_SENDS = text("DELETE FROM identity_provider_code_sends WHERE at < :before")
+def _cookie_life(created_at: datetime, now: datetime) -> int:
+    """The step cookie (it holds the code's secret) lives as long as the step, not the code: an expired code can still
+    be replaced with "Send a new code" (the server holds each code to its own minutes). Set again with each new code."""
+    return max(0, int((created_at + STEP_LIFE - now).total_seconds()))
+
+
 _PURGE_STEPS = text("DELETE FROM identity_provider_challenges WHERE created_at < :before")
 
 
@@ -180,12 +186,8 @@ class SecondStep:
             return self._login_again(client, params, NOT_SENT, 503)
         await _event("idp_code_sent", user_id=user_id, user_name=person.name, ip=ip, client_id=client.client_id)
         res = self._with_csrf(client, person.email)
-        _set(res, STEP_COOKIE, secret, self._cookie_life(), samesite="strict")
+        _set(res, STEP_COOKIE, secret, _cookie_life(now, now), samesite="strict")
         return res
-
-    def _cookie_life(self) -> int:
-        """The step cookie (it holds the code's secret) lives as long as the code: set again with each new one."""
-        return int(self.p.settings.limits.code_ttl.total_seconds())
 
     def _login_again(self, client: ProviderClient, params: dict[str, str], error: str, status: int) -> Response:
         from uniops_base.identity.provider.endpoints import IDP_CSRF_COOKIE, _login_page, _set
@@ -317,7 +319,7 @@ class SecondStep:
                      client_id=step.client_id, resent=True)
         from uniops_base.identity.provider.endpoints import _set
         res = self._with_csrf(client, step.email, notice="A new code was sent. The old one no longer works.")
-        _set(res, STEP_COOKIE, secret, self._cookie_life(), samesite="strict")
+        _set(res, STEP_COOKIE, secret, _cookie_life(step.created_at, now), samesite="strict")
         return res
 
     def routes(self, r: APIRouter) -> None:

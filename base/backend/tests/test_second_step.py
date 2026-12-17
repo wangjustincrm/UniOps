@@ -77,7 +77,8 @@ async def test_the_password_then_the_code_signs_in_with_mfa(stack, outbox, caplo
         assert [(m.to, m.kind) for m in outbox.mails()] == [("cal@demo.test", SIGN_IN_CODE)]
         assert DEV_BANNER not in page.text  # no outbox here: no banner, no link
         [step] = [v for v in page.headers.get_list("set-cookie") if v.startswith(STEP_COOKIE + "=")]
-        assert "Max-Age=600" in step and "HttpOnly" in step and "SameSite=strict" in step and "Secure" in step  # 10 min
+        assert "Max-Age=3600" in step and "HttpOnly" in step and "SameSite=strict" in step and "Secure" in step
+        assert step.startswith("__Host-") and "Path=/" in step and "Domain" not in step  # the step's hour
         code = last_code(outbox)
         assert len(code) == 6
         r = await post(http, page, code=str((int(code) + 1) % 10 ** 6).zfill(6))
@@ -144,8 +145,11 @@ async def test_a_code_lasts_ten_minutes(stack, outbox):
         code = last_code(outbox)
         stack.clock.advance(timedelta(minutes=10))
         r = await post(http, r, code=code)
-        assert r.status_code == 401 and CODE_EXPIRED in r.text  # deny
-        r = await post(http, r, "/idp/code/resend")
+        assert r.status_code == 401 and CODE_EXPIRED in r.text  # deny: the server holds the code to its 10 minutes
+        r = await post(http, r, "/idp/code/resend")  # the browser still has the step: a new code, not "ended"
+        assert r.status_code == 200 and "A new code was sent" in r.text
+        [step] = [v for v in r.headers.get_list("set-cookie") if v.startswith(STEP_COOKIE + "=")]
+        assert "Max-Age=3000" in step  # what is left of the step's hour, set again
         r = await post(http, r, code=code)
         assert r.status_code == 401  # the old code: replaced
         r = await post(http, r, "/idp/code/resend")  # (a moment later: too soon for another)

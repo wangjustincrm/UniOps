@@ -499,9 +499,9 @@ start, with a message that names the variable. The values in effect are in the s
 - **Resend:** after `CODE_RESEND_SECONDS` (60), at most `CODE_RESENDS_PER_HOUR` (5) codes an hour, the first one
   included. A new code replaces the old one, and its tries start again.
 - **Wrong codes count toward the lockout**, under the same keys as wrong passwords, reserved before the compare.
-- **The step cookie** `__Host-idp-step` is HttpOnly, SameSite=Strict, and lives as long as the code; each new code
-  sets it again. The step lasts at most an hour on the server. A limit that follows: once a code has expired in
-  the browser, "Send a new code" finds no step, and the person starts again from the application.
+- **The step cookie** `__Host-idp-step` is HttpOnly, SameSite=Strict, and lives as long as the step: what is left of
+  its hour (at most an hour), set again with each new code. The server holds each code to its own 10 minutes, so an
+  expired code says so, and "Send a new code" still works.
 - **A person with no e-mail address** is refused with plain words ("There is no e-mail address for your sign-in
   code. Ask an administrator to add one."), reason `no_email`. **For the user:** the note had no answer here. This
   is the safe choice; the alternative would let such a person in with the password alone.
