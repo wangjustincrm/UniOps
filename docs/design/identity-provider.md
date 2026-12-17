@@ -1,13 +1,14 @@
-# UniOps as its own OpenID provider (design note r1, no code)
+# UniOps as its own OpenID provider (design note r2)
 
-Status: **approved by the user 2026-12-17, Q1–Q11 as recommended.** Slices in §13, built in order; slice 1 starts
-with the library spike (Q1), reported before anything is built on it. Branch `feat/base-demo`.
+Status: **approved by the user 2026-12-17, Q1–Q11 as recommended.** Slices in §13, built in order. **Slice 1 is
+built** (§15), except its conformance run, which is being set up (§15.4). Branch `feat/base-demo`.
 
 Decided so far:
 - **OIDC sign-in: yes.** P1.3 is approved and built: the base's server sign-in, `uniops_base.identity.sign_in` and
   `oidc.py`.
 - **Dex: no** (2026-12-17). UniOps' own identity becomes the OpenID provider.
-- Until it exists, the demo uses its dev header again (ae1f5afc9).
+- The demo signs in through the provider since slice 1 (6f19ee907). `dev.sh up --header` keeps the dev header for
+  quick checks.
 
 This note says how the provider is built: what it reuses from today's identity-api, what it adds, and how the modules
 that take identity-api's token move over.
@@ -130,6 +131,9 @@ script that could read a token, because there is none to read.
   wrong". The page never tells whether an account exists.
 - **"Must change"** and **expiry** work as today: after the password, the provider asks for a new one before it lets
   the person in.
+- **Longer than 72 bytes:** bcrypt reads only the first 72 bytes. Verifying cuts there, as passlib and bcrypt 4 did,
+  so imported hashes still verify. **Setting** a password (slice 4) refuses one over 72 bytes with a plain message,
+  instead of cutting it silently (base-demo-co, 2026-12-17).
 
 ### 5.2 Second step
 
@@ -283,7 +287,8 @@ working until their own note (P1.3 Q12: Bearer tokens later).
 ## 12. The demo
 
 - **Same stack, no outside service:**
-  - The demo app mounts the provider at `https://<host>:5198/idp` and is its only client.
+  - The demo app mounts the provider at `https://<host>:5198/idp` and is its only client. The demo's sign-in reaches
+    it in process, through the app itself: no network and no certificate between the two.
   - The two cookies (`__Host-idp`, `__Host-session`) share the host under different names.
   - The back-channel message goes to itself.
 - **https returns to dev.sh** (the throw-away CA of 2d23e86d3, without Dex).
@@ -313,6 +318,69 @@ working until their own note (P1.3 Q12: Bearer tokens later).
 5. **Key rotation:** the schedule, "rotate now", and a read-only screen of keys and clients.
 6. **The bridge for today's modules** (M0–M1, §11). It touches production modules and Portal, so it gets its own
    approval and its own release plan.
+
+## 15. Slice 1 as built (2026-12-17)
+
+### 15.1 Commits
+
+| Commit | What |
+|---|---|
+| d6484077b | The base: `uniops_base.identity.provider` (discovery, JWKS, authorize, the sign-in page, token, userinfo), four tables, the §9 events |
+| 0f6b63d85 | The password check runs in a worker thread, never on the event loop (bcrypt costs 100–300 ms of CPU) |
+| 6f19ee907 | The demo signs in through it; `dev.sh up` is https again; the demo's sign-in tests use the real provider |
+| 88c4718c3 | "Sign in again" after signing out sends `prompt=login`, so someone else can sign in on that browser |
+| c995d582f | The sign-in page works in a browser: `Referrer-Policy: same-origin`, CSP `form-action` |
+
+Reviewed and approved by base-demo-co, commit by commit.
+
+### 15.2 How it is built
+
+- **Library:** Authlib 1.9.12 with joserfc 1.8.0, both pinned exactly; bcrypt 5.1.0.
+- **Authlib behind FastAPI:** Authlib's hooks are synchronous, and the base's database is not.
+  - The endpoint loads what the hooks need before Authlib runs and writes what they queued after.
+  - `oauth.py` cannot reach the database: a test reads its imports.
+  - A code is stored before its redirect leaves; if it cannot be stored, the person gets an error page.
+- **PKCE:** `S256Only`. Authlib's own extension asks PKCE of public clients only, and reads a missing method as
+  `plain`. A test fails if anyone registers Authlib's extension instead.
+- **Tables** (on the identity metadata, only where the provider is imported): `identity_credentials`,
+  `identity_provider_sessions`, `identity_provider_codes`, `identity_provider_tokens`. Codes, cookies and tokens are
+  kept as their SHA-256 only.
+- **The subject** (`sub`) is the person's `identity_users.user_id`.
+- **The demo:** `DEMO_SIGN_IN=oidc` with `DEMO_OIDC_CLIENT_SECRET`, `DEMO_IDP_KEY_FILE` (mode 600) and
+  `DEMO_PASSWORDS_FILE`. dev.sh makes them once in `.devstack`, and the seed gives each person their password once.
+
+### 15.3 Differences from the note, accepted in review
+
+- **`__Host-idp` has `Path=/`,** not `/idp`: the `__Host-` prefix allows no other path. The cookie is only ever
+  sent to the provider's host.
+- **CSP `form-action`** on the sign-in page names `'self'` and the origins of every client's redirect URI. A browser
+  applies `form-action` to the redirect after the POST as well, so `'self'` alone would stop a module on another
+  host from receiving its code.
+- **Authlib's logger is held at INFO.** At DEBUG it writes every issued token in full.
+- **A parameter given twice** is refused.
+- **A code used a second time** revokes the access tokens the first use gave, and goes to the security log
+  (`idp_client_refused`, reason `code_reused`).
+- **`prompt=login`** is passed on by the base's sign-in. "Sign in again" after signing out uses it, so someone
+  else can sign in on that browser. Any other prompt but `none` is refused at `/auth/login`.
+- **`email_verified` is false:** an administrator typed the e-mail; the provider never checked it.
+
+### 15.4 Open and limits
+
+- **The conformance run** (§10): the Basic OP plan sends PKCE in one module only, and the provider requires it of
+  every client. Decided by base-demo-co on 2026-12-17: patch the suite, never the provider.
+  - The suite (release-v5.3.5) always sends S256, and the report says "suite patched to send PKCE S256; not
+    certification-valid".
+  - The patch stays in a scratch clone.
+  - The suite's clients come from a demo-only, opt-in setting (`DEMO_IDP_EXTRA_CLIENTS`).
+- **Later slices:**
+  - one key, with no rotation (slice 5);
+  - no `end_session` and no back-channel logout (slice 3). A module's sign-out leaves the provider's session, which
+    answers the next sign-in at once, unless the page asks with `prompt=login`;
+  - no second step and no lockout (slice 2);
+  - "must change" is not enforced yet (slice 4).
+- **A lesson learned:** a form page needs a real-browser check. curl and the test client passed while every browser
+  was refused (`Referrer-Policy: no-referrer` makes a browser send `Origin: null`). Every stack check of the sign-in
+  now includes a Playwright Chromium run.
 
 ## 14. Questions (my recommendation first)
 
