@@ -9,3 +9,8 @@ httpx==0.28.1
 # P1.3 sign-in (OIDC ID tokens): the same pins as platform-core, where the client comes from
 PyJWT==2.15.1
 cryptography==51.0.1
+# The identity provider (docs/design/identity-provider.md): Authlib's provider parts, exact (its hooks change between
+# minor versions; the S256Only override is pinned by tests), joserfc under it, bcrypt for passwords (Q9)
+authlib==1.9.12
+joserfc==1.8.0
+bcrypt==5.1.0

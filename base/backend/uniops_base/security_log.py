@@ -90,6 +90,9 @@ def describe(e: SecurityEvent) -> str:
 WORDS = {
     "login_succeeded": "{who} signed in",
     "login_failed": "a sign-in failed: {reason}",
+    "idp_sign_in_succeeded": "{who} signed in to the identity provider",
+    "idp_sign_in_failed": "a sign-in to the identity provider failed: {reason}",
+    "idp_client_refused": "the identity provider refused a client: {reason}",
     "logout": "{who} signed out",
     "sessions_revoked": "{who}: {sessions} session(s) ended ({reason})",
     "impersonation_started": "{who} logged in as {target}: {reason}",

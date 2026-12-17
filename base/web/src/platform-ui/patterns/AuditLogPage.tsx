@@ -166,7 +166,8 @@ const ACTIONS: { value: string; label: string }[] = [
   { value: 'sessions_revoked', label: 'Sessions ended' }, { value: 'impersonation_started', label: 'Login-as started' },
   { value: 'impersonation_ended', label: 'Login-as ended' }, { value: 'sign_in_account_linked', label: 'Account linked' },
   { value: 'sign_in_account_unlinked', label: 'Account unlinked' }, { value: 'data_filter_disabled', label: 'Data filter turned off' },
-  { value: 'server_started', label: 'Server started' },
+  { value: 'idp_sign_in_succeeded', label: 'Provider sign-in' }, { value: 'idp_sign_in_failed', label: 'Provider sign-in failed' },
+  { value: 'idp_client_refused', label: 'Provider refused a client' }, { value: 'server_started', label: 'Server started' },
 ]
 const ACTION_LABEL = Object.fromEntries(ACTIONS.map((a) => [a.value, a.label]))
 const LEVELS = [{ value: 'WARNING', label: 'Warning' }, { value: 'INFO', label: 'Information' }]
