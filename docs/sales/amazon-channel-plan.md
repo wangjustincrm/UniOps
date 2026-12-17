@@ -198,11 +198,14 @@ pages call** (audited as the system with a reason, versioned, customer tree fili
 ## 8. History
 
 - **Orders** `app/scripts/read_amazon_history.py` (dry run default; `--apply` needs automatic runs off and the shadow
-  run off, as `read_shopify_history`): `CreatedAfter=2024-12-19` (`--from`), pages oldest first through the same
-  `from_amazon` + `OrderSync.upsert`, every order **historical**, problems counted not raised, nothing sent.
-  Resumable: its position (the last `PurchaseDate` / NextToken committed) kept in the oplog/a resume file;
-  throttling waits (≈1 page/min, items 0.5/s): ~15 k orders ≈ 8–9 h, can be stopped and restarted. Afterwards the
-  AMAZON connection's cursor is set to where the history ended (documented step).
+  run off, as `read_shopify_history`): weekly `PurchaseDate` windows **newest first** (user 2026-12-17: recent
+  orders show in Orders and Home first), from now back to `--from` 2024-12-19, through the same `from_amazon` +
+  `OrderSync.upsert`, every order **historical**, problems counted not raised, nothing sent. The dry run reads the
+  newest pages. Resumable: each window read whole is noted in the oplog (context `through_down`), and the next
+  `--apply` goes on below the oldest one; an earlier oldest-first run's notes (context `through`) are ignored (it
+  starts from now; upserts are idempotent). Throttling waits (≈1 page/min, items 0.5/s): ~15 k orders ≈ 8–9 h.
+  Afterwards the AMAZON connection's cursor is set to the first run's `started_at` (printed as `next`), so nothing
+  changed during the history is missed.
 - **Settlements**: the reports API lists ~90 days (6 reports). Older: Q6.
 
 ## 9. Tests (FakeAmazon, no network; throwaway container + separate test DB)
@@ -264,12 +267,14 @@ until the migration has run, so steps 1–2 go together.
    already on dev2 per the read test of 12-17).
 4. **Setup**: `docker exec uniops-dev2_sales_api python -m app.scripts.setup_amazon` (dry run: reads what it would
    make), then `… setup_amazon --apply`. Both connections come with Read on, Write off and **no cursor**.
-5. Connections → each Amazon connection → **Test connection** (a read-only getOrders of one order).
+5. Connections → each Amazon connection → **Test connection** (read-only: orders lists one order, settlements one
+   settlement report).
 6. **Automatic runs Off** and the shadow run off (the history script refuses otherwise).
-7. **Order history**: `… python -m app.scripts.read_amazon_history` (dry run: the first pages), then
-   `… read_amazon_history --apply` (from 2024-12-19; ≈ 8–9 h, waits out Amazon's limits; stop and run it again to go
-   on — it resumes from the last window it noted). Every order is historical: no 940, no task; stock as for any source (FBA none, seller-shipped from Radiant).
-8. Set the **Amazon CA** (AMAZON) connection's cursor to the `started_at` the last history run printed (Reset cursor).
+7. **Order history**: stop any earlier (oldest-first) run first. `… python -m app.scripts.read_amazon_history` (dry
+   run: the newest pages), then `… read_amazon_history --apply` (newest first, from now back to 2024-12-19; ≈ 8–9 h,
+   waits out Amazon's limits; stop and run it again to go on — it resumes below the oldest window it noted). Every order is historical: no 940, no task; stock as for any source (FBA none, seller-shipped from Radiant).
+8. Set the **Amazon CA** (AMAZON) connection's cursor to the `started_at` the history run printed (its `next` says
+   so; the first newest-first run's start, carried by every resumed run) (Reset cursor).
 9. **Old settlements**: download the flat files V2 from Seller Central (Payments → All statements) for the deposits
    older than 90 days; `… python -m app.scripts.import_amazon_settlements /path/to/files` (dry run: parsed and added
    up), then `--apply`. (The files must be inside the container, e.g. copied with `docker cp`.)

@@ -1,6 +1,6 @@
 """The Amazon channel's two scripts (2026-12-17): setup_amazon (through the Configuration services, dry run first,
 idempotent) and read_amazon_history (every order historical: nothing queued, no task, stock as for any source; Settled by its
-settlement still; waits out a 429; resumable from the last window read whole)."""
+settlement still; newest first; waits out a 429; resumable below the oldest window read whole)."""
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -61,8 +61,18 @@ async def test_setup_makes_the_partner_buyer_parts_and_connections_once_through_
 
 
 class _ThrottleOnce(FakeAmazon):
-    """A 429 on the first items read only (the history waits it out)."""
+    """A 429 on the first items read only (the history waits it out); the windows asked for, in order."""
     hit = False
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.windows: list[tuple] = []
+
+    async def orders_page(self, conn, *, created_after=None, created_before=None, next_token=None, **kw):
+        if not next_token:
+            self.windows.append((created_after, created_before))
+        return await super().orders_page(conn, created_after=created_after, created_before=created_before,
+                                         next_token=next_token, **kw)
 
     async def order_items(self, conn, order_id):
         if not self.hit:
@@ -94,13 +104,21 @@ async def test_the_history_reads_every_order_historical_with_nothing_queued_or_r
         u.session.add(Receipt(document_id=doc.id, receipt_date=date(2024, 1, 1), applied=True))
         await u.commit()
     dry = await read_amazon_history.run(e.factory, fake, apply=False, first=day.date(), sleep=sleep, clock=lambda: T0)
-    assert dry["outcome"]["would_read"] == 4 and await e.q("SELECT id FROM sales_orders") == []
+    # the dry run reads the newest pages (here three empty weeks: the orders are a month old)
+    assert dry["pages"] == read_amazon_history.DRY_PAGES and dry["outcome"]["would_read"] == 0
+    assert fake.windows[0][1] == T0 - read_amazon_history.SETTLE_LAG and await e.q("SELECT id FROM sales_orders") == []
+    fake.windows.clear()
     out = await read_amazon_history.run(e.factory, fake, apply=True, first=day.date(), sleep=sleep, clock=lambda: T0)
     assert out["done"] and out["outcome"]["created"] == 4 and out["outcome"]["waits"] >= 1 and waits
     assert out["would_be_tasks"]  # the unknown SKU's review: counted, not raised
     assert await amz.tasks() == []
     rows = await e.q("SELECT source_order_id, historical, fulfillment_status, fulfilled_by FROM sales_orders ORDER BY id")
     assert len(rows) == 4 and all(r["historical"] for r in rows)
+    # newest first (user 2026-12-17): the windows go back from now to --from, and so do the orders made
+    assert [r["source_order_id"][-1] for r in rows] == ["2", "4", "3", "1"]
+    starts = [a for a, _ in fake.windows]
+    assert starts == sorted(starts, reverse=True) and all(b == fake.windows[i - 1][0] for i, (_, b) in enumerate(fake.windows) if i)
+    assert starts[-1] == read_amazon_history.day_start(day.date()) and out["done"]  # stops at --from
     await Outbound940(uow_factory=e.factory, tasks=e.tasks, sftp=None, clock=lambda: T0 + timedelta(days=30)).queue_due()
     assert await e.q("SELECT 1 FROM sales_documents WHERE kind = '940_EDI'") == []
     assert await e.q("SELECT 1 FROM sales_outbox") == []
@@ -119,13 +137,45 @@ async def test_the_history_reads_every_order_historical_with_nothing_queued_or_r
     async def moves(order):
         return await e.q("SELECT 1 FROM sales_stock_moves m JOIN sales_orders o ON o.id = m.order_id "
                          "WHERE m.source_type = 'order_line' AND o.source_order_id = :o AND m.id > :b", o=order, b=before["id"])
-    assert [r["fulfilled_by"] for r in rows if r["source_order_id"] in (mfn, fba)] == ["AMAZON", None]
+    assert [r["fulfilled_by"] for r in rows if r["source_order_id"] in (mfn, fba)] == [None, "AMAZON"]
     assert await moves(fba) == []
     assert len(await moves(mfn)) == 1
-    # resumable: a second run starts where the first ended and keeps the first run's start for the live cursor
+    assert out["next"].startswith(f"set the AMAZON connection's cursor to {out['started_at']}")
+    # resumable: a second run goes on below where the first got down to (here: done) and keeps its start for the cursor
     again = await read_amazon_history.run(e.factory, fake, apply=True, first=day.date(), sleep=sleep,
                                           clock=lambda: T0 + timedelta(hours=2))
-    assert again["from"] == out["through"] and again["started_at"] == out["started_at"]
-    assert again["outcome"].get("created", 0) == 0
+    assert again["to"] == out["through_down"] and again["started_at"] == out["started_at"]
+    assert again["outcome"].get("created", 0) == 0 and again["pages"] == 0
     async with e.factory(SYSTEM_ACTOR) as u:
         assert await u.session.scalar(sa.select(sa.func.count()).select_from(Order).where(Order.historical.is_(False))) == 0
+
+
+async def test_the_history_resumes_below_its_own_notes_and_not_from_an_oldest_first_run(amz):  # noqa: F811
+    """A newest-first run's note (`through_down`) is where the next run goes on, keeping that run's start; an earlier
+    oldest-first run's note (`through`) is not: the run starts from now."""
+    from app.services.system import oplog
+    e = amz.env
+    day = T0 - timedelta(days=30)
+    fake = _ThrottleOnce()
+    fake.orders = [amz_order(1, updated=day + timedelta(days=1)), amz_order(2, updated=day + timedelta(days=20))]
+    fake.items = {o["AmazonOrderId"]: [amz_item(i)] for i, o in enumerate(fake.orders, 1)}
+
+    async def sleep(s):
+        pass
+
+    async with e.factory(SYSTEM_ACTOR) as u:
+        conn_id = await u.session.scalar(sa.select(Connection.id).where(Connection.kind == "AMAZON"))
+        await oplog.write(u.session, "INFO", read_amazon_history.STEP, "an oldest-first run", connection_id=conn_id,
+                          context={"through": (day + timedelta(days=25)).isoformat(), "started_at": (T0 - timedelta(days=9)).isoformat()})
+        await u.commit()
+    assert await read_amazon_history._resume_from(e.factory, conn_id) == (None, None)  # not resumed: from now
+    down, began = day + timedelta(days=10), T0 - timedelta(days=2)
+    async with e.factory(SYSTEM_ACTOR) as u:
+        await oplog.write(u.session, "INFO", read_amazon_history.STEP, "a newest-first run, stopped", connection_id=conn_id,
+                          context={"through_down": down.isoformat(), "started_at": began.isoformat()})
+        await u.commit()
+    out = await read_amazon_history.run(e.factory, fake, apply=True, first=day.date(), sleep=sleep, clock=lambda: T0)
+    assert out["to"] == down.isoformat() and out["started_at"] == began.isoformat() and out["done"]
+    assert all(b <= down for _, b in fake.windows)
+    created = [r["source_order_id"] for r in await e.q("SELECT source_order_id FROM sales_orders")]
+    assert created == ["702-0000000-0000001"]  # the newer one was above the note: an earlier run's
