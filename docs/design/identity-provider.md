@@ -1,7 +1,7 @@
 # UniOps as its own OpenID provider (design note r2)
 
 Status: **approved by the user 2026-12-17, Q1–Q11 as recommended.** Slices in §13, built in order. **Slice 1 is
-built** (§15), except its conformance run, which is being set up (§15.4). Branch `feat/base-demo`.
+built** (§15), with its conformance run (§15.4). Branch `feat/base-demo`.
 
 Decided so far:
 - **OIDC sign-in: yes.** P1.3 is approved and built: the base's server sign-in, `uniops_base.identity.sign_in` and
@@ -371,7 +371,24 @@ Reviewed and approved by base-demo-co, commit by commit.
   - The suite (release-v5.3.5) always sends S256, and the report says "suite patched to send PKCE S256; not
     certification-valid".
   - The patch stays in a scratch clone.
-  - The suite's clients come from a demo-only, opt-in setting (`DEMO_IDP_EXTRA_CLIENTS`).
+  - The suite's clients come from a demo-only, opt-in setting (`DEMO_IDP_EXTRA_CLIENTS`, 95c40ffbd).
+- **The conformance result** (2026-12-17). The plan was `oidcc-basic-certification-test-plan`, with discovery, a
+  static client and client_secret_basic. It ran in throw-away containers against a renamed dev.sh stack, which was
+  removed afterwards. **Suite patched to send PKCE S256; not certification-valid.**
+
+  | Outcome | Modules |
+  |---|---|
+  | Passed (20) | server, response-type-missing, userinfo-get, userinfo-post-header, scope-email, alternate-happy-flow, display-page, display-popup, prompt-none-not-logged-in, prompt-none-logged-in, max-age-10000, unknown-parameter, id-token-hint, login-hint, ui-locales, claims-locales, codereuse, codereuse-30seconds, ensure-post-request-succeeds, ensure-request-with-valid-pkce-succeeds |
+  | Right, waiting for a screenshot (2) | prompt-login and max-age-1: the second password page is shown and `auth_time` is later; the suite asks a person to upload a screenshot |
+  | Our error page, as §3 says (2) | ensure-registered-redirect-uri and ensure-request-object-with-redirect-uri: the provider's own 400 page and no redirect; the scripted browser has no step for an error page |
+  | Skipped, nothing to test (5) | scope-address, scope-phone, scope-all (not offered); unsigned-request-object (refused as unsupported, which is allowed); refresh-token (none issued) |
+  | Warnings by design (4) | userinfo-post-body (the token is read from the header only); scope-profile (`name` is the only profile claim); acr-values (no `acr`); claims-essential (no `claims` parameter) |
+  | Failed by design (2) | ensure-request-without-nonce (condition 2: nonce required); server-client-secret-post (condition 3: client_secret_basic only) |
+
+  The first runs found three real defects. Each was fixed in its own commit, with tests that fail on the code before:
+  - 2df4d4a15: `/authorize` takes POST with a form (OIDC Core 3.1.2.1).
+  - 7a7afa43b: a request object is refused before what may be inside it is checked.
+  - 34dd91965: the ID token carries `sub` alone of the person's claims (OIDC Core 5.4).
 - **Later slices:**
   - one key, with no rotation (slice 5);
   - no `end_session` and no back-channel logout (slice 3). A module's sign-out leaves the provider's session, which
