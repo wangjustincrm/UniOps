@@ -14,7 +14,7 @@ import { Cluster, Stack } from '../primitives/Layout'
 import { LocalTable } from '../primitives/LocalTable'
 import { Badge, Input } from '../primitives/shell'
 import { Text } from '../primitives/Text'
-import { IDENTITY_ERRORS, type IdentityClient, type LiveSignInSession, type SignInAccount, type SignInSessions, type UserRead } from './client'
+import { IDENTITY_ERRORS, type IdentityClient, type LiveSignInSession, type SignInAccount, type SignInLock, type SignInSessions, type UserRead } from './client'
 
 const OWN = 'You cannot change your own sign-in; another administrator has to.'
 
@@ -170,6 +170,56 @@ function Sessions({ client, user, own }: { client: IdentityClient; user: Pick<Us
   )
 }
 
+const OWN_LOCK = 'You cannot unlock yourself; another administrator has to.'
+
+/** The lockout (provider slice 2): too many failed sign-ins lock a person for a while; an administrator with
+ *  identity.users.unlock can end it now, with a reason. */
+function Lock({ client, user, own }: { client: IdentityClient; user: Pick<UserRead, 'id' | 'display_name'>; own: boolean }) {
+  const q = useLookup(['identity', 'sign-in-lock', user.id], () => client.signInLock(user.id))
+  const [asking, setAsking] = useState(false)
+  type LockRow = SignInLock['locks'][number]
+  type UnlockRow = SignInLock['unlocks'][number]
+  const locks: ColumnDef<LockRow, unknown>[] = [
+    { id: 'locked', header: 'Locked', cell: ({ row }) => formatDateTime(row.original.locked_at) },
+    { id: 'until', header: 'Until', cell: ({ row }) => formatDateTime(row.original.until) },
+    { id: 'unlocked', header: 'Unlocked early', cell: ({ row }) => row.original.unlocked_at ? formatDateTime(row.original.unlocked_at) : '—' },
+  ]
+  const unlocks: ColumnDef<UnlockRow, unknown>[] = [
+    { id: 'at', header: 'When', cell: ({ row }) => `${formatDateTime(row.original.at)} · ${row.original.by_name}` },
+    { id: 'reason', header: 'Reason', cell: ({ row }) => row.original.reason },
+  ]
+  return (
+    <QueryState q={q}>
+      {(data) => (
+        <Stack gap={4}>
+          <Section title="Lockout">
+            <Cluster gap={2}>
+              {data.locked_until
+                ? <Badge variant="warning">Locked until {formatDateTime(data.locked_until)}</Badge>
+                : <Badge variant="success">Not locked</Badge>}
+              <ActionButton size="sm" permission="identity.users.unlock" disabled={own || !data.locked_until}
+                disabledReason={own ? OWN_LOCK : 'Not locked: there is nothing to unlock.'}
+                onAction={() => setAsking(true)}>Unlock</ActionButton>
+            </Cluster>
+            <Text size="sm" tone="muted">
+              {own ? OWN_LOCK : 'Too many failed sign-ins lock a person for a while; it then ends by itself. Unlock ends it now.'}
+            </Text>
+            <LocalTable<LockRow> ariaLabel="Locks" columns={locks} rows={data.locks} rowKey={(r) => r.locked_at} emptyTitle="Never locked" />
+          </Section>
+          <Section title="Unlocked by an administrator">
+            <LocalTable<UnlockRow> ariaLabel="Unlocked by an administrator" columns={unlocks} rows={data.unlocks} rowKey={(r) => r.at} emptyTitle="Never" />
+          </Section>
+          {asking && (
+            <ReasonDialog title={`Unlock ${user.display_name}`} permission="identity.users.unlock" action="Unlock"
+              description="The lock ends now and the failed tries are forgotten: this person can sign in again at once."
+              onDone={(r) => client.unlock(user.id, r)} onClose={() => setAsking(false)} />
+          )}
+        </Stack>
+      )}
+    </QueryState>
+  )
+}
+
 /** A person's sign-in (P1.3 slice 4): their accounts at the provider (identity.users.sign_in) and their sessions
  *  (identity.users.sessions); each part only with its key. Every change takes a reason; on your own record they are
  *  shown disabled with why (the server refuses them anyway: sign_in.self), and a person holding a key you lack is
@@ -179,10 +229,12 @@ export function UserSignInTab({ client, user }: { client: IdentityClient; user: 
   const own = me.data !== undefined && me.data.user_id === user.user_id
   const accounts = useCan('identity.users.sign_in')
   const sessions = useCan('identity.users.sessions')
+  const unlock = useCan('identity.users.unlock')
   return (
     <Stack gap={6}>
       {accounts && <Accounts client={client} user={user} own={own} />}
       {sessions && <Sessions client={client} user={user} own={own} />}
+      {unlock && <Lock client={client} user={user} own={own} />}
     </Stack>
   )
 }

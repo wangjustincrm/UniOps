@@ -30,7 +30,7 @@ from uniops_base.auditing import use_store
 from uniops_base.auditing.sql_store import SqlAuditingStore
 from uniops_base.app import BaseApp, ModuleDef
 from uniops_base.identity.oidc import OidcClient, OidcSettings
-from uniops_base.identity.provider import IdentityProvider, SigningKey
+from uniops_base.identity.provider import IdentityProvider, SigningKey, with_unlock
 from uniops_base.identity.sign_in import OidcSignIn, SessionConfig
 from uniops_base.network import ZoneResolver
 from uniops_base.security_log import SecurityLog
@@ -44,8 +44,9 @@ from demo_app.dev_identity import DevSignIn, demo_client_ip
 from demo_app.lists import ContactsByUnit, DemoTableSettings, DemoViews
 from demo_app import provider as demo_provider
 
-# identity administered only from the intranet (a module floor: every identity key)
-MODULES = [replace(identity.MODULE, zones=("intranet",)), CONTACTS,
+# identity administered only from the intranet (a module floor: every identity key), with the provider's Unlock (the
+# demo always has the provider's tables; under the dev header nobody is ever locked, so there is just nothing to end)
+MODULES = [with_unlock(replace(identity.MODULE, zones=("intranet",))), CONTACTS,
            # the audit log's lists (Requests tab, slice 1) over the demo's own tables
            audit_log_module(log_model=DemoAuditLog, action_model=DemoAuditLogAction, change_model=AuditRecord,
                             security_model=DemoSecurityLog),

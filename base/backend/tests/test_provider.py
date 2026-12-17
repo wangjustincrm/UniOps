@@ -732,6 +732,16 @@ async def test_ten_failures_lock_the_account_for_15_minutes_then_it_unlocks_by_i
     assert await count(stack, ProviderLock) == 1
 
 
+async def test_an_unlocked_lock_lets_the_person_in_at_once(stack):
+    async with stack.browser() as http:
+        assert await tries(stack, http, "cal", "wrong", 10) == [401] * 9 + [429]
+        assert await tries(stack, http, "cal", PASSWORD["cal"], 1) == [429]  # deny
+        async with stack.app.session_factory() as s:  # as Unlock sets it (tests/test_unlock.py)
+            await s.execute(sa.update(ProviderLock).values(unlocked_at=stack.clock.now()))
+            await s.commit()
+        assert (await code_for(http, "cal"))[0]  # admit: no wait for the 15 minutes
+
+
 async def test_a_locked_name_nobody_has_looks_the_same_as_a_locked_account(stack):
     _, challenge = pkce()
     async with stack.browser() as http:

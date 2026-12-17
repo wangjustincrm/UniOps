@@ -96,6 +96,7 @@ WORDS = {
     "idp_client_refused": "the identity provider refused a client: {reason}",
     "idp_account_locked": "{who}: sign-in locked after too many failures, until {until}",
     "idp_address_locked": "sign-in from {ip} locked after too many failures, until {until}",
+    "idp_account_unlocked": "{who}'s sign-in was unlocked ({reason})",
     "logout": "{who} signed out",
     "sessions_revoked": "{who}: {sessions} session(s) ended ({reason})",
     "impersonation_started": "{who} logged in as {target}: {reason}",
@@ -106,6 +107,7 @@ WORDS = {
 # Done by an administrator to someone else (the detail names them): the person is who did it (UX round 5)
 WORDS_BY = {
     "sessions_revoked": "{who} ended {target}'s {sessions} session(s) ({reason})",
+    "idp_account_unlocked": "{who} unlocked {target}'s sign-in ({reason})",
 }
 
 

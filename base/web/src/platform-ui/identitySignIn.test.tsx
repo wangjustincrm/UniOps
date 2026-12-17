@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
-import { NoticeScope, PermissionProvider, type IdentityClient, type SignInAccounts, type SignInSessions } from './index'
+import { NoticeScope, PermissionProvider, type IdentityClient, type SignInAccounts, type SignInLock, type SignInSessions } from './index'
 import { UserSignInTab } from './identity/UserSignInTab'
 
 // P1.3 slice 4 in the UI: a person's sign-in accounts and sessions. Every refusal has its admission beside it.
@@ -13,13 +13,24 @@ const ACCOUNT = { id: 1, issuer: ISSUER, subject: 'rex-1', reason: null, revoke_
 const SESSION = { started_at: '2026-12-16T09:00:00Z', last_seen_at: '2026-12-16T09:10:00Z', ends_at: '2026-12-16T09:40:00Z',
   ip: '10.10.1.9', browser: 'Firefox', login_as: false }
 
-function setup(opts: { me?: string; can?: (k: string) => boolean; sessions?: typeof SESSION[] } = {}) {
+const LOCK = { locked_at: '2026-12-16T09:00:00Z', until: '2026-12-16T09:15:00Z', unlocked_at: null }
+
+function setup(opts: { me?: string; can?: (k: string) => boolean; sessions?: typeof SESSION[]; locked?: boolean } = {}) {
+  let lock: SignInLock = opts.locked
+    ? { user_id: 7, locked_until: LOCK.until, locks: [LOCK], unlocks: [] }
+    : { user_id: 7, locked_until: null, locks: [], unlocks: [] }
   let accounts: SignInAccounts = { user_id: 7, live: [ACCOUNT], history: [ACCOUNT] }
   let sessions: SignInSessions = { user_id: 7, live: opts.sessions ?? [SESSION], signed_out: [] }
   const client = {
     me: async () => ({ user_id: opts.me ?? 'u-ava', name: 'Ava', permissions: [] }),
     signInAccounts: vi.fn(async () => accounts),
     signInSessions: vi.fn(async () => sessions),
+    signInLock: vi.fn(async () => lock),
+    unlock: vi.fn(async (_id: number, reason: string) => {
+      lock = { user_id: 7, locked_until: null, locks: [{ ...LOCK, unlocked_at: '2026-12-16T09:05:00Z' }],
+        unlocks: [{ at: '2026-12-16T09:05:00Z', by_name: 'Ava', reason }] }
+      return lock
+    }),
     linkAccount: vi.fn(async (_id: number, issuer: string, subject: string, reason: string) => {
       const row = { ...ACCOUNT, id: 2, issuer, subject, reason, granted_by_name: 'Ava' }
       accounts = { ...accounts, live: [...accounts.live, row], history: [row, ...accounts.history] }
@@ -111,6 +122,33 @@ describe('UserSignInTab', () => {
     expect(screen.getByRole('button', { name: 'Link account' })).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByRole('button', { name: 'Sign out everywhere' })).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getAllByText(/You cannot change your own sign-in/).length).toBeGreaterThan(0)
+  })
+  it('Unlock is disabled with why while the person is not locked', async () => {
+    const client = setup()
+    expect(await screen.findByText('Not locked')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Unlock' })).toHaveAttribute('aria-disabled', 'true')  // deny
+    expect(client.unlock).not.toHaveBeenCalled()
+  })
+  it('unlocks a locked person through a reason, and says who did it and why', async () => {
+    const client = setup({ locked: true })
+    expect(await screen.findByText(/^Locked until /)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }))
+    await reason('called the help desk')
+    expect(client.unlock).toHaveBeenCalledWith(7, 'called the help desk')  // admit
+    await waitFor(() => expect(screen.getByText('Not locked')).toBeInTheDocument())
+    expect(screen.getByRole('table', { name: 'Unlocked by an administrator' })).toHaveTextContent(/Ava.*called the help desk/)
+  })
+  it('on your own record Unlock is disabled with why', async () => {
+    setup({ me: 'u-rex', locked: true })
+    expect(await screen.findByText(/^Locked until /)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Unlock' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getAllByText(/You cannot unlock yourself/).length).toBeGreaterThan(0)
+  })
+  it('the lockout shows only with identity.users.unlock (only where the provider is hosted)', async () => {
+    const client = setup({ can: (k) => k !== 'identity.users.unlock' })
+    await screen.findByRole('table', { name: 'Sign-in accounts' })
+    expect(screen.queryByText('Lockout')).not.toBeInTheDocument()  // deny
+    expect(client.signInLock).not.toHaveBeenCalled()
   })
   it('each part shows only with its own key', async () => {
     const client = setup({ can: (k) => k === 'identity.users.sessions' })

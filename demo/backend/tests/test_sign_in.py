@@ -328,6 +328,34 @@ CONFORMANCE = {"client_id": "conformance", "name": "Conformance", "secret": "a-c
                "redirect_uris": ["https://localhost.emobix.co.uk:8443/test/a/uniops/callback"]}
 
 
+async def test_probe_9_ray_is_locked_out_and_ava_unlocks_him(stack):
+    """Provider slice 2 through the real sign-in: 10 wrong passwords lock; Unlock (with a reason) lets him in at once;
+    the administrator holds the key, the person does not."""
+    async with stack.browser() as ray:
+        for n in range(10):
+            r = await ray.get("/auth/login", params={"return_to": "/contacts"})
+            r = await ray.get(r.headers["location"])
+            page = (await ray.get(r.headers["location"])).text
+            form = {k: html.unescape(v) for k, v in re.findall(r"name='(csrf|authorize)' value='([^']*)'", page)}
+            r = await ray.post("/idp/login", data={**form, "login": "ray", "password": "wrong"},
+                               headers={"Origin": BASE})
+            assert r.status_code == (429 if n == 9 else 401)
+            assert ("Too many attempts" in r.text) == (n == 9)
+    rid = await uid(stack, "ray")
+    async with stack.browser() as ava:
+        await sign_in(stack, ava, "ava")
+        r = await ava.get(f"{P}/identity/users/{rid}/sign-in-lock")
+        assert r.status_code == 200 and r.json()["locked_until"] is not None, r.text
+        r = await ava.post(f"{P}/identity/users/{rid}/unlock", json={"reason": ""}, headers=unsafe(ava))
+        assert r.status_code == 422  # deny: a reason first
+        r = await ava.post(f"{P}/identity/users/{rid}/unlock", json={"reason": "called the help desk"},
+                           headers=unsafe(ava))
+        assert r.status_code == 200 and r.json()["locked_until"] is None, r.text  # admit
+    async with stack.browser() as ray:
+        await sign_in(stack, ray, "ray")  # at once, not after 15 minutes
+        assert (await ray.get(f"{P}/identity/users/{rid}/sign-in-lock")).status_code == 403  # deny: not his key
+
+
 def test_extra_clients_are_opt_in_all_or_nothing():
     import json
     import pytest

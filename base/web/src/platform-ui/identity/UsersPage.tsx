@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { z } from 'zod'
-import { KeyRound, UserRoundCog } from 'lucide-react'
+import { KeyRound, LockOpen, UserRoundCog } from 'lucide-react'
 import { CrudPage } from '../patterns/CrudPage'
 import { RowActions } from '../patterns/RowActions'
 import { useLookup } from '../patterns/useRecord'
@@ -54,7 +54,8 @@ const columns: ColumnDef<UserRead, unknown>[] = [
 export function UsersPage({ client, onLoginAs }: { client: IdentityClient; onLoginAs?: (session: ImpersonationStarted) => void }) {
   const [loginAs, setLoginAs] = useState<UserRead | null>(null)
   const accountsKey = useCan('identity.users.sign_in'), sessionsKey = useCan('identity.users.sessions')  // P1.3 slice 4
-  const signIn = accountsKey || sessionsKey
+  const unlockKey = useCan('identity.users.unlock')  // only where the provider is hosted
+  const signIn = accountsKey || sessionsKey || unlockKey
   const me = useLookup(['identity', 'me'], client.me)
   // a session in another tab refuses a second one too (409 nested): say so on the row, before the dialog
   const mine = useLookup(onLoginAs ? IMPERSONATION_MINE_KEY : null, client.myImpersonation)
@@ -78,6 +79,9 @@ export function UsersPage({ client, onLoginAs }: { client: IdentityClient; onLog
         { id: 'sign-in', label: 'Sign-in', hidden: !signIn, render: () => <UserSignInTab client={client} user={r} /> }]}
       rowActions={(r) => <RowActions actions={[{ key: 'permissions', label: 'Permissions', icon: <Icon icon={KeyRound} />,
         permission: 'identity.users.read', onAction: () => requestOpen(client.users.basePath, r.id, 'permissions') },
+        { key: 'unlock', label: 'Unlock', icon: <Icon icon={LockOpen} />, permission: 'identity.users.unlock',
+          disabled: me.data?.user_id === r.user_id, disabledReason: 'You cannot unlock yourself.',
+          onAction: () => requestOpen(client.users.basePath, r.id, 'sign-in') },
         { key: 'login-as', label: 'Log in as', icon: <Icon icon={UserRoundCog} />, permission: 'identity.users.impersonate',
           hidden: !onLoginAs, disabled: loginAsState(r) !== null, disabledReason: loginAsState(r) ?? undefined,
           onAction: () => setLoginAs(r) }]} />}

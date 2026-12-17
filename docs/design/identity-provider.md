@@ -441,6 +441,29 @@ start, with a message that names the variable. The values in effect are in the s
 - On the dev stack (`DEMO_FAKE_CLIENT_IP=1`) the address limit counts the pretended address, so it can be dodged
   there. That is dev only.
 
+### 16.3 Unlock as built
+
+- **Key:** `identity.users.unlock`, under `identity.users.read` in the identity group, so the identity module's
+  zone floor holds it too.
+- **Where it exists:** only where the provider is hosted. `with_unlock(identity_module)` adds the key and the routes,
+  because the lockout tables exist only there. The demo always adds it, since it always has the provider's
+  tables; under the dev header nobody is ever locked. The demo's Administrator role holds the key.
+- **Routes:**
+  - `GET /identity/users/{id}/sign-in-lock` shows whether the person is locked now, their locks, and the unlocks.
+  - `POST /identity/users/{id}/unlock {reason}` ends every live lock of the person now and forgets their counted
+    failures.
+- **R13:** refused on yourself (`user.lock_self`). Refused on a person who holds a key you lack
+  (`user.lock_escalation`). Keys are compared across every zone, as for sign-in accounts, because an unlocked
+  person signs in from anywhere. Refused without a reason (`sign_in.reason_required`), and when nothing is locked
+  (`user.not_locked`, 409). During Login-as it is refused like every identity write.
+- **Audit:** each Unlock is an audited `identity_provider_unlocks` row (who, when, why) and an `idp_account_unlocked`
+  security event ("Ava Admin unlocked Rex Reader's sign-in (reason)").
+- **Screens:**
+  - Users gets an **Unlock** row action that opens the record's Sign-in tab. It is disabled on your own row.
+  - The tab's **Lockout** section shows "Locked until …" or "Not locked", an Unlock button (a reason first), the
+    locks, and "Unlocked by an administrator".
+- An address lock belongs to no person. It ends by itself.
+
 ## 14. Questions (my recommendation first)
 
 - **Q1. Library?** **Authlib's provider parts, after a short spike**, with our own on PyJWT as the fallback (said

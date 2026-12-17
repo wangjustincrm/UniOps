@@ -13,6 +13,11 @@ ALLOWED = {
     ("tree.py", "update", "model"): "a moved subtree's path and depth: derived bookkeeping; the moved node's "
                                      "parent_id goes through the ORM and is audited (tests/test_tree.py)",
     ("tree.py", "update", "t"): "rebuild_paths: path and depth written again from parent_id (derived bookkeeping)",
+    ("identity/provider/admin.py", "update", "ProviderLock"): "Unlock ends the lockout's bookkeeping rows (set by the "
+                                                                "limit, never audited); the audited fact is the "
+                                                                "ProviderUnlock row it adds (tests/test_unlock.py)",
+    ("identity/provider/admin.py", "delete", "ProviderFailure"): "Unlock forgets the person's counted failures "
+                                                                   "(bookkeeping, as the sign-in removes them)",
 }
 
 

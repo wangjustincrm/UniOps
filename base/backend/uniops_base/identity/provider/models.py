@@ -14,6 +14,7 @@ from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, text
 from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
+from uniops_base.entities import Audited
 from uniops_base.identity.models import IdentityBase
 
 
@@ -92,8 +93,8 @@ class ProviderFailure(IdentityBase):
 
 
 class ProviderLock(IdentityBase):
-    """A lock (§5.3): set by the limit for `lock_for`, then over by itself; or ended early by an administrator's
-    Unlock (who, why). `user_id` when the key is a person's (Unlock finds it by it)."""
+    """A lock (§5.3), set by the limit for `lock_for`, then over by itself; or ended early (`unlocked_at`) by an
+    administrator's Unlock, whose audited row is `ProviderUnlock`. `user_id` when the key is a person's."""
     __tablename__ = "identity_provider_locks"
     __table_args__ = (Index("ix_identity_provider_locks_key", "key", "until"),)
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
@@ -103,6 +104,12 @@ class ProviderLock(IdentityBase):
     locked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     until: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     unlocked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    unlocked_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
-    unlocked_by_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    unlock_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+
+class ProviderUnlock(Audited, IdentityBase):
+    """Unlock (R13) on a person: who did it (the audit columns), when, why. The audited fact, as a sign-out
+    everywhere's `SessionRevocation` is."""
+    __tablename__ = "identity_provider_unlocks"
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("identity_users.user_id"),
+                                               nullable=False, index=True)
+    reason: Mapped[str] = mapped_column(String(500), nullable=False)

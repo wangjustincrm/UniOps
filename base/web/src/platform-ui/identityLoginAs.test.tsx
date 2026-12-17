@@ -164,6 +164,37 @@ describe('UsersPage: a Login-as session in another tab (ux §7 H5)', () => {
   })
 })
 
+describe('UsersPage: the Unlock row action (provider slice 2)', () => {
+  const nia = { id: 7, user_id: 'u-nia', login: 'nia', display_name: 'Nia Nobody', email: null, active: true, version: 1 }
+  const ivy = { ...nia, id: 8, user_id: 'u-ivy', login: 'ivy', display_name: 'Ivy Impersonator' }
+  function renderUsers(can: (k: string) => boolean) {
+    const users = { basePath: '/identity/users', exportPath: () => '',
+      list: async () => ({ items: [nia, ivy], total: 2 }),
+      meta: async () => ({ version: 1, searchable: true, default_sort: [], fields: [], views: [{ key: 'all', name: 'All', state: { version: 1 } }] }) }
+    const client = { users, me: async () => ({ user_id: 'u-ivy', name: 'Ivy Impersonator', permissions: [], impersonator: null }),
+      myImpersonation: async () => null } as unknown as IdentityClient
+    const views = { list: async () => [], create: vi.fn(), update: vi.fn(), remove: vi.fn(), setDefault: vi.fn() }
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ViewsProvider client={views}><PermissionProvider can={can}><NoticeScope>
+        <UsersPage client={client} />
+      </NoticeScope></PermissionProvider></ViewsProvider></QueryClientProvider>)
+  }
+  it('offers Unlock on another person and refuses it on your own row, with why', async () => {
+    renderUsers(() => true)
+    await screen.findByText('Nia Nobody')
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Unlock' })).toHaveLength(2))
+    const [forNia, forIvy] = screen.getAllByRole('button', { name: 'Unlock' })
+    await waitFor(() => expect(forIvy).toHaveAttribute('aria-disabled', 'true'))  // deny: your own row
+    expect(forIvy).toHaveAccessibleDescription(/You cannot unlock yourself/)
+    expect(forNia).not.toHaveAttribute('aria-disabled', 'true')  // admit
+  })
+  it('without identity.users.unlock (no provider hosted) there is no Unlock', async () => {
+    renderUsers((k) => k !== 'identity.users.unlock')
+    await screen.findByText('Nia Nobody')
+    expect(screen.queryByRole('button', { name: 'Unlock' })).toBeNull()
+  })
+})
+
 describe('a sentence ending in a time has one period (review nit: "8:20 p.m..")', () => {
   it('beforePeriod drops the value\'s own final period, and keeps a value without one', () => {
     expect(beforePeriod('8:20 p.m.')).toBe('8:20 p.m')

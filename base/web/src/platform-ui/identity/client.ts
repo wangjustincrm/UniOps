@@ -58,6 +58,13 @@ export interface UserRoles { user_id: number; live: UserRoleGrant[]; history: Us
 export interface SignInAccount extends GrantRow { issuer: string; subject: string; reason: string | null; revoke_reason: string | null }
 export interface SignInAccounts { user_id: number; live: SignInAccount[]; history: SignInAccount[] }
 /** A live session as an administrator sees it (never its cookie). `ends_at`: the sooner of idle and absolute. */
+/** Where the provider is hosted (identity.users.unlock): whether the person is locked out now, their locks and the
+ *  administrators' unlocks, newest first. */
+export interface SignInLock {
+  user_id: number; locked_until: string | null
+  locks: { locked_at: string; until: string; unlocked_at: string | null }[]
+  unlocks: { at: string; by_name: string; reason: string }[]
+}
 export interface LiveSignInSession { started_at: string; last_seen_at: string; ends_at: string; ip: string | null; browser: string | null; login_as: boolean }
 export interface SignInSessions {
   user_id: number; live: LiveSignInSession[]
@@ -339,6 +346,9 @@ export function createIdentityClient(http: IdentityHttp) {
     /** `signOut`: also sign the person out everywhere, with the same reason (needs identity.users.sessions too). */
     unlinkAccount: (id: number, accountId: number, reason: string, signOut = false) =>
       http.post<SignInAccounts>(`/identity/users/${id}/sign-in-accounts/${accountId}/unlink`, { reason, sign_out: signOut }),
+    /** Unlock (identity.users.unlock, only where the provider is hosted): every change takes a reason. */
+    signInLock: (id: number) => http.get<SignInLock>(`/identity/users/${id}/sign-in-lock`),
+    unlock: (id: number, reason: string) => http.post<SignInLock>(`/identity/users/${id}/unlock`, { reason }),
     signInSessions: (id: number) => http.get<SignInSessions>(`/identity/users/${id}/sessions`),
     signOutEverywhere: (id: number, reason: string) =>
       http.post<SignInSessions>(`/identity/users/${id}/sessions/sign-out-everywhere`, { reason }),
@@ -409,6 +419,9 @@ export const IDENTITY_ERRORS: Record<string, string> = {
   'impersonation.self': 'You cannot log in as yourself.',
   'sign_in.self': 'You cannot change your own sign-in: another administrator has to.',
   'sign_in.escalation': 'This person holds permissions you do not hold, so you cannot change their sign-in: {keys}.',
+  'user.lock_self': 'You cannot unlock yourself: another administrator has to.',
+  'user.lock_escalation': 'This person holds permissions you do not hold, so you cannot unlock them: {keys}.',
+  'user.not_locked': 'This person is not locked out (any more).',
   'sign_in.reason_required': 'Say why first.',
   'sign_in.account_taken': 'This account already signs someone in. Unlink it there first.',
   'sign_in.account_unlinked': 'This account is already unlinked.',

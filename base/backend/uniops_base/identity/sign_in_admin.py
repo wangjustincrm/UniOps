@@ -65,21 +65,23 @@ class SignInAdminService(Service):
             raise NotFound("User", user_id)
         return user
 
-    async def _may_act_on(self, user: User, *, reading: bool = False) -> Actor:
+    async def _may_act_on(self, user: User, *, reading: bool = False, self_code: str = "sign_in.self",
+                          self_message: str = "you cannot change your own sign-in: another administrator has to",
+                          escalation_code: str = "sign_in.escalation") -> Actor:
         """The person as they could sign in: in every configured zone at once (every zone check is "counts from one of
-        these zones", so this is the union of what they hold from anywhere). `reading`: your own is fine."""
+        these zones", so this is the union of what they hold from anywhere). `reading`: your own is fine. The codes:
+        the caller's own (Unlock says `user.lock_self` / `user.lock_escalation`, R13)."""
         actor: Actor = self.uow.actor
         everywhere = RequestNetwork(None, self.app.network.names)
         target = Actor(user.user_id, user.display_name, role=user.login, network=everywhere)
         if user.user_id == actor.user_id:
             if reading:
                 return target
-            raise BusinessError("sign_in.self", "you cannot change your own sign-in: another administrator has to",
-                                status_code=403)
+            raise BusinessError(self_code, self_message, status_code=403)
         stronger = (await held(self.app, self.s, target)
                     - await held(self.app, self.s, replace(actor, network=everywhere)))
         if stronger:
-            raise BusinessError("sign_in.escalation", "this person holds permissions you do not hold",
+            raise BusinessError(escalation_code, "this person holds permissions you do not hold",
                                 {"keys": sorted(stronger)}, status_code=403)
         return target
 
