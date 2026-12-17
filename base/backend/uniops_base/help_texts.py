@@ -6,7 +6,10 @@ A module declares its texts as sections — `HelpSection("statuses", READ, {"Wai
 and the application serves them: `help_router(HelpService.of(*sections), uow=…)` → `GET /help/texts`
 {section: {label: {body}}}, only the sections this person may read (none: refused). A text is short (a popover, read
 on a phone: MAX_BODY) and lists every button it names (`buttons`): `buttons_named` gives them to a test that checks
-each is a real label on the screens."""
+each is a real label on the screens.
+
+No `from __future__ import annotations` here: help_router's `UoW` alias is a local, and FastAPI resolves a string
+annotation against the module's globals only (`u` would become a required query parameter: 422)."""
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Annotated, Any, ClassVar

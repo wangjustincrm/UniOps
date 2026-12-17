@@ -29,21 +29,27 @@ from uniops_base import identity
 from uniops_base.audit_log import audit_log_module
 from uniops_base.auditing import use_store
 from uniops_base.auditing.sql_store import SqlAuditingStore
-from uniops_base.app import BaseApp
+from uniops_base.app import BaseApp, ModuleDef
 from uniops_base.identity.oidc import OidcClient, OidcSettings
 from uniops_base.identity.sign_in import OidcSignIn, SessionConfig
 from uniops_base.network import ZoneResolver
 from uniops_base.security_log import SecurityLog
+from uniops_base.table_settings import table_settings_router
+from uniops_base.views import views_router
 
 from demo_app.contacts import MODULE as CONTACTS
 from demo_app.db import AuditRecord, DemoAuditLog, DemoAuditLogAction, DemoSecurityLog
 from demo_app.dev_identity import DevSignIn, demo_client_ip
+from demo_app.lists import DemoTableSettings, DemoViews
 
 # identity administered only from the intranet (a module floor: every identity key)
 MODULES = [replace(identity.MODULE, zones=("intranet",)), CONTACTS,
            # the audit log's lists (Requests tab, slice 1) over the demo's own tables
            audit_log_module(log_model=DemoAuditLog, action_model=DemoAuditLogAction, change_model=AuditRecord,
-                            security_model=DemoSecurityLog)]
+                            security_model=DemoSecurityLog),
+           # saved views and table settings of the lists (demo_app/lists.py): each read checks the list's own key
+           ModuleDef(name="lists", app_routers=(lambda a: views_router(DemoViews, uow=a.get_uow),
+                                                lambda a: table_settings_router(DemoTableSettings, uow=a.get_uow)))]
 
 
 class DemoApp(BaseApp):

@@ -1,5 +1,5 @@
 import { useQuery, MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { AppShell, AskHost, AUDIT_HELP, AuditLogPage, Cluster, Collapsible, HelpProvider, PLATFORM_HELP, createAuditLogClient, RecordNavContext, useCan, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, Text, ToastProvider, UsersPage, businessErrorOf, refetchOnWindowFocus, retryUnlessSignedOut, sessionAccess, signInFailedAccess, signOut, useSessionState, whyNotFromMe, type RecordKey, type RecordNav, type ShellAccess, type ShellPage } from '@uniops/base-ui'
+import { AppShell, AskHost, AUDIT_HELP, AuditLogPage, Cluster, Collapsible, HelpProvider, PLATFORM_HELP, createAuditLogClient, createViewsClient, RecordNavContext, useCan, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, Text, ToastProvider, UsersPage, ViewsProvider, businessErrorOf, refetchOnWindowFocus, retryUnlessSignedOut, sessionAccess, signInFailedAccess, signOut, useSessionState, whyNotFromMe, type RecordKey, type RecordNav, type ShellAccess, type ShellPage } from '@uniops/base-ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BrowserRouter, useNavigate } from 'react-router-dom'
 import { api, identity, identityPolls, session, type Me } from './api'
@@ -27,6 +27,8 @@ const queryClient: QueryClient = new QueryClient({
 })
 
 const auditLog = createAuditLogClient(api)
+// The lists' saved views and table settings (demo_app/lists.py): Contacts has both.
+const views = createViewsClient(api)
 
 // The record types with a page here (its record route): a change of one links to it; any other is named only.
 const RECORD_PAGES: Record<string, string> = { 'contacts.contact': '/contacts' }
@@ -170,9 +172,11 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-        <BrowserRouter>
-          <Shell key={`${network}#${frame}`} network={network} onNetwork={pickNet} />
-        </BrowserRouter>
+        <ViewsProvider client={views}>
+          <BrowserRouter>
+            <Shell key={`${network}#${frame}`} network={network} onNetwork={pickNet} />
+          </BrowserRouter>
+        </ViewsProvider>
         <AskHost />
       </ToastProvider>
     </QueryClientProvider>
