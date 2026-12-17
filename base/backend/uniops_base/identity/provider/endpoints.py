@@ -60,7 +60,11 @@ IDP_CSRF_COOKIE = "__Host-idp-csrf"
 WRONG = "Email or password is wrong."
 _FORM = "application/x-www-form-urlencoded"
 _log = logging.getLogger(__name__)
-_PAGE_HEADERS = {"Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
+# Referrer-Policy same-origin, NOT no-referrer: with no-referrer a browser sends `Origin: null` on the page's own form
+# POST (Fetch: the request's referrer policy decides the serialised origin), and the sign-in's origin check refuses
+# every browser (12-17, found in Chromium; a client like curl sends what it is told). same-origin: the full referrer to
+# the provider itself, nothing to any other site.
+_PAGE_HEADERS = {"Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin",
                  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"}
 
 
@@ -157,6 +161,11 @@ class IdentityProvider:
         self.clients = {c.client_id: c for c in settings.clients}
         self.server = build_server()
         self._app: BaseApp | None = None
+        # where the sign-in form may post: the provider itself, and the clients' callbacks (a browser applies
+        # form-action to the redirect that follows the POST too: with 'self' alone, a module on another host would
+        # never receive its code); an injected form cannot send the password anywhere else
+        origins = sorted({o for c in settings.clients for u in c.redirect_uris if (o := origin_of(u))})
+        self.form_action = " ".join(["'self'", *origins])
 
     def bind(self, app: BaseApp) -> None:
         self._app = app
@@ -313,7 +322,7 @@ class IdentityProvider:
             if client is None or repeated:
                 return _page("Sign-in request refused", "<p>Start again from the application.</p>", status=400)
             csrf = new_token()
-            res = _login_page(me.settings.prefix, client.name, params, csrf, error=None)
+            res = _login_page(me.settings.prefix, client.name, params, csrf, error=None, form_action=me.form_action)
             _set(res, IDP_CSRF_COOKIE, csrf, 3600, samesite="strict")
             return res
 
@@ -349,7 +358,8 @@ class IdentityProvider:
                 await _event("idp_sign_in_failed", user_id=row.user_id if row is not None else None, ip=ip,
                              reason=reason, client_id=client.client_id)
                 csrf = new_token()
-                res = _login_page(me.settings.prefix, client.name, params, csrf, error=WRONG, login=name, status=401)
+                res = _login_page(me.settings.prefix, client.name, params, csrf, error=WRONG, login=name, status=401,
+                                  form_action=me.form_action)
                 _set(res, IDP_CSRF_COOKIE, csrf, 3600, samesite="strict")
                 return res
 
@@ -501,7 +511,7 @@ def _page(title: str, body: str, *, status: int = 200) -> HTMLResponse:
 
 
 def _login_page(prefix: str, client_name: str, params: dict[str, str], csrf: str, *, error: str | None,
-                login: str = "", status: int = 200) -> HTMLResponse:
+                form_action: str, login: str = "", status: int = 200) -> HTMLResponse:
     e = html.escape
     body = (f"<p>to {e(client_name)}</p>"
             + (f"<p class='err' role='alert'>{e(error)}</p>" if error else "")
@@ -513,4 +523,6 @@ def _login_page(prefix: str, client_name: str, params: dict[str, str], csrf: str
             "<label for='password'>Password</label><input id='password' name='password' type='password' "
             "autocomplete='current-password' required>"
             "<button type='submit'>Sign in</button></form>")
-    return _page("Sign in", body, status=status)
+    res = _page("Sign in", body, status=status)
+    res.headers["Content-Security-Policy"] += f"; form-action {form_action}"
+    return res

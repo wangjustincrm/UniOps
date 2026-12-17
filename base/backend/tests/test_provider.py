@@ -615,6 +615,26 @@ async def test_the_password_check_never_stops_other_requests(stack, monkeypatch)
     assert ra.status_code == rb.status_code == 302 and "code" in query(ra) and "code" in query(rb)  # admit
 
 
+async def test_the_sign_in_page_lets_a_browser_send_its_origin_and_posts_only_where_it_may(stack):
+    """A page served with Referrer-Policy: no-referrer makes a browser send `Origin: null` on its own form POST: every
+    browser sign-in was refused (12-17). The header is pinned; `Origin: null` stays refused."""
+    other = ProviderClient(client_id="other", name="Other", secret_hash=secret_hash("other-secret"),
+                           redirect_uris=("https://other.test:8443/auth/callback",))
+    two = IdentityProvider(ProviderSettings(issuer=ISSUER, clients=(client(), other), key=KEY))
+    assert two.form_action == "'self' https://demo.test https://other.test:8443"  # every client's callback
+    _, challenge = pkce()
+    async with stack.browser() as http:
+        page = await password_page(http, authorize_params(challenge))
+        assert page.headers["referrer-policy"] == "same-origin"  # never no-referrer
+        csp = page.headers["content-security-policy"]
+        assert "default-src 'none'" in csp and "form-action 'self' https://demo.test" in csp
+        r = await submit(http, page, "cal", PASSWORD["cal"], origin="null")
+        assert r.status_code == 403  # deny: an opaque origin
+        r = await submit(http, page, "cal", "wrong")
+        assert r.status_code == 401 and r.headers["referrer-policy"] == "same-origin"
+        assert "form-action" in r.headers["content-security-policy"]
+
+
 async def test_every_failure_says_the_same_and_is_logged_with_its_reason(stack, caplog):
     caplog.set_level(logging.INFO, logger=SECURITY)
     _, challenge = pkce()
