@@ -17,7 +17,8 @@ import { itemsClient, type ItemRead } from './itemsApi'
 
 const FIT = 560  // a list inside a record: its own height, the record's header above it
 const colCode = columnsOf<PartnerCodeRead>()
-const partnerCodeColumns: ColumnDef<PartnerCodeRead, unknown>[] = [colCode.text('partner_code', 'Partner'), colCode.text('buyer_part', 'Buyer part')]
+const partnerCodeColumns: ColumnDef<PartnerCodeRead, unknown>[] = [colCode.text('partner_code', 'Partner'), colCode.text('buyer_part', 'Buyer part'),
+  colCode.text('unit', 'Unit')]
 const withoutItem = <T,>(cols: ColumnDef<T, unknown>[]) => cols.filter((c) => (c as { accessorKey?: string }).accessorKey !== 'item_code')
 
 /** An item's tabs: Overview, then each list that concerns it, scoped to the item (the server's lock) and counted on

@@ -50,6 +50,6 @@ describe('connection form schema', () => {
     expect(issues(connectionCreateSchema.safeParse({ ...anet, host: 'api-m.paypal.com' }))).toEqual({
       host: 'api.authorize.net (or apitest.authorize.net for the sandbox)' })
     const kind = connectionFields.find((f) => f.name === 'kind')!
-    expect(kind.options?.map((o) => o.label)).toEqual(['SFTP', 'Shopify', 'Authorize.Net', 'PayPal'])
+    expect(kind.options?.map((o) => o.label)).toEqual(['SFTP', 'Shopify', 'Authorize.Net', 'PayPal', 'Amazon orders', 'Amazon settlements'])
   })
 })

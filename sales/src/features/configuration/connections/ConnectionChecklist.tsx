@@ -155,7 +155,7 @@ export function ConnectionChecklist({ connection: c }: { connection: ConnectionR
                 : <>; after reading, left in place (moving and deleting need Write)</>)
                 : <>; after reading, left in place</>}
               {c.error_folder && c.can_write ? <>; a file that cannot be read goes to <code>{c.error_folder}</code></> : null}.</>
-              : anet ? `${gateway!.reads.replace(/^Sales reads /, '')} (Payments, Settlements).` : "The store's orders."}
+              : anet ? `${gateway!.reads.replace(/^Sales reads /, '').replace(/\.$/, '')} (${gateway!.shownIn}).` : "The store's orders."}
         </Step>
         {!anet && <Step label="Writes" status={c.can_write ? 'done' : usedFor ? 'todo' : 'unknown'} action={tickButton('can_write')}>
           {c.can_write
@@ -178,7 +178,8 @@ export function ConnectionChecklist({ connection: c }: { connection: ConnectionR
       {result?.shop && (
         <p>Store: <Text weight="medium">{result.shop.name}</Text> · {result.shop.myshopify_domain ?? result.shop.domain} · {result.shop.currency}</p>
       )}
-      {result?.gateway && <p>Authorize.Net: <Text weight="medium">{result.gateway.host}</Text> · login {result.gateway.login}</p>}
+      {result?.gateway && <p>{gateway?.label ?? 'Gateway'}: <Text weight="medium">{result.gateway.host}</Text> · login {result.gateway.login}
+        {result.gateway.marketplace ? ` · ${result.gateway.marketplace}` : ''}</p>}
       {result && result.folders.length > 0 && (
         <LocalTable<FolderRow> ariaLabel="Test result" columns={folderColumns} rows={result.folders} rowKey={(f) => f.folder} />
       )}

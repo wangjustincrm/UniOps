@@ -13,7 +13,7 @@ import { HealthBadge } from './HealthBadge'
 import { RunNowButton } from './RunNowButton'
 import { connectionHealth } from './connectionHealth'
 import {
-  KIND_LABEL, gatewayOf, connectionsClient, scheduleLabel,
+  KIND_LABEL, isStore, connectionsClient, scheduleLabel,
   type ConnectionCreate, type ConnectionRead, type ConnectionUpdate,
 } from './connectionsApi'
 import {
@@ -35,8 +35,8 @@ const columns: ColumnDef<ConnectionRead, unknown>[] = [
     <Cluster as="span" gap={2} align="center">
       <Tooltip tip={KIND_LABEL[c.kind]}>
         <span>{c.kind === 'SFTP' ? <Icon icon={Server} tone="primary" label="SFTP" />
-          : gatewayOf(c.kind) ? <Icon icon={Landmark} tone="primary" label={KIND_LABEL[c.kind]} />
-            : <Icon icon={ShoppingBag} tone="primary" label="Shopify" />}</span>
+          : isStore(c.kind) ? <Icon icon={ShoppingBag} tone="primary" label={KIND_LABEL[c.kind]} />
+            : <Icon icon={Landmark} tone="primary" label={KIND_LABEL[c.kind]} />}</span>
       </Tooltip>
       <Stack as="span" gap={0}><Text weight="medium">{c.name}</Text>{c.host && <Hint className="break-all">{c.host}</Hint>}</Stack>
     </Cluster>

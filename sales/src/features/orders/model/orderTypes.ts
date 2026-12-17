@@ -1,8 +1,8 @@
 // Mirrors sales-api app/schemas/orders.py (hand-written, see partnersApi.ts).
 export const FULFILLMENT_STATUSES = ['Draft', 'Review', 'Payment Hold', 'Pending', 'Archive Suppressed', '940 Generated',
   '940 Sent', '940 Accepted', '940 Rejected', '940 Timeout', '940 Failed', 'Shipped', 'On Hold', 'Cancelled'] as const
-export const SOURCE_TYPES = ['SHOPIFY', 'EDI_850', 'MANUAL', 'FROM_945'] as const
-export const SOURCE_LABEL: Record<string, string> = { SHOPIFY: 'Shopify', EDI_850: 'Retailer 850', MANUAL: 'Manual', FROM_945: 'Created from 945' }
+export const SOURCE_TYPES = ['SHOPIFY', 'EDI_850', 'MANUAL', 'FROM_945', 'AMAZON'] as const
+export const SOURCE_LABEL: Record<string, string> = { SHOPIFY: 'Shopify', EDI_850: 'Retailer 850', MANUAL: 'Manual', FROM_945: 'Created from 945', AMAZON: 'Amazon' }
 
 export interface OrderRead {
   id: number

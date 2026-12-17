@@ -47,8 +47,19 @@ export interface SettlementRowRead {
   transfer_amount: string | null
   carried_amount: string | null
   notes: string | null
+  /** Amazon: the settlement file's lines added up by type (the record's By type tab). */
+  breakdown?: SettlementLineType[] | null
   /** Why Finance should look at it. */
   issue: string | null
+}
+
+/** One kind of line in an Amazon settlement (Order · ItemFees · Commission …), added up. */
+export interface SettlementLineType {
+  transaction_type: string
+  amount_type: string
+  amount_description: string
+  amount: string
+  count: number
 }
 
 export const settlementsClient = createResourceClient<SettlementRowRead, never>(api, '/settlements')

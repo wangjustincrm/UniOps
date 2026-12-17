@@ -2,28 +2,38 @@ import { createResourceClient } from '@/platform-ui'
 import { api } from '@/lib/api'
 
 // Mirrors sales-api app/schemas/connections.py (hand-written, see partnersApi.ts).
-export const KINDS = ['SFTP', 'SHOPIFY', 'AUTHORIZE_NET', 'PAYPAL'] as const
-export const KIND_LABEL: Record<(typeof KINDS)[number], string> = { SFTP: 'SFTP', SHOPIFY: 'Shopify', AUTHORIZE_NET: 'Authorize.Net', PAYPAL: 'PayPal' }
+const AMAZON_HOST = 'sellingpartnerapi-na.amazon.com'  // integrations/amazon.py HOSTS
+const AMAZON_SECRET = 'The name on the server, SALES_SECRET_AMAZON: the server holds its _CLIENT_ID, _CLIENT_SECRET and _REFRESH_TOKEN. None is ever typed here.'
+export const KINDS = ['SFTP', 'SHOPIFY', 'AUTHORIZE_NET', 'PAYPAL', 'AMAZON', 'AMAZON_SETTLEMENT'] as const
+export const KIND_LABEL: Record<(typeof KINDS)[number], string> = {
+  SFTP: 'SFTP', SHOPIFY: 'Shopify', AUTHORIZE_NET: 'Authorize.Net', PAYPAL: 'PayPal', AMAZON: 'Amazon orders', AMAZON_SETTLEMENT: 'Amazon settlements',
+}
 
-/** A payment gateway's reporting API (Finance: Authorize.Net 2026-11-17, PayPal 2026-11-19): read only, its words
- *  once here; the form, its rules, the checklist and the list read them (a new gateway is a new entry). */
+/** A read-only API (Finance's payment gateways: Authorize.Net 2026-11-17, PayPal 2026-11-19; Amazon's orders and
+ *  settlements 2026-12-17): its words once here; the form, its rules, the checklist and the list read them (a new one
+ *  is a new entry). */
 export interface GatewayKind {
   label: string
-  /** Production first, then the sandbox (the server allows only these). */
-  hosts: readonly [string, string]
+  /** Production first, then the sandbox if there is one (the server allows only these). */
+  hosts: readonly [string] | readonly [string, string]
   about: string
   reads: string
+  /** Where what it reads is shown ("Payments, Settlements"). */
+  shownIn: string
   /** What the cursor is the start of ("batches settled from"). */
   cursorWhat: string
-  login: string
+  /** The User name field's words; none: the login is all in the secrets (Amazon). */
+  login?: string
   secret: string
+  /** Its orders are one partner's (a store): the Partner field's words. */
+  partner?: string
 }
 export const GATEWAY_KINDS: Partial<Record<(typeof KINDS)[number], GatewayKind>> = {
   AUTHORIZE_NET: {
     label: 'Authorize.Net', hosts: ['api.authorize.net', 'apitest.authorize.net'],
     about: "Authorize.Net: its settled batches and their transactions, for Finance. It only reads. Amounts are taken as CAD (the merchant account's currency).",
     reads: "Sales reads Authorize.Net's settled batches and their transactions.", cursorWhat: 'batches settled from',
-    login: 'The API Login ID (Account → API Credentials & Keys). It is not a secret.',
+    login: 'The API Login ID (Account → API Credentials & Keys). It is not a secret.', shownIn: 'Payments, Settlements',
     secret: 'The name of the Transaction Key on the server, e.g. SALES_SECRET_AUTHNET. The key itself is never typed here.',
   },
   PAYPAL: {
@@ -32,9 +42,24 @@ export const GATEWAY_KINDS: Partial<Record<(typeof KINDS)[number], GatewayKind>>
     reads: "Sales reads PayPal's transactions and fees (they show a few hours late).", cursorWhat: 'transactions from',
     login: 'The REST app\'s Client ID (developer.paypal.com → Apps & Credentials). It is not a secret.',
     secret: 'The name of the app\'s Secret on the server, e.g. SALES_SECRET_PAYPAL. The Secret itself is never typed here.',
+    shownIn: 'Payments, Settlements',
+  },
+  AMAZON: {
+    label: 'Amazon', hosts: [AMAZON_HOST],
+    about: 'Amazon.ca: the marketplace\'s orders, into Orders like the store\'s. It only reads; Amazon ships them (FBA), so no 940 is ever sent.',
+    reads: 'Sales reads the Amazon.ca orders that changed (every 15 minutes by default).', shownIn: 'Orders', cursorWhat: 'orders changed from',
+    secret: AMAZON_SECRET, partner: 'Whose orders they are (the Amazon partner, settlement Marketplace).',
+  },
+  AMAZON_SETTLEMENT: {
+    label: 'Amazon', hosts: [AMAZON_HOST],
+    about: 'Amazon.ca: the settlement reports Amazon makes when it pays out (about every 14 days), for Finance. It only reads, and never asks Amazon for a report.',
+    reads: 'Sales reads the settlement reports Amazon made (the last 90 days; older ones are imported from Seller Central files).',
+    shownIn: 'Payments, Settlements', cursorWhat: 'reports made from', secret: AMAZON_SECRET,
   },
 }
 export const gatewayOf = (kind: unknown): GatewayKind | null => GATEWAY_KINDS[kind as (typeof KINDS)[number]] ?? null
+/** Whose orders the connection brings in (a store): Shopify, Amazon. */
+export const isStore = (kind: unknown) => kind === 'SHOPIFY' || !!gatewayOf(kind)?.partner
 export const AFTER_READ = ['LEAVE', 'MOVE', 'DELETE'] as const
 // An SFTP connection's folders: reading has its folder, its archive (after-read Move) and its error folder;
 // writing has one folder (user 2026-11-12: no Test / Live mode, no test folders; a Read and a Write tick).
@@ -104,8 +129,8 @@ export interface ConnectionTest {
   folders: { folder: string; ok: boolean; files: number | null; error: string | null }[]
   error: string | null
   shop?: { name?: string; domain?: string; myshopify_domain?: string; currency?: string; iana_timezone?: string } | null
-  /** Authorize.Net: the host, and that the login was accepted. */
-  gateway?: { host?: string; login?: string } | null
+  /** A read-only API (Authorize.Net, PayPal, Amazon): the host, and that the login was accepted. */
+  gateway?: { host?: string; login?: string; marketplace?: string } | null
 }
 
 export const CONNECTIONS_PATH = '/config/connections'

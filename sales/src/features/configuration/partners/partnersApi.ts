@@ -3,8 +3,8 @@ import { api } from '@/lib/api'
 
 // Mirrors sales-api app/schemas/partners.py (hand-written: the OpenAPI type
 // generation of design §13.15 is not set up yet).
-export const CHANNELS = ['SHOPIFY', 'TRUECOMMERCE', 'MANUAL'] as const
-export const SETTLEMENT_MODES = ['PREPAID', 'INVOICE'] as const
+export const CHANNELS = ['SHOPIFY', 'TRUECOMMERCE', 'MANUAL', 'AMAZON'] as const
+export const SETTLEMENT_MODES = ['PREPAID', 'INVOICE', 'MARKETPLACE'] as const
 export const SENDING_MODES = ['AUTOMATIC', 'MANUAL'] as const
 export const INVOICE_METHODS = ['810_JSON', 'EMAIL', 'NONE'] as const
 

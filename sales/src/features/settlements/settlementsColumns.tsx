@@ -24,7 +24,7 @@ export function settlementColumns(): ColumnDef<SettlementRowRead, unknown>[] {
     col.money('net_amount', 'Net', { currency: 'currency' }),
     col.money('transfer_amount', 'Transferred to the bank', { currency: 'currency' }),
     withHelp(col.money('carried_amount', 'Carried balance', { currency: 'currency' }), 'term:Carried balance'),
-    col.money('matched_net', 'Matched in Shopify', { currency: 'currency' }),
+    col.money('matched_net', 'Matched in Sales', { currency: 'currency' }),
     withHelp(col.money('difference', 'Difference', { currency: 'currency' }), 'term:Difference'),
     col.number('transaction_count', 'Transactions'),
     col.number('unmatched_count', 'Unmatched'),

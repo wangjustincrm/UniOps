@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { FieldValues } from 'react-hook-form'
 import type { FieldSpec } from '@/platform-ui'
-import { AFTER_READ, DAYS, KINDS, KIND_LABEL, gatewayOf, READ_FOLDERS, WRITE_FOLDERS, scheduleSentence, type ConnectionRead } from './connectionsApi'
+import { AFTER_READ, DAYS, KINDS, KIND_LABEL, gatewayOf, isStore, READ_FOLDERS, WRITE_FOLDERS, scheduleSentence, type ConnectionRead } from './connectionsApi'
 
 // Mirrors the API's DTO and the connection rules (sales-api domain/connections.py).
 const optional = (max?: number) => {
@@ -80,16 +80,16 @@ function rules(v: Values, ctx: z.RefinementCtx) {
     for (const f of ['api_version', 'partner_code'] as const) {
       if (!String(v[f] ?? '').trim()) ctx.addIssue({ code: 'custom', path: [f], message: 'Required for a Shopify connection' })
     }
-  } else if (String(v.partner_code ?? '').trim()) {
-    ctx.addIssue({ code: 'custom', path: ['partner_code'], message: "Only for Shopify: an SFTP connection's partner comes from each file" })
+  } else if (!isStore(v.kind) && String(v.partner_code ?? '').trim()) {
+    ctx.addIssue({ code: 'custom', path: ['partner_code'], message: "Only for a store (Shopify, Amazon): an SFTP connection's partner comes from each file" })
   }
   const gateway = gatewayOf(v.kind)
   if (gateway) {
     const [live, sandbox] = gateway.hosts
     if (!(gateway.hosts as readonly string[]).includes(String(v.host ?? '').trim().toLowerCase())) {
-      ctx.addIssue({ code: 'custom', path: ['host'], message: `${live} (or ${sandbox} for the sandbox)` })
+      ctx.addIssue({ code: 'custom', path: ['host'], message: sandbox ? `${live} (or ${sandbox} for the sandbox)` : live })
     }
-    for (const f of ['username', 'secret_name'] as const) {
+    for (const f of [...(gateway.login ? ['username'] as const : []), 'secret_name', ...(gateway.partner ? ['partner_code'] as const : [])] as const) {
       if (!String(v[f] ?? '').trim()) ctx.addIssue({ code: 'custom', path: [f], message: `Required for a ${gateway.label} connection` })
     }
     if (v.can_write) ctx.addIssue({ code: 'custom', path: ['can_write'], message: `A ${gateway.label} connection only reads` })
@@ -119,6 +119,7 @@ const folderHint: Record<string, string> = {
 const sftp = (v: FieldValues) => v.kind === 'SFTP'
 const shopify = (v: FieldValues) => v.kind === 'SHOPIFY'
 const gw = (v: FieldValues) => gatewayOf(v.kind)
+const store = (v: FieldValues) => isStore(v.kind)
 const every = [5, 10, 15, 30, 60].map((n) => ({ value: String(n), label: `${n} min` }))
 
 /** A connection's schedule: edited on its Schedule tab, and in the New form (`connectionFields`). */
@@ -156,19 +157,19 @@ export const connectionFields: FieldSpec[] = [
     hint: 'Needed when you turn Write on; kept in the history. Not needed for any other change.' },
   ...WRITE_FOLDERS.map((f): FieldSpec => ({ name: f, label: folderLabel[f], section: 'Writing', showWhen: sftp, hint: folderHint[f] })),
 
-  { name: 'api_version', label: 'API version', placeholder: '2026-04', section: 'Shopify', showWhen: shopify },
-  { name: 'partner_code', label: 'Partner', section: 'Shopify', showWhen: shopify, hint: "Whose orders the store's are." },
-  { name: 'page_size', label: 'Orders per page', type: 'number', section: 'Shopify', showWhen: shopify, hint: 'At most 250 (default 50).' },
-  { name: 'order_number_cutoff', label: 'Order number cut-off', type: 'number', section: 'Shopify', showWhen: shopify,
+  { name: 'api_version', label: 'API version', placeholder: '2026-04', section: 'Store', showWhen: shopify },
+  { name: 'partner_code', label: 'Partner', section: 'Store', showWhen: store, hint: (v) => gw(v)?.partner ?? "Whose orders the store's are." },
+  { name: 'page_size', label: 'Orders per page', type: 'number', section: 'Store', showWhen: shopify, hint: 'At most 250 (default 50).' },
+  { name: 'order_number_cutoff', label: 'Order number cut-off', type: 'number', section: 'Store', showWhen: shopify,
     hint: 'Orders numbered below it are historical and never sent.' },
 
   // Login comes after what the connection does: it is set once.
   { name: 'host', label: 'Address', section: 'Login',
-    hint: (v) => (gw(v) ? `${gw(v)!.hosts[0]} (the sandbox: ${gw(v)!.hosts[1]}).`
+    hint: (v) => (gw(v) ? `${gw(v)!.hosts[0]}${gw(v)!.hosts[1] ? ` (the sandbox: ${gw(v)!.hosts[1]})` : ''}.`
       : "The server's address (a Shopify store: <name>.myshopify.com). An SFTP server must also be on the server's allowed list; ask your administrator.") },
   // The server keeps a value for these on either kind: hidden, they go as they are today.
   { name: 'port', label: 'Port', type: 'number', section: 'Login', showWhen: sftp, alwaysSent: true },
-  { name: 'username', label: 'User name', section: 'Login', showWhen: (v) => sftp(v) || !!gw(v),
+  { name: 'username', label: 'User name', section: 'Login', showWhen: (v) => sftp(v) || !!gw(v)?.login,
     hint: (v) => gw(v)?.login ?? '' },
   { name: 'secret_name', label: 'Password name on the server', section: 'Login',
     hint: (v) => (gw(v)?.secret

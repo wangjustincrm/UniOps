@@ -625,7 +625,7 @@ describe('the form, by type of connection', () => {
     api.get.mockResolvedValue({ ...conn, id: 9, kind: 'SHOPIFY' })
     const sheet = await newForm()
     fireEvent.click(within(sheet).getByRole('radio', { name: 'Shopify' }))
-    expect(headings(form(sheet))).toEqual(['Basics', 'Reading', 'Writing', 'Shopify', 'Login', 'Schedule'])
+    expect(headings(form(sheet))).toEqual(['Basics', 'Reading', 'Writing', 'Store', 'Login', 'Schedule'])
     expect(within(sheet).queryByLabelText('User name')).toBeNull()
     expect(within(sheet).queryByLabelText(/^Read folder|^Write folder/)).toBeNull()
     fireEvent.change(within(sheet).getByLabelText(/^Name/), { target: { value: 'store' } })

@@ -1,12 +1,21 @@
 import { useMemo } from 'react'
-import { ListPage, RecordSheet, StatusCell, ViewFileButton, formatDateTime, formatMoney } from '@/platform-ui'
+import { ListPage, LocalTable, RecordSheet, StatusCell, ViewFileButton, formatDateTime, formatMoney, type ColumnDef } from '@/platform-ui'
 import { EMPTY_TEXT } from '@/features/help/pageHelp'
 import { paymentsClient, type PaymentRowRead } from '@/features/payments/paymentsApi'
 import { hiddenPaymentColumns, paymentColumns } from '@/features/payments/paymentsColumns'
-import { settlementPdf, settlementsClient, settlementsReportPdf, type SettlementRowRead } from './settlementsApi'
+import { settlementPdf, settlementsClient, settlementsReportPdf, type SettlementLineType, type SettlementRowRead } from './settlementsApi'
 import { hiddenSettlementColumns, settlementColumns } from './settlementsColumns'
 
-/** One deposit: its figures, and the payments in it (the Payments list, kept to this batch). */
+const byTypeColumns = (currency: string): ColumnDef<SettlementLineType, unknown>[] => [
+  { accessorKey: 'transaction_type', header: 'Transaction' },
+  { accessorKey: 'amount_type', header: 'Amount type' },
+  { accessorKey: 'amount_description', header: 'Description' },
+  { accessorKey: 'count', header: 'Lines' },
+  { accessorKey: 'amount', header: 'Amount', cell: ({ row }) => formatMoney(row.original.amount, currency) },
+]
+
+/** One deposit: its figures, and the payments in it (the Payments list, kept to this batch); a settlement that
+ *  comes as a file of lines (Amazon) also its lines by type. */
 export function SettlementDetail({ s }: { s: SettlementRowRead }) {
   const columns = useMemo(() => paymentColumns(), [])
   const money = (v: string | null) => (v == null ? '—' : formatMoney(v, s.currency))
@@ -16,7 +25,8 @@ export function SettlementDetail({ s }: { s: SettlementRowRead }) {
       record={{ type: 'sales.gateway_settlement', key: s.id }}
       subtitle={s.transfer_amount != null ? `${s.gateway} · transfer ${s.batch_id} · ${formatDateTime(s.settled_at)}`
         : s.state === 'In PayPal balance' ? `${s.gateway} · in the balance, not transferred yet · last ${formatDateTime(s.settled_at)}`
-          : `${s.gateway} · Batch ID ${s.batch_id} · settled ${formatDateTime(s.settled_at)}`}
+          : s.state === 'Deposited' ? `${s.gateway} · settlement ${s.batch_id} · paid out ${formatDateTime(s.settled_at)}`
+            : `${s.gateway} · Batch ID ${s.batch_id} · settled ${formatDateTime(s.settled_at)}`}
       badges={<StatusCell value={s.issue} />}
       actions={<ViewFileButton source={settlementPdf(s)}>Settlement statement (PDF)</ViewFileButton>}
       facts={[
@@ -28,7 +38,7 @@ export function SettlementDetail({ s }: { s: SettlementRowRead }) {
             help: 'term:Carried balance' as const },
         ] : []),
         ...(s.notes ? [{ label: 'Other events', value: s.notes }] : []),
-        { label: 'Matched in Shopify', value: money(s.matched_net) },
+        { label: 'Matched in Sales', value: money(s.matched_net) },
         { label: 'Difference', value: money(s.difference), tone: Number(s.difference) === 0 ? 'neutral' : 'danger' },
         { label: 'Transactions', value: s.transaction_count },
         { label: 'Unmatched', value: s.unmatched_count, tone: s.unmatched_count ? 'danger' : 'neutral' },
@@ -42,6 +52,10 @@ export function SettlementDetail({ s }: { s: SettlementRowRead }) {
             fixed={[{ field: 'settlement_id', op: 'eq', value: String(s.id), label: `Settlement ${s.id}` }]} searchable={false}
             emptyTitle="No settled transactions read for this batch" />
         ) },
+        ...(s.breakdown?.length ? [{ id: 'by-type', label: 'By type', render: () => (
+          <LocalTable<SettlementLineType> ariaLabel="By type" columns={byTypeColumns(s.currency)} rows={s.breakdown!}
+            rowKey={(b) => `${b.transaction_type}|${b.amount_type}|${b.amount_description}`} />
+        ) }] : []),
       ]}
     />
   )

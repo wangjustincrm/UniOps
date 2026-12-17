@@ -50,7 +50,8 @@ export const partnerFields: FieldSpec[] = [
   { name: 'abbrev', label: 'Abbreviation' },
   { name: 'channel', label: 'Channel', type: 'select', options: options(CHANNELS), required: true },
   { name: 'settlement_mode', label: 'Settlement mode', type: 'select', options: options(SETTLEMENT_MODES), required: true,
-    hint: 'PREPAID: payment before a 940 is sent. INVOICE: billed after delivery.' },
+    hint: 'PREPAID: payment before a 940 is sent. INVOICE: billed after delivery. MARKETPLACE: the marketplace (Amazon) collects '
+      + 'the money and pays it out in its settlements; an order is Settled when one holds it.' },
   { name: 'sending_mode', label: 'Sending mode', type: 'select', options: options(SENDING_MODES), required: true },
   { name: 'delay_minutes', label: 'Delay (minutes)', type: 'number', required: true },
   { name: 'invoice_method', label: 'Invoice method', type: 'select', options: options(INVOICE_METHODS), required: true },

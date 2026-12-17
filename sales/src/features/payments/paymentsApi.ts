@@ -13,7 +13,7 @@ export interface PaymentRowRead {
   /** The Monday (Toronto) of its week / the first of its month: what the list groups by. */
   processed_week: string | null
   processed_month: string | null
-  /** Authorize.Net (Shopify's old and new gateway as one), PayPal, AlphaPay, Manual. */
+  /** Authorize.Net (Shopify's old and new gateway as one), PayPal, AlphaPay, Manual; Amazon (its settlement's transactions). */
   method: string | null
   gateway: string | null
   /** sale · capture · authorization · refund · void; "none": an order paid with no transaction. */
