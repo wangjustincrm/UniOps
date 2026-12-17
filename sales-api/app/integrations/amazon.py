@@ -30,9 +30,9 @@ from typing import Any, Protocol
 
 import httpx
 
-from app.domain.connections import secret_variables
-
 HOSTS = ("sellingpartnerapi-na.amazon.com",)
+# The secret name is the prefix of these server variables (domain/connections.py read_only_apis() reads them too).
+SECRET_PARTS = ("CLIENT_ID", "CLIENT_SECRET", "REFRESH_TOKEN")
 TOKEN_URL = "https://api.amazon.com/auth/o2/token"
 TIMEOUT = httpx.Timeout(60.0, connect=10.0)
 RETRIES = 3            # a 5xx or a timeout is tried again, with a pause; a 429 never is
@@ -155,7 +155,7 @@ class HttpAmazon:
         name = (getattr(conn, "secret_name", None) or "").strip()
         if not name:
             raise AmazonRefused("no secret name: set it to the variables' prefix, e.g. SALES_SECRET_AMAZON")
-        values = [self.secret(v) for v in secret_variables("AMAZON", name)]
+        values = [self.secret(f"{name}_{part}") for part in SECRET_PARTS]
         if not all(values):
             raise AmazonRefused(f"no credentials: set {name}_CLIENT_ID, _CLIENT_SECRET and _REFRESH_TOKEN in the server "
                                 "environment")

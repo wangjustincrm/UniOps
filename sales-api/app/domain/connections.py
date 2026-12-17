@@ -22,15 +22,13 @@ class ReadOnlyApi:
     secret_parts: tuple[str, ...] = ()  # the secret name is the prefix of these server variables (none: the name itself)
 
 
-AMAZON_SECRET_PARTS = ("CLIENT_ID", "CLIENT_SECRET", "REFRESH_TOKEN")
-
 
 def read_only_apis() -> dict[str, ReadOnlyApi]:
     """kind → the read-only API it reads. Amazon (2026-12-17): its orders (AMAZON, a store: it names its partner) and
     its settlement reports (AMAZON_SETTLEMENT); no user name — the secret name is the prefix of its three variables."""
     from app.integrations import amazon, authorize_net, paypal  # the hosts are the clients' own
     sp_api = ReadOnlyApi("an Amazon", tuple(amazon.HOSTS), "connection.amazon_host", login=False,
-                         secret_parts=AMAZON_SECRET_PARTS)
+                         secret_parts=amazon.SECRET_PARTS)
     return {"AUTHORIZE_NET": ReadOnlyApi("an Authorize.Net", tuple(authorize_net.HOSTS), "connection.authorize_net_host"),
             "PAYPAL": ReadOnlyApi("a PayPal", tuple(paypal.HOSTS), "connection.paypal_host"),
             "AMAZON": sp_api, "AMAZON_SETTLEMENT": sp_api}
