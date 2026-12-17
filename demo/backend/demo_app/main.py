@@ -74,6 +74,12 @@ class DemoApp(BaseApp):
         return api
 
 
+# a database older than the code (a column added since) refuses to start; there are no migrations in the demo (phase 2,
+# Q2): its database is seed data, made again from empty
+SCHEMA_ADVICE = ("The demo's database is seed data: start it from empty with `bash demo/dev.sh down`, "
+                 "`docker volume rm udemo-dev-pgdata`, `bash demo/dev.sh up`.")
+
+
 def oidc_sign_in(env: Mapping[str, str], transport: httpx.AsyncBaseTransport) -> OidcSignIn:
     base_url = demo_provider.base_url(env)
     settings = OidcSettings(issuer=demo_provider.issuer(env), client_id=demo_provider.client_id(env),
@@ -102,7 +108,7 @@ def build(database_url: str | None = None, environ: Mapping[str, str] | None = N
     modules = MODULES if oidc else [*MODULES, ModuleDef(name="dev", app_routers=(lambda _a: sign_in.people_router(),))]
     app = DemoApp(name="demo", database_url=database_url or env["DEMO_DATABASE_URL"], audit_model=AuditRecord,
                   modules=modules, actor=sign_in.current_actor, grants=identity.grants, roles=identity.role_names,
-                  network=network, environ=env)  # IDENTITY_IMPERSONATION (Login-as) from the same environment: on only where it says
+                  network=network, environ=env, schema_advice=SCHEMA_ADVICE)  # IDENTITY_IMPERSONATION (Login-as) from the same environment: on only where it says
     if oidc:
         sign_in.bind(app)
         app.sign_in = sign_in

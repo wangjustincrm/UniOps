@@ -44,6 +44,7 @@ from uniops_base.auditing import AuditingMiddleware
 from uniops_base.crud_router import resource_router
 from uniops_base.data_filter import use_scope_policy
 from uniops_base.db import CONNECT_ARGS, SESSION_OPTIONS
+from uniops_base import schema_check
 from uniops_base.errors import install_error_handlers
 from uniops_base.features import EnvFlags, FeatureDefinition, FeatureManager
 from uniops_base.network import ZoneResolver, RequestNetwork, network_of, zoned_key_warning
@@ -82,6 +83,8 @@ class ModuleDef:
     # per unit of work (built with the application; run by every unit of work once its scope context is set)
     scope_policy: Any = None
     scope_prepare: Callable[[BaseApp], Prepare] | None = None
+    # its tables (a declarative base's metadata): checked against the database at start-up (schema_check.py)
+    tables: Any = None
 
 
 def _zones(actor: Actor) -> frozenset[str]:
@@ -94,12 +97,15 @@ class BaseApp:
                  actor: Callable[..., Awaitable[Actor]], grants: Grants,
                  feature_on: Callable[[str], bool] = lambda _name: True, api_prefix: str = "/api/v1",
                  network: ZoneResolver | None = None, environ: Mapping[str, str] | None = None,
-                 roles: Callable[[Any, Actor], Awaitable[list[str]]] | None = None) -> None:
+                 roles: Callable[[Any, Actor], Awaitable[list[str]]] | None = None,
+                 schema_advice: str | None = None) -> None:
+        """`schema_advice`: what the start-up schema check says to do about a database older than the code."""
         names = [m.name for m in modules]
         if len(set(names)) != len(names):
             raise ValueError(f"app.module_duplicate: {names}")
         self.name = name
         self.modules = tuple(modules)
+        self.audit_model, self.schema_advice = audit_model, schema_advice
         self.api_prefix = api_prefix
         with_keys = [m for m in modules if m.permissions is not None]
         self.permissions = PermissionDefinitions([m.permissions for m in with_keys],
@@ -237,9 +243,19 @@ class BaseApp:
             for build_app in m.app_routers:
                 yield build_app(self)
 
+    def schema_tables(self) -> list[Any]:
+        """The metadata the start-up check compares: the audit model's (the application's own base) and the modules'."""
+        out: list[Any] = []
+        for md in (getattr(self.audit_model, "metadata", None), *(m.tables for m in self.modules)):
+            if md is not None and all(md is not o for o in out):
+                out.append(md)
+        return out
+
     def create(self) -> FastAPI:
         @asynccontextmanager
         async def lifespan(_app: FastAPI):
+            # a database older than the code (a column added since) refuses to start here, not at the first request
+            await schema_check.check(self.engine, self.schema_tables(), self.schema_advice)
             self.check_record_types()
             for hook in self.startup:
                 await hook()

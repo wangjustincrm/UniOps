@@ -58,7 +58,7 @@ MODULE = ModuleDef(name="identity", services=(UserService, RoleService),
                                 role_access_router, sign_in_admin_router),
                    permissions=IdentityPermissions(), features=(IMPERSONATION,),
                    actor_resolvers=(impersonation_resolver,),
-                   scope_policy=POLICY_INSTANCE, scope_prepare=prepare_identity)
+                   scope_policy=POLICY_INSTANCE, scope_prepare=prepare_identity, tables=IdentityBase.metadata)
 
 __all__ = ["IMPERSONATION", "MODULE", "DataRule", "DataRuleOptIn", "DataRuleService", "FieldAccessLevel",
            "GrantService", "IdentityBase",
