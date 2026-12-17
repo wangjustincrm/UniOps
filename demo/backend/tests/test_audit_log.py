@@ -107,3 +107,25 @@ async def test_the_audit_tables_are_append_only(http, demo, statement):
     async with demo.engine.begin() as c:  # admit: a recorded break-glass lets this transaction through
         await c.execute(sa.text("SELECT demo_break_glass('a test', 'test.sh')"))
         await c.execute(sa.text(statement))
+
+
+# ── the Security tab (audit.security.read: the Auditor's alone) ───────────────────────────────────────────────────────
+async def test_the_security_tab_is_the_auditors_and_filters_by_level_action_person_and_time(http, demo):
+    assert (await http.get("/identity/users", headers=as_("ray"))).status_code == 403  # a refusal to read
+    for login in ("ava", "ray"):  # deny: the administrator holds audit.read but not this key
+        assert (await http.get("/audit-security", headers=as_(login))).status_code == 403, login
+    r = await http.get("/audit-security", headers=as_("ada"))  # admit
+    assert r.status_code == 200, r.text
+    refusals = [x for x in r.json()["items"] if x["action"] == "permission_denied"]
+    assert any(x["user_name"] == "Ray Reader" and x["permission"] == "identity.users.read" for x in refusals)
+    assert all(set(x) >= {"at", "level", "text", "detail"} for x in r.json()["items"])
+    for f, ok in (("level:eq:WARNING", lambda x: x["level"] == "WARNING"),
+                  ("action:eq:permission_denied", lambda x: x["action"] == "permission_denied"),
+                  ("user_name:eq:Ray Reader", lambda x: x["user_name"] == "Ray Reader")):
+        items = (await http.get("/audit-security", params={"filter": f}, headers=as_("ada"))).json()["items"]
+        assert items and all(ok(x) for x in items), f
+    later = (await http.get("/audit-security", params={"filter": "at:gte:2999-01-01T00:00:00Z"},
+                            headers=as_("ada"))).json()
+    assert later["items"] == []  # nothing from the future: the time filter applies
+    meta = (await http.get("/audit-security/meta", headers=as_("ada"))).json()
+    assert {f["name"] for f in meta["fields"]} >= {"at", "level", "action", "user_name"}

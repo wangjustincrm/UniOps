@@ -117,7 +117,8 @@ ROLES = {  # key: (label, keys, system, default: given to every new user)
     # The audit log (Q2): the administrator sees the changes of what they can read; every change and the request log
     # are the Auditor's, a person of their own (Ada): not the administrator role's silently, and not mixed into Ivy's
     # Login-as story (logging in as Ava must never reach keys Ivy lacks)
-    "auditor": ("Auditor", ("audit.read", "audit.read_all", "audit.export", "audit.requests.read"), False, False),
+    "auditor": ("Auditor", ("audit.read", "audit.read_all", "audit.export", "audit.requests.read",
+                            "audit.security.read"), False, False),
     "field_delegate": ("Field delegate", ("contacts.read", "contacts.manage", "identity.users.read",
                                           "identity.users.roles", "identity.users.impersonate", "identity.roles.read",
                                           "identity.data_rules.read", "identity.data_rules.manage"), False, False),

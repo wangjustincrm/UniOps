@@ -404,6 +404,21 @@ export const galleryAuditLog: AuditLogClient = {
     list: async () => { await pause(); return { items: AUDIT_ROWS, total: AUDIT_ROWS.length } },
   },
   detail: loadAuditLog,
+  // the Security tab (audit.security.read): two events, enough to show the words and the levels
+  security: {
+    basePath: '/gallery/audit-security',
+    meta: async (): Promise<ListMeta> => CHANGES_META as unknown as ListMeta,
+    list: async () => {
+      await pause()
+      const items = [
+        { id: 2, at: '2026-12-01T15:12:00Z', level: 'WARNING' as const, action: 'permission_denied', text: 'refused: Sam Ortiz needs companies.manage',
+          user_name: 'Sam Ortiz', role: null, permission: 'companies.manage', route: '/companies', client_ip: '10.10.1.7', correlation_id: 'g-2', detail: null },
+        { id: 1, at: '2026-12-01T15:00:00Z', level: 'INFO' as const, action: 'login_succeeded', text: 'Dana Clarke signed in',
+          user_name: 'Dana Clarke', role: null, permission: null, route: null, client_ip: '10.10.1.5', correlation_id: 'g-1', detail: null },
+      ]
+      return { items, total: items.length }
+    },
+  },
 }
 
 // ── a tree (TreeView, TreePicker, TreePage) ──────────────────────────────────

@@ -155,3 +155,42 @@ describe('AuditLogPage, Changes tab', () => {
     expect(AUDIT_HELP['audit.requests'].body.length).toBeLessThanOrEqual(320)
   })
 })
+
+describe('AuditLogPage, Security tab', () => {
+  const EVENT = { id: 5, at: '2026-12-16T15:00:00Z', level: 'WARNING', action: 'permission_denied',
+    text: 'refused: Ray Reader (ray) needs identity.users.read on /api/v1/identity/users', user_name: 'Ray Reader',
+    role: 'ray', permission: 'identity.users.read', route: '/api/v1/identity/users', client_ip: '10.10.1.5',
+    correlation_id: 'c-9', detail: { zones: ['intranet'], sessions: 2, override: false } }
+  const security = (list = vi.fn(async () => ({ items: [EVENT], total: 1 }))) =>
+    ({ basePath: '/audit-security', meta: async () => META, list })
+
+  it('shows only with its key: no tab without it', async () => {
+    const list = vi.fn(async () => ({ items: [], total: 0 }))
+    const client = { requests: { basePath: '/audit-logs', meta: async () => META, list }, security: security() } as unknown as AuditLogClient
+    wrap(<AuditLogPage client={client} changes={false} />)  // security defaults to off
+    await screen.findByText('Nothing recorded yet')
+    expect(screen.queryByRole('tab', { name: 'Security' })).toBeNull()  // deny
+    expect(screen.queryByText(/refused: Ray Reader/)).toBeNull()
+  })
+  it('lists the events in words and opens one with its detail as key / value lines', async () => {
+    const client = { security: security() } as unknown as AuditLogClient
+    wrap(<AuditLogPage client={client} changes={false} requests={false} security />)  // admit: the Security tab alone
+    await act(async () => { fireEvent.click(await screen.findByText(/refused: Ray Reader/)) })
+    const sheet = await screen.findByRole('dialog')
+    expect(within(sheet).getByText('Refused')).toBeInTheDocument()
+    expect(within(sheet).getByText('identity.users.read')).toBeInTheDocument()
+    expect(within(sheet).getByText('zones')).toBeInTheDocument()
+    expect(within(sheet).getByText('intranet')).toBeInTheDocument()
+    expect(within(sheet).getByText('off')).toBeInTheDocument()  // a boolean in words
+  })
+  it('filters by level, what and person through the list\'s own filters', async () => {
+    const list = vi.fn(async () => ({ items: [EVENT], total: 1 }))
+    wrap(<AuditLogPage client={{ security: security(list) } as unknown as AuditLogClient} changes={false} requests={false} security />)
+    await screen.findByText(/refused: Ray Reader/)
+    fireEvent.change(screen.getByLabelText('Person'), { target: { value: 'Ray' } })
+    expect(list).toHaveBeenCalledTimes(1)  // typing alone does not reload (nor lose the focus)
+    fireEvent.keyDown(screen.getByLabelText('Person'), { key: 'Enter' })
+    await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({
+      filters: expect.arrayContaining([{ field: 'user_name', op: 'contains', value: 'Ray' }]) })))
+  })
+})

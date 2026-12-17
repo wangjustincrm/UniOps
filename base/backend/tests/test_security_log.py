@@ -120,8 +120,9 @@ async def test_installing_another_apps_log_replaces_the_listeners(http, app):
 
 
 def test_secret_names_match_by_pattern():
-    assert secrets_set({"X_TOKEN": "a", "TOKENS": "b", "my_secret_thing": "c", "PASSWORD_FILE": "d"}) == [
-        "PASSWORD_FILE", "X_TOKEN", "my_secret_thing"]
+    assert secrets_set({"X_TOKEN": "a", "TOKENS": "b", "my_secret_thing": "c", "PASSWORD_FILE": "d", "PG_PASS": "e",
+                        "DB_PASSWD": "f", "GCP_CREDENTIALS": "g", "STRIPE_KEY": "h", "KEYBOARD": "i"}) == [
+        "DB_PASSWD", "GCP_CREDENTIALS", "PASSWORD_FILE", "PG_PASS", "STRIPE_KEY", "X_TOKEN", "my_secret_thing"]
 
 
 # ── identity's own events through the same store (the controller's limit 2) ─────────────────────────────────────────
@@ -157,3 +158,12 @@ async def test_an_account_linked_by_an_administrator_is_in_the_security_log(http
     assert r.status_code == 200, r.text
     [row] = [x for x in await rows(app) if x.action == "sign_in_account_linked"]
     assert row.text == "an account at https://idp.example was linked to Nia Nobody"
+
+
+def test_the_security_tabs_key_exists_only_with_a_security_log():
+    from uniops_base.audit_log import AUDIT_SECURITY_READ, AuditPermissions
+    from uniops_base.permissions import PermissionDefinitions
+    assert AUDIT_SECURITY_READ not in PermissionDefinitions([AuditPermissions()]).keys()  # deny: no log, no key
+    keys = PermissionDefinitions([AuditPermissions(security=True)])
+    assert AUDIT_SECURITY_READ in keys.keys()  # admit
+    assert keys.get(AUDIT_SECURITY_READ).parent == "audit.read"

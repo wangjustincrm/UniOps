@@ -22,6 +22,10 @@ Pro's audit log UI, domain-free: the module gives its tables, the base gives the
   `record_state` (deleted, no_access, not_visible, untyped: said in words on the page).
 - Search reaches Who, Reason and the table only, never a before / after value.
 - Login-as: `impersonator_name` on the row (who acted as `user_name`), a preset and a filter.
+- The Security tab, only with `security_model=` (the module's security_log.py table): `audit.security.read`, a child of
+  `audit.read`; `GET /audit-security` (+ meta, suggest, one event): refusals, sign-ins and sign-outs, Login-as, accounts
+  linked, data filters turned off and every start-up, newest first, in words; filters on level, what, person and time.
+  Never exported.
 """
 from __future__ import annotations
 
@@ -54,17 +58,47 @@ AUDIT_READ = "audit.read"
 AUDIT_READ_ALL = "audit.read_all"
 AUDIT_REQUESTS_READ = "audit.requests.read"
 AUDIT_EXPORT = "audit.export"
+AUDIT_SECURITY_READ = "audit.security.read"
 KINDS = ("request", "job", "outbox", "intake", "cli")
 
 
 class AuditPermissions(PermissionDefinitionProvider):
+    def __init__(self, *, security: bool = False) -> None:
+        self.security = security  # the Security tab: only where the module keeps a security log
+
     def define(self, ctx):
         g = ctx.group("audit", "Audit")
         changes = g.add(AUDIT_READ, "View the changes of records you can read", sort=1)
         changes.child(AUDIT_READ_ALL, "View every change, of any record, deleted ones too", sort=2)
         changes.child(AUDIT_EXPORT, "Export the changes you see (CSV)", sort=3)
+        if self.security:
+            changes.child(AUDIT_SECURITY_READ, "View the security log: refusals, sign-ins, Login-as, filters turned off, "
+                          "and what the server started with", sort=3)
         g.add(AUDIT_REQUESTS_READ, "View the request log: who called what, from where, the outcome and the parameters",
               sort=4)
+
+
+class SecurityLogRead(BaseModel):
+    """One security event (security_log.py), as the Security tab shows it: the line in words and the detail."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    at: datetime
+    level: str
+    action: str
+    text: str
+    user_name: str | None = None
+    role: str | None = None
+    permission: str | None = None
+    route: str | None = None
+    client_ip: str | None = None
+    correlation_id: str | None = None
+    detail: dict[str, Any] | None = None
+
+
+SECURITY_ACTIONS = ("permission_denied", "data_filter_disabled", "server_started", "login_succeeded", "login_failed",
+                    "logout", "sessions_revoked", "impersonation_started", "impersonation_ended",
+                    "sign_in_account_linked", "sign_in_account_unlinked")
 
 
 class AuditLogRead(BaseModel):
@@ -329,7 +363,8 @@ async def entries(reader: Reader, rows: list[Any]) -> list[ChangeEntry]:
 
 
 def audit_log_module(*, log_model: type, action_model: type, change_model: type, name: str = "audit",
-                     record_types: Registry[str, RecordType] = RECORD_TYPES) -> ModuleDef:
+                     record_types: Registry[str, RecordType] = RECORD_TYPES,
+                     security_model: type | None = None) -> ModuleDef:
     """The audit log's lists over a module's own tables (auditing/models.py mixins; the change model is its
     audit_model with `audit_log_id`). `record_types`: where the module's record types are registered."""
     log, action, change = log_model, action_model, change_model
@@ -499,5 +534,35 @@ def audit_log_module(*, log_model: type, action_model: type, change_model: type,
 
         return r
 
-    return ModuleDef(name=name, services=(AuditLogService, ChangeService), routers=(detail_router, entry_router),
-                     permissions=AuditPermissions())
+    services: tuple[type, ...] = (AuditLogService, ChangeService)
+    if security_model is not None:  # the Security tab (security_log.py's table): audit.security.read
+        sec = security_model
+
+        class SecurityLogRepository(Repository):
+            model = sec
+            search_fields = ("text", "user_name", "permission", "route", "correlation_id")
+            list_fields = ("at", "level", "action", "text", "user_name", "role", "permission", "route", "client_ip",
+                           "correlation_id")
+            labels = {"at": "Time", "level": "Level", "action": "What", "text": "Event", "user_name": "Person",
+                      "role": "Role", "permission": "Permission", "route": "Route", "client_ip": "IP",
+                      "correlation_id": "Correlation id"}
+            enums = {"level": ("INFO", "WARNING"), "action": SECURITY_ACTIONS}
+            default_sort = ("-at",)
+            meta_hidden = ("id", "user_id", "detail")
+            groupable = ("level", "action", "user_name")
+            suggestable = ("user_name", "permission", "route")
+            presets = (Preset("all", "All"),
+                       Preset("refusals", "Refusals", {"filters": [{"field": "action", "op": "eq",
+                                                                      "value": "permission_denied"}]}),
+                       Preset("warnings", "Warnings", {"filters": [{"field": "level", "op": "eq",
+                                                                      "value": "WARNING"}]}))
+
+        class SecurityLogService(ReadOnlyService):
+            repo_cls = SecurityLogRepository
+            read_schema = SecurityLogRead
+            read_permission = AUDIT_SECURITY_READ
+            resource = Resource(path="/audit-security", tags=("audit",), export=False)
+
+        services += (SecurityLogService,)
+    return ModuleDef(name=name, services=services, routers=(detail_router, entry_router),
+                     permissions=AuditPermissions(security=security_model is not None))

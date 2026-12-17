@@ -44,7 +44,8 @@ function AuditLogScreen() {
   return (
     <HelpProvider layers={AUDIT_HELP_LAYERS}>
       <RecordNavContext.Provider value={nav}>
-        <AuditLogPage client={auditLog} changes={useCan('audit.read')} requests={useCan('audit.requests.read')} />
+        <AuditLogPage client={auditLog} changes={useCan('audit.read')} requests={useCan('audit.requests.read')}
+          security={useCan('audit.security.read')} />
       </RecordNavContext.Provider>
     </HelpProvider>
   )

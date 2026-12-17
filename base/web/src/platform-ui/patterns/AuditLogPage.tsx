@@ -1,5 +1,7 @@
 import { useState } from 'react'
-import { Badge } from '../primitives/shell'
+import { Badge, Input } from '../primitives/shell'
+import { DetailList } from '../primitives/DetailList'
+import { Sheet } from '../primitives/Sheet'
 import { DateRangeField, type DateRangeValue } from '../primitives/DateRangeField'
 import { FacetFilter } from '../primitives/FacetFilter'
 import { Kbd } from '../primitives/Kbd'
@@ -36,6 +38,23 @@ export interface AuditLogRow {
   entity_changes: number
 }
 
+/** One security event (uniops_base.security_log), as the Security tab lists it. */
+export interface SecurityLogRow {
+  id: number
+  at: string
+  level: 'INFO' | 'WARNING'
+  action: string
+  /** The event in words, written by the server. */
+  text: string
+  user_name: string | null
+  role: string | null
+  permission: string | null
+  route: string | null
+  client_ip: string | null
+  correlation_id: string | null
+  detail: Record<string, unknown> | null
+}
+
 export interface AuditLogClient {
   /** The Changes tab (`audit.read`): the changes of records the reader may read. */
   changes: ListResource<AuditChangeRow>
@@ -43,6 +62,8 @@ export interface AuditLogClient {
   /** The Requests tab (`audit.requests.read`). */
   requests: ListResource<AuditLogRow>
   detail: (uuid: string) => Promise<AuditLogDetailShape>
+  /** The Security tab (`audit.security.read`): refusals, sign-ins, Login-as, filters turned off, start-ups. */
+  security: ListResource<SecurityLogRow>
 }
 
 // The logs' ids are UUIDs; the list keys rows by a number made from the UUID (its first 48 bits: never collides in
@@ -50,8 +71,10 @@ export interface AuditLogClient {
 const rowId = (uuid: string) => parseInt(uuid.replace(/-/g, '').slice(0, 12), 16)
 
 /** The base's audit log endpoints (uniops_base.audit_log) over a module's HttpClient. */
-export function createAuditLogClient(http: HttpClient, basePath = '/audit-logs', changesPath = '/audit-changes'): AuditLogClient {
+export function createAuditLogClient(http: HttpClient, basePath = '/audit-logs', changesPath = '/audit-changes',
+  securityPath = '/audit-security'): AuditLogClient {
   const raw = createResourceClient<AuditLogRow & { id: unknown }, never>(http, basePath)
+  const security = createResourceClient<SecurityLogRow, never>(http, securityPath)
   const changes = createResourceClient<AuditChangeRow, never>(http, changesPath)
   return {
     changes: { basePath: changes.basePath, meta: changes.meta, list: changes.list, exportCsv: changes.exportCsv },
@@ -65,6 +88,7 @@ export function createAuditLogClient(http: HttpClient, basePath = '/audit-logs',
       },
     },
     detail: (uuid) => http.get<AuditLogDetailShape>(`${basePath}/${uuid}/detail`),
+    security: { basePath: security.basePath, meta: security.meta, list: security.list },
   }
 }
 
@@ -134,15 +158,92 @@ function RequestsList({ client }: { client: AuditLogClient }) {
   )
 }
 
+// ── the Security tab ──────────────────────────────────────────────────────────────────────────────────────────────
+const ACTIONS: { value: string; label: string }[] = [
+  { value: 'permission_denied', label: 'Refused' }, { value: 'login_succeeded', label: 'Signed in' },
+  { value: 'login_failed', label: 'Sign-in failed' }, { value: 'logout', label: 'Signed out' },
+  { value: 'sessions_revoked', label: 'Sessions ended' }, { value: 'impersonation_started', label: 'Login-as started' },
+  { value: 'impersonation_ended', label: 'Login-as ended' }, { value: 'sign_in_account_linked', label: 'Account linked' },
+  { value: 'sign_in_account_unlinked', label: 'Account unlinked' }, { value: 'data_filter_disabled', label: 'Data filter turned off' },
+  { value: 'server_started', label: 'Server started' },
+]
+const ACTION_LABEL = Object.fromEntries(ACTIONS.map((a) => [a.value, a.label]))
+const LEVELS = [{ value: 'WARNING', label: 'Warning' }, { value: 'INFO', label: 'Information' }]
+const sec = columnsOf<SecurityLogRow>()
+const securityColumns: ColumnDef<SecurityLogRow, unknown>[] = [
+  sec.datetime('at', 'Time'),
+  { accessorKey: 'level', header: 'Level', cell: ({ row: { original: r } }) =>
+    <Badge variant={r.level === 'WARNING' ? 'warning' : 'neutral'}>{r.level === 'WARNING' ? 'Warning' : 'Information'}</Badge> },
+  { accessorKey: 'action', header: 'What', cell: ({ row: { original: r } }) => ACTION_LABEL[r.action] ?? r.action },
+  { accessorKey: 'text', header: 'Event', cell: ({ row: { original: r } }) => <Text wrap="clamp2">{r.text}</Text> },
+  { accessorKey: 'user_name', header: 'Person', cell: ({ row: { original: r } }) => r.user_name ?? '—' },
+  sec.text('client_ip', 'IP'),
+]
+
+/** A value of the detail, as a line a person reads (lists joined, objects as their own key: value pairs). */
+function shown(v: unknown): string {
+  if (v === null || v === undefined || v === '') return '—'
+  if (Array.isArray(v)) return v.length ? v.map(shown).join(', ') : 'none'
+  if (typeof v === 'boolean') return v ? 'on' : 'off'
+  if (typeof v === 'object') return Object.entries(v as Record<string, unknown>).map(([k, x]) => `${k}: ${shown(x)}`).join('; ')
+  return String(v)
+}
+
+/** The Security tab: what was refused, who signed in or out, Login-as, data filters turned off, what each start ran
+ *  with — filtered by level, what, person and time; an event opens with its detail as key / value lines. */
+function SecurityList({ resource }: { resource: ListResource<SecurityLogRow> }) {
+  const [dates, setDates] = useState<DateRangeValue>({ from: null, to: null })
+  const [levels, setLevels] = useState<string[]>([])
+  const [actions, setActions] = useState<string[]>([])
+  const [person, setPerson] = useState('')  // applied on Enter or leaving the field: the list remounts per filter
+  const [draft, setDraft] = useState('')
+  const [opened, setOpened] = useState<SecurityLogRow | null>(null)
+  const filters: Filter[] = []
+  if (dates.from) filters.push({ field: 'at', op: 'between', value: [dates.from, `${dates.to ?? dates.from}T23:59:59`] })
+  if (levels.length) filters.push({ field: 'level', op: 'in', value: levels })
+  if (actions.length) filters.push({ field: 'action', op: 'in', value: actions })
+  if (person.trim()) filters.push({ field: 'user_name', op: 'contains', value: person.trim() })
+  const toolbar = (
+    <>
+      <DateRangeField value={dates} onChange={setDates} label="When" />
+      <FacetFilter title="Level" options={LEVELS} selected={levels} onChange={setLevels} />
+      <FacetFilter title="What" options={ACTIONS} selected={actions} onChange={setActions} />
+      <Input aria-label="Person" placeholder="Person, then Enter" value={draft} className="h-8 w-44"
+        onChange={(e) => setDraft(e.target.value)} onBlur={() => setPerson(draft)}
+        onKeyDown={(e) => { if (e.key === 'Enter') setPerson(draft) }} />
+    </>
+  )
+  const r = opened
+  return (
+    <>
+      <ListPage<SecurityLogRow> key={JSON.stringify(filters)} resource={resource} title="Security" columns={securityColumns}
+        fixed={filters.length ? filters : undefined} toolbar={() => toolbar} onRowClick={setOpened} emptyTitle="Nothing recorded yet" />
+      <Sheet open={r !== null} onOpenChange={(o) => { if (!o) setOpened(null) }} title={r ? ACTION_LABEL[r.action] ?? r.action : ''}
+        description={r?.text}>
+        {r && (
+          <DetailList items={[
+            ['Time', new Date(r.at).toLocaleString()], ['Level', r.level === 'WARNING' ? 'Warning' : 'Information'],
+            ['Person', r.user_name ?? '—'], ['Role', r.role ?? '—'], ['Permission', r.permission ?? '—'],
+            ['Route', r.route ?? '—'], ['IP', r.client_ip ?? '—'], ['Correlation id', r.correlation_id ?? '—'],
+            ...Object.entries(r.detail ?? {}).filter(([k]) => k !== 'summary').map(([k, v]): [string, string] => [k.replace(/_/g, ' '), shown(v)]),
+          ]} />
+        )}
+      </Sheet>
+    </>
+  )
+}
+
 /** Audit log (audit-log note §3.4, as in ABP Pro): the **Changes** tab — who changed which record, when, why, the
  *  record linked while the reader may open it — and the **Requests** tab. The app says which tabs this person has
- *  (`changes`: `audit.read`, `requests`: `audit.requests.read`); the server still checks each read. Never exported. */
-export function AuditLogPage({ client, changes = true, requests = true }: {
-  client: AuditLogClient; changes?: boolean; requests?: boolean
+ *  (`changes`: `audit.read`, `requests`: `audit.requests.read`, `security`: `audit.security.read`); the server still
+ *  checks each read. Never exported. */
+export function AuditLogPage({ client, changes = true, requests = true, security = false }: {
+  client: AuditLogClient; changes?: boolean; requests?: boolean; security?: boolean
 }) {
   const items = [
     ...(changes ? [{ value: 'changes', label: 'Changes', content: <AuditChangesList resource={client.changes} load={client.change} /> }] : []),
     ...(requests ? [{ value: 'requests', label: 'Requests', content: <RequestsList client={client} /> }] : []),
+    ...(security ? [{ value: 'security', label: 'Security', content: <SecurityList resource={client.security} /> }] : []),
   ]
   if (items.length === 1) return items[0].content
   if (items.length === 0) return <Text tone="soft">You may not see the audit log.</Text>

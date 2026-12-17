@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("uniops_base.security_log")
 # names that hold a secret: only whether they are set is ever written
-SECRET_PATTERNS = ("*SECRET*", "*PASSWORD*", "*_TOKEN", "*_API_KEY", "*_PRIVATE_KEY")
+SECRET_PATTERNS = ("*SECRET*", "*PASS*", "*CREDENTIAL*", "*_TOKEN", "*_KEY")  # PASSWORD, PG_PASS, *_PASSWD, …
 
 
 class SecurityLogRecordMixin:

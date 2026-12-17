@@ -42,7 +42,8 @@ from demo_app.dev_identity import DevSignIn, demo_client_ip
 # identity administered only from the intranet (a module floor: every identity key)
 MODULES = [replace(identity.MODULE, zones=("intranet",)), CONTACTS,
            # the audit log's lists (Requests tab, slice 1) over the demo's own tables
-           audit_log_module(log_model=DemoAuditLog, action_model=DemoAuditLogAction, change_model=AuditRecord)]
+           audit_log_module(log_model=DemoAuditLog, action_model=DemoAuditLogAction, change_model=AuditRecord,
+                            security_model=DemoSecurityLog)]
 
 
 class DemoApp(BaseApp):
