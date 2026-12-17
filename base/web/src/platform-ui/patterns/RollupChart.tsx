@@ -14,9 +14,11 @@ export interface RollupChartProps {
   client: RollupClient
   /** The chart's name (read aloud, the table's caption), e.g. "Contacts per unit". */
   label: string
-  /** What a record is called, plural and one: "contacts" / "contact" ("12 contacts filed nowhere."). */
+  /** What a record is called, plural and one: "contacts" / "contact" ("12 contacts have no unit."). */
   records: string
   record: string
+  /** What a node of the tree is called: "unit" ("in North itself (not in a unit below)"). Default: "group". */
+  node?: string
   /** The split's values as series, in the server's order (e.g. Active / Not active); none: one bar of the count. */
   split?: { value: unknown; label: string }[]
   /** The bar's series when there is no split. Default: "Records". */
@@ -37,6 +39,7 @@ function columnsOf(level: RollupLevel, p: RollupChartProps): BarColumn[] {
 export function RollupChart(props: RollupChartProps) {
   const { client, label, records } = props
   const many = (n: number) => `${n} ${n === 1 ? props.record : records}`
+  const node = props.node ?? 'group'
   const [trail, setTrail] = useState<{ id: number; name: string }[]>([])
   const parent = trail.at(-1) ?? null
   const q = useLookup(['platform-rollup', client.path, parent?.id ?? null], () => client.level(parent?.id ?? null))
@@ -63,8 +66,8 @@ export function RollupChart(props: RollupChartProps) {
             if (row?.more) setTrail((t) => [...t, { id: row.id, name: row.name }])
           }
           const notes = [
-            level.here && level.here.count > 0 ? `${many(level.here.count)} filed at ${parent?.name} itself.` : null,
-            !parent && level.unfiled.count > 0 ? `${many(level.unfiled.count)} filed nowhere.` : null,
+            level.here && level.here.count > 0 ? `${many(level.here.count)} in ${parent?.name} itself (not in a ${node} below).` : null,
+            !parent && level.unfiled.count > 0 ? `${many(level.unfiled.count)} ${level.unfiled.count === 1 ? 'has' : 'have'} no ${node}.` : null,
             ...Object.values(level.withheld ?? {}),
           ].filter(Boolean)
           return (

@@ -21,7 +21,7 @@ export default function HomePage() {
       {read && (
         <Section title="Your contacts by unit">
           <Text size="sm" tone="muted">Only the contacts you can open are counted.</Text>
-          <RollupChart client={byUnit} label="Contacts per unit" records="contacts" record="contact" split={ACTIVE} height={220} />
+          <RollupChart client={byUnit} label="Contacts per unit" records="contacts" record="contact" node="unit" split={ACTIVE} height={220} />
         </Section>
       )}
       {me && (

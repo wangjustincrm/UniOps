@@ -49,7 +49,7 @@ export const charts: GallerySection = {
         </Stack>
       </Sample>
       <Sample name="RollupChart" use="Records counted over a tree, one level at a time, by the server (only the rows the person could open, each once per node). Open Retail to go down a level; the path leads back">
-        <RollupChart client={companies} label="Companies per channel" records="companies" record="company" split={ACTIVE} />
+        <RollupChart client={companies} label="Companies per channel" records="companies" record="company" node="channel" split={ACTIVE} />
       </Sample>
     </Stack>
   ),
