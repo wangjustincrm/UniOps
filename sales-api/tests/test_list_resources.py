@@ -114,7 +114,8 @@ DETAILED = [c for c in LISTS if c.resolved().detail is not None]
 
 
 def test_a_declared_detail_is_the_list_s_own_and_goes_through_the_one_check():
-    assert {c.__name__ for c in DETAILED} == {"OrderService", "TransferService", "InvoiceService", "CustomerService"}
+    assert {c.__name__ for c in DETAILED} == {"OrderService", "TransferService", "InvoiceService", "CustomerService",
+                                              "SettlementRowService"}  # Amazon: its lines by type (2026-12-17)
     for c in DETAILED:
         assert c.detail is ReadOnlyService.detail and c._detail is not ReadOnlyService._detail, c.__name__
 
