@@ -96,12 +96,15 @@ class OidcClient:
             self._metadata = doc
         return self._metadata
 
-    async def authorization_url(self, *, state: str, nonce: str, pkce: Pkce) -> str:
+    async def authorization_url(self, *, state: str, nonce: str, pkce: Pkce, prompt: str | None = None) -> str:
+        """`prompt`: "login" (ask for the password even while the provider's session lives) or "none"."""
+        if prompt not in (None, "login", "none"):
+            raise ValueError(f"prompt {prompt!r}: only login or none")
         meta = await self.metadata()
         query = urlencode({"response_type": "code", "client_id": self.settings.client_id,
                            "redirect_uri": self.settings.redirect_uri, "scope": " ".join(self.settings.scopes),
                            "state": state, "nonce": nonce, "code_challenge": pkce.challenge,
-                           "code_challenge_method": "S256"})
+                           "code_challenge_method": "S256", **({"prompt": prompt} if prompt else {})})
         return f"{meta['authorization_endpoint']}?{query}"
 
     async def exchange(self, code: str, verifier: str) -> str:

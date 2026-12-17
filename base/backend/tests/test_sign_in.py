@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs, urlsplit
 
 import pytest_asyncio
 import sqlalchemy as sa
@@ -123,6 +124,19 @@ async def test_signing_in_opens_a_session_with_the_right_cookies_and_lands_on_re
     async with stack.app.session_factory() as s:  # only the hash is stored, never the cookie value
         stored = (await s.execute(sa.select(SignInSession.id_hash))).scalars().all()
     assert len(stored) == 1 and http.cookies.get(SESSION_COOKIE) not in stored
+
+
+async def test_prompt_login_or_none_is_passed_on_and_anything_else_refused(stack):
+    async with stack.browser() as http:
+        r = await http.get("/auth/login")
+        assert "prompt" not in parse_qs(urlsplit(r.headers["location"]).query)  # no prompt unless asked
+        for prompt in ("login", "none"):
+            r = await http.get("/auth/login", params={"prompt": prompt})
+            assert r.status_code == 302 and parse_qs(urlsplit(r.headers["location"]).query)["prompt"] == [prompt]
+        for bad in ("consent", "select_account", "login none", ""):
+            r = await http.get("/auth/login", params={"prompt": bad})
+            assert failed_to(r), bad  # deny: never passed on
+            assert stack.idp.issuer not in r.headers["location"]
 
 
 async def test_state_must_match_and_the_callback_is_single_use(stack):

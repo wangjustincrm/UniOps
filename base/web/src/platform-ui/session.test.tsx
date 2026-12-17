@@ -65,14 +65,14 @@ describe('the screens', () => {
   const shell = (access: ReturnType<typeof sessionAccess>) =>
     render(<MemoryRouter><AppShell appName="Demo" appId="t" pages={[]} access={access!} /></MemoryRouter>)
 
-  it('signed out, expired and left offer one link to the sign-in, back to this page; signed in shows none', () => {
+  it('signed out, expired and left offer one link to the sign-in, back to this page; after signing out here it asks for the password again', () => {
     window.history.replaceState(null, '', '/contacts/7?q=a')
     for (const [state, title] of [['signed_out', 'Sign in to use Demo.'], ['expired', 'You have been signed out.'],
       ['left', 'You signed out.']] as const) {
       const { unmount } = shell(sessionAccess(state, { appName: 'Demo' }))
       expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument()  // the page's heading
       expect(screen.getByRole('link', { name: state === 'left' ? 'Sign in again' : 'Sign in' }))
-        .toHaveAttribute('href', '/auth/login?return_to=%2Fcontacts%2F7%3Fq%3Da')
+        .toHaveAttribute('href', '/auth/login?return_to=%2Fcontacts%2F7%3Fq%3Da' + (state === 'left' ? '&prompt=login' : ''))
       unmount()
     }
     expect(sessionAccess('signed_in', { appName: 'Demo' })).toBeNull()

@@ -634,6 +634,28 @@ async def test_every_failure_says_the_same_and_is_logged_with_its_reason(stack, 
     assert len(events(caplog, "idp_sign_in_succeeded")) == 1
 
 
+async def test_after_signing_out_the_page_s_sign_in_again_asks_for_the_password_and_rotates(stack):
+    """The page's "Sign in again" (base-ui signInHref(..., 'login')): someone else can sign in on this browser."""
+    async with stack.browser() as http:
+        r = await http.get(f"{ISSUER}/authorize?" + urlsplit((await http.get("/auth/login")).headers["location"]).query)
+        r = await submit(http, await http.get(r.headers["location"]), "cal", PASSWORD["cal"])
+        assert (await http.get(r.headers["location"])).status_code == 302
+        csrf = http.cookies.get("__Host-csrf")
+        assert (await http.post("/auth/logout", headers={"Origin": BASE, "X-CSRF-Token": csrf})).status_code == 204
+        first = http.cookies.get(IDP_COOKIE)
+        r = await http.get((await http.get("/auth/login")).headers["location"])
+        assert r.headers["location"].startswith(CALLBACK)  # without prompt: the provider's session answers at once
+        r = await http.get((await http.get("/auth/login", params={"prompt": "login"})).headers["location"])
+        assert r.headers["location"].startswith("/idp/login?")  # deny: the page, although its session is live
+        r = await submit(http, await http.get(r.headers["location"]), "ava", PASSWORD["ava"])  # someone else
+        assert (await http.get(r.headers["location"])).status_code == 302
+        assert (await http.get("/api/v1/me")).json()["name"] == "Ava Admin"  # admit
+        assert http.cookies.get(IDP_COOKIE) != first
+    async with stack.app.session_factory() as s:
+        causes = sorted((await s.execute(sa.select(ProviderSession.end_cause))).scalars().all(), key=str)
+    assert causes == [None, "rotated"]
+
+
 async def test_signing_in_again_rotates_the_provider_session(stack):
     _, challenge = pkce()
     async with stack.browser() as http:

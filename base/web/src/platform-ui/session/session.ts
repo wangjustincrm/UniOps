@@ -88,10 +88,12 @@ export function retryUnlessSignedOut(failures: number, error: unknown): boolean 
   return !(error instanceof ApiError && error.status === 401) && failures < 1
 }
 
-/** Where "Sign in" goes: the server's sign-in, back to this page afterwards (the server keeps only a relative path). */
+/** Where "Sign in" goes: the server's sign-in, back to this page afterwards (the server keeps only a relative path).
+ *  `prompt: 'login'`: the provider asks for the password even while its own session lives (after signing out here,
+ *  so that someone else can sign in on this browser). */
 export function signInHref(returnTo: string = typeof window === 'undefined' ? '/' : window.location.pathname + window.location.search,
-  authBase = '/auth'): string {
-  return `${authBase}/login?return_to=${encodeURIComponent(returnTo)}`
+  authBase = '/auth', prompt?: 'login'): string {
+  return `${authBase}/login?return_to=${encodeURIComponent(returnTo)}${prompt ? `&prompt=${prompt}` : ''}`
 }
 
 /** Signs out on the server (the session and a Login-as on it end, the cookies go), then the page shows "You signed
@@ -114,7 +116,7 @@ export function sessionAccess(state: SessionState, opts: { appName: string; deta
     case 'expired': return { status: 'blocked', title: 'You have been signed out.',
       detail: 'This can happen after a while without activity. Sign in again to continue where you were.', action: signIn }
     case 'left': return { status: 'blocked', title: 'You signed out.', detail: 'You can close this window now.',
-      action: { label: 'Sign in again', href: signInHref() } }
+      action: { label: 'Sign in again', href: signInHref(undefined, undefined, 'login') } }  // the password again
     case 'inactive': return { status: 'blocked', title: 'Your account is turned off.',
       detail: 'You cannot sign in at the moment. If you think this is a mistake, ask your manager or an administrator.' }
     default: return null

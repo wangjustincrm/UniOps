@@ -309,11 +309,15 @@ class OidcSignIn:
             return res
 
         @r.get("/auth/login", include_in_schema=False)
-        async def login(request: Request, return_to: str | None = None) -> Response:
+        async def login(request: Request, return_to: str | None = None, prompt: str | None = None) -> Response:
+            """`prompt=login` (the page's "Sign in again" after signing out): the provider asks for the password even
+            while its own session lives, so someone else can sign in; `prompt=none`; anything else is refused."""
             now = clock().now()
+            if prompt not in (None, "login", "none"):
+                return await failed(request, "prompt_refused")
             cookie, state, nonce, pkce = new_token(), secrets.token_urlsafe(32), secrets.token_urlsafe(32), Pkce.new()
             try:
-                url = await me.oidc.authorization_url(state=state, nonce=nonce, pkce=pkce)
+                url = await me.oidc.authorization_url(state=state, nonce=nonce, pkce=pkce, prompt=prompt)
             except OidcError as e:
                 return await failed(request, e.reason)
             async with me.app.engine.begin() as c:
