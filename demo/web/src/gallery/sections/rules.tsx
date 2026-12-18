@@ -128,7 +128,7 @@ function StatusSample() {
     run: async (id: string, body: ActionRunBody): Promise<ActionOut> => {
       const t = CONTACT_FLOW.transitions.find((x) => x.id === id)!
       if (!body.dry_run) {
-        setEntries((e) => [{ id: e.length + 1, at: '2026-12-18T15:00:00Z', user_name: 'You', action: 'update',
+        setEntries((e) => [{ id: e.length + 1, at: '2026-12-18T15:00:00Z', user_name: 'you', action: 'update',
           before: { status: state }, after: { status: t.to }, reason: body.reason ? `${t.label}: ${body.reason}` : t.label }, ...e])
         setState(t.to)
       }

@@ -210,8 +210,8 @@ declaration until slice 5b (the Data access column; an identity migration relaxi
 - **RecordStatus** bar: the StatusBadge of the current state (its help in the popover), then the open transitions as
   buttons (RecordActionBar), each with its sentence as the hint; disabled with `why_not`; the reason dialog when
   needed. On a phone, the buttons collapse into the existing ⋯ menu.
-- **StatusHistory**: the record's transitions on the existing `Timeline` ("Approved by Dana Clarke · Waiting for
-  approval → Confirmed · reason"), newest first.
+- **StatusHistory**: the record's transitions on the existing `Timeline` ("Approve, by Dana Clarke", then "Waiting for
+  approval → Confirmed · reason"), newest first; the same "<label>, by <who>" on every line.
 - **Workflow admin page** per record type: FlowDiagram + FlowList; choosing a transition opens a panel with its
   sentence, its keys (who), and its criteria (CriteriaEditor, when `condition=True`), saved through the existing data
   access routes. Reading needs the record type's admin read key; saving, the role edit key (no new keys).

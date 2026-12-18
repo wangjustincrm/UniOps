@@ -26,7 +26,7 @@ export function statusSteps(workflow: WorkflowMeta, entries: AuditEntry[]): Stat
   return out
 }
 
-/** A record's way through its workflow (components.md §4) on the Timeline: "Archive by Dana Clarke", then
+/** A record's way through its workflow (components.md §4) on the Timeline: "Archive, by Dana Clarke", then
  *  "Active → Archived · moved abroad". */
 export function StatusHistory({ workflow, entries, label = 'Status history', className }: {
   workflow: WorkflowMeta; entries: AuditEntry[]; label?: string; className?: string
@@ -37,7 +37,7 @@ export function StatusHistory({ workflow, entries, label = 'Status history', cla
   if (!steps.length) return <Hint as="p">No status changes yet.</Hint>
   const items: TimelineItem[] = steps.map((s) => ({
     key: s.id, when: formatDateTime(s.at), tone: toneOf(s.to),
-    title: `${s.label} by ${s.who}`,
+    title: `${s.label}, by ${s.who}`,
     body: <>{s.from === null ? `as ${labelOf(s.to)}` : `${labelOf(s.from)} → ${labelOf(s.to)}`}{s.reason ? ` · ${s.reason}` : ''}</>,
   }))
   return <Timeline items={items} ariaLabel={label} className={className} />

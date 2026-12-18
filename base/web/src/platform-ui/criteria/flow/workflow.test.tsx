@@ -121,9 +121,9 @@ describe('StatusHistory', () => {
     const list = screen.getByRole('list', { name: 'Status history' })
     const items = within(list).getAllByRole('listitem')
     expect(items).toHaveLength(3)
-    expect(items[0]).toHaveTextContent('Archive by Dana Clarke')
+    expect(items[0]).toHaveTextContent('Archive, by Dana Clarke')
     expect(items[0]).toHaveTextContent('Active → Archived · moved abroad')
-    expect(items[2]).toHaveTextContent('Created by Dana Clarke')
+    expect(items[2]).toHaveTextContent('Created, by Dana Clarke')
     expect(items[2]).toHaveTextContent('as Lead')
   })
 
