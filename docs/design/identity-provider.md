@@ -760,6 +760,95 @@ start, with a message that names the variable. The values in effect are in the s
 - **For the user (not built):** an emergency rotation for a stolen key, meaning the old key stops signing and leaves
   `/jwks` at once. That would sign everyone out of every module. Say if you want it, and who may do it.
 
+## 20. Slice 6, the bridge (M0–M1): a plan, nothing built
+
+§13 says this slice touches production modules and Portal, so it gets its own approval and its own release plan.
+This section is that plan, for the user. Nothing below is built. It was written from origin/main (`d27d52307`,
+2026-12-17), read only.
+
+### 20.1 What is there today (origin/main)
+
+- **identity-api** (`/identity/v1/auth/*`; the frontends reach it through epms-api's `/api/v1/auth/*` proxy):
+  - `POST /login` with email and password. It checks `is_active` and a passlib bcrypt hash, and has no lockout. An
+    expired password (`CompanyConfig.password_expiry_days`) sets `must_change_password`.
+  - The second step is a 6-digit code emailed through Redis (10 min): `/mfa/challenge` and `/mfa/resend`. It applies
+    when `user.mfa_enabled` or the company's `mfa_enabled` is on (on by default).
+  - Tokens are HS256 with `JWT_SECRET_KEY` (python-jose):
+    - access `{sub, role, type: access}` for 8 h;
+    - refresh `{sub, type: refresh}` for 7 days, stateless; `/refresh` rotates it and blacklists the old one in Redis;
+    - no `iss`, `aud`, `iat` or `jti`.
+  - `/change-password`. There is no "forgot password". Administrators set passwords in epms-api's users routes
+    (`must_change_password = true`).
+- **`users`** (the schema belongs to epms-api's alembic; identity-api mirrors it): `hashed_password`, `is_active`,
+  `mfa_enabled`, `must_change_password`, `password_changed_at`, `role`, `email` (unique). identity-api's own head is
+  `0025_hr_role`.
+- **Portal is a single-page app on nginx, with no backend.**
+  - Its login page calls `/auth/login` and `/auth/mfa/challenge`.
+  - It keeps `{token, refreshToken, user}` in localStorage and hands them to modules in the URL as `#__session=`
+    (nav links, `ReturnUrlGate`).
+  - It never refreshes. On a 401 it goes back to its login.
+- **EPMS has a login page of its own**, and it is the only frontend that refreshes and that calls `/auth/logout`.
+- **Thirteen services verify the HS256 token themselves**, each with its own copy of `jwt.decode`. There is no shared
+  package.
+- **Service-to-service tokens use the same secret:** `{sub: "service:<name>", type: "service"}` from epms-api,
+  vms-api and booking-api.
+
+### 20.2 What this changes in the plan of §11
+
+1. **M1 assumed "Portal's backend". Portal has none.** The part that signs in through the provider and then mints
+   today's tokens has to live where `JWT_SECRET_KEY` already is. **Recommended: identity-api.** It becomes the
+   provider's client (confidential, code + PKCE) and mints today's TokenPair after the callback. Portal's login page
+   becomes a redirect there, plus a small landing route that takes the pair the way modules already take
+   `#__session=`. No new service, and no new holder of the secret.
+2. **There are two login pages to close at M1:** Portal's and EPMS's own. EPMS's becomes a link to Portal's.
+3. **Change password:**
+   - Portal's ChangePasswordForm has to send people to the provider. The provider has "must change" and expiry, but
+     no page for "I want to change my password" yet. Slice 6 needs one; it is small.
+   - epms-api's administrator password routes have to become the provider's "Send a password link". Until then,
+     M0's copy has to keep running.
+4. **Sign-out everywhere cannot reach a token that is already out.** A legacy access token stays good for up to 8 h,
+   because every service checks it alone. identity-api can refuse the next `/refresh` (a revoked-after time per
+   person, which it receives through back-channel logout), but only EPMS refreshes. This is a stated limit until M2
+   (or a shorter access token: a user decision, below).
+5. **M3 cannot simply remove `JWT_SECRET_KEY`.** The service tokens use it too, so they need their own key first
+   (P1.3 Q12) before the secret can go.
+6. **Expiry lives in `CompanyConfig` today.** The provider reads a setting (§18.1). For the bridge, the provider has to
+   read the company's value, or the two will disagree.
+
+### 20.3 The release plan (when approved)
+
+- **M0, no user-visible change:**
+  - The provider service at its own host (Q2): an edge route, the certificate and DNS, its tables under
+    identity-api's alembic (revision ids of 32 characters or fewer, checked on a seeded copy first), and the KEK file
+    (mode 600).
+  - The credentials copy runs from `users` on a schedule.
+  - Checks: the conformance suite against the real host, and a sign-in by a test person that ends at the provider's
+    "signed in" page, with no module involved.
+- **M1, behind a switch:**
+  - Portal's `VITE_SIGN_IN_VIA_PROVIDER`, and identity-api's `/auth/login` kept open, both until the trial ends.
+  - Order: identity-api (the client and the minting), then Portal and EPMS's login pages.
+  - Trial: IT people first, then everyone.
+  - Rollback: turn the switch off; the old login still works.
+  - When the trial ends: `/auth/login`, `/mfa/*` and `/change-password` close; the copy stops; epms-api's
+    administrator password routes point to the provider.
+- **Every step is its own release:** fingerprints checked, approval each time, and production data written only with
+  the user's OK.
+
+### 20.4 For the user (decisions)
+
+1. **Where the minting client lives.** Recommended: identity-api (§20.2.1). The alternative is a new small Portal
+   backend: one more service, and a second holder of the secret.
+2. **Legacy access-token length after M1.** Today it is 8 h, so a sign-out everywhere takes up to 8 h to reach every
+   module. A shorter token (for example 1 h) would make modules come back through Portal more often. With a provider
+   session that is silent, but it is one more trip, and only EPMS refreshes today. **No recommendation in the note.**
+3. **Password expiry:** the company's setting (`CompanyConfig`) or the provider's own setting (already open from
+   §18.1). For the bridge, the company's.
+4. **Seen while reading, outside this project (not checked further):**
+   - identity-api writes the emailed code to its log when sending the mail fails (`auth.py:119`);
+   - mdm-api's token check has no `type` check (`deps.py:31`). It holds today only because only access tokens carry
+     a `role`.
+   Both are worth a look by the module owners.
+
 ## 14. Questions (my recommendation first)
 
 - **Q1. Library?** **Authlib's provider parts, after a short spike**, with our own on PyJWT as the fallback (said
