@@ -1,21 +1,31 @@
-"""SFTP integration (design §5.1 / §13.9): the gateway protocol, an in-memory
-fake for tests and non-production stacks, and what the outbound guard needs
-to know about it — which methods are writes (and their switch), which are
-reads, the LIVE-only rule and the "would have written" summary — and the real
-asyncssh gateway (P2).
+"""SFTP (phase 2 gap 6, ported from the first module's integration): the gateway protocol, an in-memory fake for tests
+and non-production stacks, what the outbound guard (guard.py) needs to know — which methods write (and their switch),
+which read, the write rules and the "would have written" summary — and the real asyncssh gateway.
 
-The real gateway refuses before any network traffic unless the host is in the
-stack's allow-list (SALES_SFTP_ALLOWED_HOSTS, fail closed), the connection's
-host key is pinned (no trust on first use, §5.1) and its secret is present in
-the environment (§5.3). A refused login is `SftpAuthFailed`, which latches
-the connection (FR-OB-50); everything else is an ordinary failure.
+The real gateway refuses before any network traffic unless the host is in the stack's allow-list
+(`<PREFIX>_SFTP_ALLOWED_HOSTS`, fail closed), the connection's host key is pinned (no trust on first use) and its secret
+is present in the environment, read at call time. A refused login is `SftpAuthFailed` (the module latches the connection on it);
+everything else is an ordinary failure.
+
+The connection is the module's own record (host, port, username, secret_name, host_key, can_write and its folders); the
+gateway reads only what it needs, by attribute. Writes, through the guard: the connection's Write tick, the right folder
+(a put only into the write folder; a move only from the read folder into its archive or error folder; a delete only in
+the read folder) and the host in `<PREFIX>_SFTP_WRITE_HOSTS`, read at call time.
+
+Runtime need: asyncssh reads the local user name before it connects (LOGNAME / USER, or a passwd entry for the
+process's uid); a container running as a bare uid sets one of them.
+
+Changed from the original: the summary's file digest is an HMAC under a per-process key (as email.py's), not a plain
+SHA-256 a reader could match against a known file; the settings' names are the module's (`prefix`), not fixed.
 """
 from __future__ import annotations
 
 import hashlib
+import hmac
 import posixpath
+import secrets
 import stat
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -52,7 +62,7 @@ class SftpError(Exception):
 
 
 class SftpAuthFailed(SftpError):
-    """The server refused the login. Latches the connection (FR-OB-50)."""
+    """The server refused the login. The module latches the connection on it (no retry with the same password)."""
 
 
 class SftpRefused(SftpError):
@@ -102,7 +112,7 @@ class SftpGateway(Protocol):
     async def put(self, conn: Any, folder: str, name: str, data: bytes) -> None: ...
     async def move(self, conn: Any, src: str, dst: str) -> None: ...
     async def delete(self, conn: Any, path: str) -> None: ...
-    # The connection test (FR-OB-74): reads only.
+    # The connection test: reads only.
     async def host_key(self, conn: Any) -> HostKey: ...
     async def check(self, conn: Any, folders: list[str]) -> list[FolderCheck]: ...
 
@@ -117,7 +127,7 @@ def guarded(switch: str) -> dict[str, str]:
 
 
 def write_on(method: str, args: tuple, kwargs: dict) -> str | None:  # noqa: ARG001
-    """A write needs the connection's Write tick (user 2026-11-12; was the Live mode). Shopify's too."""
+    """A write needs the connection's Write tick."""
     conn = args[0] if args else kwargs.get("conn")
     return None if getattr(conn, "can_write", False) else "writing is off for this connection"
 
@@ -153,31 +163,40 @@ def _where(method: str, args: tuple, kwargs: dict) -> str | None:
     return None if _folder(posixpath.dirname(str(a.get("path") or ""))) == read else "a delete outside the read folder"
 
 
-def writes_allowed(settings: Any) -> Callable[[str, tuple, dict], str | None]:
-    """The guard's allow check for SFTP writes: the connection's Write tick, the right folder, AND its
-    host listed in SALES_SFTP_WRITE_HOSTS — read at call time, so switching it off takes effect at
-    once; empty = no write anywhere. Runs before any traffic."""
+def writes_allowed(settings: Any, attr: str = "sftp_write_hosts", name: str = "SFTP_WRITE_HOSTS") -> Callable[[str, tuple, dict], str | None]:
+    """The guard's allow check for SFTP writes: the connection's Write tick, the right folder, AND its host listed in
+    `settings.<attr>` (its setting's `name` in the refusal) — read at call time, so switching it off takes effect at once;
+    empty = no write anywhere. Runs before any traffic."""
     def allow(method: str, args: tuple, kwargs: dict) -> str | None:
         reason = write_on(method, args, kwargs) or _where(method, args, kwargs)
         if reason:
             return reason
         conn = args[0] if args else kwargs.get("conn")
         host = (getattr(conn, "host", None) or "").strip().lower()
-        if not host or host not in settings.sftp_write_hosts:
-            return "host not in SALES_SFTP_WRITE_HOSTS"
+        if not host or host not in getattr(settings, attr):
+            return f"host not in {name}"
         return None
     return allow
 
 
+# The summary's digest key: new each process, so a digest says "the same file as that one" within a run and nothing
+# about the content to anyone holding a candidate file (a plain SHA-256 would).
+_DIGEST_KEY = secrets.token_bytes(32)
+
+
+def _digest(data: bytes) -> str:
+    return hmac.new(_DIGEST_KEY, bytes(data), hashlib.sha256).hexdigest()
+
+
 def summary(method: str, args: tuple, kwargs: dict) -> dict[str, Any]:
-    """The "would have written" record: never the file's bytes."""
+    """The "would have written" record: never the file's bytes; its size and a keyed digest."""
     names = {"put": ("conn", "folder", "name", "data"), "move": ("conn", "src", "dst"), "delete": ("conn", "path")}
     a = dict(zip(names[method], args)) | kwargs
     conn = a.pop("conn", None)
     out: dict[str, Any] = {"connection": getattr(conn, "id", None), "can_write": getattr(conn, "can_write", None)}
     data = a.pop("data", None)
     if data is not None:
-        out |= {"size": len(data), "sha256": hashlib.sha256(bytes(data)).hexdigest()}
+        out |= {"size": len(data), "hmac": _digest(data)}
     return out | {k: str(v) for k, v in a.items()}
 
 
@@ -241,15 +260,16 @@ class AsyncsshSftp:
     of calls per connection, and nothing is held open between cycles."""
 
     def __init__(self, *, allowed_hosts: frozenset[str], secret: Callable[[str], str | None],
-                 connect_timeout: float = 20.0) -> None:
+                 connect_timeout: float = 20.0, hosts_setting: str = "SFTP_ALLOWED_HOSTS") -> None:
         self.allowed_hosts = frozenset(h.lower() for h in allowed_hosts)
         self.secret = secret
         self.connect_timeout = connect_timeout
+        self.hosts_setting = hosts_setting
 
     def _allowed(self, conn: Any) -> str:
         host = (getattr(conn, "host", None) or "").strip()
         if not host or host.lower() not in self.allowed_hosts:
-            raise SftpRefused(f"host {host!r} is not in SALES_SFTP_ALLOWED_HOSTS")
+            raise SftpRefused(f"host {host!r} is not in {self.hosts_setting}")
         return host
 
     @asynccontextmanager
@@ -320,7 +340,7 @@ class AsyncsshSftp:
         return HostKey(key.export_public_key("openssh").decode().strip(), key.get_fingerprint("sha256"))
 
     async def check(self, conn: Any, folders: list[str]) -> list[FolderCheck]:
-        """Lists each folder; creates, moves and deletes nothing (FR-OB-74)."""
+        """Lists each folder; creates, moves and deletes nothing."""
         out = []
         async with self._client(conn) as sftp:
             for folder in folders:
@@ -329,3 +349,21 @@ class AsyncsshSftp:
                 except Exception as e:  # noqa: BLE001 — one missing folder is a result, not a failure
                     out.append(FolderCheck(folder, False, error=readable(e)))
         return out
+
+
+def hosts(env: Mapping[str, str], name: str) -> frozenset[str]:
+    """A comma-separated host list from the environment, lower case; unset or empty: none (fail closed)."""
+    return frozenset(h.strip().lower() for h in (env.get(name) or "").split(",") if h.strip())
+
+
+def sftp_from_env(env: Mapping[str, str], prefix: str, *, connect_timeout: float = 20.0) -> AsyncsshSftp:
+    """The real gateway as a module configures it: `<prefix>_SFTP_ALLOWED_HOSTS` (read at start: who may be reached at
+    all), and each connection's secret from `env[<its secret_name>]` read at call time (never kept on the gateway)."""
+    name = f"{prefix}_SFTP_ALLOWED_HOSTS"
+    return AsyncsshSftp(allowed_hosts=hosts(env, name), secret=lambda secret_name: env.get(secret_name) or None,
+                        connect_timeout=connect_timeout, hosts_setting=name)
+
+
+__all__ = ["AsyncsshSftp", "FakeSftp", "FolderCheck", "HostKey", "READS", "RemoteFile", "SftpAuthFailed", "SftpError",
+           "SftpGateway", "SftpHostKeyMismatch", "SftpRefused", "WRITES", "guarded", "hosts", "readable", "sftp_from_env",
+           "summary", "write_folder", "write_on", "writes_allowed"]

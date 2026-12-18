@@ -18,3 +18,5 @@ joserfc==1.8.0
 bcrypt==5.1.0
 # e-mail (phase 2 gap 2, uniops_base/email.py): the SMTP gateway
 aiosmtplib==3.0.2
+# SFTP (phase 2 gap 6, uniops_base/sftp.py): the real gateway
+asyncssh==2.18.0
