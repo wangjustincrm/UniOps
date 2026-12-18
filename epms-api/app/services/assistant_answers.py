@@ -175,6 +175,11 @@ async def placement_facts(db, scope, number: str) -> dict | None:
             "method": po.place_order_method, "email_to": po.place_order_email_to,
             "reference": po.place_order_reference,
             "placed_at": po.placed_at.isoformat() if po.placed_at else None,
+            # ISS-0438: the order email could not be sent and was not resent since
+            # (ISS-0386); cleared when Resend Email gets it out.
+            "email_failed_at": (po.vendor_email_failed_at.isoformat()
+                                if po.vendor_email_failed_at else None),
+            "email_error": po.vendor_email_error,
             "issue_event_at": issue_event_at, "issued": event is not None,
             "issuer_name": issuer_name, "issuer_role_label": issuer_role_label}
 

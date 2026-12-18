@@ -194,7 +194,13 @@ def placement_sentences(f: dict) -> tuple[str, str]:
     status = f["status"]
     by_en = f" by {who}" + (f" ({role})" if role else "") if who else ""
     by_zh = f"由 {who}" + (f"（{role}）" if role else "") if who else ""
-    if method == "email":
+    if method == "email" and f.get("email_failed_at"):
+        # ISS-0438: the email could not be sent (ISS-0386) — never "was sent".
+        not_en, not_zh = answer_facts.email_not_sent_sentences(
+            n, f["email_to"], f["email_failed_at"], f.get("email_error"))
+        en = f"{n} was placed by email{by_en} on {when}. " + not_en.split(": ", 1)[1]
+        zh = f"{n} 是邮件下单：{when} {by_zh}在 EPMS 下单。" + not_zh.split("：", 1)[1]
+    elif method == "email":
         to = f["email_to"]
         en = (f"{n} was placed by email{by_en} on {when}. The order email was sent to "
               f"{to or '(no address recorded)'} at that time ({when}, plant time). EPMS does "
@@ -231,6 +237,8 @@ def _sent_sentences(f: dict) -> tuple[str, str]:
     en, zh = answer_facts.how_placed_sentences([{
         "number": f["number"], "status": f["status"], "place_order_method": f["method"],
         "place_order_email_to": f["email_to"],
+        "vendor_email_failed_at": f.get("email_failed_at"),
+        "vendor_email_error": f.get("email_error"),
         "placed_at": f["placed_at"] or (f["issue_event_at"] if f["issued"] else None)}])
     return en[0], zh[0]
 

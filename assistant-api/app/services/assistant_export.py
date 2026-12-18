@@ -23,6 +23,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from app.core.plant_time import fmt_datetime, plant_now, plant_today
+from app.services.xlsx_text import keep_text
 
 _HEADER_FILL = PatternFill("solid", fgColor="E8EFEE")
 _TITLE_FONT = Font(bold=True, size=13)
@@ -154,6 +155,7 @@ def build_workbook(*, question: str, entity_label: str, query: dict,
 
     ws.freeze_panes = ws.cell(row=head_row + 1, column=1)
 
+    keep_text(wb)   # "=..." stays text, not a formula (ISS-0420 A14)
     buf = BytesIO()
     wb.save(buf)
     return buf.getvalue()

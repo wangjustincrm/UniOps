@@ -1350,7 +1350,7 @@ async def how_placed_facts(port, numbers: list[str]) -> list[dict]:
     return await _rows(port, {
         "entity": "purchase_order",
         "select": ["number", "status", "place_order_method", "place_order_email_to", "placed_at",
-                   "vendor_name"],
+                   "vendor_name", "vendor_email_failed_at", "vendor_email_error"],
         "where": [{"field": "number", "op": "in", "value": numbers}]})
 
 
@@ -1359,7 +1359,13 @@ def how_placed_sentences(rows: list[dict]) -> tuple[list[str], list[str]]:
     for r in rows:
         when = text_date(r.get("placed_at"))
         method = r.get("place_order_method")
-        if method == "email":
+        if method == "email" and r.get("vendor_email_failed_at"):
+            en_, zh_ = email_not_sent_sentences(
+                r["number"], r.get("place_order_email_to"), r.get("vendor_email_failed_at"),
+                r.get("vendor_email_error"))
+            en.append(en_)
+            zh.append(zh_)
+        elif method == "email":
             to = r.get("place_order_email_to") or "the vendor"
             en.append(f"{r['number']}: EPMS records that the order email was sent to {to}"
                       f"{' on ' + when if when else ''}; it does not record that the vendor "
@@ -1389,6 +1395,26 @@ def how_placed_sentences(rows: list[dict]) -> tuple[list[str], list[str]]:
             en.append(said[0])
             zh.append(said[1])
     return en, zh
+
+
+def email_not_sent_sentences(number: str, to: str | None, failed_at, error: str | None
+                             ) -> tuple[str, str]:
+    """An email order whose email EPMS could not send and that was not resent
+    since (vendor_email_failed_at set; ISS-0386 / ISS-0438). The order is placed
+    all the same (PT-005); the PO page shows "Email to vendor not sent" and a
+    Resend Email button. Never "was sent"."""
+    when = text_date(failed_at)
+    to_en = to or "the vendor"
+    to_zh = to or "供应商"
+    why_en = f" ({error})" if error else ""
+    why_zh = f"（原因：{error}）" if error else ""
+    return (f"{number}: the order is placed, but the order email to {to_en} could not be sent"
+            f"{' on ' + when if when else ''}{why_en}, and it has not been resent. The vendor "
+            f"has not received this order from EPMS; use Resend Email on the PO, or send it "
+            f"yourself.",
+            f"{number}：订单已下达，但{when + ' ' if when else ''}发给 {to_zh} 的订单邮件没有发出去"
+            f"{why_zh}，之后也没有重发成功。供应商没有从 EPMS 收到这张订单；"
+            f"可以在采购单上点 Resend Email 重发，或自己发给供应商。")
 
 
 def _po_status(status: str | None) -> str:
@@ -1752,6 +1778,7 @@ __all__ = ["supplement", "with_year_on_year", "with_two_periods", "asks_in_cad",
            # the facts half (assistant split, step 3.2)
            "receipt_lines_facts", "po_match_facts", "agreement_ceiling_facts", "part_facts",
            "prepayment_cap_facts", "paid_pa_invoices_facts", "how_placed_facts",
+           "email_not_sent_sentences",
            "payments_facts", "invoice_requester_facts"]
 
 
