@@ -72,6 +72,11 @@ RETURNING sid, user_id, (SELECT display_name FROM identity_users u WHERE u.user_
     AS name""")
 
 
+def _home(client: ProviderClient) -> str | None:
+    """The module's own home page (its first redirect URI's origin): "Stay signed in" goes back there."""
+    return f"{o}/" if (o := origin_of(client.redirect_uris[0])) else None
+
+
 class Hint:
     """What a valid id_token_hint says."""
 
@@ -277,7 +282,9 @@ class Logout:
                 + f"<form method='post' action='{e(prefix)}/end_session/confirm'>"
                 f"<input type='hidden' name='csrf' value='{e(csrf)}'>"
                 f"<input type='hidden' name='request' value='{e(urlencode(keep))}'>"
-                "<button type='submit'>Sign out</button></form>")
+                "<button type='submit'>Sign out</button></form>"
+                + (f"<p><a href='{e(home)}'>Stay signed in</a> and go back to {e(client.name)}.</p>"
+                   if client and (home := _home(client)) else "<p>To stay signed in, close this tab.</p>"))
         return _page("Sign out of UniOps?", body)
 
     def routes(self, r: APIRouter) -> None:

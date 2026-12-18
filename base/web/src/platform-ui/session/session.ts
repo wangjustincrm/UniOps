@@ -25,6 +25,17 @@ export interface SessionStore {
   subscribe: (listener: () => void) => () => void
 }
 
+/** Where the identity provider sends the browser back after signing out (the module registers this page with it). */
+export const SIGNED_OUT_PATH = '/signed-out'
+
+/** The page's first session state: on the page the provider came back to after signing out, "You signed out" (and
+ *  the address becomes `/`, so "Sign in again" does not come back here); anywhere else, not known yet. */
+export function startState(signedOutPath: string = SIGNED_OUT_PATH): SessionState {
+  if (typeof window === 'undefined' || window.location.pathname !== signedOutPath) return 'unknown'
+  window.history.replaceState(null, '', '/')
+  return 'left'
+}
+
 export function createSessionStore(initial: SessionState = 'unknown'): SessionStore {
   let state = initial
   const listeners = new Set<() => void>()

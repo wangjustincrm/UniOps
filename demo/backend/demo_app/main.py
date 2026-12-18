@@ -87,7 +87,8 @@ SCHEMA_ADVICE = ("Run `bash demo/dev.sh up` again: it adds the columns the demo 
 def oidc_sign_in(env: Mapping[str, str], transport: httpx.AsyncBaseTransport) -> OidcSignIn:
     base_url = demo_provider.base_url(env)
     settings = OidcSettings(issuer=demo_provider.issuer(env), client_id=demo_provider.client_id(env),
-                            client_secret=env["DEMO_OIDC_CLIENT_SECRET"], redirect_uri=f"{base_url}/auth/callback")
+                            client_secret=env["DEMO_OIDC_CLIENT_SECRET"], redirect_uri=f"{base_url}/auth/callback",
+                            post_logout_redirect_uri=f"{base_url}{demo_provider.SIGNED_OUT_PATH}")
     config = SessionConfig(idle=timedelta(seconds=int(env.get("DEMO_SESSION_IDLE_SECONDS") or 1800)),
                            absolute=timedelta(seconds=int(env.get("DEMO_SESSION_ABSOLUTE_SECONDS") or 43200)))
     return OidcSignIn(OidcClient(settings, transport=transport), base_url=base_url, config=config)
@@ -116,7 +117,7 @@ def build(database_url: str | None = None, environ: Mapping[str, str] | None = N
     if oidc:
         sign_in.bind(app)
         app.sign_in = sign_in
-        app.provider = demo_provider.provider(env, idp_key)
+        app.provider = demo_provider.provider(env, idp_key, in_process)
         app.provider.bind(app)
         app._in_process = in_process
     else:

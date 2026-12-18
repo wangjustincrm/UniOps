@@ -508,3 +508,20 @@ async def test_with_the_sign_in_there_is_no_people_list(stack):
     async with stack.browser() as http:
         assert (await http.get("/api/v1/dev/people")).status_code == 404  # deny
         assert (await http.get("/auth/login")).status_code == 302  # the sign-in itself is there
+
+
+async def test_signing_out_of_the_demo_signs_out_of_its_provider_and_other_tabs_and_comes_back(stack):
+    """Slice 3: the page follows end_session_url; the provider ends its session (the hint is this browser's), tells
+    the demo through the back-channel (in process) and comes back to /signed-out."""
+    async with stack.browser() as tab1, stack.browser() as tab2:
+        await sign_in(stack, tab1, "ray")
+        tab2.cookies.set(IDP_COOKIE, tab1.cookies.get(IDP_COOKIE), domain=urlsplit(BASE).hostname)
+        r = await tab2.get((await tab2.get("/auth/login")).headers["location"])  # no password: the same session
+        assert (await tab2.get(r.headers["location"])).status_code == 302
+        assert (await tab2.get(f"{P}/me")).status_code == 200
+        url = (await tab1.post("/auth/logout", headers=unsafe(tab1))).json()["end_session_url"]
+        r = await tab1.get(url)
+        assert r.status_code == 302 and r.headers["location"] == f"{BASE}/signed-out"  # back to the demo
+        assert (await tab2.get(f"{P}/me")).status_code == 401  # admit: the other tab's session ended too
+        r = await tab1.get((await tab1.get("/auth/login")).headers["location"])
+        assert r.headers["location"].startswith("/idp/login?")  # the next sign-in asks for the password

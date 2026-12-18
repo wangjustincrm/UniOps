@@ -4,7 +4,7 @@ import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppShell } from './shell/AppShell'
-import { createSessionClients, createSessionStore, csrfToken, retryUnlessSignedOut, sessionAccess, signInFailedAccess,
+import { createSessionClients, createSessionStore, csrfToken, retryUnlessSignedOut, sessionAccess, signInFailedAccess, startState,
   signInHref, signOut, stateAfter401 } from './session/session'
 import { ApiError } from './resource/httpClient'
 
@@ -78,6 +78,18 @@ describe('the clients', () => {
     const none = vi.fn()
     await signOut(createSessionStore('signed_in'), '/auth', () => COOKIES, none)
     expect(none).not.toHaveBeenCalled()  // a 204: the page's own "You signed out"
+  })
+})
+
+describe('coming back from the provider', () => {
+  it("the page the provider comes back to after signing out says so, and the address becomes /", () => {
+    window.history.replaceState(null, '', '/signed-out')
+    expect(startState()).toBe('left')  // admit
+    expect(window.location.pathname).toBe('/')
+    expect(startState()).toBe('unknown')  // deny: anywhere else (now /), nothing is assumed
+    window.history.replaceState(null, '', '/contacts')
+    expect(startState()).toBe('unknown')
+    expect(window.location.pathname).toBe('/contacts')
   })
 })
 

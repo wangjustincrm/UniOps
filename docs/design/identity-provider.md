@@ -606,6 +606,22 @@ start, with a message that names the variable. The values in effect are in the s
     everywhere)? The note names it in §6 and §7 but has no slice for it. Until then, "Sign out everywhere" or
     deactivation does the same.
 
+### 17.5 The demo signs out everywhere (browser-checked)
+
+- The demo's client registers `{base}/signed-out` as its post-logout page and `{base}/auth/backchannel-logout` as its
+  back-channel URI. Its `OidcSettings` names the post-logout page. The back-channel reaches the demo in the same
+  process (`InProcess`), not through nginx.
+- base-ui `startState()` (`SIGNED_OUT_PATH`): on `/signed-out` the page starts as "You signed out" and the address
+  becomes `/`, so "Sign in again" does not come back there.
+- The provider's "Sign out of UniOps?" page has a way back: "Stay signed in" (the module's home, from its first
+  redirect URI), or "To stay signed in, close this tab" when no module is named.
+- Real browser (`pw/signout.mjs`):
+  - Ray signs in, with a second tab, and a second "module": another browser holding the same provider session,
+    signed in without a password.
+  - Sign out → "You signed out." at `/`; the second tab and the second module get 401 (the back-channel); "Sign in
+    again" asks for the password.
+  - The confirm page's "Stay signed in" goes back still signed in; its Sign out ends both sessions.
+
 ## 14. Questions (my recommendation first)
 
 - **Q1. Library?** **Authlib's provider parts, after a short spike**, with our own on PyJWT as the fallback (said

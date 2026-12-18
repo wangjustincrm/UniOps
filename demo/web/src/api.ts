@@ -1,10 +1,11 @@
-import { createIdentityClient, createSessionClients, createSessionStore, type IdentityMe } from '@uniops/base-ui'
+import { createIdentityClient, createSessionClients, createSessionStore, startState, type IdentityMe } from '@uniops/base-ui'
 import { currentNetwork, NETWORKS } from './devNetwork'
 import { devHeaders } from './devPerson'
 
 /** Who is signed in (P1.3): the server's session (a cookie the page never sees). Its state comes from the server's
- *  answers (a 401 signs the page out); the app reads only while signed in. */
-export const session = createSessionStore()
+ *  answers (a 401 signs the page out); the app reads only while signed in. Back from the provider's sign-out
+ *  (/signed-out, registered with it): "You signed out" at once. */
+export const session = createSessionStore(startState())
 
 /** The demo backend, under /api/v1 (same origin: nginx, or Vite). The address picked in "Network (demo)" rides in a
  *  header (none: the real one); the server ignores it unless it says otherwise (devNetwork.ts). With the dev header

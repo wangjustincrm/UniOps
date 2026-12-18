@@ -78,16 +78,25 @@ def extra_clients(env: Mapping[str, str]) -> tuple[ProviderClient, ...]:
     return tuple(out)
 
 
-def provider(env: Mapping[str, str], key: SigningKey | None = None) -> IdentityProvider:
-    """`key`: the tests' (else DEMO_IDP_KEY_FILE, refused unless mode 600)."""
+SIGNED_OUT_PATH = "/signed-out"  # base-ui's SIGNED_OUT_PATH: the page shows "You signed out"
+BACKCHANNEL_PATH = "/auth/backchannel-logout"
+
+
+def provider(env: Mapping[str, str], key: SigningKey | None = None,
+             transport: httpx.AsyncBaseTransport | None = None) -> IdentityProvider:
+    """`key`: the tests' (else DEMO_IDP_KEY_FILE, refused unless mode 600). `transport`: how the provider's
+    back-channel logout reaches the demo (in the same process: the demo's own app)."""
     demo = ProviderClient(client_id=client_id(env), name="UniOps Base demo",
                           secret_hash=secret_hash(env["DEMO_OIDC_CLIENT_SECRET"]),
-                          redirect_uris=(f"{base_url(env)}/auth/callback",))
+                          redirect_uris=(f"{base_url(env)}/auth/callback",),
+                          post_logout_redirect_uris=(f"{base_url(env)}{SIGNED_OUT_PATH}",),
+                          backchannel_logout_uri=f"{base_url(env)}{BACKCHANNEL_PATH}")
     return IdentityProvider(ProviderSettings(issuer=issuer(env), clients=(demo, *extra_clients(env)),
                                              key=key or SigningKey.from_file(env["DEMO_IDP_KEY_FILE"]),
                                              limits=ProviderLimits.from_env(env, LIMITS_PREFIX),
                                              mailer=dev.DevOutbox() if dev_outbox(env) else None,
-                                             outbox_url=dev.PATH if dev_outbox(env) else None))
+                                             outbox_url=dev.PATH if dev_outbox(env) else None,
+                                             backchannel_transport=transport))
 
 
 def dev_outbox(env: Mapping[str, str]) -> bool:

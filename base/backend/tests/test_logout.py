@@ -113,6 +113,7 @@ async def test_without_the_hint_the_provider_asks_first_and_only_its_own_form_si
         r = await http.get("/idp/end_session", params={"client_id": CLIENT_ID, "post_logout_redirect_uri": AFTER,
                                                        "state": "s-1"})
         assert r.status_code == 200 and "Sign out of UniOps?" in r.text and "UniOps Demo asks" in r.text
+        assert f"<a href='{BASE}/'>Stay signed in</a> and go back to UniOps Demo." in r.text  # a way back
         assert await live(stack) == 1  # deny: a link alone signs no one out
         f = confirm_form(r.text)
         bad = await http.post("/idp/end_session/confirm", data=f, headers={"Origin": "https://evil.test"})
@@ -131,6 +132,8 @@ async def test_a_hint_from_another_session_asks_too(stack):
         await signed_in(http)
         r = await http.get("/idp/end_session", params={"id_token_hint": old})
         assert r.status_code == 200 and "Sign out of UniOps?" in r.text and await live(stack) == 2  # deny
+        r = await http.get("/idp/end_session")  # no application named: no link to guess
+        assert "Stay signed in" not in r.text and "To stay signed in, close this tab." in r.text
 
 
 async def test_with_no_session_the_browser_just_goes_on(stack):
