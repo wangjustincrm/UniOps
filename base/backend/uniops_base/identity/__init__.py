@@ -34,6 +34,7 @@ from uniops_base.identity.models import (
     UserPermission,
     UserRole,
 )
+from uniops_base.identity.migrations import CHAIN
 from uniops_base.identity.permissions import IMPERSONATION, IdentityPermissions
 from uniops_base.identity.role_access import RoleAccessService
 from uniops_base.identity.routes import (data_rules_router, identity_router, impersonation_router, org_units_router,
@@ -58,7 +59,8 @@ MODULE = ModuleDef(name="identity", services=(UserService, RoleService),
                                 role_access_router, sign_in_admin_router),
                    permissions=IdentityPermissions(), features=(IMPERSONATION,),
                    actor_resolvers=(impersonation_resolver,),
-                   scope_policy=POLICY_INSTANCE, scope_prepare=prepare_identity, tables=IdentityBase.metadata)
+                   scope_policy=POLICY_INSTANCE, scope_prepare=prepare_identity, tables=IdentityBase.metadata,
+                   chains=(CHAIN,))
 
 __all__ = ["IMPERSONATION", "MODULE", "DataRule", "DataRuleOptIn", "DataRuleService", "FieldAccessLevel",
            "GrantService", "IdentityBase",

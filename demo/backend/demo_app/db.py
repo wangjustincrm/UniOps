@@ -25,7 +25,7 @@ class AuditRecord(AuditRecordMixin, DemoBase):
 
 
 # The request log (audit-log note §3.1): one row per saved request or background scope, and its actions. With
-# demo_audit (the entity changes), append-only at the database level (seed.create_tables installs the triggers).
+# demo_audit (the entity changes), append-only at the database level (the triggers: demo01_tables).
 class DemoAuditLog(AuditLogMixin, DemoBase):
     __tablename__ = "demo_audit_logs"
     __table_args__ = (Index("ix_demo_audit_logs_time", "execution_time"),)

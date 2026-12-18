@@ -85,6 +85,9 @@ class ModuleDef:
     scope_prepare: Callable[[BaseApp], Prepare] | None = None
     # its tables (a declarative base's metadata): checked against the database at start-up (schema_check.py)
     tables: Any = None
+    # its migration chains (uniops_base.migrations.Chain, phase-2 gap 1): at start-up, each chain's tables are checked
+    # in place of `tables`, and a database whose chain is not at the code's head refuses to start
+    chains: tuple[Any, ...] = ()
 
 
 def _zones(actor: Actor) -> frozenset[str]:
@@ -246,18 +249,30 @@ class BaseApp:
                 yield build_app(self)
 
     def schema_tables(self) -> list[Any]:
-        """The metadata the start-up check compares: the audit model's (the application's own base) and the modules'."""
+        """What the start-up check compares (each has `.tables`): the audit model's metadata (the application's own
+        base), and per module its chains' tables (a chain sees only its own: the provider's tables are checked only
+        where the provider's chain is mounted) or else its metadata."""
         out: list[Any] = []
-        for md in (getattr(self.audit_model, "metadata", None), *(m.tables for m in self.modules)):
+        for md in (getattr(self.audit_model, "metadata", None), *(s for m in self.modules
+                                                                   for s in (m.chains or (m.tables,)))):
             if md is not None and all(md is not o for o in out):
                 out.append(md)
         return out
+
+    def chains(self) -> list[Any]:
+        """The modules' migration chains, once each by name, in module order."""
+        out: dict[str, Any] = {}
+        for m in self.modules:
+            for c in m.chains:
+                out.setdefault(c.name, c)
+        return list(out.values())
 
     def create(self) -> FastAPI:
         @asynccontextmanager
         async def lifespan(_app: FastAPI):
             # a database older than the code (a column added since) refuses to start here, not at the first request
             await schema_check.check(self.engine, self.schema_tables(), self.schema_advice)
+            await schema_check.check_heads(self.engine, self.chains(), self.schema_advice)
             self.check_record_types()
             for hook in self.startup:
                 await hook()

@@ -3,6 +3,8 @@ fastapi==0.115.6
 sqlalchemy[asyncio]==2.0.36
 asyncpg==0.30.0
 psycopg2-binary==2.9.10
+# migrations (phase 2 gap 1): one Alembic chain per table owner
+alembic==1.14.0
 pydantic==2.10.3
 python-multipart==0.0.20
 httpx==0.28.1

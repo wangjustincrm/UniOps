@@ -42,6 +42,7 @@ from demo_app.contacts import MODULE as CONTACTS
 from demo_app.db import AuditRecord, DemoAuditLog, DemoAuditLogAction, DemoSecurityLog
 from demo_app.dev_identity import DevSignIn, demo_client_ip
 from demo_app.lists import ContactsByUnit, DemoTableSettings, DemoViews
+from demo_app.migrations import DEMO as DEMO_CHAIN
 from demo_app import provider as demo_provider
 from demo_app.outbox import DevOutbox
 
@@ -55,7 +56,9 @@ MODULES = [with_provider(replace(identity.MODULE, zones=("intranet",))), CONTACT
            ModuleDef(name="lists", app_routers=(lambda a: views_router(DemoViews, uow=a.get_uow),
                                                 lambda a: table_settings_router(DemoTableSettings, uow=a.get_uow),
                                                 lambda a: rollup_router(ContactsByUnit, uow=a.get_uow,
-                                                                        prefix="/rollups/contacts-by-unit")))]
+                                                                        prefix="/rollups/contacts-by-unit"))),
+           # the demo's own migration chain (base and provider: identity.MODULE and with_provider): checked at start-up
+           ModuleDef(name="demo_tables", chains=(DEMO_CHAIN,))]
 
 
 class DemoApp(BaseApp):
@@ -77,9 +80,9 @@ class DemoApp(BaseApp):
         return api
 
 
-# a database older than the code (a column added since) refuses to start; there are no migrations in the demo (phase 2,
-# Q2): its database is seed data, made again from empty
-SCHEMA_ADVICE = ("Run `bash demo/dev.sh up` again: it adds the columns the demo knows about. If it still refuses, "
+# a database older than the code (a column added since, a chain behind its head) refuses to start: `dev.sh up` runs
+# the migration chains (demo_app/migrations) before the API starts
+SCHEMA_ADVICE = ("Run `bash demo/dev.sh up` again: it runs the migrations. If it still refuses, "
                  "start from empty as the last resort, which also drops every password and record in it: "
                  "`bash demo/dev.sh down`, `docker volume rm udemo-dev-pgdata`, `bash demo/dev.sh up`.")
 

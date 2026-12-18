@@ -10,3 +10,6 @@ dependencies = { file = ["requirements.txt"] }
 
 [tool.setuptools.packages.find]
 include = ["uniops_base*"]
+
+[tool.setuptools.package-data]
+uniops_base = ["migrations/script.py.mako"]

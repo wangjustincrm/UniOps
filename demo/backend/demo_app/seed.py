@@ -1,5 +1,5 @@
-"""Synthetic data for the demo: the tables (create_all, a disposable database only), the starting roles and people,
-and made-up contacts. Deterministic (a fixed random seed), so a screenshot or a test sees the same rows every time.
+"""Synthetic data for the demo: the tables (the migration chains, a disposable database only), the starting roles and
+people, and made-up contacts. Deterministic (a fixed random seed), so a screenshot or a test sees the same rows every time.
 Run again, it adds only what is missing: it never changes, retires or revokes what was changed on the screens.
 Data access (P1.2): contacts opt in once; the starting rules and each contact's owner and unit are seeded that once.
 The contacts editor's rules (slice 2: View, Edit, Delete) are seeded once too: only while the role never had one.
@@ -19,14 +19,11 @@ import os
 import random
 from datetime import time, timedelta
 
-from sqlalchemy import func, select, text, update
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy import func, select, update
 
-from uniops_base import append_only
 from uniops_base.actors import SYSTEM_ACTOR
-from uniops_base.db import CONNECT_ARGS
 from uniops_base.clock import clock, utc_now
-from uniops_base.identity import DataRule, IdentityBase, OrgUnit, Role, RolePermission, User, opt_in
+from uniops_base.identity import DataRule, OrgUnit, Role, RolePermission, User, opt_in
 from uniops_base.identity.models import ExternalIdentity, FieldAccessLevel, OrgUnitAttribute, OrgUnitManager
 from uniops_base.identity.provider import hash_password
 from uniops_base.identity.provider.models import Credential
@@ -34,7 +31,6 @@ from uniops_base.identity.seed import ensure_org_unit, ensure_role, ensure_user
 from uniops_base.tree import add as add_node
 
 from demo_app.contacts.models import Company, Contact, Region
-from demo_app.db import APPEND_ONLY, DemoBase
 
 FIRST = ["Ava", "Ben", "Chloe", "Dev", "Elif", "Farah", "Gus", "Hana", "Ivan", "Jules", "Kai", "Lena", "Milo", "Noor",
          "Omar", "Pia", "Quinn", "Rosa", "Sami", "Tara"]
@@ -63,45 +59,15 @@ def _disposable(url: str) -> None:
         raise RuntimeError("seed writes only to a database whose name ends in _demo or _test")
 
 
-# A demo database made before these columns gets them (create_all makes only missing tables)
-UPGRADE = [
-    "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS owner_id uuid",
-    "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS org_unit_id integer",
-    "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS company_id integer REFERENCES contact_companies(id)",
-    "CREATE INDEX IF NOT EXISTS ix_contacts_owner_id ON contacts (owner_id)",
-    "CREATE INDEX IF NOT EXISTS ix_contacts_org_unit_id ON contacts (org_unit_id)",
-    "CREATE INDEX IF NOT EXISTS ix_contacts_company_id ON contacts (company_id)",
-    "CREATE INDEX IF NOT EXISTS ix_contacts_city ON contacts (city)",
-    "CREATE INDEX IF NOT EXISTS ix_contacts_active ON contacts (active)",
-    "CREATE INDEX IF NOT EXISTS ix_contacts_created_at ON contacts (created_at)",
-    # P1.3 slice 4: sign-in accounts became revocable and audited (linked by the seed before: "SYSTEM")
-    *(f"ALTER TABLE identity_external_identities ADD COLUMN IF NOT EXISTS {c}" for c in (
-        "created_by uuid", "created_by_name varchar(255) NOT NULL DEFAULT 'SYSTEM'", "updated_at timestamptz",
-        "updated_by uuid", "updated_by_name varchar(255)", "revoked_at timestamptz", "revoked_by uuid",
-        "revoked_by_name varchar(255)", "reason varchar(500)", "revoke_reason varchar(500)")),
-    "ALTER TABLE identity_external_identities ALTER COLUMN created_at SET DEFAULT now()",
-    "ALTER TABLE identity_external_identities DROP CONSTRAINT IF EXISTS uq_identity_external_identities",
-    "CREATE UNIQUE INDEX IF NOT EXISTS uq_identity_external_identities_live ON identity_external_identities "
-    "(issuer, subject) WHERE revoked_at IS NULL",
-    # identity provider: a code that is used twice ends the session it opened (dbd7b9b25)
-    "ALTER TABLE identity_provider_codes ADD COLUMN IF NOT EXISTS reused_at timestamptz",
-    # slice 3: a module session knows its provider session (back-channel logout) and keeps the sign-out hint
-    "ALTER TABLE identity_sessions ADD COLUMN IF NOT EXISTS idp_sid varchar(64)",
-    "ALTER TABLE identity_sessions ADD COLUMN IF NOT EXISTS id_token text",
-    "CREATE INDEX IF NOT EXISTS ix_identity_sessions_idp_sid ON identity_sessions (idp_sid)",
-]
-
-
 async def create_tables(url: str) -> None:
+    """The tables through the migration chains (phase-2 plan gap 1): base, provider, then the demo's, each adopted
+    when its tables were made before the chains (create_all + the frozen catch-up list, demo_app/migrations) and then
+    upgraded to its head. A disposable database only."""
     _disposable(url)
-    engine = create_async_engine(url, connect_args=CONNECT_ARGS)
-    async with engine.begin() as conn:
-        await conn.run_sync(IdentityBase.metadata.create_all)
-        await conn.run_sync(DemoBase.metadata.create_all)
-        for statement in UPGRADE:
-            await conn.execute(text(statement))
-        await append_only.install(conn, "demo", APPEND_ONLY, "demo_audit_logs")  # audit-log note §3.2
-    await engine.dispose()
+    from uniops_base.migrations import runner
+    from demo_app.migrations import CHAINS
+    for o in await asyncio.to_thread(runner.migrate, url, CHAINS):
+        print(f"[seed] migrations {o.chain}: {o.action} ({o.before or '-'} -> {o.after})")
 
 
 ADMIN_KEYS = ("identity.users.read", "identity.users.manage", "identity.users.roles", "identity.users.permissions",

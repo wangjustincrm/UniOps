@@ -417,28 +417,60 @@ async def test_the_dev_outbox_shows_only_codes_and_password_links_under_a_banner
         await off.engine.dispose()
 
 
-async def test_dev_sh_up_brings_an_older_demo_database_up_to_date_before_the_schema_check():
+async def test_dev_sh_up_adopts_a_demo_database_made_before_the_chains_with_its_rows():
+    """Phase-2 gap 1: a demo database made by create_all + the old catch-up list (even one from before slice 4 and
+    dbd7b9b25) is adopted by the chains, rows kept, and the API starts; the start-up check refuses a chain behind."""
+    import pytest
     from sqlalchemy.ext.asyncio import create_async_engine
+    from uniops_base import append_only
     from uniops_base.db import CONNECT_ARGS
     from uniops_base.identity.models import IdentityBase
-    from uniops_base.schema_check import missing
-    from demo_app.db import DemoBase
+    from uniops_base.migrations import runner
+    from uniops_base.schema_check import SchemaOutOfDate, check_heads
+    from demo_app.db import APPEND_ONLY, DemoBase
     from demo_app.main import SCHEMA_ADVICE
+    from demo_app.migrations import BASE_UPGRADE, CHAINS, DEMO_UPGRADE, PROVIDER_UPGRADE
     from demo_app.seed import create_tables
+    sync = sa.create_engine(runner.sync_url(URL))
+    with sync.begin() as c:  # what dev.sh up made before the chains
+        IdentityBase.metadata.create_all(c)
+        DemoBase.metadata.create_all(c)
+        for statement in BASE_UPGRADE + PROVIDER_UPGRADE + DEMO_UPGRADE:
+            c.execute(sa.text(statement))
+        for statement in append_only.statements("demo", APPEND_ONLY, "demo_audit_logs"):
+            c.execute(sa.text(statement))
+    with sync.begin() as c:  # older still: before slice 4 and dbd7b9b25, with a sign-in account of the time
+        c.execute(sa.text("ALTER TABLE identity_provider_codes DROP COLUMN reused_at"))
+        c.execute(sa.text("ALTER TABLE identity_sessions DROP COLUMN idp_sid, DROP COLUMN id_token"))
+        c.execute(sa.text("DROP INDEX uq_identity_external_identities_live"))
+        c.execute(sa.text("ALTER TABLE identity_external_identities " + ", ".join(f"DROP COLUMN {n}" for n in (
+            "created_by", "created_by_name", "updated_at", "updated_by", "updated_by_name", "revoked_at",
+            "revoked_by", "revoked_by_name", "reason", "revoke_reason")) + ", ALTER COLUMN created_at DROP DEFAULT"))
+        c.execute(sa.text("ALTER TABLE identity_external_identities ADD CONSTRAINT uq_identity_external_identities "
+                          "UNIQUE (issuer, subject)"))
+        c.execute(sa.text("INSERT INTO identity_users (user_id, login, display_name, created_by_name, version, active) "
+                          "VALUES (gen_random_uuid(), 'old', 'Old Timer', 'SYSTEM', 1, true)"))
+        c.execute(sa.text("INSERT INTO identity_external_identities (user_id, issuer, subject, created_at) "
+                          "SELECT user_id, 'https://idp', 'sub-old', now() FROM identity_users"))
     engine = create_async_engine(URL, connect_args=CONNECT_ARGS)
-    tables = [IdentityBase.metadata, DemoBase.metadata]
     try:
-        await create_tables(URL)
-        async with engine.begin() as c:  # a demo database from before dbd7b9b25
-            await c.execute(sa.text("ALTER TABLE identity_provider_codes DROP COLUMN reused_at"))
-            await c.execute(sa.text("ALTER TABLE identity_sessions DROP COLUMN idp_sid, DROP COLUMN id_token"))
-        assert await missing(engine, tables) == ["identity_provider_codes.reused_at", "identity_sessions.id_token",
-                                                 "identity_sessions.idp_sid"]  # deny: the check would refuse
         await create_tables(URL)  # what `dev.sh up` runs before the API starts
-        assert await missing(engine, tables) == []  # admit: the column is back, the API starts
+        with sync.connect() as c:
+            assert [tuple(r) for r in c.execute(sa.text(
+                "SELECT u.login, e.created_by_name, e.revoked_at FROM identity_users u "
+                "JOIN identity_external_identities e USING (user_id)"))] == [("old", "SYSTEM", None)]  # rows kept
+            for chain in CHAINS:
+                assert c.execute(sa.text(f"SELECT version_num FROM {chain.version_table}")).scalar() \
+                    == runner.head(chain)
+        await check_heads(engine, CHAINS)  # admit: the API starts
+        with sync.begin() as c:
+            c.execute(sa.text("DELETE FROM alembic_version_demo"))
+        with pytest.raises(SchemaOutOfDate, match="demo: database at nothing"):  # deny: a chain behind
+            await check_heads(engine, CHAINS, SCHEMA_ADVICE)
     finally:
         await engine.dispose()
-    assert SCHEMA_ADVICE.startswith("Run `bash demo/dev.sh up` again")  # the volume comes last
+        sync.dispose()
+    assert SCHEMA_ADVICE.startswith("Run `bash demo/dev.sh up` again: it runs the migrations")  # the volume last
     assert SCHEMA_ADVICE.index("dev.sh up` again") < SCHEMA_ADVICE.index("docker volume rm")
 
 

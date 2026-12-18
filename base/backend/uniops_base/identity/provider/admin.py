@@ -295,12 +295,13 @@ class WithUnlock(PermissionDefinitionProvider):
 
 
 def with_provider(module: ModuleDef) -> ModuleDef:
-    """The identity module where the provider is hosted: with Unlock (its key and routes) and the company switch of
-    the e-mailed code (IDENTITY_EMAIL_CODE, second_step.py)."""
+    """The identity module where the provider is hosted: with Unlock (its key and routes), the company switch of
+    the e-mailed code (IDENTITY_EMAIL_CODE, second_step.py) and the provider's migration chain."""
+    from uniops_base.identity.provider.migrations import CHAIN
     from uniops_base.identity.provider.second_step import EMAIL_CODE
     assert module.permissions is not None
     return replace(module, permissions=WithUnlock(module.permissions), app_routers=(*module.app_routers, unlock_router),
-                   features=(*module.features, EMAIL_CODE))
+                   features=(*module.features, EMAIL_CODE), chains=(*module.chains, CHAIN))
 
 
 __all__ = ["PROVIDER_READ", "PROVIDER_ROTATE", "USERS_PASSWORD_LINK", "USERS_UNLOCK", "PasswordLinkSent",
