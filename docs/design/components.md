@@ -196,6 +196,16 @@ list: "No transition leads here"), current state final.
   outbox.
 - `/meta` carries states, transitions, the parts for `RuleSentence`, and the field list for criteria.
 
+**As built (slice 5, `uniops_base/workflow.py`):** `Resource(workflow=FLOW)` joins the transitions to the list's
+record actions (with the module's own; an id used by both is refused) and gives `/meta` → `capabilities.workflow`,
+`/{id}/allowed` → `transitions`, and `GET /transitions?ids=` (at most 100 rows, one query, hidden rows left out). The
+run checks, under the record's lock: still in a from-state (else 409 "Someone else changed this record: it is now X."
+for one record by id; among many, that record fails with the same words), the guard (skipped with its words), the
+Edit cell (else 403 "You may not close this ledger: it is outside the ledgers you may change." plus a
+`transition_refused` security log row; the dry run only says so). `Workflow.move` is the system's way (no key, no
+criteria, still only from its states). Every key is checked when the app is built. `condition=True` is refused at
+declaration until slice 5b (the Data access column; an identity migration relaxing `ck_identity_data_rules_action`).
+
 **Web:**
 - **RecordStatus** bar: the StatusBadge of the current state (its help in the popover), then the open transitions as
   buttons (RecordActionBar), each with its sentence as the hint; disabled with `why_not`; the reason dialog when
@@ -225,6 +235,7 @@ list: "No transition leads here"), current state final.
 4. FlowDiagram + FlowList: the install (versions and licences in the commit), the wrapper, the lint rule, the gallery
    sample.
 5. Workflow backend.
+5b. Per-transition criteria (`condition=True`): the identity migration, the Data access column, a browser check.
 6. RecordStatus, StatusHistory, the Workflow admin page.
 7. Demo: the Contacts workflow (migration), the screens on :5198.
 

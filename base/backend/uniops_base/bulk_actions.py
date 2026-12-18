@@ -57,6 +57,7 @@ class ActionContext:
     prepared: Any = None
     note: str | None = None                # what to say of this record beside "done" (set by the run)
     problem: str | None = None             # done, and yet not what was asked for (a file that failed its checks): said as an error
+    dry_run: bool = False                  # the preview: a check says why not, and refuses nothing more (workflow.py)
 
 
 @dataclass(frozen=True)
@@ -187,7 +188,7 @@ async def run_action(uow: Any, registry: ActionRegistry, action_id: str, body: A
             action.validate(data)
     for key in action.also(data) if action.also and not body.dry_run else ():
         await authorize(uow, key)
-    ctx = ActionContext(runtime=runtime)
+    ctx = ActionContext(runtime=runtime, dry_run=body.dry_run)
     if action.reason == "required" and not body.dry_run:
         ctx.reason = require_reason(body.reason)
     elif action.reason == "optional":
@@ -239,6 +240,10 @@ async def run_action(uow: Any, registry: ActionRegistry, action_id: str, body: A
             out.append(ActionResult(id=rid, status="failed", reason="changed since you selected it: reload and look again", code="entity.stale"))
         except BusinessError as e:
             await sp.undo()
+            # A rule that refuses the request itself (workflow.py: moved meanwhile 409, outside the criteria 403): its
+            # status and words when one record was asked for by id; among many, that record fails with its words.
+            if getattr(e, "refuses_request", False) and not body.dry_run and body.ids is not None and len(targets) == 1:
+                raise
             out.append(ActionResult(id=rid, status="failed", reason=e.message, code=e.code))
     if scope is not None and not body.dry_run and len(out) == 1 and out[0].status != "done":
         # One record refused: kept on the audit log as a refused request is (the answer itself is a result, not an error).

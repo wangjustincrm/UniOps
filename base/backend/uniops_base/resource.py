@@ -64,6 +64,9 @@ class Resource:
     attachments: Any = INHERIT               # a person's files on a record: its kind (entity_type, change, max_bytes, extensions)
     files: tuple[RecordFile, ...] = INHERIT  # what a record, or the list, gives as a file
     actions: Any = INHERIT                   # an ActionRegistry, or a function that gives it (import order)
+    # A Workflow (workflow.py), or a function that gives it: its transitions join the record actions, /meta says it,
+    # /{id}/allowed and /transitions say which are open
+    workflow: Any = INHERIT
 
 
 @dataclass(frozen=True)
@@ -84,6 +87,8 @@ class ResolvedResource:
     attachments: Any = None
     files: tuple[RecordFile, ...] = ()
     actions: Any = None
+    workflow: Any = None
+    repo_cls: Any = None
 
     @property
     def file_name(self) -> str:
@@ -92,7 +97,15 @@ class ResolvedResource:
 
     def action_registry(self) -> Any | None:
         a = self.actions
-        return a if a is None or hasattr(a, "actions") else a()
+        a = a if a is None or hasattr(a, "actions") else a()
+        wf = self.flow()
+        if wf is None:
+            return a
+        return wf.registry(self.repo_cls, tuple(a.actions.values()) if a is not None else ())
+
+    def flow(self) -> Any | None:
+        w = self.workflow
+        return w if w is None or hasattr(w, "transitions") else w()
 
 
 def resolve(service_cls: type) -> ResolvedResource:
@@ -103,4 +116,5 @@ def resolve(service_cls: type) -> ResolvedResource:
         declared = cls.__dict__.get("resource")
         if declared is not None:
             values.update({f.name: v for f in fields(declared) if (v := getattr(declared, f.name)) is not INHERIT})
+    values["repo_cls"] = getattr(service_cls, "repo_cls", None)
     return ResolvedResource(**values)

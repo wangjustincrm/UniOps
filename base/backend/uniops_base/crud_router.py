@@ -85,6 +85,12 @@ def resource_router(
         _import_route(r, service_cls, UoW)
     if (registry := res.action_registry()) is not None:
         r.include_router(action_router(registry, uow, runtime))
+    if res.workflow is not None:
+        @r.get("/transitions")
+        async def transitions(u: UoW, ids: Annotated[str, Query(max_length=2000)]) -> dict:
+            """For a page of rows (?ids=1,2,3, at most 100): each one's open transitions {id, label, allowed, why_not},
+            in one query; a row this person may not see is left out."""
+            return await service_cls(u).transitions(ids)
     if sensitive_of(service_cls.repo_cls.model):
         @r.get("/{id}/reveal")
         @audited  # who revealed which field of which record: always kept (never the value)

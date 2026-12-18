@@ -74,6 +74,10 @@ def describe(e: SecurityEvent) -> str:
         text = f"data filter off: {who} turned \"{e.detail.get('filter')}\" off — {e.detail.get('reason')}"
     elif e.action == "server_started":
         text = str(e.detail.get("summary", "server started"))
+    elif e.action == "transition_refused":
+        d = e.detail
+        text = (f"refused: {who} tried \"{d.get('label')}\" on {d.get('record_type')} {d.get('id')}, "
+                "outside the records they may change")
     elif e.action in WORDS:
         d = e.detail
         by_admin = d.get("target_name") and d.get("target_user_id")  # done to someone else

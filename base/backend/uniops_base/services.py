@@ -38,7 +38,7 @@ from uniops_base.human_errors import human_errors
 from uniops_base.commands import check_version
 from uniops_base.entities import Deactivatable, Versioned
 from uniops_base.data_filter import acting, action_blocks, export_cap, plural_of, row_reason, spec_for
-from uniops_base.errors import BusinessError, InvalidInput
+from uniops_base.errors import BusinessError, InvalidInput, NotFound
 from uniops_base.field_access import (access_fields_of, attach, check_writes, field_levels, for_person, hidden, level,
                                       plan_of, reasons_of, whole_value_only, withhold)
 from uniops_base.options import ResourceOptions, options
@@ -60,6 +60,7 @@ U = TypeVar("U", bound=BaseModel)
 EXPORT_PAGE = 200
 # An import is validated in memory as a whole; bigger files are refused.
 MAX_IMPORT_BYTES = 2 * 1024 * 1024
+MAX_TRANSITION_ROWS = 100  # a page of rows' open transitions (/transitions)
 # Cells a spreadsheet would run as a formula (CSV injection). On export such a
 # cell gets a leading apostrophe; on import a leading apostrophe before one of
 # them is removed again, so an export round-trips.
@@ -483,7 +484,24 @@ class ReadOnlyService(Service, Generic[T, R]):
                        "allowed": await may(self.uow, f.permission) if f.permission else True} for f in res.files],
             "actions": [{"id": a.id, "allowed": await may(self.uow, a.permission), "label": a.label, "bulk": a.bulk,
                          "reason": a.reason, "confirm": a.confirm, "sends": a.sends} for a in registry.actions.values()]
-            if registry is not None else []}
+            if registry is not None else [],
+            **({"workflow": wf.meta()} if (wf := res.flow()) is not None else {})}
+
+    async def transitions(self, ids: str) -> dict[str, Any]:
+        """A page of rows' open transitions (workflow.py), read in one query: {id: [{id, label, allowed, why_not}]}."""
+        await self._authorize(self.read_permission)
+        wf = self.resolved().flow()
+        if wf is None:
+            raise NotFound("workflow", type(self).__name__)
+        try:
+            wanted = sorted({int(x) for x in ids.split(",") if x.strip()})
+        except ValueError:
+            raise InvalidInput("request.invalid", "ids is a list of record ids: 1,2,3", {"field": "ids"}) from None
+        if not 1 <= len(wanted) <= MAX_TRANSITION_ROWS:
+            raise InvalidInput("request.invalid", f"1 to {MAX_TRANSITION_ROWS} records at a time", {"field": "ids"})
+        model = self.repo_cls.model
+        rows = (await self.uow.session.execute(select(model).where(model.id.in_(wanted)))).scalars().all()
+        return {str(k): v for k, v in (await wf.open_for(self.uow, rows)).items()}
 
 
 @dataclass
@@ -644,6 +662,8 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
                              f"You may see this {label} but not {what}."}
         if not isinstance(entity, Deactivatable):
             out.pop("remove", None)
+        if (wf := self.resolved().flow()) is not None:  # its open transitions, each allowed or why not
+            out["transitions"] = (await wf.open_for(self.uow, [entity]))[entity.id]
         if levels := self.field_levels():  # P1.4 §4.6: a form leaves out the hidden, shows read-only with the reason
             out["fields"] = levels
         return out

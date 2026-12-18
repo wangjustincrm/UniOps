@@ -115,6 +115,7 @@ class BaseApp:
                                                  zone_floors=[m.zones for m in with_keys])
         self.network = network or ZoneResolver()
         self._check_zones()
+        self._check_workflows()
         self.engine = create_async_engine(database_url, connect_args=CONNECT_ARGS)
         self.session_factory = async_sessionmaker(self.engine, **SESSION_OPTIONS)
         self._grants = grants
@@ -163,6 +164,14 @@ class BaseApp:
         self.actor_here = actor_here
         self.get_uow = get_uow
         self._resolvers = [build(self) for m in modules for build in m.actor_resolvers]
+
+    def _check_workflows(self) -> None:
+        """At start: every workflow transition's key is a declared permission (a typo would refuse everyone)."""
+        from uniops_base.resource import resolve
+        for m in self.modules:
+            for svc in m.services:
+                if (wf := resolve(svc).flow()) is not None:
+                    wf.check_keys(self.permissions.keys())
 
     def _check_zones(self) -> None:
         """At start: a zone the code names but a configured NETWORK_ZONES lacks is a typo (refused); with no zones
