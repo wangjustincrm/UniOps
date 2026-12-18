@@ -179,3 +179,44 @@ async def test_the_history_resumes_below_its_own_notes_and_not_from_an_oldest_fi
     assert all(b <= down for _, b in fake.windows)
     created = [r["source_order_id"] for r in await e.q("SELECT source_order_id FROM sales_orders")]
     assert created == ["702-0000000-0000001"]  # the newer one was above the note: an earlier run's
+
+
+async def test_with_automatic_runs_goes_on_only_beside_the_live_pass(amz):  # noqa: F811
+    """User 2026-12-18: the history may go on with automatic runs on, but only a resumed run, and only once the AMAZON
+    cursor is at (or before) the first run's start: then the live pass and the history never read the same window."""
+    from app.services.config.settings import SCHEDULER_PAUSED, SETTINGS
+    from app.services.system import oplog
+    e = amz.env
+    day = T0 - timedelta(days=30)
+    fake = _ThrottleOnce()
+    fake.orders = [amz_order(1, updated=day + timedelta(days=1))]
+    fake.items = {o["AmazonOrderId"]: [amz_item(i)] for i, o in enumerate(fake.orders, 1)}
+
+    async def sleep(s):
+        pass
+
+    async def go(**kw):
+        return await read_amazon_history.run(e.factory, fake, apply=True, first=day.date(), sleep=sleep, clock=lambda: T0, **kw)
+
+    async with e.factory(SYSTEM_ACTOR) as u:
+        await SETTINGS.set(u.session, SCHEDULER_PAUSED, False)  # automatic runs on
+        await u.commit()
+    with pytest.raises(SystemExit, match="automatic runs are on"):
+        await go()
+    with pytest.raises(SystemExit, match="only goes on with an earlier run"):
+        await go(with_automatic_runs=True)  # a first run: refused
+    began = T0 - timedelta(days=2)
+    async with e.factory(SYSTEM_ACTOR) as u:
+        conn = await u.session.scalar(sa.select(Connection).where(Connection.kind == "AMAZON"))
+        await oplog.write(u.session, "INFO", read_amazon_history.STEP, "a newest-first run, stopped", connection_id=conn.id,
+                          context={"through_down": (day + timedelta(days=10)).isoformat(), "started_at": began.isoformat()})
+        conn.cursor_updated_at = began + timedelta(hours=1)  # after the start: the live pass would skip what changed between
+        await u.commit()
+    with pytest.raises(SystemExit, match="cursor set to the first run's started_at"):
+        await go(with_automatic_runs=True)
+    assert await e.q("SELECT id FROM sales_orders") == []
+    async with e.factory(SYSTEM_ACTOR) as u:
+        (await u.session.scalar(sa.select(Connection).where(Connection.kind == "AMAZON"))).cursor_updated_at = began
+        await u.commit()
+    out = await go(with_automatic_runs=True)  # the admission half
+    assert out["done"] and len(await e.q("SELECT id FROM sales_orders")) == 1

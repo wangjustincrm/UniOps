@@ -21,6 +21,12 @@ while the history was read.
 
     python -m app.scripts.read_amazon_history                      # dry run: reads the newest pages, counts, writes nothing
     python -m app.scripts.read_amazon_history --apply              # needs automatic runs off and the shadow run off
+    python -m app.scripts.read_amazon_history --apply --with-automatic-runs   # goes on with automatic runs on (below)
+
+`--with-automatic-runs` (user 2026-12-18): a resumed run may go on while automatic runs are on, once the AMAZON
+connection's cursor is set to the first run's `started_at`: the live pass then reads only orders changed since, and the
+history reads windows below where it got to, so the two never read the same window. A first run, a cursor not set, or
+the shadow run on is still refused.
     python -m app.scripts.read_amazon_history --apply --from 2024-12-19 --to 2025-06-30
 """
 from __future__ import annotations
@@ -41,6 +47,7 @@ from app.platform.actors import SYSTEM_ACTOR
 from app.platform.clock import utc_now
 from app.scripts.base import ScriptArgs, script_main
 from app.scripts.import_zoho_history import ReportedProblems, refuse_unless_quiet
+from app.services.config.settings import SETTINGS, SHADOW_MODE
 from app.services.intake.amazon_intake import SETTLE_LAG, AmazonIntake, Stop, updated_of
 from app.services.intake.intake import ConnectionSnapshot
 from app.services.system import oplog
@@ -85,17 +92,27 @@ async def _patient(call: Callable[[], Awaitable[Any]], sleep, n: collections.Cou
 
 
 async def run(uow_factory, amazon, *, apply: bool, first: date = FIRST_DAY, last: date | None = None,
-              sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep, clock: Callable[[], datetime] = utc_now) -> dict[str, Any]:
-    if apply:
+              sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep, clock: Callable[[], datetime] = utc_now,
+              with_automatic_runs: bool = False) -> dict[str, Any]:
+    if apply and not with_automatic_runs:
         await refuse_unless_quiet(uow_factory)
     async with uow_factory(SYSTEM_ACTOR) as u:
         c = (await u.session.execute(select(Connection).where(Connection.kind == "AMAZON")
                                      .order_by(Connection.active.desc(), Connection.id).limit(1))).scalar_one()
         conn = ConnectionSnapshot.of(c)
+        shadow = await SETTINGS.get(u.session, SHADOW_MODE)
     now = clock()
     bottom = day_start(first)
     top = min(day_start(last + timedelta(days=1)) if last else now, now - SETTLE_LAG)
     down, began = await _resume_from(uow_factory, conn.id) if apply else (None, None)
+    if apply and with_automatic_runs:  # only beside the live pass, never over the same orders
+        if shadow:
+            raise SystemExit("the shadow run is on: turn it off first (nothing would be applied)")
+        if down is None or began is None:
+            raise SystemExit("--with-automatic-runs only goes on with an earlier run: start it with automatic runs off")
+        if c.cursor_updated_at is None or c.cursor_updated_at > began:
+            raise SystemExit("--with-automatic-runs needs the AMAZON connection's cursor set to the first run's started_at "
+                             f"({began.isoformat()}) or earlier")
     if down is not None:  # go on below the oldest window an earlier run read whole
         top = min(top, down)
     started_at = began or now  # a resumed run keeps the first run's start: the live cursor goes there
@@ -154,7 +171,8 @@ async def main(args: ScriptArgs) -> dict[str, Any]:
     from app.integrations.amazon import HttpAmazon
     first = date.fromisoformat(args.value("from")) if args.value("from") else FIRST_DAY
     last = date.fromisoformat(args.value("to")) if args.value("to") else None
-    return await run(uow_factory, HttpAmazon(secret=os.environ.get), apply=args.apply, first=first, last=last)
+    return await run(uow_factory, HttpAmazon(secret=os.environ.get), apply=args.apply, first=first, last=last,
+                     with_automatic_runs=args.flag("with-automatic-runs"))
 
 
 if __name__ == "__main__":
