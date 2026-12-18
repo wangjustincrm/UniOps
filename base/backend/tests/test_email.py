@@ -4,8 +4,14 @@ environment, and the provider's Mailer behind the guard (switch off: nothing lea
 Every refusal has its admission beside it."""
 from __future__ import annotations
 
+import ast
 import asyncio
+import datetime
 import email
+import hashlib
+import logging
+import pathlib
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -179,7 +185,7 @@ async def test_the_mailer_sends_internal_mail_only_while_its_switch_is_on_and_on
     with pytest.raises(Suppressed):  # deny: the switch is off
         await mailer.send("ann@crm.example", "Your UniOps sign-in code", "Your code is 123456.", kind="sign_in_code")
     assert fake.sent == [] and refused[-1].reason == "switch off"
-    assert "123456" not in repr(refused[-1].summary) and refused[-1].summary["body_sha256"]  # never the body
+    assert "123456" not in repr(refused[-1].summary) and refused[-1].summary["body_hmac"]  # never the body
     settings.email_internal = True
     await mailer.send("ann@crm.example", "Your UniOps sign-in code", "Your code is 123456.", kind="sign_in_code")
     assert [(m.to, m.subject) for m in fake.sent] == [(("ann@crm.example",), "Your UniOps sign-in code")]  # admit
@@ -190,13 +196,61 @@ async def test_the_mailer_sends_internal_mail_only_while_its_switch_is_on_and_on
         GatewayMailer(fake, method="send_anything")
 
 
-async def test_a_refused_code_is_a_failed_send_for_the_provider_and_logs_no_code(caplog):
+def _hex_strings(text: str) -> set[str]:
+    return set(re.findall(r"[0-9a-f]{32,}", text))
+
+
+@pytest.mark.parametrize("to", ["ann@crm.example", "ann@gmail.example"])  # switch off; an outside address
+async def test_a_refused_code_mail_leaves_nothing_a_brute_force_over_every_code_can_match(caplog, to):
+    """The code mail is fixed text plus 6 digits: a plain digest of it gives the code back after 10^6 tries. Here the
+    log and the refusal record are searched for the code and for any digest of any of the million possible bodies."""
     from uniops_base.identity.provider.second_step import SecondStep
-    settings = SimpleNamespace(email_external=False, email_internal=False, internal_email_domains=D)
-    mailer = guarded_mailer(settings, FakeEmail(), [])
+    settings = SimpleNamespace(email_external=False, email_internal=to.endswith("@gmail.example"),
+                               internal_email_domains=D)
+    refused: list = []
+    mailer = guarded_mailer(settings, FakeEmail(), refused)
+    caught = CaughtMailer(mailer)
     step = SecondStep.__new__(SecondStep)
-    step.p = SimpleNamespace(settings=SimpleNamespace(mailer=mailer, limits=SimpleNamespace(
-        code_ttl=__import__("datetime").timedelta(minutes=10))))
-    sent = await step._send(SimpleNamespace(email="ann@crm.example"), "987654")
+    step.p = SimpleNamespace(settings=SimpleNamespace(mailer=caught, limits=SimpleNamespace(
+        code_ttl=datetime.timedelta(minutes=10))))
+    caplog.set_level(logging.DEBUG)
+    sent = await step._send(SimpleNamespace(email=to), "987654")
     assert sent is False  # the page says it could not be sent
-    assert "987654" not in caplog.text and "Suppressed" in caplog.text
+    [(subject, body)] = caught.calls
+    assert "987654" in body and "987654" not in subject  # admit: this is the code mail, the code only in its body
+    leaked = f"{caplog.text} {refused!r}"
+    assert "987654" not in leaked and "Suppressed" in caplog.text
+    found = _hex_strings(leaked)
+    assert found, "the record should carry a digest (else this test proves nothing)"
+    prefix, suffix = body.split("987654")
+    for code in range(10 ** 6):
+        text = f"{prefix}{code:06d}{suffix}".encode()
+        for algo in (hashlib.sha256, hashlib.sha1, hashlib.md5, hashlib.sha512):
+            assert algo(text).hexdigest() not in found, f"code {code:06d} recovered via {algo.__name__}"
+
+
+class CaughtMailer:
+    """Passes to the real mailer, keeping what it was asked to send (to know the body the brute force rebuilds)."""
+
+    def __init__(self, inner: GatewayMailer) -> None:
+        self.inner, self.calls = inner, []
+
+    async def send(self, to: str, subject: str, text: str, *, kind: str) -> None:
+        self.calls.append((subject, text))
+        await self.inner.send(to, subject, text, kind=kind)
+
+
+def test_no_provider_mail_subject_carries_a_code_or_a_link():
+    """Every subject the provider mails is a fixed string: read from the source, each `mailer.send(` call's second
+    argument is a plain literal (no f-string, no variable)."""
+    root = pathlib.Path(__file__).resolve().parents[1] / "uniops_base" / "identity" / "provider"
+    calls = []
+    for path in root.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "send" \
+                    and "mailer" in ast.unparse(node.func.value):
+                calls.append((path.name, node.args[1]))
+    assert len(calls) == 2  # the code and the password link
+    for name, subject in calls:
+        assert isinstance(subject, ast.Constant) and isinstance(subject.value, str), name
+        assert not re.search(r"\d|https?:", subject.value), (name, subject.value)

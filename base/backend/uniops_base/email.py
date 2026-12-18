@@ -1,9 +1,11 @@
 """E-mail (phase-2 plan gap 2, ported from the first module's integrations/email.py): the gateway protocol, an in-memory
 fake, the SMTP gateway, and what the outbound guard (guard.py) needs — the two writes and the "would have sent"
-summary (recipients, subject, body hash; never the body).
+summary (recipients, subject, keyed digests of the body and attachments with a per-process key; never the body, never
+a plain hash of it).
 
 - `SmtpEmail` (aiosmtplib): a send the server did not take is `outbox.NotAccepted` (safe to send again); a failure
-  after it took the message is `outbox.AcceptedThenFailed` (never resent).
+  after it took the message is `outbox.AcceptedThenFailed` (never resent). STARTTLS or plain only: implicit TLS (port
+  465) is not supported, as in the original.
 - `smtp_from_env(env, prefix)`: the account from the hosting application's environment — `<prefix>_SMTP_HOST`,
   `_SMTP_PORT` (587), `_SMTP_USER`, `_SMTP_FROM`, `_SMTP_STARTTLS` (1), the password in `<prefix>_SECRET_SMTP`, read
   at each send and never kept. No host: None (nothing to send with).
@@ -15,7 +17,9 @@ summary (recipients, subject, body hash; never the body).
 from __future__ import annotations
 
 import hashlib
+import hmac
 import re
+import secrets
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from email.utils import parseaddr
@@ -89,10 +93,16 @@ def internal_only(settings: Any, attr: str = "internal_email_domains") -> Callab
     return allow
 
 
-def _sha256(data: bytes | str | None) -> str | None:
+# The summary's digests are keyed with a random key of this process, never written anywhere: a plain hash of a short
+# body (the sign-in code mail is fixed text plus 6 digits) gives the body back after a million tries. Two refusals of
+# one message in a process still match; across restarts they do not.
+_DIGEST_KEY = secrets.token_bytes(32)
+
+
+def _digest(data: bytes | str | None) -> str | None:
     if data is None:
         return None
-    return hashlib.sha256(data.encode() if isinstance(data, str) else bytes(data)).hexdigest()
+    return hmac.new(_DIGEST_KEY, data.encode() if isinstance(data, str) else bytes(data), hashlib.sha256).hexdigest()
 
 
 def summary(method: str, args: tuple, kwargs: dict) -> dict[str, Any]:  # noqa: ARG001
@@ -100,9 +110,9 @@ def summary(method: str, args: tuple, kwargs: dict) -> dict[str, Any]:  # noqa: 
     return {
         "recipients": [*msg.to, *msg.cc],
         "subject": msg.subject,
-        "body_sha256": _sha256(msg.body_text),
-        "body_html_sha256": _sha256(msg.body_html),
-        "attachments": [{"name": n, "size": len(d), "sha256": _sha256(d)} for n, d, _ in msg.attachments],
+        "body_hmac": _digest(msg.body_text),
+        "body_html_hmac": _digest(msg.body_html),
+        "attachments": [{"name": n, "size": len(d), "hmac": _digest(d)} for n, d, _ in msg.attachments],
     }
 
 
