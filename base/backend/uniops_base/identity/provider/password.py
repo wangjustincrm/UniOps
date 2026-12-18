@@ -55,6 +55,29 @@ WHERE user_id = :uid""")
 _PURGE = text("DELETE FROM identity_provider_password_steps WHERE expires_at < :before")
 
 
+def new_password_form(action: str, csrf: str, min_length: int, button: str) -> str:
+    """The new password, twice: the "choose a new password" page's form and the "set your password" link's."""
+    e = html.escape
+    return (f"<form method='post' action='{e(action)}'><input type='hidden' name='csrf' value='{e(csrf)}'>"
+            f"<label for='new'>New password</label><input id='new' name='new' type='password' "
+            f"autocomplete='new-password' minlength='{min_length}' required autofocus aria-describedby='rule'>"
+            f"<p id='rule'>At least {min_length} characters.</p>"
+            "<label for='again'>The new password again</label><input id='again' name='again' type='password' "
+            f"autocomplete='new-password' required><button type='submit'>{e(button)}</button></form>")
+
+
+async def new_password_refused(new: str, again: str, current_hash: str | None, min_length: int) -> str | None:
+    """Why this new password is refused, in words (None: it is fine): the two entries differ, the length rule (at
+    least `min_length` characters, at most 72 bytes), or it is the password in use (the current one only; "must
+    change", expiry and a reset would otherwise be met by typing it again)."""
+    if new != again:
+        return NOT_THE_SAME
+    problem = new_password_problem(new, min_length)
+    if problem is None and current_hash and await asyncio.to_thread(verify_password, new, current_hash):
+        problem = SAME_AS_NOW
+    return problem
+
+
 class PasswordStep:
     def __init__(self, provider: IdentityProvider) -> None:
         self.p = provider
@@ -98,14 +121,7 @@ class PasswordStep:
         body = ((f"<p>to {e(client.name)}</p>" if client else "")
                 + (f"<p role='status'>{e(notice)}</p>" if notice else "")
                 + (f"<p class='err' role='alert'>{e(error)}</p>" if error else "")
-                + f"<form method='post' action='{e(prefix)}/password'>"
-                f"<input type='hidden' name='csrf' value='{e(csrf)}'>"
-                f"<label for='new'>New password</label><input id='new' name='new' type='password' "
-                f"autocomplete='new-password' minlength='{n}' required autofocus aria-describedby='rule'>"
-                f"<p id='rule'>At least {n} characters.</p>"
-                "<label for='again'>The new password again</label><input id='again' name='again' type='password' "
-                "autocomplete='new-password' required>"
-                "<button type='submit'>Save and continue</button></form>")
+                + new_password_form(f"{prefix}/password", csrf, n, "Save and continue"))
         res = _page("Choose a new password", body, status=status)
         res.headers["Content-Security-Policy"] += f"; form-action {self.p.form_action}"  # the redirect after it
         return res
@@ -130,11 +146,9 @@ class PasswordStep:
         if step is None:
             return self.p.second_step._ended()
         client = self.p.clients.get(step.client_id)
-        new, again = form.get("new") or "", form.get("again") or ""
-        problem = NOT_THE_SAME if new != again else new_password_problem(new, self.p.settings.limits.
-                                                                          password_min_length)
-        if problem is None and await asyncio.to_thread(verify_password, new, step.password_hash):
-            problem = SAME_AS_NOW  # the one in use: "must change" and expiry would be met by typing it again
+        new = form.get("new") or ""
+        problem = await new_password_refused(new, form.get("again") or "", step.password_hash,
+                                             self.p.settings.limits.password_min_length)
         if problem is not None:
             return self._with_csrf(client, error=problem, status=400)
         hashed = await asyncio.to_thread(hash_password, new)

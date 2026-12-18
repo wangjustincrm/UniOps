@@ -1,7 +1,7 @@
 """DEV ONLY: the demo mails nothing (note §12, Q10). With DEMO_DEV_OUTBOX=1 (dev.sh's `up`) the provider's mails (the
-sign-in codes) stay here, in memory, and `GET /idp/dev-outbox` shows them, under a plain banner, to anyone who can
-reach the page: the code page links it. Only a sign-in code's body is shown; any other kind of mail shows who it was
-for and its subject. This lives in the demo, never in uniops_base."""
+sign-in codes, the "set your password" links) stay here, in memory, and `GET /idp/dev-outbox` shows them, under a plain
+banner, to anyone who can reach the page: the code page links it. Only those two kinds show their body; any other kind
+of mail shows who it was for and its subject. This lives in the demo, never in uniops_base."""
 from __future__ import annotations
 
 import html
@@ -13,10 +13,11 @@ from fastapi import APIRouter
 from fastapi.responses import HTMLResponse
 
 from uniops_base.clock import clock
-from uniops_base.identity.provider import SIGN_IN_CODE
+from uniops_base.identity.provider import PASSWORD_LINK, SIGN_IN_CODE
 
 PATH = "/idp/dev-outbox"
-BANNER = "Demo only: every code sent is visible here to anyone who can open this page."
+BANNER = "Demo only: every code and password link sent is visible here to anyone who can open this page."
+SHOWN = frozenset({SIGN_IN_CODE, PASSWORD_LINK})
 
 
 @dataclass(frozen=True)
@@ -48,8 +49,8 @@ class DevOutbox:
             e = html.escape
             rows = "".join(
                 f"<article><p><b>{e(m.subject)}</b><br>to {e(m.to)} · {e(m.at.isoformat(timespec='seconds'))}</p>"
-                + (f"<pre style='white-space:pre-wrap'>{e(m.text)}</pre>" if m.kind == SIGN_IN_CODE
-                   else "<p><i>Not shown here: only sign-in codes are.</i></p>") + "</article><hr>"
+                + (f"<pre style='white-space:pre-wrap'>{e(m.text)}</pre>" if m.kind in SHOWN
+                   else "<p><i>Not shown here: only sign-in codes and password links are.</i></p>") + "</article><hr>"
                 for m in self.mails())
             return HTMLResponse(
                 "<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Dev outbox</title></head>"

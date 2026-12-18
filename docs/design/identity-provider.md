@@ -648,6 +648,34 @@ start, with a message that names the variable. The values in effect are in the s
   company settings page, so the setting goes with the other limits. For the user: say if expiry should instead be
   editable in a page.
 
+### 18.2 "Send a password link" (an administrator's one-time link)
+
+- **The key** `identity.users.password_link` (under `identity.users.read`), only where the provider is hosted
+  (`with_provider`). In the demo, the Administrator role holds it.
+- **The action:** `POST /identity/users/{id}/password-link {reason}`, or the "Send a password link" button in the
+  Password section of a person's Sign-in tab. It is refused:
+  - on yourself (`user.password_link_self`);
+  - on a person who holds a key you lack, from any zone (`user.password_link_escalation`), because whoever opens the
+    mail can sign in as them;
+  - on a deactivated person, or one with no address (`user.no_email`);
+  - without a reason;
+  - where no mail can be sent (`mail.unavailable`, 503); a mail that fails keeps nothing (`mail.not_sent`).
+- **The link:**
+  - It is a row in `identity_provider_password_links`, keeping only the SHA-256 of its secret. The row records who,
+    when and why (audited), and `idp_reset_link_sent` says "Ava sent Rex a link to set their password (why)".
+  - The mail has its own kind, `password_link`; the demo's dev outbox shows its body.
+  - It works once, for `PASSWORD_LINK_SECONDS` (30 min). A newer link replaces the older one.
+- **Using it:**
+  - The mail's address `<issuer>/password/set?t=…` moves the secret into the `__Host-idp-link` cookie (Lax, so the
+    redirect from the mail carries it) and takes it out of the address. A GET spends nothing, so a mail scanner that
+    opens the link uses nothing up.
+  - The form follows the rules of §18.1: length, 72 bytes, not the password in use. A person with no password yet
+    gets one.
+  - Saving ends the link and every other live link of the person. It clears "must change" and ends every session
+    (`revoke_sessions`, `password_changed`), and writes `idp_reset_completed`.
+  - The page then says to sign in from the application: the link itself signs nobody in, so the code step still
+    applies.
+
 ## 14. Questions (my recommendation first)
 
 - **Q1. Library?** **Authlib's provider parts, after a short spike**, with our own on PyJWT as the fallback (said

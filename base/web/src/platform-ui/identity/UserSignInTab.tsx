@@ -14,7 +14,7 @@ import { Cluster, Stack } from '../primitives/Layout'
 import { LocalTable } from '../primitives/LocalTable'
 import { Badge, Input } from '../primitives/shell'
 import { Text } from '../primitives/Text'
-import { IDENTITY_ERRORS, type IdentityClient, type LiveSignInSession, type SignInAccount, type SignInLock, type SignInSessions, type UserRead } from './client'
+import { IDENTITY_ERRORS, type IdentityClient, type LiveSignInSession, type PasswordLinkSent, type SignInAccount, type SignInLock, type SignInSessions, type UserRead } from './client'
 
 const OWN = 'You cannot change your own sign-in; another administrator has to.'
 
@@ -220,6 +220,36 @@ function Lock({ client, user, own }: { client: IdentityClient; user: Pick<UserRe
   )
 }
 
+const OWN_LINK = 'You cannot send yourself a password link; another administrator has to.'
+
+/** "Send a password link" (provider slice 4, identity.users.password_link): a one-time link by e-mail with which the
+ *  person sets their password. With a reason; refused on your own record and, by the server, on a stronger person. */
+function PasswordLink({ client, user, own }: { client: IdentityClient; user: Pick<UserRead, 'id' | 'display_name'>; own: boolean }) {
+  const [asking, setAsking] = useState(false)
+  const [sent, setSent] = useState<PasswordLinkSent | null>(null)
+  return (
+    <Section title="Password">
+      <Cluster gap={2}>
+        <ActionButton size="sm" permission="identity.users.password_link" disabled={own} disabledReason={OWN_LINK}
+          onAction={() => setAsking(true)}>Send a password link</ActionButton>
+      </Cluster>
+      <Text size="sm" tone="muted">
+        {own ? OWN_LINK : 'A one-time link by e-mail lets this person set a new password: for a new person, or one who forgot theirs. Setting it signs them out everywhere.'}
+      </Text>
+      {sent && (
+        <Text size="sm" role="status">
+          Sent to {sent.sent_to}. It works once, until {formatDateTime(sent.expires_at)}; a newer link replaces it.
+        </Text>
+      )}
+      {asking && (
+        <ReasonDialog title={`Send ${user.display_name} a password link`} permission="identity.users.password_link" action="Send link"
+          description="A link goes to this person's e-mail address. It works once, for a short while, and any earlier link stops working."
+          onDone={async (r) => setSent(await client.sendPasswordLink(user.id, r))} onClose={() => setAsking(false)} />
+      )}
+    </Section>
+  )
+}
+
 /** A person's sign-in (P1.3 slice 4): their accounts at the provider (identity.users.sign_in) and their sessions
  *  (identity.users.sessions); each part only with its key. Every change takes a reason; on your own record they are
  *  shown disabled with why (the server refuses them anyway: sign_in.self), and a person holding a key you lack is
@@ -230,6 +260,7 @@ export function UserSignInTab({ client, user }: { client: IdentityClient; user: 
   const accounts = useCan('identity.users.sign_in')
   const sessions = useCan('identity.users.sessions')
   const unlock = useCan('identity.users.unlock')
+  const passwordLink = useCan('identity.users.password_link')
   // while the person is locked out the Lockout section comes first: the row's Unlock action opens this tab, and the
   // administrator sees what they came for without scrolling (the same query as the section's: read once)
   const lock = useLookup(unlock ? ['identity', 'sign-in-lock', user.id] : null, () => client.signInLock(user.id))
@@ -240,6 +271,7 @@ export function UserSignInTab({ client, user }: { client: IdentityClient; user: 
       {accounts && <Accounts client={client} user={user} own={own} />}
       {sessions && <Sessions client={client} user={user} own={own} />}
       {unlock && !lockFirst && <Lock client={client} user={user} own={own} />}
+      {passwordLink && <PasswordLink client={client} user={user} own={own} />}
     </Stack>
   )
 }

@@ -5,11 +5,12 @@ from __future__ import annotations
 
 from typing import Protocol
 
-SIGN_IN_CODE = "sign_in_code"  # the kind of mail: an outbox may show this kind's body, and no other
+SIGN_IN_CODE = "sign_in_code"  # the kinds of mail: a development outbox may show these bodies, and no other
+PASSWORD_LINK = "password_link"  # a one-time "set your password" link (§5.4)
 
 
 class Mailer(Protocol):
     async def send(self, to: str, subject: str, text: str, *, kind: str) -> None: ...
 
 
-__all__ = ["SIGN_IN_CODE", "Mailer"]
+__all__ = ["PASSWORD_LINK", "SIGN_IN_CODE", "Mailer"]

@@ -41,6 +41,7 @@ function setup(opts: { me?: string; can?: (k: string) => boolean; sessions?: typ
       accounts = { user_id: 7, live: [], history: [row] }
       return accounts
     }),
+    sendPasswordLink: vi.fn(async () => ({ user_id: 7, sent_to: 'r…@demo.test', expires_at: '2026-12-16T10:30:00Z' })),
     signOutEverywhere: vi.fn(async (_id: number, reason: string) => {
       sessions = { user_id: 7, live: [], signed_out: [{ at: '2026-12-16T10:00:00Z', by_name: 'Ava', reason, sessions: 1 }] }
       return sessions
@@ -160,6 +161,26 @@ describe('UserSignInTab', () => {
     await screen.findByRole('table', { name: 'Sign-in accounts' })
     expect(screen.queryByText('Lockout')).not.toBeInTheDocument()  // deny
     expect(client.signInLock).not.toHaveBeenCalled()
+  })
+  it('sends a password link through a reason and says where it went', async () => {
+    const client = setup()
+    fireEvent.click(await screen.findByRole('button', { name: 'Send a password link' }))
+    await reason('new starter')
+    expect(client.sendPasswordLink).toHaveBeenCalledWith(7, 'new starter')  // admit
+    expect(await screen.findByRole('status')).toHaveTextContent(/Sent to r…@demo\.test\. It works once, until /)
+  })
+  it('on your own record the password link is disabled with why', async () => {
+    const client = setup({ me: 'u-rex' })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send a password link' })).toHaveAttribute('aria-disabled', 'true'))  // deny
+    fireEvent.click(screen.getByRole('button', { name: 'Send a password link' }))  // says why, opens nothing
+    expect(screen.queryByRole('dialog', { name: /Send Rex Reader a password link/ })).toBeNull()
+    expect(client.sendPasswordLink).not.toHaveBeenCalled()
+    expect(screen.getAllByText(/You cannot send yourself a password link/).length).toBeGreaterThan(0)
+  })
+  it('the password link shows only with identity.users.password_link', async () => {
+    setup({ can: (k) => k !== 'identity.users.password_link' })
+    await screen.findByRole('table', { name: 'Sign-in accounts' })
+    expect(screen.queryByRole('button', { name: 'Send a password link' })).toBeNull()  // deny
   })
   it('each part shows only with its own key', async () => {
     const client = setup({ can: (k) => k === 'identity.users.sessions' })

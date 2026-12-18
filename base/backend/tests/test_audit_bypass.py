@@ -18,6 +18,10 @@ ALLOWED = {
                                                                 "ProviderUnlock row it adds (tests/test_unlock.py)",
     ("identity/provider/admin.py", "delete", "ProviderFailure"): "Unlock forgets the person's counted failures "
                                                                    "(bookkeeping, as the sign-in removes them)",
+    ("identity/provider/admin.py", "update", "ProviderPasswordLink"): "a new password link ends the person's earlier "
+                                                                        "live ones (replaced); the audited fact is the "
+                                                                        "new link's row, with its reason "
+                                                                        "(tests/test_password_link.py)",
 }
 
 

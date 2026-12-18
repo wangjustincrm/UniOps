@@ -118,6 +118,22 @@ class ProviderUnlock(Audited, IdentityBase):
     reason: Mapped[str] = mapped_column(String(500), nullable=False)
 
 
+class ProviderPasswordLink(Audited, IdentityBase):
+    """A one-time "set your password" link (§5.4): sent by an administrator (`kind` admin, with a reason; the audit
+    columns say who) or asked for on the sign-in page (`kind` forgot). Only the SHA-256 of its secret is kept. Live
+    while `ended_at` is empty and `expires_at` is ahead; it ends `used`, or `replaced` by a newer one, or by the
+    person's password being set another way."""
+    __tablename__ = "identity_provider_password_links"
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("identity_users.user_id"),
+                                               nullable=False, index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # admin | forgot
+    reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_cause: Mapped[str | None] = mapped_column(String(16), nullable=True)  # used | replaced
+
+
 class ProviderChallenge(IdentityBase):
     """The second step (§5.2): after the right password, before the session. Named by the `__Host-idp-step` cookie
     (its SHA-256 only); the code is kept as SHA-256(the cookie's secret, the code), so the table alone cannot be

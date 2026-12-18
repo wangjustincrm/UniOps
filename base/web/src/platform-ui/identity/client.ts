@@ -65,6 +65,8 @@ export interface SignInLock {
   locks: { locked_at: string; until: string; unlocked_at: string | null }[]
   unlocks: { at: string; by_name: string; reason: string }[]
 }
+/** "Send a password link" (identity.users.password_link): where it went (masked) and until when it works. */
+export interface PasswordLinkSent { user_id: number; sent_to: string; expires_at: string }
 export interface LiveSignInSession { started_at: string; last_seen_at: string; ends_at: string; ip: string | null; browser: string | null; login_as: boolean }
 export interface SignInSessions {
   user_id: number; live: LiveSignInSession[]
@@ -349,6 +351,7 @@ export function createIdentityClient(http: IdentityHttp) {
     /** Unlock (identity.users.unlock, only where the provider is hosted): every change takes a reason. */
     signInLock: (id: number) => http.get<SignInLock>(`/identity/users/${id}/sign-in-lock`),
     unlock: (id: number, reason: string) => http.post<SignInLock>(`/identity/users/${id}/unlock`, { reason }),
+    sendPasswordLink: (id: number, reason: string) => http.post<PasswordLinkSent>(`/identity/users/${id}/password-link`, { reason }),
     signInSessions: (id: number) => http.get<SignInSessions>(`/identity/users/${id}/sessions`),
     signOutEverywhere: (id: number, reason: string) =>
       http.post<SignInSessions>(`/identity/users/${id}/sessions/sign-out-everywhere`, { reason }),
@@ -422,6 +425,11 @@ export const IDENTITY_ERRORS: Record<string, string> = {
   'user.lock_self': 'You cannot unlock yourself: another administrator has to.',
   'user.lock_escalation': 'This person holds permissions you do not hold, so you cannot unlock them: {keys}.',
   'user.not_locked': 'This person is not locked out (any more).',
+  'user.password_link_self': 'You cannot send yourself a password link: another administrator has to.',
+  'user.password_link_escalation': 'This person holds permissions you do not hold, so you cannot send them a password link: {keys}.',
+  'user.no_email': 'This person has no e-mail address: add one first.',
+  'mail.unavailable': 'No mail can be sent from here, so the link cannot be sent.',
+  'mail.not_sent': 'The mail could not be sent. Try again later.',
   'sign_in.reason_required': 'Say why first.',
   'sign_in.account_taken': 'This account already signs someone in. Unlink it there first.',
   'sign_in.account_unlinked': 'This account is already unlinked.',

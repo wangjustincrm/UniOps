@@ -33,6 +33,7 @@ import binascii
 import hmac
 import html
 import logging
+import weakref
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -53,6 +54,7 @@ from uniops_base.identity.provider.oauth import (SCOPES, HookContext, IssuedCode
 from uniops_base.identity.provider.limits import ProviderLimits
 from uniops_base.identity.provider.logout import Logout
 from uniops_base.identity.provider.mail import Mailer
+from uniops_base.identity.provider.links import PasswordLinks
 from uniops_base.identity.provider.password import PasswordStep
 from uniops_base.identity.provider.second_step import SecondStep
 from uniops_base.identity.sign_in import _event, client_ip, digest, new_token, on_revoke_all, origin_of
@@ -67,6 +69,12 @@ IDP_CSRF_COOKIE = "__Host-idp-csrf"
 WRONG = "Email or password is wrong."
 _FORM = "application/x-www-form-urlencoded"
 _log = logging.getLogger(__name__)
+_HOSTED: weakref.WeakKeyDictionary[Any, IdentityProvider] = weakref.WeakKeyDictionary()
+
+
+def hosted_provider(app: Any) -> IdentityProvider | None:
+    """The provider bound to this app, where one is hosted."""
+    return _HOSTED.get(app)
 # Referrer-Policy same-origin, NOT no-referrer: with no-referrer a browser sends `Origin: null` on the page's own form
 # POST (Fetch: the request's referrer policy decides the serialised origin), and the sign-in's origin check refuses
 # every browser (12-17, found in Chromium; a client like curl sends what it is told). same-origin: the full referrer to
@@ -190,10 +198,12 @@ class IdentityProvider:
         self.form_action = " ".join(["'self'", *origins])
         self.second_step = SecondStep(self)
         self.password = PasswordStep(self)
+        self.links = PasswordLinks(self)
         self.logout = Logout(self)
 
     def bind(self, app: BaseApp) -> None:
         self._app = app
+        _HOSTED[app] = self  # the identity module's admin routes find it here (admin.py: the password links)
         self.second_step.check()
         held: list[Background] = []
 
@@ -622,6 +632,7 @@ class IdentityProvider:
         r.add_api_route("/userinfo", userinfo, methods=["GET", "POST"], include_in_schema=False)
         me.second_step.routes(r)  # /code, /code/resend (second_step.py)
         me.password.routes(r)  # /password (password.py)
+        me.links.routes(r)  # /password/set (links.py)
         me.logout.routes(r)  # /end_session, /end_session/confirm (logout.py)
         return r
 

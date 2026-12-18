@@ -177,6 +177,8 @@ const ACTIONS: { value: string; label: string }[] = [
   { value: 'backchannel_logout_refused', label: 'Sign-out message refused' },
   { value: 'idp_password_expired', label: 'Password expired' },
   { value: 'idp_password_changed', label: 'Password changed' },
+  { value: 'idp_reset_link_sent', label: 'Password link sent' },
+  { value: 'idp_reset_completed', label: 'Password set by link' },
   { value: 'idp_code_resend_refused', label: 'Provider code resend refused' }, { value: 'server_started', label: 'Server started' },
 ]
 const ACTION_LABEL = Object.fromEntries(ACTIONS.map((a) => [a.value, a.label]))

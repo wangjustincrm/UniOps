@@ -1,4 +1,6 @@
-"""Unlock (note §5.3, P1.1b R13): an administrator ends a person's lockout before it ends by itself.
+"""Unlock (note §5.3, P1.1b R13): an administrator ends a person's lockout before it ends by itself. And "Send a
+password link" (§5.4, `identity.users.password_link`, `POST /identity/users/{id}/password-link {reason}`): see
+PasswordLinkService.
 
 Only where the provider is hosted (its tables exist there): `with_provider(identity_module)` gives the identity module
 the key `identity.users.unlock` (under `identity.users.read`, so the module's zone floor holds it too) and the routes:
@@ -29,9 +31,9 @@ from uniops_base.clock import clock
 from uniops_base.errors import BusinessError
 from uniops_base.identity.models import User
 from uniops_base.identity.permissions import USERS_READ
-from uniops_base.identity.provider.models import ProviderFailure, ProviderLock, ProviderUnlock
+from uniops_base.identity.provider.models import ProviderFailure, ProviderLock, ProviderPasswordLink, ProviderUnlock
 from uniops_base.identity.schemas import WithReason
-from uniops_base.identity.sign_in import _event
+from uniops_base.identity.sign_in import _event, digest, new_token
 from uniops_base.identity.sign_in_admin import SignInAdminService, _reason
 from uniops_base.permissions import PermissionDefinitionContext, PermissionDefinitionProvider
 from uniops_base.routes import Router
@@ -40,6 +42,7 @@ if TYPE_CHECKING:
     from uniops_base.app import ModuleDef
 
 USERS_UNLOCK = "identity.users.unlock"
+USERS_PASSWORD_LINK = "identity.users.password_link"
 
 
 class LockRead(BaseModel):
@@ -112,6 +115,53 @@ class UnlockService(SignInAdminService):
         return await self._state(user)
 
 
+class PasswordLinkSent(BaseModel):
+    user_id: int
+    sent_to: str  # masked
+    expires_at: datetime
+
+
+class PasswordLinkService(SignInAdminService):
+    """"Send a password link" (§5.4): a one-time link, by mail, for the person to set their password (a new person,
+    an imported one, or a forgotten password). Refused on yourself (`user.password_link_self`), on a person who
+    holds a key you lack from any zone (`user.password_link_escalation`: whoever opens the mail signs in as them),
+    on a deactivated person, without an address, without a reason, and where no mail can be sent."""
+
+    @requires(USERS_PASSWORD_LINK)
+    async def send(self, user_id: int, data: WithReason) -> PasswordLinkSent:
+        from uniops_base.identity.provider.endpoints import hosted_provider
+        from uniops_base.identity.provider.second_step import masked
+        user = await self._user(user_id, lock=True)
+        reason = _reason(data.reason)
+        await self._may_act_on(user, self_code="user.password_link_self",
+                               self_message="you cannot send yourself a password link: another administrator has to",
+                               escalation_code="user.password_link_escalation")
+        if not user.active:
+            raise BusinessError("user.inactive", "this person is deactivated", status_code=409)
+        if not user.email:
+            raise BusinessError("user.no_email", "this person has no e-mail address to send the link to",
+                                status_code=409)
+        provider = hosted_provider(self.app)
+        if provider is None or provider.settings.mailer is None:
+            raise BusinessError("mail.unavailable", "no mail can be sent from here: the link cannot be sent",
+                                status_code=503)
+        now, secret = clock().now(), new_token()
+        expires = now + provider.settings.limits.password_link_ttl
+        await self.s.execute(update(ProviderPasswordLink).where(
+            ProviderPasswordLink.user_id == user.user_id, ProviderPasswordLink.ended_at.is_(None),
+            ProviderPasswordLink.expires_at > now).values(ended_at=now, ended_cause="replaced"))
+        self.audit_reason(reason)
+        self.s.add(ProviderPasswordLink(user_id=user.user_id, token_hash=digest(secret), kind="admin", reason=reason,
+                                        expires_at=expires, created_at=now))
+        await self.s.flush()
+        if not await provider.links.send(user.email, secret):  # nothing is kept: the request rolls back
+            raise BusinessError("mail.not_sent", "the mail could not be sent: try again later", status_code=503)
+        actor = self.uow.actor
+        await _event("idp_reset_link_sent", user_id=actor.user_id, user_name=actor.name, reason=reason,
+                     target_name=user.display_name, target_user_id=str(user.user_id))
+        return PasswordLinkSent(user_id=user.id, sent_to=masked(user.email), expires_at=expires)
+
+
 def unlock_router(app: Any) -> Router:
     r = Router(prefix="/identity", tags=["identity"])
     get_uow = app.get_uow
@@ -123,6 +173,10 @@ def unlock_router(app: Any) -> Router:
     @r.post("/users/{id}/unlock", response_model=SignInLock)
     async def unlock(id: int, data: WithReason, u: Any = Depends(get_uow)):  # noqa: B008
         return await UnlockService(u, app).unlock(id, data)
+
+    @r.post("/users/{id}/password-link", response_model=PasswordLinkSent)
+    async def password_link(id: int, data: WithReason, u: Any = Depends(get_uow)):  # noqa: B008
+        return await PasswordLinkService(u, app).send(id, data)
 
     return r
 
@@ -137,6 +191,8 @@ class WithUnlock(PermissionDefinitionProvider):
         self.inner.define(ctx)
         ctx._add("identity", USERS_UNLOCK, "Unlock a person locked out after too many failed sign-ins",
                  parent=USERS_READ, sort=5)
+        ctx._add("identity", USERS_PASSWORD_LINK, "Send a person a one-time link to set their password",
+                 parent=USERS_READ, sort=6)
 
 
 def with_provider(module: ModuleDef) -> ModuleDef:
@@ -148,4 +204,5 @@ def with_provider(module: ModuleDef) -> ModuleDef:
                    features=(*module.features, EMAIL_CODE))
 
 
-__all__ = ["USERS_UNLOCK", "SignInLock", "UnlockService", "WithUnlock", "unlock_router", "with_provider"]
+__all__ = ["USERS_PASSWORD_LINK", "USERS_UNLOCK", "PasswordLinkSent", "PasswordLinkService", "SignInLock",
+           "UnlockService", "WithUnlock", "unlock_router", "with_provider"]

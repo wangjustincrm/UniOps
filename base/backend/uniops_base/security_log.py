@@ -106,6 +106,8 @@ WORDS = {
                               "after {tries} tries: {reason}",
     "idp_password_expired": "{who}'s password expired: a new one is asked for at sign-in",
     "idp_password_changed": "{who} chose a new password",
+    "idp_reset_link_sent": "{who} was sent a link to set their password ({reason})",
+    "idp_reset_completed": "{who} set a new password with a one-time link",
     "logout": "{who} signed out",
     "sessions_revoked": "{who}: {sessions} session(s) ended ({reason})",
     "impersonation_started": "{who} logged in as {target}: {reason}",
@@ -174,6 +176,7 @@ def _when(iso: str | None) -> str:
 WORDS_BY = {
     "sessions_revoked": "{who} ended {target}'s {sessions} session(s) ({reason})",
     "idp_account_unlocked": "{who} unlocked {target}'s sign-in ({reason})",
+    "idp_reset_link_sent": "{who} sent {target} a link to set their password ({reason})",
 }
 
 
