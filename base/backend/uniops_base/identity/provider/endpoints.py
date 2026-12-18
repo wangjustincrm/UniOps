@@ -45,6 +45,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from sqlalchemy import text
 
 from uniops_base.clock import clock
+from uniops_base.jobs import Background
 from uniops_base.identity.provider import models as _models  # noqa: F401  (registers the provider's tables)
 from uniops_base.identity.provider.crypto import SigningKey, hash_password, needs_rehash, verify_password
 from uniops_base.identity.provider.oauth import (SCOPES, HookContext, IssuedCode, Person, ProviderClient,
@@ -84,6 +85,8 @@ class ProviderSettings:
     mailer: Mailer | None = None  # the e-mailed code (second_step.py); needed where IDENTITY_EMAIL_CODE is on
     # DEV ONLY: where the hosting application shows the mails it did not send (the code page links it, with a banner)
     outbox_url: str | None = None
+    # how the back-channel logouts reach the modules (None: the network; the tests give their own)
+    backchannel_transport: Any = None
     code_ttl: timedelta = timedelta(seconds=60)
     id_token_ttl: timedelta = timedelta(minutes=5)
     access_token_ttl: timedelta = timedelta(minutes=5)
@@ -161,6 +164,8 @@ _CODE_REUSED = text("SELECT reused_at IS NOT NULL FROM identity_provider_codes W
 _REHASH = text("UPDATE identity_credentials SET password_hash = :h WHERE user_id = :uid")
 _INSERT_TOKEN = text("""INSERT INTO identity_provider_tokens (token_hash, code_hash, client_id, user_id, scope,
     created_at, expires_at) VALUES (:h, :code_hash, :client_id, :uid, :scope, :now, :expires)""")
+_SESSION_CLIENT = text("""INSERT INTO identity_provider_session_clients (sid, client_id, user_id, first_at, last_at)
+VALUES (:sid, :client_id, :uid, :now, :now) ON CONFLICT (sid, client_id) DO UPDATE SET last_at = :now""")
 _PURGE_TOKENS = text("DELETE FROM identity_provider_tokens WHERE expires_at < :before")
 _FIND_TOKEN = text("""SELECT u.user_id, u.display_name, u.email, t.scope
 FROM identity_provider_tokens t JOIN identity_users u ON u.user_id = t.user_id
@@ -188,6 +193,19 @@ class IdentityProvider:
     def bind(self, app: BaseApp) -> None:
         self._app = app
         self.second_step.check()
+        held: list[Background] = []
+
+        async def start() -> None:  # the back-channel retries (logout.py), one loop per process
+            bg = Background()
+            bg.spawn(self.logout.loop(bg.stop), name="idp-backchannel")
+            held.append(bg)
+
+        async def end() -> None:
+            while held:
+                await held.pop().drain()
+            await self.logout.close()
+        app.startup.append(start)
+        app.shutdown.append(end)
 
     @property
     def app(self) -> BaseApp:
@@ -395,6 +413,7 @@ class IdentityProvider:
                                  "email", "email_verified"],
             "request_parameter_supported": False, "request_uri_parameter_supported": False,
             "authorization_response_iss_parameter_supported": True,
+            "backchannel_logout_supported": True, "backchannel_logout_session_supported": True,
         }
 
     def router(self) -> APIRouter:
@@ -557,6 +576,9 @@ class IdentityProvider:
                     await c.execute(_PURGE_TOKENS, {"before": now - timedelta(days=1)})
                     if ctx.new_tokens and (await c.execute(_CODE_REUSED, {"h": digest(code)})).scalar():
                         raise _CodeReused  # redeemed again since it was claimed: this answer never leaves
+                    if ctx.new_tokens and issued is not None:  # this module now has a sign-in from that session
+                        await c.execute(_SESSION_CLIENT, {"sid": issued.sid, "client_id": issued.client_id,
+                                                          "uid": issued.person.user_id, "now": now})
                     for t in ctx.new_tokens:
                         await c.execute(_INSERT_TOKEN, {
                             "h": digest(t.access_token), "code_hash": digest(code), "client_id": t.client_id,

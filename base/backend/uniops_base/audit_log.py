@@ -103,7 +103,7 @@ SECURITY_ACTIONS = ("permission_denied", "data_filter_disabled", "server_started
                     "sign_in_account_linked", "sign_in_account_unlinked", "idp_sign_in_succeeded",
                     "idp_sign_in_failed", "idp_client_refused", "idp_account_locked", "idp_address_locked",
                     "idp_account_unlocked", "idp_code_sent", "idp_code_resend_refused",
-                    "idp_session_ended")
+                    "idp_session_ended", "idp_backchannel_failed")
 
 
 class AuditLogRead(BaseModel):

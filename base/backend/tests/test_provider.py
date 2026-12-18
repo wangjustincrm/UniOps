@@ -92,7 +92,7 @@ def client(**kw) -> ProviderClient:
 
 
 @contextlib.asynccontextmanager
-async def make_stack(*, mailer=None, environ=ON, modules_identity=identity.MODULE, clients=None):
+async def make_stack(*, mailer=None, environ=ON, modules_identity=identity.MODULE, clients=None, **settings):
     """The provider, the base's sign-in through it, and the people with passwords (cal alone has an e-mail)."""
     clock = FixedClock(T0)
     use_clock(clock)
@@ -101,7 +101,7 @@ async def make_stack(*, mailer=None, environ=ON, modules_identity=identity.MODUL
                                    redirect_uri=CALLBACK), transport=transport)
     sign_in = OidcSignIn(oidc, base_url=BASE)
     provider = IdentityProvider(ProviderSettings(issuer=ISSUER, clients=clients or (client(),), key=KEY,
-                                                   mailer=mailer))
+                                                   mailer=mailer, **settings))
     app = BaseApp(name="idp", database_url=ASYNC_URL, audit_model=AuditRow, actor=sign_in.current_actor,
                   grants=identity.grants, network=NETWORK, environ=environ,
                   modules=[modules_identity, ModuleDef(name="shop", permissions=Shop(), routers=(widgets,))])
@@ -913,7 +913,8 @@ def test_every_number_is_a_setting_from_the_environment_with_today_s_values_as_d
     assert d.as_log() == {"LOCK_FAILURES": 10, "LOCK_ADDRESS_FAILURES": 30, "LOCK_WINDOW_SECONDS": 900,
                           "LOCK_SECONDS": 900, "SESSION_IDLE_SECONDS": 7200, "SESSION_ABSOLUTE_SECONDS": 43200,
                           "CODE_LENGTH": 6, "CODE_SECONDS": 600, "CODE_TRIES": 5, "CODE_RESEND_SECONDS": 60,
-                          "CODE_RESENDS_PER_HOUR": 5}
+                          "CODE_RESENDS_PER_HOUR": 5, "LOGOUT_TRIES": 10, "LOGOUT_RETRY_SECONDS": 30,
+                          "LOGOUT_TIMEOUT_SECONDS": 5}
     assert ProviderLimits.from_env({}, "X_") == d and ProviderLimits.from_env({"X_LOCK_FAILURES": " "}, "X_") == d
     got = ProviderLimits.from_env({"X_LOCK_FAILURES": "3", "X_LOCK_SECONDS": "120", "X_SESSION_IDLE_SECONDS": "600",
                                    "X_CODE_LENGTH": "8", "LOCK_FAILURES": "50"}, "X_")  # admit; no prefix: not read

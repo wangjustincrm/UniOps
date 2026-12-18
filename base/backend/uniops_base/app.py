@@ -118,6 +118,8 @@ class BaseApp:
         self._roles = roles  # /me's role names in plain words (identity.role_names); None: /me lists none
         # run once when the app starts, after the record types are checked (e.g. the security log's start-up row)
         self.startup: list[Callable[[], Awaitable[None]]] = []
+        # run when the app stops, newest first, before the engine is disposed (a loop started at start-up ends here)
+        self.shutdown: list[Callable[[], Awaitable[None]]] = []
         self._actor = actor
         defined = [f for m in modules for f in m.features]
         self.features = FeatureManager(defined, EnvFlags(os.environ if environ is None else environ))
@@ -259,8 +261,15 @@ class BaseApp:
             self.check_record_types()
             for hook in self.startup:
                 await hook()
-            yield
-            await self.engine.dispose()
+            try:
+                yield
+            finally:
+                for hook in reversed(self.shutdown):
+                    try:
+                        await hook()
+                    except Exception:  # noqa: BLE001 — every hook runs, and the engine is disposed
+                        logging.getLogger(__name__).exception("a shutdown hook failed")
+                await self.engine.dispose()
 
         app = FastAPI(title=self.name, lifespan=lifespan)
         app.add_middleware(AuditingMiddleware, logger=f"{self.name}.request", network=self.network)

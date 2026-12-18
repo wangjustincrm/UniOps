@@ -543,6 +543,27 @@ start, with a message that names the variable. The values in effect are in the s
   Origin checked): a link on another site signs no one out.
 - No session: the browser goes straight on. Event `idp_session_ended` (INFO), cause `signed_out`.
 
+### 17.2 Back-channel logout (OpenID Connect Back-Channel Logout 1.0)
+
+- **Who is told:** `identity_provider_session_clients` (sid, client) is written at /token: a module that redeemed a
+  code from that session. A module that never did, or registered no `backchannel_logout_uri`, is not told.
+- **The logout token:** RS256 with the provider's key, header `typ: logout+jwt`; `iss`, `aud` (the client), `iat`,
+  `exp` (+2 min), `jti`, `sub`, `sid`, `events` with the back-channel logout event; never a nonce. POSTed as the form
+  field `logout_token`; 200 or 204 counts as told.
+- **The queue:** `identity_provider_logouts`, written in the transaction that ends the provider session. It is
+  tried at once after that transaction, then every `LOGOUT_RETRY_SECONDS` (30) up to `LOGOUT_TRIES` (10), each try
+  waiting at most `LOGOUT_TIMEOUT_SECONDS` (5). Each try is claimed by one process (`FOR UPDATE SKIP LOCKED`) and its
+  next time is set before it is sent. After the last try: `idp_backchannel_failed` (the module, the tries, the
+  error). Finished rows are purged after 7 days.
+- **The loop** starts with the app (a start-up hook) and is drained by a new `BaseApp.shutdown` hook list before the
+  engine is disposed.
+- **Limits:**
+  - A module that is down keeps that session until its own idle timeout (§7).
+  - The first try runs inside the sign-out request: a slow module delays the browser's redirect by at most
+    `LOGOUT_TIMEOUT_SECONDS`.
+- **For slice 5 (key rotation):** `/end_session` checks a hint with the current key only. After a rotation, a hint
+  signed by the previous key would get the 400 page: check it against every published key.
+
 ## 14. Questions (my recommendation first)
 
 - **Q1. Library?** **Authlib's provider parts, after a short spike**, with our own on PyJWT as the fallback (said

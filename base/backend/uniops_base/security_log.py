@@ -78,11 +78,12 @@ def describe(e: SecurityEvent) -> str:
         d = e.detail
         by_admin = d.get("target_name") and d.get("target_user_id")  # done to someone else
         words = WORDS_BY.get(e.action, WORDS[e.action]) if by_admin else WORDS[e.action]
-        reason = d.get("reason")
+        reason, cause = d.get("reason"), d.get("cause")
         text = words.format(who=e.user_name or "someone", reason=REASONS.get(reason, reason) or "no reason given",
-                                      target=d.get("target_name") or "someone", cause=REASONS.get(d.get("cause"), d.get("cause")) or "",
-                                      issuer=d.get("issuer") or "", sessions=d.get("sessions", ""),
-                                      until=_when(d.get("until")), ip=e.client_ip or "an unknown address")
+                            target=d.get("target_name") or "someone", cause=REASONS.get(cause, cause) or "",
+                            issuer=d.get("issuer") or "", sessions=d.get("sessions", ""),
+                            until=_when(d.get("until")), ip=e.client_ip or "an unknown address",
+                            client=d.get("client_id") or "a module", tries=d.get("tries", ""))
     else:
         text = f"refused: {who} " + (f"needs {e.permission}" if e.permission else e.action.replace("_", " "))
     return text + (f" on {e.route}" if e.route else "")
@@ -101,6 +102,8 @@ WORDS = {
     "idp_code_sent": "a sign-in code was sent to {who}",
     "idp_code_resend_refused": "{who} was refused another sign-in code: {reason}",
     "idp_session_ended": "{who}'s identity provider session ended: {cause}",
+    "idp_backchannel_failed": "the identity provider could not tell {client} that {who}'s session ended ({cause}), "
+                              "after {tries} tries: {reason}",
     "logout": "{who} signed out",
     "sessions_revoked": "{who}: {sessions} session(s) ended ({reason})",
     "impersonation_started": "{who} logged in as {target}: {reason}",

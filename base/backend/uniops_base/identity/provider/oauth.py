@@ -56,6 +56,7 @@ class ProviderClient(ClientMixin):
     secret_hash: str = field(repr=False)
     redirect_uris: tuple[str, ...]
     post_logout_redirect_uris: tuple[str, ...] = ()
+    backchannel_logout_uri: str | None = None  # where the provider tells this module a session ended (§7)
 
     def __post_init__(self) -> None:
         if not self.client_id or not self.name:
@@ -66,7 +67,7 @@ class ProviderClient(ClientMixin):
                              "hex SHA-256 of its secret)")
         if not self.redirect_uris:
             raise ValueError(f"provider client {self.client_id}: no redirect URI")
-        for uri in (*self.redirect_uris, *self.post_logout_redirect_uris):
+        for uri in (*self.redirect_uris, *self.post_logout_redirect_uris, *filter(None, [self.backchannel_logout_uri])):
             p = urlsplit(uri)
             if p.scheme != "https" or not p.hostname or p.fragment:
                 raise ValueError(f"provider client {self.client_id}: {uri!r} is not an absolute https URI without a "

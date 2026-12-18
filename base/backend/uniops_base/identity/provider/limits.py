@@ -18,6 +18,9 @@ records.
 | CODE_TRIES                   | 5       | 1 – 10         | wrong tries one code allows                           |
 | CODE_RESEND_SECONDS          | 60      | 10 – 600       | the wait before another code (< CODE_SECONDS)         |
 | CODE_RESENDS_PER_HOUR        | 5       | 1 – 20         | codes one person can be sent in an hour               |
+| LOGOUT_TRIES                 | 10      | 1 – 100        | tries to send a module its back-channel logout (§7)   |
+| LOGOUT_RETRY_SECONDS         | 30      | 5 – 3600       | the wait between two tries                            |
+| LOGOUT_TIMEOUT_SECONDS       | 5       | 1 – 60         | how long one try waits for the module's answer        |
 """
 from __future__ import annotations
 
@@ -40,6 +43,9 @@ _SPEC: dict[str, tuple[str, int, int]] = {
     "code_tries": ("CODE_TRIES", 1, 10),
     "code_resend_wait": ("CODE_RESEND_SECONDS", 10, 600),
     "code_resends_per_hour": ("CODE_RESENDS_PER_HOUR", 1, 20),
+    "logout_tries": ("LOGOUT_TRIES", 1, 100),
+    "logout_retry": ("LOGOUT_RETRY_SECONDS", 5, 3600),
+    "logout_timeout": ("LOGOUT_TIMEOUT_SECONDS", 1, 60),
 }
 _NAMES = re.compile(r"\b(" + "|".join(sorted((s[0] for s in _SPEC.values()), key=len, reverse=True)) + r")\b")
 
@@ -57,6 +63,9 @@ class ProviderLimits:
     code_tries: int = 5
     code_resend_wait: timedelta = timedelta(seconds=60)
     code_resends_per_hour: int = 5
+    logout_tries: int = 10
+    logout_retry: timedelta = timedelta(seconds=30)
+    logout_timeout: timedelta = timedelta(seconds=5)
 
     def __post_init__(self) -> None:
         problems = [f"{_SPEC[k][0]} must be a whole number from {lo} to {hi}{' (seconds)' if self._time(k) else ''}"

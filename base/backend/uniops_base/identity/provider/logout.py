@@ -11,14 +11,26 @@ The browser's provider session ends at once when the hint names it (the module t
 ID token from this very session). Without a hint, or with one from another session, the provider asks first
 ("Sign out of UniOps?", a form of its own with a CSRF token): a link on another site must not sign a person out.
 Either way the browser ends on the module's registered page, or on the provider's "You are signed out".
+
+**Back-channel logout** (OpenID Connect Back-Channel Logout 1.0): every module that got a sign-in from an ended
+provider session (`identity_provider_session_clients`, written at /token) and registered a `backchannel_logout_uri`
+gets a logout token (RS256, `typ: logout+jwt`, `sid`, `sub`, the logout event; no nonce), server to server. The
+message is queued in the same transaction that ends the session (`identity_provider_logouts`), tried at once after
+it, then every LOGOUT_RETRY_SECONDS by `loop()` up to LOGOUT_TRIES; after the last, `idp_backchannel_failed`. A
+module that is down meanwhile keeps that session until its own idle timeout (the limit of §7).
 """
 from __future__ import annotations
 
+import asyncio
 import hmac
 import html
-from typing import TYPE_CHECKING
+import logging
+from collections.abc import Iterable
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode
 
+import httpx
 from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse, Response
 from joserfc import jwt
@@ -33,6 +45,25 @@ if TYPE_CHECKING:
     from uniops_base.identity.provider.oauth import ProviderClient
 
 SIGNED_OUT = "You are signed out of UniOps. You can close this tab."
+LOGOUT_EVENT = "http://schemas.openid.net/event/backchannel-logout"
+_log = logging.getLogger(__name__)
+# the modules to tell, for the sessions that just ended (only those with a back-channel URI are queued)
+_QUEUE = text("""INSERT INTO identity_provider_logouts (sid, client_id, user_id, cause, created_at, next_at, tries)
+SELECT sc.sid, sc.client_id, sc.user_id, :cause, :now, :now, 0 FROM identity_provider_session_clients sc
+WHERE sc.sid = ANY(:sids) AND sc.client_id = ANY(:clients)""")
+_FORGET = text("DELETE FROM identity_provider_session_clients WHERE sid = ANY(:sids)")
+# claimed by one process (SKIP LOCKED): its next try is set before it is sent, so a crash mid-send retries later
+_CLAIM = text("""UPDATE identity_provider_logouts SET tries = tries + 1, next_at = :next
+WHERE id IN (SELECT id FROM identity_provider_logouts
+             WHERE delivered_at IS NULL AND gave_up_at IS NULL AND next_at <= :now
+             ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED)
+RETURNING id, sid, client_id, user_id, cause, tries,
+    (SELECT display_name FROM identity_users u WHERE u.user_id = identity_provider_logouts.user_id) AS name""")
+_DELIVERED = text("UPDATE identity_provider_logouts SET delivered_at = :now, last_error = NULL WHERE id = :id")
+_FAILED = text("UPDATE identity_provider_logouts SET last_error = :error WHERE id = :id")
+_GAVE_UP = text("UPDATE identity_provider_logouts SET gave_up_at = :now, last_error = :error WHERE id = :id")
+_PURGE = text("DELETE FROM identity_provider_logouts WHERE created_at < :before AND "
+              "(delivered_at IS NOT NULL OR gave_up_at IS NOT NULL)")
 _END_LIVE = text("""UPDATE identity_provider_sessions SET ended_at = :now, end_cause = :cause
 WHERE id_hash = :h AND ended_at IS NULL
 RETURNING sid, user_id, (SELECT display_name FROM identity_users u WHERE u.user_id = identity_provider_sessions.user_id)
@@ -49,6 +80,90 @@ class Hint:
 class Logout:
     def __init__(self, provider: IdentityProvider) -> None:
         self.p = provider
+        self._client: httpx.AsyncClient | None = None
+
+    # the back-channel ───────────────────────────────────────────────────────────────────────────────────────────────
+    async def queue(self, c: Any, sids: Iterable[str], cause: str, now: datetime) -> None:
+        """In the transaction that ends these provider sessions: their modules' logouts, to send after it."""
+        sids = list(sids)
+        if not sids:
+            return
+        told = [cl.client_id for cl in self.p.clients.values() if cl.backchannel_logout_uri]
+        await c.execute(_QUEUE, {"sids": sids, "clients": told, "cause": cause, "now": now})
+        await c.execute(_FORGET, {"sids": sids})
+
+    def token(self, client_id: str, sid: str, sub: str, now: datetime) -> str:
+        from joserfc import jwt as _jwt
+
+        from uniops_base.identity.sign_in import new_token as _jti
+        key = self.p.settings.key
+        iat = int(now.timestamp())
+        return _jwt.encode({"alg": "RS256", "kid": key.kid, "typ": "logout+jwt"},
+                           {"iss": self.p.settings.issuer, "aud": client_id, "iat": iat, "exp": iat + 120,
+                            "jti": _jti(), "sub": sub, "sid": sid, "events": {LOGOUT_EVENT: {}}}, key.private)
+
+    def _http(self) -> httpx.AsyncClient:
+        if self._client is None:
+            self._client = httpx.AsyncClient(transport=self.p.settings.backchannel_transport, follow_redirects=False,
+                                             timeout=self.p.settings.limits.logout_timeout.total_seconds())
+        return self._client
+
+    async def deliver(self) -> int:
+        """Send what is due (every process may run it: each message is claimed by one). The number delivered."""
+        lim, now = self.p.settings.limits, clock().now()
+        async with self.p.app.engine.begin() as c:
+            await c.execute(_PURGE, {"before": now - timedelta(days=7)})
+            rows = (await c.execute(_CLAIM, {"now": now, "next": now + lim.logout_retry})).all()
+        sent = await asyncio.gather(*(self._send(row, now) for row in rows))
+        return sum(sent)
+
+    async def _send(self, row: Any, now: datetime) -> bool:
+        client = self.p.clients.get(row.client_id)
+        error: str | None = None
+        if client is None or not client.backchannel_logout_uri:
+            error = "the module no longer has a back-channel logout URI"
+        else:
+            try:
+                res = await self._http().post(client.backchannel_logout_uri,
+                                              data={"logout_token": self.token(row.client_id, row.sid,
+                                                                               str(row.user_id), now)},
+                                              headers={"Cache-Control": "no-store"})
+                if res.status_code not in (200, 204):
+                    error = f"HTTP {res.status_code}"
+            except httpx.HTTPError as e:
+                error = type(e).__name__
+        async with self.p.app.engine.begin() as c:
+            if error is None:
+                await c.execute(_DELIVERED, {"id": row.id, "now": now})
+                return True
+            last = row.tries >= self.p.settings.limits.logout_tries
+            await c.execute(_GAVE_UP if last else _FAILED, {"id": row.id, "now": now, "error": error[:200]})
+        _log.warning("back-channel logout to %s, try %d: %s", row.client_id, row.tries, error)
+        if last:
+            await _event("idp_backchannel_failed", user_id=row.user_id, user_name=row.name, client_id=row.client_id,
+                         tries=row.tries,
+                         reason=error, cause=row.cause)
+        return False
+
+    async def loop(self, stop: asyncio.Event) -> None:
+        """Retries until `stop`: every LOGOUT_RETRY_SECONDS (a failure of one round never ends the loop)."""
+        wait = self.p.settings.limits.logout_retry.total_seconds()
+        while not stop.is_set():
+            try:
+                await self.deliver()
+            except Exception:  # noqa: BLE001 — the next round tries again
+                _log.exception("back-channel logout round failed")
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=wait)
+            except TimeoutError:
+                pass
+
+    async def close(self) -> None:
+        if self._client is not None:
+            await self._client.aclose()
+            self._client = None
+
+    # /end_session ───────────────────────────────────────────────────────────────────────────────────────────────────
 
     def hint(self, value: str) -> Hint | None:
         """The hint, when this provider signed it (any of its keys) and it names one client; else None."""
@@ -110,8 +225,12 @@ class Logout:
         if cookie:
             async with self.p.app.engine.begin() as c:
                 row = (await c.execute(_END_LIVE, {"h": digest(cookie), "now": now, "cause": "signed_out"})).first()
+                if row is not None:
+                    await self.queue(c, [row.sid], "signed_out", now)
             if row is not None:
-                await _event("idp_session_ended", user_id=row.user_id, user_name=row.name, ip=self.p._ip(request), cause="signed_out",
+                await self.deliver()
+                await _event("idp_session_ended", user_id=row.user_id, user_name=row.name, ip=self.p._ip(request),
+                             cause="signed_out",
                              client_id=client.client_id if client else None)
         return self._done(after)
 

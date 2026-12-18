@@ -137,6 +137,34 @@ class ProviderChallenge(IdentityBase):
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class ProviderSessionClient(IdentityBase):
+    """Which modules got a sign-in from a provider session (written at /token): the ones its end tells (§7)."""
+    __tablename__ = "identity_provider_session_clients"
+    sid: Mapped[str] = mapped_column(String(64), primary_key=True)
+    client_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("identity_users.user_id"), nullable=False)
+    first_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ProviderLogout(IdentityBase):
+    """One back-channel logout to send (§7): tried at once, then every LOGOUT_RETRY_SECONDS up to LOGOUT_TRIES."""
+    __tablename__ = "identity_provider_logouts"
+    __table_args__ = (Index("ix_identity_provider_logouts_due", "next_at",
+                            postgresql_where=text("delivered_at IS NULL AND gave_up_at IS NULL")),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    sid: Mapped[str] = mapped_column(String(64), nullable=False)
+    client_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    cause: Mapped[str] = mapped_column(String(32), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    next_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    tries: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    gave_up_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+
 class ProviderCodeSend(IdentityBase):
     """One e-mailed code sent to a person: at most `code_resends_per_hour` an hour."""
     __tablename__ = "identity_provider_code_sends"
