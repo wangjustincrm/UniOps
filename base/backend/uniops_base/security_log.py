@@ -137,6 +137,7 @@ REASONS = {
     "provider_signed_out": "signed out at the identity provider",
     "everywhere": "signed out everywhere by an administrator",
     "deactivated": "the account was deactivated",
+    "password_changed": "the password was changed",
     "logout_token_missing": "it carried no logout token",
     "logout_token_malformed": "the logout token is not a token",
     "logout_token_algorithm": "the logout token's algorithm is not accepted",

@@ -87,7 +87,8 @@ class Hint:
 _END_ALL = text("""UPDATE identity_provider_sessions SET ended_at = :now, end_cause = :cause
 WHERE user_id = :uid AND ended_at IS NULL RETURNING sid""")
 # why the base ended all of a person's sessions → the provider sessions' end cause (note §6)
-_CAUSES = {"signed_out_everywhere": "everywhere", "user_deactivated": "deactivated"}
+_CAUSES = {"signed_out_everywhere": "everywhere", "user_deactivated": "deactivated",
+           "password_changed": "password_changed"}
 
 
 class Logout:

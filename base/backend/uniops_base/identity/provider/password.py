@@ -8,8 +8,11 @@ at the person's credential:
 
 Either way the session does not open yet. The sign-in waits in `identity_provider_password_steps` behind the
 browser's `__Host-idp-pw` cookie (HttpOnly, SameSite=Strict, PASSWORD_CHANGE_SECONDS), and the page asks for the new
-password twice. It must have PASSWORD_MIN_LENGTH characters and at most 72 bytes (refused, never cut). Once set:
-`must_change` is cleared, `changed_at` is now, `idp_password_changed`, and the sign-in goes on as before.
+password twice. It must have PASSWORD_MIN_LENGTH characters, at most 72 bytes (refused, never cut), and must not be
+the password in use. Once set: `must_change` is cleared, `changed_at` is now, `idp_password_changed`; every other
+session of the person ends, as "Sign out everywhere" does (the base's sessions, the provider's, and the modules told
+by the back-channel; OWASP: a password change ends the other sessions), and the sign-in goes on as before with the
+one new session.
 """
 from __future__ import annotations
 
@@ -24,8 +27,8 @@ from fastapi.responses import Response
 from sqlalchemy import text
 
 from uniops_base.clock import clock
-from uniops_base.identity.provider.crypto import hash_password, new_password_problem
-from uniops_base.identity.sign_in import _event, digest, new_token
+from uniops_base.identity.provider.crypto import hash_password, new_password_problem, verify_password
+from uniops_base.identity.sign_in import _event, digest, new_token, revoke_sessions
 
 if TYPE_CHECKING:
     from uniops_base.identity.provider.endpoints import IdentityProvider
@@ -35,13 +38,15 @@ STEP_COOKIE = "__Host-idp-pw"
 MUST_CHANGE = "Choose a new password before you go on."
 EXPIRED = "Your password has expired. Choose a new one before you go on."
 NOT_THE_SAME = "The two passwords are not the same."
+SAME_AS_NOW = "Choose a password you have not been using."
 
 _CREDENTIAL = text("SELECT must_change, changed_at FROM identity_credentials WHERE user_id = :uid")
 _MARK = text("UPDATE identity_credentials SET must_change = true WHERE user_id = :uid AND NOT must_change")
 _INSERT = text("""INSERT INTO identity_provider_password_steps (id_hash, user_id, client_id, authorize, amr,
     created_at, expires_at) VALUES (:h, :uid, :client_id, :authorize, :amr, :now, :expires)""")
-_FIND = text("""SELECT s.user_id, s.client_id, s.authorize, s.amr, u.display_name, u.email, u.active
+_FIND = text("""SELECT s.user_id, s.client_id, s.authorize, s.amr, u.display_name, u.email, u.active, c.password_hash
 FROM identity_provider_password_steps s JOIN identity_users u ON u.user_id = s.user_id
+LEFT JOIN identity_credentials c ON c.user_id = s.user_id
 WHERE s.id_hash = :h AND s.used_at IS NULL AND s.expires_at > :now""")
 _USE = text("""UPDATE identity_provider_password_steps SET used_at = :now
 WHERE id_hash = :h AND used_at IS NULL AND expires_at > :now""")
@@ -128,6 +133,8 @@ class PasswordStep:
         new, again = form.get("new") or "", form.get("again") or ""
         problem = NOT_THE_SAME if new != again else new_password_problem(new, self.p.settings.limits.
                                                                           password_min_length)
+        if problem is None and await asyncio.to_thread(verify_password, new, step.password_hash):
+            problem = SAME_AS_NOW  # the one in use: "must change" and expiry would be met by typing it again
         if problem is not None:
             return self._with_csrf(client, error=problem, status=400)
         hashed = await asyncio.to_thread(hash_password, new)
@@ -135,6 +142,9 @@ class PasswordStep:
             if not (await c.execute(_USE, {"h": digest(secret), "now": now})).rowcount:
                 return self.p.second_step._ended()
             await c.execute(_SET, {"hash": hashed, "uid": step.user_id, "now": now})
+            # every other session ends (the new one opens below, after this): the base's, and by its hook the
+            # provider's, whose modules the back-channel tells once this commits
+            await revoke_sessions(c, step.user_id, "password_changed", target_name=step.display_name)
         await _event("idp_password_changed", user_id=step.user_id, user_name=step.display_name, ip=ip)
         if not step.active or client is None:  # deactivated meanwhile: the password is set, nobody signs in
             return self.p.second_step._ended()

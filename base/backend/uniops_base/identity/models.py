@@ -253,7 +253,7 @@ class SignInSession(IdentityBase):
     ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
     user_agent: Mapped[str | None] = mapped_column(String(512), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    # logout | rotated | user_deactivated | signed_out_everywhere | provider_signed_out
+    # logout | rotated | user_deactivated | signed_out_everywhere | provider_signed_out | password_changed
     revoked_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
     impersonation_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True),
                                                                ForeignKey("identity_impersonations.id"), nullable=True)

@@ -15,7 +15,7 @@ from uniops_base.identity.models import User
 from uniops_base.identity.provider import IDP_COOKIE, ProviderLimits, crypto, with_provider
 from uniops_base.identity.provider.endpoints import IDP_CSRF_COOKIE
 from uniops_base.identity.provider.models import Credential, ProviderPasswordStep, ProviderSession
-from uniops_base.identity.provider.password import EXPIRED, MUST_CHANGE, NOT_THE_SAME, STEP_COOKIE
+from uniops_base.identity.provider.password import EXPIRED, MUST_CHANGE, NOT_THE_SAME, SAME_AS_NOW, STEP_COOKIE
 from tests.test_identity import identity_tables  # noqa: F401 — the fixture
 from tests.test_provider import (BASE, CALLBACK, PASSWORD, T0, authorize_params, events, form_of, make_stack,
                                  password_page, pkce, query, submit, token)
@@ -206,3 +206,50 @@ async def test_the_step_keeps_only_a_hash_of_its_cookie(stack):
     async with stack.app.session_factory() as s:
         rows = (await s.execute(sa.select(ProviderPasswordStep))).scalars().all()
     assert len(rows) == 1 and rows[0].id_hash != secret and secret not in rows[0].authorize
+
+
+async def test_the_password_in_use_is_refused_and_the_step_stays(stack):
+    await set_credential(stack, "cal", must_change=True)
+    async with stack.browser() as http:
+        page, _ = await to_choose_page(http)
+        r = await choose(http, page, PASSWORD["cal"])  # deny: typing the same one again meets nothing
+        assert r.status_code == 400 and SAME_AS_NOW in r.text and await sessions(stack) == 0
+        assert (await credential(stack, "cal")).must_change
+        r = await choose(http, r)  # admit, on the same step
+        assert r.status_code == 302 and r.headers["location"].startswith(CALLBACK + "?")
+
+
+async def live_sessions(st) -> int:
+    async with st.app.session_factory() as s:
+        return await s.scalar(sa.select(sa.func.count()).select_from(ProviderSession)
+                              .where(ProviderSession.ended_at.is_(None)))
+
+
+async def signed_in_through_the_base(http, login: str, password: str):
+    r = await http.get("/auth/login", params={"return_to": "/contacts"})
+    r = await http.get(r.headers["location"])
+    r = await submit(http, await http.get(r.headers["location"]), login, password)
+    return r
+
+
+async def test_a_new_password_ends_every_other_session_and_the_new_one_works(stack, caplog):
+    caplog.set_level(logging.DEBUG)
+    async with stack.browser() as other:  # the person, signed in elsewhere before
+        r = await signed_in_through_the_base(other, "cal", PASSWORD["cal"])
+        await other.get(r.headers["location"])
+        assert (await other.get("/api/v1/me")).status_code == 200 and await live_sessions(stack) == 1
+        await set_credential(stack, "cal", must_change=True)
+        async with stack.browser() as http:
+            page = await signed_in_through_the_base(http, "cal", PASSWORD["cal"])
+            assert MUST_CHANGE in page.text
+            r = await choose(http, page)
+            assert r.status_code == 302 and r.headers["location"].startswith(CALLBACK)
+            await http.get(r.headers["location"])
+            assert (await http.get("/api/v1/me")).status_code == 200  # admit: the new session
+        assert (await other.get("/api/v1/me")).status_code == 401  # deny: the session from before ended
+    assert await live_sessions(stack) == 1  # only the new provider session
+    async with stack.app.session_factory() as s:
+        causes = (await s.execute(sa.select(ProviderSession.end_cause)
+                                  .where(ProviderSession.ended_at.is_not(None)))).scalars().all()
+    assert causes == ["password_changed"]
+    assert any("password_changed" in e for e in events(caplog, "sessions_revoked"))

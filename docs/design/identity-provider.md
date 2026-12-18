@@ -637,8 +637,11 @@ start, with a message that names the variable. The values in effect are in the s
 - The page "Choose a new password" asks for it twice. Refusals, in words, keep the person on the same step:
   - fewer than `PASSWORD_MIN_LENGTH` characters (8, as today);
   - more than 72 bytes (refused, never cut);
-  - the two passwords are not the same.
-- Saving clears `must_change`, sets `changed_at`, writes `idp_password_changed`, then opens the session with the same
+  - the two passwords are not the same;
+  - the password in use ("Choose a password you have not been using"; the current one only, no history).
+- Saving clears `must_change`, sets `changed_at`, writes `idp_password_changed`, and ends every other session of the
+  person, as "Sign out everywhere" does (`revoke_sessions`, reason and end cause `password_changed`: the base's
+  sessions, the provider's, and the modules by the back-channel). Then it opens the one new session with the same
   `amr` (`pwd`, or `pwd`+`mfa`). A person deactivated in the meantime gets "This sign-in has ended".
 - **Differs from today:** the expiry is a setting (`<PREFIX>IDP_PASSWORD_EXPIRY_DAYS`, 0 = never). Today it is
   `CompanyConfig.password_expiry_days` in the EPMS database. The provider reads nothing from EPMS, and the base has no
