@@ -22,8 +22,10 @@ module that is down meanwhile keeps that session until its own idle timeout (the
 from __future__ import annotations
 
 import asyncio
+import base64
 import hmac
 import html
+import json
 import logging
 from collections.abc import Iterable
 from datetime import datetime, timedelta
@@ -205,9 +207,29 @@ class Logout:
 
     # /end_session ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-    def hint(self, value: str) -> Hint | None:
+    def _dropped(self, value: str) -> bool:
+        """A well-formed hint for this issuer whose kid is no longer published: a module whose sessions outlive the
+        provider's KEY_KEEP holds one. It proves nothing (it cannot be verified), so it counts as no hint: the person
+        is asked, as without one. A bad signature under a key still published is not this."""
+        parts = value.split(".")
+        if len(parts) != 3:
+            return False
+        try:
+            header, claims = (json.loads(base64.urlsafe_b64decode(x + "=" * (-len(x) % 4))) for x in parts[:2])
+        except (ValueError, UnicodeDecodeError):
+            return False
+        if not isinstance(header, dict) or not isinstance(claims, dict) or header.get("alg") != "RS256":
+            return False
+        kid = header.get("kid")
+        published = {k.get("kid") for k in self.p.keys.published(clock().now())}
+        return isinstance(kid, str) and kid not in published and claims.get("iss") == self.p.settings.issuer
+
+    def hint(self, value: str) -> Hint | None | bool:
         """The hint, when this provider signed it (any key it publishes: a module may hold a hint signed before a
-        rotation) and it names one client; else None. The caller has read the ring (`keys.fresh`)."""
+        rotation) and it names one client; False for a hint under a key no longer published (`_dropped`: no hint);
+        else None. The caller has read the ring (`keys.fresh`)."""
+        if self._dropped(value):
+            return False
         try:
             tok = jwt.decode(value, self.p.keys.keyset(clock().now()), algorithms=["RS256"])
         except (JoseError, ValueError):
@@ -232,9 +254,10 @@ class Logout:
         """(the client, the redirect after, the hint, an error): an error is shown on our page, never redirected."""
         hint = None
         if params.get("id_token_hint"):
-            hint = self.hint(params["id_token_hint"])
-            if hint is None:
+            said = self.hint(params["id_token_hint"])
+            if said is None:
                 return None, None, None, "The sign-out request carries a sign-in this provider did not give."
+            hint = said or None  # False: under a dropped key, as if there were no hint (the person is asked)
         client_id = params.get("client_id") or (hint.client_id if hint else None)
         if hint is not None and params.get("client_id") and params["client_id"] != hint.client_id:
             return None, None, None, "The sign-out request names two applications."

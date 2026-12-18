@@ -20,7 +20,7 @@ from uniops_base.identity.provider.keys import KeyRing, _open, load_key_encrypti
 from uniops_base.identity.provider.models import ProviderKey
 from tests.test_identity import identity_tables  # noqa: F401 — the fixture
 from tests.test_logout import AFTER
-from tests.test_provider import BASE, CALLBACK, KEY, T0, client, code_for, events, make_stack, submit, token
+from tests.test_provider import BASE, CALLBACK, CLIENT_ID, KEY, T0, client, code_for, events, make_stack, submit, token
 
 KEK = os.urandom(32)
 DAY = timedelta(days=1)
@@ -128,17 +128,28 @@ async def test_the_base_client_signs_in_across_a_rotation(stack):
     assert await sign_in() == 200  # a token with a kid it has not seen: it reads /jwks again
 
 
-async def test_a_hint_signed_before_the_rotation_is_good_until_its_key_is_dropped(stack):
+async def test_a_hint_signed_before_the_rotation_is_good_until_its_key_is_dropped_then_the_person_is_asked(stack):
+    """A module whose sessions outlive KEY_KEEP holds a hint under a dropped key: it proves nothing, so it counts as
+    no hint (the question), not as a forgery (400). A bad signature under a key still published stays a 400."""
     async with stack.browser() as http:
         hint = await id_token(http)
     await rotated(stack)
+    out = {"id_token_hint": hint, "client_id": CLIENT_ID, "post_logout_redirect_uri": AFTER}
     async with stack.browser() as http:
-        r = await http.get("/idp/end_session", params={"id_token_hint": hint, "post_logout_redirect_uri": AFTER})
+        r = await http.get("/idp/end_session", params=out)
         assert r.status_code == 302 and r.headers["location"] == AFTER  # admit: the previous key is still published
     stack.clock.advance(2 * DAY)
     async with stack.browser() as http:
-        r = await http.get("/idp/end_session", params={"id_token_hint": hint, "post_logout_redirect_uri": AFTER})
-        assert r.status_code == 400  # deny: its key is gone
+        await jwks(http)  # the ring drops it
+        fresh = await id_token(http)  # signed in again in this browser (a provider session to end)
+        r = await http.get("/idp/end_session", params=out)
+        assert r.status_code == 200 and "Sign out of UniOps?" in r.text  # its key is gone: asked, as without a hint
+        head, body, sig = fresh.split(".")
+        forged = f"{head}.{body}.{sig[:-4]}{'AAAA' if sig[-4:] != 'AAAA' else 'BBBB'}"
+        r = await http.get("/idp/end_session", params={**out, "id_token_hint": forged})
+        assert r.status_code == 400  # deny: a known key, a bad signature
+        r = await http.get("/idp/end_session", params={**out, "id_token_hint": "not.a-hint.at-all"})
+        assert r.status_code == 400  # deny: garbled
 
 
 async def test_logout_tokens_are_signed_with_the_current_key(stack):

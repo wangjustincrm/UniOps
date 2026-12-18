@@ -9,6 +9,7 @@ the issuer's JWKS (refetched once for an unknown `kid`), `iss`, `aud` (and `azp`
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -49,6 +50,10 @@ class OidcSettings:
     post_logout_redirect_uri: str | None = None
     # the oldest a back-channel logout token may be (its iat), whatever its exp says: a replay window, not forever
     logout_max_age: timedelta = timedelta(minutes=5)
+    # an unknown kid fetches the issuer's keys again at most this often: the back-channel endpoint is public, so a
+    # token with a random kid must not make every request a fetch (the provider publishes a next key a day before it
+    # signs, so a real new key is in the set long before it is needed)
+    jwks_refresh_min: timedelta = timedelta(seconds=60)
 
 
 @dataclass(frozen=True)
@@ -86,6 +91,8 @@ class OidcClient:
         self._transport = transport
         self._metadata: dict[str, Any] | None = None
         self._jwks: jwt.PyJWKSet | None = None
+        self._jwks_at: datetime | None = None
+        self._jwks_lock = asyncio.Lock()
 
     def _http(self) -> httpx.AsyncClient:
         verify: Any = self.settings.ca_file or True
@@ -139,17 +146,32 @@ class OidcClient:
             raise OidcError("no_id_token")
         return token
 
-    async def _key(self, kid: str | None, *, refresh: bool) -> Any:
-        if self._jwks is None or refresh:
+    def _find(self, kid: str | None) -> Any:
+        for key in self._jwks.keys if self._jwks is not None else ():
+            if kid is None or key.key_id == kid:
+                return key
+        return None
+
+    async def _key(self, kid: str | None, *, now: datetime) -> Any:
+        """The issuer's key for `kid`: from the set in hand, else from a fetch, but at most one fetch per
+        `jwks_refresh_min` (one at a time; within the cooldown an unknown kid is None without asking the issuer)."""
+        found = self._find(kid)
+        if found is not None:
+            return found
+        async with self._jwks_lock:
+            found = self._find(kid)  # another request may have fetched it meanwhile
+            if found is not None:
+                return found
+            at = self._jwks_at
+            if at is not None and timedelta(0) <= now - at < self.settings.jwks_refresh_min:
+                return None
             meta = await self.metadata()
+            self._jwks_at = now
             try:
                 self._jwks = jwt.PyJWKSet.from_dict(await self._get_json(meta["jwks_uri"]))
             except jwt.PyJWTError:
                 raise OidcError("jwks_invalid") from None
-        for key in self._jwks.keys:
-            if kid is None or key.key_id == kid:
-                return key
-        return None
+            return self._find(kid)
 
     async def verify(self, id_token: str, *, nonce: str, now: datetime) -> Claims:
         try:
@@ -158,7 +180,7 @@ class OidcClient:
             raise OidcError("token_malformed") from None
         if header.get("alg") not in ALGORITHMS:
             raise OidcError("token_algorithm")
-        key = await self._key(header.get("kid"), refresh=False) or await self._key(header.get("kid"), refresh=True)
+        key = await self._key(header.get("kid"), now=now)
         if key is None:
             raise OidcError("token_key_unknown")
         s = self.settings
@@ -211,7 +233,7 @@ class OidcClient:
             raise OidcError("logout_token_algorithm")
         if header.get("typ") not in (None, "logout+jwt", "application/logout+jwt"):
             raise OidcError("logout_token_type")
-        key = await self._key(header.get("kid"), refresh=False) or await self._key(header.get("kid"), refresh=True)
+        key = await self._key(header.get("kid"), now=now)
         if key is None:
             raise OidcError("token_key_unknown")
         s = self.settings

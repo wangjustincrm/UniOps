@@ -4,18 +4,23 @@ through its own provider here (test_provider's stack). Every refusal has its adm
 from __future__ import annotations
 
 import logging
+import secrets
 from datetime import timedelta
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest_asyncio
 import sqlalchemy as sa
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 from httpx import ASGITransport
 from joserfc import jwt as jose
 from joserfc.jwk import RSAKey
 
 from uniops_base.identity.models import SignInSession, User
+from uniops_base.identity.oidc import OidcClient
 from uniops_base.identity.provider import IDP_COOKIE, crypto
+from uniops_base.identity.provider.crypto import SigningKey
 from uniops_base.identity.provider.logout import LOGOUT_EVENT
 from uniops_base.identity.provider.models import ProviderSession
 from uniops_base.identity.sign_in import SESSION_COOKIE
@@ -106,8 +111,10 @@ def logout_token(**over) -> str:
               "sid": "s", "sub": "x",
               "events": {LOGOUT_EVENT: {}}, **over}
     key = over.pop("_key", KEY.private)
+    kid = over.pop("_kid", KEY.kid)
     claims.pop("_key", None)
-    return jose.encode({"alg": "RS256", "kid": KEY.kid, "typ": "logout+jwt"},
+    claims.pop("_kid", None)
+    return jose.encode({"alg": "RS256", "kid": kid, "typ": "logout+jwt"},
                        {k: v for k, v in claims.items() if v is not None}, key)
 
 
@@ -152,6 +159,38 @@ async def test_a_logout_token_with_sub_alone_ends_every_session_of_that_person(s
             assert (await post_token(provider, logout_token(sid=None, sub=sub))).status_code == 200
         assert (await a.get("/api/v1/me")).status_code == 401 and (await b.get("/api/v1/me")).status_code == 401
     assert {s.revoked_reason for s in await sessions(stack)} == {"provider_signed_out"}
+
+
+async def test_unknown_kids_fetch_the_keys_at_most_once_per_cooldown_and_a_new_key_still_verifies(stack, monkeypatch):
+    """The back-channel endpoint is public: a token with a made-up kid must not make every request a fetch of the
+    provider's keys (OidcSettings.jwks_refresh_min); a key the provider really published is taken after the wait."""
+    fetched: list[str] = []
+    real = OidcClient._get_json
+
+    async def counting(self, url):
+        if url.endswith("/jwks"):
+            fetched.append(url)
+        return await real(self, url)
+    monkeypatch.setattr(OidcClient, "_get_json", counting)
+    async with stack.browser() as http:
+        await sign_in(http)  # the id token is verified: the keys are fetched once
+        sid = (await sessions(stack))[0].idp_sid
+        assert len(fetched) == 1
+        for _ in range(50):  # deny: made-up kids, no fetch within the cooldown
+            assert (await post_token(http, logout_token(sid=sid, _kid=secrets.token_urlsafe(8)))).status_code == 400
+        assert len(fetched) == 1
+        pem = rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+        new = SigningKey.from_pem(pem)
+        keys = stack.provider.keys
+        monkeypatch.setattr(keys, "published", lambda now: KEY.public_jwks()["keys"] + new.public_jwks()["keys"])
+        token = logout_token(sid=sid, _key=new.private, _kid=new.kid)
+        assert (await post_token(http, token)).status_code == 400  # still within the cooldown: not fetched
+        stack.clock.advance(timedelta(seconds=61))
+        r = await post_token(http, logout_token(sid=sid, _key=new.private, _kid=new.kid))
+        assert r.status_code == 200 and len(fetched) == 2  # admit: after the wait, one fetch, and the new key verifies
+        assert (await http.get("/api/v1/me")).status_code == 401
+    assert [s.revoked_reason for s in await sessions(stack)] == ["provider_signed_out"]
 
 
 async def test_the_sign_out_hint_is_never_in_a_session_read(stack):

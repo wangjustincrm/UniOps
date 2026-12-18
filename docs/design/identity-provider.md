@@ -727,8 +727,19 @@ start, with a message that names the variable. The values in effect are in the s
   - `KEY_CACHE_SECONDS` must be shorter than the publish-ahead time, so every process has read the next key before
     it signs.
 - **Checked against every published key:** `/jwks` serves all published keys, and `/end_session` checks a hint
-  against all of them (co's slice 3 note). The base client already reads `/jwks` again when it meets an unknown kid,
-  and a test signs in across a rotation.
+  against all of them (co's slice 3 note). The base client reads `/jwks` again when it meets an unknown kid, and a
+  test signs in across a rotation.
+- **The client fetches at most once a minute (co's slice 5 review).** The back-channel endpoint is public (the token
+  is the proof), so a token with a made-up kid must not turn each request into a fetch of the provider's keys.
+  `OidcSettings.jwks_refresh_min` (60 s) caps it: within that time an unknown kid is refused without asking. A real
+  new key is published a day before it signs, so it is read long before it is needed. Tested: 50 made-up kids, no
+  fetch; the provider's new key is taken after the wait.
+- **A hint under a dropped key counts as no hint (co's review).** A module is another process with its own session
+  length. One that keeps a session longer than `KEY_KEEP_SECONDS` holds a hint the provider can no longer check.
+  Such a hint (well formed, this issuer, a kid no longer published) proves nothing, so `/end_session` asks the person
+  ("Sign out of UniOps?") as it does without a hint, instead of a 400. A bad signature under a key still published,
+  or a garbled hint, is still a 400. **A module's session absolute should stay at or below `KEY_KEEP_SECONDS`** (the
+  base's default is 12 h; the keep is 2 days).
 - **Events:**
   - `idp_key_created` ("a new signing key was published (on schedule); it signs from …");
   - `idp_key_dropped`;
