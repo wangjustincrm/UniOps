@@ -139,7 +139,13 @@ swapped later.
 workflow) and **`FlowList`** (the list alone, for a narrow place), plus the model (`flowFlags`, `FlowState`,
 `FlowTransition`, `FlowItem`). The diagram alone is not exported, so it can never be the only way. Arrows follow
 dagre's routes with their labels where dagre made room (two moves between the same states never lie on each other);
-fit to view keeps 40 px around the boxes (React Flow 13 reads a number as pixels).
+fit to view keeps 16 px around the boxes (React Flow 13 reads a number as pixels).
+
+**Readable without zooming:** fit never goes below zoom 0.9. Arrow labels and box sub-lines are 14 px and titles 15 px,
+so on screen they are at least 12.6 and 13.5 px. The canvas grows taller to hold the flow at that zoom; a flow too wide
+for its panel is dragged sideways. Arrow labels sit on a solid pill, so no line crosses them; arrowheads are 18 px. A
+transition open from 3 or more states (Cancel, say) is drawn dashed and grey, so the main path reads first, and a legend
+line under the diagram names it. The browser check measures font size × zoom at fit.
 
 **Props (data):**
 - `states: {key, label, tone, final, help}[]` (the first is where a record starts);

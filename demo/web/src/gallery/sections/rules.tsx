@@ -84,7 +84,7 @@ function FlowSample() {
   const state = chosen?.kind === 'state' ? ORDER_STATES.find((s) => s.key === chosen.key) : null
   return (
     <Stack gap={2}>
-      <FlowView states={ORDER_STATES} transitions={ORDER_MOVES} current="submitted" onSelect={setChosen} label="Order workflow" height={460} />
+      <FlowView states={ORDER_STATES} transitions={ORDER_MOVES} current="submitted" onSelect={setChosen} label="Order workflow" />
       <Text size="sm" data-flow-chosen>
         {move ? `${move.label}: ${move.sentence}` : state ? `${state.label}: ${ORDER_MOVES.filter((t) => t.from.includes(state.key)).length} ways out.`
           : 'Choose a box, an arrow or a line of the list.'}

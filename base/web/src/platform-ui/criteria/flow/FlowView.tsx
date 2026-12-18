@@ -20,7 +20,7 @@ export function FlowView({ states, transitions, current, onSelect, label = 'Work
   const [shown, setShown] = useState(false)
   const diagram = states.length > 0 && (wide || shown)
   return (
-    <div className="grid gap-4 md:grid-cols-[minmax(0,3fr)_minmax(16rem,2fr)]" data-flow-view>
+    <div className="grid gap-4 md:grid-cols-[minmax(0,5fr)_minmax(16rem,3fr)]" data-flow-view>
       <div className="min-w-0">
         {!wide && states.length > 0 && (
           <Button type="button" size="sm" variant="secondary" aria-expanded={shown} onClick={() => setShown((s) => !s)}>

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { layoutFlow, routePath } from './FlowCanvas'
+import { FIT_MIN_ZOOM, layoutFlow, QUIET_FROM, quietWords, routePath } from './FlowCanvas'
 import { FlowList } from './FlowList'
 import { flowFlags, NO_WAY_IN, NO_WAY_OUT, type FlowState, type FlowTransition } from './flowModel'
 import { FlowView } from './FlowView'
@@ -89,6 +89,21 @@ describe('layoutFlow (dagre)', () => {
     expect(routePath(a.points)).not.toBe(routePath(b.points))
     expect(`${a.labelX},${a.labelY}`).not.toBe(`${b.labelX},${b.labelY}`)
     expect(routePath([{ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 20, y: 0 }])).toBe('M 0 0 Q 10 10 15 5 L 20 0')
+  })
+  it('a move open from many states (Cancel) is drawn quieter and named in the legend; the main path is not', () => {
+    const cancel: FlowTransition = { id: 'cancel', label: 'Cancel', from: ['lead', 'active', 'archived'], to: 'archived' }
+    expect(cancel.from.length).toBeGreaterThanOrEqual(QUIET_FROM)
+    const { edges } = layoutFlow(STATES, [...MOVES, cancel])
+    expect(edges.filter((e) => e.data!.quiet).map((e) => e.id).sort()).toEqual(['cancel:active', 'cancel:archived', 'cancel:lead'])
+    expect(edges.filter((e) => !e.data!.quiet).map((e) => e.id).sort()).toEqual(['activate:lead', 'archive:active', 'archive:lead'])
+    expect(quietWords([...MOVES, cancel])).toBe('Dashed grey arrows (Cancel) are open from many states; the solid ones are the main path.')
+    expect(quietWords(MOVES)).toBeNull()
+  })
+  it('fit never shrinks the text below what reads: labels 14 and titles 15 at the smallest fit zoom are 12 and 13 on screen', () => {
+    expect(14 * FIT_MIN_ZOOM).toBeGreaterThanOrEqual(12)
+    expect(15 * FIT_MIN_ZOOM).toBeGreaterThanOrEqual(13)
+    const { height } = layoutFlow(STATES, MOVES)
+    expect(height).toBeGreaterThan(3 * 64)                                     // the canvas height is made from it
   })
   it('an arrow to or from a state that is not declared is left out, not drawn to nowhere', () => {
     const { edges } = layoutFlow(STATES, [...MOVES, { id: 'x', label: 'X', from: ['ghost'], to: 'lead' }])
