@@ -23,6 +23,21 @@ function show(client: RollupClient) {
 }
 
 describe('RollupChart', () => {
+  it.each([
+    ['a page of HTML', '<html>proxy</html>'],
+    ['another JSON', { items: [], total: 0 }],
+    ['rows without counts', { ...TOP, rows: [{ id: 1, name: 'North' }] }],
+    ['no unfiled', { ...TOP, unfiled: undefined }],
+  ])('a 200 with %s: "Could not read the totals", not a crashed tab', async (_, body) => {
+    show({ path: '/x', level: async () => body as unknown as RollupLevel })
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not read the totals')
+    expect(screen.queryByRole('img')).toBeNull()
+  })
+  it('the real shape still draws (the guard admits it)', async () => {
+    show({ path: '/y', level: async () => TOP })
+    expect(await screen.findByText('Open a bar to see the level below it.')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
   it('a bar per node with its split; a bar with something below opens that level; the path leads back', async () => {
     const level = vi.fn(async (parent: number | null) => (parent === 1 ? NORTH : TOP))
     show({ path: '/units', level })

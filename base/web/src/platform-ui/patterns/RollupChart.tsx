@@ -36,6 +36,16 @@ function columnsOf(level: RollupLevel, p: RollupChartProps): BarColumn[] {
   }))
 }
 
+const measured = (m: unknown): boolean => typeof m === 'object' && m !== null && typeof (m as { count?: unknown }).count === 'number'
+
+/** The level has the shape the chart reads (a 200 with another body, e.g. a proxy's page, must not crash the tab). */
+function readable(level: unknown): level is RollupLevel {
+  if (typeof level !== 'object' || level === null) return false
+  const l = level as Partial<RollupLevel>
+  return Array.isArray(l.rows) && l.rows.every((r) => measured(r) && typeof r.name === 'string')
+    && measured(l.unfiled) && (l.here == null || measured(l.here))
+}
+
 export function RollupChart(props: RollupChartProps) {
   const { client, label, records } = props
   const many = (n: number) => `${n} ${n === 1 ? props.record : records}`
@@ -61,6 +71,7 @@ export function RollupChart(props: RollupChartProps) {
       )}
       <QueryState q={q}>
         {(level) => {
+          if (!readable(level)) return <Text size="sm" tone="danger" role="alert">Could not read the totals</Text>
           const open = (c: BarColumn) => {
             const row = level.rows.find((r) => String(r.id) === c.key)
             if (row?.more) setTrail((t) => [...t, { id: row.id, name: row.name }])
