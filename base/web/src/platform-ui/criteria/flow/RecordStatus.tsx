@@ -1,0 +1,83 @@
+import { Info } from 'lucide-react'
+import { useState } from 'react'
+import type { BarItem } from '../../patterns/actionBar'
+import { RecordActionBar } from '../../patterns/RecordActionBar'
+import { RecordActionDialog } from '../../patterns/RecordActionDialog'
+import type { ActionHost, RecordAction } from '../../patterns/recordActions'
+import { Popover } from '../../primitives/Popover'
+import { Badge } from '../../primitives/shell'
+import type { WorkflowMeta, WorkflowTransition } from '../../resource/listMeta'
+import type { OpenTransition } from '../../resource/ResourceClient'
+import { ruleSentence } from '../sentence'
+
+const VARIANT = { neutral: 'neutral', info: 'info', success: 'success', warning: 'warning', danger: 'danger' } as const
+
+/** A record's state and its next steps (components.md §4): the state's badge (its help in a popover), then the
+ *  transitions out of it as the record's actions (RecordActionBar: at most two buttons, the rest in "⋯", all in "⋯" on
+ *  a phone). Each shows its sentence as the hint; one the person may not take is greyed with why (`why_not`, from the
+ *  server's /allowed). Running one opens the confirm step: the server's dry run, the reason where it asks for one.
+ *  `who`: each transition's holders (role labels) for its sentence. The server decides again when it runs. */
+export function RecordStatus<T extends { id: number; version: number }>({ workflow, state, transitions, record, host, who = {},
+  label = 'Status', onDone }: {
+  workflow: WorkflowMeta
+  state: string
+  /** The record's open transitions (`allowed(id).transitions`). */
+  transitions: OpenTransition[]
+  record: T
+  host: ActionHost<T>
+  who?: Record<string, string[]>
+  label?: string
+  /** After a transition ran (read the record, its history and its transitions again). */
+  onDone?: () => void
+}) {
+  const [running, setRunning] = useState<RecordAction<T> | null>(null)
+  const st = workflow.states.find((s) => s.key === state)
+  const labelOf = (key: string) => workflow.states.find((s) => s.key === key)?.label ?? key
+  const declared = new Map(workflow.transitions.map((t) => [t.id, t]))
+  const sentenceOf = (t: WorkflowTransition) => ruleSentence({ ...t.parts, who: who[t.id] ?? [], criteria: null })
+  const items: BarItem[] = transitions.flatMap((o, n): BarItem[] => {
+    const t = declared.get(o.id)
+    if (!t) return []
+    return [{
+      id: `transition:${o.id}`, label: o.label, primary: n, hint: sentenceOf(t), fit: o.allowed ? true : (o.why_not ?? 'Not now.'),
+      sends: t.sends ?? undefined, opensDialog: true, refreshes: false,
+      onSelect: () => setRunning(transitionAction<T>(t, labelOf, host, record)),
+    }]
+  })
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-record-status>
+      <div className="flex items-center gap-1">
+        <span className="sr-only">{label}:</span>
+        <Badge variant={VARIANT[st?.tone ?? 'neutral']}>{st?.label ?? state}</Badge>
+        {st?.help && (
+          <Popover align="start" className="max-w-xs text-sm"
+            trigger={<button type="button" aria-label={`About ${st.label}`}
+              className="inline-flex h-6 w-6 items-center justify-center rounded text-neutral-500 hover:text-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">
+              <Info aria-hidden className="h-4 w-4" />
+            </button>}>
+            <p>{st.help}</p>
+          </Popover>
+        )}
+      </div>
+      {items.length > 0 && <RecordActionBar items={items} label="Next steps" />}
+      {running && (
+        <RecordActionDialog action={running} target={{ rows: [record] }} host={host} open
+          onOpenChange={(v) => { if (!v) setRunning(null) }} onDone={onDone} />
+      )}
+    </div>
+  )
+}
+
+/** A transition as a record action for the confirm step: its reason form (required or optional), its words. */
+export function transitionAction<T>(t: WorkflowTransition, labelOf: (key: string) => string, host: ActionHost<T>, record: T): RecordAction<T> {
+  const to = labelOf(t.to)
+  return {
+    id: t.id, label: t.label, permission: t.key ?? '', scope: 'single', placement: ['header'],
+    input: t.reason === 'none' ? undefined
+      : { reason: { label: t.reason === 'required' ? 'Reason (required)' : 'Reason (optional)', optional: t.reason === 'optional' } },
+    title: () => `${t.label}: ${host.name(record)}`,
+    description: t.confirm ?? undefined,
+    done: (n) => (n ? `${t.label}: it is now ${to}` : `${t.label}: nothing changed`),
+    will: () => `It will be ${to}.`,
+  }
+}

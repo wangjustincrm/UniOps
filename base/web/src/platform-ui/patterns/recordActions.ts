@@ -14,7 +14,7 @@ export type ActionPlacement = 'row' | 'bulk' | 'header'
 /** What the person gives an action: a form (SchemaForm fields), or only a reason. None: a plain confirm. */
 export type ActionInput =
   | { schema: z.ZodType<FieldValues, FieldValues>; fields: FieldSpec[]; defaults: () => Record<string, unknown>; toBody?: (v: Record<string, unknown>) => unknown }
-  | { reason: { label: string } }
+  | { reason: { label: string; optional?: boolean } }
 
 /** THE record action (user 2026-11-23): defined once — its words, permission, rule, form and where it shows — and
  *  rendered by the row menu, the selection bar and the record sheet. The server (POST <list>/actions/<id>) checks

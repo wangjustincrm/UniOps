@@ -53,7 +53,13 @@ export interface AuditEntry {
 export interface Allowance { allowed: boolean; code: string | null; reason: string | null }
 /** `write`: change it; `remove`: deactivate (only on a record that can be deactivated); `fields`: the fields below
  *  editable for this person (field access, P1.4), absent when there are none. */
-export interface RecordAllowed { write: Allowance; remove?: Allowance; fields?: Record<string, FieldLevel> }
+export interface RecordAllowed { write: Allowance; remove?: Allowance; fields?: Record<string, FieldLevel>
+  /** Where the type has a workflow: the transitions out of the record's state, each allowed or why not. */
+  transitions?: OpenTransition[] }
+
+/** A transition a person could take on this record now (`/allowed`, `/transitions`). */
+export interface OpenTransition { id: string; label: string; to: string; reason: 'none' | 'optional' | 'required'; allowed: boolean
+  why_not: string | null }
 
 export interface ResourceClient<TRead, TCreate, TUpdate> {
   basePath: string

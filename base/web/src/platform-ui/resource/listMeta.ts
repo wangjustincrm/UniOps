@@ -115,7 +115,25 @@ export interface ListCapabilities {
   create?: { allowed: boolean; reason: string | null }
   /** The list's table settings: whether this person may change them (null / absent: not offered). */
   table_settings?: { allowed: boolean } | null
+  /** The record type's workflow (uniops_base/workflow.py), where it has one. */
+  workflow?: WorkflowMeta
 }
+
+export type StateTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger'
+
+/** One state of a workflow: its badge's tone, its help (the badge's popover), whether it is final, its start-up flags. */
+export interface WorkflowState { key: string; label: string; tone: StateTone; help: string; final: boolean; flags: string[] }
+
+/** One transition: from where, to where, whether it needs a reason, and its sentence's parts (the page adds who). */
+export interface WorkflowTransition {
+  id: string; label: string; from: string[]; to: string; key: string | null
+  reason: 'none' | 'optional' | 'required'; confirm: string | null; sends: string | null; system: boolean
+  parts: { verb: string; one: string; many: string; from: string[]; criteria: null; reason: 'none' | 'optional' | 'required'
+    then: string[]; system: boolean }
+}
+
+/** A record type's workflow, as /meta says it (capabilities.workflow). The first state is where a record starts. */
+export interface WorkflowMeta { name: string; field: string; states: WorkflowState[]; transitions: WorkflowTransition[] }
 
 /** What a page and its server disagree on about column ids (2026-11-10): the system views' ids that
  *  are neither a field nor a page column, and declared client columns the page lacks. Empty: agreed. */

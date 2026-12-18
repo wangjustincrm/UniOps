@@ -216,6 +216,15 @@ declaration until slice 5b (the Data access column; an identity migration relaxi
   sentence, its keys (who), and its criteria (CriteriaEditor, when `condition=True`), saved through the existing data
   access routes. Reading needs the record type's admin read key; saving, the role edit key (no new keys).
 
+**As built (slice 6, `criteria/flow/`):** `RecordStatus` (badge + help popover; the record's open transitions from
+`/allowed` as RecordActionBar items, each with its sentence as the hint, greyed in ⋯ with `why_not`; the existing confirm
+step runs it: the server's dry run, the reason required or optional), `StatusHistory` (`statusSteps` reads the audit rows
+that moved the workflow's field; "<label>: <why>" gives the transition and its reason; a move the workflow did not make
+is "Changed"), `WorkflowOverview` (FlowView + a detail panel: a state's help and ways out; a transition's sentence, its
+permission's words and every holder). The admin page is WorkflowOverview on a route: the demo places it (slice 7).
+`who` (holders per transition) comes from the page. The reason form gained an optional mode
+(`{ reason: { label, optional: true } }`; an empty one is not sent).
+
 ## 5. Demo
 
 - Contacts gets `status`: **Lead → Active → Archived** (Archive needs a reason; Reopen: Archived → Active). Its

@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import {
-  Checkbox, CriteriaEditor, FlowList, FlowView, RuleSentence, Stack, Text, describeCriteria, ruleSentence, toGroup, toNode,
-  type CriteriaGroup, type FlowItem, type FlowState, type FlowTransition, type RuleFieldInfo, type RuleParts,
+  Checkbox, CriteriaEditor, FlowList, FlowView, RecordStatus, RuleSentence, Stack, StatusHistory, Text, WorkflowOverview,
+  describeCriteria, ruleSentence, toGroup, toNode,
+  type ActionOut, type ActionRunBody, type AuditEntry, type CriteriaGroup, type FlowItem, type FlowState, type FlowTransition,
+  type OpenTransition, type RuleFieldInfo, type RuleParts, type WorkflowMeta,
 } from '@uniops/base-ui'
 import type { GallerySection } from '../types'
 import { Sample } from '../Sample'
@@ -93,13 +95,61 @@ function FlowSample() {
   )
 }
 
+// A made-up contact workflow, as /meta gives it (capabilities.workflow): Lead → Active → Archived.
+const part = (verb: string, from: string[], reason: 'none' | 'optional' | 'required' = 'none') =>
+  ({ verb, one: 'contact', many: 'contacts', from, criteria: null, reason, then: [], system: false })
+const CONTACT_FLOW: WorkflowMeta = {
+  name: 'contact', field: 'status',
+  states: [
+    { key: 'lead', label: 'Lead', tone: 'info', help: 'Someone we may work with: not a customer yet.', final: false, flags: [] },
+    { key: 'active', label: 'Active', tone: 'success', help: 'A customer or partner we work with now.', final: false, flags: [] },
+    { key: 'archived', label: 'Archived', tone: 'neutral', help: 'No longer worked with; kept for the record.', final: true, flags: [] },
+  ],
+  transitions: [
+    { id: 'activate', label: 'Activate', from: ['lead'], to: 'active', key: 'contacts.manage', reason: 'optional', confirm: null,
+      sends: null, system: false, parts: part('activate', ['Lead'], 'optional') },
+    { id: 'archive', label: 'Archive', from: ['lead', 'active'], to: 'archived', key: 'contacts.manage', reason: 'required',
+      confirm: 'It leaves the contact lists; its history stays.', sends: null, system: false,
+      parts: part('archive', ['Lead', 'Active'], 'required') },
+  ],
+}
+const CONTACT_WHO = { activate: ['Contacts editor'], archive: ['Contacts editor', 'Team lead', 'Field delegate'] }
+
+/** A record's status bar and its history: a move runs (here, made up) and the history grows. */
+function StatusSample() {
+  const [state, setState] = useState('lead')
+  const [entries, setEntries] = useState<AuditEntry[]>([{ id: 1, at: '2026-12-01T14:00:00Z', user_name: 'Dana Clarke',
+    action: 'create', before: null, after: { status: 'lead' }, reason: null }])
+  const record = { id: 1, version: entries.length, name: 'Ada Lovelace' }
+  const open: OpenTransition[] = CONTACT_FLOW.transitions.filter((t) => t.from.includes(state)).map((t) => ({
+    id: t.id, label: t.label, to: t.to, reason: t.reason, allowed: true, why_not: null }))
+  const host = {
+    name: (r: { name: string }) => r.name,
+    run: async (id: string, body: ActionRunBody): Promise<ActionOut> => {
+      const t = CONTACT_FLOW.transitions.find((x) => x.id === id)!
+      if (!body.dry_run) {
+        setEntries((e) => [{ id: e.length + 1, at: '2026-12-18T15:00:00Z', user_name: 'You', action: 'update',
+          before: { status: state }, after: { status: t.to }, reason: body.reason ? `${t.label}: ${body.reason}` : t.label }, ...e])
+        setState(t.to)
+      }
+      return { action: id, dry_run: !!body.dry_run, results: [{ id: 1, status: 'done' }], counts: { done: 1, skipped: 0, failed: 0 } }
+    },
+  }
+  return (
+    <Stack gap={3}>
+      <RecordStatus workflow={CONTACT_FLOW} state={state} transitions={open} record={record} host={host} who={CONTACT_WHO} />
+      <StatusHistory workflow={CONTACT_FLOW} entries={entries} />
+    </Stack>
+  )
+}
+
 export const rules: GallerySection = {
   id: 'rules',
   title: 'Rules and workflow',
   intro: 'The one editor for criteria: data access, notification rules and workflow transitions all use it. Lines '
     + 'combine with All of / Any of / None of, each value is picked by the field\'s kind, and a short note under each '
     + 'choice says what it means. A record type\'s fields come from the server, never written in a page.',
-  shows: ['CriteriaEditor', 'RuleSentence', 'FlowView', 'FlowList'],
+  shows: ['CriteriaEditor', 'RuleSentence', 'FlowView', 'FlowList', 'RecordStatus', 'StatusHistory', 'WorkflowOverview'],
   Demo: () => (
     <Stack gap={4}>
       <Sample name="CriteriaEditor" use="Edit criteria: one level of groups (as a transition or a notification rule uses it), money in its currency, Move up / Move down in a line's menu, what is missing in words, and how many records match">
@@ -114,6 +164,13 @@ export const rules: GallerySection = {
       <Sample name="FlowList" use="The same flow as plain words alone (a record's side panel, a narrow place). A state no move leads to, or one that is stuck though not final, is flagged in words">
         <FlowList label="A flow with problems" states={[{ key: 'new', label: 'New' }, { key: 'held', label: 'Held' }, { key: 'old', label: 'Old', final: true }]}
           transitions={[{ id: 'hold', label: 'Hold', from: ['new'], to: 'held', who: 'Desk staff' }]} />
+      </Sample>
+      <Sample name="RecordStatus" use="A record's state and its next steps: the badge (its help behind the i), then the moves out of it as buttons, each with its sentence as the hint; one you may not take is greyed in ⋯ with why. A move asks to confirm, with a reason where it needs one. StatusHistory below says each move: who, when, from → to, why">
+        <StatusSample />
+      </Sample>
+      <Sample name="WorkflowOverview" use="A record type's workflow for its administrators: the diagram beside the list, and what is chosen in words: a state's help and its ways out; a move's sentence, its permission and what it asks for. Read-only: the module declares the states and moves">
+        <WorkflowOverview workflow={CONTACT_FLOW} who={CONTACT_WHO} label="Contact workflow"
+          keyLabel={(k) => (k === 'contacts.manage' ? 'Manage contacts' : k)} />
       </Sample>
     </Stack>
   ),

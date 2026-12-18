@@ -45,13 +45,16 @@ export function RecordActionDialog<T extends { id: number; version: number }>({ 
   const form: { schema: z.ZodType<FieldValues, FieldValues>; fields: FieldSpec[]; defaults: Record<string, unknown> } = !input
     ? { schema: z.object({}), fields: [] as FieldSpec[], defaults: {} }
     : 'reason' in input
-      ? { schema: z.object({ reason: z.string().trim().min(3, 'At least 3 characters') }),
-          fields: [{ name: 'reason', label: input.reason.label, type: 'textarea', required: true }] as FieldSpec[], defaults: { reason: '' } }
+      ? { schema: z.object({ reason: input.reason.optional
+            ? z.string().trim().refine((v) => v === '' || v.length >= 3, 'At least 3 characters, or none')
+            : z.string().trim().min(3, 'At least 3 characters') }),
+          fields: [{ name: 'reason', label: input.reason.label, type: 'textarea', required: !input.reason.optional }] as FieldSpec[],
+          defaults: { reason: '' } }
       : { schema: input.schema, fields: input.fields, defaults: input.defaults() }
   const toInput = (v: Record<string, unknown>) => (input && 'schema' in input && input.toBody ? input.toBody(v) : v)
   // A reason is the request's own field for a server action that says reason="required" (Reopen order), and part of the
   // input for one whose input names it (Undo settled): a reason-only form sends both, and each server action reads its own.
-  const reasonOf = (v: Record<string, unknown>) => (input && 'reason' in input ? { reason: v.reason as string } : {})
+  const reasonOf = (v: Record<string, unknown>) => (input && 'reason' in input && (v.reason as string)?.trim() ? { reason: v.reason as string } : {})
   const left = preview ? preview.results.filter((r) => r.status !== 'done') : []
   const will = preview?.counts.done ?? 0
   // How the ones that fit go, when the server says it (a dry run's note per record): "2 — an 810 file to …".

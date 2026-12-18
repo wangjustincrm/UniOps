@@ -1,0 +1,155 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
+import { describe, expect, it, vi } from 'vitest'
+import { PermissionProvider } from '../../patterns/PermissionGate'
+import type { WorkflowMeta } from '../../resource/listMeta'
+import type { ActionOut, ActionRunBody, AuditEntry, OpenTransition } from '../../resource/ResourceClient'
+import { RecordStatus } from './RecordStatus'
+import { StatusHistory, statusSteps } from './StatusHistory'
+import { WorkflowOverview } from './WorkflowOverview'
+
+// components.md §4, slice 6: a record's state and next steps (RecordStatus), its way through the workflow
+// (StatusHistory), and the workflow for its administrators (WorkflowOverview). The server decides; these say it.
+
+const parts = (verb: string, from: string[], reason: 'none' | 'optional' | 'required' = 'none') =>
+  ({ verb, one: 'contact', many: 'contacts', from, criteria: null, reason, then: [], system: false })
+const FLOW: WorkflowMeta = {
+  name: 'contact', field: 'status',
+  states: [
+    { key: 'lead', label: 'Lead', tone: 'info', help: 'Not yet a customer.', final: false, flags: [] },
+    { key: 'active', label: 'Active', tone: 'success', help: '', final: false, flags: [] },
+    { key: 'archived', label: 'Archived', tone: 'neutral', help: 'Kept for the record.', final: true, flags: [] },
+  ],
+  transitions: [
+    { id: 'activate', label: 'Activate', from: ['lead'], to: 'active', key: 'contacts.manage', reason: 'none', confirm: null,
+      sends: null, system: false, parts: parts('activate', ['Lead']) },
+    { id: 'archive', label: 'Archive', from: ['lead', 'active'], to: 'archived', key: 'contacts.manage', reason: 'required',
+      confirm: 'It leaves the lists.', sends: null, system: false, parts: parts('archive', ['Lead', 'Active'], 'required') },
+  ],
+}
+type Contact = { id: number; version: number; name: string; status: string }
+const ADA: Contact = { id: 7, version: 3, name: 'Ada', status: 'lead' }
+
+function wrap(children: ReactNode) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(<QueryClientProvider client={qc}><PermissionProvider can={() => true}>{children}</PermissionProvider></QueryClientProvider>)
+}
+
+function host() {
+  const run = vi.fn(async (_id: string, body: ActionRunBody): Promise<ActionOut> => ({
+    action: _id, dry_run: !!body.dry_run, results: [{ id: 7, status: 'done' }], counts: { done: 1, skipped: 0, failed: 0 },
+  }))
+  return { run, name: (c: Contact) => c.name }
+}
+
+describe('RecordStatus', () => {
+  const OPEN: OpenTransition[] = [
+    { id: 'activate', label: 'Activate', to: 'active', reason: 'none', allowed: true, why_not: null },
+    { id: 'archive', label: 'Archive', to: 'archived', reason: 'required', allowed: false,
+      why_not: 'You may not archive this contact: it is outside the contacts you may change.' },
+  ]
+
+  it('the state as a badge with its help; an open transition is a button with its sentence; a closed one is greyed with why', async () => {
+    wrap(<RecordStatus workflow={FLOW} state="lead" transitions={OPEN} record={ADA} host={host()} who={{ activate: ['Contacts editor'] }} />)
+    const status = document.querySelector('[data-record-status]') as HTMLElement
+    expect(within(status).getByText('Lead')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'About Lead' }))
+    expect(await screen.findByText('Not yet a customer.')).toBeInTheDocument()
+    const bar = screen.getByRole('toolbar', { name: 'Next steps' })
+    expect(within(bar).getByRole('button', { name: 'Activate' })).toHaveAttribute('title',
+      'Contacts editor can activate a contact while it is Lead.')
+    expect(within(bar).queryByRole('button', { name: 'Archive' })).toBeNull()            // not offered as a button
+    fireEvent.keyDown(within(bar).getByRole('button', { name: 'More actions' }), { key: 'Enter' })
+    const item = await screen.findByRole('menuitem', { name: /Archive/ })
+    expect(item).toHaveAttribute('aria-disabled', 'true')
+    expect(item).toHaveTextContent('outside the contacts you may change')
+  })
+
+  it('running one: the server\'s dry run, then the run; a required reason is asked for and sent', async () => {
+    const h = host()
+    const onDone = vi.fn()
+    const open = OPEN.map((o) => ({ ...o, allowed: true, why_not: null }))
+    wrap(<RecordStatus workflow={FLOW} state="lead" transitions={open} record={ADA} host={h} onDone={onDone} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Archive: Ada')).toBeInTheDocument()
+    expect(within(dialog).getByText('It leaves the lists.')).toBeInTheDocument()
+    expect(await within(dialog).findByText('It will be Archived.')).toBeInTheDocument()
+    expect(h.run).toHaveBeenCalledWith('archive', { ids: { 7: 3 }, dry_run: true })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Archive (1)' }))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(h.run).toHaveBeenCalledTimes(1)                                    // required: refused empty, nothing sent
+    fireEvent.change(within(dialog).getByLabelText(/Reason \(required\)/), { target: { value: 'moved abroad' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Archive (1)' }))
+    await waitFor(() => expect(h.run).toHaveBeenLastCalledWith('archive', { ids: { 7: 3 }, reason: 'moved abroad', input: { reason: 'moved abroad' } }))
+    await waitFor(() => expect(onDone).toHaveBeenCalled())
+  })
+
+  it('an optional reason may be left empty, and then none is sent', async () => {
+    const h = host()
+    const flow: WorkflowMeta = { ...FLOW, transitions: FLOW.transitions.map((t) => (t.id === 'activate' ? { ...t, reason: 'optional' as const } : t)) }
+    wrap(<RecordStatus workflow={flow} state="lead" record={ADA} host={h}
+      transitions={[{ id: 'activate', label: 'Activate', to: 'active', reason: 'optional', allowed: true, why_not: null }]} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Activate' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Activate (1)' }))
+    await waitFor(() => expect(h.run).toHaveBeenCalledTimes(2))
+    const [, body] = h.run.mock.calls[1]
+    expect(body.ids).toEqual({ 7: 3 })
+    expect('reason' in body).toBe(false)                                       // left empty: no reason sent
+  })
+})
+
+describe('StatusHistory', () => {
+  const E = (id: number, action: AuditEntry['action'], before: string | null, after: string | null, reason: string | null,
+    extra: Record<string, unknown> = {}): AuditEntry => ({
+    id, at: '2026-12-18T15:00:00Z', user_name: 'Dana Clarke', action, reason,
+    before: before === null ? null : { status: before }, after: after === null ? { ...extra } : { status: after, ...extra },
+  })
+  const ENTRIES = [
+    E(4, 'update', 'active', 'archived', 'Archive: moved abroad'),
+    E(3, 'update', null, null, null, { name: 'Ada L.' }),                    // an edit of another field: not a step
+    E(2, 'update', 'lead', 'active', 'Activate'),
+    E(1, 'create', null, 'lead', null),
+  ]
+
+  it('says each move in words, newest first; an edit of another field is not a step', () => {
+    expect(statusSteps(FLOW, ENTRIES).map((s) => [s.label, s.from, s.to, s.reason])).toEqual([
+      ['Archive', 'active', 'archived', 'moved abroad'], ['Activate', 'lead', 'active', null], ['Created', null, 'lead', null]])
+    wrap(<StatusHistory workflow={FLOW} entries={ENTRIES} />)
+    const list = screen.getByRole('list', { name: 'Status history' })
+    const items = within(list).getAllByRole('listitem')
+    expect(items).toHaveLength(3)
+    expect(items[0]).toHaveTextContent('Archive by Dana Clarke')
+    expect(items[0]).toHaveTextContent('Active → Archived · moved abroad')
+    expect(items[2]).toHaveTextContent('Created by Dana Clarke')
+    expect(items[2]).toHaveTextContent('as Lead')
+  })
+
+  it('a change the workflow did not make (an import) is "Changed", with whatever reason it had; none at all says so', () => {
+    expect(statusSteps(FLOW, [E(9, 'update', 'lead', 'archived', 'import of 18 Dec')])[0])
+      .toMatchObject({ label: 'Changed', transition: null, reason: 'import of 18 Dec' })
+    wrap(<StatusHistory workflow={FLOW} entries={[]} />)
+    expect(screen.getByText('No status changes yet.')).toBeInTheDocument()
+  })
+})
+
+describe('WorkflowOverview', () => {
+  it('the diagram beside the list; choosing a transition says its sentence, key and confirm; a state its help and ways out', () => {
+    wrap(<WorkflowOverview workflow={FLOW} who={{ archive: ['Contacts editor', 'Manager', 'Clerk'] }}
+      keyLabel={(k) => (k === 'contacts.manage' ? 'Manage contacts' : k)} label="Contact workflow" />)
+    const list = screen.getByRole('list', { name: 'Contact workflow' })
+    const detail = document.querySelector('[data-workflow-detail]') as HTMLElement
+    expect(detail).toHaveTextContent('Choose a state or a transition')
+    fireEvent.click(within(list).getAllByRole('button', { name: /^Archive/ })[0])
+    expect(detail).toHaveTextContent('Contacts editor, Manager and 1 more can archive a contact while it is Lead or Active; a reason is required.')
+    expect(detail).toHaveTextContent('Needs the permission “Manage contacts”')
+    expect(detail).toHaveTextContent('Held by: Contacts editor, Manager, Clerk.')
+    expect(detail).toHaveTextContent('Asks to confirm: It leaves the lists.')
+    fireEvent.click(within(list).getByRole('button', { name: 'Lead' }))
+    expect(detail).toHaveTextContent('Lead · where a record starts')
+    expect(detail).toHaveTextContent('Not yet a customer.')
+    expect(detail).toHaveTextContent('Ways out: Activate → Active, Archive → Archived.')
+  })
+})
