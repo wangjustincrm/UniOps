@@ -1,6 +1,8 @@
 # Workflow in the base: states, transitions, who may move a record, and how it is shown (design note)
 
-Status: **r1, draft for review: no code until the user answers §7.** Branch `feat/base-demo`. Docs only.
+Status: **in Demo v1 (the user, 2026-12-18): built with the components of `components.md`.** Q4 is answered by the
+user: React Flow (`@xyflow/react`) beside a plain-words list. Q1, Q2, Q3, Q5, Q6, Q7: the recommended answers below,
+unless the user overrules. Branch `feat/base-demo`.
 This note is what the base would offer a module (Sales first, VMS next) for a record that moves through states.
 Rule: the base is not weaker than the module it replaces, and it does not copy a weakness.
 
@@ -212,8 +214,8 @@ carry its guards and effects). Administrators choose who (keys, data conditions)
 - **Q3. VMS approval.** **Approval becomes steps on the Approve transition, inside the module, with tasks from the
   base**; approval-api is not called for modules on the base. (Alternative: keep approval-api as the engine and sync
   the visit from it, as now.)
-- **Q4. The diagram.** **Our own read-only SVG map beside a plain-words list**; no React Flow until someone needs to
-  edit on a canvas. (Alternative: `@xyflow/react`, MIT, now.)
+- **Q4. The diagram.** ~~Our own read-only SVG map~~ **Answered (the user, 2026-12-18): `@xyflow/react`** (MIT),
+  read-only, beside the plain-words list; see components.md §3.
 - **Q5. Can administrators add states or transitions on screen?** **No: the module declares them; administrators set
   who (keys and data conditions).** (Alternative: a configurable workflow per record type, which puts guards and
   effects out of the code's reach.)

@@ -71,8 +71,15 @@ Each item is reviewed and checked in a browser.
   record files (with the field-access row for files), PDF.
 - When a person's e-mail address changes, mail the old address (a mail kind of its own).
 - Totals over a hidden money field, with the charts and totals work.
+- **Workflow** (workflow.md) with the rule and workflow components (components.md): CriteriaEditor (one editor for
+  data access, notification rules and transitions), RuleSentence (generated, server and web tested against each
+  other), FlowDiagram (React Flow) beside FlowList, RecordStatus, StatusHistory, the Workflow admin page, and a
+  Contacts workflow in the demo (the user, 2026-12-18).
+- Notification rules (gap 3) include the condition-scoped rules of notification-rules.md.
 
-Out of v1: gap 17 (EPMS users), P1.3 slice 6, VMS, Workflow, charts on ECharts.
+Order: the components (components.md §6) first, then gap 3, then gaps 4–9 and 11.
+
+Out of v1: gap 17 (EPMS users), P1.3 slice 6, VMS, charts on ECharts.
 
 Parity notes, the same in Sales (kept as they are, to look at together later): with a mouse, pointing expands a column
 header, so a click on a collapsed mark acts at once (the "only expands" rule is a touch tap's); a searched column's
