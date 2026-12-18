@@ -162,12 +162,18 @@ class GrantRole(BaseModel):
     role_id: int
 
 
+class KeyRef(BaseModel):
+    key: str
+    label: str
+
+
 class PermissionNode(BaseModel):
     key: str
     label: str
     parent: str | None
     requires_feature: str | None
     zones: list[str] | None = None  # the key counts only from these network zones (its definition's floor)
+    included_in: list[KeyRef] = []  # broader keys that include it: who holds one of them holds this one too
     held: bool = False          # whether the person asking holds it (the real gate): what they may give
     children: list[PermissionNode] = []
 

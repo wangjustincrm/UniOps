@@ -159,6 +159,9 @@ class RoleAccessService(Service):
         d = self.definitions.get(key)
         cell: dict[str, Any] = {"key": key, "key_label": self._label(key), "given": given,
                                 "parent": d.parent if d else None, "zones": list(self.zoned.get(key, ())) or None,
+                                # broader keys that include it: who holds one of them holds this one too
+                                "included_in": [{"key": b, "label": self._label(b)}
+                                                for b in (d.included_in if d else ())],
                                 "lock": locked if locked is not None else await self._give_lock(key)}
         if sources is not None:
             cell["sources"] = sources.get(key, [])

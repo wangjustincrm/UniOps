@@ -27,6 +27,19 @@ function Editor({ initial = [], locked, removeNeedsHeld, onSet }: {
 const box = (name: RegExp) => screen.getByRole('checkbox', { name })
 
 describe('PermissionEditor', () => {
+  it('a key included in a broader one says so in words, and "held here" only while the broader one is ticked', () => {
+    const create = { ...node('shop.create', 'Create orders', true, 'shop.read'), included_in: [{ key: 'shop.operate', label: 'Operate the shop' }] }
+    const groups: PermissionGroup[] = [{ name: 'shop', label: 'Shop', permissions: [
+      node('shop.read', 'View the shop', true, null, [node('shop.operate', 'Operate the shop', true, 'shop.read'), create])] }]
+    const { rerender } = render(<PermissionEditor groups={groups} value={new Set(['shop.read'])} onChange={() => {}} />)
+    const words = 'Included in “Operate the shop”: whoever holds it holds this one too.'
+    expect(screen.getByText(words, { exact: false })).toBeInTheDocument()               // admit: in words
+    expect(screen.queryByText(/Held here through it/)).toBeNull()                         // deny: Operate not ticked
+    expect(screen.getAllByText(/Included in/)).toHaveLength(1)                            // deny: only that key says it
+    rerender(<PermissionEditor groups={groups} value={new Set(['shop.read', 'shop.operate'])} onChange={() => {}} />)
+    expect(screen.getByText(/Held here through it/)).toBeInTheDocument()                 // admit: ticked
+  })
+
   it('a key you do not hold cannot be ticked; one you hold can, with its parents', () => {
     const onSet = vi.fn()
     render(<Editor onSet={onSet} />)

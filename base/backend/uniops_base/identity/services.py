@@ -776,6 +776,8 @@ class GrantService(Service):
         zoned = self.definitions.zoned()
         nodes = {d.key: {"key": d.key, "label": d.label, "parent": d.parent, "requires_feature": d.requires_feature,
                          "zones": list(zoned[d.key]) if d.key in zoned else None,
+                         "included_in": [{"key": b, "label": self.definitions.get(b).label}  # type: ignore[union-attr]
+                                         for b in d.included_in],
                          "held": await may(self.uow, d.key), "children": []} for d in defs}
         groups: dict[str, list[dict[str, Any]]] = {name: [] for name in self.definitions.ctx.groups}
         for d in defs:

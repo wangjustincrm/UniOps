@@ -184,6 +184,23 @@ describe('accessModel: blocks with limits (slice 3)', () => {
 })
 
 describe('the role screen', () => {
+  it('a key included in a broader one says so in words, and "held here" while that key is given', async () => {
+    const withIncluded = (readGiven: boolean) => read({ modules: [read().modules[0], { name: 'identity', label: 'Users and roles',
+      system: true, entities: [], more: [
+        { ...key('identity.users.read', 'View users', readGiven), depth: 0 },
+        { ...key('identity.users.list', 'List users', false, { included_in: [{ key: 'identity.users.read', label: 'View users' }] }), depth: 0 },
+      ] }] })
+    const { unmount } = wrap(<AccessScreen client={client({}, withIncluded(false))} owner="role" ownerId={3} />)
+    await screen.findByRole('grid')
+    expect(cell(/^List users, Access: not given\. Included in “View users”: whoever holds it holds this one too$/)).toBeInTheDocument()  // admit
+    expect(cell(/^View users, Access: not given$/)).toBeInTheDocument()  // deny: the broader key says nothing
+    expect(screen.getByText('Included in “View users”: whoever holds it holds this one too.')).toBeInTheDocument()  // visible
+    unmount()
+    wrap(<AccessScreen client={client({}, withIncluded(true))} owner="role" ownerId={3} />)
+    await screen.findByRole('grid')
+    expect(cell(/^List users, Access: not given\. Included in “View users”: whoever holds it holds this one too\. Held here through it$/)).toBeInTheDocument()
+  })
+
   it('draws the matrix: modules, entities, linked keys, a child line, Security & system last', async () => {
     wrap(<AccessScreen client={client()} owner="role" ownerId={3} />)
     const grid = await screen.findByRole('grid', { name: 'Contacts reader: access' })

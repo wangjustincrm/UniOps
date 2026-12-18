@@ -92,7 +92,17 @@ export interface PermissionNode {
   key: string; label: string; parent: string | null; requires_feature: string | null
   /** The network zones it counts from (its definition's floor; null: anywhere). */
   zones: string[] | null
+  /** Broader keys that include it: who holds one of them holds this one too, granted or not. */
+  included_in?: KeyRef[]
   held: boolean; children: PermissionNode[]
+}
+/** A permission key and its label. */
+export interface KeyRef { key: string; label: string }
+/** A key included in broader ones, in words (null: none). */
+export function includedWords(refs?: KeyRef[]): string | null {
+  if (!refs?.length) return null
+  const names = refs.map((r) => `“${r.label}”`).join(' or ')
+  return `Included in ${names}: whoever holds ${refs.length > 1 ? 'one of them' : 'it'} holds this one too.`
 }
 /** A delta: keys to grant, keys to revoke; every other key is untouched. */
 export interface PermissionChanges { add: string[]; remove: string[] }
@@ -259,6 +269,8 @@ export interface AccessKeyCell {
   shared_with?: Verb[]
   /** A unit's or a person's matrix: where the key comes from. */
   sources?: AccessSource[]
+  /** Broader keys that include it (who holds one of them holds this one too). */
+  included_in?: KeyRef[]
 }
 export interface AccessMoreKey extends AccessKeyCell { depth: number }
 export interface AccessScope {

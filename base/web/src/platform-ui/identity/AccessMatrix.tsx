@@ -1,4 +1,4 @@
-import { Check, Link2, Lock, Minus } from 'lucide-react'
+import { Check, Layers, Link2, Lock, Minus } from 'lucide-react'
 import { useContext, useEffect, useState, type ReactNode } from 'react'
 import { DisabledReason } from '../help/DisabledReason'
 import { cn } from '../lib/cn'
@@ -7,11 +7,17 @@ import { ChipPopover } from '../primitives/ChipPopover'
 import { MatrixGrid, rollUp, type MatrixCell, type MatrixRow } from '../primitives/MatrixGrid'
 import { Popover } from '../primitives/Popover'
 import { SheetWidenContext } from '../primitives/sheetLayer'
-import type { AccessEntity, AccessModule, AccessMoreKey, AccessRead, AccessRefusal, AccessSource, DataRuleBlock, DataRuleType, ScopeAction, ScopeMode, Verb } from './client'
+import { includedWords, type AccessEntity, type AccessModule, type AccessMoreKey, type AccessRead, type AccessRefusal, type AccessSource, type DataRuleBlock, type DataRuleType, type KeyRef, type ScopeAction, type ScopeMode, type Verb } from './client'
 import {
   COLUMNS, VERB_ACTION, VERB_LABEL, endsSoon, entityKeys, hasScope, rowsOf, isGiven, moduleKeys, mayGive, refusalId, savedScope, scopeKey, scopeOf, scopeValue,
   scopeWords, setScope, templates, toggleKeys, yoursOf, type ColId, type Draft, type KeyInfo,
 } from './accessModel'
+
+/** A key included in broader ones, in words, and whether one of them is given here (the draft). */
+function includedHere(idx: Map<string, KeyInfo>, draft: Draft, refs?: KeyRef[]): string | null {
+  const words = includedWords(refs)
+  return words && refs!.some((b) => isGiven(idx, draft, b.key)) ? `${words} Held here through it.` : words
+}
 
 /** What a row of the matrix is. */
 export type RowRef =
@@ -47,7 +53,8 @@ export function accessRows(read: AccessRead, keep: (ref: RowRef) => boolean = ()
         if (!keep(ref)) continue
         refs.set(`k:${k.key}`, ref)
         // a block, so a wrapped label keeps its indent (UX round 3 L9)
-        kids.push({ id: `k:${k.key}`, label: k.key_label, content: <span className="block" style={{ paddingLeft: `${k.depth}rem` }}>{k.key_label}</span> })
+        kids.push({ id: `k:${k.key}`, label: k.key_label, content: <span className="block" style={{ paddingLeft: `${k.depth}rem` }}>{k.key_label}
+          {k.included_in?.length ? <span className="block text-xs text-neutral-500">{includedWords(k.included_in)}</span> : null}</span> })
       }
     } else {
       for (const e of m.entities) {
@@ -149,6 +156,7 @@ export function AccessMatrix({ read, types, idx, draft, onDraft, onOpenPanel, re
   }
 
   /** A linked box: the one permission behind it and every box it ticks (one click changes them all). */
+  const includedText = (refs?: KeyRef[]) => includedHere(idx, draft, refs)
   const linkWords = (key: string) => {
     const info = idx.get(key)
     return `One permission, “${info?.cell.key_label ?? key}”: ${info?.where ?? key}. Ticking one ticks them all.`
@@ -174,9 +182,12 @@ export function AccessMatrix({ read, types, idx, draft, onDraft, onOpenPanel, re
           else if (c === 'create' && hasScope(ref.e, 'write')) parts.push(`rows: same as Edit (${rowsWords(ref.e, 'write')})`)
         }
         if (cell.sources?.length) parts.push(`from ${cell.sources.map(sourceWords).join(', ')}`)
+        const inc = includedText(cell.included_in)
+        if (inc) parts.push(inc.replace(/\.$/, ''))
         if (cell.lock && !isGiven(idx, draft, cell.key)) parts.push(`locked: ${cell.lock.message}`)
       }
       if (ref.kind === 'key' && ref.k.lock && !isGiven(idx, draft, ref.k.key)) parts.push(`locked: ${ref.k.lock.message}`)
+      if (ref.kind === 'key' && ref.k.included_in?.length) parts.push(includedText(ref.k.included_in)!.replace(/\.$/, ''))
     }
     if (changed(ref, c)) parts.push('changed, not saved')
     if (refused(ref, c)) parts.push('refused')
@@ -252,6 +263,7 @@ export function AccessMatrix({ read, types, idx, draft, onDraft, onOpenPanel, re
         {!summary && (cell.shared_with?.length || (idx.get(cell.key)?.boxes ?? 0) > 1)
           ? <IconHint title="Linked boxes" text={linkWords(cell.key)}><Link2 aria-hidden className="h-3 w-3 text-neutral-500" /></IconHint> : null}
         {cell.lock && !on && onDraft && <IconHint title="Locked" text={cell.lock.message}><Lock aria-hidden className="h-3 w-3 text-neutral-500" /></IconHint>}
+        {cell.included_in?.length ? <IconHint title="Included" text={includedText(cell.included_in)!}><Layers aria-hidden className="h-3 w-3 text-neutral-500" /></IconHint> : null}
         {rows}
         {x?.node}
       </span>
@@ -305,7 +317,8 @@ function More({ m, idx, draft, keysEditable, toggle, openChip, setOpenChip }: {
           <li key={k.key}>
             <Checkbox checked={isGiven(idx, draft, k.key)} onCheckedChange={() => toggle([k.key])}
               disabled={!keysEditable || (!isGiven(idx, draft, k.key) && !mayGive(idx, k.key))}
-              label={<>{k.key_label}{k.lock && !isGiven(idx, draft, k.key) && <span className="text-xs text-neutral-500"> · {k.lock.message}</span>}</>} />
+              label={<>{k.key_label}{k.lock && !isGiven(idx, draft, k.key) && <span className="text-xs text-neutral-500"> · {k.lock.message}</span>}
+                {k.included_in?.length ? <span className="text-xs text-neutral-500"> · {includedHere(idx, draft, k.included_in)}</span> : null}</>} />
           </li>
         ))}
       </ul>

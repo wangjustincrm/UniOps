@@ -13,7 +13,11 @@ What a definition says, and `is_granted` enforces on top of the grant itself:
 - a child counts only when its parent is granted too (all the way up);
 - `requires_feature`: denied while that feature is off;
 - `external` (default False): a key an external principal (a contractor, a partner) may ever hold; any other key is
-  denied to an external principal whatever is granted.
+  denied to an external principal whatever is granted;
+- `included_in`: broader keys that include this one — who holds one of them (as it counts) holds this one too,
+  granted or not. A narrow key for part of a broad key's work (`shop.order.create` in `shop.order.operate`): an
+  operation open to both requires the narrow key alone, never "this or that" at each call. A broader key includes
+  nothing itself (one level), is in the same group, and is never the key's own parent.
 An unknown key is denied.
 
 Grants (who holds a key) live in the identity service; the code never writes them. A new key still ships as an identity
@@ -39,6 +43,7 @@ class PermissionDefinition:
     # network zones (P1.1b §10): the key counts only for a request from one of these (None: from anywhere); a floor
     # along the parent chain, like a feature
     zones: tuple[str, ...] | None = None
+    included_in: tuple[str, ...] = ()
 
 
 @dataclass
@@ -158,6 +163,17 @@ class PermissionDefinitions:
                     self.chain(d.key)
                 except ValueError as e:
                     problems.append(str(e))
+            for b in d.included_in:
+                broader = self._defs.get(b)
+                if broader is None:
+                    problems.append(f"{d.key}: included in {b!r}, which is not a permission")
+                elif b in (d.key, d.parent):
+                    problems.append(f"{d.key}: included in {b!r}, its own key or parent")
+                elif broader.group != d.group:
+                    problems.append(f"{d.key}: included in {b!r}, which is in another group")
+                elif broader.included_in:
+                    problems.append(f"{d.key}: included in {b!r}, which is itself included in another key "
+                                    "(one level only)")
         return problems
 
     def zoned(self) -> dict[str, tuple[str, ...]]:
@@ -175,7 +191,8 @@ class PermissionDefinitions:
                          zones: frozenset[str] = frozenset()) -> bool:
         """Whether `key` counts for a principal: defined, external-allowed for an external principal, every
         feature on, every zone floor of its chain met by the request's `zones` (none given: no zone, so a zoned key
-        is denied), and every key of its chain granted (`granted` asks identity, one key at a time)."""
+        is denied), and every key of its chain granted (`granted` asks identity, one key at a time) — or, for a key that
+        is `included_in` a broader one, that broader key counting (as itself: its chain, features, zones, external)."""
         if key not in self._defs:
             return False
         try:
@@ -190,6 +207,13 @@ class PermissionDefinitions:
             if d.zones is not None and not zones & set(d.zones):
                 return False
         for d in chain:
-            if not await granted(d.key):
+            if await granted(d.key):
+                continue
+            # held through a broader key: that key counts as itself, one level deep
+            for b in d.included_in:
+                if b in self._defs and not self._defs[b].included_in and await self.is_granted(
+                        b, granted=granted, feature_on=feature_on, external=external, zones=zones):
+                    break
+            else:
                 return False
         return True
