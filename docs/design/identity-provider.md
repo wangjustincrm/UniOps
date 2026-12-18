@@ -692,9 +692,62 @@ start, with a message that names the variable. The values in effect are in the s
 - **The address's limit:** every request is reserved and counted as a failure of `ip:<address>`, the same path as a
   wrong password. Too many lock the address, and a locked address gets "Too many attempts…" (429), which says
   nothing about the name.
+  - **A stated limit:** because Forgot requests count like wrong passwords, `LOCK_ADDRESS_FAILURES` (30) of them in
+    the window also block normal sign-in from that address, for everyone behind it. On the intranet, where each
+    machine has its own address, that is acceptable. Behind a shared NAT or proxy address it is not: raise
+    `<PREFIX>IDP_LOCK_ADDRESS_FAILURES` there, or make sure the provider sees each browser's real address (the
+    trusted proxy's X-Forwarded-For).
 - **The cap per person:** `FORGOT_LINKS_PER_HOUR` (3). A capped request ends nobody's live link.
 - **The link:** kind `forgot`, mail kind `forgot_password` (the demo's dev outbox shows it). The mail says to ignore
   it if the person did not ask. It uses the same `/password/set` page and rules as §18.2.
+
+## 19. Slice 5 as it is built
+
+### 19.1 The key ring (`keys.py`)
+
+- **Two ways to run:**
+  - Without a key-encryption key, `ProviderSettings.key` is the one key, as before; nothing rotates.
+  - With one (`key_encryption_key`; the demo reads `DEMO_IDP_KEY_ENCRYPTION_KEY_FILE`, which dev.sh makes, mode 600),
+    the keys live in `identity_provider_keys`.
+- **What is stored:** the private part is encrypted with AES-256-GCM, with the kid as associated data, and emptied
+  when the key is dropped. The public JWK stays as the record.
+- **The configured key becomes the ring's first key,** so the tokens it signed stay good across the switch. Without
+  one, the ring makes its first key itself.
+- **Each process:**
+  - reads the ring at most every `KEY_CACHE_SECONDS` (60), and at start-up;
+  - each time, under one advisory lock, keeps the ring in order: it makes the first key, makes the next key when
+    due, and drops old keys.
+- **The cycle (the rules of §8):**
+  - The next key is made `KEY_PUBLISH_AHEAD_SECONDS` (1 day) before the current key's `KEY_ROTATE_DAYS` (90) end.
+    It is published at once and signs from then on.
+  - The current key is the newest one whose start has come. It signs ID tokens and logout tokens.
+  - An old key stays published for `KEY_KEEP_SECONDS` (2 days) after its successor starts, then it is dropped.
+    `KEY_KEEP_SECONDS` must be at least `SESSION_ABSOLUTE_SECONDS`, because a module keeps an ID token as its
+    sign-out hint.
+  - `KEY_CACHE_SECONDS` must be shorter than the publish-ahead time, so every process has read the next key before
+    it signs.
+- **Checked against every published key:** `/jwks` serves all published keys, and `/end_session` checks a hint
+  against all of them (co's slice 3 note). The base client already reads `/jwks` again when it meets an unknown kid,
+  and a test signs in across a rotation.
+- **Events:**
+  - `idp_key_created` ("a new signing key was published (on schedule); it signs from …");
+  - `idp_key_dropped`;
+  - `idp_key_rotated` (the administrator, with a reason).
+  Never logged: a private key or the key-encryption key. A file readable by anyone but its owner is refused.
+
+### 19.2 The screen's server side
+
+- Two keys, only where the provider is hosted:
+  - `identity.provider.read` (under users.read), for `GET /identity/provider`: the issuer, whether the keys rotate,
+    the three numbers, each key (state next | current | previous | dropped; when made; signs from, until; published
+    until; first | schedule | administrator), and the clients. Never a secret or a private part.
+  - `identity.provider.rotate`, for `POST /identity/provider/keys/rotate {reason}` ("Rotate now"). The new key is
+    published at once and still waits `KEY_PUBLISH_AHEAD_SECONDS` before it signs.
+- Rotate now is refused while a next key is already waiting (`provider.key_pending`), and where nothing rotates
+  (`provider.not_rotating`).
+- In the demo, the Administrator holds both keys.
+- **For the user (not built):** an emergency rotation for a stolen key, meaning the old key stops signing and leaves
+  `/jwks` at once. That would sign everyone out of every module. Say if you want it, and who may do it.
 
 ## 14. Questions (my recommendation first)
 

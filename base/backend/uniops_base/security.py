@@ -33,7 +33,7 @@ _log = logging.getLogger(__name__)
 # the rest are WARNING
 INFO_ACTIONS = frozenset({"login_succeeded", "logout", "idp_sign_in_succeeded", "idp_code_sent",
                           "idp_session_ended", "idp_password_expired", "idp_password_changed",
-                          "idp_reset_completed"})
+                          "idp_reset_completed", "idp_key_created", "idp_key_dropped"})
 
 
 def use_sink(sink: Sink | None) -> None:

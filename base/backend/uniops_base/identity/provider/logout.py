@@ -126,7 +126,7 @@ class Logout:
         from joserfc import jwt as _jwt
 
         from uniops_base.identity.sign_in import new_token as _jti
-        key = self.p.settings.key
+        key = self.p.keys.current(now)
         iat = int(now.timestamp())
         return _jwt.encode({"alg": "RS256", "kid": key.kid, "typ": "logout+jwt"},
                            {"iss": self.p.settings.issuer, "aud": client_id, "iat": iat, "exp": iat + 120,
@@ -142,6 +142,7 @@ class Logout:
         """Send what is due (every process may run it: each message is claimed by one). The number delivered.
         `sids`: only those sessions' (a sign-out sends its own at once; anyone else's backlog is the loop's)."""
         lim, now = self.p.settings.limits, clock().now()
+        await self.p.keys.fresh(now)  # the logout tokens are signed with the current key
         async with self.p.app.engine.begin() as c:
             await c.execute(_PURGE, {"before": now - timedelta(days=7)})
             rows = (await c.execute(_CLAIM, {"now": now, "next": now + lim.logout_retry,
@@ -205,9 +206,10 @@ class Logout:
     # /end_session ───────────────────────────────────────────────────────────────────────────────────────────────────
 
     def hint(self, value: str) -> Hint | None:
-        """The hint, when this provider signed it (any of its keys) and it names one client; else None."""
+        """The hint, when this provider signed it (any key it publishes: a module may hold a hint signed before a
+        rotation) and it names one client; else None. The caller has read the ring (`keys.fresh`)."""
         try:
-            tok = jwt.decode(value, self.p.settings.key.private, algorithms=["RS256"])
+            tok = jwt.decode(value, self.p.keys.keyset(clock().now()), algorithms=["RS256"])
         except (JoseError, ValueError):
             return None
         c = tok.claims
@@ -296,6 +298,7 @@ class Logout:
             params, bad = await me._params(request)
             if bad:
                 return _page("Sign-out request refused", "<p>This sign-out request is not valid.</p>", status=400)
+            await me.p.keys.fresh(clock().now())  # the hint is checked against every published key
             client, after, hint, error = me._where(params)
             if error is not None:
                 return _page("Sign-out request refused", f"<p>{html.escape(error)}</p>", status=400)
@@ -323,6 +326,7 @@ class Logout:
                 return _page("Sign-out refused", "<p>This form did not come from this page. Start again from the "
                              "application.</p>", status=403)
             params, repeated_in = _single(parse_qsl(form.get("request", ""), keep_blank_values=True))
+            await me.p.keys.fresh(clock().now())
             client, after, _hint, error = me._where(params)
             if repeated or repeated_in or error is not None:
                 return _page("Sign-out request refused", f"<p>{html.escape(error or 'Start again.')}</p>", status=400)

@@ -3,7 +3,9 @@
 With DEMO_SIGN_IN=oidc the provider is mounted at `${DEMO_BASE_URL}/idp` (its issuer), with one client, the demo
 itself: DEMO_OIDC_CLIENT_ID (default "uniops-demo"), DEMO_OIDC_CLIENT_SECRET (dev.sh makes it; the provider keeps only
 its SHA-256), redirect URI `${DEMO_BASE_URL}/auth/callback`. The signing key is DEMO_IDP_KEY_FILE: an RSA private key
-in PEM that dev.sh makes, mode 600, never in git, never logged.
+in PEM that dev.sh makes, mode 600, never in git, never logged. With DEMO_IDP_KEY_ENCRYPTION_KEY_FILE (dev.sh makes it:
+32 random bytes in base64, mode 600) the keys rotate (provider slice 5, keys.py): they live in the database, encrypted
+with it, and DEMO_IDP_KEY_FILE is the ring's first key (the tokens it signed stay good).
 
 The demo's own sign-in (the base's OidcClient) talks to the provider in process, through the app itself: no network,
 no certificate between the two (the browser still goes through https, the only way the __Host- cookies work).
@@ -16,7 +18,8 @@ registered from a value that is partly wrong.
 Every number of the sign-in (lockout, the provider session's times, the e-mailed code) is a setting:
 DEMO_IDP_LOCK_FAILURES, DEMO_IDP_LOCK_ADDRESS_FAILURES, DEMO_IDP_LOCK_WINDOW_SECONDS, DEMO_IDP_LOCK_SECONDS,
 DEMO_IDP_SESSION_IDLE_SECONDS, DEMO_IDP_SESSION_ABSOLUTE_SECONDS, DEMO_IDP_CODE_LENGTH, DEMO_IDP_CODE_SECONDS,
-DEMO_IDP_CODE_TRIES, DEMO_IDP_CODE_RESEND_SECONDS, DEMO_IDP_CODE_RESENDS_PER_HOUR (defaults and bounds:
+DEMO_IDP_CODE_TRIES, DEMO_IDP_CODE_RESEND_SECONDS, DEMO_IDP_CODE_RESENDS_PER_HOUR, and the rest of limits.py's table
+(the password, the links, the keys' rotation) by the same prefix (defaults and bounds:
 uniops_base/identity/provider/limits.py). A value out of bounds refuses to start; the start-up row of the security log
 records the values in effect.
 
@@ -36,6 +39,7 @@ import httpx
 
 from uniops_base.identity.provider import (IdentityProvider, ProviderClient, ProviderLimits, ProviderSettings,
                                            SigningKey, secret_hash)
+from uniops_base.identity.provider.keys import load_key_encryption_key
 
 from demo_app import outbox as dev
 
@@ -83,7 +87,7 @@ BACKCHANNEL_PATH = "/auth/backchannel-logout"
 
 
 def provider(env: Mapping[str, str], key: SigningKey | None = None,
-             transport: httpx.AsyncBaseTransport | None = None) -> IdentityProvider:
+             transport: httpx.AsyncBaseTransport | None = None, kek: bytes | None = None) -> IdentityProvider:
     """`key`: the tests' (else DEMO_IDP_KEY_FILE, refused unless mode 600). `transport`: how the provider's
     back-channel logout reaches the demo (in the same process: the demo's own app)."""
     demo = ProviderClient(client_id=client_id(env), name="UniOps Base demo",
@@ -96,7 +100,10 @@ def provider(env: Mapping[str, str], key: SigningKey | None = None,
                                              limits=ProviderLimits.from_env(env, LIMITS_PREFIX),
                                              mailer=dev.DevOutbox() if dev_outbox(env) else None,
                                              outbox_url=dev.PATH if dev_outbox(env) else None,
-                                             backchannel_transport=transport))
+                                             backchannel_transport=transport,
+                                             key_encryption_key=kek or (
+                                                 load_key_encryption_key(env["DEMO_IDP_KEY_ENCRYPTION_KEY_FILE"])
+                                                 if env.get("DEMO_IDP_KEY_ENCRYPTION_KEY_FILE") else None)))
 
 
 def dev_outbox(env: Mapping[str, str]) -> bool:

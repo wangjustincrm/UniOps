@@ -150,7 +150,8 @@ make_tls() {
 }
 
 # The provider's secrets, once (kept across ups: a new key would end every ID token in flight, new passwords would not
-# reach people the seed already gave one): the RSA signing key (mode 600), the demo's client secret, the people's
+# reach people the seed already gave one): the RSA signing key and the key ring's key-encryption key (mode 600), the
+# demo's client secret, the people's
 # passwords (`login email password`, the seed's PEOPLE; the seed gives each their own once).
 make_idp_secrets() {
   chmod 700 "$STATE"
@@ -158,6 +159,9 @@ make_idp_secrets() {
    mkdir -p "$IDP"
    [ -f "$IDP/idp.pem" ] || openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$IDP/idp.pem" 2>/dev/null
    chmod 600 "$IDP/idp.pem"
+   # the key-encryption key of the provider's key ring (slice 5): 32 random bytes, base64; the keys rotate with it
+   [ -f "$IDP/kek" ] || head -c 32 /dev/urandom | base64 > "$IDP/kek"
+   chmod 600 "$IDP/kek"
    [ -f "$STATE/oidc.secret" ] || rand 24 > "$STATE/oidc.secret"
    [ -f "$STATE/users.txt" ] || python3 -I - "$HERE/backend/demo_app/seed.py" > "$STATE/users.txt" <<'PY'
 import ast, secrets, sys
@@ -210,7 +214,8 @@ up() {
     # (DEMO_DEV_OUTBOX=1: nothing is mailed; the code page links the outbox page, https://<host>/idp/dev-outbox)
     who=(-e DEMO_SIGN_IN=oidc -e DEMO_OIDC_CLIENT_SECRET -e DEMO_BASE_URL -e DEMO_FAKE_CLIENT_IP=1
          -e IDENTITY_EMAIL_CODE=1 -e DEMO_DEV_OUTBOX=1
-         -e DEMO_IDP_KEY_FILE=/idp/idp.pem -e DEMO_PASSWORDS_FILE=/idp/users.txt -v "$IDP:/idp:ro")
+         -e DEMO_IDP_KEY_FILE=/idp/idp.pem -e DEMO_IDP_KEY_ENCRYPTION_KEY_FILE=/idp/kek
+         -e DEMO_PASSWORDS_FILE=/idp/users.txt -v "$IDP:/idp:ro")
     ready="/idp/.well-known/openid-configuration"
   else
     # DEV ONLY: the dev header (no password); X-Demo-Client-IP counts with it (the page's network picker)

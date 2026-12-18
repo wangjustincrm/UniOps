@@ -292,7 +292,9 @@ async def test_the_security_log_has_the_start_and_a_refusal_and_no_secret_value(
         "DEMO_IDP_CODE_RESENDS_PER_HOUR": 5, "DEMO_IDP_LOGOUT_TRIES": 10, "DEMO_IDP_LOGOUT_RETRY_SECONDS": 30,
         "DEMO_IDP_LOGOUT_TIMEOUT_SECONDS": 5, "DEMO_IDP_PASSWORD_MIN_LENGTH": 8,
         "DEMO_IDP_PASSWORD_EXPIRY_DAYS": 0, "DEMO_IDP_PASSWORD_CHANGE_SECONDS": 600,
-        "DEMO_IDP_PASSWORD_LINK_SECONDS": 1800, "DEMO_IDP_FORGOT_LINKS_PER_HOUR": 3}  # the provider's limits in effect
+        "DEMO_IDP_PASSWORD_LINK_SECONDS": 1800, "DEMO_IDP_FORGOT_LINKS_PER_HOUR": 3,
+        "DEMO_IDP_KEY_ROTATE_DAYS": 90, "DEMO_IDP_KEY_PUBLISH_AHEAD_SECONDS": 86400, "DEMO_IDP_KEY_KEEP_SECONDS": 172800,
+        "DEMO_IDP_KEY_CACHE_SECONDS": 60}  # the provider's limits in effect
     assert "DEMO_IDP_LOCK_FAILURES=10" in start[0].text
     assert "DEMO_OIDC_CLIENT_SECRET" in start[0].detail["secrets_set"]
     assert CLIENT_SECRET not in start[0].text + str(start[0].detail)  # never the value

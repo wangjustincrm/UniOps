@@ -93,7 +93,7 @@ def client(**kw) -> ProviderClient:
 
 @contextlib.asynccontextmanager
 async def make_stack(*, mailer=None, environ=ON, modules_identity=identity.MODULE, clients=None, post_logout=None,
-                     **settings):
+                     key=KEY, **settings):
     """The provider, the base's sign-in through it, and the people with passwords (cal alone has an e-mail)."""
     clock = FixedClock(T0)
     use_clock(clock)
@@ -101,7 +101,7 @@ async def make_stack(*, mailer=None, environ=ON, modules_identity=identity.MODUL
     oidc = OidcClient(OidcSettings(issuer=ISSUER, client_id=CLIENT_ID, client_secret=CLIENT_SECRET,
                                    redirect_uri=CALLBACK, post_logout_redirect_uri=post_logout), transport=transport)
     sign_in = OidcSignIn(oidc, base_url=BASE)
-    provider = IdentityProvider(ProviderSettings(issuer=ISSUER, clients=clients or (client(),), key=KEY,
+    provider = IdentityProvider(ProviderSettings(issuer=ISSUER, clients=clients or (client(),), key=key,
                                                    mailer=mailer, **settings))
     app = BaseApp(name="idp", database_url=ASYNC_URL, audit_model=AuditRow, actor=sign_in.current_actor,
                   grants=identity.grants, network=NETWORK, environ=environ,
@@ -919,7 +919,8 @@ def test_every_number_is_a_setting_from_the_environment_with_today_s_values_as_d
                           "CODE_RESENDS_PER_HOUR": 5, "LOGOUT_TRIES": 10, "LOGOUT_RETRY_SECONDS": 30,
                           "LOGOUT_TIMEOUT_SECONDS": 5, "PASSWORD_MIN_LENGTH": 8, "PASSWORD_EXPIRY_DAYS": 0,
                           "PASSWORD_CHANGE_SECONDS": 600, "PASSWORD_LINK_SECONDS": 1800,
-                          "FORGOT_LINKS_PER_HOUR": 3}
+                          "FORGOT_LINKS_PER_HOUR": 3, "KEY_ROTATE_DAYS": 90, "KEY_PUBLISH_AHEAD_SECONDS": 86400,
+                          "KEY_KEEP_SECONDS": 172800, "KEY_CACHE_SECONDS": 60}
     assert ProviderLimits.from_env({}, "X_") == d and ProviderLimits.from_env({"X_LOCK_FAILURES": " "}, "X_") == d
     got = ProviderLimits.from_env({"X_LOCK_FAILURES": "3", "X_LOCK_SECONDS": "120", "X_SESSION_IDLE_SECONDS": "600",
                                    "X_CODE_LENGTH": "8", "LOCK_FAILURES": "50"}, "X_")  # admit; no prefix: not read

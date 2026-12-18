@@ -26,6 +26,10 @@ records.
 | PASSWORD_CHANGE_SECONDS      | 600     | 60 – 3600      | how long the "choose a new password" page works       |
 | PASSWORD_LINK_SECONDS        | 1800    | 300 – 86400    | how long a "set your password" link works (once)      |
 | FORGOT_LINKS_PER_HOUR        | 3       | 1 – 20         | "Forgot password" links one person gets in an hour    |
+| KEY_ROTATE_DAYS              | 90      | 7 – 365        | how long a signing key signs before the next one      |
+| KEY_PUBLISH_AHEAD_SECONDS    | 86400   | 300 – 2592000  | the next key is published this long before it signs   |
+| KEY_KEEP_SECONDS             | 172800  | 3600 – 2592000 | an old key stays published this long after it stopped |
+| KEY_CACHE_SECONDS            | 60      | 5 – 600        | how often a process reads the keys again              |
 """
 from __future__ import annotations
 
@@ -56,6 +60,10 @@ _SPEC: dict[str, tuple[str, int, int]] = {
     "password_change_ttl": ("PASSWORD_CHANGE_SECONDS", 60, 3600),
     "password_link_ttl": ("PASSWORD_LINK_SECONDS", 300, 86400),
     "forgot_links_per_hour": ("FORGOT_LINKS_PER_HOUR", 1, 20),
+    "key_rotate_days": ("KEY_ROTATE_DAYS", 7, 365),
+    "key_publish_ahead": ("KEY_PUBLISH_AHEAD_SECONDS", 300, 2592000),
+    "key_keep": ("KEY_KEEP_SECONDS", 3600, 2592000),
+    "key_cache": ("KEY_CACHE_SECONDS", 5, 600),
 }
 _NAMES = re.compile(r"\b(" + "|".join(sorted((s[0] for s in _SPEC.values()), key=len, reverse=True)) + r")\b")
 
@@ -81,6 +89,10 @@ class ProviderLimits:
     password_change_ttl: timedelta = timedelta(minutes=10)
     password_link_ttl: timedelta = timedelta(minutes=30)
     forgot_links_per_hour: int = 3
+    key_rotate_days: int = 90
+    key_publish_ahead: timedelta = timedelta(days=1)
+    key_keep: timedelta = timedelta(days=2)
+    key_cache: timedelta = timedelta(seconds=60)
 
     def __post_init__(self) -> None:
         problems = [f"{_SPEC[k][0]} must be a whole number from {lo} to {hi}{' (seconds)' if self._time(k) else ''}"
@@ -91,6 +103,12 @@ class ProviderLimits:
             problems.append("SESSION_ABSOLUTE_SECONDS must be at least SESSION_IDLE_SECONDS")
         if self.code_resend_wait >= self.code_ttl:
             problems.append("CODE_RESEND_SECONDS must be shorter than CODE_SECONDS")
+        if self.key_cache >= self.key_publish_ahead:  # every process must have read the next key before it signs
+            problems.append("KEY_CACHE_SECONDS must be shorter than KEY_PUBLISH_AHEAD_SECONDS")
+        if self.key_publish_ahead >= timedelta(days=self.key_rotate_days):
+            problems.append("KEY_PUBLISH_AHEAD_SECONDS must be shorter than KEY_ROTATE_DAYS")
+        if self.key_keep < self.session_absolute:  # a module keeps an ID token as its sign-out hint that long
+            problems.append("KEY_KEEP_SECONDS must be at least SESSION_ABSOLUTE_SECONDS")
         if problems:
             raise ValueError("the provider's limits: " + "; ".join(problems))
 

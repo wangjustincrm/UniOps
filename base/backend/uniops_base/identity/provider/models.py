@@ -10,8 +10,8 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, text
-from sqlalchemy.dialects.postgresql import ARRAY, UUID
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, LargeBinary, String, text
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from uniops_base.entities import Audited
@@ -132,6 +132,21 @@ class ProviderPasswordLink(Audited, IdentityBase):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ended_cause: Mapped[str | None] = mapped_column(String(16), nullable=True)  # used | replaced
+
+
+class ProviderKey(Audited, IdentityBase):
+    """A signing key (§8, keys.py). The private part is kept only encrypted (AES-256-GCM, the key-encryption key from
+    the environment, the kid as associated data) and is emptied when the key is dropped; the public JWK stays, as the
+    record. Published from `created_at`; signs from `signs_from` until the next key's; published until `keep` after
+    that, then dropped. `kind`: first | schedule | administrator (with a reason)."""
+    __tablename__ = "identity_provider_keys"
+    kid: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    public_jwk: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    private_enc: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    signs_from: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    dropped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ProviderChallenge(IdentityBase):

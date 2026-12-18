@@ -54,6 +54,7 @@ from uniops_base.identity.provider.oauth import (SCOPES, HookContext, IssuedCode
 from uniops_base.identity.provider.limits import ProviderLimits
 from uniops_base.identity.provider.logout import Logout
 from uniops_base.identity.provider.mail import Mailer
+from uniops_base.identity.provider.keys import KeyRing
 from uniops_base.identity.provider.links import PasswordLinks
 from uniops_base.identity.provider.password import PasswordStep
 from uniops_base.identity.provider.second_step import SecondStep
@@ -89,7 +90,8 @@ class ProviderSettings:
     modules (§4), from the hosting application's configuration."""
     issuer: str
     clients: tuple[ProviderClient, ...]
-    key: SigningKey
+    # the signing key: the only one (no key_encryption_key), or the ring's first (keys.py), so its tokens stay good
+    key: SigningKey | None = None
     limits: ProviderLimits = field(default_factory=ProviderLimits)  # every number of the sign-in (limits.py)
     mailer: Mailer | None = None  # the e-mailed code (second_step.py); needed where IDENTITY_EMAIL_CODE is on
     # DEV ONLY: where the hosting application shows the mails it did not send (the code page links it, with a banner)
@@ -99,8 +101,12 @@ class ProviderSettings:
     code_ttl: timedelta = timedelta(seconds=60)
     id_token_ttl: timedelta = timedelta(minutes=5)
     access_token_ttl: timedelta = timedelta(minutes=5)
+    # set: the keys live in the database, encrypted with it, and rotate (keys.py); never logged
+    key_encryption_key: bytes | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
+        if self.key is None and self.key_encryption_key is None:
+            raise ValueError("the provider needs a signing key, or a key-encryption key for its key ring")
         p = urlsplit(self.issuer)
         if p.scheme != "https" or not p.hostname or p.query or p.fragment or self.issuer.endswith("/"):
             raise ValueError("the provider's issuer must be an https URL without a query, a fragment or a final /")
@@ -201,6 +207,7 @@ class IdentityProvider:
         self.password = PasswordStep(self)
         self.links = PasswordLinks(self)
         self.logout = Logout(self)
+        self.keys = KeyRing(self)
 
     def bind(self, app: BaseApp) -> None:
         self._app = app
@@ -209,6 +216,7 @@ class IdentityProvider:
         held: list[Background] = []
 
         async def start() -> None:  # the back-channel retries (logout.py), one loop per process
+            await self.keys.fresh(clock().now())  # the ring in order (its first key) before the first request
             bg = Background()
             bg.spawn(self.logout.loop(bg.stop), name="idp-backchannel")
             held.append(bg)
@@ -236,7 +244,7 @@ class IdentityProvider:
 
     def _ctx(self, now: datetime, **kw: Any) -> HookContext:
         s = self.settings
-        return HookContext(issuer=s.issuer, key=s.key, now=int(now.timestamp()),
+        return HookContext(issuer=s.issuer, key=self.keys.current(now), now=int(now.timestamp()),
                            id_token_ttl=int(s.id_token_ttl.total_seconds()),
                            access_token_ttl=int(s.access_token_ttl.total_seconds()), **kw)
 
@@ -290,6 +298,7 @@ class IdentityProvider:
         page; no usable session → the sign-in page (or `login_required` with `prompt=none`); else a code, stored
         before the redirect leaves. `fresh`: the person has just signed in (prompt=login and max_age are met)."""
         now = clock().now()
+        await self.keys.fresh(now)
         client = self.clients.get(params.get("client_id") or "")
         ctx = self._ctx(now, client=client, person=live.person if live else None, sid=live.sid if live else None)
         req = self._oauth_request(request, "/authorize", params, {}, "GET")
@@ -452,7 +461,9 @@ class IdentityProvider:
 
         @r.get("/jwks", include_in_schema=False)
         async def jwks() -> JSONResponse:
-            return JSONResponse(me.settings.key.public_jwks(), headers={"Cache-Control": "public, max-age=300"})
+            now = clock().now()
+            await me.keys.fresh(now)
+            return JSONResponse({"keys": me.keys.published(now)}, headers={"Cache-Control": "public, max-age=300"})
 
         @r.api_route("/authorize", methods=["GET", "POST"], include_in_schema=False)
         async def authorize(request: Request) -> Response:
@@ -594,6 +605,7 @@ class IdentityProvider:
                     issued = IssuedCode(code, client.client_id, Person(str(row.user_id), row.display_name, row.email),
                                         row.sid, row.redirect_uri, row.scope, row.nonce, row.code_challenge,
                                         row.code_challenge_method, int(row.auth_time.timestamp()), tuple(row.amr))
+            await me.keys.fresh(now)
             ctx = me._ctx(now, client=client, code=issued)
             req = me._oauth_request(request, "/token", {}, form, "POST")
             response = run_with(ctx, lambda: me.server.create_token_response(req))

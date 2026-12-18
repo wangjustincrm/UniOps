@@ -43,6 +43,8 @@ if TYPE_CHECKING:
 
 USERS_UNLOCK = "identity.users.unlock"
 USERS_PASSWORD_LINK = "identity.users.password_link"
+PROVIDER_READ = "identity.provider.read"
+PROVIDER_ROTATE = "identity.provider.rotate"
 
 
 class LockRead(BaseModel):
@@ -162,6 +164,91 @@ class PasswordLinkService(SignInAdminService):
         return PasswordLinkSent(user_id=user.id, sent_to=masked(user.email), expires_at=expires)
 
 
+class KeyRead(BaseModel):
+    kid: str
+    state: str  # next | current | previous | dropped
+    created_at: datetime | None  # None: the one key from the configuration (no key ring)
+    signs_from: datetime | None
+    signs_until: datetime | None
+    published_until: datetime | None
+    kind: str  # first | schedule | administrator
+
+
+class ClientRead(BaseModel):
+    client_id: str
+    name: str
+    redirect_uris: list[str]
+    post_logout_redirect_uris: list[str]
+    backchannel_logout_uri: str | None
+
+
+class ProviderRead(BaseModel):
+    """The sign-in provider as the read-only screen shows it (§13 slice 5): its keys (never a private part) and its
+    clients (never a secret). `rotating`: the keys live in the database and rotate (a key-encryption key is set)."""
+    issuer: str
+    rotating: bool
+    rotate_days: int
+    publish_ahead_seconds: int
+    keep_seconds: int
+    keys: list[KeyRead]
+    clients: list[ClientRead]
+
+
+class ProviderService(SignInAdminService):
+    def _provider(self) -> Any:
+        from uniops_base.identity.provider.endpoints import hosted_provider
+        provider = hosted_provider(self.app)
+        if provider is None:
+            raise BusinessError("provider.not_hosted", "the sign-in provider is not hosted here", status_code=409)
+        return provider
+
+    def _read(self, provider: Any, now: datetime) -> ProviderRead:
+        lim = provider.settings.limits
+        if provider.keys.rotating:
+            keys = [KeyRead(**vars(k)) for k in provider.keys.states(now)]
+        else:
+            key = provider.settings.key
+            keys = [KeyRead(kid=key.kid, state="current", created_at=None, signs_from=None, signs_until=None,
+                            published_until=None, kind="first")]
+        return ProviderRead(
+            issuer=provider.settings.issuer, rotating=provider.keys.rotating, rotate_days=lim.key_rotate_days,
+            publish_ahead_seconds=int(lim.key_publish_ahead.total_seconds()),
+            keep_seconds=int(lim.key_keep.total_seconds()), keys=keys,
+            clients=[ClientRead(client_id=c.client_id, name=c.name, redirect_uris=list(c.redirect_uris),
+                                post_logout_redirect_uris=list(c.post_logout_redirect_uris),
+                                backchannel_logout_uri=c.backchannel_logout_uri)
+                     for c in provider.clients.values()])
+
+    @requires(PROVIDER_READ)
+    async def read(self) -> ProviderRead:
+        provider, now = self._provider(), clock().now()
+        await provider.keys.fresh(now)
+        return self._read(provider, now)
+
+    @requires(PROVIDER_ROTATE)
+    async def rotate(self, data: WithReason) -> ProviderRead:
+        """"Rotate now": the next key, published at once; it signs after KEY_PUBLISH_AHEAD_SECONDS, as every key
+        does (a client must be able to read it first). Refused while a next key is already waiting."""
+        from uniops_base.identity.provider.keys import KeyPending
+        provider, now = self._provider(), clock().now()
+        reason = _reason(data.reason)
+        if not provider.keys.rotating:
+            raise BusinessError("provider.not_rotating", "the keys do not rotate here: no key-encryption key is set",
+                                status_code=409)
+        actor = self.uow.actor
+        await provider.keys.fresh(now)  # a ring with no key yet gets its first one before the next
+        try:
+            made = await provider.keys.keep_in_order(now, rotate_now={"by": actor.user_id, "by_name": actor.name,
+                                                                      "reason": reason})
+        except KeyPending as e:
+            raise BusinessError("provider.key_pending", "a next key is already waiting to sign",
+                                {"signs_from": e.signs_from.isoformat()}, status_code=409) from None
+        assert made is not None
+        await _event("idp_key_rotated", user_id=actor.user_id, user_name=actor.name, reason=reason, kid=made.kid,
+                     until=made.signs_from.isoformat())
+        return self._read(provider, now)
+
+
 def unlock_router(app: Any) -> Router:
     r = Router(prefix="/identity", tags=["identity"])
     get_uow = app.get_uow
@@ -173,6 +260,14 @@ def unlock_router(app: Any) -> Router:
     @r.post("/users/{id}/unlock", response_model=SignInLock)
     async def unlock(id: int, data: WithReason, u: Any = Depends(get_uow)):  # noqa: B008
         return await UnlockService(u, app).unlock(id, data)
+
+    @r.get("/provider", response_model=ProviderRead)
+    async def provider(u: Any = Depends(get_uow)):  # noqa: B008
+        return await ProviderService(u, app).read()
+
+    @r.post("/provider/keys/rotate", response_model=ProviderRead)
+    async def rotate(data: WithReason, u: Any = Depends(get_uow)):  # noqa: B008
+        return await ProviderService(u, app).rotate(data)
 
     @r.post("/users/{id}/password-link", response_model=PasswordLinkSent)
     async def password_link(id: int, data: WithReason, u: Any = Depends(get_uow)):  # noqa: B008
@@ -193,6 +288,10 @@ class WithUnlock(PermissionDefinitionProvider):
                  parent=USERS_READ, sort=5)
         ctx._add("identity", USERS_PASSWORD_LINK, "Send a person a one-time link to set their password",
                  parent=USERS_READ, sort=6)
+        ctx._add("identity", PROVIDER_READ, "View the sign-in provider's signing keys and clients",
+                 parent=USERS_READ, sort=7)
+        ctx._add("identity", PROVIDER_ROTATE, "Rotate the sign-in provider's signing key now",
+                 parent=PROVIDER_READ, sort=8)
 
 
 def with_provider(module: ModuleDef) -> ModuleDef:
@@ -204,5 +303,6 @@ def with_provider(module: ModuleDef) -> ModuleDef:
                    features=(*module.features, EMAIL_CODE))
 
 
-__all__ = ["USERS_PASSWORD_LINK", "USERS_UNLOCK", "PasswordLinkSent", "PasswordLinkService", "SignInLock",
-           "UnlockService", "WithUnlock", "unlock_router", "with_provider"]
+__all__ = ["PROVIDER_READ", "PROVIDER_ROTATE", "USERS_PASSWORD_LINK", "USERS_UNLOCK", "PasswordLinkSent",
+           "PasswordLinkService", "ProviderRead", "ProviderService", "SignInLock", "UnlockService", "WithUnlock",
+           "unlock_router", "with_provider"]
