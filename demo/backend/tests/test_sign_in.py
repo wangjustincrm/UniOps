@@ -205,7 +205,7 @@ async def test_probe_6_ivy_logs_in_as_ray_in_every_tab_until_she_signs_out(stack
             me = (await tab2.get(f"{P}/me")).json()
             assert me["name"] == "Ray Reader" and me["impersonator"]["name"] == "Ivy Impersonator"
             assert await total(tab2) == 40  # as Ray
-        assert (await tab1.post("/auth/logout", headers=unsafe(tab1))).status_code == 204
+        assert (await tab1.post("/auth/logout", headers=unsafe(tab1))).status_code == 200  # + the provider's sign-out
         assert (await tab1.get(f"{P}/me")).status_code == 401  # deny: signed out, the Login-as with it
         await sign_in(stack, tab1, "ivy")
         me = (await tab1.get(f"{P}/me")).json()
@@ -312,13 +312,14 @@ async def test_the_security_log_has_a_failed_sign_in_and_a_sign_out(stack):
 
 
 async def test_the_provider_session_is_its_own_and_signing_out_of_the_demo_keeps_it(stack):
-    """Slice 1's limit (slice 3 brings end_session): the demo's sign-out ends the demo's session only; the next sign-in
-    is answered by the provider's session, without the password."""
+    """The demo's sign-out ends the demo's session and names the provider's sign-out; until the browser goes there (the
+    page does, test_rp_logout in the base), the next sign-in is answered by the provider's session."""
     async with stack.browser() as http:
         await sign_in(stack, http, "ray")
         idp = http.cookies.get(IDP_COOKIE)
         assert idp and idp != http.cookies.get("__Host-session")
-        assert (await http.post("/auth/logout", headers=unsafe(http))).status_code == 204
+        out = await http.post("/auth/logout", headers=unsafe(http))
+        assert out.status_code == 200 and out.json()["end_session_url"].startswith(f"{BASE}/idp/end_session?")
         assert (await http.get(f"{P}/me")).status_code == 401  # deny: the demo's session is over
         assert http.cookies.get(IDP_COOKIE) == idp
         r = await http.get((await http.get("/auth/login")).headers["location"])
@@ -421,7 +422,9 @@ async def test_dev_sh_up_brings_an_older_demo_database_up_to_date_before_the_sch
         await create_tables(URL)
         async with engine.begin() as c:  # a demo database from before dbd7b9b25
             await c.execute(sa.text("ALTER TABLE identity_provider_codes DROP COLUMN reused_at"))
-        assert await missing(engine, tables) == ["identity_provider_codes.reused_at"]  # deny: the check would refuse
+            await c.execute(sa.text("ALTER TABLE identity_sessions DROP COLUMN idp_sid, DROP COLUMN id_token"))
+        assert await missing(engine, tables) == ["identity_provider_codes.reused_at", "identity_sessions.id_token",
+                                                 "identity_sessions.idp_sid"]  # deny: the check would refuse
         await create_tables(URL)  # what `dev.sh up` runs before the API starts
         assert await missing(engine, tables) == []  # admit: the column is back, the API starts
     finally:

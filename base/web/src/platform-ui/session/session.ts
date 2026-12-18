@@ -97,14 +97,23 @@ export function signInHref(returnTo: string = typeof window === 'undefined' ? '/
 }
 
 /** Signs out on the server (the session and a Login-as on it end, the cookies go), then the page shows "You signed
- *  out". The state changes even when the request fails: the person asked to leave, and the next sign-in starts anew. */
-export async function signOut(store: SessionStore, authBase = '/auth', cookies: () => string = () => document.cookie): Promise<void> {
+ *  out". The state changes even when the request fails: the person asked to leave, and the next sign-in starts anew.
+ *  When the server answers with the provider's sign-out (`end_session_url`, an https URL), the browser goes there:
+ *  the provider ends its own session and the other modules', then comes back to the page the module registered. */
+export async function signOut(store: SessionStore, authBase = '/auth', cookies: () => string = () => document.cookie,
+  go: (url: string) => void = (url) => window.location.assign(url)): Promise<void> {
   const token = csrfToken(cookies())
+  let next: string | null = null
   try {
-    await fetch(`${authBase}/logout`, { method: 'POST', credentials: 'same-origin', headers: token ? { [CSRF_HEADER]: token } : {} })
+    const res = await fetch(`${authBase}/logout`, { method: 'POST', credentials: 'same-origin', headers: token ? { [CSRF_HEADER]: token } : {} })
+    if (res.status === 200) {
+      const url = ((await res.json().catch(() => null)) as { end_session_url?: unknown } | null)?.end_session_url
+      if (typeof url === 'string' && url.startsWith('https://')) next = url
+    }
   } finally {
     store.set('left')
   }
+  if (next) go(next)
 }
 
 /** The screen for a session that is not signed in (AppShell `access`), or null when the app goes on. `detail`: the

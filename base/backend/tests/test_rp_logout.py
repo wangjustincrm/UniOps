@@ -1,0 +1,171 @@
+"""The base's side of signing out everywhere (note §7, identity/sign_in.py and oidc.py): the module's sign-out goes on
+to the provider's, and the provider's back-channel message ends the module sessions of its session. The base signs in
+through its own provider here (test_provider's stack). Every refusal has its admission beside it."""
+from __future__ import annotations
+
+import logging
+from datetime import timedelta
+from urllib.parse import parse_qs, urlsplit
+
+import httpx
+import pytest_asyncio
+import sqlalchemy as sa
+from httpx import ASGITransport
+from joserfc import jwt as jose
+from joserfc.jwk import RSAKey
+
+from uniops_base.identity.models import SignInSession, User
+from uniops_base.identity.provider import IDP_COOKIE, crypto
+from uniops_base.identity.provider.logout import LOGOUT_EVENT
+from uniops_base.identity.provider.models import ProviderSession
+from uniops_base.identity.sign_in import SESSION_COOKIE
+from tests.test_identity import identity_tables  # noqa: F401 — the fixture
+from tests.test_provider import (BASE, CLIENT_ID, ISSUER, KEY, PASSWORD, SECURITY, client, events, make_stack,
+                                 submit)
+
+HOME = f"{BASE}/"
+HOOK = f"{BASE}/auth/backchannel-logout"
+
+
+class _Late(httpx.AsyncBaseTransport):
+    """The provider's back-channel reaches the module in the same app, which exists only after app.create()."""
+    api = None
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        return await ASGITransport(app=self.api).handle_async_request(request)
+
+
+@pytest_asyncio.fixture
+async def stack(identity_tables, clean, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(crypto, "BCRYPT_ROUNDS", 4)
+    late = _Late()
+    async with make_stack(clients=(client(post_logout_redirect_uris=(HOME,), backchannel_logout_uri=HOOK),),
+                          post_logout=HOME, backchannel_transport=late) as st:
+        late.api = st.api
+        yield st
+
+
+async def sign_in(http, login: str = "cal") -> None:
+    """The whole browser flow: the module → the provider (the password when it asks) → back, signed in."""
+    r = await http.get((await http.get("/auth/login", params={"return_to": "/contacts"})).headers["location"])
+    if r.headers["location"].startswith("/idp/login?"):
+        r = await submit(http, await http.get(r.headers["location"]), login, PASSWORD[login])
+    r = await http.get(r.headers["location"])
+    assert r.status_code == 302 and r.headers["location"] == "/contacts", r.headers.get("location")
+
+
+async def sign_out(http):
+    return await http.post("/auth/logout", headers={"Origin": BASE, "X-CSRF-Token": http.cookies.get("__Host-csrf")})
+
+
+async def sessions(st) -> list[SignInSession]:
+    async with st.app.session_factory() as s:
+        return list((await s.scalars(sa.select(SignInSession).order_by(SignInSession.created_at))).all())
+
+
+async def test_the_module_s_sign_out_goes_on_to_the_provider_s_with_its_hint_and_comes_back(stack):
+    async with stack.browser() as http:
+        await sign_in(http)
+        [row] = await sessions(stack)
+        async with stack.app.session_factory() as s:
+            sid = await s.scalar(sa.select(ProviderSession.sid))
+        assert row.idp_sid == sid and row.id_token  # kept on the module's session
+        out = await sign_out(http)
+        assert out.status_code == 200 and (await http.get("/api/v1/me")).status_code == 401
+        url = out.json()["end_session_url"]
+        q = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+        assert url.startswith(f"{ISSUER}/end_session?") and q["client_id"] == CLIENT_ID
+        assert q["id_token_hint"] == row.id_token and q["post_logout_redirect_uri"] == HOME
+        r = await http.get(url)  # the browser goes there
+        assert r.status_code == 302 and r.headers["location"] == HOME  # admit: at once, back to the module
+        assert (await sessions(stack))[0].revoked_reason == "logout"
+        r = await http.get("/auth/login")  # the next sign-in asks for the password
+        assert (await http.get(r.headers["location"])).headers["location"].startswith("/idp/login?")
+    async with stack.app.session_factory() as s:
+        assert await s.scalar(sa.select(ProviderSession.end_cause)) == "signed_out"
+
+
+async def test_the_provider_s_back_channel_ends_the_other_module_sessions_of_that_provider_session(stack, caplog):
+    caplog.set_level(logging.INFO, logger=SECURITY)
+    async with stack.browser() as a, stack.browser() as b:
+        await sign_in(a)
+        b.cookies.set(IDP_COOKIE, a.cookies.get(IDP_COOKIE), domain="demo.test")  # the same provider session
+        await sign_in(b)  # (another tab or module: no password asked)
+        assert (await b.get("/api/v1/me")).status_code == 200
+        assert len({s.idp_sid for s in await sessions(stack)}) == 1
+        await a.get((await sign_out(a)).json()["end_session_url"])
+        assert (await b.get("/api/v1/me")).status_code == 401  # admit: told through the back-channel
+    assert [s.revoked_reason for s in await sessions(stack)] == ["logout", "provider_signed_out"]
+    assert any("'reason': 'provider_signed_out'" in m for m in events(caplog, "sessions_revoked"))
+
+
+def logout_token(**over) -> str:
+    now = int(stack_now().timestamp())
+    claims = {"iss": ISSUER, "aud": CLIENT_ID, "iat": now, "exp": now + 120, "jti": "j", "sid": "s", "sub": "x",
+              "events": {LOGOUT_EVENT: {}}, **over}
+    key = over.pop("_key", KEY.private)
+    claims.pop("_key", None)
+    return jose.encode({"alg": "RS256", "kid": KEY.kid, "typ": "logout+jwt"},
+                       {k: v for k, v in claims.items() if v is not None}, key)
+
+
+def stack_now():
+    from uniops_base.clock import clock
+    return clock().now()
+
+
+async def post_token(http, token: str):
+    return await http.post("/auth/backchannel-logout", data={"logout_token": token})
+
+
+async def test_a_logout_token_must_be_the_provider_s_for_this_module_and_say_it_is_a_logout(stack, caplog):
+    caplog.set_level(logging.INFO, logger=SECURITY)
+    async with stack.browser() as http:
+        await sign_in(http)
+        sid = (await sessions(stack))[0].idp_sid
+        other = RSAKey.generate_key(2048)
+        for bad in (logout_token(sid=sid, _key=other), logout_token(sid=sid, aud="another"),
+                    logout_token(sid=sid, iss="https://evil.test/idp"), logout_token(sid=sid, nonce="n"),
+                    logout_token(sid=sid, events={"other": {}}), logout_token(sid=None, sub=None),
+                    logout_token(sid=sid, exp=int(stack_now().timestamp()) - 3600),
+                    logout_token(sid=sid, iat=int(stack_now().timestamp()) + 3600), "not-a-token"):
+            r = await post_token(http, bad)
+            assert r.status_code == 400 and r.json() == {"error": "invalid_request"}  # deny
+        r = await http.post("/auth/backchannel-logout", json={"logout_token": logout_token(sid=sid)})
+        assert r.status_code == 400  # deny: not a form
+        assert (await http.get("/api/v1/me")).status_code == 200  # nothing ended
+        assert len(events(caplog, "backchannel_logout_refused")) == 10
+        async with stack.browser() as provider:  # no cookie, no CSRF: the token is the proof
+            assert (await post_token(provider, logout_token(sid=sid))).status_code == 200  # admit
+        assert (await http.get("/api/v1/me")).status_code == 401
+
+
+async def test_a_logout_token_with_sub_alone_ends_every_session_of_that_person(stack):
+    async with stack.browser() as a, stack.browser() as b:
+        await sign_in(a)
+        await sign_in(b)  # a second provider session (the password again)
+        async with stack.app.session_factory() as s:
+            sub = str(await s.scalar(sa.select(User.user_id).where(User.login == "cal")))
+        async with stack.browser() as provider:
+            assert (await post_token(provider, logout_token(sid=None, sub=sub))).status_code == 200
+        assert (await a.get("/api/v1/me")).status_code == 401 and (await b.get("/api/v1/me")).status_code == 401
+    assert {s.revoked_reason for s in await sessions(stack)} == {"provider_signed_out"}
+
+
+async def test_the_sign_out_hint_is_never_in_a_session_read(stack):
+    async with stack.browser() as http:
+        await sign_in(http, "ava")  # an administrator reads her own sessions
+        [row] = await sessions(stack)
+        async with stack.app.session_factory() as s:
+            uid = await s.scalar(sa.select(User.id).where(User.user_id == row.user_id))
+        r = await http.get(f"/api/v1/identity/users/{uid}/sessions")
+        assert r.status_code == 200 and r.json()["live"]  # admit: the read works
+        assert row.id_token not in r.text and "id_token" not in r.text and row.idp_sid not in r.text  # deny
+
+
+async def test_an_expired_module_session_s_sign_out_still_goes_to_the_provider(stack):
+    async with stack.browser() as http:
+        await sign_in(http)
+        stack.clock.advance(timedelta(minutes=10))  # the ID token is long expired; the hint still names the session
+        out = await sign_out(http)
+        assert (await http.get(out.json()["end_session_url"])).headers["location"] == HOME

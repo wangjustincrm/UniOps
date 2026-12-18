@@ -56,6 +56,7 @@ _FORGET = text("DELETE FROM identity_provider_session_clients WHERE sid = ANY(:s
 _CLAIM = text("""UPDATE identity_provider_logouts SET tries = tries + 1, next_at = :next
 WHERE id IN (SELECT id FROM identity_provider_logouts
              WHERE delivered_at IS NULL AND gave_up_at IS NULL AND next_at <= :now
+                 AND (CAST(:sids AS text[]) IS NULL OR sid = ANY(CAST(:sids AS text[])))
              ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED)
 RETURNING id, sid, client_id, user_id, cause, tries,
     (SELECT display_name FROM identity_users u WHERE u.user_id = identity_provider_logouts.user_id) AS name""")
@@ -108,12 +109,14 @@ class Logout:
                                              timeout=self.p.settings.limits.logout_timeout.total_seconds())
         return self._client
 
-    async def deliver(self) -> int:
-        """Send what is due (every process may run it: each message is claimed by one). The number delivered."""
+    async def deliver(self, sids: Iterable[str] | None = None) -> int:
+        """Send what is due (every process may run it: each message is claimed by one). The number delivered.
+        `sids`: only those sessions' (a sign-out sends its own at once; anyone else's backlog is the loop's)."""
         lim, now = self.p.settings.limits, clock().now()
         async with self.p.app.engine.begin() as c:
             await c.execute(_PURGE, {"before": now - timedelta(days=7)})
-            rows = (await c.execute(_CLAIM, {"now": now, "next": now + lim.logout_retry})).all()
+            rows = (await c.execute(_CLAIM, {"now": now, "next": now + lim.logout_retry,
+                                             "sids": list(sids) if sids is not None else None})).all()
         sent = await asyncio.gather(*(self._send(row, now) for row in rows))
         return sum(sent)
 
@@ -228,7 +231,7 @@ class Logout:
                 if row is not None:
                     await self.queue(c, [row.sid], "signed_out", now)
             if row is not None:
-                await self.deliver()
+                await self.deliver([row.sid])
                 await _event("idp_session_ended", user_id=row.user_id, user_name=row.name, ip=self.p._ip(request),
                              cause="signed_out",
                              client_id=client.client_id if client else None)

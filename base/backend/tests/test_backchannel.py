@@ -136,6 +136,19 @@ async def test_a_module_back_on_a_later_try_is_told(stack, module, caplog):
     assert row.delivered_at is not None and row.tries == 2 and not events(caplog, "idp_backchannel_failed")
 
 
+async def test_a_sign_out_sends_only_its_own_and_leaves_anyone_else_s_backlog_to_the_loop(stack, module):
+    module.answers = [500]
+    async with stack.browser() as first:
+        await end(first, (await signed_in(first))["id_token"])  # failed: a backlog row, due again in 30 s
+    stack.clock.advance(timedelta(seconds=30))
+    async with stack.browser() as second:
+        await end(second, (await signed_in(second))["id_token"])
+    assert len(module.got) == 2  # the first try of each sign-out; not the first one's retry (deny)
+    backlog, own = sorted(await rows(stack, ProviderLogout), key=lambda r: r.id)
+    assert (backlog.tries, backlog.delivered_at) == (1, None) and own.delivered_at is not None
+    assert await stack.provider.logout.deliver() == 1 and len(module.got) == 3  # admit: the loop takes it
+
+
 async def test_two_senders_at_once_send_each_message_once(stack, module):
     module.answers = [500]
     async with stack.browser() as http:

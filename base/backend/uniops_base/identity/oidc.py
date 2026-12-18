@@ -24,6 +24,7 @@ import jwt
 from uniops_base.errors import BusinessError
 
 ALGORITHMS = ("RS256", "ES256", "PS256")
+LOGOUT_EVENT = "http://schemas.openid.net/event/backchannel-logout"
 
 
 class OidcError(BusinessError):
@@ -44,6 +45,8 @@ class OidcSettings:
     ca_file: str | None = None
     leeway: timedelta = timedelta(seconds=60)
     timeout: float = 10.0
+    # where the provider sends the browser after signing out (registered with it); None: its own "signed out" page
+    post_logout_redirect_uri: str | None = None
 
 
 @dataclass(frozen=True)
@@ -52,6 +55,7 @@ class Claims:
     subject: str
     email: str | None
     name: str | None
+    sid: str | None = None  # the provider session it came from (its back-channel logout names it)
 
 
 @dataclass(frozen=True)
@@ -170,4 +174,55 @@ class OidcClient:
         if not isinstance(subject, str) or not subject or len(subject) > 255:
             raise OidcError("subject_invalid")
         email = claims.get("email") if claims.get("email_verified", False) is True else None
-        return Claims(issuer=s.issuer, subject=subject, email=email, name=claims.get("name"))
+        sid = claims.get("sid")
+        return Claims(issuer=s.issuer, subject=subject, email=email, name=claims.get("name"),
+                      sid=sid if isinstance(sid, str) and 0 < len(sid) <= 64 else None)
+
+    async def end_session_url(self, id_token: str | None) -> str | None:
+        """The provider's sign-out for this browser (RP-Initiated Logout), with the ID token as the hint; None when
+        the provider has no end_session_endpoint."""
+        endpoint = (await self.metadata()).get("end_session_endpoint")
+        if not isinstance(endpoint, str) or not endpoint.startswith("https://"):
+            return None
+        q = {"client_id": self.settings.client_id, **({"id_token_hint": id_token} if id_token else {}),
+             **({"post_logout_redirect_uri": self.settings.post_logout_redirect_uri}
+                if self.settings.post_logout_redirect_uri else {})}
+        return f"{endpoint}{'&' if '?' in endpoint else '?'}{urlencode(q)}"
+
+    async def verify_logout(self, token: str, *, now: datetime) -> tuple[str | None, str | None]:
+        """A back-channel logout token (Back-Channel Logout 1.0 §2.6): (its sid, its sub), at least one of them. The
+        signature against the issuer's keys, iss, aud, iat, exp (when given), the logout event, and no nonce."""
+        try:
+            header = jwt.get_unverified_header(token)
+        except jwt.PyJWTError:
+            raise OidcError("logout_token_malformed") from None
+        if header.get("alg") not in ALGORITHMS:
+            raise OidcError("logout_token_algorithm")
+        if header.get("typ") not in (None, "logout+jwt", "application/logout+jwt"):
+            raise OidcError("logout_token_type")
+        key = await self._key(header.get("kid"), refresh=False) or await self._key(header.get("kid"), refresh=True)
+        if key is None:
+            raise OidcError("token_key_unknown")
+        s = self.settings
+        try:
+            claims = jwt.decode(token, key=key, algorithms=list(ALGORITHMS), audience=s.client_id, issuer=s.issuer,
+                                options={"require": ["iss", "aud", "iat"], "verify_exp": False, "verify_iat": False,
+                                         "verify_nbf": False})
+        except jwt.PyJWTError:
+            raise OidcError("logout_token_invalid") from None
+        stamp, leeway = now.timestamp(), s.leeway.total_seconds()
+        if not isinstance(claims["iat"], (int, float)) or claims["iat"] - leeway > stamp:
+            raise OidcError("logout_token_not_yet_valid")
+        if "exp" in claims and (not isinstance(claims["exp"], (int, float)) or claims["exp"] + leeway <= stamp):
+            raise OidcError("logout_token_expired")
+        events = claims.get("events")
+        if not isinstance(events, dict) or not isinstance(events.get(LOGOUT_EVENT), dict):
+            raise OidcError("logout_token_event")
+        if "nonce" in claims:
+            raise OidcError("logout_token_nonce")
+        sid, sub = claims.get("sid"), claims.get("sub")
+        sid = sid if isinstance(sid, str) and 0 < len(sid) <= 64 else None
+        sub = sub if isinstance(sub, str) and 0 < len(sub) <= 255 else None
+        if sid is None and sub is None:
+            raise OidcError("logout_token_names_nobody")
+        return sid, sub

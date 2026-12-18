@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, FastAPI, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from sqlalchemy import text
 
 from uniops_base import correlation
@@ -179,8 +179,12 @@ WHERE id_hash = :h AND revoked_at IS NULL RETURNING impersonation_id""")
 REVOKE_ALL = text("""UPDATE identity_sessions SET revoked_at = :now, revoked_reason = :reason
 WHERE user_id = :uid AND revoked_at IS NULL""")
 INSERT_SESSION = text("""INSERT INTO identity_sessions (id_hash, user_id, csrf_hash, created_at, last_seen_at,
-    idle_expires_at, absolute_expires_at, ip, user_agent) VALUES (:h, :uid, :csrf, :now, :now, :idle, :absolute, :ip,
-    :ua)""")
+    idle_expires_at, absolute_expires_at, ip, user_agent, idp_sid, id_token) VALUES (:h, :uid, :csrf, :now, :now, :idle,
+    :absolute, :ip, :ua, :sid, :id_token)""")
+# the ID token is kept for one thing: the hint of the provider's sign-out (never read by an API, never logged)
+HINT = text("SELECT id_token FROM identity_sessions WHERE id_hash = :h")
+BY_SID = text("""SELECT s.id_hash, s.user_id, u.display_name FROM identity_sessions s
+JOIN identity_users u ON u.user_id = s.user_id WHERE s.idp_sid = :sid AND s.revoked_at IS NULL""")
 FIND_USER = text("""SELECT u.user_id, u.display_name, u.active FROM identity_external_identities e
 JOIN identity_users u ON u.user_id = e.user_id
 WHERE e.issuer = :issuer AND e.subject = :subject AND e.revoked_at IS NULL""")  # an unlinked account: nobody
@@ -348,7 +352,8 @@ class OidcSignIn:
             if q.get("error") or not q.get("code"):
                 return await failed(request, "idp_error" if q.get("error") else "code_missing")
             try:
-                claims = await me.oidc.verify(await me.oidc.exchange(q["code"], verifier), nonce=nonce, now=now)
+                id_token = await me.oidc.exchange(q["code"], verifier)
+                claims = await me.oidc.verify(id_token, nonce=nonce, now=now)
             except OidcError as e:
                 return await failed(request, e.reason)
             async with me.app.engine.connect() as c:
@@ -366,7 +371,8 @@ class OidcSignIn:
                 await c.execute(INSERT_SESSION, {
                     "h": digest(session), "uid": user.user_id, "csrf": digest(csrf), "now": now,
                     "idle": min(now + me.config.idle, now + me.config.absolute),
-                    "absolute": now + me.config.absolute, "ip": ip, "ua": (ua or None) and ua[:512]})
+                    "absolute": now + me.config.absolute, "ip": ip, "ua": (ua or None) and ua[:512],
+                    "sid": claims.sid, "id_token": id_token if claims.sid else None})
             await _event("login_succeeded", user_id=user.user_id, user_name=user.display_name, ip=ip)
             res = RedirectResponse(return_to, status_code=302)
             age = int(me.config.absolute.total_seconds())  # the cookies never outlive the absolute expiry
@@ -379,19 +385,61 @@ class OidcSignIn:
         @r.post("/auth/logout", include_in_schema=False)
         async def logout(request: Request) -> Response:
             """With a live session: CSRF required, the session revoked and its Login-as ended. Always: the cookies
-            cleared, 204."""
+            cleared. 204; or 200 `{"end_session_url"}` when the provider signs out too (note identity-provider §7):
+            the page sends the browser there, and the provider ends its own session and tells the other modules."""
             cookie = request.cookies.get(SESSION_COOKIE)
             now = clock().now()
             live = await me._peek(cookie, now) if cookie else None
+            hint: str | None = None
             if live is not None:
                 me._verify_csrf(request, live)
                 async with me.app.engine.begin() as c:
+                    hint = (await c.execute(HINT, {"h": live.id_hash})).scalar()
                     await me._end(c, live.id_hash, now, "logout")
                 await _event("logout", user_id=live.user_id, ip=meta(request)[0])
-            res = Response(status_code=204, headers={"Clear-Site-Data": '"cache"', "Cache-Control": "no-store"})
+            try:
+                end = await me.oidc.end_session_url(hint) if live is not None else None
+            except OidcError:  # the provider cannot be reached: this module's session has ended all the same
+                end = None
+            headers = {"Clear-Site-Data": '"cache"', "Cache-Control": "no-store"}
+            res = JSONResponse({"end_session_url": end}, headers=headers) if end \
+                else Response(status_code=204, headers=headers)
             _clear(res, SESSION_COOKIE, httponly=True, samesite="lax")
             _clear(res, CSRF_COOKIE, httponly=False, samesite="strict")
             return res
+
+        @r.post("/auth/backchannel-logout", include_in_schema=False)
+        async def backchannel_logout(request: Request) -> Response:
+            """The provider, server to server (Back-Channel Logout 1.0): the sessions of the provider session it
+            names end (or, with `sub` alone, every session of that person). No cookie and no CSRF: the signed logout
+            token is the proof. 200, or 400 with nothing ended."""
+            now = clock().now()
+            form = await request.form() if request.headers.get("content-type", "").split(";")[0].strip().lower() \
+                == "application/x-www-form-urlencoded" else {}
+            token = form.get("logout_token") if hasattr(form, "get") else None
+            no_store = {"Cache-Control": "no-store"}
+            try:
+                if not isinstance(token, str) or not token:
+                    raise OidcError("logout_token_missing")
+                sid, sub = await me.oidc.verify_logout(token, now=now)
+            except OidcError as e:
+                await _event("backchannel_logout_refused", ip=meta(request)[0], reason=e.reason)
+                return JSONResponse({"error": "invalid_request"}, status_code=400, headers=no_store)
+            async with me.app.engine.begin() as c:
+                if sid is not None:
+                    rows = (await c.execute(BY_SID, {"sid": sid})).all()
+                    for row in rows:
+                        await me._end(c, row.id_hash, now, "provider_signed_out")
+                    for uid in {(row.user_id, row.display_name) for row in rows}:
+                        await _event("sessions_revoked", user_id=uid[0], user_name=uid[1],
+                                     reason="provider_signed_out",
+                                     sessions=sum(1 for row in rows if row.user_id == uid[0]))
+                else:
+                    user = (await c.execute(FIND_USER, {"issuer": me.oidc.settings.issuer,
+                                                        "subject": sub})).one_or_none()
+                    if user is not None:
+                        await revoke_sessions(c, user.user_id, "provider_signed_out", target_name=user.display_name)
+            return Response(status_code=200, headers=no_store)
 
         @r.get("/auth/failed", include_in_schema=False)
         async def failed_page(cid: str = "") -> HTMLResponse:

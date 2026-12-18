@@ -59,6 +59,26 @@ describe('the clients', () => {
     await expect(signOut(again, '/auth', () => COOKIES)).rejects.toThrow('offline')
     expect(again.get()).toBe('left')
   })
+
+  it("signing out goes on to the provider's sign-out when the server names it, and only to an https URL", async () => {
+    const end = 'https://idp.test/idp/end_session?client_id=demo&id_token_hint=h'
+    const f = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(reply(200, { end_session_url: end }))
+    const go = vi.fn()
+    const store = createSessionStore('signed_in')
+    await signOut(store, '/auth', () => COOKIES, go)
+    expect(go).toHaveBeenCalledWith(end)  // admit
+    expect(store.get()).toBe('left')
+    for (const body of [{ end_session_url: 'javascript:alert(1)' }, { end_session_url: 'http://idp.test/x' }, {}]) {
+      f.mockResolvedValueOnce(reply(200, body))
+      const other = vi.fn()
+      await signOut(createSessionStore('signed_in'), '/auth', () => COOKIES, other)
+      expect(other).not.toHaveBeenCalled()  // deny: nothing else is followed
+    }
+    f.mockResolvedValueOnce(reply(204))
+    const none = vi.fn()
+    await signOut(createSessionStore('signed_in'), '/auth', () => COOKIES, none)
+    expect(none).not.toHaveBeenCalled()  // a 204: the page's own "You signed out"
+  })
 })
 
 describe('the screens', () => {

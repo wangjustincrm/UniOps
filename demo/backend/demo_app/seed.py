@@ -85,6 +85,10 @@ UPGRADE = [
     "(issuer, subject) WHERE revoked_at IS NULL",
     # identity provider: a code that is used twice ends the session it opened (dbd7b9b25)
     "ALTER TABLE identity_provider_codes ADD COLUMN IF NOT EXISTS reused_at timestamptz",
+    # slice 3: a module session knows its provider session (back-channel logout) and keeps the sign-out hint
+    "ALTER TABLE identity_sessions ADD COLUMN IF NOT EXISTS idp_sid varchar(64)",
+    "ALTER TABLE identity_sessions ADD COLUMN IF NOT EXISTS id_token text",
+    "CREATE INDEX IF NOT EXISTS ix_identity_sessions_idp_sid ON identity_sessions (idp_sid)",
 ]
 
 

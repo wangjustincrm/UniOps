@@ -563,6 +563,27 @@ start, with a message that names the variable. The values in effect are in the s
     `LOGOUT_TIMEOUT_SECONDS`.
 - **For slice 5 (key rotation):** `/end_session` checks a hint with the current key only. After a rotation, a hint
   signed by the previous key would get the 400 page: check it against every published key.
+- **In the sign-out request, only its own:** `/end_session` sends only the messages of the session it just ended
+  (`deliver(sids=)`); anyone else's backlog is the loop's (co, 164dc069d review).
+
+### 17.3 The base's side (`OidcSignIn`, `OidcClient`)
+
+- **The module session knows its provider session:** `identity_sessions.idp_sid` (the ID token's `sid`) and
+  `identity_sessions.id_token`, the hint of the provider's sign-out. The token stays server-side: no API read, audit
+  detail or export carries it (the sessions read has its own schema; a test pins it). The ID token carries `sub` alone
+  of the person's claims (34dd91965). Old databases: the demo's UPGRADE adds both columns and the index.
+- **Sign out:** `POST /auth/logout` ends the module's session as before. When the provider has an
+  `end_session_endpoint`, it answers 200 `{"end_session_url"}` (`client_id`, the hint, `post_logout_redirect_uri`
+  when configured in `OidcSettings`); otherwise 204 as before. base-ui's `signOut` goes there (an https URL only).
+  The provider ends its session at once (the hint is this browser's), tells the other modules, and sends the browser
+  back to the registered page.
+- **`POST /auth/backchannel-logout`:** no cookie and no CSRF; the logout token is the proof. It is verified like an ID
+  token (the issuer's keys, `iss`, `aud`, `iat`, `exp` when given, the leeway), with `typ` `logout+jwt` when given,
+  the logout event, and no nonce. With `sid`: that provider session's module sessions end (`provider_signed_out`,
+  their Login-as with them). With `sub` alone: every session of that person. 200; a refused token is 400 and
+  `backchannel_logout_refused`, and nothing ends.
+- **Limit:** a `jti` is not remembered. A replayed token ends sessions that have already ended, which changes
+  nothing.
 
 ## 14. Questions (my recommendation first)
 

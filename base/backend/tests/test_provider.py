@@ -92,13 +92,14 @@ def client(**kw) -> ProviderClient:
 
 
 @contextlib.asynccontextmanager
-async def make_stack(*, mailer=None, environ=ON, modules_identity=identity.MODULE, clients=None, **settings):
+async def make_stack(*, mailer=None, environ=ON, modules_identity=identity.MODULE, clients=None, post_logout=None,
+                     **settings):
     """The provider, the base's sign-in through it, and the people with passwords (cal alone has an e-mail)."""
     clock = FixedClock(T0)
     use_clock(clock)
     transport = _LateASGI()
     oidc = OidcClient(OidcSettings(issuer=ISSUER, client_id=CLIENT_ID, client_secret=CLIENT_SECRET,
-                                   redirect_uri=CALLBACK), transport=transport)
+                                   redirect_uri=CALLBACK, post_logout_redirect_uri=post_logout), transport=transport)
     sign_in = OidcSignIn(oidc, base_url=BASE)
     provider = IdentityProvider(ProviderSettings(issuer=ISSUER, clients=clients or (client(),), key=KEY,
                                                    mailer=mailer, **settings))
@@ -955,7 +956,8 @@ async def test_after_signing_out_the_page_s_sign_in_again_asks_for_the_password_
         r = await submit(http, await http.get(r.headers["location"]), "cal", PASSWORD["cal"])
         assert (await http.get(r.headers["location"])).status_code == 302
         csrf = http.cookies.get("__Host-csrf")
-        assert (await http.post("/auth/logout", headers={"Origin": BASE, "X-CSRF-Token": csrf})).status_code == 204
+        out = await http.post("/auth/logout", headers={"Origin": BASE, "X-CSRF-Token": csrf})
+        assert out.status_code == 200 and out.json()["end_session_url"]  # not followed here: the provider lives on
         first = http.cookies.get(IDP_COOKIE)
         r = await http.get((await http.get("/auth/login")).headers["location"])
         assert r.headers["location"].startswith(CALLBACK)  # without prompt: the provider's session answers at once

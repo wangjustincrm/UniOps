@@ -110,6 +110,7 @@ WORDS = {
     "impersonation_ended": "{who}'s Login-as as {target} ended ({cause})",
     "sign_in_account_linked": "{who} linked an account at {issuer} to {target}",
     "sign_in_account_unlinked": "{who} unlinked an account at {issuer} from {target}",
+    "backchannel_logout_refused": "a sign-out message said to come from the identity provider was refused: {reason}",
 }
 # The identity provider's reason codes (docs/design/identity-provider.md §9) in words; any other reason (a person's
 # own words, a code not listed) is shown as it is
@@ -131,6 +132,18 @@ REASONS = {
     "wrong_secret": "the client's secret is wrong",
     "code_reused": "an authorization code was used twice",
     "signed_out": "signed out",
+    "provider_signed_out": "signed out at the identity provider",
+    "logout_token_missing": "it carried no logout token",
+    "logout_token_malformed": "the logout token is not a token",
+    "logout_token_algorithm": "the logout token's algorithm is not accepted",
+    "logout_token_type": "the token is not a logout token",
+    "logout_token_invalid": "the logout token's signature, issuer or audience is wrong",
+    "logout_token_not_yet_valid": "the logout token is dated in the future",
+    "logout_token_expired": "the logout token has expired",
+    "logout_token_event": "the token does not say it is a logout",
+    "logout_token_nonce": "the logout token carries a nonce",
+    "logout_token_names_nobody": "the logout token names no session and no person",
+    "token_key_unknown": "the token was signed with a key the provider does not publish",
     # OAuth's own error codes, from the authorization request
     "invalid_request": "the sign-in request was malformed",
     "unauthorized_client": "the client may not ask for this",

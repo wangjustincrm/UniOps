@@ -245,10 +245,14 @@ class SignInSession(IdentityBase):
     ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
     user_agent: Mapped[str | None] = mapped_column(String(512), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    # logout | rotated | user_deactivated | signed_out_everywhere
+    # logout | rotated | user_deactivated | signed_out_everywhere | provider_signed_out
     revoked_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
     impersonation_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True),
                                                                ForeignKey("identity_impersonations.id"), nullable=True)
+    # the provider session it came from (its back-channel logout names it), and the ID token kept only as the hint of
+    # the provider's sign-out: server-side, never read by an API, an audit detail or an export
+    idp_sid: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    id_token: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class DataRule(Revocable, Audited, IdentityBase):
