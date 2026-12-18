@@ -255,12 +255,21 @@ def test_two_runners_at_once_give_one_adopt_and_the_second_finds_the_head():
 async def test_start_up_refuses_a_chain_behind_or_unknown_and_admits_the_head_or_no_version_table():
     from sqlalchemy.ext.asyncio import create_async_engine
     from uniops_base.db import CONNECT_ARGS
+    from uniops_base import schema_check
     from uniops_base.schema_check import check_heads
     with scratch_db() as url:
         engine = create_async_engine(url.replace("+psycopg2", "+asyncpg"), connect_args=CONNECT_ARGS)
         try:
             create_all(url)
-            await check_heads(engine, CHAINS)  # admit: no version table (create_all): the column check only
+            await check_heads(engine, CHAINS)  # admit, the tests' switch off: no version table, the column check only
+            schema_check.REQUIRE_VERSIONS = True
+            try:
+                with pytest.raises(SchemaOutOfDate, match=r"base: its migrations never ran \(no alembic_version_base\)"):
+                    await check_heads(engine, CHAINS)  # deny: on (the default), a chain that never ran refuses
+                runner.migrate(url, CHAINS)
+                await check_heads(engine, CHAINS)  # admit: migrated
+            finally:
+                schema_check.REQUIRE_VERSIONS = False
             runner.migrate(url, CHAINS)
             await check_heads(engine, CHAINS)  # admit: at the head
             run(url, "UPDATE alembic_version_base SET version_num = 'base99_newer'")

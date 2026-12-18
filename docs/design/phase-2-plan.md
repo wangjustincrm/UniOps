@@ -60,6 +60,24 @@ Needed by VMS, not by Sales: (a) public routes, (c) QR and one-time tokens.
 | L3: masked-but-visible rows | **Maybe**: Sales' customer reveal masks fields, not rows. Check when Customers moves. |
 | Unlock in the provider; Role screen Compare/Clone; matrix filters; narrow layout polish; UX review items; L1, L4; the listed limits | No. |
 
+## Demo v1 (the user's "go ahead", 2026-12-18; not a push approval)
+
+The base and the demo stay apart from Sales until this is done; Sales adopts the base after it (sales-on-base.md).
+Each item is reviewed and checked in a browser.
+
+- Migrations (gap 1, built: f4995f24a, e8a68e94f) and `REQUIRE_VERSIONS` (a chain whose migrations never ran refuses
+  to start).
+- Gaps 2–9 and 11: e-mail, notification rules, tasks, connections, SFTP, file register and run log with Health,
+  record files (with the field-access row for files), PDF.
+- When a person's e-mail address changes, mail the old address (a mail kind of its own).
+- Totals over a hidden money field, with the charts and totals work.
+
+Out of v1: gap 17 (EPMS users), P1.3 slice 6, VMS, Workflow, charts on ECharts.
+
+Parity notes, the same in Sales (kept as they are, to look at together later): with a mouse, pointing expands a column
+header, so a click on a collapsed mark acts at once (the "only expands" rule is a touch tap's); a searched column's
+"Edit search" mark is a second Tab stop in its header.
+
 ## 4. Proposed order
 
 1. **Decide Q1 (people) and Q2 (migrations)**: no code before.

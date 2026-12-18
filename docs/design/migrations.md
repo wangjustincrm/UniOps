@@ -43,8 +43,9 @@ seed's guard (a database ending in `_demo` or `_test`) stays the demo's, before 
 `BaseApp` checks, before the first request: every module's tables have their columns (`schema_check.check`; a
 module with chains is checked by its chains' tables, so the provider's tables are checked only where its chain is
 mounted), and each chain's version table is at the code's head (`schema_check.check_heads`). Behind, or at a
-revision the code does not know (migrated by newer code), refuses to start. A chain with no version table (tables
-made by `create_all`, as the base's own tests do) is checked by its columns only.
+revision the code does not know (migrated by newer code), refuses to start; so does a chain with no version table
+("its migrations never ran"), while `schema_check.REQUIRE_VERSIONS` is on (the default). The base's own tests, which
+make their tables with `create_all`, turn it off in their conftest; such a chain is then checked by its columns only.
 
 ## 4. The mixin rule
 

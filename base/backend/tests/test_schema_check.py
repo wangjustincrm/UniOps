@@ -49,3 +49,27 @@ async def test_identity_s_tables_are_checked(identity_tables, clean):  # noqa: F
     app = build()
     assert any("identity_users" in md.tables for md in app.schema_tables())
     await app.engine.dispose()
+
+
+async def test_with_the_switch_on_a_module_whose_chain_never_ran_refuses_to_start(identity_tables, clean):  # noqa: F811
+    """REQUIRE_VERSIONS (the default outside the base's tests): identity's tables are here (create_all) but its chain
+    has no version table, so the application refuses, naming the chain."""
+    from uniops_base import schema_check
+    app = build(modules=[IDENTITY])
+    app.schema_advice = "Run the migrations."
+    api = app.create()
+    schema_check.REQUIRE_VERSIONS = True
+    try:
+        async with app.engine.connect() as c:
+            assert (await c.execute(sa.text("SELECT to_regclass('alembic_version_base')"))).scalar() is None
+        with pytest.raises(SchemaOutOfDate, match=r"base: its migrations never ran \(no alembic_version_base\), "
+                                                  r"code at base01_identity\. Run the migrations\."):  # deny
+            async with api.router.lifespan_context(api):
+                pass
+        schema_check.REQUIRE_VERSIONS = False
+        api = app.create()
+        async with api.router.lifespan_context(api):  # admit: the tests' switch off, the columns match
+            pass
+    finally:
+        schema_check.REQUIRE_VERSIONS = False
+        await app.engine.dispose()

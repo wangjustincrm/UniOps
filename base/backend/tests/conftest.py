@@ -39,6 +39,10 @@ _data_filter.MISSING.mode = {"refuse": _data_filter.REFUSE, "allow": _data_filte
     os.getenv("BASE_TEST_DATA_SCOPE", "").lower(), _data_filter.WARN)
 # A restricted record table read through Core (no criterion reaches it): always refused in the tests.
 _data_filter.CORE_BYPASS.mode = _data_filter.REFUSE
+# The tests make their tables with create_all: a chain without its version table is checked by its columns only
+# (test_migrations turns it back on to prove the refusal).
+from uniops_base import schema_check as _schema_check  # noqa: E402
+_schema_check.REQUIRE_VERSIONS = False
 
 # A disposable database only (scripts/test.sh): the schema is dropped below, so a name not ending in _test is refused.
 ASYNC_URL = os.environ.get("BASE_TEST_DATABASE_URL", "")

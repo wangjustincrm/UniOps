@@ -4,8 +4,10 @@ request that touches it (a sign-in that could never finish). So the application 
 missing table and column. What to do about it is the hosting application's `advice`.
 
 With the migration chains (phase-2 gap 1), `check_heads` also refuses a database whose chain is behind the code's head
-(not migrated) or at a revision the code does not know (migrated by newer code). A chain without its version table
-(tables made by `create_all`, as the tests do) is checked by its columns only."""
+(not migrated) or at a revision the code does not know (migrated by newer code), and one whose chain has no version
+table at all ("its migrations never ran"). `REQUIRE_VERSIONS` (on by default) is that last rule: the base's own tests,
+which make their tables with `create_all`, turn it off in their conftest; such a chain is then checked by its columns
+only."""
 from __future__ import annotations
 
 from collections.abc import Iterable
@@ -16,6 +18,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 _COLUMNS = text("""SELECT table_name, column_name FROM information_schema.columns
 WHERE table_schema = current_schema()""")
+
+
+# Off only where tables are made by create_all on purpose (the base's tests): a chain with no version table refuses.
+REQUIRE_VERSIONS = True
 
 
 class SchemaOutOfDate(RuntimeError):
@@ -55,6 +61,9 @@ async def behind(engine: AsyncEngine, chains: Iterable[Any]) -> list[str]:
     async with engine.connect() as c:
         for chain in chains:
             if (await c.execute(text("SELECT to_regclass(:t)"), {"t": chain.version_table})).scalar() is None:
+                if REQUIRE_VERSIONS:
+                    out.append(f"{chain.name}: its migrations never ran (no {chain.version_table}), code at "
+                               f"{runner.head(chain)}")
                 continue
             have = (await c.execute(text(f'SELECT version_num FROM "{chain.version_table}"'))).scalars().all()
             want = runner.head(chain)
@@ -72,4 +81,4 @@ async def check_heads(engine: AsyncEngine, chains: Iterable[Any], advice: str | 
                               + (f". {advice}" if advice else ". Run the migrations before starting."))
 
 
-__all__ = ["SchemaOutOfDate", "behind", "check", "check_heads", "missing"]
+__all__ = ["REQUIRE_VERSIONS", "SchemaOutOfDate", "behind", "check", "check_heads", "missing"]
