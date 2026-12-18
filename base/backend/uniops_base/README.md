@@ -99,11 +99,12 @@ Moved out to `app/integrations/` (STEP 1, 2026-10-29): `sftp` and `email` (proto
 
 ## Third-party dependencies
 
-SQLAlchemy (asyncio), asyncpg, pydantic, FastAPI, asyncssh (SFTP, `uniops_base/sftp.py`). httpx (HTTP APIs) and aiosmtplib (email) come with their gateways.
+SQLAlchemy (asyncio), asyncpg, pydantic, FastAPI, asyncssh (SFTP, `uniops_base/sftp.py`), reportlab (PDF, `uniops_base/pdf.py`). httpx (HTTP APIs) and aiosmtplib (email) come with their gateways.
 
 ## Deployment notes
 
 - **SFTP needs a local user name.** asyncssh asks `getpass` for the local user before it connects. A container that runs as a numeric uid with no passwd entry and no `LOGNAME`/`USER` fails every connection. Set `LOGNAME` (any name) in the service's environment, or run as a user that exists in the image.
+- **PDF needs a CJK font for Chinese text.** Helvetica has no Chinese glyphs: without the font, Chinese prints as boxes or blanks, and the service logs once: `PDF: no CJK font at <path>; Chinese text will not print`. Set `PDF_CJK_FONT` to a TrueType file (WenQuanYi Zen Hei, `.ttc`), or install `fonts-wqy-zenhei` in the image (the Debian path is the fallback). `scripts/cjk_font.sh` fetches it for tests and the demo into the git-ignored `.fonts/`. The font is GPLv2 with the font embedding exception, so embedding it in a PDF is fine.
 
 ## Tests
 

@@ -9,6 +9,7 @@ import {
 } from '@uniops/base-ui'
 import type { GallerySection } from '../types'
 import { Sample } from '../Sample'
+import { api } from '../../api'
 
 // Synthetic data only: nothing here calls a server. An "action" is a promise that settles after a short delay.
 const wait = (ms = 900) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -41,6 +42,11 @@ const NOTE_SOURCE: FileSource = {
     const text = 'Packing note\nOrder: SO-10481\nCustomer: Lakeside Dairy Co.\nCartons: 12\nPallet: 1 (shrink-wrapped)\n'
     return { blob: new Blob([text], { type: 'text/plain' }), name: 'packing-note-SO-10481.txt', type: 'text/plain' }
   },
+}
+// A real PDF from the server: the base's document layout (uniops_base/pdf.py) on made-up data (demo_app/samples.py).
+const DOCUMENT_SOURCE: FileSource = {
+  key: 'sample-document', title: 'Sample purchase order (PDF)',
+  load: () => api.file('/samples/document.pdf', 'sample-document.pdf'),
 }
 const MISSING_SOURCE: FileSource = {
   key: 'missing', title: 'Invoice INV-2207',
@@ -364,6 +370,7 @@ function ViewFileButtons() {
     <Cluster>
       <ViewFileButton source={ORDERS_SOURCE}>December orders</ViewFileButton>
       <ViewFileButton source={NOTE_SOURCE}>Packing note</ViewFileButton>
+      <ViewFileButton source={DOCUMENT_SOURCE} data-sample-pdf>Sample purchase order (PDF)</ViewFileButton>
     </Cluster>
   )
 }
@@ -447,7 +454,7 @@ export const actions: GallerySection = {
       <Sample name="DownloadButton" use="A file to save: an ActionButton with the download icon; a failure says Download failed">
         <DownloadButtons />
       </Sample>
-      <Sample name="ViewFileButton" use="A file's button that opens it in the viewer (look first, then Download or Print)">
+      <Sample name="ViewFileButton" use="A file's button that opens it in the viewer (look first, then Download or Print). The purchase order is a real PDF from the server: the base's document layout (logo header, cards, a table that runs onto a second page with its head repeated, totals, Page n of m, Chinese text in an embedded font, every value escaped) on made-up data">
         <ViewFileButtons />
       </Sample>
       <Sample name="FileViewer" use="The viewer itself, opened from code: a PDF, an image or text, with Download and Print">

@@ -221,8 +221,10 @@ up() {
     # DEV ONLY: the dev header (no password); X-Demo-Client-IP counts with it (the page's network picker)
     who=(-e DEMO_DEV_IDENTITY=1)
   fi
+  bash "$BASE/scripts/cjk_font.sh" >/dev/null   # the PDF's CJK font (fetched once into the base's .fonts/)
   docker run -d --name "$API" --network "$NET" --user "$(id -u):$(id -g)" -p "127.0.0.1:$API_PORT:8000" \
     -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PIP_NO_CACHE_DIR=1 -e DEMO_DATABASE_URL "${who[@]}" \
+    -e PDF_CJK_FONT=/base/.fonts/wqy-zenhei.ttc \
     -e NETWORK_ZONES -e TRUSTED_PROXIES -e IDENTITY_IMPERSONATION=1 \
     -e PYTHONPATH=/base:/work -v "$BASE:/base:ro" -v "$HERE/backend:/work" -w /work \
     python:3.12-slim bash scripts/in_container.sh --serve >/dev/null

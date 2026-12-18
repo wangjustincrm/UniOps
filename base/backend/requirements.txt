@@ -20,3 +20,5 @@ bcrypt==5.1.0
 aiosmtplib==3.0.2
 # SFTP (phase 2 gap 6, uniops_base/sftp.py): the real gateway
 asyncssh==2.18.0
+# PDF (phase 2 gap 9, uniops_base/pdf.py): documents
+reportlab==4.2.5

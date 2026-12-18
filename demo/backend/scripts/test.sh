@@ -19,7 +19,9 @@ docker run -d --name "$PG" --network "$ID" -e POSTGRES_PASSWORD -e POSTGRES_DB=d
   --tmpfs /var/lib/postgresql/data:rw postgres:15 -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null
 timeout 90 bash -c "until docker exec '$PG' pg_isready -h 127.0.0.1 -U postgres -d demo_test -q; do sleep 0.5; done"
 export DEMO_DATABASE_URL="postgresql+asyncpg://postgres:${PGPASS}@${PG}:5432/demo_test"
+bash "$BASE/scripts/cjk_font.sh" >/dev/null   # the PDF's CJK font (fetched once into the base's .fonts/)
 docker run --rm --name "$PY" --network "$ID" --user "$(id -u):$(id -g)" \
+  -e PDF_CJK_FONT=/base/.fonts/wqy-zenhei.ttc \
   -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PIP_NO_CACHE_DIR=1 -e DEMO_DATABASE_URL -e DEMO_DEV_IDENTITY=1 \
   -e NETWORK_ZONES="intranet=10.10.0.0/16" -e IDENTITY_IMPERSONATION=1 \
   -e PYTHONPATH=/base:/work -v "$BASE:/base:ro" -v "$HERE:/work" -w /work python:3.12-slim bash scripts/in_container.sh "$@"

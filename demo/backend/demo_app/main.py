@@ -45,6 +45,7 @@ from demo_app.lists import ContactsByUnit, DemoTableSettings, DemoViews
 from demo_app.migrations import DEMO as DEMO_CHAIN
 from demo_app import provider as demo_provider
 from demo_app.outbox import DevOutbox
+from demo_app import samples
 
 # identity administered only from the intranet (a module floor: every identity key), with the provider's Unlock (the
 # demo always has the provider's tables; under the dev header nobody is ever locked, so there is just nothing to end)
@@ -57,6 +58,8 @@ MODULES = [with_provider(replace(identity.MODULE, zones=("intranet",))), CONTACT
                                                 lambda a: table_settings_router(DemoTableSettings, uow=a.get_uow),
                                                 lambda a: rollup_router(ContactsByUnit, uow=a.get_uow,
                                                                         prefix="/rollups/contacts-by-unit"))),
+           # the gallery's samples (demo_app/samples.py): a PDF built from made-up data, no table read
+           ModuleDef(name="samples", app_routers=(samples.router,)),
            # the demo's own migration chain (base and provider: identity.MODULE and with_provider): checked at start-up
            ModuleDef(name="demo_tables", chains=(DEMO_CHAIN,))]
 
