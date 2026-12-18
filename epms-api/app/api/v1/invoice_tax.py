@@ -1,7 +1,8 @@
 """Invoice tax lines — line-level GST/HST/PST/QST split (Phase 0-B2).
 
 PUT replaces the full set and derives the header: invoice.tax_amount = Σ lines,
-total_amount = amount + tax_amount.
+total_amount = amount + tax_amount. An empty set leaves the invoice uncoded and
+keeps its header tax (INV-EDIT-003, INV-006; ISS-0440).
 
 Permissions follow the EPMS Access Control Matrix (same gate as invoice
 editing: `invoice_upload`), NOT hardcoded roles — matrix toggles are the
@@ -104,11 +105,21 @@ async def replace_tax_lines(
         if ln.tax_amount < 0:
             raise HTTPException(status_code=422, detail="tax_amount cannot be negative")
 
+    # ISS-0440 / INV-EDIT-003, INV-006: the header tax is the sum of the lines
+    # only while the invoice has lines. Saving no lines leaves the invoice
+    # uncoded and keeps its header tax (the panel says so before the save); it
+    # used to become 0.00 and Finance AP followed.
+    new_tax = (sum((ln.tax_amount for ln in body), Decimal("0")) if body
+               else inv.tax_amount)
+
     # ISS-0435 / INV-EDIT-012: while a live PA lists the invoice its tax cannot
     # change, the same rule Edit applies (ISS-0125). Re-sending the saved lines
-    # unchanged is not a change.
+    # unchanged is not a change — but a header tax that would move is, also
+    # on an uncoded invoice that has no lines before or after (ISS-0440).
     held_by = await invoice_crud._invoice_referenced_by_active_pa(db, inv.id)
-    if held_by is not None and _as_rows(body) != _as_rows(await _lines_of(db, invoice_id)):
+    if held_by is not None and (
+            _as_rows(body) != _as_rows(await _lines_of(db, invoice_id))
+            or Decimal(str(new_tax)) != Decimal(str(inv.tax_amount))):
         raise HTTPException(
             status_code=409,
             detail=(f"Payment Application {held_by.pa_number} ({held_by.status}) pays this "
@@ -130,8 +141,8 @@ async def replace_tax_lines(
         )
         for i, ln in enumerate(body)
     ])
-    # tax lines are the source of truth — derive the header
-    inv.tax_amount = sum((ln.tax_amount for ln in body), Decimal("0"))
+    # tax lines are the source of truth — derive the header (kept when none)
+    inv.tax_amount = new_tax
     inv.total_amount = inv.amount + inv.tax_amount
     await db.flush()
 
