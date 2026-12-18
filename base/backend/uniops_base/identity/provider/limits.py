@@ -21,6 +21,9 @@ records.
 | LOGOUT_TRIES                 | 10      | 1 – 100        | tries to send a module its back-channel logout (§7)   |
 | LOGOUT_RETRY_SECONDS         | 30      | 5 – 3600       | the wait between two tries                            |
 | LOGOUT_TIMEOUT_SECONDS       | 5       | 1 – 60         | how long one try waits for the module's answer        |
+| PASSWORD_MIN_LENGTH          | 8       | 8 – 64         | characters a new password needs (as today)            |
+| PASSWORD_EXPIRY_DAYS         | 0       | 0 – 3650       | a password older than this must be changed (0: never) |
+| PASSWORD_CHANGE_SECONDS      | 600     | 60 – 3600      | how long the "choose a new password" page works       |
 """
 from __future__ import annotations
 
@@ -46,6 +49,9 @@ _SPEC: dict[str, tuple[str, int, int]] = {
     "logout_tries": ("LOGOUT_TRIES", 1, 100),
     "logout_retry": ("LOGOUT_RETRY_SECONDS", 5, 3600),
     "logout_timeout": ("LOGOUT_TIMEOUT_SECONDS", 1, 60),
+    "password_min_length": ("PASSWORD_MIN_LENGTH", 8, 64),
+    "password_expiry_days": ("PASSWORD_EXPIRY_DAYS", 0, 3650),
+    "password_change_ttl": ("PASSWORD_CHANGE_SECONDS", 60, 3600),
 }
 _NAMES = re.compile(r"\b(" + "|".join(sorted((s[0] for s in _SPEC.values()), key=len, reverse=True)) + r")\b")
 
@@ -66,6 +72,9 @@ class ProviderLimits:
     logout_tries: int = 10
     logout_retry: timedelta = timedelta(seconds=30)
     logout_timeout: timedelta = timedelta(seconds=5)
+    password_min_length: int = 8
+    password_expiry_days: int = 0
+    password_change_ttl: timedelta = timedelta(minutes=10)
 
     def __post_init__(self) -> None:
         problems = [f"{_SPEC[k][0]} must be a whole number from {lo} to {hi}{' (seconds)' if self._time(k) else ''}"

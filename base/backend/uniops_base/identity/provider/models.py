@@ -137,6 +137,20 @@ class ProviderChallenge(IdentityBase):
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class ProviderPasswordStep(IdentityBase):
+    """After the password (and the code), when the password must be changed (§5.1): the sign-in waits here, behind
+    the browser's `__Host-idp-pw` cookie (its SHA-256 is the key), until a new password is chosen."""
+    __tablename__ = "identity_provider_password_steps"
+    id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("identity_users.user_id"), nullable=False)
+    client_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    authorize: Mapped[str] = mapped_column(String(4000), nullable=False)  # the client's request, as kept at the sign-in
+    amr: Mapped[list[str]] = mapped_column(ARRAY(String(20)), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class ProviderSessionClient(IdentityBase):
     """Which modules got a sign-in from a provider session (written at /token): the ones its end tells (§7)."""
     __tablename__ = "identity_provider_session_clients"

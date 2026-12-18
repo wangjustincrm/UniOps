@@ -53,6 +53,7 @@ from uniops_base.identity.provider.oauth import (SCOPES, HookContext, IssuedCode
 from uniops_base.identity.provider.limits import ProviderLimits
 from uniops_base.identity.provider.logout import Logout
 from uniops_base.identity.provider.mail import Mailer
+from uniops_base.identity.provider.password import PasswordStep
 from uniops_base.identity.provider.second_step import SecondStep
 from uniops_base.identity.sign_in import _event, client_ip, digest, new_token, on_revoke_all, origin_of
 from uniops_base.network import network_of
@@ -188,6 +189,7 @@ class IdentityProvider:
         origins = sorted({o for c in settings.clients for u in c.redirect_uris if (o := origin_of(u))})
         self.form_action = " ".join(["'self'", *origins])
         self.second_step = SecondStep(self)
+        self.password = PasswordStep(self)
         self.logout = Logout(self)
 
     def bind(self, app: BaseApp) -> None:
@@ -376,9 +378,19 @@ class IdentityProvider:
     # the routes ────────────────────────────────────────────────────────────────────────────────────────────────────
 
     async def _open(self, request: Request, params: dict[str, str], user_id: Any, person: Person, client_id: str,
-                    now: datetime, ip: str | None, amr: tuple[str, ...], *, rehashed: str | None = None) -> Response:
+                    now: datetime, ip: str | None, amr: tuple[str, ...], *, rehashed: str | None = None,
+                    checked: bool = False) -> Response:
         """The sign-in worked (the password, and the code where the second step is on): the provider session, then the
-        client's request answered."""
+        client's request answered. First, unless `checked`, a password that must change asks for a new one (§5.1)."""
+        if not checked:
+            if rehashed is not None:  # the new hash is kept even when the person stops at the next page
+                async with self.app.engine.begin() as c:
+                    await c.execute(_REHASH, {"h": rehashed, "uid": user_id})
+                rehashed = None
+            why = await self.password.needed(user_id, person, now, ip)
+            client = self.clients.get(client_id)
+            if why is not None and client is not None:
+                return await self.password.start(user_id, client, params, amr, now, why)
         cookie_value, sid, cfg = new_token(), new_token(), self.settings.limits
         async with self.app.engine.begin() as c:
             await c.execute(_CLEAR_FAILURES, {"key": f"user:{user_id}"})  # a sign-in that works starts the count again
@@ -609,6 +621,7 @@ class IdentityProvider:
 
         r.add_api_route("/userinfo", userinfo, methods=["GET", "POST"], include_in_schema=False)
         me.second_step.routes(r)  # /code, /code/resend (second_step.py)
+        me.password.routes(r)  # /password (password.py)
         me.logout.routes(r)  # /end_session, /end_session/confirm (logout.py)
         return r
 

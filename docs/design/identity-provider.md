@@ -622,6 +622,29 @@ start, with a message that names the variable. The values in effect are in the s
     again" asks for the password.
   - The confirm page's "Stay signed in" goes back still signed in; its Sign out ends both sessions.
 
+## 18. Slice 4 as it is built
+
+### 18.1 "Must change" and expiry (`password.py`)
+
+- After the password, and after the code where the second step is on, the provider reads the person's credential
+  before it opens the session:
+  - **`must_change`** (an administrator or an import set it), or
+  - **a password older than `PASSWORD_EXPIRY_DAYS`**: this first sets `must_change`, as today, and writes
+    `idp_password_expired`.
+- Either way the sign-in waits in `identity_provider_password_steps`, behind the `__Host-idp-pw` cookie (HttpOnly,
+  SameSite=Strict). The table keeps only the cookie's SHA-256. The step lasts `PASSWORD_CHANGE_SECONDS` (10 min) and
+  works once.
+- The page "Choose a new password" asks for it twice. Refusals, in words, keep the person on the same step:
+  - fewer than `PASSWORD_MIN_LENGTH` characters (8, as today);
+  - more than 72 bytes (refused, never cut);
+  - the two passwords are not the same.
+- Saving clears `must_change`, sets `changed_at`, writes `idp_password_changed`, then opens the session with the same
+  `amr` (`pwd`, or `pwd`+`mfa`). A person deactivated in the meantime gets "This sign-in has ended".
+- **Differs from today:** the expiry is a setting (`<PREFIX>IDP_PASSWORD_EXPIRY_DAYS`, 0 = never). Today it is
+  `CompanyConfig.password_expiry_days` in the EPMS database. The provider reads nothing from EPMS, and the base has no
+  company settings page, so the setting goes with the other limits. For the user: say if expiry should instead be
+  editable in a page.
+
 ## 14. Questions (my recommendation first)
 
 - **Q1. Library?** **Authlib's provider parts, after a short spike**, with our own on PyJWT as the fallback (said

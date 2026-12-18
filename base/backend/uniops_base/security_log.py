@@ -104,6 +104,8 @@ WORDS = {
     "idp_session_ended": "{who}'s identity provider session ended: {cause}",
     "idp_backchannel_failed": "the identity provider could not tell {client} that {who}'s session ended ({cause}), "
                               "after {tries} tries: {reason}",
+    "idp_password_expired": "{who}'s password expired: a new one is asked for at sign-in",
+    "idp_password_changed": "{who} chose a new password",
     "logout": "{who} signed out",
     "sessions_revoked": "{who}: {sessions} session(s) ended ({reason})",
     "impersonation_started": "{who} logged in as {target}: {reason}",

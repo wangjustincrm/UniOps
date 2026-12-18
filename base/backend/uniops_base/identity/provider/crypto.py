@@ -47,6 +47,17 @@ def hash_password(password: str, *, rounds: int | None = None) -> str:
     return bcrypt.hashpw(_bytes(password), bcrypt.gensalt(rounds or BCRYPT_ROUNDS)).decode("ascii")
 
 
+def new_password_problem(password: str, min_length: int) -> str | None:
+    """Why a password cannot be SET, in plain words (None: it can). Over 72 bytes is refused rather than cut: bcrypt
+    would read only its start (note §5.1). Verifying still cuts, so imported hashes keep working."""
+    if len(password) < min_length:
+        return f"The password needs at least {min_length} characters."
+    if len(password.encode("utf-8")) > _MAX_BYTES:
+        return ("The password is too long: at most 72 bytes (fewer characters when it has accents, other alphabets "
+                "or symbols).")
+    return None
+
+
 def verify_password(password: str, password_hash: str | None) -> bool:
     """True when the password matches; with no hash (nobody, or no password set) a dummy check runs and says False.
     Blocking (bcrypt's whole cost): an async caller runs it with `asyncio.to_thread`, as hash_password."""
