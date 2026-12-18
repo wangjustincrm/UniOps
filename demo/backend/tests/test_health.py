@@ -10,12 +10,12 @@ from uniops_base.actors import SYSTEM_ACTOR
 from demo_app.seed import seed
 
 URL = os.environ["DEMO_DATABASE_URL"]  # the disposable *_test database (conftest refuses any other)
-INTRANET = "10.10.1.5"  # placeholder (scripts/test.sh: NETWORK_ZONES=intranet=10.10.0.0/16)
+INTRANET, OUTSIDE = "10.10.1.5", "203.0.113.9"  # placeholders (scripts/test.sh: NETWORK_ZONES=intranet=10.10.0.0/16)
 KEY = "system.health.read"
 
 
-def as_(login: str) -> dict[str, str]:
-    return {"X-Demo-User": login, "X-Demo-Client-IP": INTRANET}
+def as_(login: str, at: str = INTRANET) -> dict[str, str]:
+    return {"X-Demo-User": login, "X-Demo-Client-IP": at}
 
 
 def check(body: dict, key: str) -> dict:
@@ -38,6 +38,17 @@ async def test_the_administrator_reads_health_and_the_auditor_and_a_reader_do_no
     assert check(body, "pdf")["result"] == "PASSED"  # scripts/test.sh gives the font
     assert {"DEMO_SIGN_IN"} <= {s["name"] for s in body["switches"]}
     assert all(s["value"] in ("on", "off", "set", "not set") for s in body["switches"] + body["features"])
+
+
+async def test_health_counts_only_from_the_intranet_and_the_refusal_says_so(http):
+    r = await http.get("/system/health", headers=as_("ivy", OUTSIDE))  # deny: the key holds, the place does not
+    assert r.status_code == 403
+    err = r.json()["error"]
+    assert err["code"] == "auth.network_zone" and err["details"]["zones"] == ["intranet"], err
+    assert err["details"]["ip"] == OUTSIDE
+    me = (await http.get("/me", headers=as_("ivy", OUTSIDE))).json()
+    assert KEY not in me["permissions"] and me["elsewhere"][KEY] == ["intranet"]  # the menu entry goes with it
+    assert (await http.get("/system/health", headers=as_("ivy"))).status_code == 200  # admission: from inside
 
 
 async def test_the_seed_never_gives_the_key_back_to_a_role_it_was_taken_from(http, demo):

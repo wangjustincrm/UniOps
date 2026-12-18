@@ -117,6 +117,11 @@ async def test_only_a_holder_of_the_key_reads_health(app):
     assert ok.json()["app"] == "hlt"
 
 
+def test_the_app_decides_where_the_key_counts_from():
+    assert health_module().zones is None  # the base leaves it open
+    assert health_module(zones=("intranet",)).zones == ("intranet",)
+
+
 async def test_an_app_without_outbox_or_jobs_says_so_and_it_never_counts(app):
     body = (await read(app)).json()
     assert check(body, "outbox") == {"key": "outbox", "label": "Outgoing sends", "result": "NOT_APPLICABLE",

@@ -272,9 +272,12 @@ class Health:
 
 def health_module(*, name: str = "health", outbox_model: type | None = None, run_model: type | None = None,
                   data_rules: bool = True, backlog_minutes: int = 30, stale_minutes: int = 30,
-                  expired_days: int = 30, environ: Mapping[str, str] | None = None) -> ModuleDef:
+                  expired_days: int = 30, environ: Mapping[str, str] | None = None,
+                  zones: tuple[str, ...] | None = None) -> ModuleDef:
     """The Health page's read (`GET /system/health`) and its key. `outbox_model` / `run_model`: the app's tables, when
-    it has them (without, the check says so and does not count); `data_rules`: the identity module's rules are read."""
+    it has them (without, the check says so and does not count); `data_rules`: the identity module's rules are read;
+    `zones`: where the key counts from (None: anywhere; the app decides, e.g. the intranet only, as identity's screens:
+    the page names the secret variables, the call sites and the background tasks)."""
 
     def build(app: Any) -> Router:
         class HealthService(Service):
@@ -292,7 +295,7 @@ def health_module(*, name: str = "health", outbox_model: type | None = None, run
 
         return r
 
-    return ModuleDef(name=name, app_routers=(build,), permissions=HealthPermissions())
+    return ModuleDef(name=name, app_routers=(build,), permissions=HealthPermissions(), zones=zones)
 
 
 __all__ = ["FAILED", "HEALTH_READ", "NOT_APPLICABLE", "NO_JOBS", "NO_OUTBOX", "PASSED", "WARNING", "CheckRead",
