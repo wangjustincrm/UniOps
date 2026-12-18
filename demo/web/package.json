@@ -6,8 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "pretypecheck": "node scripts/base-ui-fresh.mjs",
     "typecheck": "tsc -p tsconfig.app.json --noEmit",
     "test": "vitest run",
+    "prelint": "node scripts/base-ui-fresh.mjs",
     "lint": "eslint ."
   },
   "dependencies": {

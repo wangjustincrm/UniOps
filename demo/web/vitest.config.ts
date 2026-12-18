@@ -12,6 +12,8 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
+    // first: refuse a stale copy of @uniops/base-ui (scripts/base-ui-fresh.mjs; `bash demo/dev.sh sync`)
+    globalSetup: ['./scripts/base-ui-fresh.mjs'],
     setupFiles: ['./src/test-setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
     // A cap, not the default of one worker per core: on a busy machine workers fight for CPU and tests time out
