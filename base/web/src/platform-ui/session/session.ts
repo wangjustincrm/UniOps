@@ -107,6 +107,13 @@ export function signInHref(returnTo: string = typeof window === 'undefined' ? '/
   return `${authBase}/login?return_to=${encodeURIComponent(returnTo)}${prompt ? `&prompt=${prompt}` : ''}`
 }
 
+/** The person's menu "Change password": the server's /auth/password, which sends the browser to the provider's page
+ *  and back to this page afterwards (only where the server offers it: OidcSettings.password_change_url). */
+export function changePasswordAction(returnTo: string = typeof window === 'undefined' ? '/' : window.location.pathname + window.location.search,
+  authBase = '/auth'): { label: string; href: string; onSelect: () => void } {
+  return { label: 'Change password', href: `${authBase}/password?return_to=${encodeURIComponent(returnTo)}`, onSelect: () => {} }
+}
+
 /** Signs out on the server (the session and a Login-as on it end, the cookies go), then the page shows "You signed
  *  out". The state changes even when the request fails: the person asked to leave, and the next sign-in starts anew.
  *  When the server answers with the provider's sign-out (`end_session_url`, an https URL), the browser goes there:

@@ -55,6 +55,7 @@ from uniops_base.identity.provider.limits import ProviderLimits
 from uniops_base.identity.provider.logout import Logout
 from uniops_base.identity.provider.mail import Mailer
 from uniops_base.identity.provider.keys import KeyRing
+from uniops_base.identity.provider.change import ChangePassword
 from uniops_base.identity.provider.links import PasswordLinks, recovery_changed
 from uniops_base.identity.provider.password import PasswordStep
 from uniops_base.identity.provider.second_step import SecondStep
@@ -206,6 +207,7 @@ class IdentityProvider:
         self.form_action = " ".join(["'self'", *origins])
         self.second_step = SecondStep(self)
         self.password = PasswordStep(self)
+        self.change = ChangePassword(self)
         self.links = PasswordLinks(self)
         self.logout = Logout(self)
         self.keys = KeyRing(self)
@@ -649,6 +651,7 @@ class IdentityProvider:
         r.add_api_route("/userinfo", userinfo, methods=["GET", "POST"], include_in_schema=False)
         me.second_step.routes(r)  # /code, /code/resend (second_step.py)
         me.password.routes(r)  # /password (password.py)
+        me.change.routes(r)  # /password/change (change.py)
         me.links.routes(r)  # /password/set (links.py)
         me.logout.routes(r)  # /end_session, /end_session/confirm (logout.py)
         return r

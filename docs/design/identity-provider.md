@@ -714,6 +714,34 @@ start, with a message that names the variable. The values in effect are in the s
   - **Not built (for the user):** a mail to the old address saying it changed. Without it, the person whose address
     was changed by a stronger administrator hears of it only on the Audit log.
 
+### 18.4 "Change password" (a person's own, by choice)
+
+- **The way in:** the module's person menu "Change password" (the base's `changePasswordAction`; the demo shows it when
+  signed in through the provider, not with the dev header and not during Login-as). It opens the base's
+  `/auth/password?return_to=…`, offered only where `OidcSettings.password_change_url` is set. That route sends the
+  browser to the provider's `<prefix>/password/change` with:
+  - `client_id`;
+  - where to come back to (`return_to`);
+  - where to sign in again (`sign_in`: the module's `/auth/login`, back to `/auth/password`).
+- **Back-to is checked:** both URLs must be on an origin the client registered (else 400), each as a plain path. A
+  `return_to` with `//`, a backslash or a control character goes to the module's home instead; a `sign_in` like that
+  is refused.
+- **Without a provider session** the browser signs in first (`sign_in`), then comes back to the page.
+- **The page asks for** the current password, then the new one twice.
+  - The current password is checked with bcrypt in a worker thread. A wrong one counts toward the lockout as a failed
+    sign-in does (the person's key and the address's), so a stolen session is not a free guessing page:
+    `idp_password_change_refused` (`wrong_current_password`, `locked`).
+  - The new one follows §18.1 (length, at most 72 bytes, not the one in use).
+- **On save:**
+  - `changed_at` is now and `must_change` is cleared;
+  - `revoke_sessions(password_changed, keep_idp_sid=…)` ends every other session: the base's, the provider's, and the
+    modules told by the back-channel. **The provider session that made the change stays, and so do the module
+    sessions signed in from it** (this browser stays signed in everywhere it was);
+  - `idp_password_changed`;
+  - the page says "Your password is changed. Your other sign-ins were signed out." with "Back to <module>".
+- **Browser-checked on the demo (Tom, two browsers):** a wrong current password is refused in words; saving signs out
+  the other browser and keeps this one signed in, back in the module; the new password signs in.
+
 ## 19. Slice 5 as it is built
 
 ### 19.1 The key ring (`keys.py`)

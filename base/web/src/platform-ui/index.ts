@@ -87,7 +87,7 @@ export { businessErrorOf, messageFor } from './resource/businessError'
 export { createResourceClient } from './resource/ResourceClient'
 export { ApiError, createHttpClient, fileNameOf, toApiError, type FullHttpClient, type HttpClientOptions } from './resource/httpClient'
 // P1.3: a page signed in through the server (a session cookie, no token): its clients, its state, its screens
-export { CSRF_COOKIE, CSRF_HEADER, KIND_HEADER, createSessionClients, createSessionStore, csrfToken, retryUnlessSignedOut, sessionAccess, signInFailedAccess, signInHref, signOut, SIGNED_OUT_PATH, startState, stateAfter401, useSessionState, type SessionClientOptions, type SessionClients, type SessionState, type SessionStore } from './session/session'
+export { CSRF_COOKIE, CSRF_HEADER, KIND_HEADER, changePasswordAction, createSessionClients, createSessionStore, csrfToken, retryUnlessSignedOut, sessionAccess, signInFailedAccess, signInHref, signOut, SIGNED_OUT_PATH, startState, stateAfter401, useSessionState, type SessionClientOptions, type SessionClients, type SessionState, type SessionStore } from './session/session'
 export { createTreeClient, registerTree, treeClientOf, pathText, type TreeClient, type TreeNode, type FoundNode, type PathPart } from './resource/treeClient'
 export { queryKeys } from './resource/queryKeys'
 

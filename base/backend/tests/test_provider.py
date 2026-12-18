@@ -99,7 +99,8 @@ async def make_stack(*, mailer=None, environ=ON, modules_identity=identity.MODUL
     use_clock(clock)
     transport = _LateASGI()
     oidc = OidcClient(OidcSettings(issuer=ISSUER, client_id=CLIENT_ID, client_secret=CLIENT_SECRET,
-                                   redirect_uri=CALLBACK, post_logout_redirect_uri=post_logout), transport=transport)
+                                   redirect_uri=CALLBACK, post_logout_redirect_uri=post_logout,
+                                   password_change_url=f"{ISSUER}/password/change"), transport=transport)
     sign_in = OidcSignIn(oidc, base_url=BASE)
     provider = IdentityProvider(ProviderSettings(issuer=ISSUER, clients=clients or (client(),), key=key,
                                                    mailer=mailer, **settings))

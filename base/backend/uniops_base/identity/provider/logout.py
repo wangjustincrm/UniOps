@@ -87,7 +87,7 @@ class Hint:
 
 
 _END_ALL = text("""UPDATE identity_provider_sessions SET ended_at = :now, end_cause = :cause
-WHERE user_id = :uid AND ended_at IS NULL RETURNING sid""")
+WHERE user_id = :uid AND ended_at IS NULL AND sid IS DISTINCT FROM CAST(:keep AS text) RETURNING sid""")
 # why the base ended all of a person's sessions → the provider sessions' end cause (note §6)
 _CAUSES = {"signed_out_everywhere": "everywhere", "user_deactivated": "deactivated",
            "password_changed": "password_changed"}
@@ -99,7 +99,8 @@ class Logout:
         self._client: httpx.AsyncClient | None = None
         self._wake: asyncio.Event | None = None
 
-    async def everywhere(self, c: Any, user_id: Any, reason: str, now: datetime) -> None:
+    async def everywhere(self, c: Any, user_id: Any, reason: str, now: datetime, *,
+                         keep_idp_sid: str | None = None) -> None:
         """The base's `revoke_sessions` hook: "Sign out everywhere" and deactivation end the person's provider
         sessions too, in the same transaction, and their modules are told (the loop, woken, sends them once that
         transaction has committed). Not for `provider_signed_out`: that message came from a provider. Whatever the
@@ -110,7 +111,8 @@ class Logout:
         cause = _CAUSES.get(reason)
         if cause is None:
             return
-        sids = list((await c.execute(_END_ALL, {"uid": user_id, "now": now, "cause": cause})).scalars())
+        sids = list((await c.execute(_END_ALL, {"uid": user_id, "now": now, "cause": cause,
+                                                "keep": keep_idp_sid})).scalars())
         if not sids:
             return
         await self.queue(c, sids, cause, now)

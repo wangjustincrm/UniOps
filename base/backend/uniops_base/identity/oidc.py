@@ -57,6 +57,8 @@ class OidcSettings:
     # the keys in hand are read again once this old, and the new set replaces them: a key the provider stopped
     # publishing (dropped, or taken out at once after a theft) stops being trusted here within this time
     jwks_max_age: timedelta = timedelta(seconds=300)
+    # the provider's own "change your password" page (ours: {issuer}/password/change); None: the module offers none
+    password_change_url: str | None = None
 
     def __post_init__(self) -> None:
         if not timedelta(0) < self.jwks_refresh_min <= self.jwks_max_age:

@@ -141,7 +141,7 @@ describe('UsersPage: a Login-as session in another tab (ux §7 H5)', () => {
   const nia = { id: 7, user_id: 'u-nia', login: 'nia', display_name: 'Nia Nobody', email: null, active: true, version: 1 }
   function renderUsers(mine: unknown) {
     const users = { basePath: '/identity/users', exportPath: () => '',
-      list: async () => ({ items: [nia], total: 1 }),
+      list: async () => ({ items: [nia], total: 1 }), get: async () => nia,
       meta: async () => ({ version: 1, searchable: true, default_sort: [], fields: [], views: [{ key: 'all', name: 'All', state: { version: 1 } }] }) }
     const client = { users, me: async () => ({ user_id: 'u-ivy', name: 'Ivy Impersonator', permissions: [], impersonator: null }),
       myImpersonation: async () => mine } as unknown as IdentityClient
@@ -156,6 +156,15 @@ describe('UsersPage: a Login-as session in another tab (ux §7 H5)', () => {
     await screen.findByText('Nia Nobody')
     await waitFor(() => expect(screen.getByRole('button', { name: 'Log in as' })).toHaveAttribute('aria-disabled', 'true'))
     expect(screen.getByRole('button', { name: 'Log in as' })).toHaveAccessibleDescription(/End your Login-as session first \(the bar at the top\)/)
+  })
+  it("the record's form: each field is found by its label (the label is tied to its own input)", async () => {
+    renderUsers(null)
+    fireEvent.click(await screen.findByText('Nia Nobody'))
+    const email = await screen.findByLabelText('Email')
+    expect(email.tagName).toBe('INPUT')
+    expect(screen.getByLabelText(/^Name/)).toHaveValue('Nia Nobody')
+    expect(new Set([...document.querySelectorAll('[id]')].map((e) => e.id)).size)
+      .toBe(document.querySelectorAll('[id]').length)  // no id twice on the page
   })
   it('offers it while no session lives', async () => {
     renderUsers(null)

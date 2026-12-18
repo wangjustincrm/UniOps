@@ -179,6 +179,8 @@ REVOKE = text("""UPDATE identity_sessions SET revoked_at = :now, revoked_reason 
 WHERE id_hash = :h AND revoked_at IS NULL RETURNING impersonation_id""")
 REVOKE_ALL = text("""UPDATE identity_sessions SET revoked_at = :now, revoked_reason = :reason
 WHERE user_id = :uid AND revoked_at IS NULL""")
+REVOKE_ALL_BUT = text("""UPDATE identity_sessions SET revoked_at = :now, revoked_reason = :reason
+WHERE user_id = :uid AND revoked_at IS NULL AND idp_sid IS DISTINCT FROM CAST(:keep AS text)""")
 INSERT_SESSION = text("""INSERT INTO identity_sessions (id_hash, user_id, csrf_hash, created_at, last_seen_at,
     idle_expires_at, absolute_expires_at, ip, user_agent, idp_sid, id_token) VALUES (:h, :uid, :csrf, :now, :now, :idle,
     :absolute, :ip, :ua, :sid, :id_token)""")
@@ -238,14 +240,20 @@ def _engine_of(session: Any) -> Any:
 
 
 async def revoke_sessions(session: Any, user_id: uuid.UUID, reason: str, *, by: Any = None,
-                          target_name: str | None = None) -> int:
+                          target_name: str | None = None, keep_idp_sid: str | None = None) -> int:
     """Every live session of a person, revoked in the caller's transaction (deactivation, "Sign out everywhere").
     `by`: the administrator who did it — the security log's person then, with `target_name` in the sentence. The
-    hooks of `on_revoke_all` run too (the provider's sessions end with them)."""
+    hooks of `on_revoke_all` run too (the provider's sessions end with them). `keep_idp_sid`: the provider session
+    that stays, with the module sessions it signed in (a person changing their own password: every other one ends)."""
     now = clock().now()
-    n = (await session.execute(REVOKE_ALL, {"uid": user_id, "now": now, "reason": reason})).rowcount
+    if keep_idp_sid is None:
+        n = (await session.execute(REVOKE_ALL, {"uid": user_id, "now": now, "reason": reason})).rowcount
+    else:
+        n = (await session.execute(REVOKE_ALL_BUT, {"uid": user_id, "now": now, "reason": reason,
+                                                    "keep": keep_idp_sid})).rowcount
     for hook in list(_REVOKE_HOOKS.get(_engine_of(session), ())):
-        await hook(session, user_id, reason, now)
+        await (hook(session, user_id, reason, now) if keep_idp_sid is None
+               else hook(session, user_id, reason, now, keep_idp_sid=keep_idp_sid))
     if n and by is not None and by.user_id is not None:
         await _event("sessions_revoked", user_id=by.user_id, user_name=by.name, reason=reason, sessions=n,
                      target_name=target_name, target_user_id=str(user_id))
@@ -266,6 +274,7 @@ class OidcSignIn:
         if None in origins:
             raise ValueError("OidcSignIn: base_url and allowed_origins must be http(s) origins")
         self.origins = frozenset(o for o in origins if o)
+        self.base_url = origin_of(base_url)
         self.oidc = oidc
         self.config = config or SessionConfig()
         self.failed_path = failed_path
@@ -375,6 +384,21 @@ class OidcSignIn:
                                                "now": now, "expires": now + me.config.login_ttl})
             res = RedirectResponse(url, status_code=302)
             _set(res, LOGIN_COOKIE, cookie, int(me.config.login_ttl.total_seconds()), httponly=True, samesite="lax")
+            res.headers["Cache-Control"] = "no-store"
+            return res
+
+        @r.get("/auth/password", include_in_schema=False)
+        async def change_password(return_to: str | None = None) -> Response:
+            """"Change password": the provider's page (OidcSettings.password_change_url; 404 where there is none),
+            told this module, where to come back to and where to sign in again (this route, after the sign-in)."""
+            page = me.oidc.settings.password_change_url
+            if not page:
+                return JSONResponse({"detail": "Not Found"}, status_code=404)
+            back = safe_return_to(return_to)
+            again = "/auth/password?" + urlencode({"return_to": back})
+            q = {"client_id": me.oidc.settings.client_id, "return_to": f"{me.base_url}{back}",
+                 "sign_in": f"{me.base_url}/auth/login?{urlencode({'return_to': again})}"}
+            res = RedirectResponse(f"{page}{'&' if '?' in page else '?'}{urlencode(q)}", status_code=302)
             res.headers["Cache-Control"] = "no-store"
             return res
 

@@ -1,5 +1,5 @@
 import { useQuery, MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { AppShell, AskHost, AUDIT_HELP, AuditLogPage, Cluster, Collapsible, HelpProvider, PLATFORM_HELP, createAuditLogClient, createViewsClient, RecordNavContext, useCan, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, SignInProviderPage, Text, ToastProvider, UsersPage, ViewsProvider, businessErrorOf, refetchOnWindowFocus, retryUnlessSignedOut, sessionAccess, signInFailedAccess, signOut, useSessionState, whyNotFromMe, type RecordKey, type RecordNav, type ShellAccess, type ShellPage } from '@uniops/base-ui'
+import { AppShell, AskHost, AUDIT_HELP, AuditLogPage, changePasswordAction, Cluster, Collapsible, HelpProvider, PLATFORM_HELP, createAuditLogClient, createViewsClient, RecordNavContext, useCan, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, SignInProviderPage, Text, ToastProvider, UsersPage, ViewsProvider, businessErrorOf, refetchOnWindowFocus, retryUnlessSignedOut, sessionAccess, signInFailedAccess, signOut, useSessionState, whyNotFromMe, type RecordKey, type RecordNav, type ShellAccess, type ShellPage } from '@uniops/base-ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BrowserRouter, useNavigate } from 'react-router-dom'
 import { api, identity, identityPolls, session, type Me } from './api'
@@ -182,8 +182,11 @@ function Shell({ network, onNetwork, people, person, onPerson }: {
       // with the dev header a Login-as is this tab's only: another tab of the person's says so and can end it
       banner={<ImpersonationBanner me={me.data} elsewhere={people ? mine.data ?? null : null} onEnd={end} />}
       user={me.data ? { id: me.data.user_id, name: me.data.name, detail: <PersonDetail me={me.data} where={where} /> } : undefined}
-      userActions={me.data ? [{ label: 'Sign out', onSelect: people ? () => onPerson(null)
-        : () => { void signOut(session).finally(() => queryClient.clear()) } }] : undefined}
+      // "Change password" only when signed in through the provider (not with the dev header), and not during a
+      // Login-as (the provider's session is the administrator's own: it would change theirs)
+      userActions={me.data ? [...(people || me.data.impersonator ? [] : [changePasswordAction()]),
+        { label: 'Sign out', onSelect: people ? () => onPerson(null)
+          : () => { void signOut(session).finally(() => queryClient.clear()) } }] : undefined}
       noAccessHint={header ? <>Pick another {personPicker ? 'person or network' : 'network'}: {header}</> : undefined} />
   )
 }

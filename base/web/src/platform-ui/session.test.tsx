@@ -4,7 +4,7 @@ import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppShell } from './shell/AppShell'
-import { createSessionClients, createSessionStore, csrfToken, retryUnlessSignedOut, sessionAccess, signInFailedAccess, startState,
+import { changePasswordAction, createSessionClients, createSessionStore, csrfToken, retryUnlessSignedOut, sessionAccess, signInFailedAccess, startState,
   signInHref, signOut, stateAfter401 } from './session/session'
 import { ApiError } from './resource/httpClient'
 
@@ -127,5 +127,14 @@ describe('the screens', () => {
     unmount()
     shell(signInFailedAccess(''))
     expect(screen.getByText('Please try again.')).toBeInTheDocument()
+  })
+})
+
+describe('changePasswordAction', () => {
+  it("goes to the server's /auth/password, back to this page (a relative path, encoded)", () => {
+    const a = changePasswordAction('/contacts?q=a b')
+    expect(a.label).toBe('Change password')
+    expect(a.href).toBe('/auth/password?return_to=%2Fcontacts%3Fq%3Da%20b')
+    expect(changePasswordAction('/x', '/api/auth').href).toBe('/api/auth/password?return_to=%2Fx')
   })
 })
