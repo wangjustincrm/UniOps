@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { useState } from 'react'
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { DataTable, type ColumnDef } from './DataTable'
 import { CLOSE_DELAY } from './ColumnHeader'
@@ -101,18 +102,18 @@ describe('column headers', () => {
     expect(head('Code').querySelector('[data-column-tint], [data-column-held]')).toBeNull()
   })
 
-  it('one sort button: none → ascending → descending → none; the sorted name shows its teal arrow', () => {
+  it('one sort: none → ascending → descending → none; sorted, its teal arrow beside the name is the button (no second one)', () => {
     let t = table()
     fireEvent.click(within(t.strip('Code')).getByRole('button', { name: 'Sort Code ascending' }))
     expect(t.onSortChange).toHaveBeenLastCalledWith({ id: 'code', desc: false })
     document.body.innerHTML = ''
     t = table({ sort: { id: 'code', desc: false } })
-    expect(within(t.head('Code')).getByRole('img', { name: 'sorted ascending' })).toBeInTheDocument()
-    fireEvent.click(within(t.strip('Code')).getByRole('button', { name: 'Sort Code descending' }))
+    expect(within(t.strip('Code')).queryByRole('button', { name: /Sort Code|Clear the sort/ })).toBeNull()  // the mark only (user 2026-12-17)
+    fireEvent.click(within(t.head('Code')).getByRole('button', { name: 'Sorted ascending. Sort Code descending' }))
     expect(t.onSortChange).toHaveBeenLastCalledWith({ id: 'code', desc: true })
     document.body.innerHTML = ''
     t = table({ sort: { id: 'code', desc: true } })
-    fireEvent.click(within(t.strip('Code')).getByRole('button', { name: 'Clear the sort on Code' }))
+    fireEvent.click(within(t.head('Code')).getByRole('button', { name: 'Sorted descending. Clear the sort on Code' }))
     expect(t.onSortClear).toHaveBeenCalledWith('code')
     expect(within(t.head('EA')).queryByRole('button', { name: /Sort EA/ })).toBeNull()  // not sortable: no sort button
   })
@@ -258,5 +259,86 @@ describe('column headers', () => {
     render(<DataTable<Row> ariaLabel="Plain" columns={columns} rows={rows} rowKey={(r) => r.id} />)
     expect(screen.queryByRole('separator')).toBeNull()
     expect(screen.getByRole('columnheader', { name: 'Code' }).querySelector('[data-column-strip]')).toBeNull()  // nothing to open
+  })
+})
+
+// A sorted or grouped column's mark is its button (user 2026-12-17): never by accident on a touch screen, never leaving
+// a keyboard focus on nothing, never a second Tab stop.
+describe("a header's sort and group marks", () => {
+  const tap = (el: HTMLElement) => {
+    const e = createEvent.pointerDown(el)
+    Object.defineProperty(e, 'pointerType', { value: 'touch' })  // jsdom's pointer events carry no pointerType
+    fireEvent(el, e)
+    fireEvent.click(el)
+  }
+  const grouped = (onToggle = vi.fn()) => ({ level: 1, desc: false, refusal: null, icon: <span>G</span>, onToggle })
+
+  it('a tap on a collapsed header\'s mark only expands it; once expanded, a tap on the mark acts (the pair)', () => {
+    const onToggle = vi.fn()
+    const onSortChange = vi.fn()
+    render(<DataTable<Row> ariaLabel="Items" columns={columns} rows={rows} rowKey={(r) => r.id} sortable={['code']}
+      sort={{ id: 'code', desc: false }} onSortChange={onSortChange} onSortClear={() => {}} columnGroup={(id) => (id === 'code' ? grouped(onToggle) : undefined)} />)
+    const head = screen.getByRole('columnheader', { name: /^Code/ })
+    const sortMark = head.querySelector<HTMLElement>('[data-column-sorted]')!
+    const groupMark = head.querySelector<HTMLElement>('[data-column-grouped]')!
+    tap(sortMark)
+    expect(onSortChange).not.toHaveBeenCalled()
+    expect(head.querySelector('[data-column-strip]')).toHaveClass('visible')  // the tap expanded it, nothing more
+    tap(groupMark)                                                              // expanded now: a tap acts
+    expect(onToggle).toHaveBeenCalledTimes(1)
+    cleanup()
+    const onToggle2 = vi.fn()
+    render(<DataTable<Row> ariaLabel="Items" columns={columns} rows={rows} rowKey={(r) => r.id} sortable={['code']}
+      sort={null} onSortChange={() => {}} onSortClear={() => {}} columnGroup={(id) => (id === 'code' ? grouped(onToggle2) : undefined)} />)
+    const head2 = screen.getByRole('columnheader', { name: /^Code/ })
+    tap(head2.querySelector<HTMLElement>('[data-column-grouped]')!)              // collapsed: the group mark too
+    expect(onToggle2).not.toHaveBeenCalled()
+    expect(head2.querySelector('[data-column-strip]')).toHaveClass('visible')
+  })
+
+  it('both marks at once, the group one with its level; ← → go name → sort mark → group mark → the strip', () => {
+    render(<DataTable<Row> ariaLabel="Items" columns={columns} rows={rows} rowKey={(r) => r.id} sortable={['code']}
+      sort={{ id: 'code', desc: true }} onSortChange={() => {}} onSortClear={() => {}} columnGroup={(id) => (id === 'code' ? grouped() : undefined)}
+      headerAddon={(id) => <button type="button">{id} menu</button>} />)
+    const head = screen.getByRole('columnheader', { name: /^Code/ })
+    const name = within(head).getByRole('button', { name: 'Code' })
+    expect(within(head).getByRole('button', { name: 'Sorted descending. Clear the sort on Code' })).toBeInTheDocument()
+    expect(within(head).getByRole('button', { name: 'Grouped, level 1, ascending. Group by Code descending' })).toHaveTextContent('G1')
+    fireEvent.keyDown(document.body, { key: 'Tab' })
+    act(() => name.focus())
+    fireEvent.keyDown(name, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(head.querySelector('[data-column-sorted]'))
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(head.querySelector('[data-column-grouped]'))
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' })
+    expect(within(head).getByRole('button', { name: 'code menu' })).toHaveFocus()
+  })
+
+  it('a press that removes the pressed button puts the keyboard focus back on the name', async () => {
+    const Live = () => {
+      const [sort, setSort] = useState<{ id: string; desc: boolean } | null>({ id: 'code', desc: true })
+      return <DataTable<Row> ariaLabel="Items" columns={columns} rows={rows} rowKey={(r) => r.id} sortable={['code']}
+        sort={sort} onSortChange={setSort} onSortClear={() => setSort(null)} />
+    }
+    render(<Live />)
+    const head = screen.getByRole('columnheader', { name: /^Code/ })
+    const mark = head.querySelector<HTMLElement>('[data-column-sorted]')!
+    act(() => mark.focus())
+    fireEvent.click(mark)  // descending → off: the mark goes
+    expect(head.querySelector('[data-column-sorted]')).toBeNull()
+    await waitFor(() => expect(within(head).getByRole('button', { name: 'Code' })).toHaveFocus())
+  })
+
+  it('one Tab stop per header after a sort is cleared, with no list tools (a DataTable used on its own)', () => {
+    const Live = () => {
+      const [sort, setSort] = useState<{ id: string; desc: boolean } | null>({ id: 'code', desc: true })
+      return <DataTable<Row> ariaLabel="Items" columns={columns} rows={rows} rowKey={(r) => r.id} sortable={['code']}
+        sort={sort} onSortChange={setSort} onSortClear={() => setSort(null)} />
+    }
+    render(<Live />)
+    const head = screen.getByRole('columnheader', { name: /^Code/ })
+    fireEvent.click(head.querySelector<HTMLElement>('[data-column-sorted]')!)
+    const back = head.querySelector<HTMLElement>('[data-column-sort]')!  // the strip's sort button, back again
+    expect(back).toHaveAttribute('tabindex', '-1')
   })
 })

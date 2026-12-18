@@ -76,7 +76,7 @@ export interface DataTableProps<T> {
   /** A column's tools (e.g. its menu, its search): shown with the header's other tools when it is pointed at or
    *  focused, over its right side (the user, 2026-11-30: quiet headers). */
   headerAddon?: (columnId: string) => ReactNode
-  /** Grouping by a column from its header (a button beside the sort, a mark at rest): ColumnHeader's `group`. */
+  /** Grouping by a column from its header (a button beside the sort; grouped, its mark is the button): ColumnHeader's `group`. */
   columnGroup?: (columnId: string) => ColumnHeaderProps['group']
   /** What is on for a column (e.g. its search): always shown after its title, as its sort arrow is. */
   headerMarks?: (columnId: string) => ReactNode

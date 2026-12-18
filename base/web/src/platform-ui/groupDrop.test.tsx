@@ -124,19 +124,27 @@ describe('grouping by drag and drop', () => {
 })
 
 // The header's group button (user 2026-12-01): beside the sort, the same rule as the menu and the drop (groupRefusal).
+// Grouped, the mark beside the name is the button, as a searched column's mark is (user 2026-12-17):
+// not grouped → ascending → descending → not grouped.
 describe("a header's group button", () => {
   const button = (id: string) => document.querySelector(`[data-column-group="${id}"]`) as HTMLButtonElement
+  const mark = (level: number) => document.querySelector(`[data-column-grouped="${level}"]`) as HTMLButtonElement
 
-  it('groups by the column as the next level, shows its level at rest, and stops grouping on the next press', async () => {
+  it('groups by the column as the next level; its mark then turns it descending, then stops grouping', async () => {
     const t = await setup({ page: 1, pageSize: 50, group: [{ field: 'code' }] })
     expect(button('status')).toHaveAccessibleName('Group by Status')
     fireEvent.click(button('status'))
     expect(t.last().group).toEqual([{ field: 'code' }, { field: 'status', desc: false }])
     expect(t.last().page).toBe(1)
-    expect(screen.getByRole('img', { name: 'grouped, level 2' })).toBeInTheDocument()
-    expect(button('status')).toHaveAccessibleName('Stop grouping by Status')
-    fireEvent.click(button('status'))
+    expect(button('status')).toBeNull()  // grouped: no second button in the expanded header, the mark is the button
+    expect(mark(2)).toHaveAccessibleName('Grouped, level 2, ascending. Group by Status descending')
+    fireEvent.click(mark(2))
+    expect(t.last().group).toEqual([{ field: 'code' }, { field: 'status', desc: true }])
+    expect(mark(2)).toHaveAccessibleName('Grouped, level 2, descending. Stop grouping by Status')
+    fireEvent.click(mark(2))
     expect(t.last().group).toEqual([{ field: 'code' }])
+    expect(mark(2)).toBeNull()
+    expect(button('status')).toHaveAccessibleName('Group by Status')  // back in the expanded header
   })
 
   it('a column that cannot be grouped is refused alike by the header, the drop and the menu (and one that can is not)', async () => {
@@ -158,8 +166,9 @@ describe("a header's group button", () => {
     await setup({ page: 1, pageSize: 50, group: [{ field: 'code' }, { field: 'status' }, { field: 'kind' }] })
     expect(button('lot')).toHaveAttribute('title', 'At most 3 groupings: remove one first')
     expect(button('lot')).toHaveAttribute('aria-disabled', 'true')
-    expect(button('kind')).not.toHaveAttribute('aria-disabled')
-    expect(button('kind')).toHaveAccessibleName('Stop grouping by Kind')
+    expect(button('kind')).toBeNull()  // grouped: its mark is the button, never refused
+    expect(mark(3)).not.toHaveAttribute('aria-disabled')
+    expect(mark(3)).toHaveAccessibleName('Grouped, level 3, ascending. Group by Kind descending')
   })
 
   it('← → along the header reach it, after the sort button', async () => {
