@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Cluster, ExplainDialog, ImpersonationBanner, OrgUnitsPage, PermissionProvider, RolesPage, Stack, Text, UserSignInTab, UsersPage, ViewsProvider } from '@uniops/base-ui'
+import { Button, Cluster, ExplainDialog, ImpersonationBanner, OrgUnitsPage, PermissionProvider, RolesPage, SignInProviderPage, Stack, Text, UserSignInTab, UsersPage, ViewsProvider, type IdentityClient, type ProviderRead } from '@uniops/base-ui'
 import type { GallerySection } from '../types'
 import { Sample } from '../Sample'
 import { galleryIdentity } from '../identityMemory'
@@ -8,7 +8,8 @@ import { memoryViews } from '../memoryClient'
 // The base's identity screens over an in-memory back end (identityMemory.ts) with the service's own rules: "you" are a
 // user administrator who holds the shop keys but not books.close.
 const GRANTED = new Set(['identity.users.read', 'identity.users.roles', 'identity.users.permissions', 'identity.users.sign_in', 'identity.users.sessions', 'identity.roles.read', 'identity.roles.manage',
-  'identity.org_units.read', 'identity.org_units.manage', 'identity.org_units.members', 'identity.data_rules.read'])
+  'identity.org_units.read', 'identity.org_units.manage', 'identity.org_units.members', 'identity.data_rules.read',
+  'identity.provider.read', 'identity.provider.rotate'])
 
 export const identity: GallerySection = {
   id: 'identity',
@@ -19,7 +20,7 @@ export const identity: GallerySection = {
     + "Advanced: all keys) or a person's Permissions (keys from roles are locked). "
     + "Organization units: North gives Clerk to everyone below it (Dana, in Toronto); try East (your own unit, refused) "
     + 'or giving a unit the Auditor role (a key you do not hold).',
-  shows: ['UsersPage', 'UserSignInTab', 'RolesPage', 'OrgUnitsPage', 'ImpersonationBanner', 'ExplainDialog'],
+  shows: ['UsersPage', 'UserSignInTab', 'RolesPage', 'OrgUnitsPage', 'ImpersonationBanner', 'ExplainDialog', 'SignInProviderPage'],
   Demo: () => (
     <PermissionProvider can={(k) => GRANTED.has(k)}>
       <ViewsProvider client={memoryViews}>
@@ -40,6 +41,10 @@ export const identity: GallerySection = {
           <Sample name="OrgUnitsPage" use="Organization units: a tree; a unit's members hold its roles and the roles of every unit above it">
             <OrgUnitsPage client={galleryIdentity} />
           </Sample>
+          <Sample name="SignInProviderPage" use={'The sign-in provider: its signing keys (the next one published a day before it signs; an old one kept '
+            + 'until its tokens expire) and the modules that sign in. "Rotate now" takes a reason; a second one waits for the first to sign'}>
+            <SignInProviderPage client={galleryProvider} />
+          </Sample>
           <Sample name="ExplainDialog" use="“Who can see this?” from a record's ⋯: per role or unit, its rows and the first part that is false">
             <ExplainSample />
           </Sample>
@@ -48,6 +53,27 @@ export const identity: GallerySection = {
     </PermissionProvider>
   ),
 }
+
+// The provider's screen over memory (placeholders: made-up key ids and dates).
+let rotations = 0
+let providerState: ProviderRead = {
+  issuer: 'https://uniops.example/idp', rotating: true, rotate_days: 90, publish_ahead_seconds: 86400, keep_seconds: 172800,
+  keys: [
+    { kid: 'k2-gallery-current-key-id-placeholder-000000', state: 'current', created_at: '2026-10-01T09:00:00Z', signs_from: '2026-10-02T09:00:00Z', signs_until: null, published_until: null, kind: 'schedule' },
+    { kid: 'k1-gallery-previous-key-id-placeholder-00000', state: 'dropped', created_at: '2026-07-01T09:00:00Z', signs_from: '2026-07-01T09:00:00Z', signs_until: '2026-10-02T09:00:00Z', published_until: '2026-10-04T09:00:00Z', kind: 'first' },
+  ],
+  clients: [{ client_id: 'uniops-demo', name: 'UniOps Base demo', redirect_uris: ['https://uniops.example/auth/callback'],
+    post_logout_redirect_uris: ['https://uniops.example/signed-out'], backchannel_logout_uri: 'https://uniops.example/auth/backchannel-logout' }],
+}
+const galleryProvider = {
+  ...galleryIdentity,
+  provider: async () => providerState,
+  rotateKey: async () => {
+    rotations += 1  // fixed placeholder dates: the sample's next key, published "now", signs a day later
+    providerState = { ...providerState, keys: [{ kid: `k3-gallery-next-key-${rotations}`, state: 'next', created_at: '2026-12-18T09:00:00Z', signs_from: '2026-12-19T09:00:00Z', signs_until: null, published_until: null, kind: 'administrator' }, ...providerState.keys] }
+    return providerState
+  },
+} as IdentityClient
 
 // A session as /me reports it (placeholders); Back ends it here, and "Start again" brings it back for the sample.
 const SESSION = { user_id: 'u-you', name: 'You (gallery)', session_id: 'gallery', expires_at: '2026-12-15T15:30:00Z' }

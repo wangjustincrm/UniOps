@@ -65,6 +65,19 @@ export interface SignInLock {
   locks: { locked_at: string; until: string; unlocked_at: string | null }[]
   unlocks: { at: string; by_name: string; reason: string }[]
 }
+/** The sign-in provider's read-only screen (identity.provider.read): its signing keys (never a private part) and its
+ *  clients (never a secret). `rotating`: the keys rotate (a key-encryption key is set where it is hosted). */
+export interface ProviderKey {
+  kid: string; state: 'next' | 'current' | 'previous' | 'dropped'; created_at: string | null; signs_from: string | null
+  signs_until: string | null; published_until: string | null; kind: 'first' | 'schedule' | 'administrator'
+}
+export interface ProviderClientRead {
+  client_id: string; name: string; redirect_uris: string[]; post_logout_redirect_uris: string[]; backchannel_logout_uri: string | null
+}
+export interface ProviderRead {
+  issuer: string; rotating: boolean; rotate_days: number; publish_ahead_seconds: number; keep_seconds: number
+  keys: ProviderKey[]; clients: ProviderClientRead[]
+}
 /** "Send a password link" (identity.users.password_link): where it went (masked) and until when it works. */
 export interface PasswordLinkSent { user_id: number; sent_to: string; expires_at: string }
 export interface LiveSignInSession { started_at: string; last_seen_at: string; ends_at: string; ip: string | null; browser: string | null; login_as: boolean }
@@ -351,6 +364,8 @@ export function createIdentityClient(http: IdentityHttp) {
     /** Unlock (identity.users.unlock, only where the provider is hosted): every change takes a reason. */
     signInLock: (id: number) => http.get<SignInLock>(`/identity/users/${id}/sign-in-lock`),
     unlock: (id: number, reason: string) => http.post<SignInLock>(`/identity/users/${id}/unlock`, { reason }),
+    provider: () => http.get<ProviderRead>('/identity/provider'),
+    rotateKey: (reason: string) => http.post<ProviderRead>('/identity/provider/keys/rotate', { reason }),
     sendPasswordLink: (id: number, reason: string) => http.post<PasswordLinkSent>(`/identity/users/${id}/password-link`, { reason }),
     signInSessions: (id: number) => http.get<SignInSessions>(`/identity/users/${id}/sessions`),
     signOutEverywhere: (id: number, reason: string) =>
@@ -430,6 +445,9 @@ export const IDENTITY_ERRORS: Record<string, string> = {
   'user.no_email': 'This person has no e-mail address: add one first.',
   'mail.unavailable': 'No mail can be sent from here, so the link cannot be sent.',
   'mail.not_sent': 'The mail could not be sent. Try again later.',
+  'provider.key_pending': 'A next key is already waiting to sign (see the list): rotate again after it signs.',
+  'provider.not_rotating': 'The keys do not rotate here: no key-encryption key is set.',
+  'provider.not_hosted': 'The sign-in provider is not hosted here.',
   'sign_in.reason_required': 'Say why first.',
   'sign_in.account_taken': 'This account already signs someone in. Unlink it there first.',
   'sign_in.account_unlinked': 'This account is already unlinked.',

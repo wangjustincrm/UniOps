@@ -19,7 +19,7 @@ import { IDENTITY_ERRORS, type IdentityClient, type LiveSignInSession, type Pass
 const OWN = 'You cannot change your own sign-in; another administrator has to.'
 
 /** A reason, then the action: the dialog every change on this tab goes through (the server refuses an empty one). */
-function ReasonDialog({ title, description, action, permission, onDone, onClose, done = 'Done', children }: {
+export function ReasonDialog({ title, description, action, permission, onDone, onClose, done = 'Done', children }: {
   title: string; description: string; action: string; permission: string
   onDone: (reason: string) => Promise<unknown>; onClose: () => void
   /** The success toast's words, from the action's answer (where the eye is: the section may be below the fold). */
