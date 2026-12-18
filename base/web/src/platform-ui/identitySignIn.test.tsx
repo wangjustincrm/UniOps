@@ -136,6 +136,7 @@ describe('UserSignInTab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Unlock' }))
     await reason('called the help desk')
     expect(client.unlock).toHaveBeenCalledWith(7, 'called the help desk')  // admit
+    expect(await screen.findByText('Rex Reader is unlocked and can sign in again now.')).toBeInTheDocument()  // the toast
     await waitFor(() => expect(screen.getByText('Not locked')).toBeInTheDocument())
     expect(screen.getByRole('table', { name: 'Unlocked by an administrator' })).toHaveTextContent(/Ava.*called the help desk/)
   })
@@ -167,7 +168,9 @@ describe('UserSignInTab', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Send a password link' }))
     await reason('new starter')
     expect(client.sendPasswordLink).toHaveBeenCalledWith(7, 'new starter')  // admit
-    expect(await screen.findByRole('status')).toHaveTextContent(/Sent to r…@demo\.test\. It works once, until /)
+    // where the eye is (the toast) and in the section: the same words twice
+    await waitFor(() => expect(screen.getAllByText(/^Sent to r…@demo\.test\. It works once, until /)).toHaveLength(2))
+    expect(screen.queryByText('Done')).toBeNull()
   })
   it('on your own record the password link is disabled with why', async () => {
     const client = setup({ me: 'u-rex' })

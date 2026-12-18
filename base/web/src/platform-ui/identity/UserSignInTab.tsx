@@ -19,9 +19,11 @@ import { IDENTITY_ERRORS, type IdentityClient, type LiveSignInSession, type Pass
 const OWN = 'You cannot change your own sign-in; another administrator has to.'
 
 /** A reason, then the action: the dialog every change on this tab goes through (the server refuses an empty one). */
-function ReasonDialog({ title, description, action, permission, onDone, onClose, children }: {
+function ReasonDialog({ title, description, action, permission, onDone, onClose, done = 'Done', children }: {
   title: string; description: string; action: string; permission: string
   onDone: (reason: string) => Promise<unknown>; onClose: () => void
+  /** The success toast's words, from the action's answer (where the eye is: the section may be below the fold). */
+  done?: string | ((result: unknown) => string)
   /** More choices under the reason (Unlink's "Also sign out everywhere"). */
   children?: ReactNode
 }) {
@@ -36,9 +38,9 @@ function ReasonDialog({ title, description, action, permission, onDone, onClose,
         {children}
         <Cluster gap={2} className="justify-end">
           <ActionButton variant="secondary" onAction={onClose}>Cancel</ActionButton>
-          <ActionButton permission={permission} errorMessages={IDENTITY_ERRORS} done="Done"
+          <ActionButton permission={permission} errorMessages={IDENTITY_ERRORS} done={done}
             disabled={!reason.trim()} disabledReason="Say why first."
-            onAction={async () => { await onDone(reason.trim()); onClose() }}>{action}</ActionButton>
+            onAction={async () => { const result = await onDone(reason.trim()); onClose(); return result }}>{action}</ActionButton>
         </Cluster>
       </Stack>
     </FormDialog>
@@ -212,6 +214,7 @@ function Lock({ client, user, own }: { client: IdentityClient; user: Pick<UserRe
           {asking && (
             <ReasonDialog title={`Unlock ${user.display_name}`} permission="identity.users.unlock" action="Unlock"
               description="The lock ends now and the failed tries are forgotten: this person can sign in again at once."
+              done={`${user.display_name} is unlocked and can sign in again now.`}
               onDone={(r) => client.unlock(user.id, r)} onClose={() => setAsking(false)} />
           )}
         </Stack>
@@ -220,6 +223,8 @@ function Lock({ client, user, own }: { client: IdentityClient; user: Pick<UserRe
   )
 }
 
+const sentText = (s: PasswordLinkSent) =>
+  `Sent to ${s.sent_to}. It works once, until ${formatDateTime(s.expires_at)}; a newer link replaces it.`
 const OWN_LINK = 'You cannot send yourself a password link; another administrator has to.'
 
 /** "Send a password link" (provider slice 4, identity.users.password_link): a one-time link by e-mail with which the
@@ -236,15 +241,13 @@ function PasswordLink({ client, user, own }: { client: IdentityClient; user: Pic
       <Text size="sm" tone="muted">
         {own ? OWN_LINK : 'A one-time link by e-mail lets this person set a new password: for a new person, or one who forgot theirs. Setting it signs them out everywhere.'}
       </Text>
-      {sent && (
-        <Text size="sm" role="status">
-          Sent to {sent.sent_to}. It works once, until {formatDateTime(sent.expires_at)}; a newer link replaces it.
-        </Text>
-      )}
+      {sent && <Text size="sm" role="status">{sentText(sent)}</Text>}
       {asking && (
         <ReasonDialog title={`Send ${user.display_name} a password link`} permission="identity.users.password_link" action="Send link"
           description="A link goes to this person's e-mail address. It works once, for a short while, and any earlier link stops working."
-          onDone={async (r) => setSent(await client.sendPasswordLink(user.id, r))} onClose={() => setAsking(false)} />
+          done={(r) => sentText(r as PasswordLinkSent)}
+          onDone={async (r) => { const out = await client.sendPasswordLink(user.id, r); setSent(out); return out }}
+          onClose={() => setAsking(false)} />
       )}
     </Section>
   )
