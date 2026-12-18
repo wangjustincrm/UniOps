@@ -417,6 +417,10 @@ async def test_the_dev_outbox_shows_only_codes_and_password_links_under_a_banner
         await off.engine.dispose()
 
 
+LOCK_COLUMNS = ("ALTER TABLE identity_provider_locks ADD COLUMN unlocked_by uuid, "
+                "ADD COLUMN unlocked_by_name varchar(255), ADD COLUMN unlock_reason varchar(500)")
+
+
 async def test_dev_sh_up_adopts_a_demo_database_made_before_the_chains_with_its_rows():
     """Phase-2 gap 1: a demo database made by create_all + the old catch-up list (even one from before slice 4 and
     dbd7b9b25) is adopted by the chains, rows kept, and the API starts; the start-up check refuses a chain behind."""
@@ -442,6 +446,7 @@ async def test_dev_sh_up_adopts_a_demo_database_made_before_the_chains_with_its_
     with sync.begin() as c:  # older still: before slice 4 and dbd7b9b25, with a sign-in account of the time
         c.execute(sa.text("ALTER TABLE identity_provider_codes DROP COLUMN reused_at"))
         c.execute(sa.text("ALTER TABLE identity_sessions DROP COLUMN idp_sid, DROP COLUMN id_token"))
+        c.execute(sa.text(LOCK_COLUMNS))  # ecbf50af0..271785412: a lock's who/why, empty
         c.execute(sa.text("DROP INDEX uq_identity_external_identities_live"))
         c.execute(sa.text("ALTER TABLE identity_external_identities " + ", ".join(f"DROP COLUMN {n}" for n in (
             "created_by", "created_by_name", "updated_at", "updated_by", "updated_by_name", "revoked_at",
@@ -470,8 +475,42 @@ async def test_dev_sh_up_adopts_a_demo_database_made_before_the_chains_with_its_
     finally:
         await engine.dispose()
         sync.dispose()
+    with sync.connect() as c:  # the lock's old who/why columns were dropped (empty)
+        assert not c.execute(sa.text(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = 'identity_provider_locks' "
+            "AND column_name IN ('unlocked_by', 'unlocked_by_name', 'unlock_reason')")).all()
     assert SCHEMA_ADVICE.startswith("Run `bash demo/dev.sh up` again: it runs the migrations")  # the volume last
     assert SCHEMA_ADVICE.index("dev.sh up` again") < SCHEMA_ADVICE.index("docker volume rm")
+
+
+async def test_adopt_refuses_to_drop_an_old_lock_column_that_holds_a_value_and_changes_nothing():
+    import pytest
+    from sqlalchemy.exc import DBAPIError
+    from uniops_base import append_only
+    from uniops_base.identity.models import IdentityBase
+    from uniops_base.migrations import runner
+    from demo_app.db import APPEND_ONLY, DemoBase
+    from demo_app.migrations import CHAINS
+    sync = sa.create_engine(runner.sync_url(URL))
+    try:
+        with sync.begin() as c:
+            IdentityBase.metadata.create_all(c)
+            DemoBase.metadata.create_all(c)
+            c.execute(sa.text(LOCK_COLUMNS))
+            for statement in append_only.statements("demo", APPEND_ONLY, "demo_audit_logs"):
+                c.execute(sa.text(statement))
+            c.execute(sa.text("INSERT INTO identity_provider_locks (key, locked_at, until, unlock_reason) "
+                              "VALUES ('user:x', now(), now(), 'why')"))
+        with pytest.raises(DBAPIError, match="refusing to drop them; copy them out first"):  # deny: a value
+            runner.migrate(URL, CHAINS)
+        with sync.connect() as c:
+            assert c.execute(sa.text("SELECT unlock_reason FROM identity_provider_locks")).all() == [("why",)]
+            assert c.execute(sa.text("SELECT to_regclass('alembic_version_provider')")).scalar() is None  # not stamped
+        with sync.begin() as c:
+            c.execute(sa.text("UPDATE identity_provider_locks SET unlock_reason = NULL"))
+        assert [o.action for o in runner.migrate(URL, CHAINS)] == ["current", "adopted", "adopted"]  # admit: empty
+    finally:
+        sync.dispose()
 
 
 def test_the_code_switch_needs_the_dev_outbox_in_the_demo():

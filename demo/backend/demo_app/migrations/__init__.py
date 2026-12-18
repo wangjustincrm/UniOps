@@ -37,6 +37,23 @@ BASE_UPGRADE = [
 PROVIDER_UPGRADE = [
     # identity provider: a code that is used twice ends the session it opened (dbd7b9b25)
     "ALTER TABLE identity_provider_codes ADD COLUMN IF NOT EXISTS reused_at timestamptz",
+    # (added with the chains, co's review of f4995f24a) ecbf50af0 gave a lock who unlocked it and why; 271785412 moved
+    # that to the audited unlock row and took the columns out of the model, and create_all never drops a column. They
+    # were never written (no unlock existed between the two), so they are dropped, but only while every value is
+    # empty: a value refuses the adopt, naming them, and nothing is changed (no value is ever dropped silently).
+    """DO $$
+    BEGIN
+        IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema()
+                   AND table_name = 'identity_provider_locks' AND column_name = 'unlocked_by') THEN
+            IF EXISTS (SELECT 1 FROM identity_provider_locks WHERE unlocked_by IS NOT NULL
+                       OR unlocked_by_name IS NOT NULL OR unlock_reason IS NOT NULL) THEN
+                RAISE EXCEPTION 'identity_provider_locks has values in unlocked_by, unlocked_by_name or unlock_reason '
+                    '(out of the model since 271785412): refusing to drop them; copy them out first';
+            END IF;
+        END IF;
+    END $$""",
+    "ALTER TABLE identity_provider_locks DROP COLUMN IF EXISTS unlocked_by, DROP COLUMN IF EXISTS unlocked_by_name, "
+    "DROP COLUMN IF EXISTS unlock_reason",
 ]
 DEMO_UPGRADE = [
     "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS owner_id uuid",
