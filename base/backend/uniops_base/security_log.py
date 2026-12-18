@@ -133,6 +133,8 @@ REASONS = {
     "code_reused": "an authorization code was used twice",
     "signed_out": "signed out",
     "provider_signed_out": "signed out at the identity provider",
+    "everywhere": "signed out everywhere by an administrator",
+    "deactivated": "the account was deactivated",
     "logout_token_missing": "it carried no logout token",
     "logout_token_malformed": "the logout token is not a token",
     "logout_token_algorithm": "the logout token's algorithm is not accepted",

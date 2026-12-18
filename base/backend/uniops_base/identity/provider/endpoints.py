@@ -54,7 +54,7 @@ from uniops_base.identity.provider.limits import ProviderLimits
 from uniops_base.identity.provider.logout import Logout
 from uniops_base.identity.provider.mail import Mailer
 from uniops_base.identity.provider.second_step import SecondStep
-from uniops_base.identity.sign_in import _event, client_ip, digest, new_token, origin_of
+from uniops_base.identity.sign_in import _event, client_ip, digest, new_token, on_revoke_all, origin_of
 from uniops_base.network import network_of
 
 if TYPE_CHECKING:
@@ -206,6 +206,7 @@ class IdentityProvider:
             await self.logout.close()
         app.startup.append(start)
         app.shutdown.append(end)
+        on_revoke_all(app.engine, self.logout.everywhere)  # "Sign out everywhere" and deactivation (§7)
 
     @property
     def app(self) -> BaseApp:

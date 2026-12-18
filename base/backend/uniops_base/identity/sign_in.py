@@ -30,7 +30,8 @@ import logging
 import secrets
 import unicodedata
 import uuid
-from collections.abc import Iterable
+import weakref
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -200,11 +201,34 @@ END_LOGIN_AS = text("""UPDATE identity_impersonations SET ended_at = :now, end_c
 WHERE id = :id AND ended_at IS NULL""")
 
 
+# What else ends with all of a person's sessions, by database (the identity provider's sessions, note
+# identity-provider §7): each hook runs in the caller's transaction. Keyed by the engine: two apps in one process
+# (the tests) never share them.
+RevokeHook = Callable[[Any, uuid.UUID, str, datetime], Awaitable[None]]
+_REVOKE_HOOKS: weakref.WeakKeyDictionary[Any, list[RevokeHook]] = weakref.WeakKeyDictionary()
+
+
+def on_revoke_all(engine: Any, hook: RevokeHook) -> None:
+    """`hook(session, user_id, reason, now)` runs whenever `revoke_sessions` runs on `engine`'s database."""
+    _REVOKE_HOOKS.setdefault(engine.sync_engine, []).append(hook)
+
+
+def _engine_of(session: Any) -> Any:
+    if hasattr(session, "sync_engine"):  # an AsyncConnection
+        return session.sync_engine
+    bind = session.get_bind() if hasattr(session, "get_bind") else None  # an AsyncSession: its sync Engine
+    return getattr(bind, "engine", bind)
+
+
 async def revoke_sessions(session: Any, user_id: uuid.UUID, reason: str, *, by: Any = None,
                           target_name: str | None = None) -> int:
     """Every live session of a person, revoked in the caller's transaction (deactivation, "Sign out everywhere").
-    `by`: the administrator who did it — the security log's person then, with `target_name` in the sentence."""
-    n = (await session.execute(REVOKE_ALL, {"uid": user_id, "now": clock().now(), "reason": reason})).rowcount
+    `by`: the administrator who did it — the security log's person then, with `target_name` in the sentence. The
+    hooks of `on_revoke_all` run too (the provider's sessions end with them)."""
+    now = clock().now()
+    n = (await session.execute(REVOKE_ALL, {"uid": user_id, "now": now, "reason": reason})).rowcount
+    for hook in list(_REVOKE_HOOKS.get(_engine_of(session), ())):
+        await hook(session, user_id, reason, now)
     if n and by is not None and by.user_id is not None:
         await _event("sessions_revoked", user_id=by.user_id, user_name=by.name, reason=reason, sessions=n,
                      target_name=target_name, target_user_id=str(user_id))

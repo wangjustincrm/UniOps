@@ -589,6 +589,23 @@ start, with a message that names the variable. The values in effect are in the s
   - Each `jti` (hashed with the issuer) is kept in `identity_logout_tokens_seen` until the token would be refused
     anyway, so the same token twice is refused (`logout_token_replayed`).
 
+### 17.4 "Sign out everywhere" and deactivation reach the provider
+
+- The base's `revoke_sessions` (both paths use it) runs the hooks registered with `on_revoke_all(engine, hook)`, in
+  the caller's transaction. Hooks are keyed by the database engine, so two apps in one process never share them.
+- The provider's hook ends every live provider session of the person (cause `everywhere` or `deactivated`) and
+  queues their modules' back-channel messages in that same transaction (`idp_session_ended` with the count). It then
+  wakes the retry loop, which sends after `WAKE_DELAY` (1 s, so the transaction has committed). If that misses, the
+  next round (`LOGOUT_RETRY_SECONDS`) sends.
+- A back-channel message the base receives (`provider_signed_out`) ends the module's sessions only. The provider's
+  own sessions are left alone, so nothing echoes back.
+- **Not in this slice:**
+  - "A reset" comes with slice 4.
+  - "A lock by an administrator" has no screen: the base has only the automatic lock, whose limit is §16.2 (sessions
+    survive it). **For the user:** should an administrator be able to lock an account by hand (ending its sessions
+    everywhere)? The note names it in §6 and §7 but has no slice for it. Until then, "Sign out everywhere" or
+    deactivation does the same.
+
 ## 14. Questions (my recommendation first)
 
 - **Q1. Library?** **Authlib's provider parts, after a short spike**, with our own on PyJWT as the fallback (said

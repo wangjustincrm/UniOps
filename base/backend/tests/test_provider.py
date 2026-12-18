@@ -885,6 +885,8 @@ def test_the_provider_s_reasons_read_in_words_and_a_person_s_own_words_are_kept(
         == "Cal Clerk was refused another sign-in code: too many codes in the last hour"
     assert line("idp_session_ended", user_name="Cal Clerk", detail={"cause": "signed_out"}) \
         == "Cal Clerk's identity provider session ended: signed out"
+    assert line("idp_session_ended", user_name="Cal Clerk", detail={"cause": "everywhere", "sessions": 2}) \
+        == "Cal Clerk's identity provider session ended: signed out everywhere by an administrator"
     assert line("idp_client_refused", detail={"reason": "wrong_secret"}) \
         == "the identity provider refused a client: the client's secret is wrong"
     # deny the mapping where a person wrote the reason: Unlock's reason is shown as typed

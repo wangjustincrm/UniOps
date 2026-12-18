@@ -46,6 +46,7 @@ if TYPE_CHECKING:
 
 SIGNED_OUT = "You are signed out of UniOps. You can close this tab."
 LOGOUT_EVENT = "http://schemas.openid.net/event/backchannel-logout"
+WAKE_DELAY = 1.0  # seconds: after "Sign out everywhere" or a deactivation, before the loop sends
 _log = logging.getLogger(__name__)
 # the modules to tell, for the sessions that just ended (only those with a back-channel URI are queued)
 _QUEUE = text("""INSERT INTO identity_provider_logouts (sid, client_id, user_id, cause, created_at, next_at, tries)
@@ -78,10 +79,32 @@ class Hint:
         self.client_id, self.sid, self.sub = client_id, sid, sub
 
 
+_END_ALL = text("""UPDATE identity_provider_sessions SET ended_at = :now, end_cause = :cause
+WHERE user_id = :uid AND ended_at IS NULL RETURNING sid""")
+# why the base ended all of a person's sessions → the provider sessions' end cause (note §6)
+_CAUSES = {"signed_out_everywhere": "everywhere", "user_deactivated": "deactivated"}
+
+
 class Logout:
     def __init__(self, provider: IdentityProvider) -> None:
         self.p = provider
         self._client: httpx.AsyncClient | None = None
+        self._wake: asyncio.Event | None = None
+
+    async def everywhere(self, c: Any, user_id: Any, reason: str, now: datetime) -> None:
+        """The base's `revoke_sessions` hook: "Sign out everywhere" and deactivation end the person's provider
+        sessions too, in the same transaction, and their modules are told (the loop, woken, sends them once that
+        transaction has committed). Not for `provider_signed_out`: that message came from a provider."""
+        cause = _CAUSES.get(reason)
+        if cause is None:
+            return
+        sids = list((await c.execute(_END_ALL, {"uid": user_id, "now": now, "cause": cause})).scalars())
+        if not sids:
+            return
+        await self.queue(c, sids, cause, now)
+        await _event("idp_session_ended", user_id=user_id, cause=cause, sessions=len(sids))
+        if self._wake is not None:
+            self._wake.set()
 
     # the back-channel ───────────────────────────────────────────────────────────────────────────────────────────────
     async def queue(self, c: Any, sids: Iterable[str], cause: str, now: datetime) -> None:
@@ -151,15 +174,22 @@ class Logout:
     async def loop(self, stop: asyncio.Event) -> None:
         """Retries until `stop`: every LOGOUT_RETRY_SECONDS (a failure of one round never ends the loop)."""
         wait = self.p.settings.limits.logout_retry.total_seconds()
+        self._wake = wake = asyncio.Event()
         while not stop.is_set():
             try:
                 await self.deliver()
             except Exception:  # noqa: BLE001 — the next round tries again
                 _log.exception("back-channel logout round failed")
-            try:
-                await asyncio.wait_for(stop.wait(), timeout=wait)
-            except TimeoutError:
-                pass
+            stopping = asyncio.ensure_future(stop.wait())
+            woken = asyncio.ensure_future(wake.wait())
+            done, pending = await asyncio.wait({stopping, woken}, timeout=wait, return_when=asyncio.FIRST_COMPLETED)
+            for t in pending:
+                t.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+            if woken in done and not stop.is_set():
+                wake.clear()
+                await asyncio.sleep(WAKE_DELAY)  # the waking transaction commits first (else: the next round)
+        self._wake = None
 
     async def close(self) -> None:
         if self._client is not None:
