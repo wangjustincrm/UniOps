@@ -193,6 +193,22 @@ async def test_unknown_kids_fetch_the_keys_at_most_once_per_cooldown_and_a_new_k
     assert [s.revoked_reason for s in await sessions(stack)] == ["provider_signed_out"]
 
 
+async def test_a_key_the_provider_stops_publishing_stops_being_trusted_within_the_max_age(stack, monkeypatch):
+    """The keys in hand are read again once OidcSettings.jwks_max_age old and replaced: a dropped (or stolen and taken
+    out) key is refused afterwards, a key still published is not (co's review)."""
+    async with stack.browser() as http:
+        await sign_in(http)  # the keys are read now
+        pem = rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+        new = SigningKey.from_pem(pem)
+        monkeypatch.setattr(stack.provider.keys, "published", lambda now: new.public_jwks()["keys"])  # KEY taken out
+        assert (await post_token(http, logout_token(sid="nobody"))).status_code == 200  # (within the age: in hand)
+        stack.clock.advance(timedelta(seconds=301))
+        assert (await post_token(http, logout_token(sid="nobody"))).status_code == 400  # deny: no longer published
+        r = await post_token(http, logout_token(sid="nobody", _key=new.private, _kid=new.kid))
+        assert r.status_code == 200  # admit: the key published now
+
+
 async def test_the_sign_out_hint_is_never_in_a_session_read(stack):
     async with stack.browser() as http:
         await sign_in(http, "ava")  # an administrator reads her own sessions

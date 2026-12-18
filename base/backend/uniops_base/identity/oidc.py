@@ -54,6 +54,13 @@ class OidcSettings:
     # token with a random kid must not make every request a fetch (the provider publishes a next key a day before it
     # signs, so a real new key is in the set long before it is needed)
     jwks_refresh_min: timedelta = timedelta(seconds=60)
+    # the keys in hand are read again once this old, and the new set replaces them: a key the provider stopped
+    # publishing (dropped, or taken out at once after a theft) stops being trusted here within this time
+    jwks_max_age: timedelta = timedelta(seconds=300)
+
+    def __post_init__(self) -> None:
+        if not timedelta(0) < self.jwks_refresh_min <= self.jwks_max_age:
+            raise ValueError("OidcSettings: 0 < jwks_refresh_min <= jwks_max_age")
 
 
 @dataclass(frozen=True)
@@ -152,21 +159,28 @@ class OidcClient:
                 return key
         return None
 
+    def _fresh(self, now: datetime) -> bool:
+        """The set in hand is younger than `jwks_max_age` (a clock moved back: not fresh)."""
+        at = self._jwks_at
+        return at is not None and timedelta(0) <= now - at < self.settings.jwks_max_age
+
     async def _key(self, kid: str | None, *, now: datetime) -> Any:
-        """The issuer's key for `kid`: from the set in hand, else from a fetch, but at most one fetch per
-        `jwks_refresh_min` (one at a time; within the cooldown an unknown kid is None without asking the issuer)."""
-        found = self._find(kid)
+        """The issuer's key for `kid`: from the set in hand while it is fresh, else from a fetch that replaces it,
+        but at most one fetch per `jwks_refresh_min` (one at a time; within the cooldown an unknown kid is None
+        without asking the issuer)."""
+        found = self._find(kid) if self._fresh(now) else None
         if found is not None:
             return found
         async with self._jwks_lock:
-            found = self._find(kid)  # another request may have fetched it meanwhile
+            fresh = self._fresh(now)
+            found = self._find(kid) if fresh else None  # another request may have fetched it meanwhile
             if found is not None:
                 return found
             at = self._jwks_at
-            if at is not None and timedelta(0) <= now - at < self.settings.jwks_refresh_min:
+            if fresh and at is not None and now - at < self.settings.jwks_refresh_min:
                 return None
             meta = await self.metadata()
-            self._jwks_at = now
+            self._jwks_at, self._jwks = now, None  # a failed fetch leaves no old key trusted (and counts as one)
             try:
                 self._jwks = jwt.PyJWKSet.from_dict(await self._get_json(meta["jwks_uri"]))
             except jwt.PyJWTError:

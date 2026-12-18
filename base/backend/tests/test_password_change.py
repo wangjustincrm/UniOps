@@ -253,3 +253,40 @@ async def test_a_new_password_ends_every_other_session_and_the_new_one_works(sta
                                   .where(ProviderSession.ended_at.is_not(None)))).scalars().all()
     assert causes == ["password_changed"]
     assert any("password_changed" in e for e in events(caplog, "sessions_revoked"))
+
+
+@pytest.mark.parametrize("reason", ["signed_out_everywhere", "password_changed", "logout"])
+async def test_a_waiting_step_ends_when_the_person_s_sessions_end(stack, reason):
+    """A "choose a new password" step taken before Sign out everywhere, a reset or any other end of every session
+    cannot be finished afterwards with its cookie (co's review): it would set the password and open a session."""
+    from uniops_base.identity.sign_in import revoke_sessions
+    await set_credential(stack, "cal", must_change=True)
+    async with stack.browser() as http:
+        page, _ = await to_choose_page(http)
+        async with stack.app.session_factory() as s:
+            uid = await s.scalar(sa.select(User.user_id).where(User.login == "cal"))
+            await revoke_sessions(s, uid, reason)
+            await s.commit()
+        r = await choose(http, page)
+        assert r.status_code == 400 and "This sign-in has ended" in r.text  # deny
+    assert await sessions(stack) == 0 and (await credential(stack, "cal")).must_change is True
+    async with stack.browser() as http:  # admit: a step started afterwards works
+        page, _ = await to_choose_page(http)
+        assert (await choose(http, page)).status_code == 302
+
+
+async def test_a_waiting_code_ends_when_the_person_s_sessions_end(identity_tables, clean, monkeypatch):  # noqa: F811
+    from uniops_base.identity.sign_in import revoke_sessions
+    monkeypatch.setattr(crypto, "BCRYPT_ROUNDS", 4)
+    outbox = Recorder()
+    async with make_stack(mailer=outbox, environ=EMAIL_ON, modules_identity=with_provider(identity.MODULE)) as st:
+        async with st.browser() as http:
+            page, _ = await to_choose_page(http)
+            assert "Enter the code" in page.text
+            async with st.app.session_factory() as s:
+                uid = await s.scalar(sa.select(User.user_id).where(User.login == "cal"))
+                await revoke_sessions(s, uid, "signed_out_everywhere")
+                await s.commit()
+            r = await post_code(http, page, code=last_code(outbox))
+            assert r.status_code == 400 and "This sign-in has ended" in r.text  # deny
+        assert await sessions(st) == 0

@@ -102,7 +102,11 @@ class Logout:
     async def everywhere(self, c: Any, user_id: Any, reason: str, now: datetime) -> None:
         """The base's `revoke_sessions` hook: "Sign out everywhere" and deactivation end the person's provider
         sessions too, in the same transaction, and their modules are told (the loop, woken, sends them once that
-        transaction has committed). Not for `provider_signed_out`: that message came from a provider."""
+        transaction has committed). Not for `provider_signed_out`: that message came from a provider. Whatever the
+        reason, the person's sign-ins still waiting (on the e-mailed code, on "choose a new password") end too: a
+        cookie taken before must not finish one afterwards (co's review)."""
+        from uniops_base.identity.provider.links import end_pending
+        await end_pending(c, user_id, now)
         cause = _CAUSES.get(reason)
         if cause is None:
             return
