@@ -99,7 +99,11 @@ Moved out to `app/integrations/` (STEP 1, 2026-10-29): `sftp` and `email` (proto
 
 ## Third-party dependencies
 
-SQLAlchemy (asyncio), asyncpg, pydantic, FastAPI. The real gateways will add asyncssh (SFTP), httpx (HTTP APIs) and aiosmtplib (email) when they are built in later phases.
+SQLAlchemy (asyncio), asyncpg, pydantic, FastAPI, asyncssh (SFTP, `uniops_base/sftp.py`). httpx (HTTP APIs) and aiosmtplib (email) come with their gateways.
+
+## Deployment notes
+
+- **SFTP needs a local user name.** asyncssh asks `getpass` for the local user before it connects. A container that runs as a numeric uid with no passwd entry and no `LOGNAME`/`USER` fails every connection. Set `LOGNAME` (any name) in the service's environment, or run as a user that exists in the image.
 
 ## Tests
 
