@@ -250,7 +250,7 @@ def test_no_provider_mail_subject_carries_a_code_or_a_link():
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "send" \
                     and "mailer" in ast.unparse(node.func.value):
                 calls.append((path.name, node.args[1]))
-    assert len(calls) == 2  # the code and the password link
+    assert len(calls) == 3  # the code, the password link, and the notice to an old address (EMAIL_CHANGED)
     for name, subject in calls:
         assert isinstance(subject, ast.Constant) and isinstance(subject.value, str), name
         assert not re.search(r"\d|https?:", subject.value), (name, subject.value)

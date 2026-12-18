@@ -12,6 +12,8 @@ from uniops_base.actors import SYSTEM_ACTOR
 from uniops_base.identity.models import User
 from uniops_base.identity.permissions import USERS_MANAGE
 from uniops_base.identity.provider.models import ProviderPasswordLink
+from uniops_base.identity.provider.mail import EMAIL_CHANGED
+from uniops_base.identity.sign_in import email_changed
 from uniops_base.identity.seed import ensure_role, ensure_user
 from tests.test_forgot import ask, mails
 from tests.test_identity import identity_tables  # noqa: F401 — the fixture
@@ -96,3 +98,58 @@ async def test_the_same_address_again_changes_nothing(stack, caplog):
     assert events(caplog, "user_email_changed") == []
     async with stack.app.session_factory() as s:
         assert (await s.scalar(sa.select(sa.func.count()).select_from(ProviderPasswordLink))) == 0
+
+
+# ── the old address is told (EMAIL_CHANGED) ───────────────────────────────────
+def told(st) -> list:
+    return [m for m in st.outbox.mails() if m.kind == EMAIL_CHANGED]
+
+
+async def test_the_old_address_is_told_who_changed_it_and_never_the_new_one(stack):
+    await with_manager(stack)
+    assert (await patch(stack, "uri", "max", email="uri-new@demo.test")).status_code == 200
+    await stack.provider.links.flush()
+    [m] = told(stack)
+    assert m.to == "uri@demo.test" and m.subject == "Your UniOps e-mail address was changed"
+    assert "sign-in name uri) was changed by Max Manager on " in m.text
+    assert "If you did not expect this, tell your administrator at once." in m.text
+    assert "uri-new@demo.test" not in m.text  # the new address is never sent to the old one
+
+
+async def test_a_person_changing_their_own_address_is_told_it_was_them(stack):
+    assert (await patch(stack, "ava", "ava", email="ava-new@demo.test")).status_code == 200
+    await stack.provider.links.flush()
+    [m] = told(stack)
+    assert m.to == "ava@demo.test" and ") was changed by you on " in m.text
+
+
+async def test_a_refused_or_unchanged_address_tells_nobody(stack):
+    await with_manager(stack)
+    assert (await patch(stack, "ava", "max", email="max-owns@evil.test")).status_code == 403  # deny: escalation
+    assert (await patch(stack, "ava", "max", email="ava@demo.test")).status_code == 200  # the same address
+    await stack.provider.links.flush()
+    assert told(stack) == []
+    assert (await patch(stack, "uri", "max", email="uri-new@demo.test")).status_code == 200  # admit
+    await stack.provider.links.flush()
+    assert [m.to for m in told(stack)] == ["uri@demo.test"]
+
+
+async def test_only_a_committed_change_is_told_and_no_old_address_means_no_mail(stack):
+    async with stack.app.session_factory() as s:
+        uid = await s.scalar(sa.select(User.user_id).where(User.login == "uri"))
+    async with stack.app.session_factory() as s:  # the hook ran, then the change rolled back: nothing goes out
+        await email_changed(s, uid, "uri@demo.test", "Someone")
+        await s.rollback()
+        await s.execute(sa.select(1))  # the same session goes on, and commits something else
+        await s.commit()
+    async with stack.app.session_factory() as s:
+        await email_changed(s, uid, None, "Someone")  # no address before: nobody to tell
+        await s.commit()
+    await stack.provider.links.flush()
+    assert told(stack) == []
+    async with stack.app.session_factory() as s:  # admission: committed, told once
+        await email_changed(s, uid, "uri@demo.test", "Someone")
+        await s.commit()
+        await s.commit()
+    await stack.provider.links.flush()
+    assert [m.to for m in told(stack)] == ["uri@demo.test"]

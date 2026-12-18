@@ -30,7 +30,7 @@ from sqlalchemy import text
 
 from uniops_base.clock import clock
 from uniops_base.identity.provider.crypto import hash_password
-from uniops_base.identity.provider.mail import FORGOT_PASSWORD, PASSWORD_LINK
+from uniops_base.identity.provider.mail import EMAIL_CHANGED, FORGOT_PASSWORD, PASSWORD_LINK
 from uniops_base.identity.provider.password import new_password_form, new_password_refused
 from uniops_base.identity.sign_in import _event, digest, new_token, revoke_sessions
 
@@ -95,6 +95,43 @@ class PasswordLinks:
         """Where no background runs (tests): send the mails waiting."""
         while self._pending:
             await self._pending.pop(0)
+
+    async def tell_old_address(self, session: Any, user_id: Any, old: str | None, by_name: str | None,
+                               now: datetime) -> None:
+        """The base's `on_email_changed` hook: the OLD address is told that the address changed, by whom and when (a
+        mail of its own, EMAIL_CHANGED), so a person whose address someone else moved hears of it where they still
+        read. Never the new address. Sent only once the change is committed (a refused or rolled-back change sends
+        nothing); nothing without a mailer or without an old address."""
+        if not old or self.p.settings.mailer is None:
+            return
+        from sqlalchemy import event, select
+        from uniops_base.identity.models import User
+        login, name = (await session.execute(select(User.login, User.display_name)
+                                             .where(User.user_id == user_id))).one()
+        when = clock().to_business(now)
+        text_ = (f"The e-mail address of your UniOps account ({name}, sign-in name {login}) was changed "
+                 f"{'by ' + by_name if by_name else 'by you'} on {when:%Y-%m-%d at %H:%M} ({when:%Z}).\n\n"
+                 "Sign-in codes and password links now go to the new address; this one gets nothing more from "
+                 "UniOps. If you did not expect this, tell your administrator at once.")
+        sync, state = session.sync_session, {"open": True}
+
+        def committed(_s: Any) -> None:
+            if state["open"]:
+                state["open"] = False
+                self._later(self._tell(old, text_), name="idp-email-changed-mail")
+
+        def rolled_back(_s: Any) -> None:
+            state["open"] = False
+
+        event.listen(sync, "after_commit", committed)
+        event.listen(sync, "after_rollback", rolled_back)
+
+    async def _tell(self, to: str, text_: str) -> None:
+        try:
+            assert self.p.settings.mailer is not None
+            await self.p.settings.mailer.send(to, "Your UniOps e-mail address was changed", text_, kind=EMAIL_CHANGED)
+        except Exception as e:  # noqa: BLE001 — never the address in the log
+            _log.error("could not tell the old e-mail address of its change: %s", type(e).__name__)
 
     async def send(self, to: str, secret: str, *, kind: str = PASSWORD_LINK) -> bool:
         """The mail (never logged: the link is in it). False when it could not be sent."""
@@ -267,11 +304,11 @@ class PasswordLinks:
                      f"new password is on its way to the e-mail address on file. It works once, for {minutes} "
                      "minutes.</p>" + self._back(params))
 
-    def _later(self, coro: Any) -> None:
+    def _later(self, coro: Any, *, name: str = "idp-forgot-mail") -> None:
         """After the answer: the process's background when it runs (the server), else at once (tests without it)."""
         bg = self.p.background
         if bg is not None:
-            bg.spawn(coro, name="idp-forgot-mail")
+            bg.spawn(coro, name=name)
         else:
             self._pending.append(coro)
 

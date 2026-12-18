@@ -59,7 +59,7 @@ from uniops_base.identity.provider.change import ChangePassword
 from uniops_base.identity.provider.links import PasswordLinks, recovery_changed
 from uniops_base.identity.provider.password import PasswordStep
 from uniops_base.identity.provider.second_step import SecondStep
-from uniops_base.identity.sign_in import (_event, client_ip, digest, new_token, on_recovery_changed, on_revoke_all,
+from uniops_base.identity.sign_in import (_event, client_ip, digest, new_token, on_email_changed, on_recovery_changed, on_revoke_all,
                                          origin_of)
 from uniops_base.network import network_of
 
@@ -234,6 +234,7 @@ class IdentityProvider:
         app.shutdown.append(end)
         on_revoke_all(app.engine, self.logout.everywhere)  # "Sign out everywhere" and deactivation (§7)
         on_recovery_changed(app.engine, recovery_changed)  # a new e-mail address or sign-in name (links.py)
+        on_email_changed(app.engine, self.links.tell_old_address)  # the old address is told (links.py)
 
     @property
     def app(self) -> BaseApp:

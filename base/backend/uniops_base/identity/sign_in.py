@@ -232,6 +232,24 @@ async def recovery_changed(session: Any, user_id: uuid.UUID) -> None:
         await hook(session, user_id, now)
 
 
+# What a changed e-mail address sets off besides (the provider tells the OLD address, links.py): each hook runs in the
+# caller's transaction, before the change is written, so it reads the person as they were.
+EmailHook = Callable[[Any, uuid.UUID, str | None, str | None, datetime], Awaitable[None]]
+_EMAIL_HOOKS: weakref.WeakKeyDictionary[Any, list[EmailHook]] = weakref.WeakKeyDictionary()
+
+
+def on_email_changed(engine: Any, hook: EmailHook) -> None:
+    """`hook(session, user_id, old_address, by_name, now)` runs whenever a person's e-mail address changes on `engine`'s
+    database. `by_name`: who changed it (None: the person themselves)."""
+    _EMAIL_HOOKS.setdefault(engine.sync_engine, []).append(hook)
+
+
+async def email_changed(session: Any, user_id: uuid.UUID, old: str | None, by_name: str | None) -> None:
+    now = clock().now()
+    for hook in list(_EMAIL_HOOKS.get(_engine_of(session), ())):
+        await hook(session, user_id, old, by_name, now)
+
+
 def _engine_of(session: Any) -> Any:
     if hasattr(session, "sync_engine"):  # an AsyncConnection
         return session.sync_engine

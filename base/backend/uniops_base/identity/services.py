@@ -135,7 +135,7 @@ class UserService(CrudService[User, UserRead, UserCreate, UserUpdate]):
         refused when they hold a key you lack from any zone, active or not (`user.email_escalation`: you would sign in
         as them). Then whatever was pending under the old one ends (links, codes, "choose a new password": the
         provider's hook), with a security event in words. (Login-as changes nothing in users: refused before here.)"""
-        from uniops_base.identity.sign_in import _event, recovery_changed
+        from uniops_base.identity.sign_in import _event, email_changed, recovery_changed
         actor = self.uow.actor
         if entity.user_id != actor.user_id:
             stronger = await granted_keys(self.s, entity.user_id) - await granted_keys(self.s, actor.user_id)
@@ -144,6 +144,10 @@ class UserService(CrudService[User, UserRead, UserCreate, UserUpdate]):
                                     "this person holds permissions you do not hold: you cannot change their e-mail "
                                     "address", {"keys": sorted(stronger)}, status_code=403)
         await recovery_changed(self.s, entity.user_id)
+        # the OLD address is told (the provider's mail, once the change is committed): if it was not the person, they
+        # hear of it where they still read
+        await email_changed(self.s, entity.user_id, entity.email,
+                            None if entity.user_id == actor.user_id else actor.name)
         if entity.user_id == actor.user_id:
             await _event("user_email_changed", user_id=actor.user_id, user_name=actor.name)
         else:

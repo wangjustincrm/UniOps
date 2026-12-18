@@ -8,10 +8,11 @@ from typing import Protocol
 SIGN_IN_CODE = "sign_in_code"  # the kinds of mail: a development outbox may show these bodies, and no other
 PASSWORD_LINK = "password_link"  # a one-time "set your password" link (§5.4), sent by an administrator
 FORGOT_PASSWORD = "forgot_password"  # the same link, asked for on the sign-in page ("Forgot password")
+EMAIL_CHANGED = "email_changed"  # to the OLD address: it was changed, by whom and when (never the new one)
 
 
 class Mailer(Protocol):
     async def send(self, to: str, subject: str, text: str, *, kind: str) -> None: ...
 
 
-__all__ = ["FORGOT_PASSWORD", "PASSWORD_LINK", "SIGN_IN_CODE", "Mailer"]
+__all__ = ["EMAIL_CHANGED", "FORGOT_PASSWORD", "PASSWORD_LINK", "SIGN_IN_CODE", "Mailer"]
