@@ -230,6 +230,14 @@ class LoginState(IdentityBase):
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class LogoutTokenSeen(IdentityBase):
+    """A back-channel logout token's jti (its SHA-256 with the issuer), kept until the token would be refused anyway:
+    the same token again is refused (Back-Channel Logout 1.0 §2.6)."""
+    __tablename__ = "identity_logout_tokens_seen"
+    jti_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    until: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+
+
 class SignInSession(IdentityBase):
     """P1.3: the server-side session behind `__Host-session`, keyed by the SHA-256 of the cookie value (the value is
     never stored). `impersonation_id`: a live Login-as of this browser session (every tab), cleared when it ends."""

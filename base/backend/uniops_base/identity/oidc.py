@@ -14,7 +14,7 @@ import hashlib
 import hmac
 import secrets
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlencode
 
@@ -47,6 +47,8 @@ class OidcSettings:
     timeout: float = 10.0
     # where the provider sends the browser after signing out (registered with it); None: its own "signed out" page
     post_logout_redirect_uri: str | None = None
+    # the oldest a back-channel logout token may be (its iat), whatever its exp says: a replay window, not forever
+    logout_max_age: timedelta = timedelta(minutes=5)
 
 
 @dataclass(frozen=True)
@@ -56,6 +58,14 @@ class Claims:
     email: str | None
     name: str | None
     sid: str | None = None  # the provider session it came from (its back-channel logout names it)
+
+
+@dataclass(frozen=True)
+class LogoutClaims:
+    sid: str | None
+    sub: str | None
+    jti: str
+    until: datetime  # after this the token is refused anyway: its jti need not be remembered longer
 
 
 @dataclass(frozen=True)
@@ -189,9 +199,10 @@ class OidcClient:
                 if self.settings.post_logout_redirect_uri else {})}
         return f"{endpoint}{'&' if '?' in endpoint else '?'}{urlencode(q)}"
 
-    async def verify_logout(self, token: str, *, now: datetime) -> tuple[str | None, str | None]:
-        """A back-channel logout token (Back-Channel Logout 1.0 §2.6): (its sid, its sub), at least one of them. The
-        signature against the issuer's keys, iss, aud, iat, exp (when given), the logout event, and no nonce."""
+    async def verify_logout(self, token: str, *, now: datetime) -> LogoutClaims:
+        """A back-channel logout token (Back-Channel Logout 1.0 §2.4, §2.6): its sid and sub (at least one) and its
+        jti (the caller refuses one seen before). The signature against the issuer's keys, iss, aud, iat (not older
+        than `logout_max_age`), exp and jti (both required), the logout event, and no nonce."""
         try:
             header = jwt.get_unverified_header(token)
         except jwt.PyJWTError:
@@ -206,15 +217,21 @@ class OidcClient:
         s = self.settings
         try:
             claims = jwt.decode(token, key=key, algorithms=list(ALGORITHMS), audience=s.client_id, issuer=s.issuer,
-                                options={"require": ["iss", "aud", "iat"], "verify_exp": False, "verify_iat": False,
+                                options={"require": ["iss", "aud", "iat", "exp", "jti"], "verify_exp": False,
+                                         "verify_iat": False,
                                          "verify_nbf": False})
         except jwt.PyJWTError:
             raise OidcError("logout_token_invalid") from None
         stamp, leeway = now.timestamp(), s.leeway.total_seconds()
         if not isinstance(claims["iat"], (int, float)) or claims["iat"] - leeway > stamp:
             raise OidcError("logout_token_not_yet_valid")
-        if "exp" in claims and (not isinstance(claims["exp"], (int, float)) or claims["exp"] + leeway <= stamp):
+        if claims["iat"] + s.logout_max_age.total_seconds() + leeway < stamp:
+            raise OidcError("logout_token_too_old")
+        if not isinstance(claims["exp"], (int, float)) or claims["exp"] + leeway <= stamp:
             raise OidcError("logout_token_expired")
+        jti = claims["jti"]
+        if not isinstance(jti, str) or not 0 < len(jti) <= 255:
+            raise OidcError("logout_token_jti")
         events = claims.get("events")
         if not isinstance(events, dict) or not isinstance(events.get(LOGOUT_EVENT), dict):
             raise OidcError("logout_token_event")
@@ -225,4 +242,6 @@ class OidcClient:
         sub = sub if isinstance(sub, str) and 0 < len(sub) <= 255 else None
         if sid is None and sub is None:
             raise OidcError("logout_token_names_nobody")
-        return sid, sub
+        until = datetime.fromtimestamp(min(claims["exp"], claims["iat"] + s.logout_max_age.total_seconds()),
+                                       tz=timezone.utc) + s.leeway
+        return LogoutClaims(sid=sid, sub=sub, jti=jti, until=until)

@@ -183,6 +183,9 @@ INSERT_SESSION = text("""INSERT INTO identity_sessions (id_hash, user_id, csrf_h
     :absolute, :ip, :ua, :sid, :id_token)""")
 # the ID token is kept for one thing: the hint of the provider's sign-out (never read by an API, never logged)
 HINT = text("SELECT id_token FROM identity_sessions WHERE id_hash = :h")
+SEEN = text("""INSERT INTO identity_logout_tokens_seen (jti_hash, until) VALUES (:h, :until)
+ON CONFLICT (jti_hash) DO NOTHING RETURNING jti_hash""")
+PURGE_SEEN = text("DELETE FROM identity_logout_tokens_seen WHERE until < :now")
 BY_SID = text("""SELECT s.id_hash, s.user_id, u.display_name FROM identity_sessions s
 JOIN identity_users u ON u.user_id = s.user_id WHERE s.idp_sid = :sid AND s.revoked_at IS NULL""")
 FIND_USER = text("""SELECT u.user_id, u.display_name, u.active FROM identity_external_identities e
@@ -421,10 +424,17 @@ class OidcSignIn:
             try:
                 if not isinstance(token, str) or not token:
                     raise OidcError("logout_token_missing")
-                sid, sub = await me.oidc.verify_logout(token, now=now)
+                lt = await me.oidc.verify_logout(token, now=now)
+                async with me.app.engine.begin() as c:  # once: the same token again is a replay
+                    await c.execute(PURGE_SEEN, {"now": now})
+                    first = (await c.execute(SEEN, {"h": digest(f"{me.oidc.settings.issuer}\n{lt.jti}"),
+                                                    "until": lt.until})).first()
+                if first is None:
+                    raise OidcError("logout_token_replayed")
             except OidcError as e:
                 await _event("backchannel_logout_refused", ip=meta(request)[0], reason=e.reason)
                 return JSONResponse({"error": "invalid_request"}, status_code=400, headers=no_store)
+            sid, sub = lt.sid, lt.sub
             async with me.app.engine.begin() as c:
                 if sid is not None:
                     rows = (await c.execute(BY_SID, {"sid": sid})).all()

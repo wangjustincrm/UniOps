@@ -100,8 +100,10 @@ async def test_the_provider_s_back_channel_ends_the_other_module_sessions_of_tha
 
 
 def logout_token(**over) -> str:
+    import secrets
     now = int(stack_now().timestamp())
-    claims = {"iss": ISSUER, "aud": CLIENT_ID, "iat": now, "exp": now + 120, "jti": "j", "sid": "s", "sub": "x",
+    claims = {"iss": ISSUER, "aud": CLIENT_ID, "iat": now, "exp": now + 120, "jti": secrets.token_urlsafe(8),
+              "sid": "s", "sub": "x",
               "events": {LOGOUT_EVENT: {}}, **over}
     key = over.pop("_key", KEY.private)
     claims.pop("_key", None)
@@ -169,3 +171,27 @@ async def test_an_expired_module_session_s_sign_out_still_goes_to_the_provider(s
         stack.clock.advance(timedelta(minutes=10))  # the ID token is long expired; the hint still names the session
         out = await sign_out(http)
         assert (await http.get(out.json()["end_session_url"])).headers["location"] == HOME
+
+
+async def test_a_logout_token_needs_exp_and_jti_is_fresh_and_counts_once(stack, caplog):
+    caplog.set_level(logging.INFO, logger=SECURITY)
+    now = int(stack_now().timestamp())
+    async with stack.browser() as http:
+        await sign_in(http)
+        sid = (await sessions(stack))[0].idp_sid
+        async with stack.browser() as provider:
+            for bad, why in ((logout_token(sid=sid, exp=None), "token_invalid"),  # exp is required
+                             (logout_token(sid=sid, jti=None), "token_invalid"),  # so is jti
+                             (logout_token(sid=sid, iat=now - 6 * 60 - 61, exp=now + 86400), "too_old")):
+                r = await post_token(provider, bad)
+                assert r.status_code == 400, why  # deny
+            assert (await http.get("/api/v1/me")).status_code == 200
+            once = logout_token(sid=sid, iat=now - 4 * 60)  # within the 5 minutes
+            assert (await post_token(provider, once)).status_code == 200  # admit
+            assert (await http.get("/api/v1/me")).status_code == 401
+            await sign_in(http)  # signed in again (a new module session of the same provider session)
+            assert (await post_token(provider, once)).status_code == 400  # deny: the same token again
+            assert (await http.get("/api/v1/me")).status_code == 200
+    reasons = [m.split("'reason': '")[1].split("'")[0] for m in events(caplog, "backchannel_logout_refused")]
+    assert reasons == ["logout_token_invalid", "logout_token_invalid", "logout_token_too_old",
+                       "logout_token_replayed"]

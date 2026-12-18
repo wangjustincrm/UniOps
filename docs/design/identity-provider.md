@@ -582,8 +582,12 @@ start, with a message that names the variable. The values in effect are in the s
   the logout event, and no nonce. With `sid`: that provider session's module sessions end (`provider_signed_out`,
   their Login-as with them). With `sub` alone: every session of that person. 200; a refused token is 400 and
   `backchannel_logout_refused`, and nothing ends.
-- **Limit:** a `jti` is not remembered. A replayed token ends sessions that have already ended, which changes
-  nothing.
+- **Replay** (co, 4d064a493 review):
+  - `exp` and `jti` are required (Back-Channel Logout 1.0 lists them as REQUIRED).
+  - A token whose `iat` is older than `OidcSettings.logout_max_age` (5 minutes, plus the leeway) is refused, whatever
+    its `exp` says.
+  - Each `jti` (hashed with the issuer) is kept in `identity_logout_tokens_seen` until the token would be refused
+    anyway, so the same token twice is refused (`logout_token_replayed`).
 
 ## 14. Questions (my recommendation first)
 
