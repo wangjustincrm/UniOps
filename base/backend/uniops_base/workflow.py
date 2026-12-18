@@ -315,7 +315,9 @@ class Workflow:
         return run
 
     async def move(self, uow: Any, record: Any, transition_id: str, *, reason: str | None = None) -> None:
-        """A system transition (the scheduler, an integration): no key, no criteria; still only from its states."""
+        """A system transition (the scheduler, an integration): no key, no criteria; still only from its states.
+        It takes no lock itself: the caller loads `record` FOR UPDATE (`session.get(..., with_for_update=True)`), or a
+        person's transition running at the same time could be overwritten."""
         t = self.transition(transition_id)
         state = getattr(record, self.field)
         if state not in t.from_:
