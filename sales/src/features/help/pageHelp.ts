@@ -10,7 +10,7 @@ export const PAGE_HELP: Record<string, HelpEntry> = {
     body: 'Every order: from the Shopify store, Amazon.ca, retailer 850s and manual entry, or a warehouse 945 with no order. Each order shows its Status, and on the order, whose turn it is. Amazon ships its orders itself (FBA): they never send a 940, and show "Amazon ships it", then "Shipped by Amazon".',
     tasks: [
       'Find an order: search its Order ref, Internal no., PO, partner or a tag.',
-      'Use a view: Open, To fulfill, On hold, To invoice, To settle, Manual drafts, Manual orders by reason.',
+      'Use a view: Open (our work; Amazon\'s are in Open Amazon), To fulfill, On hold, To invoice, To settle, Manual drafts.',
       'Search the Shopify column: pick its payment, fulfilment, archived or cancelled.',
       'Open an order to act on it: Send 940 now, Release hold, Confirm delivery.',
       'New manual order: a customer order typed in by hand, with its reason (Gift, Replacement, Sample …).',

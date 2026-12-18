@@ -90,6 +90,7 @@ DASHBOARD_CARDS: tuple[tuple[str, str, ListLink], ...] = (
     ("failed_files", "Failed files", _documents()),  # inbound + outbound: the two failed lists summed
     ("open_retailer", "Open retailer", _orders(("source_type", "eq", "EDI_850"), OPEN)),
     ("open_shopify", "Open Shopify", _orders(("source_type", "eq", "SHOPIFY"), OPEN)),
+    ("open_amazon", "Open Amazon", _orders(("source_type", "eq", "AMAZON"), OPEN)),
     ("open_manual", "Open manual", _orders(("source_type", "eq", "MANUAL"), OPEN)),
     ("warehouse_waiting", "Warehouse waiting", _orders(("order_status", "in", list(WAREHOUSE_STATUSES)))),
     ("invoice_work", "Invoice work", _orders(("order_status", "in", list(INVOICE_WORK_STATUSES)))),

@@ -29,7 +29,7 @@ ORDER_STATUSES = (DRAFT, WAITING_TO_SEND, WAITING_997, WAITING_945, WAITING_DELI
 WAREHOUSE_STATUSES = (WAITING_TO_SEND, WAITING_997, WAITING_945)
 INVOICE_WORK_STATUSES = (WAITING_DELIVERY, WAITING_INVOICE)
 ACTIVE_STATUSES = (*WAREHOUSE_STATUSES, *INVOICE_WORK_STATUSES)
-NOT_OPEN_STATUSES = (DRAFT, COMPLETED, CANCELLED)  # the Open view is everything else, On Hold included
+NOT_OPEN_STATUSES = (DRAFT, COMPLETED, CANCELLED)  # the Open views are everything else, On Hold included (Open leaves Amazon's to Open Amazon)
 
 # Who ships an order that is not ours to ship (Order.fulfilled_by), as the Detail names them.
 FULFILLED_BY_WORDS = {"AMAZON": "Amazon"}

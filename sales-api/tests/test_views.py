@@ -162,7 +162,7 @@ async def test_views_need_the_lists_read_permission_and_a_known_list(http):
 
 async def test_system_views_are_in_meta_and_fit_their_list(http):
     m = (await http.get("/api/v1/orders/meta", headers=AS_ANN)).json()
-    assert [v["key"] for v in m["views"]] == ["open", "open_shopify", "open_retailers", "pending", "on_hold", "delivery",
+    assert [v["key"] for v in m["views"]] == ["open", "open_shopify", "open_amazon", "open_retailers", "pending", "on_hold", "delivery",
                                               "manual_drafts", "manual_by_reason", "to_settle", "all"]  # user 2026-11-09: one hold, no Shopify money views
     hold = next(v for v in m["views"] if v["key"] == "on_hold")
     assert hold["state"]["group"] == [{"field": "on_hold_reason", "desc": False}]
@@ -202,3 +202,14 @@ async def test_a_list_inside_a_scope_keeps_its_own_views_general_to_the_scope_ki
     for bad in ("orders@Item", "orders@", "orders@item lot", "nolist@item"):
         r = await new(http, "x", resource=bad)
         assert r.status_code == 422 and r.json()["error"]["code"] == "view.unknown_resource", bad
+
+
+def test_open_leaves_amazon_orders_to_open_amazon():
+    """User 2026-12-18: Amazon ships its own orders, so Open (what Orders opens on) holds only work of ours; Open Amazon
+    holds Amazon's open ones, by the same Open rule."""
+    from app.services.orders.order_views import OrderRepository
+    views = {p.key: p.as_dict()["state"] for p in OrderRepository.presets}
+    rule = {"field": "order_status", "op": "not_in", "value": ["Draft", "Completed", "Cancelled"]}
+    assert views["open"]["filters"] == [rule, {"field": "source_type", "op": "not_in", "value": ["AMAZON"]}]
+    assert views["open_amazon"]["filters"] == [rule, {"field": "source_type", "op": "eq", "value": "AMAZON"}]
+    assert [p.key for p in OrderRepository.presets][0] == "open"  # still what Orders opens on

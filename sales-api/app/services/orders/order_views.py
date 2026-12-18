@@ -257,7 +257,10 @@ class OrderRepository(Repository[Order]):
         {"field": "invoice_status", "op": "in", "value": [Inv.QUEUED.value]}]}}
     presets = (
         # The first view is what Orders opens on (unless the person has a default of their own).
-        Preset("open", "Open", {"filters": [{"field": "order_status", "op": "not_in", "value": list(NOT_OPEN_STATUSES)}],
+        # Amazon ships its own orders (FBA): nothing in them is ours to do, so Open leaves them to Open Amazon
+        # (user 2026-12-18: Open was full of Amazon orders waiting at Amazon).
+        Preset("open", "Open", {"filters": [{"field": "order_status", "op": "not_in", "value": list(NOT_OPEN_STATUSES)},
+                                            {"field": "source_type", "op": "not_in", "value": ["AMAZON"]}],
                                 "hidden": ["review_reason"]}),
         # By channel (user 2026-11-09): each with what that work needs, oldest / most urgent first.
         Preset("open_shopify", "Open Shopify", {
@@ -267,6 +270,14 @@ class OrderRepository(Repository[Order]):
             "columns": ["source_reference", "first_received_at", "order_status", "status_detail", "shopify", "shopify_financial_status",
                         "ship_to_place", "total_amount"],
             "hidden": ["order_number", "partner_name", "source_order_number", "order_date", "total_refunded", "net_amount",
+                       "returned_ea", "review_reason"]}),
+        # Amazon's open orders: placed, not shipped by Amazon yet (Pending at Amazon), oldest first.
+        Preset("open_amazon", "Open Amazon", {
+            "filters": [{"field": "order_status", "op": "not_in", "value": list(NOT_OPEN_STATUSES)},
+                        {"field": "source_type", "op": "eq", "value": "AMAZON"}],
+            "sort": [{"field": "order_date", "desc": False}],
+            "columns": ["source_reference", "order_date", "order_status", "status_detail", "ship_to_place", "total_amount"],
+            "hidden": ["order_number", "partner_name", "source_order_number", "shopify", "total_refunded", "net_amount",
                        "returned_ea", "review_reason"]}),
         Preset("open_retailers", "Open retailers", {
             "filters": [{"field": "order_status", "op": "not_in", "value": list(NOT_OPEN_STATUSES)},

@@ -326,7 +326,7 @@ async def test_every_dashboard_card_is_the_total_of_the_list_it_opens(api):
     d = (await api.get("/api/v1/operations/dashboard", headers=READER)).json()
     cards = {c["key"]: c for c in d["cards"]}
     assert {k: c["count"] for k, c in cards.items() if k != "failed_files"} == {
-        "active": 3, "on_hold": 1, "completed": 2, "cancelled": 0, "open_retailer": 2, "open_shopify": 1, "open_manual": 1,
+        "active": 3, "on_hold": 1, "completed": 2, "cancelled": 0, "open_retailer": 2, "open_shopify": 1, "open_amazon": 0, "open_manual": 1,
         "warehouse_waiting": 2, "invoice_work": 1}  # the historical order counts like any other (user 2026-11-12)
     for c in d["cards"]:
         if c["key"] == "failed_files":
