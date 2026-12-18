@@ -123,6 +123,14 @@ export function layerViolations(file: string, source: string): string[] {
   return bad
 }
 
+/** The diagram's libraries stay behind our own props (components.md §3): only criteria/flow/ imports them, so they can
+ *  be swapped and no other page loads them. */
+const DIAGRAM_LIBS = /^@(xyflow|dagrejs)\//
+export function diagramLibViolations(file: string, source: string): string[] {
+  if (file.startsWith('./criteria/flow/')) return []
+  return [...source.matchAll(IMPORT)].map((m) => m[1] ?? m[2] ?? m[3]).filter((spec) => DIAGRAM_LIBS.test(spec))
+}
+
 describe('platform-ui import rule', () => {
   it('finds the library files', () => {
     expect(libraryFiles.length).toBeGreaterThanOrEqual(15)
@@ -135,6 +143,14 @@ describe('platform-ui import rule', () => {
         .filter(([, bad]) => bad.length > 0),
     )
     expect(offenders).toEqual({})
+  })
+
+  it('only criteria/flow/ imports the diagram libraries (React Flow, dagre)', () => {
+    const offenders = Object.fromEntries(libraryFiles.map((f) => [f, diagramLibViolations(f, sources[f])] as const).filter(([, b]) => b.length > 0))
+    expect(offenders).toEqual({})
+    expect(Object.keys(sources).some((f) => f.startsWith('./criteria/flow/') && /@xyflow\/react/.test(sources[f]))).toBe(true)  // admit: the scan sees it
+    expect(diagramLibViolations('./patterns/X.tsx', "import { ReactFlow } from '@xyflow/react'")).toEqual(['@xyflow/react'])  // deny
+    expect(diagramLibViolations('./primitives/X.tsx', "import dagre from '@dagrejs/dagre'")).toEqual(['@dagrejs/dagre'])
   })
 
   it('the checker flags what it must (positive half)', () => {

@@ -131,12 +131,19 @@ highlighted. The diagram is a map beside the list, never the only way to read it
 - Both are loaded with `React.lazy` only on a page that shows a diagram, so no other page gets bigger.
 - Versions and licences are checked again at install and written in the commit.
 
-**Our wrapper hides React Flow.** `FlowDiagram` takes our own props; nothing outside it imports `@xyflow/react`
-(a lint rule: `no-restricted-imports` outside `criteria/flow/`). It can be swapped later.
+**Our wrapper hides React Flow.** Only `criteria/flow/FlowCanvas.tsx` imports `@xyflow/react` and `@dagrejs/dagre`
+(enforced by `importRule.test.ts`: no file outside `criteria/flow/` may import them, with its deny cases). It can be
+swapped later.
+
+**As built (slice 4):** the barrel exports **`FlowView`** (the diagram beside the list: the one way a page shows a
+workflow) and **`FlowList`** (the list alone, for a narrow place), plus the model (`flowFlags`, `FlowState`,
+`FlowTransition`, `FlowItem`). The diagram alone is not exported, so it can never be the only way. Arrows follow
+dagre's routes with their labels where dagre made room (two moves between the same states never lie on each other);
+fit to view keeps 40 px around the boxes (React Flow 13 reads a number as pixels).
 
 **Props (data):**
-- `states: {key, label, tone, final, help}[]`;
-- `transitions: {id, from: string[], to, label, who, sentence}[]`;
+- `states: {key, label, tone, final, help}[]` (the first is where a record starts);
+- `transitions: {id, from: string[], to, label, who, sentence, system}[]`;
 - `current?: string` (a record's state, highlighted: thicker border and "Current" in its label);
 - `onSelect?(item)`: a box or arrow was chosen; the page opens its detail (sentence + criteria + who) in a SidePanel.
 
