@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.doubles.email import ExternalEmail, FakeEmail
+from uniops_base.email import ExternalEmail, FakeEmail
 from tests.doubles.sftp import FakeSftp
 from uniops_base.guard import GuardedGateway, Suppressed
 

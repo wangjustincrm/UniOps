@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from uniops_base.actors import SYSTEM_ACTOR
 from uniops_base.events import StatusChanged
-from tests.doubles.email import ExternalEmail, FakeEmail
+from uniops_base.email import ExternalEmail, FakeEmail
 from uniops_base.outbox import (
     CANCELLED, DONE, FAILED, IN_FLIGHT, ONCE, PENDING, SUPPRESSED, AcceptedThenFailed, NotAccepted, Outbox,
     OutboxKind, OutboxWorker, retry_while_not_accepted,

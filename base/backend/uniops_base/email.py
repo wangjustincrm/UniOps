@@ -1,19 +1,22 @@
-"""External email (design §5.5 / §13.9): the gateway protocol, an in-memory
-fake, and what the outbound guard needs — the one write and the "would have
-sent" summary (recipients, subject, body hash; never the body).
+"""E-mail (phase-2 plan gap 2, ported from the first module's integrations/email.py): the gateway protocol, an in-memory
+fake, the SMTP gateway, and what the outbound guard (guard.py) needs — the two writes and the "would have sent"
+summary (recipients, subject, body hash; never the body).
 
-P6: the real gateway (`SmtpEmail`, aiosmtplib). Its account comes from the
-environment — SALES_SMTP_HOST / PORT / USER / FROM / STARTTLS, the password in
-SALES_SECRET_SMTP (spec X3, revised 2026-11-02: env, to keep the module
-boundary; the release copies the values from epms' company_config po_smtp_*).
-A send that the server did not take is NotAccepted (safe to send again); a
-failure after it took the message is AcceptedThenFailed (never resent).
+- `SmtpEmail` (aiosmtplib): a send the server did not take is `outbox.NotAccepted` (safe to send again); a failure
+  after it took the message is `outbox.AcceptedThenFailed` (never resent).
+- `smtp_from_env(env, prefix)`: the account from the hosting application's environment — `<prefix>_SMTP_HOST`,
+  `_SMTP_PORT` (587), `_SMTP_USER`, `_SMTP_FROM`, `_SMTP_STARTTLS` (1), the password in `<prefix>_SECRET_SMTP`, read
+  at each send and never kept. No host: None (nothing to send with).
+- `send_internal` reaches only the company's own domains (`internal_only`, read at call time); `send_external` anyone.
+  Each has its own switch in the guard (`guarded`), both named by the application.
+- `GatewayMailer`: the identity provider's `Mailer` (codes, password links) over a gateway, normally the guarded SMTP
+  one. Its `kind` is not sent; the provider already catches a failed or refused send (it logs only the error's type).
 """
 from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from email.utils import parseaddr
 from typing import Any, Protocol
@@ -48,7 +51,8 @@ def guarded(external_switch: str, internal_switch: str | None = None) -> dict[st
     return {"send_external": external_switch, "send_internal": internal_switch or external_switch}
 
 
-_PLAIN = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$")
+_PLAIN = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@"
+                    r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$")
 
 
 def plain_address(text: str) -> str | None:
@@ -71,15 +75,16 @@ def is_internal(addresses, domains) -> bool:
     return bool(addresses) and bool(domains) and all(domain(a) in domains for a in addresses)
 
 
-def internal_only(settings: Any) -> Callable[[str, tuple, dict], str | None]:
-    """The guard's allow check: send_internal reaches only the company's domains, read at call time."""
+def internal_only(settings: Any, attr: str = "internal_email_domains") -> Callable[[str, tuple, dict], str | None]:
+    """The guard's allow check: send_internal reaches only the company's domains (`settings.<attr>`, read at call
+    time)."""
     def allow(method: str, args: tuple, kwargs: dict) -> str | None:
         if method != "send_internal":
             return None
         msg: ExternalEmail = args[0] if args else kwargs["msg"]
-        domains = getattr(settings, "internal_email_domains", frozenset())
+        domains = getattr(settings, attr, frozenset())
         if not is_internal([*msg.to, *msg.cc], domains):
-            return "a recipient is not in SALES_INTERNAL_EMAIL_DOMAINS"
+            return "a recipient is not in the company's e-mail domains"
         return None
     return allow
 
@@ -147,7 +152,7 @@ class SmtpEmail:
 
         from uniops_base.outbox import AcceptedThenFailed, NotAccepted
         if not self.host:
-            raise NotAccepted("no SMTP server configured (SALES_SMTP_HOST)")
+            raise NotAccepted("no SMTP server configured")
         try:
             await aiosmtplib.send(
                 self._message(msg), hostname=self.host, port=self.port, username=self.username or None,
@@ -162,3 +167,41 @@ class SmtpEmail:
 
     async def send_internal(self, msg: ExternalEmail) -> None:
         await self.send_external(msg)
+
+
+def smtp_from_env(env: Mapping[str, str], prefix: str) -> SmtpEmail | None:
+    """The SMTP gateway from `<prefix>_SMTP_*` and `<prefix>_SECRET_SMTP` (see the module); None without a host. A
+    port or a From that is not one plain mailbox refuses to start."""
+    host = (env.get(f"{prefix}_SMTP_HOST") or "").strip()
+    if not host:
+        return None
+    try:
+        port = int(env.get(f"{prefix}_SMTP_PORT") or 587)
+    except ValueError:
+        raise ValueError(f"{prefix}_SMTP_PORT is not a number") from None
+    if not 0 < port < 65536:
+        raise ValueError(f"{prefix}_SMTP_PORT is out of range")
+    sender = env.get(f"{prefix}_SMTP_FROM") or ""
+    if plain_address(sender) is None:
+        raise ValueError(f"{prefix}_SMTP_FROM is not one plain e-mail address")
+    secret = f"{prefix}_SECRET_SMTP"
+    return SmtpEmail(host=host, port=port, username=env.get(f"{prefix}_SMTP_USER") or None,
+                     password=lambda: env.get(secret), sender=sender,
+                     starttls=(env.get(f"{prefix}_SMTP_STARTTLS") or "1") != "0")
+
+
+class GatewayMailer:
+    """The identity provider's `Mailer` (identity/provider/mail.py) over an e-mail gateway: `send_internal` by default
+    (people's sign-in mail goes to the company's addresses), `send_external` when the application says so."""
+
+    def __init__(self, gateway: Any, *, method: str = "send_internal") -> None:
+        if method not in WRITES:
+            raise ValueError(f"method is one of {WRITES}")
+        self._send = getattr(gateway, method)
+
+    async def send(self, to: str, subject: str, text: str, *, kind: str) -> None:  # noqa: ARG002
+        await self._send(ExternalEmail(to=(to,), subject=subject, body_text=text))
+
+
+__all__ = ["READS", "WRITES", "EmailGateway", "ExternalEmail", "FakeEmail", "GatewayMailer", "SmtpEmail", "domain",
+           "guarded", "internal_only", "is_internal", "plain_address", "smtp_from_env", "summary"]

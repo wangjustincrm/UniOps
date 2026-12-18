@@ -28,7 +28,7 @@ Size: **S** ≈ a day with tests; **M** ≈ 2–4 days; **L** ≈ a week or more
 | # | Gap | In Sales today | Size | VMS note |
 |---|---|---|---|---|
 | 1 | **[built: f4995f24a]** **Migrations.** The base builds its tables with `create_all`; Sales runs 40 Alembic revisions on live data. The base needs its own version chain beside each module's, and a way to adopt tables that already exist. | `alembic/versions` (40) | L | — |
-| 2 | **E-mail sender**: the protocol, SMTP, a fake for tests, the outbound guard's summaries. | `integrations/email.py` (164) | S | (b) slice 1 |
+| 2 | **[built]** **E-mail sender** (`uniops_base/email.py`; the demo keeps its dev outbox): the protocol, SMTP, a fake for tests, the outbound guard's summaries. | `integrations/email.py` (164) | S | (b) slice 1 |
 | 3 | **Notification rules + history + test send** | `services/config/notifications.py` (334), `domain/notifications.py` (69) | M | (b) slices 1–2 |
 | 4 | **Tasks**: one open task per problem and record, "My tasks". Sales writes EPMS's shared `tasks` table. | `services/system/problems.py` (143), `integrations/epms_tasks.py` (175) | M | (b) slice 3 (Q2) |
 | 5 | **Connections**: an outside system's settings, a secret by reference (name only, never the value), a per-connection schedule (every N minutes, paused, a window), a test button. The base's `jobs.py` already does single flight per scope. | `services/config/connections.py` (352), `domain/connections.py` (88), `domain/schedule.py` (88) | M | — |

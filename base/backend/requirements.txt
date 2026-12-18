@@ -16,3 +16,5 @@ cryptography==51.0.1
 authlib==1.9.12
 joserfc==1.8.0
 bcrypt==5.1.0
+# e-mail (phase 2 gap 2, uniops_base/email.py): the SMTP gateway
+aiosmtplib==3.0.2
