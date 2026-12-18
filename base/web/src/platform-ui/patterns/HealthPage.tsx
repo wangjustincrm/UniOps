@@ -1,0 +1,138 @@
+import { useLookup } from './useRecord'
+import { QueryState } from './QueryState'
+import { Section } from './Section'
+import { Button, Badge } from '../primitives/shell'
+import { Callout } from '../primitives/Callout'
+import type { ColumnDef } from '../primitives/DataTable'
+import { DetailList } from '../primitives/DetailList'
+import { formatDateTime } from '../primitives/format'
+import { Stack } from '../primitives/Layout'
+import { LocalTable } from '../primitives/LocalTable'
+import { PageHeader } from '../primitives/PageHeader'
+import { Text } from '../primitives/Text'
+import type { HttpClient } from '../resource/ResourceClient'
+
+export type HealthResult = 'PASSED' | 'WARNING' | 'FAILED' | 'NOT_APPLICABLE'
+
+/** One check (uniops_base/health.py): its result and what it found, in words. */
+export interface HealthCheck {
+  key: string
+  label: string
+  result: HealthResult
+  detail: string
+  count: number | null
+}
+
+/** A switch or a feature: on / off, or "set" — never its value. */
+export interface HealthFact { name: string; value: string }
+
+export interface HealthTask {
+  name: string
+  state: 'running' | 'finished' | 'failed' | 'cancelled'
+  started_at: string
+  ended_at: string | null
+  /** The exception's type only: never its message. */
+  error_type: string | null
+}
+
+export interface HealthRead {
+  result: Exclude<HealthResult, 'NOT_APPLICABLE'>
+  checked_at: string
+  app: string
+  checks: HealthCheck[]
+  features: HealthFact[]
+  switches: HealthFact[]
+  /** The NAMES of the secret variables that are set. */
+  secrets_set: string[]
+  tasks: HealthTask[]
+  log_levels: { logger: string; level: string }[]
+}
+
+export interface HealthClient { read: () => Promise<HealthRead> }
+
+/** `GET /system/health` (uniops_base.health, read with system.health.read). */
+export function createHealthClient(http: HttpClient): HealthClient {
+  return { read: () => http.get<HealthRead>('/system/health') }
+}
+
+const RESULT: Record<HealthResult, { label: string; variant: 'success' | 'warning' | 'danger' | 'neutral' }> = {
+  PASSED: { label: 'Passed', variant: 'success' },
+  WARNING: { label: 'Warning', variant: 'warning' },
+  FAILED: { label: 'Failed', variant: 'danger' },
+  NOT_APPLICABLE: { label: 'Not applicable', variant: 'neutral' },
+}
+const SUMMARY: Record<HealthRead['result'], { tone: 'info' | 'warning' | 'danger'; title: string }> = {
+  PASSED: { tone: 'info', title: 'Every check passed' },
+  WARNING: { tone: 'warning', title: 'Something needs a look' },
+  FAILED: { tone: 'danger', title: 'Something is broken' },
+}
+const STATE: Record<HealthTask['state'], { label: string; variant: 'success' | 'warning' | 'neutral' | 'info' }> = {
+  running: { label: 'Running', variant: 'info' }, finished: { label: 'Finished', variant: 'success' },
+  failed: { label: 'Failed', variant: 'warning' }, cancelled: { label: 'Cancelled', variant: 'neutral' },
+}
+
+const TASKS: ColumnDef<HealthTask, unknown>[] = [
+  { id: 'name', header: 'Task', cell: ({ row }) => <span className="font-mono text-xs">{row.original.name}</span> },
+  { id: 'state', header: 'State', cell: ({ row }) => <Badge variant={STATE[row.original.state].variant}>{STATE[row.original.state].label}</Badge> },
+  { id: 'started', header: 'Started', cell: ({ row }) => formatDateTime(row.original.started_at) },
+  { id: 'ended', header: 'Ended', cell: ({ row }) => (row.original.ended_at ? formatDateTime(row.original.ended_at) : '—') },
+  { id: 'error', header: 'Error', cell: ({ row }) => row.original.error_type ?? '—' },
+]
+
+function Checks({ checks }: { checks: HealthCheck[] }) {
+  return (
+    <ul aria-label="Checks" className="flex flex-col divide-y divide-neutral-100">
+      {checks.map((c) => (
+        <li key={c.key} data-check={c.key} data-result={c.result} className="flex flex-col gap-1 py-2 sm:flex-row sm:items-start sm:gap-3">
+          <span className="shrink-0 sm:w-32"><Badge variant={RESULT[c.result].variant}>{RESULT[c.result].label}</Badge></span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-medium text-neutral-800">{c.label}</span>
+            <span className="block text-sm text-neutral-600 wrap-anywhere">{c.detail}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+const counts = (checks: HealthCheck[]) => {
+  const n = (r: HealthResult) => checks.filter((c) => c.result === r).length
+  const w = n('WARNING')
+  return `${w} warning${w === 1 ? '' : 's'}, ${n('FAILED')} failed, ${n('NOT_APPLICABLE')} not applicable to this app`
+}
+
+const facts = (list: HealthFact[]): [string, string][] => list.map((f) => [f.name, f.value])
+
+/** Health (phase 2 gap 11): the checks with the worst first deciding the result; the background tasks; what the
+ *  server runs with (on / off, the names of the secrets set: never a value); each logger's level now. A check that
+ *  does not apply to this app (no outbox, no scheduled jobs) says so and never counts. Read-only. */
+export function HealthPage({ client }: { client: HealthClient }) {
+  const q = useLookup(['system', 'health'], client.read)
+  return (
+    <div className="flex flex-col gap-4">
+      <PageHeader title="Health" actions={<Button size="sm" variant="secondary" onClick={() => void q.refetch()} disabled={q.isFetching}>Check again</Button>} />
+      <QueryState q={q}>
+        {(h) => (
+          <Stack gap={4}>
+            <Callout tone={SUMMARY[h.result].tone} title={SUMMARY[h.result].title} label="Result">
+              <Text size="sm">Checked {formatDateTime(h.checked_at)} — {counts(h.checks)}.</Text>
+            </Callout>
+            <Section title="Checks"><Checks checks={h.checks} /></Section>
+            <Section title="Background tasks">
+              <Text size="sm" tone="muted">The latest task of each name in this server process. A failure shows the error's type only.</Text>
+              <LocalTable<HealthTask> ariaLabel="Background tasks" columns={TASKS} rows={h.tasks} rowKey={(t) => t.name} emptyTitle="No background task started" />
+            </Section>
+            <Section title="What the server runs with">
+              <Text size="sm" tone="muted">Switches as on or off, and the names of the secrets that are set: never a value.</Text>
+              <DetailList items={[...facts(h.features), ...facts(h.switches),
+                ['Secrets set', h.secrets_set.length ? h.secrets_set.join(', ') : 'none']]} />
+            </Section>
+            <Section title="Log levels">
+              <DetailList items={h.log_levels.map((l) => [l.logger || 'Everything else (root)', l.level] as [string, string])} />
+            </Section>
+          </Stack>
+        )}
+      </QueryState>
+    </div>
+  )
+}

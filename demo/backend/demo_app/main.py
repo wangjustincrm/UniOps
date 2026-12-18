@@ -29,6 +29,7 @@ from uniops_base.audit_log import audit_log_module
 from uniops_base.auditing import use_store
 from uniops_base.auditing.sql_store import SqlAuditingStore
 from uniops_base.app import BaseApp, ModuleDef
+from uniops_base.health import health_module
 from uniops_base.identity.oidc import OidcClient, OidcSettings
 from uniops_base.identity.provider import IdentityProvider, SigningKey, with_provider
 from uniops_base.identity.sign_in import OidcSignIn, SessionConfig
@@ -60,6 +61,8 @@ MODULES = [with_provider(replace(identity.MODULE, zones=("intranet",))), CONTACT
                                                                         prefix="/rollups/contacts-by-unit"))),
            # the gallery's samples (demo_app/samples.py): a PDF built from made-up data, no table read
            ModuleDef(name="samples", app_routers=(samples.router,)),
+           # Health (phase 2 gap 11): no outbox, no scheduled jobs here (no tables for them): those checks say so
+           health_module(),
            # the demo's own migration chain (base and provider: identity.MODULE and with_provider): checked at start-up
            ModuleDef(name="demo_tables", chains=(DEMO_CHAIN,))]
 

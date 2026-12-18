@@ -74,8 +74,8 @@ def _cjk_font() -> bool:
 def cjk_font_status() -> dict[str, object]:
     """Whether Chinese text will print, and the font path looked at: a startup fact.
 
-    TODO(gap 11): show this on the Health page's startup facts, so a missing font is seen there and
-    not only in the log."""
+    Health shows it (uniops_base/health.py, the "PDF" check), so a missing font is seen there and not
+    only in the log."""
     ok = _cjk_font()
     return {"ok": ok, "path": _font_state["path"], "says": None if ok else "Chinese text will not print"}
 

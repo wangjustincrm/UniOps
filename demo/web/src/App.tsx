@@ -1,5 +1,5 @@
 import { useQuery, MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { AppShell, AskHost, AUDIT_HELP, AuditLogPage, changePasswordAction, Cluster, Collapsible, HelpProvider, PLATFORM_HELP, createAuditLogClient, createViewsClient, RecordNavContext, useCan, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, SignInProviderPage, Text, ToastProvider, UsersPage, ViewsProvider, businessErrorOf, refetchOnWindowFocus, retryUnlessSignedOut, sessionAccess, signInFailedAccess, signOut, useSessionState, whyNotFromMe, type RecordKey, type RecordNav, type ShellAccess, type ShellPage } from '@uniops/base-ui'
+import { AppShell, AskHost, AUDIT_HELP, AuditLogPage, changePasswordAction, Cluster, Collapsible, HelpProvider, PLATFORM_HELP, createAuditLogClient, createHealthClient, createViewsClient, HealthPage, RecordNavContext, useCan, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, SignInProviderPage, Text, ToastProvider, UsersPage, ViewsProvider, businessErrorOf, refetchOnWindowFocus, retryUnlessSignedOut, sessionAccess, signInFailedAccess, signOut, useSessionState, whyNotFromMe, type RecordKey, type RecordNav, type ShellAccess, type ShellPage } from '@uniops/base-ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BrowserRouter, useNavigate } from 'react-router-dom'
 import { api, identity, identityPolls, session, type Me } from './api'
@@ -29,6 +29,7 @@ const queryClient: QueryClient = new QueryClient({
 })
 
 const auditLog = createAuditLogClient(api)
+const health = createHealthClient(api)
 // The lists' saved views and table settings (demo_app/lists.py): only Contacts keeps them, so only its page gets the
 // provider (another list would ask /views for a list the server does not know: 422).
 const views = createViewsClient(api)
@@ -78,6 +79,8 @@ const PAGES: ShellPage[] = [
   // The audit log (audit-log note slices 1–2): Changes for audit.read (the administrator: what they can read; Ada: all),
   // Requests for the Auditor (audit.requests.read); never exported. The Requests tab is always with audit.read here.
   { path: '/audit-log', label: 'Audit log', icon: 'ScrollText', permission: 'audit.read', element: <AuditLogScreen />, section: 'Administration' },
+  // Health (phase 2 gap 11): system.health.read, the administrator's (the seed); not the Auditor's. Read-only.
+  { path: '/health', label: 'Health', icon: 'HeartPulse', permission: 'system.health.read', element: <HealthPage client={health} />, section: 'Administration' },
   // Every base-ui component live (in-memory data only): for those who build the system, so shown to administrators
   // only (UX round 4 L3); the key is the one the Roles screen needs.
   { path: '/gallery', label: 'Components', icon: 'LayoutGrid', permission: 'identity.roles.read', element: <Gallery />, section: 'Base UI' },

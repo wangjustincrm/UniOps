@@ -1,14 +1,14 @@
 import { useState, type ReactNode } from 'react'
 import { z } from 'zod'
 import {
-  AuditLogPage, AuditLogSheet, Badge, Button, CrudEditForm, CrudPage, CrudRecord, ListPage, PermissionProvider, QueryState, RecordActionBar,
+  AuditLogPage, AuditLogSheet, Badge, HealthPage, Button, CrudEditForm, CrudPage, CrudRecord, ListPage, PermissionProvider, QueryState, RecordActionBar,
   RecordActionDialog, RecordContainerContext, RecordHistory, RecordSheet, Stack, Text, ViewsProvider,
   columnsOf, defineActions, formatDateTime, formatMoney, useRecord, useRecordActionItems,
   type ActionHost, type BarItem, type ColumnDef, type CrudPageProps, type FieldSpec, type RecordFact,
 } from '@uniops/base-ui'
 import type { GallerySection } from '../types'
 import { Sample } from '../Sample'
-import { CITIES, COMPANY_STATUSES, companiesClient, galleryAuditLog, loadAuditLog, memoryViews, someCompanies, type Company, type CompanyInput } from '../memoryClient'
+import { CITIES, COMPANY_STATUSES, companiesClient, galleryAuditLog, galleryHealth, loadAuditLog, memoryViews, someCompanies, type Company, type CompanyInput } from '../memoryClient'
 
 // Everything here runs on companiesClient (memoryClient.ts): search, filters, views, edits, actions and history all
 // change the same 60 companies in memory, so a change made in one sample shows in the others.
@@ -204,7 +204,7 @@ export const records: GallerySection = {
     + 'its history. Here they run on 60 companies in memory; search, filter, open a row, edit and save.',
   // RowActionMenu: the ⋯ menu in the ListPage sample's last column (it only draws inside a list, which hosts its actions).
   shows: ['ListPage', 'RowActionMenu', 'CrudPage', 'CrudRecord', 'CrudEditForm', 'RecordSheet', 'RecordActionBar', 'RecordActionDialog', 'RecordHistory',
-    'AuditLogSheet', 'AuditLogPage'],
+    'AuditLogSheet', 'AuditLogPage', 'HealthPage'],
   Demo: () => (
     <PermissionProvider can={(k) => GRANTED.has(k)}>
       <ViewsProvider client={memoryViews}>
@@ -239,6 +239,9 @@ export const records: GallerySection = {
           </Sample>
           <Sample name="AuditLogPage" use="Changes (each record linked while the reader may open it, a deleted one said so), Requests (who called what, the outcome) and Security (refusals, sign-ins, accounts linked, sessions ended, start-ups; filter by level, what, person, time); Login-as marked; a row opens its entry, a security event its sheet with every detail">
             <AuditLogPage client={galleryAuditLog} security />
+          </Sample>
+          <Sample name="HealthPage" use="Health: each check with its result in words (an outbox or scheduled jobs this app does not have are said and never counted), the background tasks with the error's type only, what the server runs with as on/off and the names of the secrets set (never a value), each logger's level. Made-up here; the real one is Administration → Health">
+            <HealthPage client={galleryHealth} />
           </Sample>
         </Stack>
       </ViewsProvider>

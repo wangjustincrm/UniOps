@@ -255,10 +255,39 @@ class ScheduledJob(ABC):
                 pass
 
 
+@dataclass
+class TaskSeen:
+    """The latest task of one name in this process (Health): running, finished, failed or cancelled. A failure keeps
+    the exception's type only, never its message (a message may carry an address, a host or a secret)."""
+    name: str
+    started_at: datetime
+    state: str = "running"
+    ended_at: datetime | None = None
+    error_type: str | None = None
+
+
+# Every Background's tasks in this process, the latest of each name (a loop, or the last one-off mail).
+SEEN: dict[str, TaskSeen] = {}
+
+
+def _ended(task: asyncio.Task) -> None:
+    seen = SEEN.get(task.get_name())
+    if seen is None or getattr(task, "_uniops_seen", None) is not seen:
+        return  # a newer task of the same name is the one shown
+    seen.ended_at = clock().now()
+    if task.cancelled():
+        seen.state = "cancelled"
+    elif task.exception() is not None:
+        seen.state, seen.error_type = "failed", type(task.exception()).__name__
+    else:
+        seen.state = "finished"
+
+
 class Background:
     """Holds the app's long-running tasks: started with `spawn` in the
     lifespan, stopped with `drain` before `engine.dispose()`. Nothing is
-    fire-and-forget: every task is kept and awaited on shutdown."""
+    fire-and-forget: every task is kept and awaited on shutdown. Each task's
+    outcome is kept in `SEEN` for Health."""
 
     def __init__(self) -> None:
         self.stop = asyncio.Event()
@@ -267,7 +296,10 @@ class Background:
     def spawn(self, coro: Coroutine[Any, Any, Any], *, name: str) -> asyncio.Task:
         task = asyncio.get_running_loop().create_task(coro, name=name)
         self._tasks.add(task)
+        seen = SEEN[name] = TaskSeen(name=name, started_at=clock().now())
+        task._uniops_seen = seen  # type: ignore[attr-defined]
         task.add_done_callback(self._tasks.discard)
+        task.add_done_callback(_ended)
         return task
 
     async def drain(self, timeout: float = 10.0) -> None:

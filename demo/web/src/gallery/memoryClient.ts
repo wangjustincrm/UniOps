@@ -3,7 +3,7 @@
 // nothing goes over the network.
 import {
   createResourceClient, createViewsClient,
-  type ActionOut, type ActionRunBody, type AuditChangeEntry, type AuditChangeRow, type AuditLogClient, type AuditLogDetailShape, type AuditLogRow, type Filter, type ListMeta, type ListCapabilities,
+  type ActionOut, type ActionRunBody, type AuditChangeEntry, type AuditChangeRow, type AuditLogClient, type HealthClient, type AuditLogDetailShape, type AuditLogRow, type Filter, type ListMeta, type ListCapabilities,
   type Page, type QuerySpec, type TreeClient, type TreeNode, type FoundNode, type PathPart,
 } from '@uniops/base-ui'
 
@@ -491,4 +491,31 @@ export const groupsTree: TreeClient = {
   deactivate: async (id) => { const n = nodeOf(id); n.active = false; return bump(n) },
   activate: async (id) => { const n = nodeOf(id); n.active = true; return bump(n) },
   reviewed: async (id) => { const n = nodeOf(id); n.auto_created = false; return bump(n) },
+}
+
+// Health (HealthPage): a made-up read, as GET /system/health gives it (uniops_base/health.py).
+export const galleryHealth: HealthClient = {
+  read: async () => ({
+    result: 'WARNING', checked_at: '2026-12-18T17:00:00Z', app: 'gallery',
+    checks: [
+      { key: 'pdf', label: 'PDF', result: 'PASSED', detail: 'Chinese text prints (embedded font)', count: null },
+      { key: 'data_scope', label: 'Data scope', result: 'WARNING', count: 2,
+        detail: '2 statements on scoped records ran with no data scope since the start (at reports.py:41)' },
+      { key: 'core_bypass', label: 'Reads around the data rules', result: 'PASSED', detail: 'none', count: 0 },
+      { key: 'broken_rules', label: 'Broken data rules', result: 'WARNING', count: 1,
+        detail: "contacts.contact · read: the field 'segment' is no longer offered — they deny until fixed" },
+      { key: 'expired_rules', label: 'Data rules expired over 30 days ago', result: 'PASSED', detail: 'none', count: 0 },
+      { key: 'background', label: 'Background tasks', result: 'PASSED', detail: '2 seen, none failed', count: 0 },
+      { key: 'outbox', label: 'Outgoing sends', result: 'NOT_APPLICABLE', detail: 'This app has no outbox', count: null },
+      { key: 'jobs', label: 'Scheduled jobs', result: 'NOT_APPLICABLE', detail: 'This app has no scheduled jobs', count: null },
+    ],
+    features: [{ name: 'IDENTITY_IMPERSONATION', value: 'on' }],
+    switches: [{ name: 'SIGN_IN', value: 'set' }, { name: 'WRITES', value: 'off' }],
+    secrets_set: ['DATABASE_PASSWORD', 'SESSION_SECRET'],
+    tasks: [
+      { name: 'idp-backchannel', state: 'running', started_at: '2026-12-18T08:00:00Z', ended_at: null, error_type: null },
+      { name: 'idp-forgot-mail', state: 'finished', started_at: '2026-12-18T16:10:00Z', ended_at: '2026-12-18T16:10:01Z', error_type: null },
+    ],
+    log_levels: [{ logger: '', level: 'INFO' }, { logger: 'gallery', level: 'INFO' }, { logger: 'asyncssh', level: 'WARNING' }],
+  }),
 }
