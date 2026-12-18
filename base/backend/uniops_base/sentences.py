@@ -74,7 +74,8 @@ def variable_note(name: str) -> str:
 
 
 def format_day(text: str) -> str:
-    """A day as the web shows it ("Nov 18, 2026"), read from its own Y-M-D (never moved by a time zone)."""
+    """A day in the rule words ("Sep 5, 2026"), read from its own Y-M-D (never moved by a time zone) with a fixed month
+    table, as the web's dayWords(): no locale data on either side."""
     if len(text) < 10 or text[4] != "-" or text[7] != "-" or not (text[:4] + text[5:7] + text[8:10]).isdigit():
         return text
     y, m, d = int(text[:4]), int(text[5:7]), int(text[8:10])

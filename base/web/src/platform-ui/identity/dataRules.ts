@@ -1,7 +1,6 @@
 // Data access (P1.2): the condition editor's model — a stored condition (RuleNode, the server's JSON) as a tree of
 // groups the builder edits, back again unchanged in shape, and the summary in words a cell shows.
 import type { RuleAtom, RuleFieldInfo, RuleNode } from './client'
-import { formatDate } from '../primitives/format'
 
 export type GroupMode = 'all' | 'any' | 'none'
 export interface Group { kind: 'group'; mode: GroupMode; items: Item[] }
@@ -76,6 +75,24 @@ export function blankValue(op: string): unknown {
 
 const isVar = (v: unknown): v is { var: string; days?: number } => typeof v === 'object' && v !== null && 'var' in v
 
+// The rule words never depend on the browser's locale data (ICU): the server writes the same words from the same fixed
+// tables (uniops_base/sentences.py), so one rule reads the same on a page, in the audit log and in an e-mail.
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** A day in the rule words ("Sep 5, 2026"), from its own Y-M-D; anything else as given. */
+export function dayWords(text: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(text)
+  if (!m) return text
+  const month = MONTHS[Number(m[2]) - 1]
+  return month ? `${month} ${Number(m[3])}, ${Number(m[1])}` : text
+}
+
+/** An amount in the rule words: 2 decimals, a comma every three digits ("1,234,567.50"). */
+export function moneyWords(n: number): string {
+  const [whole, cents] = Math.abs(n).toFixed(2).split('.')
+  return `${n < 0 ? '-' : ''}${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${cents}`
+}
+
 export function words(field: RuleFieldInfo | undefined, v: unknown): string {
   if (v === null || v === undefined || v === '') return '…'
   if (isVar(v)) {
@@ -88,9 +105,9 @@ export function words(field: RuleFieldInfo | undefined, v: unknown): string {
   if (choice) return choice.label
   if (typeof v === 'boolean') return v ? 'Yes' : 'No'  // as a list's chips say it
   // a datetime condition is a day (its start in UTC, as the editor sends it): said as that day, as the server says it
-  if (typeof v === 'string' && (field?.kind === 'date' || field?.kind === 'datetime')) return formatDate(v)
+  if (typeof v === 'string' && (field?.kind === 'date' || field?.kind === 'datetime')) return dayWords(v)
   if (field?.kind === 'number' && field.currency && v !== '' && Number.isFinite(Number(v))) {
-    return `${field.currency} ${Number(v).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    return `${field.currency} ${moneyWords(Number(v))}`
   }
   return typeof v === 'string' && field?.kind === 'text' ? `"${v}"` : String(v)
 }
