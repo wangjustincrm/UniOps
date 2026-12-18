@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/platform-ui/index.ts",
     "./styles.css": "./src/platform-ui/styles.css",
+    "./testing": "./src/platform-ui/testing.ts",
     "./eslint": {
       "types": "./src/platform-ui/eslint/index.d.ts",
       "default": "./src/platform-ui/eslint/index.js"
