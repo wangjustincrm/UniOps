@@ -165,7 +165,7 @@ const ACTIONS: { value: string; label: string }[] = [
   { value: 'login_failed', label: 'Sign-in failed' }, { value: 'logout', label: 'Signed out' },
   { value: 'sessions_revoked', label: 'Sessions ended' }, { value: 'impersonation_started', label: 'Login-as started' },
   { value: 'impersonation_ended', label: 'Login-as ended' }, { value: 'sign_in_account_linked', label: 'Account linked' },
-  { value: 'sign_in_account_unlinked', label: 'Account unlinked' }, { value: 'data_filter_disabled', label: 'Data filter turned off' },
+  { value: 'sign_in_account_unlinked', label: 'Account unlinked' }, { value: 'user_email_changed', label: 'E-mail address changed' }, { value: 'data_filter_disabled', label: 'Data filter turned off' },
   { value: 'idp_sign_in_succeeded', label: 'Provider sign-in' }, { value: 'idp_sign_in_failed', label: 'Provider sign-in failed' },
   { value: 'idp_client_refused', label: 'Provider refused a client' },
   { value: 'idp_account_locked', label: 'Provider account locked' },

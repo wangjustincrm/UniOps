@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from uniops_base.authorization import may, requires
 from uniops_base.clock import utc_now
 from uniops_base.errors import BusinessError, NotFound
-from uniops_base.identity.access import key_sources
+from uniops_base.identity.access import granted_keys, key_sources
 from uniops_base.data_rules import MANAGER_VARIABLES, tree_named, unit_attributes
 from uniops_base.identity.data_rules import check_rows, check_variable_rows
 from uniops_base.identity.field_access import check_fields
@@ -124,9 +124,31 @@ class UserService(CrudService[User, UserRead, UserCreate, UserUpdate]):
         await end_login_as_of(self.s, entity.user_id, "user_deactivated")
 
     async def before_update(self, entity: User, changes: dict[str, Any]) -> None:
+        if "email" in changes and (changes["email"] or None) != (entity.email or None):
+            await self._email_changes(entity, changes["email"])
         if changes.get("active") is False:
             self._not_yourself(entity)
             await self._signed_out(entity)
+
+    async def _email_changes(self, entity: User, new: str | None) -> None:
+        """The e-mail address is where "Forgot password?" and the e-mailed code go: changing someone else's is
+        refused when they hold a key you lack from any zone, active or not (`user.email_escalation`: you would sign in
+        as them). Then whatever was pending under the old one ends (links, codes, "choose a new password": the
+        provider's hook), with a security event in words. (Login-as changes nothing in users: refused before here.)"""
+        from uniops_base.identity.sign_in import _event, recovery_changed
+        actor = self.uow.actor
+        if entity.user_id != actor.user_id:
+            stronger = await granted_keys(self.s, entity.user_id) - await granted_keys(self.s, actor.user_id)
+            if stronger:
+                raise BusinessError("user.email_escalation",
+                                    "this person holds permissions you do not hold: you cannot change their e-mail "
+                                    "address", {"keys": sorted(stronger)}, status_code=403)
+        await recovery_changed(self.s, entity.user_id)
+        if entity.user_id == actor.user_id:
+            await _event("user_email_changed", user_id=actor.user_id, user_name=actor.name)
+        else:
+            await _event("user_email_changed", user_id=actor.user_id, user_name=actor.name,
+                         target_name=entity.display_name, target_user_id=str(entity.user_id))
 
     async def deactivate(self, id: int) -> UserRead:
         await self._authorize(self.write_permission)

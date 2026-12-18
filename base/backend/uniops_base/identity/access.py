@@ -30,7 +30,7 @@ from uniops_base.errors import BusinessError
 #              that carries the role.
 # `role_zone`: the network zone the role counts from (None: anywhere); held_keys keeps a role or org-unit row only when
 # the request is in that zone. Only an active person holds anything.
-KEY_SOURCES = text("""
+_KEY_SOURCES = """
 SELECT up.permission_key AS key, 'direct' AS kind, up.id AS grant_id, NULL::int AS role_id, NULL::text AS role_label,
        NULL::text AS role_zone, NULL::int AS org_unit_id, NULL::text AS org_unit_name
 FROM identity_users u
@@ -54,7 +54,12 @@ JOIN identity_roles r ON r.id = our.role_ref AND r.active
 JOIN identity_role_permissions rp ON rp.role_ref = r.id AND rp.revoked_at IS NULL
 WHERE u.user_id = :uid AND u.active
   AND NOT EXISTS (SELECT 1 FROM identity_org_units up_ WHERE mine.path LIKE up_.path || '%' AND NOT up_.active)
-""")
+"""
+KEY_SOURCES = text(_KEY_SOURCES)
+assert _KEY_SOURCES.count("WHERE u.user_id = :uid AND u.active\n") == 3  # the three sources below
+# the same, whether or not the person is active now: what they would hold once active again (an escalation check on
+# a deactivated person must not see nothing)
+KEY_SOURCES_ANY_STATE = text(_KEY_SOURCES.replace("WHERE u.user_id = :uid AND u.active\n", "WHERE u.user_id = :uid\n"))
 
 PERSON_BY_LOGIN = text("SELECT user_id, display_name, login, active FROM identity_users WHERE login = :login")
 PERSON_BY_ID = text("SELECT user_id, display_name, login, active FROM identity_users WHERE user_id = :uid")
@@ -65,6 +70,11 @@ _MEMO = "_identity_held"
 async def key_sources(session: Any, user_id: uuid.UUID) -> list[Any]:
     """Every (key, source) a live grant gives this active person: rows with key, kind, grant_id, role_id, role_label."""
     return list((await session.execute(KEY_SOURCES, {"uid": user_id})).all())
+
+
+async def granted_keys(session: Any, user_id: uuid.UUID) -> frozenset[str]:
+    """Every key a live grant gives this person from any zone, active or not (the union of what they could hold)."""
+    return frozenset((await session.execute(KEY_SOURCES_ANY_STATE, {"uid": user_id})).scalars().all())
 
 
 def counts_from(row: Any, zones: frozenset[str]) -> bool:

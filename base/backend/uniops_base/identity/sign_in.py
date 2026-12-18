@@ -213,6 +213,23 @@ def on_revoke_all(engine: Any, hook: RevokeHook) -> None:
     _REVOKE_HOOKS.setdefault(engine.sync_engine, []).append(hook)
 
 
+RecoveryHook = Callable[[Any, uuid.UUID, datetime], Awaitable[None]]
+_RECOVERY_HOOKS: weakref.WeakKeyDictionary[Any, list[RecoveryHook]] = weakref.WeakKeyDictionary()
+
+
+def on_recovery_changed(engine: Any, hook: RecoveryHook) -> None:
+    """`hook(session, user_id, now)` runs whenever a person's e-mail address or sign-in name changes on `engine`'s
+    database: where a reset link and the e-mailed code go, and what "Forgot password?" matches (the provider ends
+    what was pending: links, codes, "choose a new password" steps)."""
+    _RECOVERY_HOOKS.setdefault(engine.sync_engine, []).append(hook)
+
+
+async def recovery_changed(session: Any, user_id: uuid.UUID) -> None:
+    now = clock().now()
+    for hook in list(_RECOVERY_HOOKS.get(_engine_of(session), ())):
+        await hook(session, user_id, now)
+
+
 def _engine_of(session: Any) -> Any:
     if hasattr(session, "sync_engine"):  # an AsyncConnection
         return session.sync_engine

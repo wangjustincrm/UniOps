@@ -44,6 +44,10 @@ DEAD = ("This link does not work any more: it was used, replaced by a newer one,
 
 _END_LIVE = text("""UPDATE identity_provider_password_links SET ended_at = :now, ended_cause = :cause
 WHERE user_id = :uid AND ended_at IS NULL AND expires_at > :now""")
+_END_STEPS = text("""UPDATE identity_provider_password_steps SET used_at = :now
+WHERE user_id = :uid AND used_at IS NULL""")
+_END_CHALLENGES = text("""UPDATE identity_provider_challenges SET used_at = :now
+WHERE user_id = :uid AND used_at IS NULL""")
 _FIND = text("""SELECT l.id, l.user_id, l.kind, u.display_name, u.active, c.password_hash
 FROM identity_provider_password_links l JOIN identity_users u ON u.user_id = l.user_id
 LEFT JOIN identity_credentials c ON c.user_id = l.user_id
@@ -65,6 +69,21 @@ WHERE user_id = CAST(:uid AS uuid) AND id <> CAST(:id AS integer) AND ended_at I
 _SET = text("""INSERT INTO identity_credentials (user_id, password_hash, must_change, changed_at)
 VALUES (:uid, :hash, false, :now)
 ON CONFLICT (user_id) DO UPDATE SET password_hash = :hash, must_change = false, changed_at = :now""")
+
+
+async def end_pending(c: Any, user_id: Any, now: datetime, *, links: str | None = None) -> None:
+    """The person's sign-ins waiting on the e-mailed code or on "choose a new password" end (a post of either then
+    finds nothing: "This sign-in has ended"), and with `links` (the cause) their live password links too."""
+    await c.execute(_END_STEPS, {"uid": user_id, "now": now})
+    await c.execute(_END_CHALLENGES, {"uid": user_id, "now": now})
+    if links is not None:
+        await c.execute(_END_LIVE, {"uid": user_id, "now": now, "cause": links})
+
+
+async def recovery_changed(c: Any, user_id: Any, now: datetime) -> None:
+    """The base's `on_recovery_changed` hook: a new e-mail address or sign-in name ends whatever was sent to, or asked
+    for under, the old one."""
+    await end_pending(c, user_id, now, links="email_changed")
 
 
 class PasswordLinks:

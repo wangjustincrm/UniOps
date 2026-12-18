@@ -442,6 +442,7 @@ export const IDENTITY_ERRORS: Record<string, string> = {
   'user.not_locked': 'This person is not locked out (any more).',
   'user.password_link_self': 'You cannot send yourself a password link: another administrator has to.',
   'user.password_link_escalation': 'This person holds permissions you do not hold, so you cannot send them a password link: {keys}.',
+  'user.email_escalation': 'This person holds permissions you do not hold, so you cannot change their e-mail address: {keys}.',
   'user.no_email': 'This person has no e-mail address: add one first.',
   'mail.unavailable': 'No mail can be sent from here, so the link cannot be sent.',
   'mail.not_sent': 'The mail could not be sent. Try again later.',

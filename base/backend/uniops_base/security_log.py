@@ -116,6 +116,7 @@ WORDS = {
     "sessions_revoked": "{who}: {sessions} session(s) ended ({reason})",
     "impersonation_started": "{who} logged in as {target}: {reason}",
     "impersonation_ended": "{who}'s Login-as as {target} ended ({cause})",
+    "user_email_changed": "{who} changed their e-mail address",
     "sign_in_account_linked": "{who} linked an account at {issuer} to {target}",
     "sign_in_account_unlinked": "{who} unlinked an account at {issuer} from {target}",
     "backchannel_logout_refused": "a sign-out message said to come from the identity provider was refused: {reason}",
@@ -184,6 +185,7 @@ WORDS_BY = {
     "sessions_revoked": "{who} ended {target}'s {sessions} session(s) ({reason})",
     "idp_account_unlocked": "{who} unlocked {target}'s sign-in ({reason})",
     "idp_reset_link_sent": "{who} sent {target} a link to set their password ({reason})",
+    "user_email_changed": "{who} changed {target}'s e-mail address",
 }
 
 

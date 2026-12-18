@@ -700,6 +700,19 @@ start, with a message that names the variable. The values in effect are in the s
 - **The cap per person:** `FORGOT_LINKS_PER_HOUR` (3). A capped request ends nobody's live link.
 - **The link:** kind `forgot`, mail kind `forgot_password` (the demo's dev outbox shows it). The mail says to ignore
   it if the person did not ask. It uses the same `/password/set` page and rules as §18.2.
+- **Fixed after co's security review: the e-mail address is a credential now.** "Forgot password?" and the e-mailed
+  code both go to it. So an administrator with `identity.users.manage` could have moved a stronger person's address
+  to their own, asked for a link, set a password, received the code and signed in as them.
+  - Changing someone else's e-mail address (the Users page's save) is refused with `user.email_escalation` (403, in
+    words on the page) when that person holds any key the administrator lacks. Both sides count from any zone,
+    **active or not**: otherwise deactivating the person first, a check that sees no keys, then reactivating them
+    would open the same way. The sign-in name cannot be changed at all (`UserUpdate` has no `login`). During Login-as
+    nothing in users is changed (refused before the service).
+  - On any change of the address, whatever was pending under the old one ends: the live password links (ended
+    `email_changed`), the waiting codes and the "choose a new password" steps (the provider's `on_recovery_changed`
+    hook). The security event `user_email_changed` reads "X changed Y's e-mail address".
+  - **Not built (for the user):** a mail to the old address saying it changed. Without it, the person whose address
+    was changed by a stronger administrator hears of it only on the Audit log.
 
 ## 19. Slice 5 as it is built
 
@@ -740,6 +753,14 @@ start, with a message that names the variable. The values in effect are in the s
   ("Sign out of UniOps?") as it does without a hint, instead of a 400. A bad signature under a key still published,
   or a garbled hint, is still a 400. **A module's session absolute should stay at or below `KEY_KEEP_SECONDS`** (the
   base's default is 12 h; the keep is 2 days).
+- **The client forgets a key the provider stops publishing (co's review).** The keys in hand are read again once
+  `OidcSettings.jwks_max_age` (300 s) old, and the new set replaces them, so a dropped key (or one taken out after a
+  theft) stops being trusted by running modules within that time. A fetch that fails leaves no old key trusted. The
+  60 s minimum between fetches still holds (`jwks_refresh_min` ≤ `jwks_max_age`, checked at start).
+- **Sign-ins still waiting end with the person's sessions (co's review).** Any `revoke_sessions` (Sign out
+  everywhere, a reset, a password set by a link, deactivation, any cause) also ends the person's waiting codes and
+  "choose a new password" steps, so a cookie taken earlier cannot finish a sign-in afterwards: "This sign-in has
+  ended".
 - **Events:**
   - `idp_key_created` ("a new signing key was published (on schedule); it signs from …");
   - `idp_key_dropped`;

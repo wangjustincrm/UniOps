@@ -55,10 +55,11 @@ from uniops_base.identity.provider.limits import ProviderLimits
 from uniops_base.identity.provider.logout import Logout
 from uniops_base.identity.provider.mail import Mailer
 from uniops_base.identity.provider.keys import KeyRing
-from uniops_base.identity.provider.links import PasswordLinks
+from uniops_base.identity.provider.links import PasswordLinks, recovery_changed
 from uniops_base.identity.provider.password import PasswordStep
 from uniops_base.identity.provider.second_step import SecondStep
-from uniops_base.identity.sign_in import _event, client_ip, digest, new_token, on_revoke_all, origin_of
+from uniops_base.identity.sign_in import (_event, client_ip, digest, new_token, on_recovery_changed, on_revoke_all,
+                                         origin_of)
 from uniops_base.network import network_of
 
 if TYPE_CHECKING:
@@ -230,6 +231,7 @@ class IdentityProvider:
         app.startup.append(start)
         app.shutdown.append(end)
         on_revoke_all(app.engine, self.logout.everywhere)  # "Sign out everywhere" and deactivation (§7)
+        on_recovery_changed(app.engine, recovery_changed)  # a new e-mail address or sign-in name (links.py)
 
     @property
     def app(self) -> BaseApp:
