@@ -68,7 +68,8 @@ class Ledger(R, DataRules, FieldAccess, Audited, LBase, record_type=T, label="Le
              rule_fields={"name": RuleField("Name", kind="text"),
                           "owner_id": RuleField("Owner", kind="person"),
                           "org_unit_id": RuleField("Organization unit", kind="tree", tree=ORG_UNIT_TREE),
-                          "amount": RuleField("Amount", kind="number"),
+                          "amount": RuleField("Amount", kind="number", currency="CAD",
+                                              help="The ledger line's total, before tax."),
                           "due": RuleField("Due", kind="date"),
                           "status": RuleField("Status", kind="enum", choices=(("open", "Open"), ("done", "Done")),
                                               role="state"),
@@ -509,6 +510,10 @@ async def test_the_types_list_fields_operators_variables_and_choices(app, http):
     assert [(a["action"], a["key"]) for a in led["actions"] if a["live"]] == [
         ("read", "led.read"), ("write", "led.write"), ("delete", "led.write"), ("export", "led.read")]
     assert fields["status"]["role"] == "state" and fields["owner_id"]["role"] == "scope"
+    # components.md §1: money is a number with its currency; the note under a field is its help
+    assert (fields["amount"]["kind"], fields["amount"]["currency"]) == ("number", "CAD")
+    assert fields["amount"]["help"] == "The ledger line's total, before tax."
+    assert (fields["due"]["currency"], fields["due"]["help"]) == (None, None)
     assert (await http.get(f"{P}/identity/data-rules/types", headers=who("ray"))).status_code == 403
 
 
@@ -634,9 +639,13 @@ def test_the_start_refuses_a_rule_field_that_cannot_be_one():
                               ("noindex", {"plain": RuleField("P")}, "no index"),
                               ("personal", {"secret": RuleField("S")}, "personal data"),
                               ("enum", {"code": RuleField("C", kind="enum")}, "lists its choices"),
-                              ("tree", {"n": RuleField("N", kind="tree")}, "names its tree")]:
+                              ("tree", {"n": RuleField("N", kind="tree")}, "names its tree"),
+                              ("money_text", {"code": RuleField("C", currency="CAD")}, "a currency is a number"),
+                              ("money_code", {"n": RuleField("N", kind="number", currency="dollars")},
+                               "3-letter code")]:
         with pytest.raises(TypeError, match=why):
             make(name, **fields)
+    assert make("money", n=RuleField("N", kind="number", currency="EUR")).__record_type__  # the money admit
     ok = make("fine", code=RuleField("Code"))  # the admit
     assert ok.__record_type__.capabilities["rules"]["code"].label == "Code"
 

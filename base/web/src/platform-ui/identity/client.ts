@@ -217,6 +217,10 @@ export interface RuleFieldInfo {
   role?: 'scope' | 'state'
   /** A field of a related record (one hop): that record type's key. */
   through?: string | null
+  /** A number that is money: its currency (ISO code); shown with it, to the cent. */
+  currency?: string | null
+  /** The note under the field in the criteria editor. */
+  help?: string | null
 }
 export type ScopeAction = 'read' | 'write' | 'delete' | 'export'
 export interface RuleAction { action: ScopeAction; key: string | null; key_label: string | null; live: boolean }

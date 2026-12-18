@@ -6,8 +6,10 @@
 //   resource   → resource, lib                  (no @uniops/shell)
 //   patterns   → patterns, primitives, resource, lib (no @uniops/shell)
 //   lib        → lib
-//   identity   → identity, patterns, primitives, resource, lib, help (the base's Users / Roles screens; no shell, no
-//                router: a module mounts them in its own frame)
+//   identity   → identity, criteria, patterns, primitives, resource, lib, help (the base's Users / Roles screens; no
+//                shell, no router: a module mounts them in its own frame)
+//   criteria   → criteria, identity, patterns, primitives, resource, lib, help (the rule and workflow components,
+//                components.md; the condition model still lives in identity/dataRules)
 //   shell      → every layer, @uniops/shell, react-router-dom (the app's frame; nothing imports it but the barrel)
 // ESLint gives the same answers; this test resolves every relative import.
 // Files are read through Vite's import.meta.glob, so the check needs no Node
@@ -48,15 +50,16 @@ export function businessImports(file: string, source: string): string[] {
   return bad
 }
 
-type Layer = 'primitives' | 'patterns' | 'resource' | 'lib' | 'help' | 'identity' | 'shell' | 'root'
-const LAYERS = ['primitives', 'patterns', 'resource', 'lib', 'help', 'identity', 'shell'] as const
+type Layer = 'primitives' | 'patterns' | 'resource' | 'lib' | 'help' | 'identity' | 'criteria' | 'shell' | 'root'
+const LAYERS = ['primitives', 'patterns', 'resource', 'lib', 'help', 'identity', 'criteria', 'shell'] as const
 const MAY_IMPORT: Record<Exclude<Layer, 'root'>, Layer[]> = {
   primitives: ['primitives', 'lib', 'help'],
   resource: ['resource', 'lib'],
   patterns: ['patterns', 'primitives', 'resource', 'lib', 'help'],
   lib: ['lib'],
   help: ['help'],
-  identity: ['identity', 'patterns', 'primitives', 'resource', 'lib', 'help'],
+  identity: ['identity', 'criteria', 'patterns', 'primitives', 'resource', 'lib', 'help'],
+  criteria: ['criteria', 'identity', 'patterns', 'primitives', 'resource', 'lib', 'help'],
   shell: ['shell', 'patterns', 'primitives', 'resource', 'lib', 'help'],
 }
 // The router belongs to the frame (shell/): a page part gets navigation handed in (OpenRecordProvider).
@@ -67,6 +70,7 @@ const BANNED_PACKAGES: Record<Exclude<Layer, 'root'>, RegExp | null> = {
   lib: /^(@uniops\/shell(\/.*)?|react-router(-dom)?)$/,
   help: /^@uniops\/shell(\/|$)/,
   identity: /^(@uniops\/shell(\/.*)?|react-router(-dom)?)$/,
+  criteria: /^(@uniops\/shell(\/.*)?|react-router(-dom)?)$/,
   shell: null,
 }
 

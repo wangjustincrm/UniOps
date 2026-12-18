@@ -634,6 +634,7 @@ class DataRuleService(Service):
                     choices = people
                 fields.append({"name": name, "label": rf.label, "kind": rf.kind, "tree": rf.tree, "role": rf.role,
                                "through": rf.through.target if rf.through else None,
+                               "currency": rf.currency, "help": rf.help,
                                "ops": sorted(rf.ops), "choices": choices,
                                "variables": [{"name": v.name, "label": v.label, "many": v.many, "ops": sorted(v.ops)}
                                              for v in variables_for(rf)]})

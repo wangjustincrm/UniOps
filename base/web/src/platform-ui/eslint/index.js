@@ -236,6 +236,8 @@ export function guardrails(o = {}) {
       { name: 'guardrails/library/patterns', files: [`${dir}/patterns/**/*.{ts,tsx}`], rules: { ...outside, ...rulesOf(['SHELL'], G) } },
       // The base's identity screens (Users / Roles): built from patterns and primitives like a page, never on the shell.
       { name: 'guardrails/library/identity', files: [`${dir}/identity/**/*.{ts,tsx}`], rules: { ...outside, ...rulesOf(['SHELL'], G) } },
+      // The rule and workflow components (components.md): the same as the identity screens.
+      { name: 'guardrails/library/criteria', files: [`${dir}/criteria/**/*.{ts,tsx}`], rules: { ...outside, ...rulesOf(['SHELL'], G) } },
       { name: 'guardrails/library/root', files: [`${dir}/*.{ts,tsx}`, `${dir}/lib/**/*.{ts,tsx}`], rules: outside },
     )
   }

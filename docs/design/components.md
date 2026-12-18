@@ -1,6 +1,6 @@
 # Rule and workflow components (spec for review)
 
-Status: **r1, for co's review before any code** (2026-12-18). Branch `feat/base-demo`. Asked by the user: "create a
+Status: **r2, approved by co with the additions marked "(review)"** (2026-12-18). Branch `feat/base-demo`. Asked by the user: "create a
 full components for this parts and goals"; the parts are the three samples of 2026-12-14 (workflow.md §1.4).
 
 Every component here:
@@ -39,21 +39,25 @@ place that narrows records.
 
 **Field kinds:** the server's `KINDS` today: text, enum, number, date, datetime, bool, tree (org unit and any
 hierarchy), person ("Me" as a variable). Relative dates are the `today ± N days` variable (built). **Money** is new: a
-number shown with the field's currency and 2 decimals (`kind="money"` on the server is a number with a `currency`
-attribute; the operators are the number's). Nothing else is added in this slice.
+number field with a `currency` (`RuleField(kind="number", currency="CAD")`; a 3-letter code, on a number field only,
+or the start refuses), typed in that currency and said to the cent ("Amount is at least CAD 1,000.00"). It is not a
+new kind, so every kind switch on the server stays as it is. `help=` on a RuleField is the note under the field.
 
 **The note under each choice** (the sample's grey text), generated, not written per field:
 - under the group's mode: "Every line must be true" / "At least one line must be true" / "No line may be true";
 - under the operator: its meaning for the kind ("on or after: the day itself counts", "is under: the unit and every
   unit below it");
 - under a variable: what it is at run time ("Me: the person using it", "My units: the person's units and below").
-These are one table, `criteriaNotes.ts`, keyed by operator and kind, and its server twin (§2).
+These are one table, `criteria/criteriaNotes.ts`, keyed by operator and kind (its server twin comes with §2). The
+mode's note is under the mode; a line's notes are in one row under the line, in the order of its choices, each its
+control's `aria-describedby` (the line's layout and its tests stay as built).
 
 **Nesting.** A new prop `maxDepth`: how deep groups may nest; "+ Group" is offered only above it. Data access keeps
 3, as built (saved rules use it; less would break them). Workflow transitions and notification rules pass 1: the
 lines plus one level of groups, the user's sample's shape.
 
-**Reorder.** "Move up" and "Move down" in each line's ⋯ menu (keyboard and touch), not drag and drop.
+**Reorder.** "Move up" and "Move down" in each line's ⋯ menu (keyboard and touch), not drag and drop; the menu shows
+once a group has two items; the first cannot go up and the last cannot go down (each says why).
 
 **Validation in words.** The existing `incomplete()` ("Every line needs a value.") is shown under the editor,
 `role="alert"` on save; the server's `validate()` problems are shown on the line they name.
@@ -65,8 +69,13 @@ lines plus one level of groups, the user's sample's shape.
 - narrow (phone): already done by its container query (field and trash on one line, operator and value below);
 - keyboard: everything is a native control in reading order; Tab never lands on a hidden control.
 
-**A11y.** `role="group"` per group with its words as the label ("Any of"); each line `aria-label` = its sentence; the
-note is linked with `aria-describedby`; Remove buttons name their line ("Remove: Owner is Me").
+**A11y.** `role="group"` per group; each line is a group named by its sentence; the notes are linked with
+`aria-describedby`; the line's menu names its line ("Move: Owner is Me"). The Remove buttons keep their built name.
+
+**Layer.** `platform-ui/criteria/` is a layer of its own (the import rule and ESLint): it may import identity (the
+condition model, `identity/dataRules`, still lives there), patterns, primitives, resource, lib, help; identity may import
+it. Exported from the barrel: `CriteriaEditor`, the notes, and the model helpers (`toGroup`, `toNode`,
+`describeCriteria`, `criteriaProblem`, `CriteriaGroup`).
 
 **Used by:** Data access (identity), notification rule conditions (gap 3), workflow transition conditions (§4).
 
@@ -97,6 +106,9 @@ reader hears the change once it settles.
 **States:** an incomplete condition reads "…" where the value is missing (as `describe()` does); a field no longer
 offered reads "(no longer offered)"; no criteria leaves out the "for …" part.
 
+**A long "who" (review):** at most 2 role names, then "and N more" ("Zone managers, Desk staff and 3 more"); the full
+list is in the detail panel. A case for it is in `sentences.json`.
+
 ## 3. FlowDiagram + FlowList (the node diagram)
 
 **Goal.** Show a workflow: states as boxes, transitions as labelled arrows; for one record, its current state
@@ -105,7 +117,8 @@ highlighted. The diagram is a map beside the list, never the only way to read it
 **Library.**
 - `@xyflow/react` 13.1.0, MIT (checked 2026-12-18 on npm). Peers react ≥ 18 (we have 19.2); dependencies zustand,
   classcat, @xyflow/system.
-- Layout: **`@dagrejs/dagre` 3.1.5, MIT**, about 1.4 MB unpacked, synchronous. Not elkjs: its licence is
+- Layout: **`@dagrejs/dagre` 3.1.5, MIT** (its one dependency `@dagrejs/graphlib` 4.1.0: licence checked at install),
+  about 1.4 MB unpacked, synchronous. Not elkjs: its licence is
   EPL-2.0 or GPL-3.0 and it is about 8 MB; a workflow is a small graph, so dagre's layered layout is enough.
 - Both are loaded with `React.lazy` only on a page that shows a diagram, so no other page gets bigger.
 - Versions and licences are checked again at install and written in the commit.
@@ -130,8 +143,12 @@ list is shown; on desktop they are side by side.
 
 **A11y:** the diagram is `aria-hidden` with a visible caption "The same flow as a list: …" pointing to FlowList, so
 a screen reader reads the list only once. Clicking a node or edge = choosing its list entry.
+- (review) The aria-hidden part holds nothing focusable: `nodesFocusable={false}`, `edgesFocusable={false}`, and the
+  zoom/fit Controls sit **outside** it, as our own labelled buttons. A test tabs across the page and never lands
+  inside the diagram; mouse and touch clicks still call `onSelect`.
 
-**States:** empty ("No workflow"), one state, a state with no way in (shown, flagged), current state final.
+**States:** empty ("No workflow"), one state, a state with no way in (shown, flagged in words on the box and in the
+list: "No transition leads here"), current state final.
 
 ## 4. Workflow on records
 
@@ -140,12 +157,20 @@ a screen reader reads the list only once. Clicking a node or edge = choosing its
 - `Transition(id, from, to, key, label, reason=none|optional|required, confirm, sends, guard, condition=False,
   system=False)`.
 - Start-up checks: every state has a row, from/to are states, keys are declared, final states have no exit, labels
-  unique per from-state.
+  unique per from-state. (review) A state with no way in (other than the initial one) is a **warning** in the log and
+  a flag in `/meta`; a non-final state with no way out **refuses to start**.
 - **Transitions are record actions (Q1)**, built by the base; `/allowed` gives `{id, allowed, why_not}` per record
   for a page of rows in one query.
 - **Criteria per transition (Q2):** the default is the Edit cell; `condition=True` gives the transition its own
   column on Data access, edited with `CriteriaEditor` (`maxDepth=1`). Always inside the Edit cell.
 - Guards (`guard(uow, record) -> None | str`) at list, dry run and run; a required reason refused empty by the server.
+- (review) **Races:** a transition writes only while the record is still in a from-state and at the version that was
+  read (`UPDATE … WHERE state IN (from…) AND version = :read`, the base's VersionedMixin). The second of two people
+  pressing at once gets a 409 in words: "Someone else changed this record: it is now Confirmed." Tested with two
+  concurrent runs.
+- (review) **Criteria at run time:** the transition's criteria are checked on the server when it runs, not only in
+  `/allowed`. A hand-built request for a record outside them is refused (403, a security log row) and the refusal
+  names the transition. A deny proof for it.
 - History: the audit rows `bind` writes, with the transition's label, reason and sentence; side effects through the
   outbox.
 - `/meta` carries states, transitions, the parts for `RuleSentence`, and the field list for criteria.
@@ -163,8 +188,9 @@ a screen reader reads the list only once. Clicking a node or edge = choosing its
 ## 5. Demo
 
 - Contacts gets `status`: **Lead → Active → Archived** (Archive needs a reason; Reopen: Archived → Active). Its
-  transitions: Activate, Archive (reason required, `condition=True`), Reopen. This needs a demo migration (a new
-  column, existing rows = Active).
+  transitions: Activate (Lead → Active), Archive (reason required, `condition=True`), Reopen. This needs a demo
+  migration (a new column, existing rows = Active). (review) New contacts start as Lead. At least one seeded Lead
+  and one seeded Archived, so no state of the diagram is empty; set only on seed rows never edited on a screen.
 - The Contacts record shows RecordStatus and StatusHistory; an admin "Workflow" page shows the diagram and list.
 - Notification rules (gap 3) use the same CriteriaEditor for their conditions.
 - Visible on :5198 after co restarts the demo.

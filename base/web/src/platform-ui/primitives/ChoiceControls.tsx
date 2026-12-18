@@ -8,9 +8,10 @@ const focus = 'focus-visible:outline focus-visible:outline-2 focus-visible:outli
 
 /** One of a few short choices, all in view (Test / Live): a radio group, one
  *  tab stop, the arrow keys move and choose. */
-export function Segmented({ id, value, onChange, onBlur, options, disabled, 'aria-label': label, 'aria-invalid': invalid }: {
+export function Segmented({ id, value, onChange, onBlur, options, disabled, 'aria-label': label, 'aria-invalid': invalid,
+  'aria-describedby': describedBy }: {
   id?: string; value: string | null; onChange: (v: string) => void; onBlur?: () => void; options: Choice[]; disabled?: boolean
-  'aria-label'?: string; 'aria-invalid'?: boolean
+  'aria-label'?: string; 'aria-invalid'?: boolean; 'aria-describedby'?: string
 }) {
   const box = useRef<HTMLDivElement>(null)
   const current = options.findIndex((o) => o.value === value)
@@ -23,7 +24,8 @@ export function Segmented({ id, value, onChange, onBlur, options, disabled, 'ari
     box.current?.querySelectorAll<HTMLButtonElement>('[role=radio]')[next]?.focus()
   }
   return (
-    <div ref={box} id={id} role="radiogroup" aria-label={label} aria-invalid={invalid} onKeyDown={keys} onBlur={onBlur}
+    <div ref={box} id={id} role="radiogroup" aria-label={label} aria-invalid={invalid} aria-describedby={describedBy}
+      onKeyDown={keys} onBlur={onBlur}
       className="inline-flex w-fit max-w-full flex-wrap gap-0.5 rounded-lg border border-neutral-200 bg-neutral-50 p-0.5">
       {options.map((o, i) => (
         <button key={o.value} type="button" role="radio" aria-checked={o.value === value} disabled={disabled}

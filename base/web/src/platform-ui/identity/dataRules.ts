@@ -89,6 +89,9 @@ function words(field: RuleFieldInfo | undefined, v: unknown): string {
   if (typeof v === 'boolean') return v ? 'Yes' : 'No'  // as a list's chips say it
   if (typeof v === 'string' && field?.kind === 'date') return formatDate(v)
   if (typeof v === 'string' && field?.kind === 'datetime') return formatDateTime(v)
+  if (field?.kind === 'number' && field.currency && v !== '' && Number.isFinite(Number(v))) {
+    return `${field.currency} ${Number(v).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  }
   return typeof v === 'string' && field?.kind === 'text' ? `"${v}"` : String(v)
 }
 

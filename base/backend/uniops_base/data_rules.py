@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
@@ -209,6 +210,10 @@ class RuleField:
     # check takes a state field's value from before the change (§5.1)
     role: str = "scope"
     through: Through | None = None
+    # components.md §1: a number that is money names its currency (ISO 4217, shown with it, to the cent); `help` is
+    # the note under the field in the criteria editor
+    currency: str | None = None
+    help: str | None = None
 
     @property
     def ops(self) -> frozenset[str]:
@@ -237,6 +242,11 @@ def _indexed(model: type, name: str) -> bool:
     return name in lead
 
 
+def _check_currency(owner: str, name: str, rf: RuleField) -> None:
+    if rf.currency is not None and (rf.kind != "number" or not re.fullmatch(r"[A-Z]{3}", rf.currency)):
+        raise TypeError(f"{owner}: rule field {name!r}: a currency is a number field's, as a 3-letter code")
+
+
 def _check_kind(owner: str, name: str, rf: RuleField, col_type: Any) -> None:
     if not isinstance(col_type, _SQL[rf.kind]) or (rf.kind == "date" and isinstance(col_type, DateTime)):
         raise TypeError(f"{owner}: rule field {name!r}: a {rf.kind} field, but the column is {col_type!r}")
@@ -261,6 +271,7 @@ def _check_through(model: type, name: str, rf: RuleField, columns: Any, personal
         raise TypeError(f"{model.__name__}: rule field {name!r}: a tree field names its tree (and only it)")
     if rf.kind == "enum" and not rf.choices:
         raise TypeError(f"{model.__name__}: rule field {name!r}: an enum field lists its choices")
+    _check_currency(model.__name__, name, rf)
     if not _indexed(model, columns[th.fk].name):
         raise TypeError(f"{model.__name__}: rule field {name!r}: {th.fk!r} has no index: every list would scan "
                         "the table")
@@ -299,6 +310,7 @@ class DataRules(Capability):
                 raise TypeError(f"{model.__name__}: rule field {name!r}: a tree field names its tree (and only it)")
             if rf.kind == "enum" and not rf.choices:
                 raise TypeError(f"{model.__name__}: rule field {name!r}: an enum field lists its choices")
+            _check_currency(model.__name__, name, rf)
             if not _indexed(model, columns[name].name):
                 raise TypeError(f"{model.__name__}: rule field {name!r} has no index: every list would scan the table")
         _RULE_MODELS.append(model)
@@ -591,7 +603,7 @@ def related_cond(rt: RecordType, name: str, rf: RuleField, op: str, value: Any, 
     target = related_type(rt, rf.through.target)
     if target is None:
         raise Broken(f"relation {rf.through.target!r}")
-    plain = RuleField(rf.label, rf.kind, rf.tree, rf.choices)
+    plain = RuleField(rf.label, rf.kind, rf.tree, rf.choices, currency=rf.currency)
     try:
         return target.model.__table__, _atom(target.model, rf.through.column_of(name), plain, op, value, b, False)
     except (ValueError, TypeError) as e:
