@@ -25,6 +25,7 @@ records.
 | PASSWORD_EXPIRY_DAYS         | 0       | 0 – 3650       | a password older than this must be changed (0: never) |
 | PASSWORD_CHANGE_SECONDS      | 600     | 60 – 3600      | how long the "choose a new password" page works       |
 | PASSWORD_LINK_SECONDS        | 1800    | 300 – 86400    | how long a "set your password" link works (once)      |
+| FORGOT_LINKS_PER_HOUR        | 3       | 1 – 20         | "Forgot password" links one person gets in an hour    |
 """
 from __future__ import annotations
 
@@ -54,6 +55,7 @@ _SPEC: dict[str, tuple[str, int, int]] = {
     "password_expiry_days": ("PASSWORD_EXPIRY_DAYS", 0, 3650),
     "password_change_ttl": ("PASSWORD_CHANGE_SECONDS", 60, 3600),
     "password_link_ttl": ("PASSWORD_LINK_SECONDS", 300, 86400),
+    "forgot_links_per_hour": ("FORGOT_LINKS_PER_HOUR", 1, 20),
 }
 _NAMES = re.compile(r"\b(" + "|".join(sorted((s[0] for s in _SPEC.values()), key=len, reverse=True)) + r")\b")
 
@@ -78,6 +80,7 @@ class ProviderLimits:
     password_expiry_days: int = 0
     password_change_ttl: timedelta = timedelta(minutes=10)
     password_link_ttl: timedelta = timedelta(minutes=30)
+    forgot_links_per_hour: int = 3
 
     def __post_init__(self) -> None:
         problems = [f"{_SPEC[k][0]} must be a whole number from {lo} to {hi}{' (seconds)' if self._time(k) else ''}"

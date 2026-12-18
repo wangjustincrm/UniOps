@@ -292,7 +292,7 @@ async def test_the_security_log_has_the_start_and_a_refusal_and_no_secret_value(
         "DEMO_IDP_CODE_RESENDS_PER_HOUR": 5, "DEMO_IDP_LOGOUT_TRIES": 10, "DEMO_IDP_LOGOUT_RETRY_SECONDS": 30,
         "DEMO_IDP_LOGOUT_TIMEOUT_SECONDS": 5, "DEMO_IDP_PASSWORD_MIN_LENGTH": 8,
         "DEMO_IDP_PASSWORD_EXPIRY_DAYS": 0, "DEMO_IDP_PASSWORD_CHANGE_SECONDS": 600,
-        "DEMO_IDP_PASSWORD_LINK_SECONDS": 1800}  # the provider's limits in effect
+        "DEMO_IDP_PASSWORD_LINK_SECONDS": 1800, "DEMO_IDP_FORGOT_LINKS_PER_HOUR": 3}  # the provider's limits in effect
     assert "DEMO_IDP_LOCK_FAILURES=10" in start[0].text
     assert "DEMO_OIDC_CLIENT_SECRET" in start[0].detail["secrets_set"]
     assert CLIENT_SECRET not in start[0].text + str(start[0].detail)  # never the value
@@ -388,7 +388,7 @@ async def test_probe_10_with_the_switch_on_ray_signs_in_with_the_code_from_the_d
 
 
 async def test_the_dev_outbox_shows_only_codes_and_password_links_under_a_banner_and_only_when_on():
-    from uniops_base.identity.provider import PASSWORD_LINK, SIGN_IN_CODE
+    from uniops_base.identity.provider import FORGOT_PASSWORD, PASSWORD_LINK, SIGN_IN_CODE
     from demo_app.outbox import BANNER, DevOutbox
     app = build(URL, {**environ(), "IDENTITY_EMAIL_CODE": "1", "DEMO_DEV_OUTBOX": "1"}, idp_key=KEY)
     off = build(URL, environ(), idp_key=KEY)
@@ -400,10 +400,12 @@ async def test_the_dev_outbox_shows_only_codes_and_password_links_under_a_banner
         await box.send("ray@example.com", "Reset your password", "https://x/reset?token=SECRET", kind="reset_link")
         await box.send("ray@example.com", "Set your UniOps password", "https://x/idp/password/set?t=LINK1",
                        kind=PASSWORD_LINK)
+        await box.send("ray@example.com", "Set your UniOps password", "https://x/idp/password/set?t=LINK2",
+                       kind=FORGOT_PASSWORD)
         async with AsyncClient(transport=ASGITransport(app=app.create()), base_url=BASE) as http:
             page = (await http.get("/idp/dev-outbox")).text
         assert BANNER in page and "123456" in page and "Reset your password" in page  # admit: a code, the subject
-        assert "password/set?t=LINK1" in page  # admit: a password link's body
+        assert "password/set?t=LINK1" in page and "t=LINK2" in page  # admit: the password links' bodies
         assert "SECRET" not in page  # deny: any other kind of mail shows no body
         async with AsyncClient(transport=ASGITransport(app=off.create()), base_url=BASE) as http:
             assert (await http.get("/idp/dev-outbox")).status_code == 404  # deny: no outbox, no page

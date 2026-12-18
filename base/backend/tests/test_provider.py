@@ -918,7 +918,8 @@ def test_every_number_is_a_setting_from_the_environment_with_today_s_values_as_d
                           "CODE_LENGTH": 6, "CODE_SECONDS": 600, "CODE_TRIES": 5, "CODE_RESEND_SECONDS": 60,
                           "CODE_RESENDS_PER_HOUR": 5, "LOGOUT_TRIES": 10, "LOGOUT_RETRY_SECONDS": 30,
                           "LOGOUT_TIMEOUT_SECONDS": 5, "PASSWORD_MIN_LENGTH": 8, "PASSWORD_EXPIRY_DAYS": 0,
-                          "PASSWORD_CHANGE_SECONDS": 600, "PASSWORD_LINK_SECONDS": 1800}
+                          "PASSWORD_CHANGE_SECONDS": 600, "PASSWORD_LINK_SECONDS": 1800,
+                          "FORGOT_LINKS_PER_HOUR": 3}
     assert ProviderLimits.from_env({}, "X_") == d and ProviderLimits.from_env({"X_LOCK_FAILURES": " "}, "X_") == d
     got = ProviderLimits.from_env({"X_LOCK_FAILURES": "3", "X_LOCK_SECONDS": "120", "X_SESSION_IDLE_SECONDS": "600",
                                    "X_CODE_LENGTH": "8", "LOCK_FAILURES": "50"}, "X_")  # admit; no prefix: not read

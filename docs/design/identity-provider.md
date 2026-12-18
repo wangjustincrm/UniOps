@@ -676,6 +676,26 @@ start, with a message that names the variable. The values in effect are in the s
   - The page then says to sign in from the application: the link itself signs nobody in, so the code step still
     applies.
 
+### 18.3 "Forgot password?" on the sign-in page
+
+- **The way in and back:** the sign-in page links "Forgot password?" (`<prefix>/forgot`, carrying the client's
+  request). That page asks for an e-mail address or user name and links "Back to sign in" (the same request).
+- **The same answer for every name:** known, unknown, deactivated, without an address, or over the hourly cap, the
+  answer is the same: 200, and "If the address or user name is known, a link to set a new password is on its way…".
+  - The same statements run in the database every time: the lookup, one `INSERT … SELECT` that makes a row only for a
+    known, active person with an address and under the cap, and one `UPDATE` that ends the older links only when a
+    row was made.
+  - The mail goes after the answer, in the process's background (`IdentityProvider.background`, drained at
+    shutdown), so the answer's time does not depend on it.
+  - The server keeps the reason: `idp_reset_link_sent` (reason `forgot`) or `idp_reset_link_refused`
+    (`unknown_name`, `user_inactive`, `no_email`, `hourly`, `locked`).
+- **The address's limit:** every request is reserved and counted as a failure of `ip:<address>`, the same path as a
+  wrong password. Too many lock the address, and a locked address gets "Too many attempts…" (429), which says
+  nothing about the name.
+- **The cap per person:** `FORGOT_LINKS_PER_HOUR` (3). A capped request ends nobody's live link.
+- **The link:** kind `forgot`, mail kind `forgot_password` (the demo's dev outbox shows it). The mail says to ignore
+  it if the person did not ask. It uses the same `/password/set` page and rules as §18.2.
+
 ## 14. Questions (my recommendation first)
 
 - **Q1. Library?** **Authlib's provider parts, after a short spike**, with our own on PyJWT as the fallback (said

@@ -3,6 +3,7 @@
 admission beside it."""
 from __future__ import annotations
 
+import html
 import logging
 import re
 from datetime import timedelta
@@ -211,7 +212,7 @@ async def test_the_link_sets_the_password_once_and_ends_every_session(stack, cap
     assert len(events(caplog, "idp_reset_completed")) == 1
     async with stack.http() as http:  # deny: the same link again
         r = await http.get(link.removeprefix(BASE))
-        assert r.status_code == 400 and DEAD in r.text
+        assert r.status_code == 400 and html.escape(DEAD) in r.text
 
 
 async def test_a_person_with_no_password_yet_gets_one(stack):
@@ -240,13 +241,13 @@ async def test_a_newer_link_replaces_the_older_and_links_expire(stack):
     second = link_of(stack.outbox)
     async with stack.http() as http:
         r = await http.get(first.removeprefix(BASE))
-        assert r.status_code == 400 and DEAD in r.text  # deny: replaced
+        assert r.status_code == 400 and html.escape(DEAD) in r.text  # deny: replaced
         await open_link(http, second)  # admit
     assert [r.ended_cause for r in await links(stack)] == ["replaced", None]
     stack.clock.advance(timedelta(minutes=30))
     async with stack.http() as http:
         r = await http.get(second.removeprefix(BASE))
-        assert r.status_code == 400 and DEAD in r.text  # deny: expired
+        assert r.status_code == 400 and html.escape(DEAD) in r.text  # deny: expired
 
 
 async def test_the_form_needs_its_cookie_csrf_and_an_active_person(stack):
@@ -260,7 +261,7 @@ async def test_the_form_needs_its_cookie_csrf_and_an_active_person(stack):
             await s.execute(sa.update(User).where(User.login == "rex").values(active=False))
             await s.commit()
         r = await post(http, page)
-        assert r.status_code == 400 and DEAD in r.text  # deny: deactivated since
+        assert r.status_code == 400 and html.escape(DEAD) in r.text  # deny: deactivated since
         http.cookies.delete(LINK_COOKIE)
         assert (await http.get("/idp/password/set")).status_code == 400  # no cookie: nothing to set
     assert crypto.verify_password("rex-old-pass", (await credential(stack, "rex")).password_hash)

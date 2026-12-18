@@ -1,6 +1,6 @@
 """DEV ONLY: the demo mails nothing (note §12, Q10). With DEMO_DEV_OUTBOX=1 (dev.sh's `up`) the provider's mails (the
-sign-in codes, the "set your password" links) stay here, in memory, and `GET /idp/dev-outbox` shows them, under a plain
-banner, to anyone who can reach the page: the code page links it. Only those two kinds show their body; any other kind
+sign-in codes, the "set your password" links, sent or asked for) stay here, in memory, and `GET /idp/dev-outbox` shows them, under a plain
+banner, to anyone who can reach the page: the code page links it. Only those kinds show their body; any other kind
 of mail shows who it was for and its subject. This lives in the demo, never in uniops_base."""
 from __future__ import annotations
 
@@ -13,11 +13,11 @@ from fastapi import APIRouter
 from fastapi.responses import HTMLResponse
 
 from uniops_base.clock import clock
-from uniops_base.identity.provider import PASSWORD_LINK, SIGN_IN_CODE
+from uniops_base.identity.provider import FORGOT_PASSWORD, PASSWORD_LINK, SIGN_IN_CODE
 
 PATH = "/idp/dev-outbox"
 BANNER = "Demo only: every code and password link sent is visible here to anyone who can open this page."
-SHOWN = frozenset({SIGN_IN_CODE, PASSWORD_LINK})
+SHOWN = frozenset({SIGN_IN_CODE, PASSWORD_LINK, FORGOT_PASSWORD})
 
 
 @dataclass(frozen=True)

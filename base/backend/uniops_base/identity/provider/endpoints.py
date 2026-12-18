@@ -191,6 +191,7 @@ class IdentityProvider:
         self.clients = {c.client_id: c for c in settings.clients}
         self.server = build_server()
         self._app: BaseApp | None = None
+        self.background: Background | None = None  # the running process's tasks (from start() to end())
         # where the sign-in form may post: the provider itself, and the clients' callbacks (a browser applies
         # form-action to the redirect that follows the POST too: with 'self' alone, a module on another host would
         # never receive its code); an injected form cannot send the password anywhere else
@@ -211,8 +212,10 @@ class IdentityProvider:
             bg = Background()
             bg.spawn(self.logout.loop(bg.stop), name="idp-backchannel")
             held.append(bg)
+            self.background = bg
 
         async def end() -> None:
+            self.background = None
             while held:
                 await held.pop().drain()
             await self.logout.close()
@@ -711,7 +714,8 @@ def _login_page(prefix: str, client_name: str, params: dict[str, str], csrf: str
             "autocomplete='username' required autofocus>"
             "<label for='password'>Password</label><input id='password' name='password' type='password' "
             "autocomplete='current-password' required>"
-            "<button type='submit'>Sign in</button></form>")
+            "<button type='submit'>Sign in</button></form>"
+            f"<p><a href='{e(prefix)}/forgot?{e(urlencode(params))}'>Forgot password?</a></p>")
     res = _page("Sign in", body, status=status)
     res.headers["Content-Security-Policy"] += f"; form-action {form_action}"
     return res
