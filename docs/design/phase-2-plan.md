@@ -27,7 +27,7 @@ Size: **S** ≈ a day with tests; **M** ≈ 2–4 days; **L** ≈ a week or more
 
 | # | Gap | In Sales today | Size | VMS note |
 |---|---|---|---|---|
-| 1 | **Migrations.** The base builds its tables with `create_all`; Sales runs 40 Alembic revisions on live data. The base needs its own version chain beside each module's, and a way to adopt tables that already exist. | `alembic/versions` (40) | L | — |
+| 1 | **[built: f4995f24a]** **Migrations.** The base builds its tables with `create_all`; Sales runs 40 Alembic revisions on live data. The base needs its own version chain beside each module's, and a way to adopt tables that already exist. | `alembic/versions` (40) | L | — |
 | 2 | **E-mail sender**: the protocol, SMTP, a fake for tests, the outbound guard's summaries. | `integrations/email.py` (164) | S | (b) slice 1 |
 | 3 | **Notification rules + history + test send** | `services/config/notifications.py` (334), `domain/notifications.py` (69) | M | (b) slices 1–2 |
 | 4 | **Tasks**: one open task per problem and record, "My tasks". Sales writes EPMS's shared `tasks` table. | `services/system/problems.py` (143), `integrations/epms_tasks.py` (175) | M | (b) slice 3 (Q2) |
@@ -36,13 +36,13 @@ Size: **S** ≈ a day with tests; **M** ≈ 2–4 days; **L** ≈ a week or more
 | 7 | **File register and run log**: every file in or out, with its runs and outcome, the record it belongs to (once), "read again" / "ignore"; a step log (`what happened, enough to find the cause`). Generic once X12 is taken out. | `models/documents.py` (140), `services/system/operations.py` (343), `oplog.py`, `document_actions.py`, `doc_links.py` | L | — |
 | 8 | **Record files (attachments)**: upload, list and open a record's files, with history; the web `Attachments` and `RecordFilesTable`. The base has only `files.py` (upload limit, `FileResult`). | `services/system/record_files.py` (268), web `features/common/files/` | M | — |
 | 9 | **PDF documents**: the shared layout (header with logo, cards, tables that fit, totals, "Page n of m"), CJK text with an embedded TrueType subset, every value escaped. | `services/invoicing/pdf_layout.py`, `integrations/branding.py` (39) | M | (c) Q3 points here, later |
-| 10 | **Security log**: every 403 and every data filter turned off, written in a session of its own; at start-up, the switches and the *names* of the secret variables set. | `services/system/security_log.py` (106) | S | — |
+| 10 | **[built: b2fb0ca69, 076a94955, b73b38db0]** **Security log**: every 403 and every data filter turned off, written in a session of its own; at start-up, the switches and the *names* of the secret variables set. | `services/system/security_log.py` (106) | S | — |
 | 11 | **Health page**: background jobs, outbox backlog, the data filter's WARN counts (the counter is already in the base), log levels (already in the base). Sales' order dashboard part stays in Sales. | `services/system/health.py` (322, part) | M | — |
-| 12 | **Table settings**: which rows are "in progress" and live polling of a list while they are on screen. | `platform/table_settings.py` (336) + 4 web files | S | — |
-| 13 | **Charts and measures**: the chart kit (line, stacked bar, delta badge) and a one-level roll-up over a tree. Needed by any Home dashboard (and by the user's ask for workflow / chart components). | web `primitives/*Chart*`, `services/system/rollup.py` (137) | M | — |
-| 14 | **One-off scripts**: a dry run unless `--apply`, no SQL echoed, one shared start-up. | `scripts/base.py` (80) | S | — |
-| 15 | **Words and status help as data**: a glossary and per-status explanations read by the help panel. base-ui already has `help/`; the base lacks the server-side registry. | `domain/glossary.py` (72), `domain/status_help.py` (211) | S | — |
-| 16 | **P1.3 slice 4, admin**: a person's external identities (link, unlink, history) and live sessions ("Sign out everywhere"). Planned in p1-3 §10, not built. | identity-api today | M | — |
+| 12 | **[built: 08d40067f, 225902d4a, 8dda3f678]** **Table settings**: which rows are "in progress" and live polling of a list while they are on screen. | `platform/table_settings.py` (336) + 4 web files | S | — |
+| 13 | **[built: 321ffebd7, 194f46f93, 081ebbed1, 1b398f4eb]** **Charts and measures**: the chart kit (line, stacked bar, delta badge) and a one-level roll-up over a tree. Needed by any Home dashboard (and by the user's ask for workflow / chart components). | web `primitives/*Chart*`, `services/system/rollup.py` (137) | M | — |
+| 14 | **[built: a47bbdae8]** **One-off scripts**: a dry run unless `--apply`, no SQL echoed, one shared start-up. | `scripts/base.py` (80) | S | — |
+| 15 | **[built: 57c1e236b]** **Words and status help as data**: a glossary and per-status explanations read by the help panel. base-ui already has `help/`; the base lacks the server-side registry. | `domain/glossary.py` (72), `domain/status_help.py` (211) | S | — |
+| 16 | **[built: p1-3 §15]** **P1.3 slice 4, admin**: a person's external identities (link, unlink, history) and live sessions ("Sign out everywhere"). Planned in p1-3 §10, not built. | identity-api today | M | — |
 | 17 | **Where people live.** Sales reads EPMS's shared `users` table (owned by epms-api); the base has its own identity tables. Sales cannot move until this is decided (§5 Q1). | `integrations/epms_users.py` (48), `services/system/principals.py` | ? | — |
 
 Not gaps (Sales business, stays in Sales): EDI X12 and its files, partners, carriers, orders, shipments, invoicing,
