@@ -33,8 +33,11 @@ place that narrows records.
 - `fields: RuleFieldInfo[]`: name, label, kind, operators, choices, variables (Me, My units, Today ± N), and a new
   optional `help` (the note under the field).
 - `count?: (node) => Promise<number>`: when given, a "Matches N records" line under the editor (debounced 400 ms,
-  only for a complete condition; "Counting…", "Could not count", the number). Data access passes its existing preview
-  endpoint; others may pass none.
+  only for a complete condition; "Counting…", "Could not count", the number). Notification rules and workflow
+  transitions pass one. **Data access passes none: it keeps its own preview** (ScopePanel), because that preview says
+  more than a count: whose rows (the holder, or a chosen person), which action ("Rows of View where …", counted inside
+  the holder's own View) and the condition in words. A bare "Matches N" beside it would be a second, different
+  number for the same block.
 - `notes?: boolean` (default on): the short note under each choice.
 
 **Field kinds:** the server's `KINDS` today: text, enum, number, date, datetime, bool, tree (org unit and any
@@ -82,20 +85,25 @@ it. Exported from the barrel: `CriteriaEditor`, the notes, and the model helpers
 ## 2. RuleSentence ("What this … does")
 
 **Goal.** One plain sentence for a rule, made from the same data as the editor and the who/when parts:
-"A Zone manager approves a visit while it is Submitted, for visits in their zone; a reason is required."
+"Zone managers can approve a visit while it is Submitted, for visits where Zone is under My organization units; a
+reason is required." ("can" + the plain verb: no verb forms to get wrong.)
 It updates live while editing and is never hand-written.
 
 **Two renderers, one set of words.**
-- Server: `uniops_base/sentences.py`: `condition_words(node, fields)` (the web's `describe()` ported) and
-  `rule_sentence(parts)`.
-- Web: `platform-ui/criteria/sentence.ts`: the existing `describe()` plus `ruleSentence(parts)`.
-- **Tested against each other**: one fixture file, `base/shared/sentences.json` (cases: parts in, sentence out), read
-  by a pytest test and a vitest test. A change to one renderer without the other fails both.
+- Server: `uniops_base/sentences.py`: `condition_words(node, fields)` (the web's `describe()` ported),
+  `rule_sentence(parts, fields)`, `holders()`, and the notes' twin (`op_note`, `variable_note`, `MODE_NOTE`). `fields`
+  is the list the types route sends, so both sides read one shape.
+- Web: `platform-ui/criteria/sentence.ts` (`ruleSentence`, `holders`) beside the existing `describe()`.
+- **Tested against each other**: one file of cases, `base/shared/sentences.json` (conditions, rules, notes), read by
+  `tests/test_sentences.py` (scripts/test.sh mounts the folder at /shared) and `criteria/sentences.test.ts` (through
+  `import.meta.glob`, so no import leaves the library). A change to one renderer without the other fails that side.
+- A datetime condition is a day (the editor sends its start in UTC), said as that day on both sides ("Jan 1, 2026");
+  before, the web said it as a local time, a day early west of UTC.
 
-**Parts (data):** `who` (the role or key words, e.g. "A Zone manager"; "Someone allowed to approve"), `verb` (the
-transition's label in the present, "approves"), `object` (the record type's label with an article), `while` (the
-from-states' labels: "while it is Submitted or Returned"), `criteria` (a RuleNode or none), `reason`
-(none/optional/required), `confirm` (the confirm text, if any), `then` (what it sends, e.g. "the host is told").
+**Parts (data):** `who` (the holders' labels; none: "No role"), `system` ("Only the system"), `verb` (plain: "approve"),
+`one` / `many` (the record, lower case; "a" or "an" from its first letter), `from` (the states' labels: "while it is
+Submitted or Returned"; none: any state), `criteria` (a RuleNode or none), `reason` (none / optional / required),
+`then` (what follows, e.g. "the host is told"). A confirm text is the dialog's, not part of what the rule does.
 
 **Uses on the server:** the audit row of a transition and of a rule change carries the sentence; notification e-mails
 quote the rule's sentence ("You get this because: …").

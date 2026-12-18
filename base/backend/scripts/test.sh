@@ -18,4 +18,4 @@ timeout 90 bash -c "until docker exec '$PG' pg_isready -h 127.0.0.1 -U postgres 
 export BASE_TEST_DATABASE_URL="postgresql+asyncpg://postgres:${PGPASS}@${PG}:5432/base_test"
 docker run --rm --name "$PY" --network "$ID" --user "$(id -u):$(id -g)" \
   -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PIP_NO_CACHE_DIR=1 -e BASE_TEST_DATABASE_URL -e BASE_TEST_DATA_SCOPE \
-  -v "$HERE:/work" -w /work python:3.12-slim bash scripts/in_container.sh "$@"
+  -v "$HERE:/work" -v "$HERE/../shared:/shared:ro" -w /work python:3.12-slim bash scripts/in_container.sh "$@"

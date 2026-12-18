@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CriteriaEditor, Stack, Text, describeCriteria, toGroup, toNode, type CriteriaGroup, type RuleFieldInfo } from '@uniops/base-ui'
+import { Checkbox, CriteriaEditor, RuleSentence, Stack, Text, describeCriteria, toGroup, toNode, type CriteriaGroup, type RuleFieldInfo } from '@uniops/base-ui'
 import type { GallerySection } from '../types'
 import { Sample } from '../Sample'
 
@@ -39,17 +39,35 @@ function EditorSample() {
   )
 }
 
+/** "What this rule does": the sentence follows the criteria as they are edited, and the who list stops at two names. */
+function SentenceSample() {
+  const [g, setG] = useState<CriteriaGroup>(toGroup({ field: 'amount', op: 'gte', value: 1000 }))
+  const [many, setMany] = useState(false)
+  const who = many ? ['Sales managers', 'Finance', 'Directors', 'Auditors'] : ['Sales managers']
+  return (
+    <Stack gap={2}>
+      <RuleSentence live parts={{ who, verb: 'approve', one: 'order', many: 'orders', from: ['Submitted', 'Returned'],
+        criteria: toNode(g), reason: 'required', then: ['the customer is told'] }} fields={FIELDS} />
+      <Checkbox checked={many} onCheckedChange={(v) => setMany(v === true)} label="Four roles may approve" />
+      <CriteriaEditor value={g} onChange={setG} fields={FIELDS} maxDepth={1} notes={false} />
+    </Stack>
+  )
+}
+
 export const rules: GallerySection = {
   id: 'rules',
   title: 'Rules and workflow',
   intro: 'The one editor for criteria: data access, notification rules and workflow transitions all use it. Lines '
     + 'combine with All of / Any of / None of, each value is picked by the field\'s kind, and a short note under each '
     + 'choice says what it means. A record type\'s fields come from the server, never written in a page.',
-  shows: ['CriteriaEditor'],
+  shows: ['CriteriaEditor', 'RuleSentence'],
   Demo: () => (
     <Stack gap={4}>
       <Sample name="CriteriaEditor" use="Edit criteria: one level of groups (as a transition or a notification rule uses it), money in its currency, Move up / Move down in a line's menu, what is missing in words, and how many records match">
         <EditorSample />
+      </Sample>
+      <Sample name="RuleSentence" use="What a rule does, in one sentence made from its parts (never written by hand): who, the verb, from which states, for which records, a reason. The same words on the server (the audit log, e-mails). At most two names, then &quot;and N more&quot;">
+        <SentenceSample />
       </Sample>
     </Stack>
   ),

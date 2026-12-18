@@ -1,0 +1,50 @@
+// A whole rule in one sentence (components.md §2): "Zone managers can approve a visit while it is Submitted, for visits
+// where Zone is under My organization units; a reason is required." Made from the rule's data, never hand-written.
+// The server says the same (uniops_base/sentences.py); both are tested against base/shared/sentences.json.
+import type { RuleFieldInfo, RuleNode } from '../identity/client'
+import { describe } from '../identity/dataRules'
+
+/** A rule's parts, as /meta gives them. */
+export interface RuleParts {
+  /** Who may do it: the holders' labels (roles). */
+  who?: string[]
+  /** Only the system (a scheduler, an integration) does it, never a person. */
+  system?: boolean
+  /** The verb, plain: "approve". */
+  verb: string
+  /** The record, singular and plural, lower case: "visit" / "visits". */
+  one: string
+  many: string
+  /** The states it starts from (none: any state). */
+  from?: string[]
+  /** Which records (none: every record it starts from). */
+  criteria?: RuleNode | null
+  reason?: 'none' | 'optional' | 'required'
+  /** What follows it, in words: "the host is told". */
+  then?: string[]
+}
+
+/** At most this many holders are named, then "and N more" (the full list is in the detail panel). */
+export const MORE_AFTER = 2
+
+const either = (items: string[]) => (items.length <= 2 ? items.join(' or ') : `${items.slice(0, -1).join(', ')} or ${items.at(-1)}`)
+
+/** Who may do it: at most MORE_AFTER names, then "and N more"; none: "No role". */
+export function holders(who: string[] = [], system = false): string {
+  if (system) return 'Only the system'
+  if (who.length === 0) return 'No role'
+  if (who.length <= MORE_AFTER) return who.join(' or ')
+  return `${who.slice(0, MORE_AFTER).join(', ')} and ${who.length - MORE_AFTER} more`
+}
+
+/** One sentence for a rule (the server's rule_sentence). */
+export function ruleSentence(p: RuleParts, fields: RuleFieldInfo[] = []): string {
+  const article = 'aeiou'.includes(p.one.slice(0, 1).toLowerCase()) && p.one ? 'an' : 'a'
+  let s = `${holders(p.who, p.system)} can ${p.verb} ${article} ${p.one}`
+  if (p.from?.length) s += ` while it is ${either(p.from)}`
+  if (p.criteria != null) s += `, for ${p.many} where ${describe(p.criteria, fields)}`
+  if (p.reason === 'required') s += '; a reason is required'
+  else if (p.reason === 'optional') s += '; a reason may be given'
+  for (const t of p.then ?? []) s += `; ${t}`
+  return `${s.replace(/\.+$/, '')}.`
+}

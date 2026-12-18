@@ -122,6 +122,8 @@ export { RollupChart, type RollupChartProps } from './patterns/RollupChart'
 // ── the rule and workflow components (components.md)
 export { CriteriaEditor, type CriteriaEditorProps } from './criteria/CriteriaEditor'
 export { MODE_NOTE, opNote, variableNote } from './criteria/criteriaNotes'
+export { RuleSentence } from './criteria/RuleSentence'
+export { MORE_AFTER, holders, ruleSentence, type RuleParts } from './criteria/sentence'
 export { describe as describeCriteria, incomplete as criteriaProblem, toGroup, toNode, type Group as CriteriaGroup } from './identity/dataRules'
 export { TableSettingsDialog } from './patterns/TableSettingsDialog'
 export type { TableSettingsTarget, ViewPickerModel } from './patterns/views'

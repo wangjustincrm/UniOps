@@ -1,7 +1,7 @@
 // Data access (P1.2): the condition editor's model — a stored condition (RuleNode, the server's JSON) as a tree of
 // groups the builder edits, back again unchanged in shape, and the summary in words a cell shows.
 import type { RuleAtom, RuleFieldInfo, RuleNode } from './client'
-import { formatDate, formatDateTime } from '../primitives/format'
+import { formatDate } from '../primitives/format'
 
 export type GroupMode = 'all' | 'any' | 'none'
 export interface Group { kind: 'group'; mode: GroupMode; items: Item[] }
@@ -76,7 +76,7 @@ export function blankValue(op: string): unknown {
 
 const isVar = (v: unknown): v is { var: string; days?: number } => typeof v === 'object' && v !== null && 'var' in v
 
-function words(field: RuleFieldInfo | undefined, v: unknown): string {
+export function words(field: RuleFieldInfo | undefined, v: unknown): string {
   if (v === null || v === undefined || v === '') return '…'
   if (isVar(v)) {
     const name = field?.variables.find((x) => x.name === v.var)?.label ?? v.var
@@ -87,8 +87,8 @@ function words(field: RuleFieldInfo | undefined, v: unknown): string {
   const choice = field?.choices.find((c) => String(c.value) === String(v))
   if (choice) return choice.label
   if (typeof v === 'boolean') return v ? 'Yes' : 'No'  // as a list's chips say it
-  if (typeof v === 'string' && field?.kind === 'date') return formatDate(v)
-  if (typeof v === 'string' && field?.kind === 'datetime') return formatDateTime(v)
+  // a datetime condition is a day (its start in UTC, as the editor sends it): said as that day, as the server says it
+  if (typeof v === 'string' && (field?.kind === 'date' || field?.kind === 'datetime')) return formatDate(v)
   if (field?.kind === 'number' && field.currency && v !== '' && Number.isFinite(Number(v))) {
     return `${field.currency} ${Number(v).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
   }
