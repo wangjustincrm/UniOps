@@ -328,6 +328,9 @@ changes nothing in the builder.
 - *Remove*: after an action comes what was next. A check with steps on both sides asks which side stays.
 - *Undo / redo*: 100 steps back.
 
+A move or a removal that changes the checks an action stands under says so at once, with Undo beside it, the same in both
+views (`stepReach.ts`): "Send e-mail to the owner: now runs for every record, not only when Company is A."
+
 **Canvas.** Left to right on a dotted ground: a start card ("When a contact is archived"), "Check if…" cards with their
 criteria in words (AND / OR between, "+1 more", Show all) and "Edit criteria", and action cards with what they do. Ways
 out are labelled Then / Otherwise, each with a +; an unused one reads "Nothing happens". Layout is ours and automatic (Then level with its card,

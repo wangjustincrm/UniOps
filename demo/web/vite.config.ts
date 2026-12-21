@@ -11,7 +11,9 @@ const tls = process.env.DEMO_TLS_DIR
 const api = process.env.DEMO_API_URL ?? 'http://localhost:8799'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  optimizeDeps: { exclude: ['@uniops/shell', '@uniops/base-ui'] },
+  // React Flow (behind the diagrams) needs a CommonJS module, which the dev server can only serve pre-bundled; found
+  // through base-ui it is not, and the page went blank there (a build never had this).
+  optimizeDeps: { exclude: ['@uniops/shell', '@uniops/base-ui'], include: ['@xyflow/react'] },
   server: {
     host: true,
     allowedHosts: true,

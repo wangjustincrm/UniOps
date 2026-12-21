@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { z } from 'zod'
 import {
   AddressView, Autocomplete, AutoGrid, Button, Checkbox, DateInput, DateRangeField, DateTimeInput, FacetFilter, FilePicker,
-  FormField, FormSheet, MasterDetailForm, MultiChoice, MultiSelect, numberColumn, readColumn, SchemaForm, Select, Stack, Text, textColumn,
+  FormField, FormSheet, MasterDetailForm, MultiChoice, MultiSelect, numberColumn, RadioList, readColumn, SchemaForm, Select, Stack, Text, textColumn,
   Textarea, type DateRangeValue, type FieldSpec, type MultiOption,
 } from '@uniops/base-ui'
 import type { GallerySection } from '../types'
@@ -126,6 +126,16 @@ function MultiChoiceSample() {
         <MultiChoice label="Sales regions" options={REGIONS} values={regions} onChange={setRegions} />
       </Stack>
     </AutoGrid>
+  )
+}
+
+function RadioListSample() {
+  const [ship, setShip] = useState('whole')
+  return (
+    <RadioList label="If part of the order is out of stock" value={ship} onChange={setShip} options={[
+      { value: 'whole', label: 'Wait for the whole order', note: 'One delivery, when everything is in.' },
+      { value: 'part', label: 'Send what there is', note: 'The rest follows by itself; delivery is charged once.' },
+    ]} />
   )
 }
 
@@ -316,7 +326,7 @@ export const forms: GallerySection = {
   intro: 'The fields a person types into, and the forms built from them: a settings form from a schema, a record with lines, '
     + 'a form in a side sheet. Errors sit next to their field, whether the schema or the server found them.',
   shows: [
-    'FormField', 'Checkbox', 'Textarea', 'Autocomplete', 'Select', 'MultiSelect', 'MultiChoice', 'DateInput', 'DateTimeInput', 'DateRangeField',
+    'FormField', 'Checkbox', 'Textarea', 'Autocomplete', 'Select', 'MultiSelect', 'MultiChoice', 'RadioList', 'DateInput', 'DateTimeInput', 'DateRangeField',
     'FilePicker', 'FacetFilter', 'SchemaForm', 'MasterDetailForm', 'FormSheet', 'AddressView',
   ],
   Demo: () => (
@@ -328,6 +338,7 @@ export const forms: GallerySection = {
       <Sample name="Select" use="One value from a short, known list (a status, a company); emptyLabel adds a way to clear it"><SelectSample /></Sample>
       <Sample name="MultiSelect" use="Several values from a longer list, shown as tags in the box"><MultiSelectSample /></Sample>
       <Sample name="MultiChoice" use="Several values from a known list: tags by default, checkboxes when all should stay in view"><MultiChoiceSample /></Sample>
+      <Sample name="RadioList" use="One of a few choices that need explaining: each on its own line with a note. Short ones without notes sit side by side instead (yes / no, a mode)"><RadioListSample /></Sample>
       <Sample name="DateInput" use='A date-only value (a due date), kept as a "YYYY-MM-DD" string'><DateInputSample /></Sample>
       <Sample name="DateTimeInput" use="A moment (a pickup time): typed in local time, stored as ISO"><DateTimeInputSample /></Sample>
       <Sample name="DateRangeField" use="A list's date filter: from and to, as plain dates"><DateRangeSample /></Sample>

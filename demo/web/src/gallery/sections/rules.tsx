@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import {
-  Checkbox, CriteriaEditor, FlowList, FlowView, RecordStatus, RuleSentence, Stack, StateBadge, StatusHistory, Text, WorkflowOverview,
+  Checkbox, CriteriaEditor, FlowList, FlowView, MultiChoice, RecordStatus, RuleSentence, Stack, StateBadge, StatusHistory, StepBuilder, Text, WorkflowOverview,
   describeCriteria, ruleSentence, toGroup, toNode,
   type ActionOut, type ActionRunBody, type AuditEntry, type CriteriaGroup, type FlowItem, type FlowState, type FlowTransition,
-  type OpenTransition, type RuleFieldInfo, type RuleParts, type WorkflowMeta,
+  type OpenTransition, type StepActionKind, type StepNode, type RuleFieldInfo, type RuleParts, type WorkflowMeta,
 } from '@uniops/base-ui'
+import { Mail } from 'lucide-react'
 import type { GallerySection } from '../types'
 import { Sample } from '../Sample'
 
@@ -143,13 +144,50 @@ function StatusSample() {
   )
 }
 
+// A made-up rule, built in memory: two checks one after the other, each with its Then, and three e-mails.
+const TELL = [{ value: 'owner', label: 'the owner' }, { value: 'manager', label: "the owner's manager" }, { value: 'finance', label: 'the finance desk' }]
+const told = (config: Record<string, unknown>) => (Array.isArray(config.to) ? config.to as string[] : [])
+const EMAIL: StepActionKind = {
+  key: 'email', label: 'Send e-mail', icon: <Mail className="h-4 w-4" />,
+  help: 'Sends one e-mail to each person chosen, with a link to the record.',
+  describe: (c) => (told(c).length ? `to ${told(c).map((v) => TELL.find((t) => t.value === v)?.label ?? v).join(' and ')}` : 'to nobody yet'),
+  problem: (c) => (told(c).length ? null : 'Choose who gets it.'),
+  first: { to: [] },
+  editor: ({ config, onChange }) => (
+    <Stack gap={2}>
+      <Text size="sm" weight="semibold">Who gets it?</Text>
+      <MultiChoice display="checkboxes" label="Who gets it" options={TELL} values={told(config)} onChange={(to) => onChange({ ...config, to })} />
+    </Stack>
+  ),
+}
+const STEPS: StepNode = {
+  id: 's1', kind: 'check',
+  criteria: { all: [{ any: [{ field: 'stage', op: 'eq', value: 'won' }, { field: 'stage', op: 'eq', value: 'open' }] },
+    { field: 'amount', op: 'gte', value: 25000 }] },
+  then: { id: 's2', kind: 'action', action: 'email', config: { to: ['manager', 'finance'] }, next: null },
+  otherwise: {
+    id: 's3', kind: 'check',
+    criteria: { all: [{ field: 'stage', op: 'in', value: ['new', 'open'] }, { field: 'due', op: 'lt', value: { var: 'today' } },
+      { field: 'city', op: 'contains', value: 'York' }, { field: 'owner_id', op: 'in', value: ['u1', 'u2'] }] },
+    then: { id: 's4', kind: 'action', action: 'email', config: { to: ['owner'] },
+      next: { id: 's5', kind: 'action', action: 'email', config: { to: ['manager'] }, next: null } },
+    otherwise: null,
+  },
+}
+const WHEN = { title: 'When an order is changed', help: 'Each time someone saves a change to an order.' }
+
+function StepsSample() {
+  const [steps, setSteps] = useState<StepNode | null>(STEPS)
+  return <StepBuilder value={steps} onChange={setSteps} start={WHEN} fields={FIELDS} actions={[EMAIL]} label="Steps of the made-up rule" />
+}
+
 export const rules: GallerySection = {
   id: 'rules',
   title: 'Rules and workflow',
   intro: 'The one editor for criteria: data access, notification rules and workflow transitions all use it. Lines '
     + 'combine with All of / Any of / None of, each value is picked by the field\'s kind, and a short note under each '
     + 'choice says what it means. A record type\'s fields come from the server, never written in a page.',
-  shows: ['CriteriaEditor', 'RuleSentence', 'FlowView', 'FlowList', 'StateBadge', 'RecordStatus', 'StatusHistory', 'WorkflowOverview'],
+  shows: ['CriteriaEditor', 'RuleSentence', 'FlowView', 'FlowList', 'StateBadge', 'RecordStatus', 'StatusHistory', 'WorkflowOverview', 'StepBuilder'],
   Demo: () => (
     <Stack gap={4}>
       <Sample name="CriteriaEditor" use="Edit criteria: one level of groups (as a transition or a notification rule uses it), money in its currency, Move up / Move down in a line's menu, what is missing in words, and how many records match">
@@ -174,6 +212,9 @@ export const rules: GallerySection = {
       <Sample name="WorkflowOverview" use="A record type's workflow for its administrators: the diagram beside the list, and what is chosen in words: a state's help and its ways out; a move's sentence, its permission and what it asks for. Read-only: the module declares the states and moves">
         <WorkflowOverview workflow={CONTACT_FLOW} who={CONTACT_WHO} label="Contact workflow"
           keyLabel={(k) => (k === 'contacts.manage' ? 'Manage contacts' : k)} />
+      </Sample>
+      <Sample name="StepBuilder" use="Build the steps of a rule: checks that part the ways (Then / Otherwise) and actions, laid out by itself. The + adds a step where it stands; a card's Actions edit, duplicate, move or remove it; Undo takes any of it back. The outline holds the same steps and edits as a list, and is the only view on a phone. The kinds of action come from the page">
+        <StepsSample />
       </Sample>
     </Stack>
   ),
