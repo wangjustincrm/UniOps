@@ -40,13 +40,13 @@ export function RecordStatus<T extends { id: number; version: number }>({ workfl
   const afterAction = useAfterAction()
   // The button that ran a step goes with it: the keyboard then stays here, not at the top of the page.
   const box = useRef<HTMLDivElement>(null)
-  const from = useRef<string | null>(null)  // the state a step was run in, until the next one shows
+  const from = useRef<string | null>(null)  // the state a step was opened or run in, until the next one shows
+  const [running, setRunning] = useState<RecordAction<T> | null>(null)
   useEffect(() => {
-    if (from.current === null || from.current === state) return
+    if (running || from.current === null || from.current === state) return
     from.current = null
     if (document.activeElement === document.body) box.current?.focus()
   })
-  const [running, setRunning] = useState<RecordAction<T> | null>(null)
   const st = workflow.states.find((s) => s.key === state)
   const labelOf = (key: string) => workflow.states.find((s) => s.key === key)?.label ?? key
   const declared = new Map(workflow.transitions.map((t) => [t.id, t]))
@@ -57,7 +57,7 @@ export function RecordStatus<T extends { id: number; version: number }>({ workfl
     return [{
       id: `transition:${o.id}`, label: o.label, primary: n, hint: sentenceOf(t), fit: o.allowed ? true : (o.why_not ?? 'Not now.'),
       sends: t.sends ?? undefined, opensDialog: true, refreshes: false,
-      onSelect: () => setRunning(transitionAction<T>(t, labelOf, host, record)),
+      onSelect: () => { from.current = state; setRunning(transitionAction<T>(t, labelOf, host, record)) },
     }]
   })
   return (
@@ -77,8 +77,9 @@ export function RecordStatus<T extends { id: number; version: number }>({ workfl
       </div>
       {items.length > 0 && <RecordActionBar items={items} label="Next steps" />}
       {running && (
-        <RecordActionDialog action={running} target={{ rows: [record] }} host={host} open
-          onOpenChange={(v) => { if (!v) setRunning(null) }} onDone={() => { from.current = state; void afterAction(null, { after: onDone }) }} />
+        <RecordActionDialog one action={running} target={{ rows: [record] }} host={host} open
+          onOpenChange={(v) => { if (v) return; if (from.current === state) from.current = null; setRunning(null) }}
+          onDone={() => { from.current = state; void afterAction(null, { after: onDone }) }} />
       )}
     </div>
   )

@@ -19,6 +19,7 @@ export function useRecordActionItems<T extends { id: number; version: number }>(
     fit: fits(a, record), whenNotFit: a.whenNotFit, sends: host.sends?.(a.id), opensDialog: true, refreshes: false,
     onSelect: () => start(a, [record]),
   }))
-  const dialog = open && <RecordActionDialog action={open.action} target={{ rows: open.rows }} host={host} open onOpenChange={(v) => { if (!v) close() }} />
+  const dialog = open && <RecordActionDialog action={open.action} one host={host} open
+    target={{ rows: open.rows.map((r) => (r.id === record.id ? record : r)) }} onOpenChange={(v) => { if (!v) close() }} />
   return { items, dialog }
 }

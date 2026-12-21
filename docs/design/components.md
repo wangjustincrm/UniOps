@@ -241,6 +241,9 @@ is "Changed"), `WorkflowOverview` (FlowView + a detail panel: a state's help and
 permission's words and every holder). The admin page is WorkflowOverview on a route: the demo places it (slice 7).
 `who` (holders per transition) comes from the page. The reason form gained an optional mode
 (`{ reason: { label, optional: true } }`; an empty one is not sent).
+For the one record whose page or sheet it is (`RecordActionDialog one`: RecordStatus, `useRecordActionItems`) the confirm
+step has no counts: "Activate", and a refusal is only its reason with Close. The page then reads the record again; a form
+with unsaved edits keeps them and says the record changed. A selection in a list, also of one, keeps the counts.
 
 ## 5. Demo
 

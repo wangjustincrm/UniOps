@@ -77,11 +77,11 @@ describe('RecordStatus', () => {
     expect(within(dialog).getByText('It leaves the lists.')).toBeInTheDocument()
     expect(await within(dialog).findByText('It will be Archived.')).toBeInTheDocument()
     expect(h.run).toHaveBeenCalledWith('archive', { ids: { 7: 3 }, dry_run: true })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Archive (1)' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Archive' }))
     await new Promise((r) => setTimeout(r, 50))
     expect(h.run).toHaveBeenCalledTimes(1)                                    // required: refused empty, nothing sent
     fireEvent.change(within(dialog).getByLabelText(/Reason \(required\)/), { target: { value: 'moved abroad' } })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Archive (1)' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Archive' }))
     await waitFor(() => expect(h.run).toHaveBeenLastCalledWith('archive', { ids: { 7: 3 }, reason: 'moved abroad', input: { reason: 'moved abroad' } }))
     await waitFor(() => expect(onDone).toHaveBeenCalled())
   })
@@ -98,7 +98,7 @@ describe('RecordStatus', () => {
       transitions={[{ id: 'activate', label: 'Activate', to: 'active', reason: 'optional', allowed: true, why_not: null }]} />)
     fireEvent.click(screen.getByRole('button', { name: 'Activate' }))
     const dialog = await screen.findByRole('dialog')
-    fireEvent.click(await within(dialog).findByRole('button', { name: 'Activate (1)' }))
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Activate' }))
     await waitFor(() => expect(h.run).toHaveBeenCalledTimes(2))
     const [, body] = h.run.mock.calls[1]
     expect(body.ids).toEqual({ 7: 3 })
@@ -109,12 +109,13 @@ describe('RecordStatus', () => {
 describe('RecordStatus reads the record again', () => {
   // the page's own read of the record: its state and version as they are on the server now
   let server: { state: string; version: number }
+  let reads = 0
   const refused = Object.assign(new Error('x'), { status: 409, body: { error: { code: 'workflow.moved',
     message: 'Someone else changed this record: it is now Archived.' } } })
-  function Page({ run }: { run: (body: ActionRunBody) => Promise<ActionOut> }) {
-    const q = useQuery({ queryKey: ['rec'], queryFn: async () => ({ ...server }) })
+  function Page({ run, step = 'activate' }: { run: (body: ActionRunBody) => Promise<ActionOut>; step?: string }) {
+    const q = useQuery({ queryKey: ['rec'], queryFn: async () => { reads += 1; return { ...server } } })
     if (!q.data) return null
-    const open = FLOW.transitions.filter((t) => t.from.includes(q.data.state) && t.id === 'activate')
+    const open = FLOW.transitions.filter((t) => t.from.includes(q.data.state) && t.id === step)
       .map((t) => ({ id: t.id, label: t.label, to: t.to, reason: t.reason, allowed: true, why_not: null }))
     return <RecordStatus workflow={FLOW} state={q.data.state} transitions={open} record={{ ...ADA, version: q.data.version }}
       host={{ name: (c: Contact) => c.name, run: (_id, body) => run(body) }} />
@@ -123,7 +124,7 @@ describe('RecordStatus reads the record again', () => {
     counts: { done: 1, skipped: 0, failed: 0 } })
   const press = async () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Activate' }))
-    fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Activate (1)' }))
+    fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Activate' }))
   }
   const badge = () => (document.querySelector('[data-record-status]') as HTMLElement).textContent
 
@@ -142,6 +143,58 @@ describe('RecordStatus reads the record again', () => {
     await press()
     expect(await screen.findByText('Someone else changed this record: it is now Archived.')).toBeInTheDocument()
     await waitFor(() => expect(badge()).toContain('Archived'))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).queryByRole('button', { name: 'Activate' })).toBeNull()   // it cannot run any more: only Close
+    expect(dialog.querySelector('form')).toBeNull()
+  })
+
+  it('someone else was first, seen by the dry run: only the reason and Close, and the state is theirs', async () => {
+    server = { state: 'lead', version: 3 }
+    const moved = 'Someone else changed this record: it is now Archived.'
+    const run = vi.fn(async (b: ActionRunBody): Promise<ActionOut> => {
+      server = { state: 'archived', version: 4 }
+      return { action: 'activate', dry_run: !!b.dry_run, counts: { done: 0, skipped: 0, failed: 1 },
+        results: [{ id: 7, status: 'failed', reason: moved, code: 'workflow.moved' }] }
+    })
+    wrap(<Page run={run} />)
+    const step = await screen.findByRole('button', { name: 'Activate' })
+    step.focus()
+    fireEvent.click(step)
+    const dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(moved)
+    expect(dialog.querySelector('[data-action-preview]')!.textContent).toBe(moved)    // nothing else: no count, no name
+    expect(within(dialog).queryByRole('button', { name: 'Activate' })).toBeNull()
+    await waitFor(() => expect(badge()).toContain('Archived'))                          // behind the dialog, already
+    fireEvent.click(within(within(dialog).getByRole('group', { name: 'Form actions' })).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(run).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(document.activeElement).toBe(document.querySelector('[data-record-status]')))
+  })
+
+  it('someone changed another field while it was open: said, what was typed stays, the next press sends the new version', async () => {
+    server = { state: 'lead', version: 3 }
+    const sent: ActionRunBody[] = []
+    const run = async (b: ActionRunBody): Promise<ActionOut> => {
+      if (b.dry_run) return ok(b)
+      sent.push(b)
+      if (sent.length > 1) return ok(b)
+      server = { state: 'lead', version: 4 }
+      return { action: 'activate', dry_run: false, counts: { done: 0, skipped: 0, failed: 1 },
+        results: [{ id: 7, status: 'failed', reason: 'changed since you selected it: reload and look again', code: 'entity.stale' }] }
+    }
+    wrap(<Page run={run} step="archive" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(await within(dialog).findByLabelText(/Reason/), { target: { value: 'moved abroad' } })
+    const before = reads
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Archive' }))
+    expect(await within(dialog).findByText('Someone else changed this record. Look at it as it is now, then try again.')).toBeInTheDocument()
+    await waitFor(() => expect(reads).toBe(before + 1))
+    expect(within(dialog).getByLabelText(/Reason/)).toHaveValue('moved abroad')
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Archive' })).toBeEnabled())
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Archive' }))
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent.map((b) => [b.ids, b.reason])).toEqual([[{ 7: 3 }, 'moved abroad'], [{ 7: 4 }, 'moved abroad']])
   })
 })
 

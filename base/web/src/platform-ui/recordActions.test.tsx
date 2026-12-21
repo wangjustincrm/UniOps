@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { ListPage } from './patterns/ListPage'
 import { PermissionProvider } from './patterns/PermissionGate'
+import { RecordActionBar } from './patterns/RecordActionBar'
+import { useRecordActionItems } from './patterns/recordActionItems'
 import { defineActions, resultText } from './patterns/recordActions'
 import type { ActionOut, ActionRunBody } from './resource/ResourceClient'
 import type { ListMeta } from './resource/listMeta'
@@ -59,6 +61,83 @@ describe('record actions on a list', () => {
     await waitFor(() => expect(action).toHaveBeenLastCalledWith('finish', { ids: { 1: 4, 2: 1, 3: 2 }, reason: 'all done today', input: { reason: 'all done today' } }))
     expect(await screen.findByText('2 finished · 1 skipped')).toBeInTheDocument()  // the list's status row
     await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Selected records' })).toBeNull())  // cleared
+  })
+
+  it('a selection of one is still a selection: the count on the button, and what is left out by name', async () => {
+    const result = (dry: boolean, left: boolean): ActionOut => ({ action: 'finish', dry_run: dry,
+      results: [left ? { id: 1, status: 'skipped', reason: 'already finished' } : { id: 1, status: 'done' }],
+      counts: { done: left ? 0 : 1, skipped: left ? 1 : 0, failed: 0 } })
+    let left = false
+    page(['x.finish'], vi.fn(async (_id: string, b: ActionRunBody) => result(!!b.dry_run, left)))
+    await screen.findByText('first')
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select first' }))
+    const start = () => fireEvent.click(screen.getByRole('button', { name: 'Finish (1 of 1)' }))
+    start()
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByRole('heading', { name: 'Finish: 1 record' })).toBeInTheDocument()
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    start()
+    expect(await screen.findByRole('button', { name: 'Finish (1)' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    left = true
+    start()
+    const again = await screen.findByRole('dialog')
+    for (const t of ['It applies to none of them.', '1 is left out:', 'first: already finished']) expect(await within(again).findByText(t)).toBeInTheDocument()
+  })
+
+  it('from the record’s own page: its name, no counts; left out is only why, and the page is read again', async () => {
+    let left = false
+    const run = vi.fn(async (_id: string, b: ActionRunBody): Promise<ActionOut> => ({ action: 'finish', dry_run: !!b.dry_run,
+      results: [left ? { id: 1, status: 'skipped', reason: 'already finished' } : { id: 1, status: 'done' }],
+      counts: { done: left ? 0 : 1, skipped: left ? 1 : 0, failed: 0 } }))
+    const read = vi.fn(async () => ROWS[0])
+    const actions = ACTIONS.map((a) => ({ ...a, placement: ['header' as const], primary: 1 }))
+    function Own() {
+      const row = useQuery({ queryKey: ['one'], queryFn: read }).data
+      const { items, dialog } = useRecordActionItems(row, actions, { run, name: (t) => t.name })
+      return <><RecordActionBar items={items} />{dialog}</>
+    }
+    render(<QueryClientProvider client={new QueryClient()}><PermissionProvider can={() => true}><Own /></PermissionProvider></QueryClientProvider>)
+    fireEvent.click(await screen.findByRole('button', { name: 'Finish' }))
+    let dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByRole('heading', { name: 'Finish: first' })).toBeInTheDocument()
+    expect(await within(dialog).findByRole('button', { name: 'Finish' })).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(read).toHaveBeenCalledTimes(1)
+    left = true
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/^Already finished$/)
+    expect(dialog).not.toHaveTextContent(/none of them|left out/)
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2))
+  })
+
+  it('from the record’s own page, someone saved it while the step was open: the next press sends the version read since', async () => {
+    let version = 4
+    const run = vi.fn(async (_id: string, b: ActionRunBody): Promise<ActionOut> => {
+      const stale = !b.dry_run && b.ids![1] === 4
+      if (stale) version = 5
+      return { action: 'finish', dry_run: !!b.dry_run, counts: { done: stale ? 0 : 1, skipped: 0, failed: stale ? 1 : 0 },
+        results: [stale ? { id: 1, status: 'failed', reason: 'changed since you selected it', code: 'entity.stale' } : { id: 1, status: 'done' }] }
+    })
+    const actions = ACTIONS.map((a) => ({ ...a, placement: ['header' as const], primary: 1, input: undefined }))
+    function Own() {
+      const row = useQuery({ queryKey: ['one'], queryFn: async () => ({ ...ROWS[0], version }) }).data
+      const { items, dialog } = useRecordActionItems(row, actions, { run, name: (t) => t.name })
+      return <><p>version {row?.version}</p><RecordActionBar items={items} />{dialog}</>
+    }
+    render(<QueryClientProvider client={new QueryClient()}><PermissionProvider can={() => true}><Own /></PermissionProvider></QueryClientProvider>)
+    fireEvent.click(await screen.findByRole('button', { name: 'Finish' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Finish' }))
+    expect(await within(dialog).findByText(/^Someone else changed this record\. Look at it/)).toBeInTheDocument()
+    await screen.findByText('version 5')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Finish' }))
+    await waitFor(() => expect(run).toHaveBeenLastCalledWith('finish', expect.objectContaining({ ids: { 1: 5 } })))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
   it('the row menu offers the action for one record and greys it with why where it does not fit', async () => {

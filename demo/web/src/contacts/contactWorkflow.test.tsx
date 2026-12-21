@@ -25,21 +25,28 @@ const TREE = [{ name: 'contacts', label: 'Contacts', permissions: [node('contact
   node('contacts.status', 'Activate contacts', { included_in: [{ key: 'contacts.all', label: 'All of contacts' }] }), node('contacts.archive', 'Archive contacts')] })] }]
 const ROLES = [{ id: 1, label: 'Editor', active: true }, { id: 2, label: 'Old editor', active: false }, { id: 3, label: 'Boss', active: true }, { id: 4, label: 'Reader', active: true }]
 const KEYS: Record<number, string[]> = { 1: ['contacts.status', 'contacts.archive'], 2: ['contacts.status'], 3: ['contacts.all'], 4: ['contacts.read'] }
+let moved: boolean  // someone else activated Ada in another tab
 let sent: { path: string; method: string; body: unknown }[]
 
 beforeEach(() => {
   sent = []
+  moved = false
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = new URL(String(input instanceof Request ? input.url : input), 'http://t')
     const path = url.pathname.replace(/^\/api\/v1/, ''), method = (init?.method ?? 'GET').toUpperCase()
     const json = (b: unknown) => new Response(JSON.stringify(b), { headers: { 'content-type': 'application/json' } })
     if (method !== 'GET') sent.push({ path, method, body: init?.body ? JSON.parse(String(init.body)) : null })
     if (path === '/contacts/meta') return json(META)
+    if (path === '/contacts/actions/activate') {
+      moved = true
+      return json({ action: 'activate', dry_run: true, counts: { done: 0, skipped: 0, failed: 1 },
+        results: [{ id: 7, status: 'failed', code: 'workflow.moved', reason: 'Someone else changed this record: it is now Active.' }] })
+    }
     if (path === '/contacts/7/allowed') return json({ write: { allowed: true, code: null, reason: null }, remove: { allowed: true, code: null, reason: null },
-      transitions: [{ id: 'activate', label: 'Activate', to: 'active', reason: 'none', allowed: true, why_not: null }] })
+      transitions: moved ? [] : [{ id: 'activate', label: 'Activate', to: 'active', reason: 'none', allowed: true, why_not: null }] })
     if (path === '/contacts/7/audit') return json([{ id: 1, at: '2026-12-01T00:00:00Z', user_name: 'Dana', action: 'create', before: null, after: { status: 'lead' }, reason: null }])
     if (path === '/contacts/7') return json({ ...ADA, version: 4 })
-    if (path === '/contacts') return json({ items: [ADA], total: 1 })
+    if (path === '/contacts') return json({ items: [moved ? { ...ADA, status: 'active', version: 4 } : ADA], total: 1 })
     if (path === '/identity/permissions') return json(TREE)
     if (path === '/identity/roles') return json({ items: ROLES, total: ROLES.length })
     const role = /^\/identity\/roles\/(\d+)\/permissions$/.exec(path)
@@ -77,4 +84,24 @@ it('a contact shows its state, its steps and their history; its form has Enabled
   await waitFor(() => expect(sent).toEqual([{ path: '/contacts/7', method: 'PUT', body: { city: 'Regina' } }]))
   fireEvent.mouseDown(within(sheet).getByRole('tab', { name: 'Status history' }), { button: 0 })
   expect(await within(sheet).findByText('Created, by Dana')).toBeInTheDocument()
+})
+
+it('a contact someone else moved: only why, the drawer shows the new state, and what was typed in the form stays', async () => {
+  page(<ContactsPage />)
+  fireEvent.click(await screen.findByText('Ada L'))
+  const sheet = await screen.findByRole('dialog')
+  fireEvent.change(await within(sheet).findByLabelText('City'), { target: { value: 'Regina' } })
+  fireEvent.click(await within(sheet).findByRole('button', { name: 'Activate' }))
+  const why = await screen.findByText('Someone else changed this record: it is now Active.')
+  const step = why.closest('[role=dialog]') as HTMLElement
+  expect(step).not.toBe(sheet)
+  expect(step).not.toHaveTextContent(/none of them|left out/)
+  const bar = sheet.querySelector('[data-record-status]') as HTMLElement
+  await waitFor(() => expect(bar).toHaveTextContent('Active'))
+  await waitFor(() => expect(within(bar).queryByText('Activate')).toBeNull())
+  fireEvent.click(within(within(step).getByRole('group', { name: 'Form actions' })).getByRole('button', { name: 'Close' }))
+  await waitFor(() => expect(step).not.toBeInTheDocument())
+  expect(screen.queryByRole('alertdialog')).toBeNull()                       // closing it asks nothing about the form's edits
+  expect(within(sheet).getByLabelText('City')).toHaveValue('Regina')
+  expect(sheet).toHaveTextContent('Your changes are still here')
 })

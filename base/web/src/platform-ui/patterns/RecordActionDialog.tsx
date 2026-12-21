@@ -1,22 +1,34 @@
 import { useEffect, useState } from 'react'
 import { z } from 'zod'
 import type { FieldValues } from 'react-hook-form'
-import type { ActionOut, ActionRunBody } from '../resource/ResourceClient'
-import { errorText } from '../resource/businessError'
-import { Stack } from '../primitives/Layout'
+import type { ActionOut, ActionResultRow, ActionRunBody } from '../resource/ResourceClient'
+import { businessErrorOf, errorText, isStale } from '../resource/businessError'
+import { ActionRefused } from '../resource/runOne'
+import { ActionBar, Stack } from '../primitives/Layout'
+import { Button } from '../primitives/shell'
 import { Hint, Text } from '../primitives/Text'
 import { FormDialog } from './FormDialog'
 import { SchemaForm, type FieldSpec } from './SchemaForm'
 import { resultText, type ActionHost, type RecordAction } from './recordActions'
+import { useAfterAction } from './useAction'
 
 /** What an action runs on: these records (as the person saw them), or every record the list's query matches now. */
 export type ActionTarget<T> = { rows: T[] } | { query: string; expected: number }
 
 const SHOWN = 5  // skipped / failed records listed by name in the preview; the rest counted
 
+/** Why the one record on screen was left out, in words for it alone (a list says "changed since you selected it"). */
+function whyNot(row: ActionResultRow | undefined): string {
+  if (row?.code === 'entity.stale') return 'Someone else changed this record. Look at it as it is now, then try again.'
+  const words = row?.reason || 'It was not done.'
+  return words[0].toUpperCase() + words.slice(1)
+}
+
 /** The confirm step of a record action: the server's dry run ("10 will be marked settled, 2 skipped: why"), the
- *  action's form (or a reason), then the run; the result goes to the status row of the list or sheet it is in. */
-export function RecordActionDialog<T extends { id: number; version: number }>({ action, target, host, open, onOpenChange, onDone }: {
+ *  action's form (or a reason), then the run; the result goes to the status row of the list or sheet it is in.
+ *  `one`: it runs on the one record whose own page or sheet this is. No counts then, and a refusal is only its reason
+ *  with Close; the page offered the action, so what is on screen is behind the server: it is read again. */
+export function RecordActionDialog<T extends { id: number; version: number }>({ action, target, host, open, onOpenChange, onDone, one = false }: {
   action: RecordAction<T>
   target: ActionTarget<T>
   host: ActionHost<T>
@@ -24,7 +36,10 @@ export function RecordActionDialog<T extends { id: number; version: number }>({ 
   onOpenChange: (open: boolean) => void
   /** After the run (the selection clears, the list reads again). */
   onDone?: () => void
+  one?: boolean
 }) {
+  const afterAction = useAfterAction()
+  const [refused, setRefused] = useState<string | null>(null)  // `one`: why it does not apply
   const [preview, setPreview] = useState<ActionOut | null>(null)
   const [error, setError] = useState<string | null>(null)
   const rows = 'rows' in target ? target.rows : []
@@ -37,8 +52,12 @@ export function RecordActionDialog<T extends { id: number; version: number }>({ 
   useEffect(() => {
     if (!open) return  // mounted per run (its callers render it while it is open): no state to reset
     let live = true
-    host.run(action.id, { ...body(), dry_run: true }).then((p) => { if (live) setPreview(p) },
-      (e: unknown) => { if (live) setError(errorText(e)) })
+    host.run(action.id, { ...body(), dry_run: true }).then((p) => {
+      if (!live) return
+      const row = p.results[0]
+      if (one && row?.status !== 'done') { setRefused(whyNot(row)); void afterAction(null, {}) }
+      setPreview(p)
+    }, (e: unknown) => { if (live) setError(errorText(e)) })
     return () => { live = false }
   }, [open])  // eslint-disable-line react-hooks/exhaustive-deps
   const input = action.input
@@ -55,6 +74,24 @@ export function RecordActionDialog<T extends { id: number; version: number }>({ 
   // A reason is the request's own field for a server action that says reason="required" (Reopen order), and part of the
   // input for one whose input names it (Undo settled): a reason-only form sends both, and each server action reads its own.
   const reasonOf = (v: Record<string, unknown>) => (input && 'reason' in input && (v.reason as string)?.trim() ? { reason: v.reason as string } : {})
+  const run = async (v: Record<string, unknown>): Promise<ActionOut> => {
+    const sent = host.run(action.id, { ...body(), ...reasonOf(v), input: toInput(v) })
+    if (!one) return sent
+    // Not done is an error here, never "0 done, 1 skipped". It no longer applies: only why. It may still (someone changed
+    // another field): the form stays with what was typed, and the next press sends the version now on screen.
+    try {
+      const out = await sent
+      const row = out.results[0]
+      if (row?.status === 'done') return out
+      if (row?.status === 'skipped') setRefused(whyNot(row))
+      throw new ActionRefused({ ...row, reason: whyNot(row) } as ActionResultRow)
+    } catch (e) {
+      if (businessErrorOf(e)?.code === 'workflow.moved') setRefused(errorText(e))
+      // a stale one is read again by the form itself, only what the action names where it names something
+      if (isStale(e) ? action.invalidates : e instanceof ActionRefused) void afterAction(null, {})
+      throw e
+    }
+  }
   const left = preview ? preview.results.filter((r) => r.status !== 'done') : []
   const will = preview?.counts.done ?? 0
   // How the ones that fit go, when the server says it (a dry run's note per record): "2 — an 810 file to …".
@@ -62,20 +99,21 @@ export function RecordActionDialog<T extends { id: number; version: number }>({ 
     .reduce((m, r) => m.set(r.note!, [...(m.get(r.note!) ?? []), r.id]), new Map<string, number[]>())]
   const sends = host.sends?.(action.id)
   return (
-    <FormDialog open={open} onOpenChange={onOpenChange} title={action.title?.(n) ?? `${action.label}: ${n} ${n === 1 ? 'record' : 'records'}`}
-      description={action.description}>
+    <FormDialog open={open} onOpenChange={onOpenChange} title={action.title?.(n) ?? `${action.label}: ${one && rows[0] ? host.name(rows[0]) : `${n} ${n === 1 ? 'record' : 'records'}`}`}
+      description={refused ? undefined : action.description}>
       <Stack gap={3}>
         <div data-action-preview>
-          {!preview && !error && <Hint>Checking which of them it applies to…</Hint>}
-          {error && <Text tone="danger">Could not check them: {error}</Text>}
-          {preview && (
+          {!preview && !error && <Hint>{one ? 'Checking…' : 'Checking which of them it applies to…'}</Hint>}
+          {error && <Text tone="danger">Could not check {one ? 'it' : 'them'}: {error}</Text>}
+          {refused && <Text as="p" role="alert" weight="medium">{refused}</Text>}
+          {preview && !refused && (
             <Stack gap={1}>
               <Text weight="medium">{will ? action.will(will) : 'It applies to none of them.'}</Text>
               {how.length > 0 && (
                 <Stack as="ul" gap={0.5} aria-label="How each goes">
                   {how.map(([note, ids]) => (
                     <Text as="li" key={note} size="xs" tone="secondary">
-                      {ids.length} by {note}{ids.length <= SHOWN ? `: ${ids.map(nameOf).join(', ')}` : ''}
+                      {one ? `By ${note}` : `${ids.length} by ${note}`}{!one && ids.length <= SHOWN ? `: ${ids.map(nameOf).join(', ')}` : ''}
                     </Text>
                   ))}
                 </Stack>
@@ -93,10 +131,13 @@ export function RecordActionDialog<T extends { id: number; version: number }>({ 
             </Stack>
           )}
         </div>
-        {preview && will > 0 && (
+        {one && (refused || error) && (
+          <ActionBar><Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>Close</Button></ActionBar>
+        )}
+        {preview && will > 0 && !refused && (
           <SchemaForm schema={form.schema} fields={form.fields} defaultValues={form.defaults}
-            submitLabel={`${action.label} (${will})`} onCancel={() => onOpenChange(false)}
-            onSubmit={(v) => host.run(action.id, { ...body(), ...reasonOf(v), input: toInput(v) })} invalidates={action.invalidates}
+            submitLabel={one ? action.label : `${action.label} (${will})`} onCancel={() => onOpenChange(false)}
+            onSubmit={run} invalidates={action.invalidates}
             done={(res) => {
               const out = res as ActionOut
               return { key: `action:${action.id}`, tone: out.counts.failed || out.results.some((r) => r.problem) ? 'warning' : 'success', text: resultText(action, out, nameOf) }
