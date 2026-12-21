@@ -46,6 +46,11 @@ export default function OverduePage() {
         </>} />
       {result && <Alert tone="success" className="mb-3">{result}</Alert>}
       {(error || remind.error) && <Alert tone="danger" className="mb-3">{((error || remind.error) as Error).message}</Alert>}
+      {!!data?.no_manager.length && (
+        <Alert tone="warning" className="mb-3">
+          Departments with no manager to receive the weekly summary: {data.no_manager.map((d) => `${d.department} (${d.reviews})`).join(', ')}. Set the department's head on the Org Chart, with an active sign-in; reviews already started keep the manager they started with.
+        </Alert>
+      )}
       {isLoading ? <LoadingState /> : groups.length === 0 ? <EmptyState title="Nothing is overdue." /> : (
         <div className="space-y-4">
           {groups.map(([who, rows]) => (

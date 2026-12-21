@@ -1,8 +1,8 @@
 # Performance Review (HR) — Product Requirements Document
 
-**Version**: 0.9
+**Version**: 0.10
 **Date**: 2026-12-14
-**Status**: In user acceptance testing. P1 (probation reviews, review cycles, viewer access, reminders and oversight) is built in the HR module (hr-api and the HR app) on branch `hr/performance-p1`, which HR is testing through the Portal; it is not merged or released yet. All four HR review rounds and UAT round 1 (§16.4) are answered and built in, and HR's four current forms have been received and analysed (§13.1). No HR questions are open; the remaining items are in §19. Technical design: [HR-MODULE-DESIGN.md](../design/HR-MODULE-DESIGN.md).
+**Status**: In user acceptance testing. P1 (probation reviews, review cycles, viewer access, reminders and oversight) is built in the HR module (hr-api and the HR app) on branch `hr/performance-p1`, which HR is testing through the Portal; it is not merged or released yet. All four HR review rounds and UAT rounds 1 and 2 (§16.4, §16.5) are answered and built in, and HR's four current forms have been received and analysed (§13.1). No HR questions are open; the remaining items are in §19. Technical design: [HR-MODULE-DESIGN.md](../design/HR-MODULE-DESIGN.md).
 **Scope**: Plan, run and close employee performance reviews in UniOps for every employee on the Staff list, including plant employees who have no UniOps sign-in. Covers:
 
 - review cycles (probation at 4, 10 and 16 weeks; semi-annual; annual) on HR's own forms, each with its own rating scale;
@@ -13,6 +13,7 @@
 
 **What changed in this version**
 
+- 0.10 (2026-12-21): HR's UAT round 2 answers recorded (§16.5). HR's weekly overdue task and the *Overdue* page now name the departments with late reviews and no manager to receive the weekly summary.
 - 0.9 (2026-12-14): HR's UAT round 1 answers recorded (§16.4); two of them built:
   - **Reminders on Mondays only**: each Monday every open step that is overdue or due within the next 7 days is reminded once. Nothing is sent "N days before" or on the first overdue day any more.
   - **A weekly summary for each department manager**: one task, "Overdue performance reviews in your department: n", e-mailed on Mondays while n is above 0, closed when it reaches 0. It opens *My team* on the new *Overdue in my department* view.
@@ -411,7 +412,7 @@ Every to-do is a Task Inbox task with a clear owner, and every task closes itsel
 | Approve PIP / extension / probation outcome | HR | Submitted | Decided |
 | PIP checkpoint | Supervisor | Checkpoint date reached | Checkpoint recorded |
 
-Reminders (UAT round 1, §16.4): reminders go out **on Mondays only**, from 07:00 (Toronto time). Each Monday every open step that is overdue or due within the next 7 days is reminded once, whether it is a probation checkpoint or a cycle step. A step whose task was created that Monday or in the 12 hours before is not reminded, since its first e-mail has just gone out. A step HR has already reminded that Monday is not reminded again. HR's *Remind* (PR-CYC-23) sends at once on any day. There is also a weekly overdue summary on Mondays: one task for HR counting every overdue review (and every review waiting on an inactive reviewer, PR-ORG-06), and one task for each department manager counting the overdue reviews in their department. A summary task that appears on another day (or on Monday before 07:00) is in the Task Inbox at once and is e-mailed on the Monday. The department manager's task links to *My team → Overdue in my department*. A department manager without an active sign-in gets no task; HR's count includes those reviews. Supervisors get their own step reminders instead of a summary.
+Reminders (UAT round 1, §16.4): reminders go out **on Mondays only**, from 07:00 (Toronto time). Each Monday every open step that is overdue or due within the next 7 days is reminded once, whether it is a probation checkpoint or a cycle step. A step whose task was created that Monday or in the 12 hours before is not reminded, since its first e-mail has just gone out. A step HR has already reminded that Monday is not reminded again. HR's *Remind* (PR-CYC-23) sends at once on any day. There is also a weekly overdue summary on Mondays: one task for HR counting every overdue review (and every review waiting on an inactive reviewer, PR-ORG-06), and one task for each department manager counting the overdue reviews in their department. A summary task that appears on another day (or on Monday before 07:00) is in the Task Inbox at once and is e-mailed on the Monday. The department manager's task links to *My team → Overdue in my department*. A department manager without an active sign-in gets no task; HR's count includes those reviews, and HR's task and the *Overdue* page name those departments (§16.5). Supervisors get their own step reminders instead of a summary.
 
 ---
 
@@ -546,6 +547,16 @@ HR's answers to the questions raised during the first round of user acceptance t
 | D | Is one view log entry per person and review every 15 minutes enough? | **Yes.** | Unchanged (PR-PRV-03). |
 | E | Does the PDF need to print Chinese text? | **No, not needed.** | Unchanged. |
 
+### 16.5 UAT round 2 answers
+
+Recorded 2026-12-21.
+
+| # | Question | HR answer | Built in as |
+|---|---|---|---|
+| A | Automatic reminders only on Mondays, for steps overdue or due within 7 days: is that what you meant? | **Yes.** | Unchanged (§12). |
+| B | Monday e-mails at 07:00 Toronto time? | **Yes.** | Unchanged (§12). |
+| C | Should HR be told separately which departments have no manager to receive the weekly summary? | **Yes, HR should be told separately.** | Built: HR's weekly overdue task and e-mail, and the *Overdue* page, name each department with late reviews that reach no department manager (nobody heads it, or the head has no active sign-in), with the number of reviews. The head's own review is not counted: it has no department manager by design. §12 |
+
 ---
 
 ## 17. Related Documents
@@ -584,6 +595,7 @@ HR's answers to the questions raised during the first round of user acceptance t
 | 0.7 | 2026-11-18 | Review cycles built. |
 | 0.8 | 2026-11-19 | Viewer grants, reminders, the Overdue view, employee history and the split My team built (see the summary at the top). |
 | 0.9 | 2026-12-14 | UAT round 1 answers (§16.4): Monday-only reminders and the department managers' weekly overdue summary built. |
+| 0.10 | 2026-12-21 | UAT round 2 answers (§16.5): HR is told which departments have no manager to receive the weekly summary. |
 
 ## 19. Open Items
 

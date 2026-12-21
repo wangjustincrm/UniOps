@@ -495,6 +495,34 @@ async def test_a_department_manager_s_own_overdue_review_is_not_in_their_count(a
     assert own
 
 
+async def test_hr_is_told_which_departments_have_no_manager_to_tell(as_user, people, world):
+    """UAT round 2, answer C: HR's weekly task and Overdue name the departments
+    whose overdue reviews reach no department manager, and only those."""
+    async def told():
+        await world.db.flush()
+        await reminders.run(world.db, today)
+        await world.db.flush()
+        task = (await world.db.execute(sa.select(Task).where(Task.document_type == "hr_overdue", Task.is_completed.is_(False))
+                                       .execution_options(populate_existing=True))).scalar_one()
+        page = (await hr.get(f"{P}/overdue")).json()
+        return task, page["no_manager"]
+
+    hr = await as_user(people["hr"])
+    today = clock.today()
+    await _probation_due(hr, people, "gm", today - timedelta(days=5))            # the head's own review: no manager by design
+    await _probation_due(hr, people, "op", today - timedelta(days=5))
+    task, page = await told()
+    assert "no manager" not in task.description and page == []                    # op's manager is told
+    await world.run("update users set is_active = false where id = :i", i=people["gm"]["id"])
+    same, page = await told()
+    assert same.id == task.id and same.title == "Overdue performance reviews: 2"
+    assert same.description.endswith("Departments with no manager to receive the weekly summary: Quality Assurance (1).")
+    assert page == [{"department": "Quality Assurance", "reviews": 1}]
+    await world.run("update users set is_active = true where id = :i", i=people["gm"]["id"])
+    task, page = await told()
+    assert "no manager" not in task.description and page == []
+
+
 async def test_a_department_manager_without_an_active_sign_in_gets_no_task(as_user, people, world):
     """HR's own overdue task still counts the review; the manager's closes."""
     hr = await as_user(people["hr"])

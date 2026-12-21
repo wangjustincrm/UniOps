@@ -340,7 +340,7 @@ export interface History {
 
 export const useGrants = () => useQuery<{ items: Grant[] }>({ queryKey: ['perf', 'grants'], queryFn: () => api.get(`${P}/grants`) })
 export const useShared = () => useQuery<{ items: ReviewRow[]; has_grants: boolean }>({ queryKey: ['perf', 'shared'], queryFn: () => api.get(`${P}/shared`) })
-export const useOverdue = () => useQuery<{ items: HrReviewRow[] }>({ queryKey: ['perf', 'overdue'], queryFn: () => api.get(`${P}/overdue`) })
+export const useOverdue = () => useQuery<{ items: HrReviewRow[]; no_manager: { department: string; reviews: number }[] }>({ queryKey: ['perf', 'overdue'], queryFn: () => api.get(`${P}/overdue`) })
 export const useHistory = (employeeId: string | undefined) => useQuery<History>({
   queryKey: ['perf', 'history', employeeId], queryFn: () => api.get(`${P}/employees/${employeeId}/history`), enabled: !!employeeId,
 })

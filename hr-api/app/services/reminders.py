@@ -23,8 +23,9 @@ Each Monday:
   task counting them (no names), re-sent while there are any and completed when
   there are none.
 Both summary tasks are created without an e-mail on other days and on Monday
-before 07:00 (in the Task Inbox only), so their e-mail is the Monday summary. A manager without an active sign-in gets none; HR's
-  task already counts those reviews.
+before 07:00 (in the Task Inbox only), so their e-mail is the Monday summary.
+A manager without an active sign-in gets none; HR's task counts those reviews
+and names the departments (UAT round 2, answer C).
 
 The hr_settings row reminder_days is no longer read (nothing is sent "N days
 before" any more); the row is left in place.
@@ -40,7 +41,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import clock
-from app.models.external import Task, User
+from app.models.external import Employee, OrgUnit, Task, User
 from app.models.performance import HrReminder, HrReview, HrReviewRound
 from app.services.access import HR_ROLE
 from app.services.tasks import PERSONAL_ROLE
@@ -115,6 +116,31 @@ def dept_overdue_title(n: int) -> str:
     return f"Overdue performance reviews in your department: {n}"
 
 
+async def departments_without_manager(db: AsyncSession, today: date) -> list[tuple[str, int]]:
+    """Departments with overdue reviews that no department manager is told about
+    (nobody heads the department, or the head has no active sign-in), with how
+    many (UAT round 2, answer C). The head's own review is not in it: it has no
+    department manager by design."""
+    late = await overdue_reviews(db, today)
+    if not late:
+        return []
+    told = select(User.id).where(User.id == HrReview.dept_manager_user_id, User.is_active.is_(True)).exists()
+    heads = (select(OrgUnit.id).join(Employee, Employee.id == OrgUnit.head_employee_id)
+             .where(OrgUnit.department_id == HrReview.department_id,
+                    Employee.employee_number == HrReview.employee_number).exists())
+    names = (await db.execute(select(HrReview.department_name).where(
+        HrReview.id.in_(late), ~told, ~heads))).scalars().all()
+    return sorted(Counter(n or "No department" for n in names).items())
+
+
+def overdue_description(no_manager: list[tuple[str, int]]) -> str:
+    text = "Open Overdue in HR → Performance to see who they are waiting on and send reminders."
+    if no_manager:
+        text += (" Departments with no manager to receive the weekly summary: "
+                 + ", ".join(f"{name} ({n})" for name, n in no_manager) + ".")
+    return text
+
+
 async def sync_overdue_task(db: AsyncSession, today: date) -> int:
     """HR's one task while any review is overdue, or stuck on a reviewer whose
     sign-in is inactive (PR-ORG-06), so HR sees those before they are late.
@@ -131,17 +157,18 @@ async def sync_overdue_task(db: AsyncSession, today: date) -> int:
             task.is_completed, task.completed_at = True, datetime.now(timezone.utc)
         return 0
     title = overdue_title(late, stuck)
+    description = overdue_description(await departments_without_manager(db, today))
     if task is None:
         task = Task(type=OVERDUE_TYPE, document_type=OVERDUE_DOC_TYPE, document_id=OVERDUE_DOC_ID,
                     document_number="Overdue reviews", assigned_role=HR_ROLE, assigned_user_id=None,
                     title=title, priority="urgent",
-                    description="Open Overdue in HR → Performance to see who they are waiting on and send reminders.",
+                    description=description,
                     # Other days: in the Task Inbox now, e-mailed on Monday.
                     notified_at=None if send else clock.now())
         db.add(task)
         await db.flush()
     else:
-        task.title = title
+        task.title, task.description = title, description
     if send:
         await _monday_once(db, task, today)
     return n

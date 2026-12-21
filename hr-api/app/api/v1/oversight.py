@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 
+from app.core import clock
 from app.core.deps import Db, Payload
 from app.forms import builtin
 from app.models.external import Employee, User
@@ -160,12 +161,14 @@ async def employee_history(employee_id: uuid.UUID, db: Db, payload: Payload):
 
 @router.get("/overdue")
 async def overdue(db: Db, payload: Payload):
-    """Every open review past its step's due date, with who it waits on."""
+    """Every open review past its step's due date, with who it waits on, and the
+    departments whose late reviews no department manager is told about."""
     await _hr(db, payload)
     from app.api.v1.cycles import _list
     rows = await _list(db, cycle_id=None, type_=None, stage=None, department_id=None, form=None, reviewer=None,
                        overdue=True, paper=None, search=None, status_="active")
-    return {"items": rows}
+    no_manager = await reminders.departments_without_manager(db, clock.today())
+    return {"items": rows, "no_manager": [{"department": name, "reviews": n} for name, n in no_manager]}
 
 
 class RemindIn(BaseModel):
