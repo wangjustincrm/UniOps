@@ -14,7 +14,7 @@ export const CARD_FOOT = 8
 /** A line comes in this far down a card: level with its title. */
 export const INLET_Y = 26
 export const STUB_W = 140
-export const STUB_H = 32
+export const STUB_H = 28
 export const START_ID = 'start'
 const GUESS = { check: 240, action: 124, start: 96 }
 

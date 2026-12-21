@@ -131,6 +131,8 @@ export { RecordStatus, StateBadge, transitionAction } from './criteria/flow/Reco
 export { StatusHistory, statusSteps, type StatusStep } from './criteria/flow/StatusHistory'
 export { WorkflowOverview } from './criteria/flow/WorkflowOverview'
 export { StepBuilder, type StepBuilderProps } from './criteria/flow/StepBuilder'
+export { stepProblems, type StepProblem } from './criteria/flow/stepReview'
+export { stepsSummary, type SummaryLine } from './criteria/flow/stepSummary'
 export type { StepActionKind, StepStart } from './criteria/flow/stepWords'
 export type { ActionNode, CheckNode, StepNode, StepTree } from './criteria/flow/stepModel'
 export { NO_WAY_IN, NO_WAY_OUT, flowFlags, type FlowFlags, type FlowItem, type FlowState, type FlowTransition } from './criteria/flow/flowModel'

@@ -346,7 +346,7 @@ the footer has Add criteria and Save criteria. Data access keeps the compact lay
 
 **What this rule does**, above: one line per branch, in the shared words of §2. **Review steps**, below: problems in words
 (an empty check, an action with nobody, a branch that can never be reached), each a link to its card; Save waits for
-them. **Read-only** is the same component without the edits.
+them. Steps that run off the canvas are said at its edge (a fade and "More steps to the right"). **Read-only** is the same component without the edits.
 
 **Slices:** (a) this section and the model; (b) canvas and outline; (c) the criteria panel; (d) summary, review, undo,
 read-only, gallery, browser check. Then workflow round 2 goes on.

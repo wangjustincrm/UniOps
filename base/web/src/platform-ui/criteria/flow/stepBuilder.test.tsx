@@ -1,11 +1,13 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { RuleFieldInfo } from '../../identity/client'
+import type { RuleFieldInfo, RuleNode } from '../../identity/client'
+import { hasUnsaved } from '../../primitives/unsaved'
 import { StepBuilder } from './StepBuilder'
 import { keepChoices } from './RemoveStep'
 import { CARD_W, layoutSteps, OUTLET_ROW, START_ID, STUB_H } from './stepLayout'
 import { isRefused, moveEarlier, moveLater, NO_CRITERIA, removeStep, walk, type Edited, type ActionNode, type CheckNode, type StepNode } from './stepModel'
+import { NEVER, stepProblems } from './stepReview'
 import { reachChanges } from './stepReach'
 import { criteriaWords, stepName, type StepActionKind } from './stepWords'
 
@@ -196,6 +198,108 @@ describe.each([['canvas'], ['outline']])('StepBuilder, %s', (view) => {
     expect(screen.queryByTitle('Remove')).toBeNull()
     expect(screen.getAllByRole('button', { name: /^(Expand|Collapse): / })).toHaveLength(5)
     expect(screen.getAllByRole('button', { name: /^Help: / }).length).toBeGreaterThan(0)
+  })
+})
+
+describe('stepProblems', () => {
+  const at = (steps: StepNode | null) => stepProblems(steps, [MAIL]).map((p) => [p.id, p.text])
+  const amount = (op: string, value: unknown) => ({ field: 'amount', op, value })
+  const two = (a: RuleNode, b: RuleNode): StepNode =>   // b is checked where a did not match and where it did
+    ({ id: 'c', kind: 'check', criteria: a, then: { id: 'd', kind: 'check', criteria: b, then: mail('yes', 'A'), otherwise: mail('no', 'B') }, otherwise: null })
+  it('sound steps have none; no steps, an empty check, an action with nobody, one nobody offers', () => {
+    expect(at(FLOW)).toEqual([])
+    expect(at(null)).toEqual([['start', 'Nothing happens yet: add a step.']])
+    expect(at({ ...check('c', 'won', mail('a', ''), null), criteria: NO_CRITERIA })).toEqual([
+      ['c', 'Say which records this is for: it has no criteria.'], ['a', 'Choose who gets it.']])
+    expect(at(check('c', '', mail('a', 'x'), null))).toEqual([['c', 'Every line needs a value.']])
+    expect(at(check('c', 'won', null, null))[0][1]).toMatch(/^Nothing happens either way/)
+    expect(at({ ...mail('a', 'x'), action: 'fax' })).toEqual([['a', 'This action is no longer offered: remove it.']])
+  })
+  it('a branch nobody reaches: the same field already decided on the way', () => {
+    const won = { field: 'stage', op: 'eq', value: 'won' }, fresh = { field: 'stage', op: 'eq', value: 'new' }
+    expect(at(two(won, fresh))).toEqual([['yes', `${NEVER} never matches the check before it.`]])
+    expect(at(two(won, won))[0][0]).toBe('no')                              // always matches: Otherwise is dead
+    expect(at(two(won, { field: 'stage', op: 'in', value: ['won', 'new'] }))[0][0]).toBe('no')
+    expect(at(two({ all: [won, amount('gte', 1000)] }, amount('lt', 500)))[0][0]).toBe('yes')
+    expect(at(two(amount('gt', 10), amount('gte', 10)))[0][0]).toBe('no')
+    expect(at(check('c', 'won', mail('a', 'x'), check('d', 'won', mail('b', 'y'), null)))[0][0]).toBe('b')   // the same again under Otherwise
+    expect(at({ ...check('c', '', mail('a', 'x'), null), criteria: { all: [won, fresh] } })[0][0]).toBe('a')  // against itself
+  })
+  it('what is not certain is not called dead', () => {
+    const won = { field: 'stage', op: 'eq', value: 'won' }
+    for (const [a, b] of [
+      [won, { field: 'city', op: 'eq', value: 'x' }],                       // another field
+      [{ field: 'city', op: 'eq', value: 'York' }, { field: 'city', op: 'eq', value: 'york' }],   // case
+      [{ any: [won, { field: 'city', op: 'eq', value: 'x' }] }, { field: 'stage', op: 'eq', value: 'new' }],
+      [amount('gte', 10), amount('lte', 10)], [amount('gt', 10), amount('gt', 20)],
+      [{ field: 'owner', op: 'eq', value: { var: 'me.user_id' } }, { field: 'owner', op: 'eq', value: 'u1' }],
+      [{ not: won }, { not: { field: 'stage', op: 'eq', value: 'new' } }],
+    ] as [RuleNode, RuleNode][]) expect(at(two(a, b)), JSON.stringify([a, b])).toEqual([])
+    // not (Stage is Won) is no Stage at all, too: "Stage is New" after it is open
+    expect(at(check('c', 'won', mail('a', 'x'), check('d', 'new', mail('b', 'y'), mail('z', 'q'))))).toEqual([])
+  })
+})
+
+describe('summary, review and save', () => {
+  const HALF = check('c1', 'won', mail('a1', ''), null)
+  function Saver({ first, onSave }: { first: StepNode; onSave: (s: StepNode | null) => Promise<void> }) {
+    const [v, setV] = useState<StepNode | null>(first)
+    return <StepBuilder value={v} onChange={setV} onSave={onSave} start={{ title: 'When an order is changed' }} fields={FIELDS} actions={[MAIL]} />
+  }
+  it('what is wrong: on the card, in the list with a link to it, and Save off until it is right', async () => {
+    wide = false
+    const onSave = vi.fn(async () => undefined)
+    render(<Saver first={HALF} onSave={onSave} />)
+    const review = screen.getByRole('region', { name: 'Review steps' }), save = screen.getByRole('button', { name: 'Save steps' })
+    expect(save).toBeDisabled()
+    expect(within(screen.getByRole('group', { name: /^Send e-mail to nobody/ })).getByText('Choose who gets it.')).toBeInTheDocument()
+    fireEvent.click(within(review).getByRole('button', { name: /^Send e-mail to nobody yet/ }))
+    await waitFor(() => expect((document.activeElement as HTMLElement).dataset.step).toBe('a1'))
+    await pick(/^Actions: Send e-mail to nobody/, /^Edit/)
+    fireEvent.change(await screen.findByLabelText('To'), { target: { value: 'Ann' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(within(review).getByText('Every step is complete.')).toBeInTheDocument()
+    expect(hasUnsaved()).toBe(true)
+    fireEvent.click(save)
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ then: expect.objectContaining({ config: { to: 'Ann' } }) })))
+    await waitFor(() => expect(hasUnsaved()).toBe(false))
+    expect(save).toBeDisabled()                                            // nothing left to save
+  })
+  it('something changed and something wrong: Save stays off', async () => {
+    wide = false
+    render(<Saver first={FLOW} onSave={async () => undefined} />)
+    const save = screen.getByRole('button', { name: 'Save steps' })
+    expect(save).toBeDisabled()                                            // nothing changed yet
+    await pick(/^Actions: Send e-mail to Sam/, /^Duplicate/)
+    expect(save).toBeEnabled()
+    await pick(/^Add a step: Otherwise, after Check if Stage is New/, /^Send e-mail/)
+    fireEvent.click(await screen.findByRole('button', { name: 'Close' }))
+    expect(save).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(save).toBeEnabled()
+  })
+  it('the summary follows the steps; read-only has it and no review', async () => {
+    wide = false
+    const { unmount } = render(<Page />)
+    const said = screen.getByRole('region', { name: 'What this rule does' })
+    expect(within(said).getAllByRole('listitem').map((l) => l.textContent)).toEqual([
+      '•If Stage is Won: send e-mail to Dana.', '•Otherwise, if Stage is New: send e-mail to Sam; then send e-mail to Kim.', '•Otherwise: nothing happens.'])
+    await pick(/^Actions: Send e-mail to Kim/, /^Remove/)
+    expect(said).not.toHaveTextContent('Kim')
+    unmount()
+    render(<Page readOnly />)
+    expect(screen.getByRole('region', { name: 'What this rule does' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Review steps' })).toBeNull()
+  })
+  it('Undo that goes off gives the focus to Redo', async () => {
+    wide = false
+    render(<Page />)
+    await pick(/^Actions: Send e-mail to Sam/, /^Duplicate/)
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+    const undo = screen.getByRole('button', { name: 'Undo' })
+    undo.focus()
+    fireEvent.click(undo)
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Redo' })))
   })
 })
 

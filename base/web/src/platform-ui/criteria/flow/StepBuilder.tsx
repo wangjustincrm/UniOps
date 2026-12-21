@@ -1,10 +1,12 @@
 import { Redo2, Undo2 } from 'lucide-react'
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo, useRef, useState } from 'react'
 import type { RuleFieldInfo } from '../../identity/client'
+import { describe } from '../../identity/dataRules'
 import { Segmented } from '../../primitives/ChoiceControls'
 import { IconButton } from '../../primitives/IconButton'
 import { Callout } from '../../primitives/Callout'
 import { Button, Skeleton } from '../../primitives/shell'
+import { useReportUnsaved } from '../../primitives/unsaved'
 import { useMediaQuery } from '../../primitives/useResponsive'
 import { RemoveCheck } from './RemoveStep'
 import type { StepHost } from './stepHost'
@@ -16,13 +18,17 @@ import {
 import { reachChanges } from './stepReach'
 import { StepOutline } from './StepOutline'
 import { ActionPanel, CheckPanel } from './StepPanel'
-import { stepName, type StepActionKind, type StepStart } from './stepWords'
+import { ReviewSteps, StepSummary } from './StepReviewParts'
+import { stepProblems } from './stepReview'
+import { stepsSummary } from './stepSummary'
+import { hasCriteria, stepName, type StepActionKind, type StepStart } from './stepWords'
 
 // Loaded only where steps are shown: no other page carries React Flow.
 const StepCanvas = lazy(() => import('./StepCanvas'))
 
 export interface StepBuilderProps {
-  /** The rule's steps (`{steps}` as the server stores it: components.md §8). */
+  /** The rule's steps (`{steps}` as the server stores it: components.md §8). Another object is another value: undo starts
+   *  again from it. */
   value: StepNode | null
   onChange?: (steps: StepNode | null) => void
   /** What starts the rule: "When a contact is archived". */
@@ -32,25 +38,28 @@ export interface StepBuilderProps {
   /** What may be done, as data: a new kind of action changes nothing here. */
   actions: StepActionKind[]
   readOnly?: boolean
+  /** Save as the builder's own button, under the steps: off while something is wrong or nothing is changed. Without it the
+   *  page saves, and asks `stepProblems` first. */
+  onSave?: (steps: StepNode | null) => void | Promise<unknown>
+  saveLabel?: string
   /** The builder's name for a screen reader. */
   label?: string
 }
 
-const NONE: ReadonlyMap<string, string[]> = new Map()
-
 /** Build the steps of a rule (components.md §8): checks that part the ways (Then / Otherwise) and actions, on a canvas
  *  laid out by itself, or as an outline (the only view on a phone). Every edit is a pure function of the tree
  *  (stepModel), so both views do the same and undo is exact. */
-export function StepBuilder({ value, onChange, start, fields, actions, readOnly = false, label = 'Steps of the rule' }: StepBuilderProps) {
+export function StepBuilder({ value, onChange, start, fields, actions, readOnly = false, onSave, saveLabel = 'Save steps', label = 'Steps of the rule' }: StepBuilderProps) {
   const [kept, setKept] = useState<StepHistory>(() => startHistory(value))
   // Another value from outside (loaded again, another rule): it is where undo starts now.
   const [given, setGiven] = useState(value)
+  const [stored, setStored] = useState(value)
   /** After a move or a removal: which actions now reach other records, and the step it was done to. */
   const [changed, setChanged] = useState<{ words: string[]; id: string } | null>(null)
   let history = kept
   if (value !== given) {
     setGiven(value)
-    if (value !== kept.now) { history = startHistory(value); setKept(history); setChanged(null) }  // our own change coming back is not another value
+    if (value !== kept.now) { history = startHistory(value); setKept(history); setChanged(null); setStored(value) }  // our own change coming back is not another value
   }
   const wide = useMediaQuery('(min-width: 768px)')
   const [view, setView] = useState<'canvas' | 'outline'>('canvas')
@@ -60,8 +69,19 @@ export function StepBuilder({ value, onChange, start, fields, actions, readOnly 
   const [removing, setRemoving] = useState<string | null>(null)
   const [focus, setFocus] = useState<StepHost['focus']>(null)
   const [said, setSaid] = useState('')
+  const [saving, setSaving] = useState(false)
+  const box = useRef<HTMLElement>(null)
 
   const steps = history.now
+  const problems = useMemo(() => (readOnly ? [] : stepProblems(steps, actions)), [readOnly, steps, actions])
+  const byStep = useMemo(() => {
+    const m = new Map<string, string[]>()
+    for (const p of problems) m.set(p.id, [...(m.get(p.id) ?? []), p.text])
+    return m
+  }, [problems])
+  const summary = useMemo(() => stepsSummary(steps, { criteria: (n) => (hasCriteria(n.criteria) ? describe(n.criteria, fields) : '(no criteria yet)'), action: (n) => stepName(n, fields, actions) }), [steps, fields, actions])
+  const dirty = !!onSave && !readOnly && steps !== stored
+  useReportUnsaved(dirty)
   const go = (h: StepHistory) => { setKept(h); setChanged(null); onChange?.(h.now) }
   const show = (id: string | null) => setFocus((f) => ({ id: id ?? START_ID, n: (f?.n ?? 0) + 1 }))
   /** Does an edit: keeps it for undo, says it, and brings its step to the person. */
@@ -81,7 +101,7 @@ export function StepBuilder({ value, onChange, start, fields, actions, readOnly 
   const flip = (set: ReadonlySet<string>, id: string) => { const next = new Set(set); if (!next.delete(id)) next.add(id); return next }
 
   const host: StepHost = {
-    steps, start, fields, kinds: actions, readOnly, focus, problems: NONE, paused: editing !== null || removing !== null,
+    steps, start, fields, kinds: actions, readOnly, focus, problems: byStep, paused: editing !== null || removing !== null,
     isOpen: (n) => (n.kind === 'check') !== flipped.has(n.id),  // a check starts open, an action closed
     toggle: (n) => setFlipped((s) => flip(s, n.id)),
     showsAll: (id) => all.has(id),
@@ -101,14 +121,27 @@ export function StepBuilder({ value, onChange, start, fields, actions, readOnly 
       else move(removeStep(steps, id), `Removed: ${nameOf(id)}. Undo brings it back.`, id)
     },
   }
-  const step = (h: StepHistory, words: string) => { go(h); setSaid(words) }
+  const step = (h: StepHistory, words: string) => {
+    go(h)
+    setSaid(words)
+    // The button that did it may be off now, and an off button loses the focus: to its neighbour, not to nowhere.
+    setTimeout(() => {
+      const at = document.activeElement
+      if (!at || at === document.body || (at as HTMLButtonElement).disabled) box.current?.querySelector<HTMLElement>('[data-step-history] button:not([disabled])')?.focus()
+    })
+  }
+  const save = async () => {
+    setSaving(true)
+    try { await onSave?.(steps); setStored(steps); setSaid('Saved.') } finally { setSaving(false) }
+  }
   const edited = editing ? findStep(steps, editing)?.node : undefined
   const kind = edited?.kind === 'action' ? actions.find((k) => k.key === edited.action) : undefined
   const gone = removing ? findStep(steps, removing)?.node : undefined
   const canvas = wide && view === 'canvas'
   const count = useMemo(() => countSteps(steps), [steps])
   return (
-    <section aria-label={label} data-step-builder className="flex min-w-0 flex-col gap-2">
+    <section ref={box} aria-label={label} data-step-builder className="flex min-w-0 flex-col gap-2">
+      <StepSummary start={start} lines={summary} />
       <div className="flex flex-wrap items-center gap-2">
         {wide && (
           <Segmented aria-label="Show as" value={view} onChange={(v) => setView(v as typeof view)}
@@ -116,7 +149,7 @@ export function StepBuilder({ value, onChange, start, fields, actions, readOnly 
         )}
         <span className="text-sm text-neutral-600">{count} step{count === 1 ? '' : 's'}</span>
         {!readOnly && (
-          <span className="ml-auto flex gap-1">
+          <span className="ml-auto flex gap-1" data-step-history>
             <IconButton label="Undo" icon={<Undo2 className="h-4 w-4" />} disabled={!history.past.length} onClick={() => step(undo(history), 'Undone.')} />
             <IconButton label="Redo" icon={<Redo2 className="h-4 w-4" />} disabled={!history.future.length} onClick={() => step(redo(history), 'Done again.')} />
           </span>
@@ -137,6 +170,13 @@ export function StepBuilder({ value, onChange, start, fields, actions, readOnly 
       {canvas ? (
         <Suspense fallback={<Skeleton className="h-72 w-full" />}><StepCanvas host={host} label={label} /></Suspense>
       ) : <StepOutline host={host} />}
+      {!readOnly && (
+        <ReviewSteps problems={problems} nameOf={nameOf} start={start} onShow={show}>
+          {onSave && (
+            <Button type="button" onClick={() => { void save() }} disabled={problems.length > 0 || !dirty || saving}>{saving ? 'Saving…' : saveLabel}</Button>
+          )}
+        </ReviewSteps>
+      )}
       <p className="sr-only" role="status">{said}</p>
       {edited?.kind === 'check' && (
         <CheckPanel key={edited.id} check={edited} fields={fields} onClose={() => setEditing(null)}

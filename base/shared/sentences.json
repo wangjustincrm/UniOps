@@ -90,5 +90,18 @@
     {"var": "me.unit_attr.region", "note": "Read from the person's unit at the time it is used."},
     {"var": "unknown", "note": ""},
     {"mode": "none", "note": "No line may be true."}
+  ],
+  "steps_about": "What a rule's steps do, a line for every branch: [level, text]. An action's words are its kind's label and its config in words; here the one kind is email, \"Send e-mail\", and config.said is those words.",
+  "steps": [
+    {"name": "nothing", "fields": "visit", "steps": null,
+     "summary": [[0, "Nothing happens."]]},
+    {"name": "an action alone", "fields": "visit", "steps": {"id": "a", "kind": "action", "action": "email", "config": {"said": "to the host"}, "next": null},
+     "summary": [[0, "Always: send e-mail to the host."]]},
+    {"name": "a check, one side", "fields": "visit", "steps": {"id": "c", "kind": "check", "criteria": {"field": "kind", "op": "eq", "value": "vendor"}, "then": {"id": "a", "kind": "action", "action": "email", "config": {"said": "to the host"}, "next": {"id": "b", "kind": "action", "action": "email", "config": {"said": "to reception"}, "next": null}}, "otherwise": null},
+     "summary": [[0, "If Kind is Vendor: send e-mail to the host; then send e-mail to reception."], [0, "Otherwise: nothing happens."]]},
+    {"name": "two checks tried in turn", "fields": "visit", "steps": {"id": "c", "kind": "check", "criteria": {"all": [{"field": "kind", "op": "eq", "value": "vendor"}, {"field": "amount", "op": "gte", "value": 1000}]}, "then": {"id": "a", "kind": "action", "action": "email", "config": {"said": "to the host"}, "next": null}, "otherwise": {"id": "d", "kind": "check", "criteria": {"field": "kind", "op": "eq", "value": "guest"}, "then": {"id": "b", "kind": "action", "action": "email", "config": {"said": "to reception"}, "next": null}, "otherwise": null}},
+     "summary": [[0, "If Kind is Vendor, and Amount is at least CAD 1,000.00: send e-mail to the host."], [0, "Otherwise, if Kind is Guest: send e-mail to reception."], [0, "Otherwise: nothing happens."]]},
+    {"name": "a check under Then, and one after an action", "fields": "visit", "steps": {"id": "a", "kind": "action", "action": "email", "config": {"said": "to the host"}, "next": {"id": "c", "kind": "check", "criteria": {"field": "kind", "op": "eq", "value": "vendor"}, "then": {"id": "d", "kind": "check", "criteria": {"field": "amount", "op": "gte", "value": 1000}, "then": {"id": "b", "kind": "action", "action": "email", "config": {"said": "to reception"}, "next": null}, "otherwise": null}, "otherwise": {"id": "e", "kind": "action", "action": "email", "config": {"said": "to security"}, "next": {"id": "f", "kind": "check", "criteria": {"field": "kind", "op": "eq", "value": "guest"}, "then": null, "otherwise": {"id": "h", "kind": "action", "action": "email", "config": {"said": "to the desk"}, "next": null}}}}},
+     "summary": [[0, "Always: send e-mail to the host."], [0, "If Kind is Vendor:"], [1, "If Amount is at least CAD 1,000.00: send e-mail to reception."], [1, "Otherwise: nothing happens."], [0, "Otherwise: send e-mail to security."], [1, "If Kind is Guest: nothing happens."], [1, "Otherwise: send e-mail to the desk."]]}
   ]
 }

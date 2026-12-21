@@ -1,6 +1,6 @@
-import { Background, BackgroundVariant, ReactFlow, ReactFlowProvider, useReactFlow, ViewportPortal, type Node, type NodeProps } from '@xyflow/react'
+import { Background, BackgroundVariant, ReactFlow, ReactFlowProvider, useReactFlow, useViewport, ViewportPortal, type Node, type NodeProps } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { Maximize, Trash2, ZoomIn, ZoomOut } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Maximize, Trash2, ZoomIn, ZoomOut } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
 import { cn } from '../../lib/cn'
 import { HelpTip } from '../../help'
@@ -118,6 +118,44 @@ function Lines({ layout }: { layout: StepLayout }) {
   )
 }
 
+type Side = 'left' | 'right' | 'top' | 'bottom'
+const SIDES: Record<Side, { label: string; icon: typeof ArrowLeft; fade: string }> = {
+  left: { label: 'More steps to the left', icon: ArrowLeft, fade: 'inset-y-0 left-0 w-16 bg-gradient-to-r' },
+  right: { label: 'More steps to the right', icon: ArrowRight, fade: 'inset-y-0 right-0 w-16 bg-gradient-to-l' },
+  top: { label: 'More steps above', icon: ArrowUp, fade: 'inset-x-0 top-0 h-10 bg-gradient-to-b' },
+  bottom: { label: 'More steps below', icon: ArrowDown, fade: 'inset-x-0 bottom-0 h-10 bg-gradient-to-t' },
+}
+
+/** Steps that run off an edge are said there: the edge fades, with a button that goes on to them. */
+function MoreSteps({ layout, width, height, go }: { layout: StepLayout; width: number; height: number; go: (dx: number, dy: number) => void }) {
+  const { x, y, zoom } = useViewport()
+  const cut = 24  // a card's shadow or its + at the edge is not a step out of sight
+  const more: Record<Side, boolean> = {
+    left: x < -cut, right: layout.width * zoom + x > width + cut, top: y < -cut, bottom: layout.height * zoom + y > height + cut,
+  }
+  const by: Record<Side, [number, number]> = { left: [width * 0.7, 0], right: [-width * 0.7, 0], top: [0, height * 0.7], bottom: [0, -height * 0.7] }
+  if (!width) return null
+  const sides = (Object.keys(SIDES) as Side[]).filter((s) => more[s])
+  return (
+    <>
+      {sides.map((s) => <div key={s} aria-hidden className={cn('pointer-events-none absolute z-[5] from-neutral-400/40 to-transparent', SIDES[s].fade)} />)}
+      {/* In the bar below, so it never covers a card's own buttons. For the pointer: by keyboard the next card comes into
+          view by itself. */}
+      <div className="absolute right-2 top-full z-10 flex h-10 items-center gap-1">
+        {sides.map((s) => {
+          const { label, icon: Arrow } = SIDES[s]
+          return (
+            <button key={s} type="button" tabIndex={-1} onClick={() => go(...by[s])} data-more-steps={s}
+              className="inline-flex items-center gap-1 rounded-full border border-neutral-300 bg-white px-3 py-1 text-sm font-medium text-neutral-800 hover:bg-neutral-50">
+              {s === 'right' ? <>{label}<Arrow className="h-4 w-4" aria-hidden /></> : <><Arrow className="h-4 w-4" aria-hidden />{label}</>}
+            </button>
+          )
+        })}
+      </div>
+    </>
+  )
+}
+
 const still = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const byKeyboard = (el: Element) => { try { return el.matches(':focus-visible') } catch { return false } }
 
@@ -184,7 +222,8 @@ function Canvas({ host, label }: { host: StepHost; label: string }) {
     if (id && byKeyboard(e.target)) reveal(id)
   }
   return (
-    <Sized.Provider value={sized}><div ref={box} data-step-canvas className="relative rounded-lg border border-neutral-200 bg-neutral-100" style={{ height }} onFocus={onFocus}>
+    <Sized.Provider value={sized}><div ref={box} data-step-canvas className="overflow-hidden rounded-lg border border-neutral-200" onFocus={onFocus}>
+      <div className="relative bg-neutral-100" style={{ height }}>
       <ReactFlow nodes={nodes} edges={[]} nodeTypes={NODE_TYPES}
         // React Flow calls itself an application, which turns a screen reader's reading keys off: it is a group of cards.
         ref={(el) => { el?.setAttribute('role', 'group'); el?.setAttribute('aria-label', label) }}
@@ -194,7 +233,15 @@ function Canvas({ host, label }: { host: StepHost; label: string }) {
         <Background variant={BackgroundVariant.Dots} gap={18} size={1.5} color="#c4c4c4" />
         <Lines layout={layout} />
       </ReactFlow>
-      <div className="absolute bottom-2 left-2 z-10 flex gap-1 rounded-md border border-neutral-200 bg-white p-0.5 shadow-sm" role="group" aria-label="Canvas view">
+      <MoreSteps layout={layout} width={width} height={height} go={(dx, dy) => {
+        moved.current = true
+        const v = flow.getViewport()
+        // never past the last card
+        const x = Math.max(Math.min(v.x + dx, PAD), Math.min(PAD, width - PAD - layout.width * v.zoom)), y = Math.max(Math.min(v.y + dy, PAD), Math.min(PAD, height - PAD - layout.height * v.zoom))
+        void flow.setViewport({ ...v, x, y }, { duration: still() ? 0 : 200 })
+      }} />
+      </div>
+      <div className="flex h-10 items-center gap-1 border-t border-neutral-200 bg-white px-2" role="group" aria-label="Canvas view">
         <IconButton label="Zoom in" icon={<ZoomIn className="h-4 w-4" />} onClick={() => { moved.current = true; void flow.zoomIn() }} />
         <IconButton label="Zoom out" icon={<ZoomOut className="h-4 w-4" />} onClick={() => { moved.current = true; void flow.zoomOut() }} />
         <IconButton label="Fit to view" icon={<Maximize className="h-4 w-4" />} onClick={fit} />

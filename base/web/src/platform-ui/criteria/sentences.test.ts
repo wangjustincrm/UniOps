@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest'
 import type { RuleFieldInfo, RuleNode } from '../identity/client'
 import { describe as words } from '../identity/dataRules'
 import { MODE_NOTE, opNote, variableNote } from './criteriaNotes'
+import type { StepNode } from './flow/stepModel'
+import { countWays, stepsSummary } from './flow/stepSummary'
 import { holders, ruleSentence, type RuleParts } from './sentence'
 
 interface Cases {
@@ -11,6 +13,7 @@ interface Cases {
   conditions: { name: string; fields: string; node: RuleNode | null; words: string }[]
   rules: { name: string; fields: string; parts: RuleParts; sentence: string }[]
   notes: { op?: string; kind?: string; var?: string; mode?: string; note: string }[]
+  steps: { name: string; fields: string; steps: StepNode | null; summary: [number, string][] }[]
 }
 const files = import.meta.glob<Cases>('../../../../shared/sentences.json', { eager: true, import: 'default' })
 const CASES = Object.values(files)[0]
@@ -31,6 +34,12 @@ describe('rule words (the shared cases)', () => {
     if (c.mode) expect(MODE_NOTE[c.mode]).toBe(c.note)
     else if (c.var !== undefined) expect(variableNote(c.var)).toBe(c.note)
     else expect(opNote(c.op!, c.kind)).toBe(c.note)
+  })
+  it.each(CASES.steps.map((c) => [c.name, c] as const))('the steps of a rule: %s', (_, c) => {
+    const said = stepsSummary(c.steps, { criteria: (n) => words(n.criteria, CASES.fields[c.fields]), action: (n) => `Send e-mail ${n.config.said}` })
+    expect(said.map((l) => [l.level, l.text])).toEqual(c.summary)
+    // a line for every way through: each ends in what is done, or in nothing
+    expect(said.filter((l) => !l.text.endsWith(':') && !l.text.startsWith('Always')).length).toBeGreaterThanOrEqual(countWays(c.steps) - 1)
   })
   it('holders: two names, then "and N more"', () => {
     expect(holders(['A', 'B', 'C'])).toBe('A, B and 1 more')

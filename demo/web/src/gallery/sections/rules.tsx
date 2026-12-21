@@ -178,7 +178,15 @@ const WHEN = { title: 'When an order is changed', help: 'Each time someone saves
 
 function StepsSample() {
   const [steps, setSteps] = useState<StepNode | null>(STEPS)
-  return <StepBuilder value={steps} onChange={setSteps} start={WHEN} fields={FIELDS} actions={[EMAIL]} label="Steps of the made-up rule" />
+  const [saved, setSaved] = useState<StepNode | null>(STEPS)
+  return (
+    <Stack gap={4}>
+      <StepBuilder value={steps} onChange={setSteps} start={WHEN} fields={FIELDS} actions={[EMAIL]} label="Steps of the made-up rule"
+        onSave={async (s) => { await new Promise((r) => setTimeout(r, 300)); setSaved(s) }} />
+      <Text size="sm" weight="semibold">The same, read-only: what was saved last</Text>
+      <StepBuilder readOnly value={saved} start={WHEN} fields={FIELDS} actions={[EMAIL]} label="Saved steps of the made-up rule" />
+    </Stack>
+  )
 }
 
 export const rules: GallerySection = {
@@ -213,7 +221,7 @@ export const rules: GallerySection = {
         <WorkflowOverview workflow={CONTACT_FLOW} who={CONTACT_WHO} label="Contact workflow"
           keyLabel={(k) => (k === 'contacts.manage' ? 'Manage contacts' : k)} />
       </Sample>
-      <Sample name="StepBuilder" use="Build the steps of a rule: checks that part the ways (Then / Otherwise) and actions, laid out by itself. The + adds a step where it stands; a card's Actions edit, duplicate, move or remove it; Undo takes any of it back. The outline holds the same steps and edits as a list, and is the only view on a phone. The kinds of action come from the page">
+      <Sample name="StepBuilder" use="Build the steps of a rule: checks that part the ways (Then / Otherwise) and actions, laid out by itself. The + adds a step where it stands; a card's Actions edit, duplicate, move or remove it; Undo takes any of it back. What the rule does is said above in words, and what is still missing below, each a link to its step. The outline holds the same steps and edits as a list, and is the only view on a phone. The kinds of action come from the page">
         <StepsSample />
       </Sample>
     </Stack>
