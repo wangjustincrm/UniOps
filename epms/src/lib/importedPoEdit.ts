@@ -136,3 +136,37 @@ export function subtotalWith(
 function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100
 }
+
+// ── Expected Delivery and Delivery Address (ISS-0384) ────────────────────────
+
+/**
+ * Whether Expected Delivery is an input. PO-IMP-002: read-only only while it
+ * tracks NC's planned-arrival date, i.e. no header date of its own and an NC
+ * line date to show. A date the buyer saved stays editable (and clearable,
+ * which returns the field to tracking NC). It used to lock after one save.
+ */
+export function isExpectedDeliveryEditable(
+  po: { expected_delivery?: string | null } | null | undefined,
+  ncDate: string | null | undefined,
+): boolean {
+  return !!po?.expected_delivery || !ncDate
+}
+
+/**
+ * The delivery_address to send, or undefined to leave it alone.
+ *
+ * PO-IMP-002: an NC PO follows the company address until the buyer edits it,
+ * and PO-IMP-005 audits only what changed. The form shows the company address
+ * prefilled, and sending it on every save pinned it to the PO (and into the
+ * audit) when only e.g. Buyer Notes was edited. So send it only when it differs
+ * from what was shown: the PO's own address, else the company default.
+ */
+export function deliveryAddressToSave(
+  value: string,
+  stored: string | null | undefined,
+  companyDefault: string | null | undefined,
+): string | null | undefined {
+  const shown = (stored || companyDefault || '').trim()
+  if (value.trim() === shown) return undefined
+  return value.trim() ? value : null
+}

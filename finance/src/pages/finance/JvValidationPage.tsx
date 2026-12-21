@@ -18,16 +18,13 @@
 import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Download, Loader2 } from 'lucide-react'
-import { SortTh, sortParams, useSort } from '@uniops/shell'
+import { Download } from 'lucide-react'
+import { SortTh, sortParams, useSort, Input, TBody, THead, Table, Td, Th, Tr, Button, Badge, ClampText, TableScroll, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
-import { cn, todayISO } from '@/lib/utils'
+import { cn, formatAmount, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { JvDetailModal } from './JvDetailModal'
-
-const inputCls = 'h-9 rounded-lg border border-neutral-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600'
-const linkBtn = 'text-xs font-medium text-[#085E5E] hover:underline'
 
 interface RuleSummary {
   rule: string; label: string
@@ -74,9 +71,10 @@ const RULE_HELP: Record<string, string> = {
     'Re-syncing today would place this line in a DIFFERENT cost center than the one stored on it — the mapping table changed after the line was imported. Use this to preview a mapping change before running a full re-sync.',
 }
 
+// Book (local) currency, CAD; shown as "CA$1,234.00" (ISS-0307).
 function money(v: string) {
   const n = Number(v)
-  return n ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'
+  return n ? formatAmount(n, 'CAD') : '—'
 }
 function thisYear() { return Number(todayISO().slice(0, 4)) }   // the plant's year
 
@@ -166,101 +164,100 @@ export default function JvValidationPage() {
     >
       <div className="mx-auto max-w-7xl">
         <div className="mb-4 flex flex-wrap items-center gap-2">
-          <input type="month" value={from} onChange={(e) => { setFrom(e.target.value); setOffset(0) }}
-                 className={cn(inputCls, 'w-40')} />
-          <span className="text-sm text-neutral-400">to</span>
-          <input type="month" value={to} onChange={(e) => { setTo(e.target.value); setOffset(0) }}
-                 className={cn(inputCls, 'w-40')} />
-          <button onClick={exportCsv}
-                  className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-sm text-neutral-700 hover:bg-neutral-50">
+          <Input type="month" value={from} onChange={(e) => { setFrom(e.target.value); setOffset(0) }}
+                 className="w-40" />
+          <span className="text-sm text-fg-muted">to</span>
+          <Input type="month" value={to} onChange={(e) => { setTo(e.target.value); setOffset(0) }}
+                 className="w-40" />
+          <Button variant="secondary" size="sm" onClick={exportCsv}
+                  className="ml-auto">
             <Download className="h-4 w-4" /> Export CSV
-          </button>
+          </Button>
         </div>
 
-        <p className="mb-3 text-xs text-neutral-500">
+        <p className="mb-3 text-xs text-fg-muted">
           Payroll, depreciation and shut-down loss are not validated here — they are
           kept out of the per-cost-center dashboard on purpose.
         </p>
 
         {droppedLines > 0 && (
-          <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            <strong>{droppedLines.toLocaleString()} posted lines ({money(String(droppedDebit))} CAD debit)</strong>{' '}
+          <div className="mb-4 rounded-lg border border-warning-line bg-warning-soft px-4 py-3 text-sm text-warning-fg">
+            <strong>{droppedLines.toLocaleString()} posted lines ({money(String(droppedDebit))} debit)</strong>{' '}
             are missing from the Budget Dashboard for this range. Cost centers will not add
             up to the company total until these are placed.
           </div>
         )}
 
         {loadingSummary && !summary ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-neutral-400" /></div>
+          <LoadingState className="py-10" />
         ) : (
-          <div className="mb-5 overflow-hidden rounded-lg border border-neutral-200">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-neutral-100 bg-neutral-50 text-xs text-neutral-500">
-                  <th className="px-3 py-2 text-left font-medium">Finding</th>
-                  <th className="px-3 py-2 text-right font-medium">Lines</th>
-                  <th className="px-3 py-2 text-right font-medium">Vouchers</th>
-                  <th className="px-3 py-2 text-right font-medium">Debit</th>
-                  <th className="px-3 py-2 text-left font-medium">Effect</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr className={cn('border-t border-neutral-100', rule === null && 'bg-primary-50/60')}>
-                  <td className="px-3 py-2">
-                    <button className={linkBtn} onClick={() => pick(null)}>All findings</button>
-                  </td>
-                  <td className="px-3 py-2 text-right font-mono">{lines?.total ?? '—'}</td>
-                  <td className="px-3 py-2"></td>
-                  <td className="px-3 py-2"></td>
-                  <td className="px-3 py-2"></td>
-                </tr>
+          <TableScroll scroll="x" bare className="mb-5 rounded-lg border border-line">
+            <Table density="compact" fit>
+              <THead>
+                <Tr>
+                  <Th>Finding</Th>
+                  <Th align="right">Lines</Th>
+                  <Th align="right">Vouchers</Th>
+                  <Th align="right">Debit</Th>
+                  <Th>Effect</Th>
+                </Tr>
+              </THead>
+              <TBody>
+                <Tr className={cn('border-t border-line-subtle', rule === null && 'bg-primary-50/60')}>
+                  <Td>
+                    <Button variant="link" size="xs" onClick={() => pick(null)}>All findings</Button>
+                  </Td>
+                  <Td align="right" className="font-mono">{lines?.total ?? '—'}</Td>
+                  <Td></Td>
+                  <Td></Td>
+                  <Td></Td>
+                </Tr>
                 {(summary?.rules ?? []).map((r) => (
-                  <tr key={r.rule}
-                      className={cn('border-t border-neutral-100', rule === r.rule && 'bg-primary-50/60',
-                                    r.lines === 0 && 'text-neutral-400')}>
-                    <td className="px-3 py-2">
-                      <button className={cn(linkBtn, r.lines === 0 && 'text-neutral-400 hover:no-underline')}
+                  <Tr key={r.rule}
+                      className={cn('border-t border-line-subtle', rule === r.rule && 'bg-primary-50/60',
+                                    r.lines === 0 && 'text-fg-muted')}>
+                    <Td>
+                      <Button variant="link" size="xs" className={cn(r.lines === 0 && 'text-fg-muted hover:no-underline')}
                               disabled={r.lines === 0} onClick={() => pick(r.rule)}
                               title={RULE_HELP[r.rule]}>
                         {r.label}
-                      </button>
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono">{r.lines.toLocaleString()}</td>
-                    <td className="px-3 py-2 text-right font-mono">{r.vouchers.toLocaleString()}</td>
-                    <td className="px-3 py-2 text-right font-mono">{money(r.debit)}</td>
-                    <td className="px-3 py-2">
-                      <span className={cn('rounded px-2 py-0.5 text-xs font-medium',
-                        r.drops_from_dashboard ? 'bg-red-50 text-red-700'
-                          : 'bg-amber-50 text-amber-800')}>
+                      </Button>
+                    </Td>
+                    <Td align="right" className="font-mono whitespace-nowrap">{r.lines.toLocaleString()}</Td>
+                    <Td align="right" className="font-mono whitespace-nowrap">{r.vouchers.toLocaleString()}</Td>
+                    <Td align="right" className="font-mono whitespace-nowrap">{money(r.debit)}</Td>
+                    <Td>
+                      <Badge variant={r.drops_from_dashboard ? 'danger' : 'warning'}>
                         {r.drops_from_dashboard ? 'Dropped from dashboard' : 'Check placement'}
-                      </span>
+                      </Badge>
                       {/* A mapping gap is fixed by adding a row; a missing
                           placement rule is not fixable at all until a person
                           decides where the spend belongs. Different queue. */}
                       {r.needs_decision && r.lines > 0 && (
-                        <span className="ml-1.5 rounded bg-violet-50 px-2 py-0.5 text-xs font-medium text-violet-700">
+                        <Badge variant="cat4" className="ml-1.5">
                           Needs a decision
-                        </span>
+                        </Badge>
                       )}
-                    </td>
-                  </tr>
+                    </Td>
+                  </Tr>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </TBody>
+            </Table>
+          </TableScroll>
         )}
 
         {rule && (
-          <p className="mb-3 rounded-lg bg-neutral-50 px-3 py-2 text-xs leading-relaxed text-neutral-600">
+          <p className="mb-3 rounded-lg bg-surface-subtle px-3 py-2 text-xs leading-relaxed text-fg-secondary">
             {RULE_HELP[rule]}
           </p>
         )}
 
-        <div className="overflow-hidden rounded-lg border border-neutral-200">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-neutral-100 bg-neutral-50 text-xs text-neutral-500">
+        <div className="overflow-hidden rounded-lg border border-line">
+          {/* ISS-0322: scrolls sideways only on a narrow window; the Voucher link stays pinned */}
+          <TableScroll scroll="x" bare>
+            <Table density="compact" fit>
+              <THead>
+                <Tr>
                   <SortTh label="Voucher" sortKey="jv_number" sort={sort} onSort={onSort} className="px-3 py-2 font-medium text-left" />
                   <SortTh label="Account" sortKey="account_code" sort={sort} onSort={onSort} className="px-3 py-2 font-medium text-left" />
                   <SortTh label="Debit" sortKey="debit" sort={sort} onSort={onSort} align="right" className="px-3 py-2 font-medium" />
@@ -268,73 +265,66 @@ export default function JvValidationPage() {
                   <SortTh label="NC / Dept" sortKey="nc_dept" sort={sort} onSort={onSort} className="px-3 py-2 font-medium text-left" />
                   <SortTh label="Income / Expense" sortKey="income_expense" sort={sort} onSort={onSort} className="px-3 py-2 font-medium text-left" />
                   <SortTh label="Finding" sortKey="finding" sort={sort} onSort={onSort} className="px-3 py-2 font-medium text-left" />
-                  <th className="px-3 py-2 w-20"></th>
-                </tr>
-              </thead>
-              <tbody>
+                  <Th pin="end" className="w-20"></Th>
+                </Tr>
+              </THead>
+              <TBody>
                 {loadingLines && !lines && (
-                  <tr><td colSpan={8} className="px-3 py-6 text-center">
-                    <Loader2 className="mx-auto h-4 w-4 animate-spin text-neutral-400" /></td></tr>
+                  <Tr><Td align="center" colSpan={8}>
+                    <LoadingState className="py-0" /></Td></Tr>
                 )}
                 {lines && lines.rows.length === 0 && (
-                  <tr><td colSpan={8} className="px-3 py-6 text-center text-xs text-neutral-400">
+                  <Tr><Td align="center" colSpan={8} className="text-xs text-fg-muted">
                     Nothing flagged in this range. Every posted line reaches a budget cell.
-                  </td></tr>
+                  </Td></Tr>
                 )}
                 {(lines?.rows ?? []).map((r, i) => (
-                  <tr key={`${r.jv_id}-${r.line_no}-${r.rule}`}
-                      className={cn('border-t border-neutral-100', i % 2 && 'bg-neutral-50/40')}>
-                    <td className="px-3 py-2">
+                  <Tr key={`${r.jv_id}-${r.line_no}-${r.rule}`}
+                      className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
+                    <Td className="whitespace-nowrap">
                       <span className="font-mono text-xs">{r.jv_number}</span>
-                      <span className="ml-1 text-xs text-neutral-400">#{r.line_no}</span>
-                      <div className="text-xs text-neutral-500">{r.fiscal_period}</div>
-                    </td>
-                    <td className="px-3 py-2">
+                      <span className="ml-1 text-xs text-fg-muted">#{r.line_no}</span>
+                      <div className="text-xs text-fg-muted">{r.fiscal_period}</div>
+                    </Td>
+                    <Td>
                       <span className="font-mono text-xs">{r.account_code}</span>
-                      <div className="text-xs text-neutral-500">{r.category}</div>
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono">{money(r.debit)}</td>
-                    <td className="px-3 py-2">
+                      <div className="text-xs text-fg-muted">{r.category}</div>
+                    </Td>
+                    <Td align="right" className="font-mono whitespace-nowrap">{money(r.debit)}</Td>
+                    <Td>
                       {r.cost_center_code
                         ? <span className="font-mono text-xs">{r.cost_center_code}</span>
-                        : <span className="text-xs text-red-600">(none)</span>}
+                        : <span className="text-xs text-danger-fg">(none)</span>}
                       {r.expected_cost_center_code && r.expected_cost_center_code !== r.cost_center_code && (
-                        <div className="text-xs text-neutral-500">
+                        <div className="text-xs text-fg-muted">
                           would be <span className="font-mono">{r.expected_cost_center_code}</span>
                         </div>
                       )}
-                    </td>
-                    <td className="px-3 py-2 text-xs text-neutral-600">
+                    </Td>
+                    <Td className="text-xs text-fg-secondary">
                       <span className="font-mono">{r.nc_cost_center_code ?? '—'}</span>
                       {' · '}
                       <span className="font-mono">{r.department_code ?? '—'}</span>
-                    </td>
-                    <td className="px-3 py-2 text-xs">
+                    </Td>
+                    <Td className="text-xs">
                       {r.budget_account_code
                         ? <span className="font-mono">{r.budget_account_code}</span>
                         : r.income_expense_text
-                          ? <span className="font-mono text-red-600">{r.income_expense_text}</span>
-                          : <span className="text-red-600">(none)</span>}
-                    </td>
-                    <td className="px-3 py-2 text-xs text-neutral-600">{r.label}</td>
-                    <td className="px-3 py-2 text-right">
-                      <button className={linkBtn} onClick={() => setJvId(r.jv_id)}>Voucher</button>
-                    </td>
-                  </tr>
+                          ? <span className="font-mono text-danger-fg">{r.income_expense_text}</span>
+                          : <span className="text-danger-fg">(none)</span>}
+                    </Td>
+                    <Td className="text-xs text-fg-secondary"><ClampText>{r.label}</ClampText></Td>
+                    <Td align="right" pin="end" className={cn(i % 2 && 'bg-surface-subtle')}>
+                      <Button variant="link" size="xs" onClick={() => setJvId(r.jv_id)}>Voucher</Button>
+                    </Td>
+                  </Tr>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </TBody>
+            </Table>
+          </TableScroll>
           {lines && lines.total > PAGE && (
-            <div className="flex items-center justify-between border-t border-neutral-100 px-3 py-2 text-xs text-neutral-500">
-              <span>{offset + 1}–{Math.min(offset + PAGE, lines.total)} of {lines.total.toLocaleString()}</span>
-              <span className="flex gap-2">
-                <button className={linkBtn} disabled={offset === 0}
-                        onClick={() => setOffset(Math.max(0, offset - PAGE))}>Previous</button>
-                <button className={linkBtn} disabled={offset + PAGE >= lines.total}
-                        onClick={() => setOffset(offset + PAGE)}>Next</button>
-              </span>
-            </div>
+            <Pagination page={Math.floor(offset / PAGE) + 1} pageSize={PAGE} total={lines.total}
+                        onPageChange={(p) => setOffset((p - 1) * PAGE)} className="border-t border-line-subtle px-3 py-2" />
           )}
         </div>
       </div>

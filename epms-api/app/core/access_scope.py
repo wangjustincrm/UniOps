@@ -32,8 +32,26 @@ from app.models.task import Task
 from app.models.user import User
 
 
+# Approval steps that always name a PERSON (approval-api engine.py
+# resolve_step_assignment): the department's manager or director, the
+# requester's supervisor. An open approve task carrying one of these roles with
+# nobody assigned is an anomaly (its user was deleted, a legacy row), not a
+# pool — it must not open the document to every holder company-wide.
+_PERSONAL_STEP_ROLES = frozenset({"dept_manager", "director", "supervisor"})
+
+
+def _own_pool_roles(codes: set[str]) -> set[str]:
+    """Roles whose ROLE-addressed approval tasks (assigned_user_id NULL) are
+    this user's, out of every role they hold — what the Task Inbox matches
+    (crud/task.py get_for_role). GM / OPM needs no routing lookup here: the
+    engine already resolved the department's routing when it wrote the task, so
+    assigned_role is the concrete "gm" or "opm", never "gm_or_opm"."""
+    return set(codes) - _PERSONAL_STEP_ROLES
+
+
 async def _open_task_doc_ids(
     db: AsyncSession, own_user_id: uuid.UUID, task_user_ids: set[uuid.UUID], doc_type: str,
+    pool_roles: set[str] | None = None,
 ) -> Select:
     """Doc ids the viewer, or a delegator standing behind them, has an OPEN
     (uncompleted) task assigned for. OR-ing this into the visibility scope
@@ -60,9 +78,22 @@ async def _open_task_doc_ids(
     arm existed, a delegate covering a role-pool approver (e.g. the
     finance_manager step of an agreement workflow) saw the approve task in
     their inbox but could not open the document itself.
+
+    `pool_roles` (_own_pool_roles) adds the viewer's OWN role-pool approval
+    tasks (ISS-0366, EPMS.md §1.3): GM / OPM steps are always pools, and a PO
+    with no PR has no department to be visible through, so its approver had the
+    task and got 404. approve% only — other pools (create_pa on "requester",
+    create_po …) are work lists, not a reason to open the document to every
+    holder of the role.
     """
     delegator_ids = task_user_ids - {own_user_id}
     own = Task.assigned_user_id == own_user_id
+    if pool_roles:
+        own = or_(own, and_(
+            Task.type.like("approve%"),
+            Task.assigned_user_id.is_(None),
+            Task.assigned_role.in_(pool_roles),
+        ))
     if delegator_ids:
         own = or_(own, and_(
             Task.type.like("approve%"), Task.assigned_user_id.in_(delegator_ids),
@@ -83,16 +114,17 @@ async def _open_task_doc_ids(
 
 async def _task_chain_pr_ids(
     db: AsyncSession, own_user_id: uuid.UUID, task_user_ids: set[uuid.UUID],
+    pool_roles: set[str] | None = None,
 ) -> Select:
     """PR ids reachable from any of `task_user_ids`'s open tasks, walking UP the
     chain so document-chain navigation never 404s: a PR task → the PR; a PO task
     → its parent PR; a PA task → PA→PO→parent PR. (You can see a PO you must
     approve, so you can open the PR it came from.)"""
     po_from_pa = po_ids_of_pas(
-        await _open_task_doc_ids(db, own_user_id, task_user_ids, "pa"))
-    return (await _open_task_doc_ids(db, own_user_id, task_user_ids, "pr")).union(
+        await _open_task_doc_ids(db, own_user_id, task_user_ids, "pa", pool_roles))
+    return (await _open_task_doc_ids(db, own_user_id, task_user_ids, "pr", pool_roles)).union(
         select(PurchaseOrder.pr_id).where(
-            PurchaseOrder.id.in_(await _open_task_doc_ids(db, own_user_id, task_user_ids, "po")),
+            PurchaseOrder.id.in_(await _open_task_doc_ids(db, own_user_id, task_user_ids, "po", pool_roles)),
             PurchaseOrder.pr_id.isnot(None)),
         select(PurchaseOrder.pr_id).where(
             PurchaseOrder.id.in_(po_from_pa), PurchaseOrder.pr_id.isnot(None)),
@@ -101,16 +133,18 @@ async def _task_chain_pr_ids(
 
 async def _task_chain_po_ids(
     db: AsyncSession, own_user_id: uuid.UUID, task_user_ids: set[uuid.UUID],
+    pool_roles: set[str] | None = None,
 ) -> Select:
     """PO ids reachable from `task_user_ids`'s open tasks: a PO task → the PO; a
     PA task → its parent PO."""
     po_from_pa = po_ids_of_pas(
-        await _open_task_doc_ids(db, own_user_id, task_user_ids, "pa"))
-    return (await _open_task_doc_ids(db, own_user_id, task_user_ids, "po")).union(po_from_pa)
+        await _open_task_doc_ids(db, own_user_id, task_user_ids, "pa", pool_roles))
+    return (await _open_task_doc_ids(db, own_user_id, task_user_ids, "po", pool_roles)).union(po_from_pa)
 
 
 async def _task_chain_agreement_ids(
     db: AsyncSession, own_user_id: uuid.UUID, task_user_ids: set[uuid.UUID],
+    pool_roles: set[str] | None = None,
 ) -> Select:
     """Agreement ids reachable from `task_user_ids`'s open PA-approval tasks.
 
@@ -130,7 +164,7 @@ async def _task_chain_agreement_ids(
     in their PA list. Mirrors `_task_chain_po_ids`, which is exactly why PO-based
     PAs never had this hole."""
     return select(PaymentApplication.agreement_id).where(
-        PaymentApplication.id.in_(await _open_task_doc_ids(db, own_user_id, task_user_ids, "pa")),
+        PaymentApplication.id.in_(await _open_task_doc_ids(db, own_user_id, task_user_ids, "pa", pool_roles)),
         PaymentApplication.agreement_id.isnot(None),
     )
 
@@ -271,6 +305,25 @@ async def _effective_role_codes(
     return codes
 
 
+async def approver_role_codes(
+    db: AsyncSession, base_role: str, user_id: uuid.UUID, codes: set[str],
+) -> set[str]:
+    """`codes` (from _effective_role_codes) without Finance BP when the user
+    holds it only as PRIMARY role. Use it for role-pool APPROVAL tasks only.
+
+    Only users granted Finance BP as an additional role approve as Finance BP
+    (PORTAL.md 4.2); the engine refuses the others (approval-api
+    workflow._post_holders), so they must get no approval task and no Approve
+    button (ISS-0391). Everything else the role gives them is unchanged.
+    """
+    if base_role != "finance_bp":
+        return codes
+    granted = (await db.execute(sa.text(
+        "SELECT 1 FROM user_roles WHERE user_id = :u AND role_code = 'finance_bp' LIMIT 1"),
+        {"u": str(user_id)})).scalar_one_or_none()
+    return codes if granted is not None else codes - {"finance_bp"}
+
+
 _POST_CODES = ("gm", "opm", "finance_manager", "procurement_manager", "vendor_manager", "finance_bp",
                "finance_director")
 
@@ -278,6 +331,8 @@ _POST_CODES = ("gm", "opm", "finance_manager", "procurement_manager", "vendor_ma
 async def role_holder_ids(
     db: AsyncSession,
     codes: tuple[str, ...] = _POST_CODES,
+    *,
+    approvers: bool = False,
 ) -> dict[str, set[uuid.UUID]]:
     """code -> set of active user ids holding that role.
 
@@ -286,14 +341,18 @@ async def role_holder_ids(
     approval-api's workflow._post_holders pattern. Used by po.py/pr.py's
     approval auto-skip logic (replaces the retired single
     company_config.role_management.<role>_user_id fields — phase 3).
+
+    `approvers=True` answers "who can approve at this post": a primary-only
+    Finance BP is left out (see approver_role_codes, ISS-0391).
     """
+    primary = [c for c in codes if not (approvers and c == "finance_bp")]
     rows = (await db.execute(sa.text(
-        "SELECT role AS code, id::text AS uid FROM users WHERE role = ANY(:codes) AND is_active "
+        "SELECT role AS code, id::text AS uid FROM users WHERE role = ANY(:primary) AND is_active "
         "UNION ALL "
         "SELECT ur.role_code, ur.user_id::text FROM user_roles ur "
         " JOIN users u ON u.id = ur.user_id "
         " WHERE ur.role_code = ANY(:codes) AND u.is_active"),
-        {"codes": list(codes)})).all()
+        {"codes": list(codes), "primary": primary})).all()
     out: dict[str, set[uuid.UUID]] = {}
     for code, uid in rows:
         out.setdefault(code, set()).add(uuid.UUID(uid))
@@ -364,6 +423,7 @@ async def visible_pr_subquery(
     user: dict,
     codes: set[str] | None = None,
     task_user_ids: set[uuid.UUID] | None = None,
+    pool_roles: set[str] | None = None,
 ) -> Optional[Select]:
     """Return a scalar subquery of visible PR ids, or None (= no filter = all).
 
@@ -392,6 +452,10 @@ async def visible_pr_subquery(
     resolution the same way — the viewer plus anyone currently delegating
     their approvals to them, fed into the task-chain helpers only. Pass None
     to resolve independently.
+
+    `pool_roles` = the roles whose pool approval tasks are the viewer's
+    (_own_pool_roles). Separate from `codes` because build_scope narrows those
+    to the restricted roles; a task counts whichever role it came through.
     """
     role = user.get("role", "")
     user_id = uuid.UUID(user["sub"])
@@ -405,7 +469,9 @@ async def visible_pr_subquery(
         return None  # unrestricted
 
     # Union of scopes across every restricted role the user actually holds.
-    task_pr = await _task_chain_pr_ids(db, user_id, task_user_ids)
+    if pool_roles is None:
+        pool_roles = _own_pool_roles(codes)
+    task_pr = await _task_chain_pr_ids(db, user_id, task_user_ids, pool_roles)
     # task-chain is always OR-ed in: if you hold an open approval task for a PR
     # (routing may land it outside your dept/cost-center scope), you can see it.
     conds = [PurchaseRequest.id.in_(task_pr)]
@@ -531,12 +597,21 @@ async def visible_po_subquery(
     user: dict,
     pr_subq: Optional[Select],
     task_user_ids: set[uuid.UUID] | None = None,
+    codes: set[str] | None = None,
+    pool_roles: set[str] | None = None,
 ) -> Optional[Select]:
     """Return a scalar subquery of visible PO ids, or None (= no filter).
 
     `task_user_ids` lets `build_scope` share one `active_delegator_ids`
     resolution across all three visibility subqueries. Pass None to resolve
     independently.
+
+    `codes` = every role the user holds (primary + additional). The Requester
+    rule (own direct POs) applies when Requester is any of them, as for PRs
+    (ISS-0282, EPMS.md §1.3 multi-role rule: the union of the restricted
+    roles' scopes). Without it only the primary role is looked at.
+
+    `pool_roles`: see visible_pr_subquery.
     """
     role = user.get("role", "")
     user_id = uuid.UUID(user["sub"])
@@ -546,9 +621,11 @@ async def visible_po_subquery(
     if task_user_ids is None:
         task_user_ids = {user_id} | await active_delegator_ids(db, user_id)
 
-    task_po = await _task_chain_po_ids(db, user_id, task_user_ids)
+    if pool_roles is None:
+        pool_roles = _own_pool_roles(codes if codes is not None else {role})
+    task_po = await _task_chain_po_ids(db, user_id, task_user_ids, pool_roles)
 
-    if role == "requester":
+    if "requester" in (codes if codes is not None else {role}):
         # POs linked to requester's PRs, POs they created, or POs assigned to them.
         return select(PurchaseOrder.id).where(
             or_(
@@ -609,7 +686,8 @@ async def visible_agreement_subquery(
     if any(c not in _RESTRICTED_ROLES for c in codes):
         return None  # unrestricted
 
-    task_agr = await _task_chain_agreement_ids(db, user_id, task_user_ids)
+    task_agr = await _task_chain_agreement_ids(
+        db, user_id, task_user_ids, _own_pool_roles(codes))
     # task-chain is always OR-ed in, unconditional on which restricted role(s)
     # the caller holds — mirrors visible_pr_subquery's task_pr / the PO side's
     # task_po baked into visible_po_subquery.
@@ -902,13 +980,17 @@ async def is_pa_visible(db: AsyncSession, pa, scope: dict) -> bool:
         return False
     if not scope["restrict"]:
         return True  # unrestricted: po_subq/agr_subq are both None together
-    # Requester direct creation: PA created_by themselves is always visible to them.
-    if scope["role"] == "requester" and pa.created_by == scope["user_id"]:
+    # Requester direct creation: PA created_by themselves is always visible to
+    # them — Requester as primary or additional role (ISS-0282).
+    if scope_is_requester(scope) and pa.created_by == scope["user_id"]:
         return True
-    # Assigned an open approval task for this PA → always visible (task↔visibility).
+    # An open task on this PA, or an approval task sent to a post the caller
+    # holds (ISS-0366) → always visible (task↔visibility).
     has_task = (await db.execute(
         select(Task.id).where(
-            Task.assigned_user_id == scope["user_id"],
+            or_(Task.assigned_user_id == scope["user_id"],
+                and_(Task.type.like("approve%"), Task.assigned_user_id.is_(None),
+                     Task.assigned_role.in_(scope.get("pool_roles") or [""]))),
             Task.document_type == "pa",
             Task.document_id == pa.id,
             Task.is_completed.is_(False),
@@ -977,6 +1059,7 @@ async def build_scope(db: AsyncSession, user: dict) -> dict:
         "user_id":  uuid.UUID,
         "role":     str,
         "restrict": bool,           # False = PO chain unrestricted (see all)
+        "pool_roles": set[str],     # roles whose pool approval tasks are the user's
         "perms":    dict[str, bool],# union of effective permissions across active roles
       }
 
@@ -1005,13 +1088,17 @@ async def build_scope(db: AsyncSession, user: dict) -> dict:
     # the any-unrestricted-role rule. Without unrestricted roles all three are
     # the same restricted subqueries as before.
     chain_wide = any(c not in _RESTRICTED_ROLES for c in codes)
+    pool_roles = _own_pool_roles(codes)
     wide_views = await _wide_view_keys(db, role, codes)
     pr_wide, gr_wide = "view_pr" in wide_views, "view_gr" in wide_views
     narrow_pr = narrow_po = None
     if not (chain_wide and pr_wide and gr_wide):
         narrow_pr = await visible_pr_subquery(
-            db, user, codes=codes & _RESTRICTED_ROLES, task_user_ids=task_user_ids)
-        narrow_po = await visible_po_subquery(db, user, narrow_pr, task_user_ids=task_user_ids)
+            db, user, codes=codes & _RESTRICTED_ROLES, task_user_ids=task_user_ids,
+            pool_roles=pool_roles)
+        narrow_po = await visible_po_subquery(
+            db, user, narrow_pr, task_user_ids=task_user_ids, codes=codes & _RESTRICTED_ROLES,
+            pool_roles=pool_roles)
     pr_subq = None if pr_wide else narrow_pr
     po_subq = None if chain_wide else narrow_po
     gr_po_subq = None if gr_wide else narrow_po
@@ -1026,9 +1113,24 @@ async def build_scope(db: AsyncSession, user: dict) -> dict:
         "direct_subq": direct_subq,
         "user_id":  user_id,
         "role":     role,
+        # Requester among ANY of the user's roles (primary or additional):
+        # the "own documents" rules (direct POs, uploaded invoices, own PAs)
+        # follow it, like the PR rule does (ISS-0282).
+        "requester": "requester" in codes,
         "restrict": po_subq is not None,
+        # Roles whose role-addressed approval tasks are this user's (ISS-0366).
+        "pool_roles": pool_roles,
         "perms":    perms,
     }
+
+
+def scope_is_requester(scope: dict) -> bool:
+    """True if the scope's user holds Requester as their primary OR an
+    additional role (ISS-0282). Scopes built without the "requester" key
+    (older callers, hand-made test scopes) fall back to the primary role."""
+    if "requester" in scope:
+        return bool(scope["requester"])
+    return scope.get("role") == "requester"
 
 
 def _scope_allows_view(scope: dict, view_key: str) -> bool:

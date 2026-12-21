@@ -19,7 +19,7 @@ from app.models.payment import PaymentRecord
 
 
 def _token(role="finance_manager"):
-    return jwt.encode({"sub": str(uuid.uuid4()), "role": role,
+    return jwt.encode({"type": "access", "sub": str(uuid.uuid4()), "role": role,
                        "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                       settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
 
@@ -479,3 +479,68 @@ async def test_a_paid_pa_edited_back_to_approved_is_not_paid_twice(client, db_se
                           headers=_h("payment_officer"))
     assert r.json()["paid"] == 0 and r.json()["failed"] == 1
     assert "already paid" in r.json()["lines"][0]["error"]
+
+
+# ── ISS-0415: the batch status follows its lines ────────────────────────────────
+
+async def _run(client, batch):
+    r = await client.post(f"/finance/v1/payments/batches/{batch['id']}/execute",
+                          headers=_h("payment_officer"))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def _listed(client, batch_id):
+    r = await client.get("/finance/v1/payments/batches?limit=200", headers=_h())
+    assert r.status_code == 200, r.text
+    return next(b for b in r.json()["items"] if b["id"] == batch_id)
+
+
+async def test_all_lines_paid_is_executed_at_the_full_amount(client, db_session):
+    a, b = _pa("100.00"), _pa("200.00")
+    db_session.add_all([a, b])
+    await db_session.flush()
+    batch = await _draft(client, a, b)
+    assert (await _listed(client, batch["id"]))["paid_total"] is None   # not run yet
+
+    run = await _run(client, batch)
+    assert run["batch"]["status"] == "executed"
+    assert run["batch"]["paid_total"] == "300.00"
+    row = await _listed(client, batch["id"])
+    assert row["status"] == "executed" and row["total"] == "300.00" and row["paid_total"] == "300.00"
+
+
+async def test_some_lines_failed_is_partly_paid_at_what_was_paid(client, db_session):
+    a, c = _pa("100.00"), _pa("50.00")
+    db_session.add_all([a, c])
+    await db_session.flush()
+    first, batch = await _draft(client, a), await _draft(client, a, c)
+    await _run(client, first)                             # pays `a` first
+
+    run = await _run(client, batch)
+    assert run["paid"] == 1 and run["failed"] == 1
+    assert run["batch"]["status"] == "partly_paid"
+    row = await _listed(client, batch["id"])
+    assert row["status"] == "partly_paid" and row["total"] == "150.00" and row["paid_total"] == "50.00"
+    detail = (await client.get(f"/finance/v1/payments/batches/{batch['id']}", headers=_h())).json()
+    assert detail["batch"]["paid_total"] == "50.00"
+
+
+async def test_no_line_paid_is_failed_at_zero(client, db_session):
+    a = _pa("100.00")
+    db_session.add(a)
+    await db_session.flush()
+    first, batch = await _draft(client, a), await _draft(client, a)
+    await _run(client, first)                             # `a` is paid by the first
+
+    run = await _run(client, batch)
+    assert run["paid"] == 0 and run["failed"] == 1
+    assert run["batch"]["status"] == "failed"
+    row = await _listed(client, batch["id"])
+    assert row["status"] == "failed" and row["total"] == "100.00" and row["paid_total"] == "0.00"
+    # A run is final whatever its outcome: it cannot be executed or cancelled again.
+    r = await client.post(f"/finance/v1/payments/batches/{batch['id']}/execute",
+                          headers=_h("payment_officer"))
+    assert r.status_code == 409
+    r = await client.post(f"/finance/v1/payments/batches/{batch['id']}/cancel", headers=_h())
+    assert r.status_code == 409

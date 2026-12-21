@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Upload, Loader2, Info, X } from 'lucide-react'
+import { Upload, Info, X, Paperclip } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { FormField } from '@/components/ui/form-field'
-import { cn, formatDate, todayISODate } from '@/lib/utils'
+import { cn, formatAmount, formatDate, todayISODate } from '@/lib/utils'
 import { useUserDirectory } from '@/hooks/useUsers'
 import { useCreateReceipt, invalidateReceiptViews } from '@/hooks/useAgreementReceipts'
 import { agreementReceiptAttachmentService, receiptAttachmentsQueryKey } from '@/services/agreementReceiptAttachments'
@@ -15,7 +15,9 @@ import {
   type ReceiptVendorValue,
 } from '@/components/agreements/ReceiptVendorPicker'
 import { UserCombobox } from '@/components/agreements/UserCombobox'
+import { useNoticeDialog, Spinner } from '@uniops/shell'
 
+import { FileInput, Textarea } from '@uniops/shell'
 interface ReceiptEntryFormProps {
   agreementId: string
   // Chosen by the caller — ReceiptCreatePage's type selector (Task 10). Defaults
@@ -34,6 +36,9 @@ interface ReceiptEntryFormProps {
   // grey "at 13% ≈ …" hint under Tax (ISS-0130) — never a value filled in:
   // a slip may mix taxable and exempt items or round differently.
   taxRate?: number | null
+  // The agreement's currency, written before the amounts in those grey hints
+  // ("Amount + Tax = CA$12.34", ISS-0307 money rule). None given: CAD.
+  currency?: string | null
 }
 
 // Entry flow: pick a photo → auto OCR → prefill (still fully editable) →
@@ -74,7 +79,7 @@ const TYPE_COPY = {
   },
 } as const
 
-export function ReceiptEntryForm({ agreementId, receiptType = 'counter_slip', onSuccess, taxRate }: ReceiptEntryFormProps) {
+export function ReceiptEntryForm({ agreementId, receiptType = 'counter_slip', onSuccess, taxRate, currency }: ReceiptEntryFormProps) {
   // Only a counter slip runs OCR, demands a photo-or-reason, and routes to AP
   // review when neither is there.
   const isSlip = receiptType === 'counter_slip'
@@ -124,6 +129,9 @@ export function ReceiptEntryForm({ agreementId, receiptType = 'counter_slip', on
   const [refError, setRefError] = useState<string | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [isUploadingAttachment, setIsUploadingAttachment] = useState(false)
+  // "Recorded, but…" messages that were browser alerts: the flow still waits
+  // for OK before the form resets and the page moves on.
+  const notice = useNoticeDialog()
 
   const resetForm = () => {
     setFile(null)
@@ -193,9 +201,9 @@ export function ReceiptEntryForm({ agreementId, receiptType = 'counter_slip', on
   const totVal = totalAmount === '' ? NaN : Number(totalAmount)
   const haveAmt = Number.isFinite(amtVal)
   const haveSum = haveAmt && Number.isFinite(taxVal)
-  const sumHint = haveSum ? `Amount + Tax = ${((Math.round(amtVal * 100) + Math.round(taxVal * 100)) / 100).toFixed(2)}` : undefined
+  const sumHint = haveSum ? `Amount + Tax = ${formatAmount((Math.round(amtVal * 100) + Math.round(taxVal * 100)) / 100, currency ?? 'CAD')}` : undefined
   const taxHint = haveAmt && taxRate != null && taxRate > 0
-    ? `At ${Number((taxRate * 100).toFixed(3))}% ≈ ${(Math.round(amtVal * taxRate * 100) / 100).toFixed(2)}`
+    ? `At ${Number((taxRate * 100).toFixed(3))}% ≈ ${formatAmount(Math.round(amtVal * taxRate * 100) / 100, currency ?? 'CAD')}`
     : undefined
   const totalMismatch = haveSum && Number.isFinite(totVal) && !receiptTotalsMatch(totVal, amtVal, taxVal)
 
@@ -271,6 +279,15 @@ export function ReceiptEntryForm({ agreementId, receiptType = 'counter_slip', on
       // (agreement_receipts.py _receipt_integrity_error).
       if ((err as { status?: number }).status === 409 && ref && msg.includes(`Reference # ${ref} `)) {
         setRefError(msg)
+        // Record Receipt sits at the bottom of a long form: on a short window
+        // the field's message was off-screen and the click looked like it did
+        // nothing (ISS-0115 retest). Bring the field into view; the message is
+        // repeated beside the button too.
+        requestAnimationFrame(() => {
+          const field = document.getElementById('receipt-ref')
+          field?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+          field?.focus({ preventScroll: true })
+        })
       } else {
         setSubmitError(msg)
       }
@@ -313,11 +330,13 @@ export function ReceiptEntryForm({ agreementId, receiptType = 'counter_slip', on
         // leave the receipt alone.
         if (!isSlip) {
           const msg = uploadErr instanceof Error ? uploadErr.message : 'unknown error'
-          alert(
-            `The receipt was recorded, but the attachment failed to upload (${msg}). ` +
-            'The receipt itself is fine — open it from the Agreement Receipts list (/receipts) ' +
-            'to attach the file.'
-          )
+          await notice.show({
+            title: 'Attachment not uploaded',
+            message:
+              `The receipt was recorded, but the attachment failed to upload (${msg}). ` +
+              'The receipt itself is fine — open it from the Agreement Receipts list (/receipts) ' +
+              'to attach the file.',
+          })
           // `finally` below still runs on this return — it owns the
           // isUploadingAttachment reset.
           resetForm()
@@ -359,10 +378,12 @@ export function ReceiptEntryForm({ agreementId, receiptType = 'counter_slip', on
           // very asymmetry that helper was created to make impossible. It also
           // covers ReceiptDetailPage's own key (Task 12).
           await invalidateReceiptViews(queryClient, agreementId)
-          alert(
-            `${receiptLabel} was recorded, but the photo failed to upload. ` +
-            'It has been sent to AP review so it is not paid without evidence.'
-          )
+          await notice.show({
+            title: 'Photo not uploaded',
+            message:
+              `${receiptLabel} was recorded, but the photo failed to upload. ` +
+              'It has been sent to AP review so it is not paid without evidence.',
+          })
         } catch (patchErr) {
           // Do not swallow this. The compensating PATCH is the only thing
           // standing between "photo failed to upload" and "unreviewed receipt
@@ -370,7 +391,10 @@ export function ReceiptEntryForm({ agreementId, receiptType = 'counter_slip', on
           // last line of defense and needs the exact receipt identified so
           // they can go fix it by hand.
           const patchErrMessage = patchErr instanceof Error ? patchErr.message : 'unknown error'
-          alert(
+          await notice.show({
+            title: 'Photo not uploaded — receipt needs follow-up',
+            tone: 'error',
+            message:
             `${receiptLabel} was recorded, but the photo failed to upload AND the automatic ` +
             `follow-up to send it to AP review also failed (${patchErrMessage}). ` +
             // Whole-branch review (I3) told the user to Void and re-key,
@@ -385,8 +409,8 @@ export function ReceiptEntryForm({ agreementId, receiptType = 'counter_slip', on
             'The receipt is now sitting as "open" with no photo and no reason on it — which means it ' +
             'can be claimed by an invoice and paid as if it had evidence. Open the Agreement Receipts ' +
             'list (/receipts), click this receipt to open it, and either attach the photo or write in ' +
-            'why there is none. If it was a mistake, Remove it there instead.'
-          )
+            'why there is none. If it was a mistake, Remove it there instead.',
+          })
         }
       } finally {
         setIsUploadingAttachment(false)
@@ -403,45 +427,46 @@ export function ReceiptEntryForm({ agreementId, receiptType = 'counter_slip', on
           unless explained. Delivery note / service sign-off: one optional
           attachment, no OCR, no consequence for leaving it empty. */}
       <div className="flex flex-col gap-2">
-        <label className="text-sm font-medium text-neutral-700">
+        <label className="text-sm font-medium text-fg-secondary">
           {isSlip ? 'Receipt photo' : 'Attachment'}
-          {!isSlip && <span className="ml-1.5 font-normal text-neutral-400">(optional)</span>}
+          {!isSlip && <span className="ml-1.5 font-normal text-fg-muted">(optional)</span>}
         </label>
         {!file ? (
           <label
             htmlFor="receipt-photo-upload"
             className={cn(
-              'flex cursor-pointer items-center gap-2 rounded-lg border-2 border-dashed border-neutral-300 text-center transition-colors hover:border-primary-400 hover:bg-primary-50',
+              'flex cursor-pointer items-center gap-2 rounded-lg border-2 border-dashed border-line-strong text-center transition-colors hover:border-primary-400 hover:bg-primary-50',
               isSlip ? 'flex-col p-5' : 'justify-center px-4 py-3',
             )}
           >
-            <Upload className={cn('text-neutral-400', isSlip ? 'h-6 w-6' : 'h-4 w-4')} />
+            <Upload className={cn('text-fg-muted', isSlip ? 'h-6 w-6' : 'h-4 w-4')} />
             {isSlip ? (
               <>
-                <p className="text-sm font-medium text-neutral-700">Take or upload a photo of the receipt</p>
-                <p className="text-xs text-neutral-400">Vendor, amounts and date will be auto-filled — optional, but recommended</p>
+                <p className="text-sm font-medium text-fg-secondary">Take or upload a photo of the receipt</p>
+                <p className="text-xs text-fg-muted">Vendor, amounts and date will be auto-filled — optional, but recommended</p>
               </>
             ) : (
-              <p className="text-sm text-neutral-600">
+              <p className="text-sm text-fg-secondary">
                 Attach the signed {receiptType === 'delivery' ? 'delivery note' : 'sign-off'} if you have one
               </p>
             )}
-            <input id="receipt-photo-upload" type="file" accept="image/*,.pdf" className="sr-only" onChange={handleFileChange} />
+            <FileInput id="receipt-photo-upload" accept="image/*,.pdf" className="sr-only" onChange={handleFileChange} />
           </label>
         ) : (
-          <div className="flex items-center gap-2 rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm">
-            <span className="flex-1 truncate text-neutral-700">📎 {file.name}</span>
-            <button type="button" onClick={clearFile} className="text-neutral-400 hover:text-danger-600" aria-label="Remove attachment">
+          <div className="flex items-center gap-2 rounded-md border border-line bg-surface-subtle px-3 py-2 text-sm">
+            <Paperclip className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
+            <span className="flex-1 truncate text-fg-secondary">{file.name}</span>
+            <Button size="icon-xs" variant="danger-ghost" type="button" onClick={clearFile} aria-label="Remove attachment">
               <X className="h-3.5 w-3.5" />
-            </button>
+            </Button>
           </div>
         )}
 
         {/* OCR only ever runs for a counter slip, so these three states are
             unreachable on the other types — no need to guard them separately. */}
         {ocrState === 'loading' && (
-          <p className="flex items-center gap-1.5 text-xs text-neutral-500">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Reading receipt…
+          <p className="flex items-center gap-1.5 text-xs text-fg-muted">
+            <Spinner className="h-3.5 w-3.5" /> Reading receipt…
           </p>
         )}
         {ocrState === 'success' && (
@@ -450,7 +475,7 @@ export function ReceiptEntryForm({ agreementId, receiptType = 'counter_slip', on
           </p>
         )}
         {ocrState === 'failed' && (
-          <p className="flex items-center gap-1.5 text-xs text-neutral-500">
+          <p className="flex items-center gap-1.5 text-xs text-fg-muted">
             <Info className="h-3.5 w-3.5 shrink-0" /> Couldn't auto-read this photo — enter the details manually.
           </p>
         )}
@@ -503,7 +528,7 @@ export function ReceiptEntryForm({ agreementId, receiptType = 'counter_slip', on
               {/* A heads-up while typing; the save itself still refuses a
                   total that is not amount + tax (schemas/agreement_receipt.py). */}
               {totalMismatch && !amountError && (
-                <p className="text-xs text-amber-700">{sumHint} — the Total entered differs. Check the slip.</p>
+                <p className="text-xs text-warning-fg">{sumHint} — the Total entered differs. Check the slip.</p>
               )}
             </FormField>
           </>
@@ -532,34 +557,36 @@ export function ReceiptEntryForm({ agreementId, receiptType = 'counter_slip', on
         htmlFor="receipt-missing-reason"
         hint="No photo on file will route this receipt to AP review instead of posting it directly."
       >
-        <textarea
+        <Textarea
           id="receipt-missing-reason"
           rows={2}
           value={missingReceiptReason}
           onChange={(e) => setMissingReceiptReason(e.target.value)}
           placeholder="e.g. receipt was lost / illegible / not issued"
-          className="w-full resize-none rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
+          className="w-full resize-none"
         />
       </FormField>
       )}
 
       <FormField label="Notes" htmlFor="receipt-notes">
-        <textarea
+        <Textarea
           id="receipt-notes"
           rows={2}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           placeholder="Optional notes"
-          className="w-full resize-none rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
+          className="w-full resize-none"
         />
       </FormField>
 
-      <div className="flex items-center justify-end gap-3">
-        {submitError && <p className="text-sm text-danger-600" role="alert">{submitError}</p>}
+      <div data-assistant-clear className="flex items-center justify-end gap-3">
+        {submitError && <p className="text-sm text-danger-fg" role="alert">{submitError}</p>}
+        {!submitError && refError && <p className="text-sm text-danger-fg">{refError}</p>}
         <Button type="submit" size="sm" disabled={isPending} className={cn(isPending && 'cursor-not-allowed')}>
           {isPending ? 'Recording…' : 'Record Receipt'}
         </Button>
       </div>
+      {notice.dialog}
     </form>
   )
 }

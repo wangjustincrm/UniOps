@@ -16,10 +16,10 @@ import { useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  AlertCircle, BookOpenCheck, Check, Download, Loader2, Pencil, Plus,
+  AlertCircle, BookOpenCheck, Check, Download, Pencil, Plus,
   RefreshCw, Search, Trash2, Upload, X,
 } from 'lucide-react'
-import { SortTh, useSortableRows } from '@uniops/shell'
+import { SortTh, useSortableRows, Checkbox, FileInput, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Modal as ShellModal, Badge, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, financeDownload, financeUpload } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -71,10 +71,6 @@ const EMPTY_FORM: AccountForm = {
   mnemonic: null, is_off_balance: false,
 }
 
-const inputCls = 'h-9 rounded-lg border border-neutral-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600'
-const primaryBtn = 'flex items-center gap-1.5 rounded-lg bg-[#085E5E] px-3 py-2 text-sm font-medium text-white hover:bg-[#064A4A] disabled:opacity-50'
-const secondaryBtn = 'flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-50'
-
 // ── Account edit/create modal ──────────────────────────────────────────────────
 
 function AccountModal({ initial, isNew, auxTypes, onClose }: {
@@ -102,156 +98,137 @@ function AccountModal({ initial, isNew, auxTypes, onClose }: {
   // column and its API stay put — retiring them is a separate cleanup (§12).
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
-        <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-lg font-semibold text-neutral-800">
-            {isNew ? 'New Account' : `Edit Account ${initial.code}`}
-          </h3>
-          <button onClick={onClose}><X className="h-5 w-5 text-neutral-400" /></button>
+    <ShellModal open onClose={onClose} title={<>{isNew ? 'New Account' : `Edit Account ${initial.code}`}</>} closeOnEscape={false} size="full" className="max-w-lg"
+      footer={<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="md" onClick={() => save.mutate()}
+                disabled={save.isPending || !form.code || !form.name} loading={save.isPending}>
+          Save
+        </Button>
+      </>}>
+      <div className="grid grid-cols-2 gap-3">
+        <label className="text-sm">
+          <span className="mb-1 block text-fg-secondary">Code</span>
+          <Input value={form.code} disabled={!isNew}
+                 onChange={(e) => set({ code: e.target.value.trim() })} />
+        </label>
+        <label className="text-sm">
+          <span className="mb-1 block text-fg-secondary">Parent</span>
+          <Input value={form.parent_code ?? ''} placeholder="(top level)"
+                 onChange={(e) => set({ parent_code: e.target.value.trim() || null })} />
+        </label>
+        <label className="col-span-2 text-sm">
+          <span className="mb-1 block text-fg-secondary">Name</span>
+          <Input value={form.name} onChange={(e) => set({ name: e.target.value })} />
+        </label>
+        <label className="text-sm">
+          <span className="mb-1 block text-fg-secondary">Type</span>
+          <Select value={form.account_type}
+                  onChange={(e) => set({ account_type: e.target.value })}
+                  className="w-full">
+            {ACCOUNT_TYPES.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
+          </Select>
+        </label>
+        <label className="text-sm">
+          <span className="mb-1 block text-fg-secondary">Normal Balance</span>
+          <Select value={form.normal_balance}
+                  onChange={(e) => set({ normal_balance: e.target.value })}
+                  className="w-full">
+            <option value="debit">Debit</option>
+            <option value="credit">Credit</option>
+          </Select>
+        </label>
+        <label className="flex items-center gap-2 text-sm text-fg-secondary">
+          <Checkbox checked={form.is_postable}
+                 onChange={(e) => set({ is_postable: e.target.checked })} />
+          Postable (uncheck = summary/header account)
+        </label>
+        <label className="flex items-center gap-2 text-sm text-fg-secondary">
+          <Checkbox checked={form.is_active}
+                 onChange={(e) => set({ is_active: e.target.checked })} />
+          Active
+        </label>
+
+        {/* NC-parity metadata */}
+        <label className="flex items-center gap-2 text-sm text-fg-secondary">
+          <Checkbox checked={form.quantity_accounting}
+                 onChange={(e) => set({ quantity_accounting: e.target.checked })} />
+          Quantity accounting
+        </label>
+        <label className="text-sm">
+          <span className="mb-1 block text-fg-secondary">Default UoM</span>
+          <Input value={form.default_uom ?? ''} placeholder="e.g. kg"
+                 onChange={(e) => set({ default_uom: e.target.value.trim() || null })} />
+        </label>
+        <label className="text-sm">
+          <span className="mb-1 block text-fg-secondary">Default Currency</span>
+          <Input value={form.default_currency ?? ''} placeholder="(entity default)"
+                 onChange={(e) => set({ default_currency: e.target.value.trim().toUpperCase() || null })} />
+        </label>
+        <label className="text-sm">
+          <span className="mb-1 block text-fg-secondary">Mnemonic</span>
+          <Input value={form.mnemonic ?? ''}
+                 onChange={(e) => set({ mnemonic: e.target.value.trim() || null })} />
+        </label>
+        <label className="text-sm">
+          <span className="mb-1 block text-fg-secondary">Effective From</span>
+          <Input type="date" value={form.effective_from ?? ''}
+                 onChange={(e) => set({ effective_from: e.target.value || null })} />
+        </label>
+        <label className="text-sm">
+          <span className="mb-1 block text-fg-secondary">Cash Flow Category</span>
+          <Input value={form.cash_flow_category ?? ''} placeholder="operating / investing / financing"
+                 onChange={(e) => set({ cash_flow_category: e.target.value.trim() || null })} />
+        </label>
+        <label className="flex items-center gap-2 text-sm text-fg-secondary">
+          <Checkbox checked={form.is_off_balance}
+                 onChange={(e) => set({ is_off_balance: e.target.checked })} />
+          Off-balance-sheet
+        </label>
+      </div>
+
+      <div className="mt-4">
+        <div className="mb-2 text-sm font-medium text-fg-secondary">
+          Auxiliary Dimensions
+          <span className="ml-2 font-normal text-fg-muted">
+            read-only — managed by NC Sync
+          </span>
         </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <label className="text-sm">
-            <span className="mb-1 block text-neutral-600">Code</span>
-            <input value={form.code} disabled={!isNew}
-                   onChange={(e) => set({ code: e.target.value.trim() })}
-                   className={cn(inputCls, 'w-full disabled:bg-neutral-100')} />
-          </label>
-          <label className="text-sm">
-            <span className="mb-1 block text-neutral-600">Parent</span>
-            <input value={form.parent_code ?? ''} placeholder="(top level)"
-                   onChange={(e) => set({ parent_code: e.target.value.trim() || null })}
-                   className={cn(inputCls, 'w-full')} />
-          </label>
-          <label className="col-span-2 text-sm">
-            <span className="mb-1 block text-neutral-600">Name</span>
-            <input value={form.name} onChange={(e) => set({ name: e.target.value })}
-                   className={cn(inputCls, 'w-full')} />
-          </label>
-          <label className="text-sm">
-            <span className="mb-1 block text-neutral-600">Type</span>
-            <select value={form.account_type}
-                    onChange={(e) => set({ account_type: e.target.value })}
-                    className={cn(inputCls, 'w-full')}>
-              {ACCOUNT_TYPES.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
-            </select>
-          </label>
-          <label className="text-sm">
-            <span className="mb-1 block text-neutral-600">Normal Balance</span>
-            <select value={form.normal_balance}
-                    onChange={(e) => set({ normal_balance: e.target.value })}
-                    className={cn(inputCls, 'w-full')}>
-              <option value="debit">Debit</option>
-              <option value="credit">Credit</option>
-            </select>
-          </label>
-          <label className="flex items-center gap-2 text-sm text-neutral-700">
-            <input type="checkbox" checked={form.is_postable}
-                   onChange={(e) => set({ is_postable: e.target.checked })} />
-            Postable (uncheck = summary/header account)
-          </label>
-          <label className="flex items-center gap-2 text-sm text-neutral-700">
-            <input type="checkbox" checked={form.is_active}
-                   onChange={(e) => set({ is_active: e.target.checked })} />
-            Active
-          </label>
-
-          {/* NC-parity metadata */}
-          <label className="flex items-center gap-2 text-sm text-neutral-700">
-            <input type="checkbox" checked={form.quantity_accounting}
-                   onChange={(e) => set({ quantity_accounting: e.target.checked })} />
-            Quantity accounting
-          </label>
-          <label className="text-sm">
-            <span className="mb-1 block text-neutral-600">Default UoM</span>
-            <input value={form.default_uom ?? ''} placeholder="e.g. kg"
-                   onChange={(e) => set({ default_uom: e.target.value.trim() || null })}
-                   className={cn(inputCls, 'w-full')} />
-          </label>
-          <label className="text-sm">
-            <span className="mb-1 block text-neutral-600">Default Currency</span>
-            <input value={form.default_currency ?? ''} placeholder="(entity default)"
-                   onChange={(e) => set({ default_currency: e.target.value.trim().toUpperCase() || null })}
-                   className={cn(inputCls, 'w-full')} />
-          </label>
-          <label className="text-sm">
-            <span className="mb-1 block text-neutral-600">Mnemonic</span>
-            <input value={form.mnemonic ?? ''}
-                   onChange={(e) => set({ mnemonic: e.target.value.trim() || null })}
-                   className={cn(inputCls, 'w-full')} />
-          </label>
-          <label className="text-sm">
-            <span className="mb-1 block text-neutral-600">Effective From</span>
-            <input type="date" value={form.effective_from ?? ''}
-                   onChange={(e) => set({ effective_from: e.target.value || null })}
-                   className={cn(inputCls, 'w-full')} />
-          </label>
-          <label className="text-sm">
-            <span className="mb-1 block text-neutral-600">Cash Flow Category</span>
-            <input value={form.cash_flow_category ?? ''} placeholder="operating / investing / financing"
-                   onChange={(e) => set({ cash_flow_category: e.target.value.trim() || null })}
-                   className={cn(inputCls, 'w-full')} />
-          </label>
-          <label className="flex items-center gap-2 text-sm text-neutral-700">
-            <input type="checkbox" checked={form.is_off_balance}
-                   onChange={(e) => set({ is_off_balance: e.target.checked })} />
-            Off-balance-sheet
-          </label>
-        </div>
-
-        <div className="mt-4">
-          <div className="mb-2 text-sm font-medium text-neutral-700">
-            Auxiliary Dimensions
-            <span className="ml-2 font-normal text-neutral-400">
-              read-only — managed by NC Sync
-            </span>
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            {auxTypes.map((d) => {
-              const state = auxOf(d.code)
-              return (
-                <button key={d.code} type="button" disabled
-                        title="Managed by NC Sync — read-only"
-                        className={cn(
-                          'flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-sm cursor-not-allowed opacity-70',
-                          !state && 'border-neutral-200 text-neutral-500 hover:bg-neutral-50',
-                          state && !state.required && 'border-primary-600/40 bg-primary-50 text-primary-700',
-                          state?.required && 'border-[#085E5E] bg-[#085E5E] text-white',
-                        )}>
-                  <span className="flex items-center gap-1.5">
-                    {state && <Check className="h-3.5 w-3.5" />}
-                    {d.name}
+        <div className="grid grid-cols-2 gap-1.5">
+          {auxTypes.map((d) => {
+            const state = auxOf(d.code)
+            return (
+              // Read-only display (NC Sync owns it), so a plain element, not a disabled button.
+              <div key={d.code} aria-disabled="true"
+                      title="Managed by NC Sync — read-only"
+                      className={cn(
+                        'flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-sm cursor-not-allowed opacity-70',
+                        !state && 'border-line text-fg-muted',
+                        state && !state.required && 'border-accent-line bg-accent-soft text-accent-fg',
+                        state?.required && 'border-accent bg-accent-fill text-fg-on-accent-fill',
+                      )}>
+                <span className="flex items-center gap-1.5">
+                  {state && <Check className="h-3.5 w-3.5" />}
+                  {d.name}
+                </span>
+                {state && (
+                  <span className={cn('text-2xs font-semibold',
+                                      state.required ? 'text-fg-on-accent' : 'text-accent-fg')}>
+                    {state.required ? 'Required' : 'Optional'}
                   </span>
-                  {state && (
-                    <span className={cn('text-[10px] font-semibold uppercase tracking-wide',
-                                        state.required ? 'text-white/90' : 'text-primary-600')}>
-                      {state.required ? 'Required' : 'Optional'}
-                    </span>
-                  )}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        {error && (
-          <div className="mt-3 flex items-center gap-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
-            <AlertCircle className="h-4 w-4" /> {error}
-          </div>
-        )}
-
-        <div className="mt-5 flex justify-end gap-2">
-          <button onClick={onClose} className={secondaryBtn}>Cancel</button>
-          <button onClick={() => save.mutate()}
-                  disabled={save.isPending || !form.code || !form.name}
-                  className={primaryBtn}>
-            {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-            Save
-          </button>
+                )}
+              </div>
+            )
+          })}
         </div>
       </div>
-    </div>
+
+      {error && (
+        <div className="mt-3 flex items-center gap-2 rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-fg">
+          <AlertCircle className="h-4 w-4" /> {error}
+        </div>
+      )}
+    </ShellModal>
   )
 }
 
@@ -284,47 +261,47 @@ function MappingsTab({ accounts, canManage }: { accounts: Account[]; canManage: 
   ]
 
   const acctSelect = (value: string, onChange: (v: string) => void) => (
-    <select value={value} disabled={!canManage} onChange={(e) => onChange(e.target.value)}
-            className={cn(inputCls, 'h-8 py-0 disabled:bg-neutral-50')}>
+    <Select value={value} disabled={!canManage} onChange={(e) => onChange(e.target.value)}
+            selectSize="sm">
       <option value="">— Select account —</option>
       {postable.map((a) => <option key={a.code} value={a.code}>{a.code} {a.name}</option>)}
-    </select>
+    </Select>
   )
 
   return (
     <div className="flex flex-col gap-6">
-      {error && <div className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
+      {error && <div className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-fg">{error}</div>}
       {groups.map(([mtype, title, rows]) => (
-        <div key={mtype} className="rounded-lg border border-neutral-200 bg-white p-4">
-          <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-neutral-500">{title}</h3>
-          {rows.length === 0 && <div className="mb-2 text-sm text-neutral-400">No mappings yet.</div>}
+        <Card inset className="p-4" key={mtype}>
+          <h3 className="mb-3 text-2xs font-semibold text-fg-muted">{title}</h3>
+          {rows.length === 0 && <div className="mb-2 text-sm text-fg-muted">No mappings yet.</div>}
           <div className="flex flex-col gap-2">
             {rows.map((m) => (
               <div key={m.id} className="flex items-center gap-3 text-sm">
-                <span className="inline-flex w-48 items-center rounded-md bg-neutral-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-neutral-700">
+                <Badge size="sm" className="w-48 font-mono">
                   {m.source_code}
-                </span>
-                <span className="text-neutral-400">→</span>
+                </Badge>
+                <span className="text-fg-muted">→</span>
                 {acctSelect(m.account_code, (v) =>
                   v && upsert.mutate({ mtype, src: m.source_code, acct: v }))}
               </div>
             ))}
             {mtype === 'budget_account' && canManage && (
-              <div className="mt-2 flex items-center gap-3 border-t border-neutral-100 pt-3 text-sm">
-                <input value={newSrc} onChange={(e) => setNewSrc(e.target.value)}
+              <div className="mt-2 flex items-center gap-3 border-t border-line-subtle pt-3 text-sm">
+                <Input value={newSrc} onChange={(e) => setNewSrc(e.target.value)}
                        placeholder="Budget account code"
-                       className={cn(inputCls, 'h-8 w-48 py-0')} />
-                <span className="text-neutral-400">→</span>
+                       inputSize="sm" className="w-48" />
+                <span className="text-fg-muted">→</span>
                 {acctSelect(newAcct, setNewAcct)}
-                <button disabled={!newSrc || !newAcct || upsert.isPending}
+                <Button size="md" disabled={!newSrc || !newAcct || upsert.isPending}
                         onClick={() => upsert.mutate({ mtype, src: newSrc, acct: newAcct })}
-                        className={cn(primaryBtn, 'px-2.5 py-1')}>
+                        className={cn('px-2.5 py-1')}>
                   <Plus className="h-4 w-4" /> Add
-                </button>
+                </Button>
               </div>
             )}
           </div>
-        </div>
+        </Card>
       ))}
     </div>
   )
@@ -426,28 +403,26 @@ export default function CoaConfigPage() {
       title="Chart of Accounts"
       subtitle="Accounts, auxiliary dimensions, and account mappings — export/import CSV to manage the chart wholesale"
       headerActions={ncStatus?.configured && ncStatus?.can_sync ? (
-        <button onClick={() => setShowCoaSync(true)}
-                className="flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50">
+        <Button variant="secondary" size="md" onClick={() => setShowCoaSync(true)}
+               >
           <RefreshCw className="h-4 w-4" /> NC Sync
-        </button>
+        </Button>
       ) : undefined}
     >
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-7xl">
         <div className="mb-4 flex items-center gap-2">
           {([['accounts', 'Accounts'], ['mappings', 'Mappings'],
              ['aux', 'Aux Dimensions']] as const).map(([t, label]) => (
-            <button key={t} onClick={() => setTab(t)}
-                    className={cn('rounded-lg px-4 py-2 text-sm font-medium',
-                      tab === t ? 'bg-[#085E5E] text-white'
-                                : 'border border-neutral-300 bg-white text-neutral-600 hover:bg-neutral-50')}>
+            <Button key={t} onClick={() => setTab(t)}
+                    variant={tab === t ? 'primary' : 'secondary'} size="md" aria-pressed={tab === t}>
               {label}
-            </button>
+            </Button>
           ))}
         </div>
 
         {banner && (
           <div className={cn('mb-3 rounded-md px-3 py-2 text-sm',
-            banner.kind === 'err' ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700')}>
+            banner.kind === 'err' ? 'bg-danger-soft text-danger-fg' : 'bg-success-soft text-success-fg')}>
             {banner.text}
           </div>
         )}
@@ -457,136 +432,135 @@ export default function CoaConfigPage() {
           <>
             <div className="mb-3 flex flex-wrap items-center gap-3">
               <div className="relative">
-                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-neutral-400" />
-                <input value={search} onChange={(e) => setSearch(e.target.value)}
+                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-fg-muted" />
+                <Input value={search} onChange={(e) => setSearch(e.target.value)}
                        placeholder="Search code or name"
-                       className={cn(inputCls, 'w-56 pl-8')} />
+                       className="w-56 pl-8" />
               </div>
-              <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}
-                      className={cn(inputCls, 'w-36')}>
+              <Select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}
+                      className="w-36">
                 <option value="">All types</option>
                 {ACCOUNT_TYPES.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
-              </select>
-              <label className="flex items-center gap-1.5 text-sm text-neutral-600">
-                <input type="checkbox" checked={showInactive}
+              </Select>
+              <label className="flex items-center gap-1.5 text-sm text-fg-secondary">
+                <Checkbox checked={showInactive}
                        onChange={(e) => setShowInactive(e.target.checked)} />
                 Include inactive
               </label>
               <div className="ml-auto flex gap-2">
-                <button onClick={onExport} className={secondaryBtn}>
+                <Button variant="secondary" size="md" onClick={onExport}>
                   <Download className="h-4 w-4" /> Export CSV
-                </button>
+                </Button>
                 {canManage && (
                   <>
-                    <input ref={fileInput} type="file" accept=".csv,text/csv" className="hidden"
+                    <FileInput ref={fileInput} accept=".csv,text/csv" className="hidden"
                            onChange={(e) => e.target.files?.[0] && onImportFile(e.target.files[0])} />
-                    <button onClick={() => fileInput.current?.click()} disabled={importBusy}
-                            className={secondaryBtn}>
-                      {importBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                    <Button variant="secondary" size="md" onClick={() => fileInput.current?.click()} disabled={importBusy} loading={importBusy} icon={<Upload className="h-4 w-4" />}>
                       Import CSV
-                    </button>
-                    <button onClick={() => setEditing({ form: EMPTY_FORM, isNew: true })}
-                            className={primaryBtn}>
+                    </Button>
+                    <Button size="md" onClick={() => setEditing({ form: EMPTY_FORM, isNew: true })}
+                            >
                       <Plus className="h-4 w-4" /> New Account
-                    </button>
+                    </Button>
                   </>
                 )}
               </div>
             </div>
 
-            <div className="overflow-hidden rounded-lg border border-neutral-200">
+            <div className="overflow-hidden rounded-lg border border-line">
               {isLoading ? (
-                <div className="py-10 text-center text-sm text-neutral-400">Loading accounts…</div>
+                <div className="py-10 text-center text-sm text-fg-muted">Loading accounts…</div>
               ) : !filtered.length ? (
-                <div className="py-10 text-center text-sm text-neutral-400">
+                <div className="py-10 text-center text-sm text-fg-muted">
                   <BookOpenCheck className="mx-auto mb-2 h-8 w-8" />No matching accounts.
                 </div>
               ) : (
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-neutral-200 bg-neutral-50">
-                      <SortTh label="Code" sortKey="code" sort={acctSort.sort} onSort={acctSort.onSort} className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-neutral-500" />
-                      <SortTh label="Name" sortKey="name" sort={acctSort.sort} onSort={acctSort.onSort} className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-neutral-500" />
-                      <SortTh label="Type" sortKey="type" sort={acctSort.sort} onSort={acctSort.onSort} className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-neutral-500" />
-                      <SortTh label="Balance" sortKey="balance" sort={acctSort.sort} onSort={acctSort.onSort} className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-neutral-500" />
-                      <SortTh label="Aux Dimensions" sortKey="aux" sort={acctSort.sort} onSort={acctSort.onSort} className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-neutral-500" />
-                      <SortTh label="Status" sortKey="status" sort={acctSort.sort} onSort={acctSort.onSort} className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-neutral-500 w-24" />
-                      <th className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-neutral-500 w-24" />
-                    </tr>
-                  </thead>
-                  <tbody>
+                <TableScroll scroll="x" bare>
+                <Table density="compact" fit>
+                  <THead>
+                    <Tr>
+                      <SortTh label="Code" sortKey="code" sort={acctSort.sort} onSort={acctSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+                      <SortTh label="Name" sortKey="name" sort={acctSort.sort} onSort={acctSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+                      <SortTh label="Type" sortKey="type" sort={acctSort.sort} onSort={acctSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+                      <SortTh label="Balance" sortKey="balance" sort={acctSort.sort} onSort={acctSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+                      <SortTh label="Aux Dimensions" sortKey="aux" sort={acctSort.sort} onSort={acctSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+                      <SortTh label="Status" sortKey="status" sort={acctSort.sort} onSort={acctSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted w-24" />
+                      <Th pin="end" className="w-24" />
+                    </Tr>
+                  </THead>
+                  <TBody>
                     {acctSort.rows.map((a, i) => (
-                      <tr key={a.id}
-                          className={cn('border-b border-neutral-100 last:border-b-0',
-                                        i % 2 === 1 ? 'bg-neutral-50' : 'bg-white',
+                      <Tr key={a.id}
+                          className={cn('border-b border-line-subtle last:border-b-0',
+                                        i % 2 === 1 ? 'bg-surface-subtle' : 'bg-surface',
                                         !a.is_active && 'opacity-50')}>
-                        <td className={cn('px-4 py-2.5', a.parent_code && 'pl-8')}>
-                          <span className="inline-flex items-center rounded-md bg-neutral-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-neutral-700">
+                        <Td className={cn('whitespace-nowrap py-2.5', a.parent_code && 'pl-8')}>
+                          <Badge size="sm" className="font-mono">
                             {a.code}
-                          </span>
-                        </td>
-                        <td className={cn('px-4 py-2.5 text-neutral-800', !a.is_postable && 'font-semibold')}>
-                          {a.name}
-                          {!a.is_postable && <span className="ml-2 text-[11px] font-normal text-neutral-400">header</span>}
-                        </td>
-                        <td className="px-4 py-2.5 text-xs text-neutral-600">{TYPE_LABEL[a.account_type]}</td>
-                        <td className="px-4 py-2.5 text-xs text-neutral-600">
+                          </Badge>
+                        </Td>
+                        <Td className={cn('py-2.5 text-fg', !a.is_postable && 'font-semibold')}>
+                          <ClampText className="min-w-40" title={a.name}>
+                            {a.name}
+                            {!a.is_postable && <span className="ml-2 text-2xs font-normal text-fg-muted">header</span>}
+                          </ClampText>
+                        </Td>
+                        <Td className="whitespace-nowrap text-xs text-fg-secondary">{TYPE_LABEL[a.account_type]}</Td>
+                        <Td className="text-xs text-fg-secondary">
                           {a.normal_balance === 'debit' ? 'Dr' : 'Cr'}
-                        </td>
-                        <td className="px-4 py-2.5">
+                        </Td>
+                        <Td>
                           <div className="flex flex-wrap gap-1">
                             {a.aux_dimensions.map((d) => (
-                              <span key={d.code}
-                                    title={d.required ? 'Required on postings' : 'Optional'}
-                                    className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium',
-                                      d.required ? 'bg-[#085E5E] text-white' : 'bg-primary-50 text-primary-700')}>
+                              <Badge key={d.code} size="sm" variant={d.required ? 'solid' : 'accent'}
+                                    title={d.required ? 'Required on postings' : 'Optional'}>
                                 {auxLabel(d.code)}{d.required && '*'}
-                              </span>
+                              </Badge>
                             ))}
                           </div>
-                        </td>
-                        <td className="px-4 py-2.5">
-                          <span className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium',
-                            a.is_active ? 'bg-green-50 text-green-700' : 'bg-neutral-100 text-neutral-500')}>
+                        </Td>
+                        <Td>
+                          <Badge size="sm" variant={a.is_active ? 'success' : 'neutral'}>
                             {a.is_active ? 'Active' : 'Inactive'}
-                          </span>
-                        </td>
-                        <td className="px-4 py-2.5">
+                          </Badge>
+                        </Td>
+                        <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
                           {canManage && (
-                            <div className="flex items-center justify-end gap-1">
+                            <TableActions align="end" className="gap-1">
                               {deleteConfirm === a.code ? (
                                 <>
-                                  <button onClick={() => { deleteMut.mutate(a.code); setDeleteConfirm(null) }}
-                                          className="flex h-7 w-7 items-center justify-center rounded text-red-600 hover:bg-red-50">
+                                  <Button aria-label="Confirm delete" variant="subtle" size="icon-xs" onClick={() => { deleteMut.mutate(a.code); setDeleteConfirm(null) }}
+                                          className="text-danger-fg hover:bg-danger-soft">
                                     <Check className="h-3.5 w-3.5" />
-                                  </button>
-                                  <button onClick={() => setDeleteConfirm(null)}
-                                          className="flex h-7 w-7 items-center justify-center rounded text-neutral-400 hover:bg-neutral-100">
+                                  </Button>
+                                  <Button aria-label="Cancel delete" variant="subtle" size="icon-xs" onClick={() => setDeleteConfirm(null)}
+                                         >
                                     <X className="h-3.5 w-3.5" />
-                                  </button>
+                                  </Button>
                                 </>
                               ) : (
                                 <>
-                                  <button onClick={() => { setEditing({ form: { ...a }, isNew: false }); setDeleteConfirm(null) }}
-                                          className="flex h-7 w-7 items-center justify-center rounded text-neutral-400 hover:bg-primary-50 hover:text-primary-600">
+                                  <Button aria-label="Edit" variant="subtle" size="icon-xs" onClick={() => { setEditing({ form: { ...a }, isNew: false }); setDeleteConfirm(null) }}
+                                         >
                                     <Pencil className="h-3.5 w-3.5" />
-                                  </button>
-                                  <button onClick={() => setDeleteConfirm(a.code)}
+                                  </Button>
+                                  <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" onClick={() => setDeleteConfirm(a.code)}
                                           title="Delete (only if never referenced)"
-                                          className="flex h-7 w-7 items-center justify-center rounded text-neutral-400 hover:bg-red-50 hover:text-red-500">
+                                         >
                                     <Trash2 className="h-3.5 w-3.5" />
-                                  </button>
+                                  </Button>
                                 </>
                               )}
-                            </div>
+                            </TableActions>
                           )}
-                        </td>
-                      </tr>
+                        </Td>
+                      </Tr>
                     ))}
-                  </tbody>
-                </table>
+                  </TBody>
+                </Table>
+                </TableScroll>
               )}
-              <div className="border-t border-neutral-200 bg-neutral-50 px-4 py-2 text-[11px] text-neutral-500">
+              <div className="border-t border-line bg-surface-subtle px-4 py-2 text-2xs text-fg-muted">
                 {filtered.length} of {accounts.length} account{accounts.length !== 1 ? 's' : ''}
               </div>
             </div>
@@ -634,60 +608,61 @@ function AuxTypesTab({ auxTypes, canManage }: { auxTypes: AuxType[]; canManage: 
   })
 
   return (
-    <div className="overflow-hidden rounded-lg border border-neutral-200">
+    <div className="overflow-hidden rounded-lg border border-line">
       {canManage && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-neutral-200 bg-neutral-50 p-3">
-          <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="code (e.g. grant_program)"
-                 className={cn(inputCls, 'w-56')} />
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Display name"
-                 className={cn(inputCls, 'w-64')} />
-          <button disabled={!code.trim() || !name.trim() || create.isPending}
-                  onClick={() => create.mutate()} className={primaryBtn}>
+        <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface-subtle p-3">
+          <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="code (e.g. grant_program)"
+                 className="w-56" />
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Display name"
+                 className="w-64" />
+          <Button size="md" disabled={!code.trim() || !name.trim() || create.isPending}
+                  onClick={() => create.mutate()} >
             <Plus className="h-4 w-4" /> Add Dimension
-          </button>
-          {error && <span className="text-sm text-red-600">{error}</span>}
+          </Button>
+          {error && <span className="text-sm text-danger-fg">{error}</span>}
         </div>
       )}
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b border-neutral-200 bg-neutral-50">
-            <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-neutral-500" />
-            <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-neutral-500" />
-            <SortTh label="Storage" sortKey="storage" sort={sort} onSort={onSort} className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-neutral-500" />
-            <SortTh label="Source" sortKey="source" sort={sort} onSort={onSort} className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-neutral-500" />
-            <SortTh label="Built-in" sortKey="builtin" sort={sort} onSort={onSort} className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-neutral-500" />
-            <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-neutral-500" />
-            <th className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-neutral-500" />
-          </tr>
-        </thead>
-        <tbody>
+      <TableScroll scroll="x" bare>
+      <Table density="compact" fit>
+        <THead>
+          <Tr>
+            <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+            <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+            <SortTh label="Storage" sortKey="storage" sort={sort} onSort={onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+            <SortTh label="Source" sortKey="source" sort={sort} onSort={onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+            <SortTh label="Built-in" sortKey="builtin" sort={sort} onSort={onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+            <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+            <Th pin="end" />
+          </Tr>
+        </THead>
+        <TBody>
           {rows.map((t, i) => (
-            <tr key={t.id} className={cn('border-b border-neutral-100 last:border-0', i % 2 === 1 && 'bg-neutral-50')}>
-              <td className="px-4 py-2.5 font-mono text-[11px]">{t.code}</td>
-              <td className="px-4 py-2.5 text-neutral-800">{t.name}</td>
-              <td className="px-4 py-2.5 text-xs text-neutral-500">
+            <Tr key={t.id} className={cn('border-b border-line-subtle last:border-0', i % 2 === 1 && 'bg-surface-subtle')}>
+              <Td className="whitespace-nowrap font-mono text-2xs">{t.code}</Td>
+              <Td className="text-fg"><ClampText className="min-w-40">{t.name}</ClampText></Td>
+              <Td className="whitespace-nowrap text-xs text-fg-muted">
                 {t.storage === 'column' ? 'spine column' : 'side table'}
-              </td>
-              <td className="px-4 py-2.5 text-xs text-neutral-500">{t.master_source ?? '—'}</td>
-              <td className="px-4 py-2.5 text-xs text-neutral-400">{t.builtin ? 'yes' : ''}</td>
-              <td className="px-4 py-2.5">
-                <span className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium',
-                  t.is_active ? 'bg-green-50 text-green-700' : 'bg-neutral-100 text-neutral-500')}>
+              </Td>
+              <Td className="whitespace-nowrap text-xs text-fg-muted">{t.master_source ?? '—'}</Td>
+              <Td className="text-xs text-fg-muted">{t.builtin ? 'yes' : ''}</Td>
+              <Td>
+                <Badge size="sm" variant={t.is_active ? 'success' : 'neutral'}>
                   {t.is_active ? 'Active' : 'Inactive'}
-                </span>
-              </td>
-              <td className="px-4 py-2.5 text-right">
+                </Badge>
+              </Td>
+              <Td align="right" pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
                 {canManage && !t.builtin && (
-                  <button onClick={() => toggle.mutate(t)}
-                          className="text-xs text-neutral-400 hover:text-[#085E5E]">
+                  <Button variant="subtle" size="xs" onClick={() => toggle.mutate(t)}
+                         >
                     {t.is_active ? 'Deactivate' : 'Activate'}
-                  </button>
+                  </Button>
                 )}
-              </td>
-            </tr>
+              </Td>
+            </Tr>
           ))}
-        </tbody>
-      </table>
+        </TBody>
+      </Table>
+      </TableScroll>
     </div>
   )
 }

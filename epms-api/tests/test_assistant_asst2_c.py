@@ -79,7 +79,8 @@ def test_same_period_last_year_is_one_year_earlier():
     po = REGISTRY["purchase_order"]
     alone = _enforce({"entity": "purchase_order", "metrics": ["amount"],
                       "period": {"calendar": "this_year"}}, "去年同期的采购额是多少？", po)
-    assert alone["period"] == {"calendar": "this_year", "shift_years": -1}
+    # This month to date, a year back, whatever the planner chose (decided 2026-11-25, ISS-0020).
+    assert alone["period"] == {"calendar": "this_month", "shift_years": -1}
     assert cq.calendar_range("this_year", -1, today=TODAY) == (date(2025, 1, 1), date(2025, 10, 23))
     # After "本季度的采购额是多少？" it is the same quarter last year.
     follow = _enforce({"entity": "purchase_order", "metrics": ["amount"],
@@ -228,7 +229,7 @@ async def test_the_conditions_of_the_previous_answer_are_read_back(admin_client,
     body = r.json()
     first, last = cq.calendar_range("this_month", whole=True)
     assert body["kind"] == "conditions" and not calls["narrate"]
-    assert "Payment due date" in body["answer"]
+    assert "Due Date" in body["answer"]      # the column title, as on the Invoices list
     assert f"{fmt_date(first)} – {fmt_date(last)}" in body["answer"]
     assert "不属于 Paid (paid), Cancelled (cancelled)" in body["answer"] or \
         "不属于 paid, cancelled" in body["answer"]

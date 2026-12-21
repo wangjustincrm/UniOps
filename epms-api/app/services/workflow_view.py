@@ -81,6 +81,12 @@ async def resolve(db, scope: dict, doc_type: str, number: str | None,
         return None
     if doc is None:
         return None
+    if doc_type == "pa":
+        # OA's retired Direct PA (no PO, no agreement, source 'oa_direct') is not
+        # EPMS's: the PA pages leave it out (ontology.epms_owned_pa), so does this (ISS-0290).
+        from app.models.pa import EPMS_PO_LESS_SOURCES
+        if doc.po_id is None and doc.agreement_id is None and doc.source not in EPMS_PO_LESS_SOURCES:
+            return None
 
     if doc_type == "pr":
         visible = await is_pr_visible(db, doc.id, scope)

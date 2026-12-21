@@ -8,8 +8,9 @@
  * Designed as a modal-style overlay (caller controls open/close).
  */
 import { useRef, useState } from 'react'
-import { AlertCircle, CheckCircle2, Loader2, RotateCw, X } from 'lucide-react'
+import { AlertCircle, CheckCircle2, RotateCw } from 'lucide-react'
 import SignatureCanvas from 'react-signature-canvas'
+import { Checkbox, Radio, Button, Modal, Spinner } from '@uniops/shell'
 import {
   useHealthQuestions, useSubmitHealthDeclaration,
 } from '@/services/api'
@@ -62,31 +63,42 @@ export function HealthDeclForm({ visitId, visitorId, visitorName, onClose, onSub
   const result = submit.data?.result
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-lg bg-white shadow-xl">
-        {/* Header */}
-        <div className="flex items-start justify-between border-b border-neutral-100 px-5 py-4">
-          <div>
-            <h3 className="text-base font-semibold text-neutral-900">
-              Health declaration{visitorName ? ` — ${visitorName}` : ''}
-            </h3>
-            <p className="mt-0.5 text-xs text-neutral-500">
-              Required before printing a badge for GMP, Laboratory and Entire Plant visits.
-              Ask the visitor each question; mark “Yes” / “No” based on their answer.
-            </p>
-          </div>
-          <button
+    <Modal
+      open
+      onClose={onClose}
+      title={`Health declaration${visitorName ? ` — ${visitorName}` : ''}`}
+      description="Required before printing a badge for GMP, Laboratory and Entire Plant visits."
+      // Closes by Cancel / the close button only (no Escape, no backdrop), as before.
+      closeOnEscape={false}
+      size="full"
+      className="max-w-2xl"
+      bodyClassName="flex min-h-0 flex-col p-0"
+      footer={result ? (
+        <Button size="sm" type="button" onClick={onClose}>
+          Done
+        </Button>
+      ) : (
+        <>
+          <Button variant="secondary" size="sm" type="button"
             onClick={onClose}
-            className="rounded-md p-1 text-neutral-400 hover:bg-neutral-50 hover:text-neutral-600"
-            aria-label="Close"
+            disabled={submit.isPending}
           >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
+            Cancel
+          </Button>
+          <Button size="sm" type="button"
+            onClick={submitForm}
+            disabled={!ready || submit.isPending}
+            loading={submit.isPending}
+            icon={<CheckCircle2 className="h-4 w-4" />}
+          >
+            Submit declaration
+          </Button>
+        </>
+      )}
+    >
         {/* Result banner (only after a submit completes) */}
         {result === 'passed' && (
-          <div className="border-b border-emerald-200 bg-success-50 px-5 py-3 text-sm text-success-600">
+          <div className="border-b border-success-line bg-success-soft px-5 py-3 text-sm text-success-fg">
             <p className="flex items-center gap-1.5 font-medium">
               <CheckCircle2 className="h-4 w-4" />
               Declaration passed — visitor cleared for the scheduled access area.
@@ -94,7 +106,7 @@ export function HealthDeclForm({ visitId, visitorId, visitorName, onClose, onSub
           </div>
         )}
         {result === 'failed' && (
-          <div className="border-b border-red-200 bg-danger-50 px-5 py-3 text-sm text-danger-600">
+          <div className="border-b border-danger-line bg-danger-soft px-5 py-3 text-sm text-danger-fg">
             <p className="flex items-center gap-1.5 font-medium">
               <AlertCircle className="h-4 w-4" />
               Declaration failed — visitor cannot enter GMP, Laboratory or Entire Plant areas today.
@@ -109,27 +121,27 @@ export function HealthDeclForm({ visitId, visitorId, visitorName, onClose, onSub
         {/* Body */}
         <div className="overflow-y-auto px-5 py-4">
           {tplLoading && (
-            <p className="text-sm text-neutral-400">
-              <Loader2 className="inline h-4 w-4 animate-spin" /> Loading questionnaire…
+            <p className="text-sm text-fg-muted">
+              <Spinner className="inline" /> Loading questionnaire…
             </p>
           )}
 
           {!tplLoading && questions.map((q) => (
-            <div key={q.id} className="border-b border-neutral-100 py-3 last:border-b-0">
-              <p className="text-sm text-neutral-800">{q.text}</p>
-              <div className="mt-2 inline-flex rounded-md border border-neutral-200 bg-neutral-50 p-0.5 text-sm">
+            <div key={q.id} className="border-b border-line-subtle py-3 last:border-b-0">
+              <p className="text-sm text-fg">{q.text}</p>
+              <div className="mt-2 inline-flex rounded-md border border-line bg-surface-subtle p-0.5 text-sm">
                 {(['yes', 'no'] as const).map(v => (
                   <label
                     key={v}
                     className={
                       'cursor-pointer rounded px-3 py-1 capitalize transition-colors ' +
                       (answers[q.id] === v
-                        ? 'bg-white shadow-sm text-neutral-900 font-medium'
-                        : 'text-neutral-500 hover:text-neutral-700')
+                        ? 'bg-surface shadow-sm text-fg font-medium'
+                        : 'text-fg-muted hover:text-fg-secondary')
                     }
                   >
-                    <input
-                      type="radio"
+                    <Radio
+                     
                       name={q.id}
                       value={v}
                       checked={answers[q.id] === v}
@@ -145,16 +157,16 @@ export function HealthDeclForm({ visitId, visitorId, visitorName, onClose, onSub
 
           {/* Safety training confirmation */}
           {!tplLoading && (
-            <label className="mt-4 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm">
-              <input
-                type="checkbox"
+            <label className="mt-4 flex items-start gap-2 rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-sm">
+              <Checkbox
+               
                 checked={trainingOK}
                 onChange={(e) => setTrainingOK(e.target.checked)}
                 className="mt-0.5"
               />
               <span>
-                <span className="font-medium text-amber-800">Food-safety briefing confirmed</span>
-                <span className="block text-xs text-amber-700">
+                <span className="font-medium text-warning-fg">Food-safety briefing confirmed</span>
+                <span className="block text-xs text-warning-fg">
                   Visitor has been briefed on gowning, hand-wash, and contamination rules
                   for the food production area (PRD VMS-CI-012).
                 </span>
@@ -165,10 +177,10 @@ export function HealthDeclForm({ visitId, visitorId, visitorName, onClose, onSub
           {/* Signature */}
           {!tplLoading && (
             <div className="mt-4">
-              <p className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
+              <p className="text-xs font-semibold text-fg-muted">
                 Visitor signature
               </p>
-              <div className="mt-1 rounded-md border border-dashed border-neutral-300 bg-neutral-50">
+              <div className="mt-1 rounded-md border border-dashed border-line-strong bg-surface-subtle">
                 <SignatureCanvas
                   ref={sigRef}
                   canvasProps={{
@@ -179,57 +191,24 @@ export function HealthDeclForm({ visitId, visitorId, visitorName, onClose, onSub
                   penColor="#1A2730"
                 />
               </div>
-              <button
+              <Button variant="subtle" size="xs"
                 type="button"
                 onClick={() => sigRef.current?.clear()}
-                className="mt-1.5 inline-flex items-center gap-1 text-xs text-neutral-500 hover:text-neutral-700"
+                className="mt-1.5"
               >
                 <RotateCw className="h-3 w-3" />
                 Clear signature
-              </button>
+              </Button>
             </div>
           )}
 
           {/* Error */}
           {submit.error && !result && (
-            <p className="mt-3 rounded-md bg-danger-50 px-3 py-2 text-xs text-danger-600">
+            <p className="mt-3 rounded-md bg-danger-soft px-3 py-2 text-xs text-danger-fg">
               {submit.error.message}
             </p>
           )}
         </div>
-
-        {/* Footer */}
-        <div className="flex justify-end gap-2 border-t border-neutral-100 px-5 py-3">
-          {result ? (
-            <button
-              onClick={onClose}
-              className="inline-flex items-center gap-1.5 rounded-md bg-primary-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-primary-700"
-            >
-              Done
-            </button>
-          ) : (
-            <>
-              <button
-                onClick={onClose}
-                disabled={submit.isPending}
-                className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={submitForm}
-                disabled={!ready || submit.isPending}
-                className="inline-flex items-center gap-1.5 rounded-md bg-primary-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50"
-              >
-                {submit.isPending
-                  ? <Loader2 className="h-4 w-4 animate-spin" />
-                  : <CheckCircle2 className="h-4 w-4" />}
-                Submit declaration
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-    </div>
+    </Modal>
   )
 }

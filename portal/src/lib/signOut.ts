@@ -1,3 +1,5 @@
+import { loginPathFor } from './returnPath'
+
 /**
  * Portal-side global sign-out.
  *
@@ -8,4 +10,14 @@
 export function globalSignOut(): void {
   localStorage.removeItem('portal-auth')
   window.location.href = '/login'
+}
+
+/**
+ * Sign-out because the session expired (an API answered 401): same as above,
+ * but the sign-in page remembers the page the user was on, so signing in again
+ * returns there instead of Home (ISS-0306, 30/11; see lib/returnPath.ts).
+ */
+export function signOutExpired(): void {
+  localStorage.removeItem('portal-auth')
+  window.location.href = loginPathFor(window.location.pathname + window.location.search)
 }

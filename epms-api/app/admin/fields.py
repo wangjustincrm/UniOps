@@ -48,6 +48,8 @@ class ChildSchema:
     # editor hides "+ Add row"; the server refuses a line without an id).
     allow_add: bool = True
     note: str | None = None                    # footer hint under the editor
+    # Quantities refused below 0, with a message naming the line (GR-L-001).
+    non_negative: tuple[str, ...] = ()
 
     def to_dict(self) -> dict:
         return {

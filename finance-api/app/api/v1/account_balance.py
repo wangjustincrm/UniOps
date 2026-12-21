@@ -119,6 +119,29 @@ async def budget_actual_grid(request: Request, _: CurrentUser,
                                          include_unposted=include_unposted)
 
 
+_EXCEPTION_MISSING = ("cost_center", "budget_account")
+
+
+@router.get("/budget-actual-grid/exception-vouchers")
+async def budget_actual_exception_vouchers(
+        _: CurrentUser, db: AsyncSession = Depends(get_db),
+        period: str = Query(...), account_code: str = Query(...),
+        nc_cc_code: str | None = Query(default=None),
+        income_expense_code: str | None = Query(default=None),
+        missing: str = Query(..., description="comma list: cost_center, budget_account"),
+        include_unposted: bool = Query(default=False)):
+    """Vouchers drill of one Budget Actual Exceptions row (ISS-0402): exactly
+    the lines that make up the row. A parameter left out means the row has no
+    value there (e.g. no NC cost-center code)."""
+    parts = {m.strip() for m in missing.split(",") if m.strip()}
+    if not parts or not parts <= set(_EXCEPTION_MISSING):
+        raise HTTPException(status_code=422, detail=f"bad missing: {missing!r}")
+    return await crud.budget_actual_exception_vouchers(
+        db, period, account_code, nc_cc_code, income_expense_code,
+        tuple(m for m in _EXCEPTION_MISSING if m in parts),
+        include_unposted=include_unposted)
+
+
 @router.get("/budget-actual/lineage")
 async def budget_actual_lineage(_: CurrentUser):
     """The rule behind the NC-posted figures, in words, for the assistant.

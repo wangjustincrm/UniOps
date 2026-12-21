@@ -1,16 +1,34 @@
 area: approval_engine
 label: How approval chains behave
 covers: >
-  Resuming after a return, recalling, the same person on consecutive steps, a vacant post, the System Admin, who may approve/return/reject/cancel, cross-department payments, approving only inside UniOps, approval buttons.
+  Resuming after a return, recalling, editing a workflow while documents are in approval, the same person on consecutive steps, a vacant post, the System Admin, who may approve/return/reject/cancel, cross-department payments, approving only inside UniOps, approval buttons.
 remote: approval-api
 rules:
   - id: approve_only_in_the_system
+    # ISS-0019: asked together with Teams, the reply went on to the PR approval
+    # chain. Code answers it. Only a question about approving there: not one
+    # about an approval notice that did not arrive.
+    said_when:
+      - '(?:在|用|通过|从|直接在)\s*(?:Teams|邮件|邮箱|e-?mail|outlook)(?:(?!收|通知|提醒|看|消息|没|[，。？?]).){0,8}(?:审批|批准|批吗|批一|审核|退回|拒绝|驳回)(?!的?(?:通知|邮件|提醒|消息|任务|请求|人|流程))'
+      - '(?:Teams|邮件|邮箱)\s*(?:里|中|上)?\s*(?:怎么|如何|能不能|能否|可不可以|可否|可以|能)\s*(?:直接)?(?:审批|批准|审核|批)(?!的?(?:通知|邮件|提醒|消息|任务|请求|人|流程))'
+      - '(?:回复|回)\s*(?:这封|审批|通知|提醒)?\s*(?:邮件|e-?mail).{0,6}(?:审批|批准|审核|批)(?!的?(?:通知|邮件|提醒|消息|任务|请求|人|流程))'
+      - '\b(?:approve|approving|reject|rejecting)\b(?:(?!notif|\bsen[dt]\b|receiv|\btold\b|inform|template|[,;?.]).){0,30}\b(?:in|from|via|through|by|on|with|using)\s+(?:replying\s+to\s+)?(?:(?:the|a|an|my)\s+)?(?:\w+\s+)?(?:Teams|e-?mails?|outlook)\b'
+      - '\b(?:reply|replying)\s+(?:to\s+)?(?:(?:the|a|an)\s+)?(?:\w+\s+){0,2}e-?mails?\b.{0,20}\b(?:approve|approving|reject)'
+    says:
+      en: >
+        Approving, returning and rejecting are done only in UniOps itself, from
+        the task in the Task Inbox or on the document's page. Teams and email
+        only tell you that something is waiting: the button on the Teams card
+        opens the document, and a reply to a notification email does nothing.
+      zh: >
+        审批、退回和拒绝只能在 UniOps 系统里做：在 Task Inbox 的任务里，或者在单据页面上。Teams 和邮件只是
+        通知你有单据在等：Teams 卡片上的按钮只是打开这张单据，回复通知邮件不会有任何作用。
     asked_as:
       - can I approve in Teams
       - can I approve by replying to the email
       - 能在 Teams 里或者回复邮件来审批吗
     answer: >
-      No. Approving, returning and rejecting are done only in UniOps itself —
+      Approving, returning and rejecting are done only in UniOps itself —
       from the task in the Task Inbox or on the document's page. Email and
       Teams messages only tell you that something is waiting: the Teams card's
       one button opens the document in EPMS, and replying to a notification
@@ -93,14 +111,19 @@ verdicts:
     asks:
       - [第一审批人, 第一个审批人, 第一步审批人, 第一步的审批人, 第一级审批人, 第一步审批, 第一个审批步骤,
          首个审批人, 第一位审批人, first approver, step-1 approver, step 1 approver,
-         first step's approver, approver of the first step, approver for the first step]
-      - [提交, submit, submitted, submitting]
-      - [自己, 本人, 我, myself, i, i'm, own]
+         first step's approver, approver of the first step, approver for the first step,
+         approver at the first step, approver on the first step, approver in the first step,
+         first step approver, first-step approver, first approval step, approver at step 1, approver on step 1,
+         approver of step 1, approver for step 1, first-level approver, first level approver, the first to approve]
+      - [提交, submit, submitted, submitting, submits, submission, raise, raised, raises]
+      - [自己, 本人, 我, 申请人, myself, i, i'm, own, me, my, requester, they, themselves]
       # Asks whether they approve it ("审批人" alone is in the first group):
       # "我是第一审批人，提交后会收到邮件吗？" does not (round 2 fix, 2026-11-11).
       - [再批, 自己批, 要批, 还批, 需要批, 批吗, 批一次, 批这一步, 再审批, 自己审批, 还要审批, 需要审批,
          要审批, 审批吗, 自动通过, 自动批, 跳过, approve, approves, approving, approval, auto-approve,
          auto-approved, skip, skipped]
+    # Asked how to approve in Teams or by email: the pinned Teams answer (found 26/11).
+    unless: [哪些, 多少, 几张, 列出, how many, list, show me, which, teams, email, e-mail, 邮件]
     says:
       en: >
         Yes. The same-approver skip does not happen at submission: a requester
@@ -112,6 +135,14 @@ verdicts:
         需要。提交时不会做"同一审批人自动通过"：申请人自己就是第一步的审批人时，提交后仍要在
         Task Inbox 或单据页面上自己批这一步。批完以后，如果他本人还持有下一步，下一步才会自动通过，
         记为 "Auto-approved (same approver holds both roles)"。
+    drops:
+      # The next step is approved automatically, and so on: that stands.
+      - '^(?!.*(?:下一步|后续|第二步|接下来|之后的|后面的|代理|退回|已经批|不会|重复)).*(?:不需要|不用|无需|不必).{0,10}(?:批准|批|审批)'
+      - '^(?!.*(?:下一步|后续|第二步|后面的|不会|不做)).*(?:第一步|这一步|该步|你的).{0,12}(?:会)?(?:被)?(?:系统)?自动(?:批准|通过|跳过)'
+      - '^(?!.*(?:下一步|后续|第二步|后面的|不会|不做)).*自动(?:批准|通过|跳过).{0,6}(?:第一步|这一步|该步)'
+      - '^(?!.*(?:next step|following step|second step|again|delegat|return)).*\b(?:not|n.t|no) need to (?:approve|do)'
+      - '^(?!.*(?:next step|following step|second step|\bnot\b|n.t\b|never)).*\b(?:first step|step 1|that step|your step)\b.{0,30}\b(?:auto|automatically)\b.{0,12}\b(?:approved|skipped)'
+      - '^(?!.*(?:next step|following step|second step|\bnot\b|n.t\b|never)).*\bautomatically (?:approves?|skips?)\b.{0,16}\b(?:first step|step 1|your step)'
     test:
       - "approval-api/tests/test_engine_rules.py::test_no_same_approver_skip_at_submission"
       - "approval-api/tests/test_engine_same_approver_skip.py::test_second_step_auto_skips_for_non_first_post_holder"

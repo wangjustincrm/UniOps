@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { useReplaceTab } from '@uniops/shell'
+import { useReplaceTab, FormField, Input, Section, Select, Textarea, Button, Card, cardClass } from '@uniops/shell'
 import { vmsRoutes } from '@/app/routes'
-import { AlertCircle, Loader2 } from 'lucide-react'
+import { AlertCircle } from 'lucide-react'
 import { VisitorSearch } from '@/components/VisitorSearch'
 import { HostSearch } from '@/components/HostSearch'
 import { PpeRequestForm } from '@/components/PpeRequestForm'
+import { ppeItemsFor } from '@/lib/ppe'
 import { PURPOSES, areaRequirementText, zoneOptions } from '@/lib/visitOptions'
 import {
   useAreaRules,
@@ -19,6 +20,7 @@ import {
 } from '@/services/api'
 import { localToday } from '@/lib/utils'
 import { plantWallClockToISO } from '@/lib/plantTime'
+import { cn } from '@/lib/utils'
 
 /** Build a UserBrief for the currently logged-in user from the persisted
  * auth store (vms-auth) or the SSO handoff blob (portal-auth). Returns
@@ -92,51 +94,51 @@ function InlineNewVisitorForm({
   // New-Visit <form>, and HTML forbids nested forms (the inner one is
   // silently dropped, sending the Enter / Save click to the outer form).
   return (
-    <div className="space-y-3 rounded-md border border-neutral-200 bg-white p-3">
-      <p className="text-xs font-medium text-neutral-700">Register a new visitor</p>
+    <Card inset className="space-y-3 p-3">
+      <p className="text-xs font-medium text-fg-secondary">Register a new visitor</p>
       <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-        <Field label="First name *">
-          <input value={first} onChange={(e) => setFirst(e.target.value)} className={inputCls} />
-        </Field>
-        <Field label="Last name *">
-          <input value={last} onChange={(e) => setLast(e.target.value)} className={inputCls} />
-        </Field>
-        <Field label="Company (optional)">
-          <input value={company} onChange={(e) => setCo(e.target.value)} className={inputCls} />
-        </Field>
-        <Field label="Phone (optional)">
-          <input value={phone} onChange={(e) => setPhone(e.target.value)} className={inputCls} />
-        </Field>
-        <Field label="Email (optional)">
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} />
-        </Field>
-        <Field label="Visitor type">
-          <select value={type} onChange={(e) => setType(e.target.value as VisitorType)} className={inputCls}>
+        <FormField label="First name *">
+          <Input value={first} onChange={(e) => setFirst(e.target.value)} />
+        </FormField>
+        <FormField label="Last name *">
+          <Input value={last} onChange={(e) => setLast(e.target.value)} />
+        </FormField>
+        <FormField label="Company (optional)">
+          <Input value={company} onChange={(e) => setCo(e.target.value)} />
+        </FormField>
+        <FormField label="Phone (optional)">
+          <Input value={phone} onChange={(e) => setPhone(e.target.value)} />
+        </FormField>
+        <FormField label="Email (optional)">
+          <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </FormField>
+        <FormField label="Visitor type">
+          <Select value={type} onChange={(e) => setType(e.target.value as VisitorType)} className="w-full">
             {VISITOR_TYPES.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
-        </Field>
+          </Select>
+        </FormField>
       </div>
       {error && (
-        <p className="flex items-center gap-1 text-xs text-danger-600">
+        <p className="flex items-center gap-1 text-xs text-danger-fg">
           <AlertCircle className="h-3 w-3" />
           {error.message}
         </p>
       )}
       <div className="flex justify-end gap-2 pt-1">
-        <button type="button" onClick={onCancel} className="rounded-md border border-neutral-300 px-3 py-1.5 text-xs">
+        <Button variant="secondary" size="xs" type="button" onClick={onCancel}>
           Cancel
-        </button>
-        <button
+        </Button>
+        <Button size="xs"
           type="button"
           onClick={submit}
           disabled={!ok || isPending}
-          className="inline-flex items-center gap-1 rounded-md bg-primary-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-primary-700 disabled:opacity-50"
+         
+          loading={isPending}
         >
-          {isPending && <Loader2 className="h-3 w-3 animate-spin" />}
           Save visitor
-        </button>
+        </Button>
       </div>
-    </div>
+    </Card>
   )
 }
 
@@ -178,10 +180,11 @@ export default function VisitCreatePage() {
     const departureIso = departureTime
       ? plantWallClockToISO(visitDate, departureTime)
       : null
+    const companionIds = additionalVisitors.map((v) => v.id)
     mutate(
       {
         visitor_id: visitor.id,
-        additional_visitor_ids: additionalVisitors.map((v) => v.id),
+        additional_visitor_ids: companionIds,
         host_id: host.id,
         visit_date: visitDate,
         planned_arrival: arrivalIso,
@@ -189,7 +192,10 @@ export default function VisitCreatePage() {
         visit_purpose: purpose,
         access_area: area,
         notes: notes.trim() || null,
-        ppe_requested: ppeRequest,
+        ppe_requested: ppeRequest && {
+          ...ppeRequest,
+          items: ppeItemsFor(ppeRequest, [visitor.id, ...companionIds]),
+        },
       },
       { onSuccess: (visit) => replaceTab(`/${visit.id}`) },
     )
@@ -197,12 +203,12 @@ export default function VisitCreatePage() {
 
   return (
     <div className="max-w-3xl">
-      <h1 className="text-2xl font-bold text-neutral-900">New Visit</h1>
-      <p className="mt-1 text-sm text-neutral-500">
+      <h1 className="text-2xl font-semibold text-fg">New Visit</h1>
+      <p className="mt-1 text-sm text-fg-muted">
         Pre-register a visitor — you'll print the badge (and check them in) when they arrive.
       </p>
 
-      <form onSubmit={submit} className="mt-6 space-y-6 rounded-lg border border-neutral-200 bg-white p-5">
+      <form onSubmit={submit} className={cn(cardClass({ inset: true }), 'mt-6 space-y-6 p-5')}>
         {/* Visitor — primary + companions (each gets their own badge at print time) */}
         <Section title={additionalVisitors.length > 0 ? `Visitors (${additionalVisitors.length + 1})` : 'Visitor'}>
           {showNewVisitor
@@ -231,34 +237,34 @@ export default function VisitCreatePage() {
         {/* Schedule */}
         <Section title="Schedule">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-            <Field label="Date">
-              <input type="date" value={visitDate} onChange={(e) => setVisitDate(e.target.value)} className={inputCls} />
-            </Field>
-            <Field label="Planned arrival">
-              <input type="time" value={arrivalTime} onChange={(e) => setArrivalTime(e.target.value)} className={inputCls} />
-            </Field>
-            <Field label="Planned departure">
-              <input type="time" value={departureTime} onChange={(e) => setDepartureTime(e.target.value)} className={inputCls} />
-            </Field>
+            <FormField label="Date">
+              <Input type="date" value={visitDate} onChange={(e) => setVisitDate(e.target.value)} />
+            </FormField>
+            <FormField label="Planned arrival">
+              <Input type="time" value={arrivalTime} onChange={(e) => setArrivalTime(e.target.value)} />
+            </FormField>
+            <FormField label="Planned departure">
+              <Input type="time" value={departureTime} onChange={(e) => setDepartureTime(e.target.value)} />
+            </FormField>
           </div>
         </Section>
 
         {/* Purpose + area */}
         <Section title="Purpose & access">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <Field label="Visit purpose">
-              <select value={purpose} onChange={(e) => setPurpose(e.target.value as VisitPurpose)} className={inputCls}>
+            <FormField label="Visit purpose">
+              <Select value={purpose} onChange={(e) => setPurpose(e.target.value as VisitPurpose)} className="w-full">
                 {PURPOSES.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
-            </Field>
-            <Field label="Access zone">
-              <select value={area} onChange={(e) => setArea(e.target.value as AccessArea)} className={inputCls}>
+              </Select>
+            </FormField>
+            <FormField label="Access zone">
+              <Select value={area} onChange={(e) => setArea(e.target.value as AccessArea)} className="w-full">
                 {zones.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
-            </Field>
+              </Select>
+            </FormField>
           </div>
           {areaHint && (
-            <p className="mt-2 flex items-start gap-1.5 text-xs text-amber-700">
+            <p className="mt-2 flex items-start gap-1.5 text-xs text-warning-fg">
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               {areaHint}
             </p>
@@ -276,38 +282,38 @@ export default function VisitCreatePage() {
 
         {/* Notes */}
         <Section title="Notes">
-          <textarea
+          <Textarea
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             rows={3}
-            className={inputCls + ' resize-y'}
+            className="resize-y"
             placeholder="Anything the front desk should know…"
           />
         </Section>
 
         {error && (
-          <div className="flex items-center gap-2 rounded-md border border-red-200 bg-danger-50 px-3 py-2 text-sm text-danger-600">
+          <div className="flex items-center gap-2 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
             <AlertCircle className="h-4 w-4" />
             {error.message}
           </div>
         )}
 
         <div className="flex justify-end gap-2 pt-2">
-          <button
+          <Button variant="secondary" size="md"
             type="button"
             onClick={() => replaceTab('/')}
-            className="rounded-md border border-neutral-300 px-4 py-2 text-sm"
+           
           >
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button size="md"
             type="submit"
             disabled={!isReady || isPending}
-            className="inline-flex items-center gap-1.5 rounded-md bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50"
+           
+            loading={isPending}
           >
-            {isPending && <Loader2 className="h-4 w-4 animate-spin" />}
             Create visit
-          </button>
+          </Button>
         </div>
       </form>
     </div>
@@ -316,23 +322,3 @@ export default function VisitCreatePage() {
 
 // ── Bits ────────────────────────────────────────────────────────────────────-
 
-const inputCls =
-  'w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500'
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="block">
-      <span className="block text-sm font-medium text-neutral-700">{label}</span>
-      <div className="mt-1">{children}</div>
-    </label>
-  )
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section>
-      <h2 className="mb-2 text-sm font-semibold uppercase tracking-wider text-neutral-500">{title}</h2>
-      {children}
-    </section>
-  )
-}

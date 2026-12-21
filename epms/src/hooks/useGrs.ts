@@ -53,6 +53,27 @@ export function usePoOpenQuantities(poId: string) {
   })
 }
 
+// The POs the current user may record a receipt for, and one of them with its
+// lines (ISS-0358). Not cached as fresh: a PO issued elsewhere in the session
+// invalidates only 'pos'.
+export function useReceivablePos(enabled = true) {
+  return useQuery({
+    queryKey: ['grs', 'receivable-pos'],
+    queryFn: () => grService.receivablePos(),
+    enabled,
+  })
+}
+
+export function useReceivablePo(poId: string) {
+  return useQuery({
+    queryKey: ['grs', 'receivable-pos', poId],
+    queryFn: () => grService.receivablePo(poId),
+    enabled: Boolean(poId),
+    // A refusal (403 / 404 / 409) is the answer, not a glitch to retry.
+    retry: (count, err) => count < 1 && !(err as { status?: number }).status,
+  })
+}
+
 export function useGr(id: string) {
   return useQuery({
     queryKey: ['grs', id],

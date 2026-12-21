@@ -328,6 +328,19 @@ def _line_total(qty, unit_price) -> Decimal:
     return (Decimal(str(qty)) * Decimal(str(unit_price))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+def _refuse_negative_qty(child, line_no: int, item: dict) -> None:
+    """ISS-0381: the quantities the document's own page refuses below 0."""
+    for name in child.non_negative:
+        value = item.get(name)
+        if value in (None, ""):
+            continue
+        qty = Decimal(str(value))
+        if qty.is_nan() or qty < 0:
+            label = next((f.label for f in child.fields if f.name == name), None) or name
+            what = f" ({item['description']})" if item.get("description") else ""
+            raise ValueError(f"Line {line_no}{what}: {label} must be 0 or more")
+
+
 async def _apply_line_items(db, spec, row, items: list[dict]):
     """Diff the submitted line-item array against DB rows: update (has id), insert
     (no id), delete (existing id absent). line_total is recomputed server-side.
@@ -349,6 +362,7 @@ async def _apply_line_items(db, spec, row, items: list[dict]):
         qty = item.get(child.qty_field); price = item.get(child.price_field)
         if qty in (None, "") or price in (None, ""):
             raise ValueError("Each line item needs a quantity and unit price")
+        _refuse_negative_qty(child, idx + 1, item)
         payload = {}
         for k, v in item.items():
             if k not in editable or k == "line_total":

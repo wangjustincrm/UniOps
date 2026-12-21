@@ -29,7 +29,7 @@ from app.services import remittance_template as tpl
 
 
 def _token(role="finance_manager"):
-    return jwt.encode({"sub": str(uuid.uuid4()), "role": role,
+    return jwt.encode({"type": "access", "sub": str(uuid.uuid4()), "role": role,
                        "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                       settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
 
@@ -376,6 +376,24 @@ async def test_prepayment_without_po_uses_bare_label(db_session):
     g = (await rem.build_groups(db_session, [rec]))[0]
     assert g.block_reasons == []
     assert g.lines[0].vendor_ref == "Prepayment"
+
+
+async def test_deposit_prepayment_uses_agreement_number(db_session):
+    """A OneTime (Deposit) agreement's deposit PA: no PO, no invoice."""
+    bp = await _vendor(db_session, remit="remit@acme.test")
+    pa = _pa(bp.id, "400000.00", invoice_ids=[])
+    pa.pa_type = "prepayment"
+    pa.agreement_id = uuid.uuid4()
+    pa.agreement_number = "AGR-202611-0007"
+    db_session.add(pa)
+    await db_session.flush()
+    rec = _record(pa)
+    db_session.add(rec)
+    await db_session.flush()
+
+    g = (await rem.build_groups(db_session, [rec]))[0]
+    assert g.block_reasons == []
+    assert g.lines[0].vendor_ref == "Deposit - AGR-202611-0007"
 
 
 async def test_prepayment_with_invoice_keeps_invoice_number(db_session):
@@ -1900,7 +1918,7 @@ async def test_ap_clerk_as_an_additional_role_may_send_remittance(client, db_ses
     db_session.add(batch)
     await db_session.flush()
 
-    token = jwt.encode({"sub": str(user_id), "role": "requester",
+    token = jwt.encode({"type": "access", "sub": str(user_id), "role": "requester",
                         "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                        settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     r = await client.get(f"/finance/v1/payments/batches/{batch.id}/remittance/preview",
@@ -1916,7 +1934,7 @@ async def test_system_admin_as_an_additional_role_may_not_send_remittance(client
     await db_session.execute(sa.text(
         "INSERT INTO user_roles (user_id, role_code) VALUES (:u, 'system_admin')"),
         {"u": str(user_id)})
-    token = jwt.encode({"sub": str(user_id), "role": "requester",
+    token = jwt.encode({"type": "access", "sub": str(user_id), "role": "requester",
                         "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                        settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     r = await client.post("/finance/v1/payments/remittance/selection/preview",

@@ -15,8 +15,8 @@
 import { useState } from 'react'
 import { Eye, EyeOff, KeyRound, CheckCircle2 } from 'lucide-react'
 import { epmsApi } from '@/lib/api'
-import { cn } from '@/lib/utils'
 
+import { Input, Button } from '@uniops/shell'
 export function PwdField({
   label, value, onChange, show, onToggle, error, placeholder, autoFocus = false,
 }: {
@@ -25,25 +25,22 @@ export function PwdField({
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <label className="text-xs font-medium text-neutral-700">{label} <span className="text-red-500">*</span></label>
+      <label className="text-xs font-medium text-fg-secondary">{label} <span className="text-danger-fg">*</span></label>
       <div className="relative">
-        <input
+        <Input
           type={show ? 'text' : 'password'}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className={cn(
-            'h-10 w-full rounded-lg border bg-white px-3 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 transition-colors',
-            error ? 'border-red-500' : 'border-neutral-300',
-          )}
+          error={!!error} className="pr-10"
           placeholder={placeholder}
           autoFocus={autoFocus}
         />
-        <button type="button" onClick={onToggle}
-          className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600">
+        <Button variant="subtle" size="icon-xs" type="button" onClick={onToggle}
+          className="absolute right-1.5 top-1/2 -translate-y-1/2">
           {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-        </button>
+        </Button>
       </div>
-      {error && <p className="text-xs text-red-600">{error}</p>}
+      {error && <p className="text-xs text-danger-fg">{error}</p>}
     </div>
   )
 }
@@ -95,10 +92,10 @@ export function ChangePasswordForm({ onSuccess, onCancel }: {
   if (success) {
     return (
       <div className="flex flex-col items-center gap-3 py-6 text-center">
-        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-green-50">
-          <CheckCircle2 className="h-6 w-6 text-green-600" />
+        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-success-soft">
+          <CheckCircle2 className="h-6 w-6 text-success-fg" />
         </div>
-        <p className="text-sm font-medium text-neutral-900">Password changed successfully</p>
+        <p className="text-sm font-medium text-fg">Password changed successfully</p>
       </div>
     )
   }
@@ -119,16 +116,16 @@ export function ChangePasswordForm({ onSuccess, onCancel }: {
         error={errors.confirmPwd} placeholder="Re-enter new password" />
       <div className="flex justify-end gap-2 pt-1">
         {onCancel && (
-          <button onClick={onCancel}
-            className="rounded-lg px-3 py-2 text-sm font-medium text-neutral-600 hover:bg-neutral-100">
+          <Button variant="subtle" size="xs" onClick={onCancel}
+            className="text-sm">
             Cancel
-          </button>
+          </Button>
         )}
-        <button onClick={handleSubmit} disabled={submitting}
-          className="flex items-center gap-1.5 rounded-lg bg-primary-600 px-3 py-2 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50">
+        <Button size="md" onClick={handleSubmit} disabled={submitting}
+         >
           <KeyRound className="h-3.5 w-3.5" />
           {submitting ? 'Saving…' : 'Change Password'}
-        </button>
+        </Button>
       </div>
     </>
   )

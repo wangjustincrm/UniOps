@@ -1,0 +1,945 @@
+area: oa
+label: OA — expense claims, mileage and travel
+covers: >
+  Expense claims (General Expense, Mileage, Travel Expense, custom forms) and
+  Travel Applications in OA: what each needs, receipts and attachments,
+  currency, meal limits, budget warnings, editing, returning, deleting,
+  approving, reminders, who sees a claim, payment.
+
+# ISS-0213. These cards are what the Assistant says to an OA question, in OA
+# or in the Portal. app/services/oa_guide.py routes an OA question here in
+# code, before the planner, and picks the card(s) that answer it by `match`
+# (regular expressions, case-insensitive). A picked card is the reply, written
+# by code: the model neither chooses nor words it, so it cannot turn into a
+# PR / PO / PA answer or into "expense claims are not part of EPMS".
+#
+# `title` names the card when no card matched and the reply lists what can be
+# answered. `fallback` is said instead of a derived card whose settings could
+# not be read (never a remembered number).
+#
+# `title_zh`, `answer_zh`, `fallback_zh` are the same in Chinese, sentence by
+# sentence: a Chinese question is answered with them and nothing is translated
+# (ISS-0262, ISS-0285, ISS-0213). Change both languages together. A setting that
+# is words has a `_zh` value.
+#
+# An `answer` never begins with Yes or No: it is said to questions of other
+# shapes too (ISS-0262). Where a question does ask for one, `opens` prints it:
+# the first whose `when` matches the sentence that asks (and `unless` does not),
+# in front of this card when it is the first said. `match_last` patterns count
+# only when no card's `match` does.
+#
+# Every card is held to the code that does it by tests/test_oa_rules.py, which
+# reads expense-api, approval-api and the OA pages (skipped when those trees
+# are not mounted).
+rules:
+  - id: oa_mileage_needs_no_receipt
+    title: Receipts on a Mileage Claim
+    title_zh: 里程报销单要不要收据
+    asked_as:
+      - Do I need a receipt for a mileage claim?
+      - 报里程需要收据吗？
+    match:
+      - '(mileage|里程|\bmil\b).*(receipt|attach|invoice|收据|附件|发票|票据)'
+      - '(receipt|attach|收据|附件|发票|票据).*(mileage|里程|\bmil\b)'
+    answer: >
+      A Mileage Claim needs no receipt or attachment to be submitted: the
+      trip log (date, from, to, purpose, one-way distance, round trip) is the
+      claim, and each trip's amount is the distance × the policy rate per km,
+      doubled for a round trip. Only General Expense and Travel Expense claims
+      need an attachment before Submit.
+    answer_zh: >
+      里程报销单（Mileage Claim）提交时不需要收据，也不需要附件：行程记录（日期、出发地、目的地、事由、
+      单程公里数、是否往返）就是报销内容，每段行程的金额 = 公里数 × 政策规定的每公里单价，往返加倍。
+      只有一般费用报销单（General Expense）和差旅报销单（Travel Expense）在点 Submit 之前需要附件。
+    opens:
+      - when: '^(can|may|could)\b.*without|(没有|不(放|附|交|带|传|用)).*(能|可以)|(能|可以).*(没有|不(放|附|交|带|传))'
+        en: "Yes."
+        zh: "可以。"
+      - when: '^(do|does|must|should)\b.*\b(need|have to|must|require)|^(is|are)\b.*\b(needed|required|necessary|mandatory)|需要|要.{0,4}(收据|附件|发票|票据)|必须'
+        en: "No."
+        zh: "不需要。"
+    provenance: pinned
+    enforced_in: "expense-api app/api/v1/expenses.py expense_action (attachment gate for EXP / TRV only); app/crud/expense.py _compute_totals_mil; PRD OA MIL-007, ATT-OA-004"
+    test:
+      - "tests/test_oa_rules.py::test_only_general_and_travel_expense_need_an_attachment"
+
+  - id: oa_travel_expense_needs_an_approved_travel_application
+    title: Travel Expense needs an approved Travel Application
+    title_zh: 差旅报销单必须有已批准的出差申请
+    asked_as:
+      - Can I claim travel expenses without a Travel Application?
+      - 没有出差申请能报差旅费吗？
+      - 报差旅必须先有出差申请吗？
+    match:
+      - 'without (an? )?(approved )?(travel (application|request)|tra\b)'
+      - 'no (approved )?(travel (application|request)|tra\b)'
+      - '(need|require|must).*(travel (application|request)|\btra\b)'
+      - '(travel (application|request)|\btra\b).*(need|require|must|first|before)'
+      - 'before (my |the |its |an? )?(travel (application|request)|tra\b)'
+      - '没有.*出差申请|无出差申请|出差申请.*(必须|需要|先)|(必须|需要|先).*出差申请'
+    # Any trip: only when no other card answers. It put this card in front of
+    # the currency one (ISS-0262, "I paid in USD on a business trip").
+    match_last:
+      - '\b(on|during|for) (a|my|the|this) (business )?trip\b'
+    answer: >
+      A Travel Expense claim must be raised against a Travel Application
+      that is approved and lists the claimant as a traveller — the server
+      refuses one with no Travel Application, with one that is not approved,
+      or with one that does not list the claimant, and checks again if the
+      Travel Application is changed when the claim is edited. The Travel
+      Application is not only for tracking: get it approved first, then raise
+      the Travel Expense claim against it.
+    answer_zh: >
+      差旅报销单（Travel Expense）必须挂在一张出差申请（Travel Application）下：这张申请要已经批准，而且出行人
+      名单里有报销人。没有出差申请、出差申请还没批准，或者名单里没有报销人，服务器都会拒绝；编辑报销单时如果
+      换了出差申请，会再检查一次。出差申请不只是用来登记的：先把它批下来，再建差旅报销单。
+    opens:
+      # Without one → No. Is one needed → Yes: the other way round (ISS-0262).
+      - when: '\b(without|no)\b.*(travel (application|request)|\btra\b)|(没有|无|不(建|填|交|提|做|走|写)).{0,10}出差申请'
+        # A Mileage Claim or a General Expense needs none (OA TRV-GATE-001): no No.
+        unless: '^(do|does|must|should|is|are)\b.*\b(need|required|must)|mileage|general expense|里程|一般费用|一般报销'
+        en: "No."
+        zh: "不能。"
+      - when: '^(do|does|must|should)\b.*\b(need|have|get|require|raise|submit)\b.{0,30}(travel (application|request)|\btra\b)|^(is|are)\b.*(travel (application|request)|\btra\b)\s+(needed|required|necessary|mandatory)\s*(\?|$|for|before|when|if|to (claim|file|raise|submit|make|create|get)\b)|(必须|需要|一定要|要不要|需不需要|是否要|得)\s*(先)?.{0,8}出差申请(单)?\s*(吗|么|[？?]|$)'
+        unless: 'mileage|general expense|里程|一般费用|一般报销|\b(each|every|another|new|second|separate)\b|每|再|新的|另|附件|收据|receipt|attach'
+        en: "Yes."
+        zh: "需要。"
+    provenance: pinned
+    enforced_in: "expense-api app/api/v1/expenses.py _require_trv_application (create_expense, update_expense); PRD OA TRV-GATE-001, TRV-GATE-003"
+    test:
+      - "tests/test_oa_rules.py::test_a_travel_expense_needs_an_approved_travel_application_listing_the_claimant"
+
+  - id: oa_travel_application_picker
+    title: Which Travel Applications a Travel Expense can use
+    title_zh: 差旅报销单能选哪些出差申请
+    asked_as:
+      - Why can't I see my Travel Application when I create a Travel Expense?
+      - 建差旅报销时为什么看不到我的出差申请？
+    match:
+      - "(can'?t|cannot|don'?t|do not|not)( i| we)? (see|find).*(travel application|\\btra\\b)"
+      - '(travel application|\btra\b).*(not|n''t) (show|appear|listed|there|in the list)'
+      - '(看不到|找不到|没有显示).*出差申请|出差申请.*(看不到|找不到|不显示)'
+    answer: >
+      The Travel Application picker on a new Travel Expense claim offers only
+      Travel Applications that are approved and on which you are a listed
+      traveller or the applicant. One still in draft, submitted or in review,
+      one that was returned or rejected, and one that does not list you are
+      not offered. Choosing one fills in the destination, dates and purpose.
+      When none qualifies the form says a Travel Application has to be
+      approved first. When a claim is edited, the picker always offers the
+      Travel Application the claim is already linked to — also to a System
+      Admin or Finance Manager editing someone else's claim — so it can be
+      saved without changing it; a different one has to qualify again.
+    answer_zh: >
+      新建差旅报销单时，出差申请的选择框只列出已批准、并且你是其中的出行人或申请人的出差申请。还是草稿、已提交、
+      审批中的，被退回或被拒绝的，以及没有列出你的，都不会出现。选中一张会带出目的地、日期和事由。一张都没有时，
+      表单会提示要先有一张出差申请获批。编辑报销单时，选择框总会列出这张报销单已经关联的出差申请（系统管理员或
+      财务经理编辑别人的报销单时也一样），所以不改它也能保存；换成另一张则要重新符合条件。
+    provenance: pinned
+    enforced_in: "expense-api app/crud/expense.py list_eligible_travel_apps (GET /travel-applications/eligible); oa/src/pages/expenses/TrvCreatePage.tsx; PRD OA TRV-GATE-002"
+    test:
+      - "tests/test_oa_rules.py::test_the_travel_application_picker_offers_approved_ones_the_user_is_on"
+
+  - id: oa_one_travel_application_several_claims
+    title: One Travel Application, several claims
+    title_zh: 一张出差申请对应多张报销单
+    asked_as:
+      - Can I use one Travel Application for several claims?
+      - 一张出差申请能报多张单吗？
+    match:
+      - '(one|same|single) (travel application|\btra\b).*(several|multiple|more than one|many|two|other)'
+      - '(several|multiple|many|two|more than one) (travel expense )?claims.*(one|same|single) (travel application|\btra\b)'
+      - '(一张|同一张|同一个).*出差申请.*(多|几)'
+    answer: >
+      One approved Travel Application can support several Travel Expense
+      claims. Each claim is for one traveller listed on it and is paid to that
+      traveller.
+    answer_zh: >
+      一张已批准的出差申请可以对应多张差旅报销单。每张差旅报销单只属于出差申请上的一位出行人，款也付给这位出行人。
+    opens:
+      - when: '^(can|may|could|is it possible|does)\b.*(one|same|single)\b.*(several|multiple|more than one|many|two|other)|(能|可以|可不可以|能不能).*(多|几|两)'
+        unless: '(several|multiple|many|two|more than one).*(one|same|single) claim|同一张(报销|单)'
+        en: "Yes."
+        zh: "可以。"
+    provenance: pinned
+    enforced_in: "expense-api app/api/v1/expenses.py _require_trv_application (no limit on claims per Travel Application); PRD OA §3"
+    test:
+      - "tests/test_oa_rules.py::test_a_travel_expense_needs_an_approved_travel_application_listing_the_claimant"
+
+  - id: oa_travelling_together
+    title: Colleagues travelling together
+    title_zh: 同事一起出差谁来报
+    asked_as:
+      - Several colleagues are travelling together. Who claims?
+      - 同事一起出差谁来报销？
+    match:
+      - '(colleague|together|group|several (people|of us)|team|travell?ers).*(travel|trip|claim)'
+      - '(travel|trip).*(together|colleague|with others)'
+      - '一起出差|同事.*(出差|报销)|谁来报'
+      - 'claim for (a|another|someone|my)'
+    answer: >
+      Put everyone on one Travel Application: its Travellers list names each
+      member of staff (external companions go in Remarks). Once it is
+      approved, each traveller's costs go on a Travel Expense claim of their
+      own, paid to that traveller. The traveller files it, or the person who
+      applied files it for them by choosing the traveller under "Claim for";
+      both can then see, edit and submit it. A listed traveller can file only
+      for themselves.
+    answer_zh: >
+      把所有人写在同一张出差申请上：出行人（Travellers）名单列出每位员工（公司外的同行人写在 Remarks 里）。
+      批准以后，每位出行人的费用各用自己的一张差旅报销单来报，款付给这位出行人。可以由出行人自己建，也可以由
+      申请人代建（在 Claim for 里选这位出行人）；两个人之后都能查看、编辑和提交这张报销单。名单上的出行人只能
+      为自己建。
+    provenance: pinned
+    enforced_in: "expense-api app/api/v1/expenses.py create_expense (claim_for / _require_trv_application), _can_view_claim (is_preparer); PRD OA TRV-GATE-004, §3.1"
+    test:
+      - "tests/test_oa_rules.py::test_a_travel_expense_needs_an_approved_travel_application_listing_the_claimant"
+
+  - id: oa_returned_claim
+    title: A returned claim
+    title_zh: 被退回的报销单
+    asked_as:
+      - My claim was returned. What should I do?
+      - 我的报销单被退回了怎么办？
+    match:
+      - '\breturned\b'
+      - 'sent (it )?back'
+      - '被退回|退回了|退回来'
+    answer: >
+      Open the claim (the OA Task Inbox lists it as Revise Expense), press
+      Edit, change what the approver asked for — their comment is on the
+      Approval Timeline — press Save Changes, then Submit. Saving alone leaves
+      it Returned. Once resubmitted, approval resumes at the step that
+      returned it: the approvals given before that stand and are not asked for
+      again.
+    answer_zh: >
+      打开这张报销单（OA 的 Task Inbox 里显示为 Revise Expense），点 Edit，按审批人的要求修改（意见在 Approval
+      Timeline 里），点 Save Changes，再点 Submit。只保存、不提交，状态仍是 Returned。重新提交后，从退回它的
+      那一步继续审批：之前已经给出的批准保留，不用再批一次。
+    provenance: pinned
+    enforced_in: "oa/src/pages/expenses/ExpenseDetailPage.tsx (Edit and Submit on a returned claim); approval-api engine resume at the returning step; PRD OA WF-RET-001…003"
+    test:
+      - "tests/test_oa_rules.py::test_a_returned_claim_offers_edit_and_submit"
+
+  - id: oa_return_versus_reject
+    title: Return or Reject
+    title_zh: Return 和 Reject 的区别
+    asked_as:
+      - What is the difference between Return and Reject?
+      - 退回和拒绝有什么区别？
+    match:
+      - 'return.*reject|reject.*return'
+      - '退回.*拒绝|拒绝.*退回'
+    answer: >
+      Return sends the claim back to the claimant to change and submit again;
+      approval then resumes at the step that returned it. Reject ends it: the
+      claim becomes Rejected, which is final — it cannot be edited or
+      submitted again.
+    answer_zh: >
+      Return（退回）把报销单退给报销人修改后重新提交，审批从退回它的那一步继续。Reject（拒绝）就结束了：
+      报销单变成 Rejected，这是最终状态，不能再编辑，也不能再提交。
+    provenance: pinned
+    enforced_in: "approval-api app/crud/engine.py (return → returned, reject → rejected; valid_submit draft / returned only); PRD OA §7.2"
+    test:
+      - "tests/test_oa_rules.py::test_a_rejected_claim_cannot_be_edited_or_submitted"
+
+  - id: oa_rejected_claim
+    title: A rejected claim
+    title_zh: 被拒绝的报销单
+    asked_as:
+      - My claim was rejected. What now?
+      - 报销单被拒绝了怎么办？
+    match:
+      - '\brejected\b'
+      - '被拒|拒绝了'
+    answer: >
+      A rejected claim is final: it has no Edit or Submit and cannot be
+      reopened. The approver's reason is on its Approval Timeline. If the
+      expense should still be claimed, raise a new claim for it.
+    answer_zh: >
+      被拒绝（Rejected）的报销单是最终状态：没有 Edit 和 Submit，也不能重新打开。审批人的理由在它的 Approval
+      Timeline 里。如果这笔费用还要报，请新建一张报销单。
+    provenance: pinned
+    enforced_in: "approval-api app/crud/engine.py _expense_meta (valid_submit draft / returned); expense-api app/crud/expense.py update_claim (draft / returned only); PRD OA §7.2"
+    test:
+      - "tests/test_oa_rules.py::test_a_rejected_claim_cannot_be_edited_or_submitted"
+
+  - id: oa_only_travel_applications_are_deleted
+    title: Deleting a claim
+    title_zh: 删除报销单
+    asked_as:
+      - Can I delete a draft expense claim?
+      - 能删除报销草稿吗？
+    match:
+      - '\b(delete|discard|cancel)\b'
+      - 'remove (my |a |the |this )?(draft|claim)'
+      - '删除|删掉|作废|取消'
+    answer: >
+      Only a Travel Application can be deleted — by its applicant or a System
+      Admin, while it is draft, returned, submitted or in review, from the
+      Travel Applications list or its page; an approved one cannot be.
+      General Expense, Mileage, Travel Expense and custom-form claims cannot
+      be deleted. A draft or returned one you no longer need can be withdrawn
+      by its creator or a System Admin with Withdraw, in the list or on its
+      page: the claim stays in the list as Cancelled, and that is final.
+    answer_zh: >
+      只有出差申请可以删除：申请人本人或系统管理员，在它是草稿（Draft）、已退回（Returned）、已提交（Submitted）
+      或审批中（In Review）时，可以在 Travel Applications 列表或它的页面上删除；已批准的不能删除。一般费用、
+      里程、差旅报销单和自定义表单都不能删除。不再需要的草稿（Draft）或已退回（Returned）的报销单，创建人或
+      系统管理员可以在列表或它的页面上点 Withdraw 作废：报销单以 Cancelled 状态留在列表里，不能再恢复。
+    provenance: pinned
+    enforced_in: "expense-api app/api/v1/expenses.py can_delete_claim / delete_travel_application (TRA only, _DELETABLE_STATUSES), can_cancel_claim (draft / returned, not TRA); oa/src/pages ExpenseListPage, ExpenseDetailPage (Withdraw); PRD OA TRA-005, TRA-006"
+    test:
+      - "tests/test_oa_rules.py::test_only_an_unapproved_travel_application_can_be_deleted"
+      - "tests/test_oa_rules.py::test_oa_pages_offer_withdraw_but_no_recall"
+
+  - id: oa_meal_limits
+    title: Meals over the limit
+    title_zh: 餐费超过上限
+    asked_as:
+      - What happens if my meal is over the limit?
+      - 餐费超标怎么办？
+    match:
+      - '\b(meals?|breakfast|lunch|dinner|incidentals?|per[ -]?diem)\b'
+      - 'over (the )?limit'
+      - '餐|超标|限额'
+    answer: >
+      Meal limits apply to Travel Expense claims, per line: breakfast
+      {breakfast}, lunch {lunch}, dinner {dinner} and incidentals {incidental}
+      CAD (Expense Config). A single-day line above its limit is not refused:
+      it shows "Over limit" and the claim is flagged Over Budget, and it still
+      goes through its normal approval chain — no extra approval step is added
+      today, although the form says Finance Manager approval will be
+      required. On a date-range line the daily rate may not exceed the limit:
+      saving is refused. General Expense claims have no meal limits.
+    fallback: >
+      Meal limits apply to Travel Expense claims, per line, as set in Expense
+      Config (the current figures could not be read just now). A single-day
+      line above its limit is not refused: it shows "Over limit" and the claim
+      is flagged Over Budget, and it still goes through its normal approval
+      chain — no extra approval step is added today. On a date-range line the
+      daily rate may not exceed the limit: saving is refused. General Expense
+      claims have no meal limits.
+    answer_zh: >
+      餐费上限只用于差旅报销单，按行计算：早餐 {breakfast}、午餐 {lunch}、晚餐 {dinner}、杂费（Incidental）
+      {incidental} 加元（在 Expense Config 设置）。单日的行超过上限不会被拒绝：这一行显示 Over limit，报销单
+      标记为 Over Budget，仍按正常的审批流程走——目前不会多加审批步骤，虽然表单上写着需要 Finance Manager
+      审批。日期范围的行，每日单价不能超过上限，否则不能保存。一般费用报销单没有餐费上限。
+    fallback_zh: >
+      餐费上限只用于差旅报销单，按行计算，在 Expense Config 设置（现在的数字暂时读不到）。单日的行超过上限
+      不会被拒绝：这一行显示 Over limit，报销单标记为 Over Budget，仍按正常的审批流程走——目前不会多加审批
+      步骤。日期范围的行，每日单价不能超过上限，否则不能保存。一般费用报销单没有餐费上限。
+    provenance: derived
+    derive: oa_policy
+    enforced_in: "expense-api app/crud/expense.py _trv_over_meal_limit (flag), _check_trv_lines (date-range cap), _meal_limits (expense_policy_config); approval-api engine adds over-budget steps to PRs only; PRD OA §4.3, §4.4, OI-01"
+    test:
+      - "tests/test_oa_rules.py::test_meal_limits_flag_single_day_lines_and_refuse_date_range_lines"
+      - "tests/test_oa_rules.py::test_oa_policy_is_read_from_the_policy_row"
+
+  - id: oa_submit_needs_an_attachment
+    title: Why Submit is grey
+    title_zh: Submit 按钮为什么是灰的
+    asked_as:
+      - Why is the Submit button grey?
+      - 为什么 Submit 按钮是灰的？
+    match:
+      - '\b(grey|gray|greyed|grayed|disabled)\b'
+      - "(can'?t|cannot) (click|press|use) (the )?submit"
+      - '灰|按不了|点不了|点不动'
+    answer: >
+      On a General Expense or Travel Expense claim, Submit stays disabled until
+      the claim has at least one attachment — the page says "At least one
+      receipt attachment is required before this claim can be submitted".
+      Attach the receipt (a receipt picked with Scan on a line is attached
+      when the claim is saved), then Submit. A Travel Expense claim whose
+      lines are all date-range lines, a Mileage Claim, a Travel Application
+      and a custom form need no attachment.
+    answer_zh: >
+      一般费用报销单和差旅报销单至少要有一个附件，Submit 才能点；没有时页面会提示 "At least one receipt
+      attachment is required before this claim can be submitted"。先附上收据（在某一行用 Scan 选的收据，保存
+      报销单时会自动附上），再点 Submit。所有行都是日期范围行的差旅报销单、里程报销单、出差申请和自定义表单
+      不需要附件。
+    provenance: pinned
+    enforced_in: "oa/src/pages/expenses/ExpenseDetailPage.tsx missingAttachment (Submit disabled); expense-api app/api/v1/expenses.py expense_action (409 without an attachment); PRD OA §7.3, ATT-OA-004"
+    test:
+      - "tests/test_oa_rules.py::test_only_general_and_travel_expense_need_an_attachment"
+
+  - id: oa_who_pays_a_claim
+    title: Who pays a claim
+    title_zh: 谁付报销款
+    asked_as:
+      - Who can pay a claim?
+      - 谁能付报销款？
+    match:
+      - 'who (can |will |does )?(pay|process)'
+      - '(pay|paying|pays) (the |my |a |this )?(claim|expense|reimbursement)'
+      - 'mark as processed'
+      - '谁(来|能|可以)?(付|支付|打款)'
+    answer: >
+      An approved claim (not a Travel Application) is paid by a Payment
+      Officer, Finance Manager or Finance BP — as their main or an additional
+      role — or a System Admin, with Mark as Processed on the claim (choosing
+      the bank account or card it is paid from), or from Finance payment
+      batches. An AP Clerk can see approved claims but cannot pay them.
+      Payment Applications belong to Procurement and play no part in paying a
+      claim.
+    answer_zh: >
+      已批准的报销单（出差申请除外）由付款专员（Payment Officer）、财务经理（Finance Manager）或财务BP（Finance BP）
+      付款，主角色或附加角色都可以；系统管理员也可以。做法是在报销单上点 Mark as Processed（选择从哪个银行账户
+      或卡付），或者在 Finance 的付款批次里付。应付会计（AP Clerk）能看到已批准的报销单，但不能付款。付款申请
+      （Payment Application）属于采购，和付报销款无关。
+    provenance: pinned
+    enforced_in: "expense-api app/api/v1/expenses.py _PAY_PRIMARY / _PAY_ASSIGNED (get_claim_permissions can_pay), record_payment; PRD OA §7.3, PAY-002"
+    test:
+      - "tests/test_oa_rules.py::test_who_may_pay_a_claim"
+
+  - id: oa_when_am_i_paid
+    title: When a claim is paid
+    title_zh: 报销款什么时候付
+    asked_as:
+      - When will I get paid? How do I know?
+      - 什么时候能收到报销款？
+    match:
+      - 'when .*(get|be|am|is) (paid|reimbursed)'
+      - '(paid|reimbursed) yet'
+      - 'how .*know.*paid'
+      - '收到钱|到账|什么时候.*(付|报销|打款)'
+    answer: >
+      After the last approval the claim is Approved and a Process
+      Reimbursement task goes to the Finance BP pool. When Finance pays it the
+      claim's status becomes Paid and the payment appears on its Approval
+      Timeline — the Paid tab of the Expense Claims list shows it too. The
+      system sets no payment date in advance.
+    answer_zh: >
+      最后一步批准后，报销单变成 Approved，财务BP（Finance BP）组会收到一个 Process Reimbursement 任务。财务
+      付款后，报销单的状态变成 Paid，付款记录出现在它的 Approval Timeline 里，Expense Claims 列表的 Paid 页签
+      也能看到。系统不会事先定好付款日期。
+    provenance: pinned
+    enforced_in: "approval-api app/crud/engine.py _post_approve_exp (Process Reimbursement task); expense-api record_payment → finance-api payment executor (status paid); PRD OA PAY-001, PAY-003, §7.2"
+    test:
+      - "tests/test_oa_rules.py::test_approval_raises_the_reimbursement_task_and_payment_marks_paid"
+
+  - id: oa_send_reminder
+    title: Send reminder
+    title_zh: Send reminder（催办提醒）
+    asked_as:
+      - How do I send a reminder to my approver?
+      - 怎么催报销审批？
+    match:
+      - '\b(remind|reminder|chase|nudge)\b'
+      - '催'
+    answer: >
+      On a submitted or in-review claim, Approval Status shows "Send reminder"
+      under the pending step. It always sends an email to whoever holds that
+      step — to their delegate if they are away: the email setting of that
+      task makes no difference. It says who it reached. Anyone who can open the
+      claim may use it. It is refused, with the reason shown, when the claim is
+      not waiting for approval, nobody can be reached, or a reminder for that
+      step went out in the last {hours} hours.
+    fallback: >
+      On a submitted or in-review claim, Approval Status shows "Send reminder"
+      under the pending step. It always sends an email to whoever holds that
+      step — to their delegate if they are away: the email setting of that
+      task makes no difference. It says who it reached. It is refused, with
+      the reason shown, when the claim is not waiting for approval, nobody can
+      be reached, or a reminder for that step went out recently.
+    answer_zh: >
+      已提交（Submitted）或审批中（In Review）的报销单，在 Approval Status 里、待审批（Pending）的那一步下面有
+      Send reminder 按钮。它总会给这一步的审批人发一封邮件（审批人不在时发给他的代理人），不管这类任务的邮件设置
+      是什么，并显示提醒了谁。能打开这张报销单的人都可以用。以下情况会被拒绝，并显示原因：报销单不在等待审批，
+      没有人可以提醒，或者这一步在过去 {hours} 小时内已经发过提醒。
+    fallback_zh: >
+      已提交（Submitted）或审批中（In Review）的报销单，在 Approval Status 里、待审批（Pending）的那一步下面有
+      Send reminder 按钮。它总会给这一步的审批人发一封邮件（审批人不在时发给他的代理人），不管这类任务的邮件设置
+      是什么，并显示提醒了谁。以下情况会被拒绝，并显示原因：报销单不在等待审批，没有人可以提醒，或者这一步不久前
+      已经发过提醒。
+    provenance: derived
+    derive: oa_reminder
+    enforced_in: "expense-api POST /expenses/{id}/remind → epms-api app/api/v1/expense_reminders.py → app/services/manual_reminder.py remind_document (COOLDOWN_HOURS); oa/src/pages/expenses/ExpenseDetailPage.tsx; PRD OA WF-REM-001, WF-REM-002"
+    test:
+      - "tests/test_oa_rules.py::test_oa_reminder_uses_the_shared_cooldown"
+
+  - id: oa_how_to_submit_general_expense
+    title: Submitting a General Expense claim
+    title_zh: 怎么提交一般费用报销单
+    asked_as:
+      - How do I submit a General Expense claim?
+      - 怎么提交一般报销？
+    match:
+      - 'how (do|can|to|should) .*(submit|create|raise|file|make|start) .*(general expense|expense claim|a claim|claim)'
+      - '(submit|create|raise|file) (a |an |my )?general expense'
+      - '怎么.*(提交|报销|填)'
+    answer: >
+      In OA go to Expense Claims → New Claim → General Expense. Fill in the
+      submission date, the currency (CAD or USD) and the purpose; add up to
+      20 lines, each with date, description, budget account, net amount and tax
+      code (the total is net + tax); attach the receipts (Scan on a line reads
+      a receipt and attaches it when you save). Save, then Submit — the
+      comment you type appears on the Approval Timeline, and the claim goes to
+      its approval chain.
+    answer_zh: >
+      在 OA 里点 Expense Claims → New Claim → General Expense。填写提交日期、币种（CAD 或 USD）和用途；最多加
+      20 行，每行填日期、说明、预算科目、税前金额（Net）和税码（Total = Net + Tax）；附上收据（行上的 Scan 会
+      读取收据，保存时自动附上）。先保存，再点 Submit：提交时写的备注会显示在 Approval Timeline 里，报销单进入
+      它的审批流程。
+    provenance: pinned
+    enforced_in: "oa/src/pages/expenses/ExpenseCreatePage.tsx (CAD / USD, up to 20 lines); expense-api app/schemas/expense.py (Total = Net + Tax), expense_action attachment gate; PRD OA §2"
+    test:
+      - "tests/test_oa_rules.py::test_general_expense_currency_lines_and_totals"
+
+  - id: oa_over_budget_is_a_warning
+    title: Claims over budget
+    title_zh: 报销超预算
+    asked_as:
+      - Can I submit a claim if it is over the budget?
+      - 超预算能提交报销吗？
+    match:
+      - 'budget'
+      - '预算'
+    answer: >
+      On a General Expense claim the budget-account picker shows each
+      account's available balance, and a banner warns when this claim would
+      take an account below zero — a warning only: Submit is not blocked, no
+      extra approval step is added, and nothing is reserved against the budget
+      when the claim is submitted or approved. Travel Expense and Mileage
+      pickers show account names only. The over-budget modes of purchase
+      requests do not apply to claims.
+    answer_zh: >
+      一般费用报销单的预算科目选择框会显示每个科目的可用余额；如果这张报销单会让某个科目低于零，会出现一条提示——
+      只是提醒：Submit 不会被拦，不会多加审批步骤，提交或批准时也不会占用预算。差旅报销单和里程报销单的选择框只
+      显示科目名称。请购单的超预算模式不适用于报销单。
+    opens:
+      - when: '^(can|may|could|am i able)\b.*\b(submit|claim|file|raise|send)\b.*(over|exceed|above|beyond|not enough|no budget)|超.{0,4}预算.*(能|可以).{0,8}(提交|报|交)|(能|可以).{0,8}(提交|报|交).*超.{0,4}预算'
+        en: "Yes."
+        zh: "可以。"
+    provenance: pinned
+    enforced_in: "oa/src/pages/expenses/ExpenseCreatePage.tsx (banner only); approval-api app/crud/engine.py (over-budget steps for doc_type pr only); PRD OA §2.2, BUD-OA-002, BUD-OA-003, OI-01"
+    test:
+      - "tests/test_oa_rules.py::test_over_budget_steps_are_for_purchase_requests_only"
+
+  - id: oa_currency
+    title: Currency of a claim
+    title_zh: 报销的币种
+    asked_as:
+      - Can I claim in USD?
+      - 报销能用美元吗？
+      - I paid in USD on a trip. How do I claim?
+    match:
+      - '\b(usd|us dollars?|currency|currencies|foreign|cad|exchange rate)\b'
+      - '美元|币种|外币|汇率|加元'
+    answer: >
+      A General Expense claim can be in CAD or USD — you choose the currency
+      on the claim. A Travel Expense claim is in CAD only: convert
+      foreign-currency receipts (USD paid on a trip, for example) to CAD
+      yourself before entering them — the system holds no exchange rate and
+      refuses any other currency. A Mileage Claim is in CAD.
+    answer_zh: >
+      一般费用报销单可以用 CAD 或 USD，币种在报销单上选。差旅报销单只能用 CAD：外币收据（例如出差时付的美元）
+      要自己先换算成 CAD 再填，系统里没有汇率，其他币种会被拒绝。里程报销单用 CAD。
+    provenance: pinned
+    enforced_in: "oa/src/pages/expenses/ExpenseCreatePage.tsx (CAD / USD), TrvCreatePage.tsx and MilCreatePage.tsx (CAD); expense-api app/crud/expense.py _check_trv_lines (CAD only); PRD OA §2.1, TRV-006"
+    test:
+      - "tests/test_oa_rules.py::test_general_expense_currency_lines_and_totals"
+
+  - id: oa_claimant_never_approves
+    title: Approving your own claim
+    title_zh: 审批自己的单子
+    asked_as:
+      - Can I approve my own claim?
+      - 我是部门经理，提交的差旅报销要自己批吗？
+    match:
+      - 'approve (my|his|her|their|your)? ?own'
+      - 'own (claim|travel application|expense)'
+      - '(also|am|is) (the )?(first )?approver'
+      - '(i am|i''m|as) (a |the )?(department manager|dept manager|manager|gm|general manager|finance bp|finance manager|director)'
+      - '批自己|自己.*(审批|批)|(我是|作为).*(经理|审批人|GM)'
+    answer: >
+      Nobody approves their own claim or Travel Application, a System
+      Admin included: OA never offers Approve, Return or Reject to the
+      claimant. When the claimant is the only one who holds a step — a
+      Department Manager's own claim at the Department Manager step, for
+      example — that step is skipped and the claim goes straight on to the
+      next step; Approval Status shows it approved with no name and the
+      timeline shows "System". This applies when the claim is submitted,
+      resubmitted, or reaches that step later. A step that someone else also
+      holds stays with them. If every step would be the claimant's, Submit is
+      refused and an administrator has to change the approval workflow.
+    answer_zh: >
+      任何人都不能审批自己的报销单或出差申请，系统管理员也不例外：OA 不会给报销人本人显示 Approve、Return 或
+      Reject。如果某一步只有报销人本人持有（例如部门经理自己的报销单走到部门经理这一步），这一步会被跳过，单子
+      直接进入下一步；Approval Status 里这一步显示为已批准、没有姓名，Timeline 里显示 "System"。提交时、重新
+      提交时，或者之后才走到这一步时，都是这样。如果这一步还有别人持有，就由那个人审批，不会跳过。如果每一步都
+      只有报销人本人持有，Submit 会被拒绝，要由管理员修改审批流程。
+    opens:
+      - when: '^(can|may|could|do|does|should|am|is|will|must)\b.*\bapprov\w*\b.*\b(own|myself|themselves|himself|herself)\b|(能|可以|能不能|可不可以).{0,8}(批|审批).{0,4}自己|自己.{0,4}(能|可以).{0,6}(批|审批)|(能|可以).{0,4}自己.{0,4}(批|审批)'
+        unless: '\b(someone|anyone|else|others?|my (manager|boss|delegate|colleague))\b|别人|其他人|同事|代理|要自己|还要|需要'
+        en: "No."
+        zh: "不能。"
+      # Their own claim only: a manager does approve a subordinate's (found 26/11).
+      - when: '(要|需要|(?<!费)用|得).{0,6}(自己|本人|亲自).{0,6}(批|审批)|(自己|本人)的.{0,12}(要|需要|(?<!费)用|得).{0,6}(批|审批)'
+        unless: '别人|其他人|同事|代理|下属|员工'
+        en: "No."
+        zh: "不用。"
+    provenance: pinned
+    enforced_in: "approval-api app/crud/engine.py _claimant_step_skip, submission_landing, MSG_CLAIMANT_HOLDS_EVERY_STEP, CLAIMANT_SKIP_REASON (also on advance); expense-api get_claim_permissions (can_approve false for the owner); PRD OA §7.1 WF-SELF-001…003, §7.3"
+    test:
+      - "tests/test_oa_rules.py::test_the_claimant_never_approves_and_their_only_step_is_skipped"
+      - "approval-api/tests/test_engine_claimant_skip.py::test_dept_manager_own_tra_goes_to_finance_manager"
+      - "approval-api/tests/test_engine_claimant_skip.py::test_later_step_held_by_claimant_is_skipped_after_approval"
+      - "approval-api/tests/test_engine_claimant_skip.py::test_step_with_another_holder_is_not_skipped"
+      - "approval-api/tests/test_engine_claimant_skip.py::test_claimant_holding_every_step_is_refused"
+
+  - id: oa_same_approver_next_step
+    title: One approver on two steps
+    title_zh: 同一个人审批两步
+    asked_as:
+      - A Department Manager who is also the GM — do they approve both steps?
+      - 部门经理同时是 GM，要批两次吗？
+    match:
+      - 'both (steps|roles)|two steps|twice|same (person|approver)'
+      - '(also|is) (the )?(gm|general manager|finance manager|finance bp|director)'
+      - '两步|两次|同一个人|同时是'
+    answer: >
+      When an approver approves a step and also holds the next step, the next
+      step is approved automatically and recorded as "Auto-approved (same
+      approver holds both roles)" — a Department Manager who is also the GM
+      approves once. Steps that do not apply to the claim, such as a Director
+      step in a department without a Director, are skipped. So not every step
+      always runs.
+    answer_zh: >
+      一个审批人批准了一步，如果他也持有下一步，下一步会自动批准，记录为 "Auto-approved (same approver holds
+      both roles)"——例如部门经理同时是总经理（GM），只批一次。不适用于这张报销单的步骤会被跳过，例如部门没有
+      总监（Director）时的总监步骤。所以并不是每一步都一定会走。
+    provenance: pinned
+    enforced_in: "approval-api app/crud/engine.py execute_action approve (same-approver auto-skip, _step_skip); PRD OA §7.1, EPMS §3.3.5"
+    test:
+      - "tests/test_oa_rules.py::test_the_same_approver_is_auto_approved_on_the_next_step"
+      - "approval-api/tests/test_engine_same_approver_skip.py::test_second_step_auto_skips_for_non_first_post_holder"
+
+  - id: oa_no_recall
+    title: Taking back a submitted claim
+    title_zh: 提交后撤回
+    asked_as:
+      - Can I take back a claim I have submitted?
+      - 提交后能撤回吗？
+      - Can the applicant recall a Travel Application?
+    match:
+      - '\b(recall|withdraw|undo|unsubmit)\b'
+      - 'take (it |my claim |the claim )?back|pull (it )?back'
+      - '撤回|收回|撤销'
+    answer: >
+      OA has no Recall button: once a claim or Travel Application is
+      submitted, its claimant cannot take it back. The approver it is waiting
+      on can Return it, which sends it back to you to Edit and Submit again;
+      approval then resumes at that step. A Travel Application that is not yet
+      approved can instead be deleted by its applicant. Any other claim that
+      is still a draft, or was returned, has a Withdraw button for its
+      creator: it ends the claim as Cancelled, for good.
+    answer_zh: >
+      OA 没有 Recall 按钮：报销单或出差申请一旦提交，报销人自己不能撤回。正在等待审批的那位审批人可以
+      点 Return 退回给你，你 Edit 以后再 Submit，审批从那一步继续。还没批准的出差申请，也可以由申请人直接删除。
+      其他报销单还是草稿（Draft）或已退回（Returned）时，创建人可以点 Withdraw：报销单变成 Cancelled，不能再恢复。
+    opens:
+      # A draft or returned claim can be withdrawn, so "No" is only for a
+      # submitted one.
+      - when: '^(can|may|could|is it possible)\b.*(\b(recall|undo|unsubmit|take|pull)\b|\bwithdraw\b.*submi|submi.*\bwithdraw\b)|^(?=.*提交).*(能|可以|能不能|可不可以|是否).{0,12}(撤回|收回|撤销)'
+        unless: '\b(draft|returned|not (yet )?submitted|before)\b|草稿|退回|未提交|没提交|还没有?提交|提交(之)?前'
+        en: "No."
+        zh: "不能。"
+    provenance: pinned
+    enforced_in: "oa/src/pages (no recall action; Withdraw where expense-api can_cancel_claim allows it); approval-api supports recall but OA does not offer it; PRD OA §7.3, OI-08"
+    test:
+      - "tests/test_oa_rules.py::test_oa_pages_offer_withdraw_but_no_recall"
+
+  - id: oa_edit_only_draft_or_returned
+    title: Editing after Submit
+    title_zh: 提交后修改
+    asked_as:
+      - Can I edit my claim after submitting it?
+      - 提交后还能修改吗？
+    match:
+      - '(edit|change|modify|correct|update|fix)\b.*(after|once) .*(submit|approv)'
+      - 'submitted.*(edit|change|modify|correct)'
+      - '提交(后|之后|了).*(改|修改|编辑)|(改|修改|编辑).*已提交'
+    answer: >
+      Only a draft or returned claim can be edited. Once submitted it is locked
+      until the approver it is waiting on returns it — Edit then appears for
+      you again; after approval it cannot be changed at all.
+    answer_zh: >
+      只有草稿（Draft）或已退回（Returned）的报销单可以编辑。提交以后就锁定了，要等正在审批的那位审批人退回
+      （Return），Edit 才会再出现；批准以后完全不能修改。
+    provenance: pinned
+    enforced_in: "expense-api app/crud/expense.py update_claim ('Only draft or returned claims can be edited'); PRD OA §7.3"
+    test:
+      - "tests/test_oa_rules.py::test_a_rejected_claim_cannot_be_edited_or_submitted"
+
+  - id: oa_attachments_only_while_editable
+    title: Adding a receipt after Submit
+    title_zh: 提交后补收据
+    asked_as:
+      - I forgot a receipt after submitting. What can I do?
+      - 提交后忘了放收据怎么办？
+    match:
+      - 'forg[oe]t.*(receipt|attach|file|invoice)'
+      - '(add|attach|upload).*(receipt|attachment|file|invoice).*(after|submitted|later|missing)'
+      - '忘.*(收据|附件|发票|票据)|(补|追加|再加|后加).*(收据|附件|发票|票据)'
+    answer: >
+      Attachments can be added or removed only while the claim is Draft or
+      Returned; on a submitted claim the upload is refused. Ask the approver
+      it is waiting on to Return it, add the receipt, and Submit again —
+      approval resumes at the step that returned it.
+    answer_zh: >
+      只有报销单是 Draft 或 Returned 时才能添加或删除附件；已提交的报销单会拒绝上传。请正在审批的那位审批人点
+      Return 退回，补上收据后再 Submit——审批从退回它的那一步继续。
+    provenance: pinned
+    enforced_in: "expense-api app/api/v1/expense_attachments.py upload_claim_attachment / delete (draft / returned only); PRD OA ATT-OA-002"
+    test:
+      - "tests/test_oa_rules.py::test_attachments_only_while_draft_or_returned_and_up_to_25_mb"
+
+  - id: oa_negative_lines
+    title: Refunds and negative amounts
+    title_zh: 退款和负数金额
+    asked_as:
+      - Can I claim a refund or a negative amount?
+      - 能报退款或负数吗？
+    match:
+      - '\b(negative|refunds?|minus|credit)\b'
+      - '退款|负数|负的|冲减'
+    answer: >
+      A claim line may be negative — a refund, for example; the server
+      checks only that each line's Total equals Net + Tax (within 0.01), and
+      the claim's totals are the sums of its lines. A date-range line's daily
+      rate on a Travel Expense claim cannot be negative.
+    answer_zh: >
+      报销单的一行可以是负数，例如退款；服务器只检查每行的 Total 等于 Net + Tax（误差 0.01 以内），报销单的合计
+      是各行之和。差旅报销单的日期范围行，每日单价不能是负数。
+    opens:
+      - when: '^(can|may|could)\b.*\b(claim|enter|have|put|add|use|report)\b.*\b(negative|refunds?|minus|credit)\b|(能|可以|能不能|可不可以).{0,8}(退款|负数|负的|冲减)'
+        en: "Yes."
+        zh: "可以。"
+    provenance: pinned
+    enforced_in: "expense-api app/schemas/expense.py LineItemCreate (no non-negative check; daily rate ≥ 0; Total = Net + Tax); PRD OA §2.2"
+    test:
+      - "tests/test_oa_rules.py::test_general_expense_currency_lines_and_totals"
+
+  - id: oa_approval_status
+    title: Who a claim is waiting on
+    title_zh: 报销单在等谁审批
+    asked_as:
+      - Who is approving my claim now?
+      - 现在谁在审批我的报销单？
+    match:
+      - 'who (is|''s) (approving|reviewing|holding)'
+      - 'waiting (on|for)|stuck|pending (with|on)|where is my|status of my|which step'
+      - '谁在审批|卡在|到哪(一步|了)|审批到'
+    answer: >
+      Open the claim in OA. Its Approval Status (right-hand column) lists each
+      step of its chain with its state — Approved, Pending, Waiting, Returned
+      or Rejected — and who approved it and when; the Pending step is the one
+      it is waiting on, and "Send reminder" under it chases that person. The
+      Approval Timeline below shows every event with its comment. Your claims
+      in approval are under My Submissions in the OA Task Inbox.
+    answer_zh: >
+      在 OA 里打开这张报销单。右边的 Approval Status 列出审批流程的每一步和它的状态（Approved、Pending、Waiting、
+      Returned 或 Rejected），以及谁在什么时候批的；Pending 的那一步就是现在在等的，它下面的 Send reminder 可以
+      催那个人。下方的 Approval Timeline 显示每个动作和备注。你正在审批中的报销单，在 OA Task Inbox 的
+      My Submissions 里。
+    provenance: pinned
+    enforced_in: "expense-api app/api/v1/expenses.py get_approval_status; oa/src/pages/expenses/ExpenseDetailPage.tsx; PRD OA §7.6, §10.2"
+    test:
+      - "tests/test_oa_rules.py::test_approval_status_lists_each_step"
+
+  - id: oa_who_sees_a_claim
+    title: Who can see a claim
+    title_zh: 谁能看到报销单
+    asked_as:
+      - Who can see my claim?
+      - 谁能看到我的报销单？
+    match:
+      - 'who (can|could|will) (see|view|read|open)'
+      - '\b(visible|visibility)\b'
+      - '谁(能|可以)?看'
+    answer: >
+      You see every claim you raised, in any status. An approver sees a claim
+      while it is waiting for them, and afterwards every claim they have
+      approved, returned or rejected. Finance BP, Finance Manager, AP Clerk,
+      Payment Officer and System Admin see approved claims so they can be
+      paid. A Travel Application is also seen, read-only, by every traveller
+      listed on it once it is submitted; a Travel Expense claim filed for a
+      traveller is seen by whoever filed it. Nobody else sees it.
+    answer_zh: >
+      你自己建的报销单，任何状态你都能看到。审批人在单子等他审批时能看到它，之后也一直能看到他批准、退回或拒绝过的
+      每一张。财务BP（Finance BP）、财务经理（Finance Manager）、应付会计（AP Clerk）、付款专员（Payment Officer）
+      和系统管理员能看到已批准的报销单，以便付款。出差申请提交以后，列在上面的每位出行人也能看到（只读）；替出行人
+      代建的差旅报销单，代建的人也能看到。其他人都看不到。
+    provenance: pinned
+    enforced_in: "expense-api app/api/v1/expenses.py list_expenses conditions, _can_view_claim, holds_payment_role; PRD OA §1.4"
+    test:
+      - "tests/test_oa_rules.py::test_who_sees_a_claim_is_the_list_rule"
+
+  - id: oa_task_emails
+    title: Emails for OA tasks
+    title_zh: OA 任务的邮件
+    asked_as:
+      - I did not get an e-mail for my approval task.
+      - 为什么没收到报销审批的邮件？
+    match:
+      - '\b(e-?mails?|notifications?|notified)\b'
+      - '邮件|通知'
+    answer: >
+      Whether a new OA task emails the person who holds it is set per kind of
+      task by an admin in Portal → Admin → Notification Settings → Task
+      Notifications; OA claim tasks send nothing until an admin turns them on.
+      Right now approving a General Expense sends {approve_exp}, a Mileage
+      Claim {approve_mil}, a Travel Expense {approve_trv} and a Travel
+      Application {approve_tra}. Each person's own choice in My Profile also
+      applies. The task is in the OA Task Inbox, and on Portal home, either
+      way.
+    fallback: >
+      Whether a new OA task emails the person who holds it is set per kind of
+      task by an admin in Portal → Admin → Notification Settings → Task
+      Notifications; OA claim tasks send nothing until an admin turns them on
+      (the current settings could not be read just now). The task is in the
+      OA Task Inbox, and on Portal home, either way.
+    answer_zh: >
+      新的 OA 任务要不要发邮件给负责的人，由管理员在 Portal → Admin → Notification Settings → Task Notifications
+      按任务类型设置；管理员打开之前，OA 的报销任务什么都不发。现在的设置：审批一般费用报销单，{approve_exp_zh}；
+      里程报销单，{approve_mil_zh}；差旅报销单，{approve_trv_zh}；出差申请，{approve_tra_zh}。每个人自己在
+      My Profile 里的选择也起作用。不管发不发邮件，任务都在 OA Task Inbox 和 Portal 首页里。
+    fallback_zh: >
+      新的 OA 任务要不要发邮件给负责的人，由管理员在 Portal → Admin → Notification Settings → Task Notifications
+      按任务类型设置；管理员打开之前，OA 的报销任务什么都不发（现在的设置暂时读不到）。不管发不发邮件，任务都在
+      OA Task Inbox 和 Portal 首页里。
+    provenance: derived
+    derive: oa_email_policy
+    enforced_in: "epms-api app/services/task_notify_policy.py effective_policy / DEFAULT_IMMEDIATE (no OA type on by default); PRD OA NTF-OA-001"
+    test:
+      - "tests/test_oa_rules.py::test_oa_task_emails_follow_the_policy"
+
+  - id: oa_on_a_phone
+    title: OA on a phone
+    title_zh: 手机上用 OA
+    asked_as:
+      - Can I use OA on my phone?
+      - 手机上能用 OA 吗？
+    match:
+      - '\b(phone|mobile|tablet|iphone|android|cellphone)\b'
+      - '手机|平板'
+    answer: >
+      OA is a web page, not an app to install: open it in the phone's browser
+      and sign in through the Portal. On a narrow screen the sidebar is hidden
+      and opens from the menu button in the header.
+    answer_zh: >
+      OA 是网页，不是要安装的 App：在手机浏览器里打开，从 Portal 登录。屏幕窄的时候侧边栏会隐藏，点页眉的菜单按钮
+      打开。
+    provenance: pinned
+    enforced_in: "oa/src/components/layout/AppLayout.tsx (mobileOpen, header menu button); PRD OA OA-SH-002, §18 (no native app)"
+    test:
+      - "tests/test_oa_rules.py::test_oa_is_a_responsive_web_app"
+
+  - id: oa_scan_is_a_prefill
+    title: Scan filled the wrong amount
+    title_zh: Scan 填的金额不对
+    asked_as:
+      - Scan filled in the wrong amount. What do I do?
+      - 扫描识别的金额不对怎么办？
+    match:
+      - '\b(scan|scanned|ocr|reading)\b.*\b(wrong|incorrect|mistake|error|bad)\b'
+      - '\b(wrong|incorrect)\b.*\b(scan|scanned|ocr)\b'
+      - '(识别|扫描).*(错|不对)'
+    answer: >
+      Scan only fills in the line for you; nothing is kept until you save.
+      Correct the amount (and the tax) on the line by hand before saving. On a
+      date-range Travel Expense line Scan fills the description and invoice
+      amount, not the line amount. The scanned file stays attached as that
+      line's receipt; scanning again replaces it.
+    answer_zh: >
+      Scan 只是帮你先填这一行，保存之前什么都不会留下。保存前，手动把这一行的金额（和税）改对。差旅报销单的日期
+      范围行，Scan 填的是说明和发票金额，不是行金额。扫描的文件会作为这一行的收据留着；重新扫描会替换它。
+    provenance: pinned
+    enforced_in: "oa/src/components/ReceiptScanButton.tsx (pre-fills the editable line); expense-api app/api/v1/ocr.py; PRD OA EXP-008, OCR-002, ATT-OA-005"
+    test:
+      - "tests/test_oa_rules.py::test_scan_accepts_images_and_pdf_up_to_25_mb"
+
+  - id: oa_attachment_files
+    title: Attachment file types and size
+    title_zh: 附件的文件类型和大小
+    asked_as:
+      - Which file types can I upload, and how big?
+      - 上传文件有什么类型和大小限制？
+    match:
+      - 'file (types?|size|formats?)|size limit|how (big|large)|which files|max(imum)? size'
+      - '\b(pdf|jpe?g|png|heic|mb)\b'
+      - '文件(类型|大小|格式)|多大|格式'
+    answer: >
+      Any type of file can be attached to a claim, up to 25 MB per file. Scan
+      (reading a receipt) takes JPEG, PNG, WebP, GIF or PDF, up to 25 MB.
+    answer_zh: >
+      报销单可以附任何类型的文件，每个文件最大 25 MB。Scan（读取收据）支持 JPEG、PNG、WebP、GIF 或 PDF，
+      最大 25 MB。
+    provenance: pinned
+    enforced_in: "expense-api app/api/v1/expense_attachments.py MAX_FILE_BYTES (no type check); app/api/v1/ocr.py SUPPORTED_MIME, MAX_FILE_BYTES; PRD OA ATT-OA-001, OCR-001"
+    test:
+      - "tests/test_oa_rules.py::test_attachments_only_while_draft_or_returned_and_up_to_25_mb"
+      - "tests/test_oa_rules.py::test_scan_accepts_images_and_pdf_up_to_25_mb"
+
+  - id: oa_general_versus_travel_expense
+    title: General Expense or Travel Expense
+    title_zh: 一般费用报销单还是差旅报销单
+    asked_as:
+      - What is the difference between General Expense and Travel Expense?
+      - 一般报销和差旅报销有什么区别？
+    match:
+      - 'general expense.*travel expense|travel expense.*general expense'
+      - '一般报销.*差旅|差旅.*一般报销'
+    answer: >
+      A General Expense claim is for any business expense with receipts: CAD
+      or USD, up to 20 lines, each with a budget account (the picker shows its
+      available balance) and a tax code. A Travel Expense claim is for the
+      costs of a trip: it must be raised against an approved Travel
+      Application listing the traveller, is in CAD only, has lines by category
+      (transportation, hotel, meals with per-line limits, incidentals, other),
+      can claim a date range at a daily rate, and its tax depends on the trip's
+      country. Driving your own car is neither: it is a Mileage Claim.
+    answer_zh: >
+      一般费用报销单（General Expense）用于任何有收据的业务费用：CAD 或 USD，最多 20 行，每行有预算科目（选择框
+      显示可用余额）和税码。差旅报销单（Travel Expense）用于出差的费用：必须挂在一张已批准、列有出行人的出差申请下，
+      只能用 CAD，按类别填行（交通、住宿、每行有上限的餐费、杂费、其他），可以按日期范围和每日单价来报，税取决于
+      出差的国家。自己开车两种都不是，用里程报销单（Mileage Claim）。
+    provenance: pinned
+    enforced_in: "oa/src/pages/expenses/ExpenseCreatePage.tsx, TrvCreatePage.tsx; expense-api app/crud/expense.py _check_trv_lines, _require_trv_application; PRD OA §2, §4"
+    test:
+      - "tests/test_oa_rules.py::test_general_expense_currency_lines_and_totals"
+      - "tests/test_oa_rules.py::test_a_travel_expense_needs_an_approved_travel_application_listing_the_claimant"
+
+  - id: oa_mileage_is_its_own_claim
+    title: Mileage is a claim of its own
+    title_zh: 里程要单独报
+    asked_as:
+      - Does mileage go on the same claim as my travel expenses?
+      - 里程能和差旅放在同一张单吗？
+    match:
+      - '(mileage|里程|\bkm\b|kilomet).*(same|travel expense|trip|together|一起|同一|差旅)'
+      - '(travel expense|trip|差旅).*(mileage|里程)'
+      - '\b(mileage|kilometres?|kilometers?)\b.*\b(rate|how much|per km)\b'
+    answer: >
+      Mileage is a claim of its own — a Mileage Claim — never a line on a
+      Travel Expense or General Expense claim. Each trip's amount is its
+      one-way distance × {rate} CAD per km, doubled for a round trip; a
+      warning appears above {max_km} km on one claim, but it is not blocked.
+    fallback: >
+      Mileage is a claim of its own — a Mileage Claim — never a line on a
+      Travel Expense or General Expense claim. Each trip's amount is its
+      one-way distance × the policy rate per km (Expense Config; it could not
+      be read just now), doubled for a round trip.
+    answer_zh: >
+      里程单独用一张里程报销单（Mileage Claim）来报，不能作为差旅报销单或一般费用报销单里的一行。每段行程的金额 =
+      单程公里数 × 每公里 {rate} 加元，往返加倍；一张单超过 {max_km} 公里会有提示，但不会拦截。
+    fallback_zh: >
+      里程单独用一张里程报销单（Mileage Claim）来报，不能作为差旅报销单或一般费用报销单里的一行。每段行程的金额 =
+      单程公里数 × 政策规定的每公里单价（在 Expense Config 设置，现在暂时读不到），往返加倍。
+    provenance: derived
+    derive: oa_policy
+    enforced_in: "expense-api app/crud/expense.py _compute_totals_mil (MIL only); expense_policy_config mileage_rate_per_km, max_km_per_claim; oa/src/pages/expenses/MilCreatePage.tsx; PRD OA §5, MIL-006"
+    test:
+      - "tests/test_oa_rules.py::test_oa_policy_is_read_from_the_policy_row"

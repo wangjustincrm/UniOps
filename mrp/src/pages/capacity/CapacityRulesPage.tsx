@@ -12,16 +12,14 @@
 // 403 (see hooks/usePermissions.ts, mirrors BomExplorerPage's canSync gate).
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Pencil, Plus, Trash2, X as XIcon } from 'lucide-react'
-import { Button, SortTh, useSortableRows } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { Pencil, Plus, Trash2, X as XIcon } from 'lucide-react'
+import { Button, ClampText, ConfirmDialog, SortTh, useSortableRows, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, Badge, LoadingState, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { formatDate } from '@/lib/utils'
-import { ToastStack } from '@/components/Toast'
-import { ConfirmDialog } from '@/components/ConfirmDialog'
-import { useToasts } from '@/hooks/useToasts'
 import { usePermissions } from '@/hooks/usePermissions'
 import { capacityApi, SCOPE_TYPE_LABEL, CONSTRAINT_TYPE_LABEL, type CapacityRule } from './capacityApi'
 import { RuleDrawer } from './RuleDrawer'
+import { ruleStatus } from './ruleScope'
 import { PlanningCalendarSection } from './PlanningCalendarSection'
 import { LossRatesSection } from './LossRatesSection'
 import { WeekExceptionsSection } from './WeekExceptionsSection'
@@ -45,10 +43,6 @@ function loadBannerDismissed(): boolean {
   }
 }
 
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
-
 function formatQty(n: number): string {
   return new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 }).format(n)
 }
@@ -59,7 +53,7 @@ function scopeLabel(rule: CapacityRule): string {
 
 export default function CapacityRulesPage() {
   const queryClient = useQueryClient()
-  const toasts = useToasts()
+  const msgs = useActionMessages()
   const permsQuery = usePermissions()
   const canWrite = !!permsQuery.data?.permissions['mrp.param.write']
 
@@ -71,7 +65,6 @@ export default function CapacityRulesPage() {
 
   const [drawerRule, setDrawerRule] = useState<CapacityRule | 'new' | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<CapacityRule | null>(null)
-  const [deleting, setDeleting] = useState(false)
   const [bannerDismissed, setBannerDismissed] = useState(() => loadBannerDismissed())
 
   function dismissBanner() {
@@ -87,25 +80,19 @@ export default function CapacityRulesPage() {
     return queryClient.invalidateQueries({ queryKey: ['capacity-rules'] })
   }
 
+  // A refusal throws: the dialog shows it and stays open.
   async function handleDelete() {
     if (!deleteTarget) return
-    setDeleting(true)
-    try {
-      await capacityApi.remove(deleteTarget.id)
-      toasts.success(`Deleted rule — ${scopeLabel(deleteTarget)} · ${CONSTRAINT_TYPE_LABEL[deleteTarget.constraint_type]}.`)
-      setDeleteTarget(null)
-      await invalidate()
-    } catch (err) {
-      toasts.error(errMsg(err, 'Could not delete this rule — please retry.'))
-    } finally {
-      setDeleting(false)
-    }
+    await capacityApi.remove(deleteTarget.id)
+    msgs.success(`Deleted rule — ${scopeLabel(deleteTarget)} · ${CONSTRAINT_TYPE_LABEL[deleteTarget.constraint_type]}.`)
+    setDeleteTarget(null)
+    await invalidate()
   }
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-lg font-semibold text-neutral-900">Capacity Rules</h1>
+        <h1 className="text-lg font-semibold text-fg">Capacity Rules</h1>
         {canWrite && (
           <Button type="button" size="sm" onClick={() => setDrawerRule('new')}>
             <Plus className="h-3.5 w-3.5" /> New rule
@@ -113,42 +100,42 @@ export default function CapacityRulesPage() {
         )}
       </div>
 
+      <ActionMessages {...msgs.props} />
+
       {/* One-time migration banner — design §5.4/§7: every rule that existed
           before the weekly rework was deactivated (mrp10b), not deleted,
           because a monthly ceiling silently misread as a weekly one is a
           ~4x capacity error with no other signal anywhere in the UI. */}
       {!bannerDismissed && (
-        <div role="status" className="flex items-start justify-between gap-3 rounded-lg border border-warning-200 bg-warning-50 px-4 py-3 text-sm text-warning-800">
+        <div role="status" className="flex items-start justify-between gap-3 rounded-lg border border-warning-line bg-warning-soft px-4 py-3 text-sm text-warning-fg">
           <span>
             Capacity rules now read per week. Existing rules were deactivated by the weekly migration —
             please re-enter them.
           </span>
-          <button
+          <Button variant="subtle" size="icon-xs"
             type="button"
             onClick={dismissBanner}
             aria-label="Dismiss this notice"
-            className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center text-warning-600 hover:text-warning-900"
+            className="shrink-0"
           >
             <XIcon className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
       )}
 
       <PlanningCalendarSection canWrite={canWrite} />
 
       <LossRatesSection canWrite={canWrite} />
-      <WeekExceptionsSection canWrite={canWrite} notifySuccess={toasts.success} notifyError={toasts.error} />
+      <WeekExceptionsSection canWrite={canWrite} />
 
       {rulesQuery.isError && (
-        <p role="alert" className="rounded-md border border-danger-200 bg-danger-50 px-3 py-2 text-sm text-danger-700">
-          {errMsg(rulesQuery.error, 'Could not load capacity rules.')}
+        <p role="alert" className="rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
+          {errorText(rulesQuery.error, 'Could not load capacity rules.', isApiError)}
         </p>
       )}
 
       {rulesQuery.isLoading ? (
-        <p role="status" className="flex items-center justify-center gap-2 py-12 text-sm text-neutral-400">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading capacity rules…
-        </p>
+        <LoadingState label="Loading capacity rules…" className="py-12" />
       ) : (
         <RulesTable rules={rules} canWrite={canWrite} onEdit={setDrawerRule} onDelete={setDeleteTarget} />
       )}
@@ -159,34 +146,34 @@ export default function CapacityRulesPage() {
           existingRules={rules}
           onClose={() => setDrawerRule(null)}
           onSaved={() => { void invalidate() }}
-          notifySuccess={toasts.success}
-          notifyError={toasts.error}
+          notifySuccess={msgs.success}
         />
       )}
 
       {deleteTarget && (
         <ConfirmDialog
+          stacked
           title="Delete capacity rule?"
           confirmLabel="Delete"
-          danger
-          busy={deleting}
-          onCancel={() => setDeleteTarget(null)}
+          onClose={() => setDeleteTarget(null)}
           onConfirm={handleDelete}
-        >
-          <p>
-            This removes the {CONSTRAINT_TYPE_LABEL[deleteTarget.constraint_type]} rule for{' '}
-            <strong>{scopeLabel(deleteTarget)}</strong> ({formatQty(Number(deleteTarget.limit_value))}
-            {deleteTarget.uom ? ` ${deleteTarget.uom}` : ''}). This cannot be undone.
-          </p>
-        </ConfirmDialog>
+          failureFallback="Could not delete this rule — please retry."
+          formatError={(e, fallback) => errorText(e, fallback, isApiError)}
+          message={<>
+            <p>
+              This removes the {CONSTRAINT_TYPE_LABEL[deleteTarget.constraint_type]} rule for{' '}
+              <strong>{scopeLabel(deleteTarget)}</strong> ({formatQty(Number(deleteTarget.limit_value))}
+              {deleteTarget.uom ? ` ${deleteTarget.uom}` : ''}). This cannot be undone.
+            </p>
+          </>}
+        />
       )}
 
-      <ToastStack toasts={toasts.toasts} onDismiss={toasts.dismiss} />
     </div>
   )
 }
 
-const RULE_TH = 'border-b border-neutral-200 px-3 py-2 text-left text-[11px] font-semibold text-neutral-600'
+const RULE_TH = 'border-b border-line py-2 text-left text-2xs font-semibold text-fg-secondary'
 
 function RulesTable({
   rules, canWrite, onEdit, onDelete,
@@ -203,81 +190,77 @@ function RulesTable({
     limit: (r) => Number(r.limit_value),
     uom: (r) => r.uom,
     effective: (r) => r.effective_from,
-    status: (r) => (r.is_active ? 'Active' : 'Inactive'),
+    status: ruleStatus,
   })
   if (rules.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-neutral-300 py-16 text-center">
-        <p className="text-sm text-neutral-500">No capacity rules yet.</p>
+      <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-line-strong py-16 text-center">
+        <p className="text-sm text-fg-muted">No capacity rules yet.</p>
       </div>
     )
   }
 
   return (
-    <div className="overflow-x-auto rounded-lg border border-neutral-200">
-      <table className="min-w-full text-sm">
-        <thead className="bg-neutral-50">
-          <tr>
+    <TableScroll scroll="x" bare className="rounded-lg border border-line">
+      <Table fit density="compact" className="min-w-full">
+        <THead>
+          <Tr>
             <SortTh label="Scope" sortKey="scope" sort={sort} onSort={onSort} className={RULE_TH} />
             <SortTh label="Constraint" sortKey="constraint" sort={sort} onSort={onSort} className={RULE_TH} />
-            <SortTh label="Limit" sortKey="limit" sort={sort} onSort={onSort} align="right" className="border-b border-neutral-200 px-3 py-2 text-[11px] font-semibold text-neutral-600" />
+            <SortTh label="Limit" sortKey="limit" sort={sort} onSort={onSort} align="right" className="border-b border-line py-2 text-2xs font-semibold text-fg-secondary" />
             <SortTh label="Unit" sortKey="uom" sort={sort} onSort={onSort} className={RULE_TH} />
             <SortTh label="Effective" sortKey="effective" sort={sort} onSort={onSort} className={RULE_TH} />
             <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className={RULE_TH} />
-            {canWrite && <th className="border-b border-neutral-200 px-3 py-2 text-right text-[11px] font-semibold text-neutral-600">Actions</th>}
-          </tr>
-        </thead>
-        <tbody>
+            {canWrite && <Th align="right" pin="end" className="border-b border-line py-2 text-2xs font-semibold text-fg-secondary">Actions</Th>}
+          </Tr>
+        </THead>
+        <TBody>
           {sortedRules.map((rule) => (
-            <tr key={rule.id} className="border-b border-neutral-100 last:border-0 odd:bg-white even:bg-neutral-50/50">
-              <td className="px-3 py-2 text-neutral-800">{scopeLabel(rule)}</td>
-              <td className="px-3 py-2 text-neutral-600">{CONSTRAINT_TYPE_LABEL[rule.constraint_type]}</td>
-              <td className="px-3 py-2 text-right font-mono text-xs text-neutral-800">{formatQty(Number(rule.limit_value))}</td>
-              <td className="px-3 py-2 text-xs text-neutral-600">{rule.uom ?? '—'}</td>
-              <td className="px-3 py-2 text-xs text-neutral-600">
+            <Tr key={rule.id} className="odd:bg-surface even:bg-surface-subtle/50">
+              <Td className="text-fg"><ClampText className="min-w-40">{scopeLabel(rule)}</ClampText></Td>
+              <Td className="text-fg-secondary">{CONSTRAINT_TYPE_LABEL[rule.constraint_type]}</Td>
+              <Td align="right" className="whitespace-nowrap font-mono text-xs text-fg">{formatQty(Number(rule.limit_value))}</Td>
+              <Td className="text-xs text-fg-secondary">{rule.uom ?? '—'}</Td>
+              <Td className="whitespace-nowrap text-xs text-fg-secondary">
                 {formatDate(rule.effective_from)} – {rule.effective_to ? formatDate(rule.effective_to) : 'open-ended'}
-              </td>
-              <td className="px-3 py-2">
-                <span
-                  className={
-                    rule.is_active
-                      ? 'inline-flex items-center rounded-full bg-success-50 px-2 py-0.5 text-xs font-medium text-success-700 ring-1 ring-inset ring-emerald-200'
-                      : 'inline-flex items-center rounded-full bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-500 ring-1 ring-inset ring-neutral-200'
-                  }
-                >
-                  {rule.is_active ? 'Active' : 'Inactive'}
-                </span>
-              </td>
+              </Td>
+              <Td>
+                {ruleStatus(rule) === 'Not used' ? (
+                  <span title="The plan does not read rules for a product family or a line.">
+                    <Badge variant="warning">Not used</Badge>
+                  </span>
+                ) : (
+                  <Badge variant={rule.is_active ? 'success' : 'neutral'}>{ruleStatus(rule)}</Badge>
+                )}
+              </Td>
               {canWrite && (
-                <td className="px-1 py-1 text-right">
-                  {/* Design spec §6.6 mandates >=44x44px interactive targets.
-                      The buttons are h-11 w-11 (44px) so the clickable area
-                      itself meets that, even though the glyph inside stays
-                      small (h-3.5 w-3.5) to match the table's density. */}
-                  <div className="flex justify-end">
-                    <button
+                <Td align="right" pin="end" className="[tr:nth-child(even)>&]:bg-surface-subtle">
+                  {/* Shell icon-xs buttons, as in every table (the 44px
+                      touch size was dropped 09/12, Cassie: MRP is a desk tool). */}
+                  <TableActions align="end" className="gap-0">
+                    <Button variant="subtle" size="icon-xs"
                       type="button"
                       onClick={() => onEdit(rule)}
                       aria-label={`Edit ${scopeLabel(rule)} rule`}
-                      className="flex h-11 w-11 items-center justify-center rounded-md text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
+                     
                     >
                       <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="danger-ghost" size="icon-xs"
                       type="button"
                       onClick={() => onDelete(rule)}
                       aria-label={`Delete ${scopeLabel(rule)} rule`}
-                      className="flex h-11 w-11 items-center justify-center rounded-md text-neutral-400 hover:bg-danger-50 hover:text-danger-600"
+                     
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </td>
+                    </Button>
+                  </TableActions>
+                </Td>
               )}
-            </tr>
+            </Tr>
           ))}
-        </tbody>
-      </table>
-    </div>
+        </TBody>
+      </Table>
+    </TableScroll>
   )
 }

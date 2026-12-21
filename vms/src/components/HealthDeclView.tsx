@@ -2,10 +2,12 @@
  *  visitor's e-signature. Shared by the visit detail page and the standalone
  *  declarations browser. Pure presentational: caller supplies the data.
  */
-import { CheckCircle2, AlertCircle, X } from 'lucide-react'
+import { CheckCircle2, AlertCircle } from 'lucide-react'
 import type { HealthDeclarationAnswer, HealthDeclStatus } from '@/services/api'
 import { formatDateTime } from '@/lib/utils'
 
+import { Button, Modal, cardClass } from '@uniops/shell'
+import { cn } from '@/lib/utils'
 interface Props {
   visitorName: string
   result: HealthDeclStatus
@@ -19,37 +21,42 @@ export function HealthDeclView({
   visitorName, result, answers, signature, submittedAt, onClose,
 }: Props) {
   const passed = result === 'passed'
+  // Banner words and colour per result (ISS-0307): failed red, restricted amber,
+  // not required neutral; never the raw code.
+  const RESULT_LABEL: Record<string, string> = { passed: 'Passed', failed: 'Failed', restricted: 'Restricted', not_required: 'Not Required' }
+  const label = RESULT_LABEL[result] ?? String(result).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+  const tone = passed
+    ? 'border-success-line bg-success-soft text-success-fg'
+    : result === 'failed'
+      ? 'border-danger-line bg-danger-soft text-danger-fg'
+      : result === 'restricted'
+        ? 'border-warning-line bg-warning-soft text-warning-fg'
+        : 'border-line bg-surface-subtle text-fg-secondary'
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-lg bg-white shadow-xl">
-        {/* Header */}
-        <div className="flex items-start justify-between border-b border-neutral-100 px-5 py-4">
-          <div>
-            <h3 className="text-base font-semibold text-neutral-900">
-              Health declaration — {visitorName}
-            </h3>
-            <p className="mt-0.5 text-xs text-neutral-500">Filed {formatDateTime(submittedAt)}</p>
-          </div>
-          <button
-            onClick={onClose}
-            className="rounded-md p-1 text-neutral-400 hover:bg-neutral-50 hover:text-neutral-600"
-            aria-label="Close"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
+    <Modal
+      open
+      onClose={onClose}
+      title={`Health declaration — ${visitorName}`}
+      description={`Filed ${formatDateTime(submittedAt)}`}
+      // Closes by Cancel, the close button or Escape; not by the backdrop.
+      size="full"
+      className="max-w-2xl"
+      bodyClassName="flex min-h-0 flex-col p-0"
+      footer={
+        <Button size="sm" type="button" onClick={onClose}>
+          Close
+        </Button>
+      }
+    >
         {/* Result banner */}
         <div
           className={
             'flex items-center gap-1.5 border-b px-5 py-2.5 text-sm font-medium ' +
-            (passed
-              ? 'border-emerald-200 bg-success-50 text-success-600'
-              : 'border-red-200 bg-danger-50 text-danger-600')
+            tone
           }
         >
           {passed ? <CheckCircle2 className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
-          {passed ? 'Passed' : result === 'failed' ? 'Failed' : result}
+          {label}
         </div>
 
         {/* Body */}
@@ -58,40 +65,29 @@ export function HealthDeclView({
             {answers.map((a) => (
               <div
                 key={a.id}
-                className="flex items-start justify-between gap-3 border-b border-neutral-100 py-2 last:border-b-0"
+                className="flex items-start justify-between gap-3 border-b border-line-subtle py-2 last:border-b-0"
               >
-                <dt className="text-sm text-neutral-700">{a.text || a.id}</dt>
-                <dd className="shrink-0 text-sm font-medium capitalize text-neutral-900">{a.answer}</dd>
+                <dt className="text-sm text-fg-secondary">{a.text || a.id}</dt>
+                <dd className="shrink-0 text-sm font-medium capitalize text-fg">{a.answer}</dd>
               </div>
             ))}
           </dl>
 
           <div className="mt-4">
-            <p className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
+            <p className="text-xs font-semibold text-fg-muted">
               Visitor signature
             </p>
             {signature ? (
               <img
                 src={signature}
                 alt="Visitor signature"
-                className="mt-1 max-h-40 rounded-md border border-neutral-200 bg-white"
+                className={cn(cardClass({ inset: true }), 'mt-1 max-h-40')}
               />
             ) : (
-              <p className="mt-1 text-xs text-neutral-400">No signature captured.</p>
+              <p className="mt-1 text-xs text-fg-muted">No signature captured.</p>
             )}
           </div>
         </div>
-
-        {/* Footer */}
-        <div className="flex justify-end border-t border-neutral-100 px-5 py-3">
-          <button
-            onClick={onClose}
-            className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-primary-700"
-          >
-            Close
-          </button>
-        </div>
-      </div>
-    </div>
+    </Modal>
   )
 }

@@ -1,17 +1,7 @@
 // Portal talks to EPMS API for auth + tasks, OA API for expense tasks
+import { detailText } from '@uniops/shell'
 import { globalSignOut } from './signOut'
 
-// FastAPI validation errors return detail as an array of {loc, msg, type} objects.
-function extractDetail(detail: unknown, status: number): string {
-  if (typeof detail === 'string') return detail
-  if (Array.isArray(detail)) {
-    return detail.map((d: any) => {
-      const loc = Array.isArray(d.loc) ? d.loc.slice(1).join('.') : ''
-      return loc ? `${loc}: ${d.msg}` : d.msg
-    }).join(' · ')
-  }
-  return `HTTP ${status}`
-}
 
 const EPMS_API   = (import.meta.env.VITE_EPMS_API_URL   as string | undefined) || 'http://localhost:8000'
 const OA_API     = (import.meta.env.VITE_OA_API_URL     as string | undefined) || 'http://localhost:8006'
@@ -53,7 +43,7 @@ async function epmsRequest<T>(method: string, path: string, body?: unknown): Pro
   }
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(extractDetail(errBody.detail, res.status))
+    throw new Error(detailText(errBody.detail, `HTTP ${res.status}`))
   }
   if (res.status === 204 || res.headers.get('content-length') === '0') return undefined as T
   return res.json()
@@ -67,7 +57,7 @@ async function oaRequest<T>(method: string, path: string, body?: unknown): Promi
   })
   if (!res.ok) {
     const b = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(extractDetail(b.detail, res.status))
+    throw new Error(detailText(b.detail, `HTTP ${res.status}`))
   }
   if (res.status === 204 || res.headers.get('content-length') === '0') return undefined as T
   return res.json()
@@ -87,7 +77,7 @@ async function budgetRequest<T>(method: string, path: string, body?: unknown): P
   }
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(extractDetail(errBody.detail, res.status))
+    throw new Error(detailText(errBody.detail, `HTTP ${res.status}`))
   }
   if (res.status === 204 || res.headers.get('content-length') === '0') return undefined as T
   return res.json()
@@ -108,7 +98,7 @@ async function mdmRequest<T>(method: string, path: string, body?: unknown): Prom
   }
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(extractDetail(errBody.detail, res.status))
+    throw new Error(detailText(errBody.detail, `HTTP ${res.status}`))
   }
   if (res.status === 204 || res.headers.get('content-length') === '0') return undefined as T
   return res.json()
@@ -183,7 +173,7 @@ export async function epmsUpload<T>(path: string, file: File, fieldName = 'file'
   if (res.status === 401) { globalSignOut() }
   if (!res.ok) {
     const b = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(extractDetail(b.detail, res.status))
+    throw new Error(detailText(b.detail, `HTTP ${res.status}`))
   }
   return res.json()
 }
@@ -202,6 +192,21 @@ export const budgetApi = {
 
 const FINANCE_API = (import.meta.env.VITE_FINANCE_API_URL as string | undefined) || 'http://localhost:8004'
 
+/** An HTTP error that keeps its status, so a page can tell "not allowed"
+ *  (403) from "nothing there" (F1: the CFO saw "No payments…" on a 403). */
+export class ApiError extends Error {
+  readonly status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+  }
+}
+
+/** True when a request failed because the user may not see the data. */
+export function isForbidden(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 403
+}
+
 async function financeRequest<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${FINANCE_API}/finance/v1${path}`, {
     method,
@@ -214,7 +219,7 @@ async function financeRequest<T>(method: string, path: string, body?: unknown): 
   }
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(extractDetail(errBody.detail, res.status))
+    throw new ApiError(detailText(errBody.detail, `HTTP ${res.status}`), res.status)
   }
   if (res.status === 204 || res.headers.get('content-length') === '0') return undefined as T
   return res.json()
@@ -243,7 +248,7 @@ export async function financeUpload<T>(path: string, file: File): Promise<T> {
   }
   if (!res.ok) {
     const b = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(extractDetail(b.detail, res.status))
+    throw new Error(detailText(b.detail, `HTTP ${res.status}`))
   }
   return res.json()
 }
@@ -266,7 +271,7 @@ export async function financeUploadFields<T>(
   }
   if (!res.ok) {
     const b = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(extractDetail(b.detail, res.status))
+    throw new Error(detailText(b.detail, `HTTP ${res.status}`))
   }
   return res.json()
 }
@@ -288,7 +293,7 @@ export async function financeUploadMany<T>(path: string, files: File[]): Promise
   }
   if (!res.ok) {
     const b = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(extractDetail(b.detail, res.status))
+    throw new Error(detailText(b.detail, `HTTP ${res.status}`))
   }
   return res.json()
 }
@@ -298,7 +303,7 @@ export async function financeDownload(path: string, filename: string): Promise<v
   const res = await fetch(`${FINANCE_API}/finance/v1${path}`, { headers: authHeaders() })
   if (!res.ok) {
     const b = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(extractDetail(b.detail, res.status))
+    throw new Error(detailText(b.detail, `HTTP ${res.status}`))
   }
   const blob = await res.blob()
   const url = URL.createObjectURL(blob)
@@ -320,7 +325,7 @@ export async function financePostDownload(path: string, body: unknown): Promise<
     if (d && typeof d === 'object' && Array.isArray(d.errors)) {
       throw new Error(d.errors.map((e: any) => `${e.ap_number}: ${e.reason}`).join(' · '))
     }
-    throw new Error(extractDetail(d, res.status))
+    throw new Error(detailText(d, `HTTP ${res.status}`))
   }
   const cd = res.headers.get('content-disposition') ?? ''
   const m = /filename="?([^";]+)"?/.exec(cd)
@@ -349,7 +354,7 @@ export async function budgetUpload<T>(
   }
   if (!res.ok) {
     const b = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(extractDetail(b.detail, res.status))
+    throw new Error(detailText(b.detail, `HTTP ${res.status}`))
   }
   return res.json()
 }

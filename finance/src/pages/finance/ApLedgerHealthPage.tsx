@@ -25,16 +25,16 @@
 import { useEffect, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, Download, EyeOff, Loader2, Search, Undo2, X } from 'lucide-react'
-import { SortTh, sortParams, useSort, type Sort } from '@uniops/shell'
+import { AlertTriangle, CheckCircle2, Download, EyeOff, Search, Undo2 } from 'lucide-react'
+import { Button, Checkbox, ChoiceCard, Input, Modal as ShellModal, Segmented, Select, SortTh, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, sortParams, type Sort, useSort, Badge, ClampText, TableScroll, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { invalidateApJudgement } from '@/lib/apJudgement'
-import { cn, formatDate } from '@/lib/utils'
+import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
-import { ListPager } from '@/components/ListPager'
 import { BillInvoices, billPurchaseOrders, invoicesCsv, type BillInvoice } from '@/components/ap/BillInvoices'
 import { BillEvidence, type JvMatch, type OtherCurrencyBill } from '@/components/ap/BillEvidence'
+import { MirrorBanner, type MirrorState } from '@/components/ap/MirrorBanner'
 
 const PAGE_SIZE = 100
 /** Bulk "Ignore all matching" refuses more than this many (ap_ledger_health.dismiss_matching). */
@@ -50,10 +50,12 @@ function sortQs<K extends string>(sort: Sort<K> | null): string {
 }
 
 // Shared by the three subtotal rows in the supplier view.
-const footCell = 'px-2.5 py-2 text-right font-mono tabular-nums font-semibold text-neutral-800'
+const footCell = 'px-2.5 py-2 text-right font-mono tabular-nums font-semibold text-fg'
 
 interface Side {
   suppliers: number; subledger_open: string; billed_minus_paid?: string; gap: string
+  /** Sum of |gap| per supplier: -10 and +10 show 20, not 0 (ISS-0402). */
+  abs_gap?: string
   ignored_bal: string; ignored_bills: number; open_after_ignored: string
 }
 interface Abandoned { bills: number; money_bal: string; superseded_bills: number; superseded_bal: string }
@@ -63,7 +65,7 @@ interface CcyRow {
   currency: string; consistent: Side; inconsistent: Side
   ignored: Ignored; abandoned: Abandoned
 }
-interface SummaryResp { currencies: CcyRow[] }
+interface SummaryResp { currencies: CcyRow[]; mirror?: MirrorState }
 
 /** A bill whose invoice number matched the search box. */
 interface InvoiceHit {
@@ -184,11 +186,12 @@ interface GlResp {
   totals: GlTotal[]; items: GlLine[]
 }
 
-function money(v: string | null | undefined) {
+// "CA$1,234.00": the currency before the number (ISS-0307).
+function money(v: string | null | undefined, ccy?: string | null) {
   if (v === null || v === undefined) return '—'
   const n = Number(v)
   if (!Number.isFinite(n)) return '—'
-  return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return formatAmount(n, ccy || 'CAD')
 }
 function csvEscape(v: unknown) {
   const s = v === null || v === undefined ? '' : String(v)
@@ -220,52 +223,39 @@ function DismissDialog({ billNos, count, total, currency, onCancel, onDone }: {
   const needsNote = reason === 'other' && !note.trim()
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-6">
-      <div className="w-full max-w-lg rounded-lg bg-white shadow-xl">
-        <div className="border-b border-neutral-200 px-5 py-4">
-          <h3 className="text-sm font-semibold text-neutral-900">
-            Ignore {count} {count === 1 ? 'bill' : 'bills'}
-          </h3>
-          <p className="mt-0.5 text-xs text-neutral-500">
-            {money(String(total))} {currency} comes off the working list. NC is not
-            changed — the page keeps showing what NC says and what was set aside,
-            separately, and this can be undone.
-          </p>
+    <ShellModal open onClose={onCancel} title={<>Ignore {count} {count === 1 ? 'bill' : 'bills'}</>} description={<>{money(String(total), currency)} comes off the working list. NC is not changed — the page keeps showing what NC says and what was set aside, separately, and this can be undone.</>} closeOnEscape={false} stacked size="full" className="max-w-lg"
+      footer={<>
+        <Button variant="secondary" size="sm" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button size="sm" onClick={() => onDone(reason, note.trim())} disabled={needsNote}
+               >
+          Ignore {count}
+        </Button>
+      </>}>
+      <div className="space-y-3">
+        <div>
+          <label className="mb-1 block text-xs font-medium text-fg-secondary">Reason</label>
+          <Select value={reason} onChange={(e) => setReason(e.target.value)}
+                  className="w-full">
+            {(data?.reasons ?? []).map((r) => (
+              <option key={r.code} value={r.code}>{r.label}</option>
+            ))}
+          </Select>
         </div>
-        <div className="space-y-3 px-5 py-4">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-700">Reason</label>
-            <select value={reason} onChange={(e) => setReason(e.target.value)}
-                    className="w-full rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm">
-              {(data?.reasons ?? []).map((r) => (
-                <option key={r.code} value={r.code}>{r.label}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-700">
-              Note {reason === 'other' && <span className="text-amber-700">(required)</span>}
-            </label>
-            <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3}
-                      placeholder="e.g. NC went live 2020, period closed, cannot be cleared there"
-                      className="w-full rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm" />
-          </div>
-          <div className="max-h-24 overflow-auto rounded border border-neutral-200 bg-neutral-50 px-2.5 py-1.5 font-mono text-[11px] text-neutral-500">
-            {billNos ? billNos.join(', ') : `Every bill matching the current filter (${count}).`}
-          </div>
+        <div>
+          <label className="mb-1 block text-xs font-medium text-fg-secondary">
+            Note {reason === 'other' && <span className="text-warning-fg">(required)</span>}
+          </label>
+          <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3}
+                    placeholder="e.g. NC went live 2020, period closed, cannot be cleared there"
+                    className="w-full" />
         </div>
-        <div className="flex justify-end gap-2 border-t border-neutral-200 px-5 py-3">
-          <button onClick={onCancel}
-                  className="rounded-lg border border-neutral-300 px-3 py-1.5 text-sm text-neutral-700 hover:bg-neutral-50">
-            Cancel
-          </button>
-          <button onClick={() => onDone(reason, note.trim())} disabled={needsNote}
-                  className="rounded-lg bg-[#085E5E] px-3 py-1.5 text-sm text-white hover:bg-[#064a4a] disabled:opacity-40">
-            Ignore {count}
-          </button>
+        <div className="max-h-24 overflow-auto rounded border border-line bg-surface-subtle px-2.5 py-1.5 font-mono text-2xs text-fg-muted">
+          {billNos ? billNos.join(', ') : `Every bill matching the current filter (${count}).`}
         </div>
       </div>
-    </div>
+    </ShellModal>
   )
 }
 
@@ -343,437 +333,428 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
     (b) => Number(b.paid_against ?? 0) >= Number(b.money_cr ?? 0) && Number(b.money_cr ?? 0) > 0).length
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-6">
-      <div className="w-full max-w-6xl rounded-lg bg-white shadow-xl">
-        <div className="flex items-start justify-between border-b border-neutral-200 px-5 py-4">
-          <div>
-            <h2 className="text-base font-semibold text-neutral-900">{name ?? code}</h2>
-            <p className="mt-0.5 text-xs text-neutral-500">
-              {code} · {currency} · {bills.length} bills still flagged open
-              {ignoredBills.length > 0 && hideIgnored && (
-                <span className="text-neutral-400"> (+{ignoredBills.length} ignored)</span>
-              )} · {pays.length} payment lines
-              {paidButOpen > 0 && (
-                <> · <span className="font-medium text-amber-700">
-                  {paidButOpen} of those are already covered by payments pointing at them
-                </span></>
-              )}
-              {untied > 0 && (
-                <> · <span className="text-neutral-500">{untied} payments applied to no payable</span></>
-              )}
-              {inJv > 0 && (
-                <> · <span className="font-medium text-sky-700">
-                  {inJv} with no payment document found in a JV
-                </span></>
-              )}
-              {twinned > 0 && (
-                <> · <span className="font-medium text-amber-700">
-                  {twinned} with the same invoice in another currency
-                </span></>
-              )}
-            </p>
-          </div>
-          <button onClick={onClose} aria-label="Close"
-                  className="rounded p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700">
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        {isFetching && !data ? (
-          <div className="py-16 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-neutral-400" /></div>
-        ) : (
-          <>
-          {/* A voucher that cleared the payable without naming an invoice —
-              e.g. receivable netted against payable — is invisible to the
-              per-bill match. Shown beside the bills for finance to compare,
-              never applied to any of them. */}
-          {(data?.unattributed_clearings.lines.length ?? 0) > 0 && (
-            <div className="mx-5 mt-5 rounded-lg border border-sky-200 bg-sky-50/60 px-4 py-3 text-xs">
-              <div className="font-semibold text-sky-900">
-                Cleared on the payable account without naming an invoice
-              </div>
-              <p className="mt-0.5 text-sky-800">
-                {data!.unattributed_clearings.unpaid_bills} open bills since{' '}
-                {day(data!.unattributed_clearings.since)} have no payment document,{' '}
-                {money(data!.unattributed_clearings.unpaid_open)} {currency} (not counting ignored ones).
-                These journal lines reduced this supplier&rsquo;s payable in that time and name none
-                of its invoices — {money(data!.unattributed_clearings.total)} {currency} in all.
-                Check which bills they settled; nothing here is applied automatically.
-              </p>
-              <table className="mt-2 w-full text-[11px]">
-                <tbody>
-                  {data!.unattributed_clearings.lines.map((l) => (
-                    <tr key={l.jv_number + l.amount} className="border-t border-sky-100">
-                      <td className="py-1 pr-3 font-mono">{l.jv_number}</td>
-                      <td className="py-1 pr-3 whitespace-nowrap">{day(l.voucher_date)}</td>
-                      <td className="py-1 pr-3 text-sky-700">{l.subsystem ?? '—'}</td>
-                      <td className="py-1 pr-3 text-right font-mono tabular-nums">{money(l.amount)}</td>
-                      <td className="py-1 text-neutral-600">{l.summary ?? '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+    // Bills can be ticked for Dismiss: the close button only, no backdrop
+    // close and no Escape (ISS-0348).
+    <ShellModal open onClose={onClose} title={name ?? code} closeOnEscape={false} size="full" className="max-w-6xl"
+      description={<>
+      {code} · {currency} · {bills.length} bills still flagged open
+      {ignoredBills.length > 0 && hideIgnored && (
+        <span className="text-fg-muted"> (+{ignoredBills.length} ignored)</span>
+      )} · {pays.length} payment lines
+      {paidButOpen > 0 && (
+        <> · <span className="font-medium text-warning-fg">
+          {paidButOpen} of those are already covered by payments pointing at them
+        </span></>
+      )}
+      {untied > 0 && (
+        <> · <span className="text-fg-muted">{untied} payments applied to no payable</span></>
+      )}
+      {inJv > 0 && (
+        <> · <span className="font-medium text-info-fg">
+          {inJv} with no payment document found in a JV
+        </span></>
+      )}
+      {twinned > 0 && (
+        <> · <span className="font-medium text-warning-fg">
+          {twinned} with the same invoice in another currency
+        </span></>
+      )}
+      </>}>
+      {isFetching && !data ? (
+        <LoadingState />
+      ) : (
+        <>
+        {/* A voucher that cleared the payable without naming an invoice —
+            e.g. receivable netted against payable — is invisible to the
+            per-bill match. Shown beside the bills for finance to compare,
+            never applied to any of them. */}
+        {(data?.unattributed_clearings.lines.length ?? 0) > 0 && (
+          <div className="mx-5 mt-5 rounded-lg border border-info-line bg-info-soft/60 px-4 py-3 text-xs">
+            <div className="font-semibold text-info-fg">
+              Cleared on the payable account without naming an invoice
             </div>
-          )}
-          <div className="grid gap-5 p-5 lg:grid-cols-2">
-            <div className="min-w-0">
-              <h3 className="mb-1 text-sm font-semibold text-neutral-800">Bills NC still shows as open</h3>
-              {/* Not every open bill is debt. NC went live in 2020 and the
-                  periods since have been closed at month-end and year-end, so
-                  a leftover from then can no longer be cleared THERE — only
-                  judged here. */}
-              <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-neutral-500">
-                {ignoredBills.length > 0 ? (
-                  <label className="inline-flex items-center gap-1.5">
-                    <input type="checkbox" checked={hideIgnored}
-                           onChange={(e) => { setHideIgnored(e.target.checked); setPicked([]) }} />
-                    Hide {ignoredBills.length} ignored
-                    <span className="text-neutral-400">
-                      ({money(data?.open_bills_total.ignored_bal)} {currency})
-                    </span>
-                  </label>
-                ) : (
-                  <span>Select the ones that are not real debt to take them off this list.</span>
-                )}
-                {picked.length > 0 && (
-                  <>
-                    <span className="font-medium text-neutral-700">
-                      {picked.length} selected · {money(String(pickedTotal))} {currency}
-                    </span>
-                    <button onClick={() => setConfirming(true)}
-                            className="inline-flex items-center gap-1 rounded border border-[#085E5E] px-1.5 py-0.5 font-medium text-[#085E5E] hover:bg-primary-50">
-                      <EyeOff className="h-3 w-3" /> Ignore these
-                    </button>
-                    <button onClick={() => setPicked([])} className="text-neutral-400 hover:text-neutral-600">
-                      clear
-                    </button>
-                  </>
-                )}
-                {(dismiss.isError || restore.isError) && (
-                  <span className="font-medium text-red-600">
-                    Could not save that — you may not have permission to set payables aside.
+            <p className="mt-0.5 text-info-fg">
+              {data!.unattributed_clearings.unpaid_bills} open bills since{' '}
+              {day(data!.unattributed_clearings.since)} have no payment document,{' '}
+              {money(data!.unattributed_clearings.unpaid_open, currency)} (not counting ignored ones).
+              These journal lines reduced this supplier&rsquo;s payable in that time and name none
+              of its invoices — {money(data!.unattributed_clearings.total, currency)} in all.
+              Check which bills they settled; nothing here is applied automatically.
+            </p>
+            <TableScroll scroll="x" bare className="mt-2">
+            <Table density="compact" fit className="text-2xs">
+              <TBody>
+                {data!.unattributed_clearings.lines.map((l) => (
+                  <Tr key={l.jv_number + l.amount} className="border-info-line">
+                    <Td className="pr-3 whitespace-nowrap font-mono">{l.jv_number}</Td>
+                    <Td className="pr-3 whitespace-nowrap">{day(l.voucher_date)}</Td>
+                    <Td className="pr-3 whitespace-nowrap text-info-fg">{l.subsystem ?? '—'}</Td>
+                    <Td align="right" className="pr-3 font-mono tabular-nums">{money(l.amount, currency)}</Td>
+                    <Td className="text-fg-secondary"><ClampText className="min-w-40">{l.summary ?? '—'}</ClampText></Td>
+                  </Tr>
+                ))}
+              </TBody>
+            </Table>
+            </TableScroll>
+          </div>
+        )}
+        <div className="grid gap-5 p-5 lg:grid-cols-2">
+          <div className="min-w-0">
+            <h3 className="mb-1 text-sm font-semibold text-fg">Bills NC still shows as open</h3>
+            {/* Not every open bill is debt. NC went live in 2020 and the
+                periods since have been closed at month-end and year-end, so
+                a leftover from then can no longer be cleared THERE — only
+                judged here. */}
+            <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-fg-muted">
+              {ignoredBills.length > 0 ? (
+                <label className="inline-flex items-center gap-1.5">
+                  <Checkbox checked={hideIgnored}
+                         onChange={(e) => { setHideIgnored(e.target.checked); setPicked([]) }} />
+                  Hide {ignoredBills.length} ignored
+                  <span className="text-fg-muted">
+                    ({money(data?.open_bills_total.ignored_bal, currency)})
                   </span>
-                )}
-              </div>
-              <div className="max-h-[52vh] overflow-auto rounded-lg border border-neutral-200">
-                <table className="w-full min-w-[520px] text-xs">
-                  <thead className="sticky top-0 bg-neutral-50">
-                    <tr className="border-b border-neutral-100 text-[11px] text-neutral-500">
-                      <th className="w-7 px-2 py-2 text-left font-medium">
-                        <input type="checkbox" aria-label="Select all"
-                               checked={selectable.length > 0 && picked.length === selectable.length}
-                               onChange={(e) => setPicked(
-                                 e.target.checked ? selectable.map((b) => b.bill_no) : [])} />
-                      </th>
-                      <th className="px-2.5 py-2 text-left font-medium">Bill</th>
-                      <th className="px-2.5 py-2 text-left font-medium">Date</th>
-                      <th className="px-2.5 py-2 text-left font-medium">Invoice</th>
-                      <th className="px-2.5 py-2 text-right font-medium">Billed</th>
-                      <th className="px-2.5 py-2 text-right font-medium">Paid against it</th>
-                      <th className="px-2.5 py-2 text-right font-medium">Still open</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {bills.length === 0 ? (
-                      <tr><td colSpan={7} className="px-2.5 py-6 text-center text-neutral-400">
-                        {ignoredBills.length > 0 && hideIgnored
-                          ? <>Nothing left — all {ignoredBills.length} open bills have been ignored.</>
-                          : <>None.</>}
-                      </td></tr>
-                    ) : bills.map((b) => {
-                      const covered = Number(b.paid_against ?? 0) >= Number(b.money_cr ?? 0)
-                        && Number(b.money_cr ?? 0) > 0
-                      const gone = !!b.dismissed
-                      return (
-                        <tr key={b.bill_no}
-                            onClick={() => setLinkedBill(linkedBill === b.bill_no ? null : b.bill_no)}
-                            className={cn('cursor-pointer border-t border-neutral-100',
-                                          covered && !gone && 'bg-amber-50/60',
-                                          gone && 'text-neutral-400',
-                                          linkedBill === b.bill_no && 'ring-2 ring-inset ring-[#085E5E]')}>
-                          <td className="px-2 py-1.5" onClick={(e) => e.stopPropagation()}>
-                            {gone ? (
-                              <button onClick={() => restore.mutate([b.bill_no])}
-                                      title="Put this bill back on the list"
-                                      aria-label={`Restore ${b.bill_no}`}
-                                      className="text-neutral-400 hover:text-[#085E5E]">
-                                <Undo2 className="h-3.5 w-3.5" />
-                              </button>
-                            ) : (
-                              <input type="checkbox" aria-label={`Select ${b.bill_no}`}
-                                     checked={picked.includes(b.bill_no)}
-                                     onChange={(e) => setPicked(
-                                       e.target.checked
-                                         ? [...picked, b.bill_no]
-                                         : picked.filter((x) => x !== b.bill_no))} />
-                            )}
-                          </td>
-                          <td className="px-2.5 py-1.5 font-mono">
-                            {b.bill_no}
-                            {b.payment_lines > 0 && (
-                              <span className="ml-1.5 rounded bg-primary-100 px-1 py-0.5 text-[10px] font-semibold text-[#085E5E]">
-                                {b.payment_lines} pmt
-                              </span>
-                            )}
-                            {/* Who judged it and why, on the row itself: a
-                                dismissal nobody can trace is worse than none. */}
-                            {b.dismissed && (
-                              <span title={[b.dismissed.note, b.dismissed.by, b.dismissed.at && formatDate(b.dismissed.at)]
-                                      .filter(Boolean).join(' · ')}
-                                    className="ml-1.5 rounded bg-neutral-200 px-1 py-0.5 text-[10px] font-medium text-neutral-500">
-                                ignored
-                              </span>
-                            )}
-                            <BillEvidence jv={b.jv_matches} other={b.other_currency} />
-                          </td>
-                          <td className="whitespace-nowrap px-2.5 py-1.5 text-neutral-600">{day(b.bill_date)}</td>
-                          <td className="px-2.5 py-1.5 font-mono text-neutral-600"><BillInvoices invoices={b.invoices} /></td>
-                          <td className="px-2.5 py-1.5 text-right font-mono tabular-nums">{money(b.money_cr)}</td>
-                          <td className={cn('px-2.5 py-1.5 text-right font-mono tabular-nums',
-                                            covered ? 'font-semibold text-amber-700' : 'text-neutral-500')}>
-                            {money(b.paid_against)}
-                          </td>
-                          <td className={cn('px-2.5 py-1.5 text-right font-mono tabular-nums font-semibold',
-                                            gone && 'font-normal line-through')}>
-                            {money(b.money_bal)}
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                  {data?.open_bills_total && (
-                    <tfoot className="sticky bottom-0 bg-neutral-50">
-                      {/* NC's own figure stays on screen whatever finance has
-                          set aside, and the subtraction is shown as a line of
-                          its own. A netted total with no working is how a
-                          number here stops being reconcilable to an NC report. */}
-                      <tr className="border-t-2 border-neutral-300">
-                        <td className="px-2.5 py-2 text-[11px] font-semibold text-neutral-600" colSpan={4}>
-                          {data.open_bills_total.bills} bills · {currency}
-                        </td>
-                        <td className={footCell}>{money(data.open_bills_total.money_cr)}</td>
-                        <td className={footCell}>{money(data.open_bills_total.paid_against)}</td>
-                        <td className={footCell}>{money(data.open_bills_total.money_bal)}</td>
-                      </tr>
-                      {data.open_bills_total.ignored_bills > 0 && (
-                        <>
-                          <tr className="border-t border-neutral-200 text-neutral-400">
-                            <td className="px-2.5 py-1 text-[11px]" colSpan={6}>
-                              less {data.open_bills_total.ignored_bills} ignored
-                            </td>
-                            <td className="px-2.5 py-1 text-right font-mono text-xs tabular-nums">
-                              &minus;{money(data.open_bills_total.ignored_bal)}
-                            </td>
-                          </tr>
-                          <tr className="border-t border-neutral-300 bg-white">
-                            <td className="px-2.5 py-2 text-[11px] font-semibold text-neutral-700" colSpan={6}>
-                              Still to work
-                            </td>
-                            <td className="px-2.5 py-2 text-right font-mono tabular-nums font-semibold text-[#085E5E]">
-                              {money(data.open_bills_total.money_bal_after_ignored)}
-                            </td>
-                          </tr>
-                        </>
-                      )}
-                    </tfoot>
-                  )}
-                </table>
-              </div>
-            </div>
-
-            <div className="min-w-0">
-              <h3 className="mb-1 text-sm font-semibold text-neutral-800">Payments recorded for this supplier</h3>
-              <p className="mb-2 text-[11px] leading-relaxed text-neutral-500">
-                Each payment carries the payable it cleared. Click either side to light up its
-                counterpart.{' '}
-                {paysToOpen === 0
-                  ? <>None of these cleared a bill still listed opposite — expected, since a payment
-                      closes what it pays, so the two lists barely overlap.</>
-                  : <span className="font-medium text-amber-700">{paysToOpen} of them cleared a bill
-                      that is STILL flagged open — paid, but never applied.</span>}
-              </p>
-              <div className="max-h-[52vh] overflow-auto rounded-lg border border-neutral-200">
-                <table className="w-full min-w-[440px] text-xs">
-                  <thead className="sticky top-0 bg-neutral-50">
-                    <tr className="border-b border-neutral-100 text-[11px] text-neutral-500">
-                      <th className="px-2.5 py-2 text-left font-medium">Payment</th>
-                      <th className="px-2.5 py-2 text-left font-medium">Document date</th>
-                      <th className="px-2.5 py-2 text-right font-medium">Amount</th>
-                      <th className="px-2.5 py-2 text-left font-medium">Applied to payable</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {pays.length === 0 ? (
-                      <tr><td colSpan={4} className="px-2.5 py-6 text-center text-neutral-400">None.</td></tr>
-                    ) : pays.map((p, i) => (
-                      <tr key={p.bill_no + i}
-                          onClick={() => setLinkedBill(
-                            linkedBill === p.applied_to_bill_no ? null : p.applied_to_bill_no)}
-                          className={cn('border-t border-neutral-100',
-                                        p.applied_to_bill_no && 'cursor-pointer',
-                                        linkedBill && p.applied_to_bill_no === linkedBill
-                                          && 'bg-primary-50 ring-2 ring-inset ring-[#085E5E]')}>
-                        <td className="px-2.5 py-1.5 font-mono">{p.bill_no}</td>
-                        {/* NC leaves PAYDATE empty on every payment line in this
-                            database, so the document date is the only date there
-                            is — say which one it is rather than showing a dash. */}
-                        <td className="px-2.5 py-1.5 text-neutral-600">{day(p.pay_date ?? p.doc_date)}</td>
-                        <td className="px-2.5 py-1.5 text-right font-mono tabular-nums">{money(p.money_de)}</td>
-                        <td className="px-2.5 py-1.5 font-mono">
-                          {p.applied_to_bill_no ? (
-                            <>
-                              <span className={cn(p.applied_bill_is_open
-                                                    ? 'font-semibold text-amber-700' : 'text-neutral-700')}>
-                                {p.applied_to_bill_no}
-                              </span>
-                              {Number(p.applied_bill_still_open ?? 0) !== 0 && (
-                                <span className="ml-1.5 rounded bg-amber-100 px-1 py-0.5 text-[10px] font-semibold text-amber-800">
-                                  still open
-                                </span>
-                              )}
-                            </>
-                          ) : <span className="text-neutral-400">none</span>}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  {data?.payments_total && (
-                    <tfoot className="sticky bottom-0 bg-neutral-50">
-                      <tr className="border-t-2 border-neutral-300">
-                        <td className="px-2.5 py-2 text-[11px] font-semibold text-neutral-600" colSpan={2}>
-                          {data.payments_total.lines} payment lines · {currency}
-                        </td>
-                        <td className={footCell}>{money(data.payments_total.money_de)}</td>
-                        <td></td>
-                      </tr>
-                    </tfoot>
-                  )}
-                </table>
-              </div>
-            </div>
-          </div>
-          </>
-        )}
-
-        {confirming && (
-          <DismissDialog billNos={picked} count={picked.length} total={pickedTotal} currency={currency}
-                         onCancel={() => setConfirming(false)}
-                         onDone={(reason, note) =>
-                           dismiss.mutate({ bill_nos: picked, reason, note })} />
-        )}
-
-        {hasGap && gl && (
-          <div className="border-t border-neutral-200 px-5 pb-5 pt-4">
-            <h3 className="mb-1 text-sm font-semibold text-neutral-800">
-              Journal entries on this supplier&rsquo;s payable account
-            </h3>
-            <p className="mb-2.5 max-w-3xl text-xs leading-relaxed text-neutral-500">
-              Vouchers that moved the payable without an AP document — where a difference settled
-              by a manual entry shows up. {gl.matching > 0
-                ? <span className="font-medium text-[#085E5E]">{gl.matching} of them is for exactly
-                    the difference.</span>
-                : <>None is for exactly the difference, so it is either the net of several or was
-                    settled another way.</>}
-            </p>
-            {gl.offset_lines > 0 && (
-              <label className="mb-2 inline-flex items-center gap-1.5 text-xs text-neutral-600">
-                <input type="checkbox" checked={hideOffsets}
-                       onChange={(e) => setHideOffsets(e.target.checked)} />
-                Hide {gl.offset_lines} entries that cancel each other out
-                <span className="text-neutral-400">
-                  ({gl.total - gl.offset_lines} left)
+                </label>
+              ) : (
+                <span>Select the ones that are not real debt to take them off this list.</span>
+              )}
+              {picked.length > 0 && (
+                <>
+                  <span className="font-medium text-fg-secondary">
+                    {picked.length} selected · {money(String(pickedTotal), currency)}
+                  </span>
+                  <Button variant="outline" size="xs" onClick={() => setConfirming(true)}
+                         >
+                    <EyeOff className="h-3 w-3" /> Ignore these
+                  </Button>
+                  <Button variant="subtle" size="xs" onClick={() => setPicked([])}>
+                    clear
+                  </Button>
+                </>
+              )}
+              {(dismiss.isError || restore.isError) && (
+                <span className="font-medium text-danger-fg">
+                  Could not save that — you may not have permission to set payables aside.
                 </span>
-              </label>
-            )}
-            <div className="max-h-[38vh] overflow-auto rounded-lg border border-neutral-200">
-              <table className="w-full min-w-[640px] text-xs">
-                <thead className="sticky top-0 bg-neutral-50">
-                  <tr className="border-b border-neutral-100 text-[11px] text-neutral-500">
-                    <th className="px-2.5 py-2 text-left font-medium">Voucher</th>
-                    <th className="px-2.5 py-2 text-left font-medium">Date</th>
-                    <th className="px-2.5 py-2 text-left font-medium">Source</th>
-                    <th className="px-2.5 py-2 text-left font-medium">Account</th>
-                    <th className="px-2.5 py-2 text-right font-medium">Debit</th>
-                    <th className="px-2.5 py-2 text-right font-medium">Credit</th>
-                    <th className="px-2.5 py-2 text-left font-medium">Narration</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {gl.items.length === 0 ? (
-                    <tr><td colSpan={7} className="px-2.5 py-6 text-center text-neutral-400">
-                      No journal entries on this supplier&rsquo;s payable account.</td></tr>
-                  ) : gl.items
-                        .filter((r) => !(hideOffsets && r.offset_group))
-                        .map((r, i) => (
-                    <tr key={r.jv_number + i}
-                        className={cn('border-t border-neutral-100',
-                                      r.matches_gap && 'bg-primary-50/70',
-                                      r.offset_group && 'text-neutral-400')}>
-                      <td className="px-2.5 py-1.5 font-mono">
-                        {r.jv_number}
-                        {r.offset_group && (
-                          <span className="ml-1.5 rounded bg-neutral-200 px-1 py-0.5 text-[10px] font-medium text-neutral-500">
-                            offset
-                          </span>
-                        )}
-                        {r.matches_gap && (
-                          <span className="ml-1.5 rounded bg-[#085E5E] px-1 py-0.5 text-[10px] font-semibold text-white">
-                            matches
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-2.5 py-1.5 text-neutral-600">{day(r.voucher_date)}</td>
-                      <td className="px-2.5 py-1.5 font-mono text-neutral-500">{r.subsystem ?? '—'}</td>
-                      <td className="px-2.5 py-1.5 font-mono text-neutral-600">
-                        {r.account_code}
-                        {/* A voucher in another currency against this gap is
-                            worth seeing, not hiding — sometimes it IS the answer. */}
-                        {!r.same_currency && (
-                          <span className="ml-1 text-[10px] text-amber-700">{r.currency}</span>
-                        )}
-                      </td>
-                      <td className="px-2.5 py-1.5 text-right font-mono tabular-nums">{money(r.debit)}</td>
-                      <td className="px-2.5 py-1.5 text-right font-mono tabular-nums">{money(r.credit)}</td>
-                      <td className="px-2.5 py-1.5 text-neutral-600">{r.summary ?? '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-                {/* One subtotal PER CURRENCY. This list is not filtered by
-                    currency on purpose, so a single combined figure would add
-                    CAD to USD — and for Aptargroup every one of the 66 lines is
-                    USD against a CAD gap, which the split makes obvious. */}
-                {gl.totals.length > 0 && (
-                  <tfoot className="sticky bottom-0 bg-neutral-50">
-                    {gl.totals.map((t) => (
-                      <tr key={t.currency ?? 'none'} className="border-t-2 border-neutral-300">
-                        <td className="px-2.5 py-2 text-[11px] font-semibold text-neutral-600" colSpan={3}>
-                          {hideOffsets ? t.lines_after_offsets : t.lines} lines · {t.currency ?? 'no currency'}
-                          {t.same_currency
-                            ? <span className="ml-1.5 text-[10px] font-normal text-neutral-400">supplier currency</span>
-                            : <span className="ml-1.5 text-[10px] font-normal text-amber-700">other currency</span>}
-                        </td>
-                        <td className="px-2.5 py-2 text-[11px] text-neutral-500">net</td>
-                        <td className={footCell}>{money(t.debit)}</td>
-                        <td className={footCell}>{money(t.credit)}</td>
-                        <td className={cn('px-2.5 py-2 font-mono tabular-nums font-semibold',
-                                          t.net_matches_gap ? 'text-[#085E5E]' : 'text-neutral-800')}>
-                          {money(hideOffsets ? t.net_after_offsets : t.net)}
-                          {(hideOffsets ? t.net_after_offsets_matches_gap : t.net_matches_gap) && (
-                            <span className="ml-1.5 rounded bg-[#085E5E] px-1 py-0.5 text-[10px] text-white">
-                              = difference
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tfoot>
-                )}
-              </table>
+              )}
             </div>
+            <TableScroll bare maxHeight="max-h-[52vh]" className="rounded-lg border border-line">
+              <Table density="compact" fit className="min-w-[520px]">
+                <THead>
+                  <Tr>
+                    <Th className="w-7">
+                      <Checkbox aria-label="Select all"
+                             checked={selectable.length > 0 && picked.length === selectable.length}
+                             onChange={(e) => setPicked(
+                               e.target.checked ? selectable.map((b) => b.bill_no) : [])} />
+                    </Th>
+                    <Th>Bill</Th>
+                    <Th>Date</Th>
+                    <Th>Invoice</Th>
+                    <Th align="right">Billed</Th>
+                    <Th align="right">Paid against it</Th>
+                    <Th align="right">Still open</Th>
+                  </Tr>
+                </THead>
+                <TBody>
+                  {bills.length === 0 ? (
+                    <Tr><Td align="center" colSpan={7} className="text-fg-muted">
+                      {ignoredBills.length > 0 && hideIgnored
+                        ? <>Nothing left — all {ignoredBills.length} open bills have been ignored.</>
+                        : <>None.</>}
+                    </Td></Tr>
+                  ) : bills.map((b) => {
+                    const covered = Number(b.paid_against ?? 0) >= Number(b.money_cr ?? 0)
+                      && Number(b.money_cr ?? 0) > 0
+                    const gone = !!b.dismissed
+                    return (
+                      <Tr key={b.bill_no}
+                          onClick={() => setLinkedBill(linkedBill === b.bill_no ? null : b.bill_no)}
+                          className={cn('cursor-pointer border-t border-line-subtle',
+                                        covered && !gone && 'bg-warning-soft/60',
+                                        gone && 'text-fg-muted',
+                                        linkedBill === b.bill_no && 'ring-2 ring-inset ring-primary-700')}>
+                        <Td onClick={(e) => e.stopPropagation()}>
+                          {gone ? (
+                            <Button variant="subtle" size="icon-xs" onClick={() => restore.mutate([b.bill_no])}
+                                    title="Put this bill back on the list"
+                                    aria-label={`Restore ${b.bill_no}`}
+                                   >
+                              <Undo2 className="h-3.5 w-3.5" />
+                            </Button>
+                          ) : (
+                            <Checkbox aria-label={`Select ${b.bill_no}`}
+                                   checked={picked.includes(b.bill_no)}
+                                   onChange={(e) => setPicked(
+                                     e.target.checked
+                                       ? [...picked, b.bill_no]
+                                       : picked.filter((x) => x !== b.bill_no))} />
+                          )}
+                        </Td>
+                        <Td className="font-mono">
+                          {b.bill_no}
+                          {b.payment_lines > 0 && (
+                            <Badge variant="accent" size="sm" className="ml-1.5">
+                              {b.payment_lines} pmt
+                            </Badge>
+                          )}
+                          {/* Who judged it and why, on the row itself: a
+                              dismissal nobody can trace is worse than none. */}
+                          {b.dismissed && (
+                            <Badge size="sm" className="ml-1.5" title={[b.dismissed.note, b.dismissed.by, b.dismissed.at && formatDate(b.dismissed.at)] .filter(Boolean).join(' · ')}>
+                              ignored
+                            </Badge>
+                          )}
+                          <BillEvidence jv={b.jv_matches} other={b.other_currency} />
+                        </Td>
+                        <Td className="whitespace-nowrap text-fg-secondary">{day(b.bill_date)}</Td>
+                        <Td className="font-mono text-fg-secondary"><BillInvoices invoices={b.invoices} currency={currency} /></Td>
+                        <Td align="right" className="font-mono tabular-nums">{money(b.money_cr, currency)}</Td>
+                        <Td className={cn('px-2.5 py-1.5 text-right font-mono tabular-nums',
+                                          covered ? 'font-semibold text-warning-fg' : 'text-fg-muted')}>
+                          {money(b.paid_against, currency)}
+                        </Td>
+                        <Td className={cn('px-2.5 py-1.5 text-right font-mono tabular-nums font-semibold',
+                                          gone && 'font-normal line-through')}>
+                          {money(b.money_bal, currency)}
+                        </Td>
+                      </Tr>
+                    )
+                  })}
+                </TBody>
+                {data?.open_bills_total && (
+                  <TFoot className="sticky bottom-0">
+                    {/* NC's own figure stays on screen whatever finance has
+                        set aside, and the subtraction is shown as a line of
+                        its own. A netted total with no working is how a
+                        number here stops being reconcilable to an NC report. */}
+                    <Tr className="border-t-2">
+                      <Td className="text-2xs font-semibold text-fg-secondary" colSpan={4}>
+                        {data.open_bills_total.bills} bills · {currency}
+                      </Td>
+                      <Td className={footCell}>{money(data.open_bills_total.money_cr, currency)}</Td>
+                      <Td className={footCell}>{money(data.open_bills_total.paid_against, currency)}</Td>
+                      <Td className={footCell}>{money(data.open_bills_total.money_bal, currency)}</Td>
+                    </Tr>
+                    {data.open_bills_total.ignored_bills > 0 && (
+                      <>
+                        <Tr className="text-fg-muted">
+                          <Td className="text-2xs" colSpan={6}>
+                            less {data.open_bills_total.ignored_bills} ignored
+                          </Td>
+                          <Td align="right" className="font-mono text-xs tabular-nums">
+                            &minus;{money(data.open_bills_total.ignored_bal, currency)}
+                          </Td>
+                        </Tr>
+                        <Tr className="bg-surface">
+                          <Td className="text-2xs font-semibold text-fg-secondary" colSpan={6}>
+                            Still to work
+                          </Td>
+                          <Td align="right" className="font-mono tabular-nums font-semibold text-primary-700">
+                            {money(data.open_bills_total.money_bal_after_ignored, currency)}
+                          </Td>
+                        </Tr>
+                      </>
+                    )}
+                  </TFoot>
+                )}
+              </Table>
+            </TableScroll>
           </div>
-        )}
-      </div>
-    </div>
+
+          <div className="min-w-0">
+            <h3 className="mb-1 text-sm font-semibold text-fg">Payments recorded for this supplier</h3>
+            <p className="mb-2 text-2xs leading-relaxed text-fg-muted">
+              Each payment carries the payable it cleared. Click either side to light up its
+              counterpart.{' '}
+              {paysToOpen === 0
+                ? <>None of these cleared a bill still listed opposite — expected, since a payment
+                    closes what it pays, so the two lists barely overlap.</>
+                : <span className="font-medium text-warning-fg">{paysToOpen} of them cleared a bill
+                    that is STILL flagged open — paid, but never applied.</span>}
+            </p>
+            <TableScroll bare maxHeight="max-h-[52vh]" className="rounded-lg border border-line">
+              <Table density="compact" fit className="min-w-[440px]">
+                <THead>
+                  <Tr>
+                    <Th>Payment</Th>
+                    <Th>Document date</Th>
+                    <Th align="right">Amount</Th>
+                    <Th>Applied to payable</Th>
+                  </Tr>
+                </THead>
+                <TBody>
+                  {pays.length === 0 ? (
+                    <Tr><Td align="center" colSpan={4} className="text-fg-muted">None.</Td></Tr>
+                  ) : pays.map((p, i) => (
+                    <Tr key={p.bill_no + i}
+                        onClick={() => setLinkedBill(
+                          linkedBill === p.applied_to_bill_no ? null : p.applied_to_bill_no)}
+                        className={cn('border-t border-line-subtle',
+                                      p.applied_to_bill_no && 'cursor-pointer',
+                                      linkedBill && p.applied_to_bill_no === linkedBill
+                                        && 'bg-primary-50 ring-2 ring-inset ring-primary-700')}>
+                      <Td className="whitespace-nowrap font-mono">{p.bill_no}</Td>
+                      {/* NC leaves PAYDATE empty on every payment line in this
+                          database, so the document date is the only date there
+                          is — say which one it is rather than showing a dash. */}
+                      <Td className="whitespace-nowrap text-fg-secondary">{day(p.pay_date ?? p.doc_date)}</Td>
+                      <Td align="right" className="font-mono tabular-nums">{money(p.money_de, currency)}</Td>
+                      <Td className="font-mono">
+                        {p.applied_to_bill_no ? (
+                          <>
+                            <span className={cn(p.applied_bill_is_open
+                                                  ? 'font-semibold text-warning-fg' : 'text-fg-secondary')}>
+                              {p.applied_to_bill_no}
+                            </span>
+                            {Number(p.applied_bill_still_open ?? 0) !== 0 && (
+                              <Badge variant="warning" size="sm" className="ml-1.5">
+                                still open
+                              </Badge>
+                            )}
+                          </>
+                        ) : <span className="text-fg-muted">none</span>}
+                      </Td>
+                    </Tr>
+                  ))}
+                </TBody>
+                {data?.payments_total && (
+                  <TFoot className="sticky bottom-0">
+                    <Tr className="border-t-2">
+                      <Td className="text-2xs font-semibold text-fg-secondary" colSpan={2}>
+                        {data.payments_total.lines} payment lines · {currency}
+                      </Td>
+                      <Td className={footCell}>{money(data.payments_total.money_de, currency)}</Td>
+                      <Td></Td>
+                    </Tr>
+                  </TFoot>
+                )}
+              </Table>
+            </TableScroll>
+          </div>
+        </div>
+        </>
+      )}
+
+      {confirming && (
+        <DismissDialog billNos={picked} count={picked.length} total={pickedTotal} currency={currency}
+                       onCancel={() => setConfirming(false)}
+                       onDone={(reason, note) =>
+                         dismiss.mutate({ bill_nos: picked, reason, note })} />
+      )}
+
+      {hasGap && gl && (
+        <div className="border-t border-line px-5 pb-5 pt-4">
+          <h3 className="mb-1 text-sm font-semibold text-fg">
+            Journal entries on this supplier&rsquo;s payable account
+          </h3>
+          <p className="mb-2.5 max-w-3xl text-xs leading-relaxed text-fg-muted">
+            Vouchers that moved the payable without an AP document — where a difference settled
+            by a manual entry shows up. {gl.matching > 0
+              ? <span className="font-medium text-primary-700">{gl.matching} of them is for exactly
+                  the difference.</span>
+              : <>None is for exactly the difference, so it is either the net of several or was
+                  settled another way.</>}
+          </p>
+          {gl.offset_lines > 0 && (
+            <label className="mb-2 inline-flex items-center gap-1.5 text-xs text-fg-secondary">
+              <Checkbox checked={hideOffsets}
+                     onChange={(e) => setHideOffsets(e.target.checked)} />
+              Hide {gl.offset_lines} entries that cancel each other out
+              <span className="text-fg-muted">
+                ({gl.total - gl.offset_lines} left)
+              </span>
+            </label>
+          )}
+          <TableScroll bare maxHeight="max-h-[38vh]" className="rounded-lg border border-line">
+            <Table density="compact" fit className="min-w-[640px]">
+              <THead>
+                <Tr>
+                  <Th>Voucher</Th>
+                  <Th>Date</Th>
+                  <Th>Source</Th>
+                  <Th>Account</Th>
+                  <Th align="right">Debit</Th>
+                  <Th align="right">Credit</Th>
+                  <Th>Narration</Th>
+                </Tr>
+              </THead>
+              <TBody>
+                {gl.items.length === 0 ? (
+                  <Tr><Td align="center" colSpan={7} className="text-fg-muted">
+                    No journal entries on this supplier&rsquo;s payable account.</Td></Tr>
+                ) : gl.items
+                      .filter((r) => !(hideOffsets && r.offset_group))
+                      .map((r, i) => (
+                  <Tr key={r.jv_number + i}
+                      className={cn('border-t border-line-subtle',
+                                    r.matches_gap && 'bg-primary-50/70',
+                                    r.offset_group && 'text-fg-muted')}>
+                    <Td className="whitespace-nowrap font-mono">
+                      {r.jv_number}
+                      {r.offset_group && (
+                        <Badge size="sm" className="ml-1.5">
+                          offset
+                        </Badge>
+                      )}
+                      {r.matches_gap && (
+                        <Badge variant="solid" size="sm" className="ml-1.5">
+                          matches
+                        </Badge>
+                      )}
+                    </Td>
+                    <Td className="whitespace-nowrap text-fg-secondary">{day(r.voucher_date)}</Td>
+                    <Td className="whitespace-nowrap font-mono text-fg-muted">{r.subsystem ?? '—'}</Td>
+                    <Td className="whitespace-nowrap font-mono text-fg-secondary">
+                      {r.account_code}
+                      {/* A voucher in another currency against this gap is
+                          worth seeing, not hiding — sometimes it IS the answer. */}
+                      {!r.same_currency && (
+                        <span className="ml-1 text-2xs text-warning-fg">{r.currency}</span>
+                      )}
+                    </Td>
+                    <Td align="right" className="font-mono tabular-nums">{money(r.debit, r.currency ?? currency)}</Td>
+                    <Td align="right" className="font-mono tabular-nums">{money(r.credit, r.currency ?? currency)}</Td>
+                    <Td className="text-fg-secondary"><ClampText className="min-w-40">{r.summary ?? '—'}</ClampText></Td>
+                  </Tr>
+                ))}
+              </TBody>
+              {/* One subtotal PER CURRENCY. This list is not filtered by
+                  currency on purpose, so a single combined figure would add
+                  CAD to USD — and for Aptargroup every one of the 66 lines is
+                  USD against a CAD gap, which the split makes obvious. */}
+              {gl.totals.length > 0 && (
+                <TFoot className="sticky bottom-0">
+                  {gl.totals.map((t) => (
+                    <Tr key={t.currency ?? 'none'} className="border-t-2">
+                      <Td className="text-2xs font-semibold text-fg-secondary" colSpan={3}>
+                        {hideOffsets ? t.lines_after_offsets : t.lines} lines · {t.currency ?? 'no currency'}
+                        {t.same_currency
+                          ? <span className="ml-1.5 text-2xs font-normal text-fg-muted">supplier currency</span>
+                          : <span className="ml-1.5 text-2xs font-normal text-warning-fg">other currency</span>}
+                      </Td>
+                      <Td className="text-2xs text-fg-muted">net</Td>
+                      <Td className={footCell}>{money(t.debit, t.currency ?? currency)}</Td>
+                      <Td className={footCell}>{money(t.credit, t.currency ?? currency)}</Td>
+                      <Td className={cn('px-2.5 py-2 font-mono tabular-nums font-semibold',
+                                        t.net_matches_gap ? 'text-primary-700' : 'text-fg')}>
+                        {money(hideOffsets ? t.net_after_offsets : t.net, t.currency ?? currency)}
+                        {(hideOffsets ? t.net_after_offsets_matches_gap : t.net_matches_gap) && (
+                          <Badge variant="solid" size="sm" className="ml-1.5">
+                            = difference
+                          </Badge>
+                        )}
+                      </Td>
+                    </Tr>
+                  ))}
+                </TFoot>
+              )}
+            </Table>
+          </TableScroll>
+        </div>
+      )}
+    
+    </ShellModal>
   )
 }
 
@@ -877,56 +858,53 @@ function BillsByDate({ currency }: { currency: string }) {
     <>
       {/* Discovery. Nobody types 2020-08-31 from memory. */}
       <div className="mb-3">
-        <p className="mb-1.5 text-xs text-neutral-500">
+        <p className="mb-1.5 text-xs text-fg-muted">
           Dates carrying the most open balance. A single day held by dozens of suppliers is a
           migration load, not trading.
         </p>
         <div className="flex flex-wrap gap-1.5">
           {(clusters?.items ?? []).map((c) => (
-            <button key={c.bill_date} onClick={() => pick(c)}
-                    className={cn('rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors',
-                                  from === c.bill_date && to === c.bill_date
-                                    ? 'border-[#085E5E] bg-primary-50/60'
-                                    : 'border-neutral-200 hover:bg-neutral-50')}>
+            <ChoiceCard key={c.bill_date} selected={from === c.bill_date && to === c.bill_date} onClick={() => pick(c)}
+                    className="block rounded-lg px-2.5 py-1.5 text-xs">
               <span className="font-mono">{day(c.bill_date)}</span>
-              <span className="ml-2 font-mono tabular-nums font-semibold">{money(c.amount)}</span>
-              <span className="ml-2 text-neutral-400">
+              <span className="ml-2 font-mono tabular-nums font-semibold">{money(c.amount, currency)}</span>
+              <span className="ml-2 text-fg-muted">
                 {c.bills} bills · {c.suppliers} suppliers
                 {c.dismissed_bills > 0 && <>, {c.dismissed_bills} ignored</>}
               </span>
-            </button>
+            </ChoiceCard>
           ))}
         </div>
       </div>
 
-      <div className="mb-3 flex flex-wrap items-end gap-3 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2.5">
-        <label className="text-xs text-neutral-600">
+      <div className="mb-3 flex flex-wrap items-end gap-3 rounded-lg border border-line bg-surface-subtle px-3 py-2.5">
+        <label className="text-xs text-fg-secondary">
           <span className="mb-1 block font-medium">Bill date from</span>
-          <input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPicked({}) }}
-                 className="rounded-lg border border-neutral-300 px-2 py-1 text-sm" />
+          <Input inputSize="sm" type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPicked({}) }}
+                 />
         </label>
-        <label className="text-xs text-neutral-600">
+        <label className="text-xs text-fg-secondary">
           <span className="mb-1 block font-medium">to</span>
-          <input type="date" value={to} onChange={(e) => { setTo(e.target.value); setPicked({}) }}
-                 className="rounded-lg border border-neutral-300 px-2 py-1 text-sm" />
+          <Input inputSize="sm" type="date" value={to} onChange={(e) => { setTo(e.target.value); setPicked({}) }}
+                 />
         </label>
         {narrowed && (
-          <button onClick={() => { setFrom(''); setTo(''); setPicked({}) }}
-                  className="pb-1 text-xs text-neutral-500 hover:text-neutral-700">clear dates</button>
+          <Button variant="subtle" size="xs" onClick={() => { setFrom(''); setTo(''); setPicked({}) }}
+                 >clear dates</Button>
         )}
-        <label className="flex items-center gap-1.5 pb-1 text-xs text-neutral-600">
-          <input type="checkbox" checked={showIgnored}
+        <label className="flex items-center gap-1.5 pb-1 text-xs text-fg-secondary">
+          <Checkbox checked={showIgnored}
                  onChange={(e) => { setShowIgnored(e.target.checked); setPicked({}) }} />
           Show bills already ignored
         </label>
         <div className="ml-auto pb-0.5 text-right text-xs">
-          <div className="font-mono tabular-nums text-base font-semibold text-neutral-800">
-            {money(String(liveTotal))} {currency}
+          <div className="font-mono tabular-nums text-base font-semibold text-fg">
+            {money(String(liveTotal), currency)}
           </div>
-          <div className="text-neutral-500">
+          <div className="text-fg-muted">
             {(data?.total ?? 0) - (data?.dismissed_bills ?? 0)} bills match
             {(data?.dismissed_bills ?? 0) > 0 && (
-              <span className="text-neutral-400"> · {data!.dismissed_bills} already ignored</span>
+              <span className="text-fg-muted"> · {data!.dismissed_bills} already ignored</span>
             )}
           </div>
         </div>
@@ -935,30 +913,30 @@ function BillsByDate({ currency }: { currency: string }) {
       <div className="mb-2 flex flex-wrap items-center gap-3 text-xs">
         {pickedNos.length > 0 ? (
           <>
-            <span className="font-medium text-neutral-700">
-              {pickedNos.length} selected · {money(String(pickedTotal))} {currency}
+            <span className="font-medium text-fg-secondary">
+              {pickedNos.length} selected · {money(String(pickedTotal), currency)}
             </span>
-            <button onClick={() => setConfirming('picked')} disabled={tooManyPicked}
-                    className="inline-flex items-center gap-1 rounded border border-[#085E5E] px-1.5 py-0.5 font-medium text-[#085E5E] hover:bg-primary-50">
+            <Button variant="outline" size="xs" onClick={() => setConfirming('picked')} disabled={tooManyPicked}
+                   >
               <EyeOff className="h-3 w-3" /> Ignore selected
-            </button>
-            <button onClick={() => setPicked({})} className="text-neutral-400 hover:text-neutral-600">clear</button>
+            </Button>
+            <Button variant="subtle" size="xs" onClick={() => setPicked({})}>clear</Button>
             {tooManyPicked && (
-              <span className="text-amber-700">At most 500 bills at a time — clear some, or ignore the whole filter.</span>
+              <span className="text-warning-fg">At most 500 bills at a time — clear some, or ignore the whole filter.</span>
             )}
           </>
         ) : narrowed && live > 0 ? (
           <>
-            <span className="text-neutral-500">
+            <span className="text-fg-muted">
               Tick the bills that are not real debt, or judge the whole filter at once.
             </span>
-            <button onClick={() => setConfirming('all')} disabled={capped}
-                    className="inline-flex items-center gap-1 rounded border border-amber-600 px-1.5 py-0.5 font-medium text-amber-700 hover:bg-amber-50">
+            <Button variant="secondary" size="xs" onClick={() => setConfirming('all')} disabled={capped}
+                   >
               <EyeOff className="h-3 w-3" /> Ignore all {live} matching
-            </button>
+            </Button>
           </>
         ) : (
-          <span className="text-neutral-500">
+          <span className="text-fg-muted">
             Pick a date above, or set a range, to judge a group of bills at once.
           </span>
         )}
@@ -966,33 +944,33 @@ function BillsByDate({ currency }: { currency: string }) {
             click would otherwise take 88 clicks to take back. Only offered
             while the ignored rows are actually on screen. */}
         {showIgnored && ignoredRows.length > 0 && pickedNos.length === 0 && (
-          <button onClick={() => restore.mutate(ignoredRows.map((b) => b.bill_no))}
-                  className="inline-flex items-center gap-1 rounded border border-neutral-300 px-1.5 py-0.5 font-medium text-neutral-600 hover:bg-neutral-50">
+          <Button variant="secondary" size="xs" onClick={() => restore.mutate(ignoredRows.map((b) => b.bill_no))}
+                 >
             <Undo2 className="h-3 w-3" /> Restore the {ignoredRows.length} ignored on this page
-          </button>
+          </Button>
         )}
         {capped && (
-          <span className="text-amber-700">
+          <span className="text-warning-fg">
             {live} bills match — more than {MAX_PER_ACTION} cannot be ignored in one go; narrow the dates before
             judging the whole filter.
           </span>
         )}
         {err != null && (
-          <span className="font-medium text-red-600">
+          <span className="font-medium text-danger-fg">
             Could not save that: {String((err as Error).message ?? err)}
           </span>
         )}
       </div>
 
-      <div className="overflow-x-auto rounded-lg border border-neutral-200">
-        <table className="w-full min-w-[980px] text-sm">
-          <thead>
-            <tr className="border-b border-neutral-100 bg-neutral-50 text-xs text-neutral-500">
-              <th className="w-8 px-2 py-2 text-left font-medium">
-                <input type="checkbox" aria-label="Select all shown"
+      <TableScroll scroll="x" bare className="rounded-lg border border-line">
+        <Table density="compact" fit className="min-w-[980px]">
+          <THead>
+            <Tr>
+              <Th className="w-8">
+                <Checkbox aria-label="Select all shown"
                        checked={pageAllPicked}
                        onChange={(e) => selectable.forEach((b) => togglePick(b, e.target.checked))} />
-              </th>
+              </Th>
               <SortTh label="Bill" sortKey="bill_no" sort={sort} onSort={onSort} className="px-3 py-2 font-medium text-left" />
               <SortTh label="Date" sortKey="bill_date" sort={sort} onSort={onSort} className="px-3 py-2 font-medium text-left" />
               <SortTh label="Supplier" sortKey="supplier" sort={sort} onSort={onSort} className="px-3 py-2 font-medium text-left" />
@@ -1000,81 +978,79 @@ function BillsByDate({ currency }: { currency: string }) {
               <SortTh label="PO" sortKey="purchase_order" sort={sort} onSort={onSort} className="px-3 py-2 font-medium text-left" />
               <SortTh label="Billed" sortKey="money_cr" sort={sort} onSort={onSort} align="right" className="px-3 py-2 font-medium" />
               <SortTh label="Still open" sortKey="money_bal" sort={sort} onSort={onSort} align="right" className="px-3 py-2 font-medium" />
-            </tr>
-          </thead>
-          <tbody>
+            </Tr>
+          </THead>
+          <TBody>
             {isFetching && !data ? (
-              <tr><td colSpan={8} className="px-3 py-8 text-center">
-                <Loader2 className="mx-auto h-5 w-5 animate-spin text-neutral-400" /></td></tr>
+              <Tr><Td align="center" colSpan={8}>
+                <LoadingState className="py-0" /></Td></Tr>
             ) : error ? (
-              <tr><td colSpan={8} className="px-3 py-8 text-center text-danger-700">
+              <Tr><Td align="center" colSpan={8} className="text-danger-fg">
                 Could not load these bills: {String((error as Error).message ?? error)}
-              </td></tr>
+              </Td></Tr>
             ) : rows.length === 0 ? (
-              <tr><td colSpan={8} className="px-3 py-8 text-center text-neutral-400">
+              <Tr><Td align="center" colSpan={8} className="text-fg-muted">
                 {/* An emptied list after a bulk judgement must say what
                     happened to the money, not just go blank. */}
                 {(data?.dismissed_bills ?? 0) > 0
                   ? <>All {data!.dismissed_bills} bills matching this filter have been
-                      ignored — {money(data!.dismissed_bal)} {currency}. Tick
+                      ignored — {money(data!.dismissed_bal, currency)}. Tick
                       &lsquo;Show bills already ignored&rsquo; to see or undo them.</>
                   : <>No open bills match.</>}
-              </td></tr>
+              </Td></Tr>
             ) : rows.map((b) => {
               const gone = !!b.dismissed
               return (
-                <tr key={b.bill_no}
-                    className={cn('border-t border-neutral-100 hover:bg-neutral-50/60',
-                                  gone && 'text-neutral-400')}>
-                  <td className="px-2 py-2">
+                <Tr key={b.bill_no}
+                    className={cn('border-t border-line-subtle hover:bg-surface-subtle/60',
+                                  gone && 'text-fg-muted')}>
+                  <Td>
                     {gone ? (
-                      <button onClick={() => restore.mutate([b.bill_no])}
+                      <Button variant="subtle" size="icon-xs" onClick={() => restore.mutate([b.bill_no])}
                               title="Put this bill back on the list"
                               aria-label={`Restore ${b.bill_no}`}
-                              className="text-neutral-400 hover:text-[#085E5E]">
+                             >
                         <Undo2 className="h-3.5 w-3.5" />
-                      </button>
+                      </Button>
                     ) : (
-                      <input type="checkbox" aria-label={`Select ${b.bill_no}`}
+                      <Checkbox aria-label={`Select ${b.bill_no}`}
                              checked={b.bill_no in picked}
                              onChange={(e) => togglePick(b, e.target.checked)} />
                     )}
-                  </td>
-                  <td className="px-3 py-2 font-mono text-xs">
+                  </Td>
+                  <Td className="font-mono text-xs">
                     {b.bill_no}
                     {b.dismissed && (
-                      <span title={[b.dismissed.note, b.dismissed.by, b.dismissed.at && formatDate(b.dismissed.at)]
-                              .filter(Boolean).join(' · ')}
-                            className="ml-1.5 rounded bg-neutral-200 px-1 py-0.5 text-[10px] font-medium text-neutral-500">
+                      <Badge size="sm" className="ml-1.5" title={[b.dismissed.note, b.dismissed.by, b.dismissed.at && formatDate(b.dismissed.at)] .filter(Boolean).join(' · ')}>
                         ignored
-                      </span>
+                      </Badge>
                     )}
                     <BillEvidence jv={b.jv_matches} other={b.other_currency} />
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2 text-xs text-neutral-600">{day(b.bill_date)}</td>
-                  <td className="px-3 py-2">
-                    <div className={cn(gone ? 'text-neutral-400' : 'text-neutral-800')}>
+                  </Td>
+                  <Td className="whitespace-nowrap text-xs text-fg-secondary">{day(b.bill_date)}</Td>
+                  <Td>
+                    <ClampText className={cn('min-w-40', gone ? 'text-fg-muted' : 'text-fg')}>
                       {b.supplier_name ?? '—'}
-                    </div>
-                    <div className="font-mono text-[11px] text-neutral-400">{b.supplier_code ?? '—'}</div>
-                  </td>
-                  <td className="px-3 py-2 font-mono text-xs text-neutral-600"><BillInvoices invoices={b.invoices} /></td>
-                  <td className="px-3 py-2 font-mono text-xs text-neutral-500">{billPurchaseOrders(b.invoices).join(', ') || '—'}</td>
-                  <td className="px-3 py-2 text-right font-mono tabular-nums text-neutral-600">{money(b.money_cr)}</td>
-                  <td className={cn('px-3 py-2 text-right font-mono tabular-nums font-semibold',
+                    </ClampText>
+                    <div className="font-mono text-2xs text-fg-muted">{b.supplier_code ?? '—'}</div>
+                  </Td>
+                  <Td className="font-mono text-xs text-fg-secondary"><BillInvoices invoices={b.invoices} currency={b.currency} /></Td>
+                  <Td className="font-mono text-xs text-fg-muted">{billPurchaseOrders(b.invoices).join(', ') || '—'}</Td>
+                  <Td align="right" className="font-mono tabular-nums text-fg-secondary">{money(b.money_cr, b.currency)}</Td>
+                  <Td className={cn('px-3 py-2 text-right font-mono tabular-nums font-semibold',
                                     gone && 'font-normal line-through')}>
-                    {money(b.money_bal)}
-                  </td>
-                </tr>
+                    {money(b.money_bal, b.currency)}
+                  </Td>
+                </Tr>
               )
             })}
-          </tbody>
-        </table>
+          </TBody>
+        </Table>
         {/* `total` counts ignored bills too; the rows leave them out unless shown. */}
-        <ListPager page={page} pageSize={PAGE_SIZE} total={showIgnored ? (data?.total ?? 0) : live} noun="bills"
-                   onPage={setPage}
-                   className="flex items-center justify-between border-t border-neutral-100 px-3 py-2 text-sm text-neutral-500" />
-      </div>
+        <Pagination page={page} pageSize={PAGE_SIZE} total={showIgnored ? (data?.total ?? 0) : live} noun="bills"
+                    onPageChange={setPage}
+                    className="border-t border-line-subtle px-3 py-2" />
+      </TableScroll>
 
       {confirming && (
         <DismissDialog
@@ -1197,14 +1173,19 @@ export default function ApLedgerHealthPage() {
       subtitle="Where NC's open balance and its own billed-minus-paid disagree"
     >
       <div className="mx-auto max-w-7xl">
-        <div className="mb-5 rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm leading-relaxed text-neutral-700">
+        <MirrorBanner mirror={summary?.mirror} />
+        <div className="mb-5 rounded-lg border border-line bg-surface-subtle px-4 py-3 text-sm leading-relaxed text-fg-secondary">
+          {/* "Healthy" is a statement about the mirror's figures: never made
+              before the mirror has synced at all (FIN-SYNC-34, ISS-0420). */}
+          {summary?.mirror?.synced_at && (
           <p className="mb-1.5">
             Counting only the documents NC <strong>approved</strong>, the subledger is healthy — the open
             balance and billed-minus-paid agree to the cent for almost every supplier. That is the
             figure the cash-flow forecast is built on, and this page exists to keep it honest: any
             supplier where the two start to disagree shows up here.
           </p>
-          <p className="text-neutral-500">
+          )}
+          <p className="text-fg-muted">
             Documents NC never approved are <strong>excluded</strong> and are not work: none of them has
             an approved payment against it, so no money ever moved. They are listed only so the
             exclusion is on the record — if a figure here ever differs from an NC report, this is
@@ -1214,32 +1195,30 @@ export default function ApLedgerHealthPage() {
         </div>
 
         {loadingSummary && !summary ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-neutral-400" /></div>
+          <LoadingState className="py-10" />
         ) : (
           <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {ccyRows.map((c) => {
-              const bad = Number(c.inconsistent.gap) !== 0
+              // Unsigned: gaps of -10 and +10 still warn (ISS-0402).
+              const bad = Number(c.inconsistent.abs_gap ?? c.inconsistent.gap) !== 0
               return (
-                <button key={c.currency} onClick={() => setCurrency(c.currency)}
-                        className={cn('rounded-lg border p-3 text-left transition-colors',
-                                      currency === c.currency
-                                        ? 'border-[#085E5E] bg-primary-50/60'
-                                        : 'border-neutral-200 hover:bg-neutral-50')}>
+                <ChoiceCard key={c.currency} selected={currency === c.currency} onClick={() => setCurrency(c.currency)}
+                        className="items-stretch gap-0 rounded-lg p-3">
                   <div className="flex items-center gap-1.5">
                     {/* The health signal is the approved side disagreeing —
                         never the size of the excluded pile, which is inert. */}
-                    {bad ? <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
-                         : <CheckCircle2 className="h-3.5 w-3.5 text-[#085E5E]" />}
+                    {bad ? <AlertTriangle className="h-3.5 w-3.5 text-warning-fg" />
+                         : <CheckCircle2 className="h-3.5 w-3.5 text-primary-700" />}
                     <span className="font-mono text-sm font-semibold">{c.currency}</span>
                   </div>
                   <dl className="mt-2 space-y-1 text-xs">
                     <div className="flex justify-between gap-2">
-                      <dt className="text-neutral-500">Real payable</dt>
-                      <dd className="font-mono tabular-nums">{money(c.consistent.subledger_open)}</dd>
+                      <dt className="text-fg-muted">Real payable</dt>
+                      <dd className="font-mono tabular-nums">{money(c.consistent.subledger_open, c.currency)}</dd>
                     </div>
                     <div className="flex justify-between gap-2">
-                      <dt className="text-neutral-500">Approved, disagrees</dt>
-                      <dd className="font-mono tabular-nums">{money(c.inconsistent.gap)}</dd>
+                      <dt className="text-fg-muted">Approved, disagrees</dt>
+                      <dd className="font-mono tabular-nums">{money(c.inconsistent.abs_gap ?? c.inconsistent.gap, c.currency)}</dd>
                     </div>
                     {/* Reads from the CONSISTENT bucket, because that bucket is
                         what "Real payable" above is — the currency-wide ignored
@@ -1252,51 +1231,50 @@ export default function ApLedgerHealthPage() {
                     {Number(c.consistent.ignored_bal) !== 0 && (
                       <>
                         <div className="flex justify-between gap-2">
-                          <dt className="text-neutral-400">Ignored by finance</dt>
-                          <dd className="font-mono tabular-nums text-neutral-400">
-                            &minus;{money(c.consistent.ignored_bal)}
+                          <dt className="text-fg-muted">Ignored by finance</dt>
+                          <dd className="font-mono tabular-nums text-fg-muted">
+                            &minus;{money(c.consistent.ignored_bal, c.currency)}
                           </dd>
                         </div>
-                        <div className="flex justify-between gap-2 border-t border-neutral-200 pt-1">
-                          <dt className="font-medium text-neutral-600">Net payable</dt>
-                          <dd className="font-mono tabular-nums font-semibold text-[#085E5E]">
-                            {money(c.consistent.open_after_ignored)}
+                        <div className="flex justify-between gap-2 border-t border-line pt-1">
+                          <dt className="font-medium text-fg-secondary">Net payable</dt>
+                          <dd className="font-mono tabular-nums font-semibold text-primary-700">
+                            {money(c.consistent.open_after_ignored, c.currency)}
                           </dd>
                         </div>
                       </>
                     )}
-                    <div className="flex justify-between gap-2 border-t border-neutral-200 pt-1">
-                      <dt className="text-neutral-400">Excluded (unapproved)</dt>
-                      <dd className="font-mono tabular-nums text-neutral-400">{money(c.abandoned.money_bal)}</dd>
+                    <div className="flex justify-between gap-2 border-t border-line pt-1">
+                      <dt className="text-fg-muted">Excluded (unapproved)</dt>
+                      <dd className="font-mono tabular-nums text-fg-muted">{money(c.abandoned.money_bal, c.currency)}</dd>
                     </div>
                   </dl>
-                  <p className="mt-1.5 text-[11px] text-neutral-400">
+                  <p className="mt-1.5 text-2xs text-fg-muted">
                     {c.consistent.suppliers} suppliers agree · {c.abandoned.bills} abandoned docs
                     {c.abandoned.superseded_bills > 0 && <>, {c.abandoned.superseded_bills} duplicate</>}
                     {c.ignored.bills > 0 && <> · {c.ignored.bills} bills ignored</>}
                   </p>
-                </button>
+                </ChoiceCard>
               )
             })}
           </div>
         )}
 
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <div className="inline-flex overflow-hidden rounded-lg border border-neutral-300">
-            {([['suppliers', 'Approved suppliers'],
-               // The same population as the first view, sliced by document
-               // instead of by supplier — because what is not real debt turned
-               // out to cluster by DATE, across dozens of suppliers at once.
-               ['bills', 'Bills by date'],
-               ['abandoned', 'Excluded documents']] as const).map(([k, label]) => (
-              <button key={k} onClick={() => setView(k)}
-                      className={cn('px-3 py-1.5 text-sm',
-                                    view === k ? 'bg-[#085E5E] text-white' : 'bg-white text-neutral-700 hover:bg-neutral-50')}>
-                {label}
-              </button>
-            ))}
-          </div>
-          <span className="text-sm text-neutral-500">
+          {/* 'Bills by date': the same population as the first view, sliced by
+              document instead of by supplier — because what is not real debt
+              turned out to cluster by DATE, across dozens of suppliers at once. */}
+          <Segmented<typeof view>
+            size="md"
+            items={[
+              { key: 'suppliers', label: 'Approved suppliers' },
+              { key: 'bills', label: 'Bills by date' },
+              { key: 'abandoned', label: 'Excluded documents' },
+            ]}
+            value={view}
+            onChange={setView}
+          />
+          <span className="text-sm text-fg-muted">
             {currency}
             {view === 'abandoned'
               ? ` · ${abandoned?.total ?? 0} documents${searching ? ' matching' : ''}`
@@ -1306,15 +1284,14 @@ export default function ApLedgerHealthPage() {
           {view !== 'bills' && (
             <div className="ml-auto flex items-center gap-2">
               <div className="relative">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
-                <input type="search" value={vendorQ} onChange={(e) => setVendorQ(e.target.value)}
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
+                <Input type="search" value={vendorQ} onChange={(e) => setVendorQ(e.target.value)}
                        placeholder="Search vendor or invoice no." aria-label="Search vendor or invoice number"
-                       className="w-64 rounded-lg border border-neutral-300 py-1.5 pl-8 pr-2.5 text-sm" />
+                       className="w-64 pl-8 pr-2.5" />
               </div>
-              <button onClick={exportCsv}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-sm text-neutral-700 hover:bg-neutral-50">
+              <Button variant="secondary" size="sm" onClick={exportCsv}>
                 <Download className="h-4 w-4" /> Export CSV
-              </button>
+              </Button>
             </div>
           )}
         </div>
@@ -1322,10 +1299,10 @@ export default function ApLedgerHealthPage() {
         {view === 'bills' ? (
           <BillsByDate currency={currency} />
         ) : view === 'abandoned' ? (
-          <div className="overflow-x-auto rounded-lg border border-neutral-200">
-            <table className="w-full min-w-[880px] text-sm">
-              <thead>
-                <tr className="border-b border-neutral-100 bg-neutral-50 text-xs text-neutral-500">
+          <TableScroll scroll="x" bare className="rounded-lg border border-line">
+            <Table density="compact" fit className="min-w-[880px]">
+              <THead>
+                <Tr>
                   <SortTh label="Bill" sortKey="bill_no" sort={abSort} onSort={onAbSort} className="px-3 py-2 font-medium text-left" />
                   <SortTh label="Date" sortKey="bill_date" sort={abSort} onSort={onAbSort} className="px-3 py-2 font-medium text-left" />
                   <SortTh label="Supplier" sortKey="supplier" sort={abSort} onSort={onAbSort} className="px-3 py-2 font-medium text-left" />
@@ -1333,69 +1310,69 @@ export default function ApLedgerHealthPage() {
                   <SortTh label="Billed" sortKey="money_cr" sort={abSort} onSort={onAbSort} align="right" className="px-3 py-2 font-medium" />
                   <SortTh label="Balance carried" sortKey="money_bal" sort={abSort} onSort={onAbSort} align="right" className="px-3 py-2 font-medium" />
                   <SortTh label="Status" sortKey="status" sort={abSort} onSort={onAbSort} className="px-3 py-2 font-medium text-left" />
-                </tr>
-              </thead>
-              <tbody>
+                </Tr>
+              </THead>
+              <TBody>
                 {loadingAbandoned && !abandoned ? (
-                  <tr><td colSpan={7} className="px-3 py-8 text-center">
-                    <Loader2 className="mx-auto h-5 w-5 animate-spin text-neutral-400" /></td></tr>
+                  <Tr><Td align="center" colSpan={7}>
+                    <LoadingState className="py-0" /></Td></Tr>
                 ) : abandonedRows.length === 0 ? (
-                  <tr><td colSpan={7} className="px-3 py-8 text-center text-neutral-400">
+                  <Tr><Td align="center" colSpan={7} className="text-fg-muted">
                     {searching
                       ? <>No vendor or invoice matching &ldquo;{vendorQ.trim()}&rdquo; in {currency}.</>
-                      : <>No abandoned documents carrying a balance in {currency}.</>}</td></tr>
+                      : <>No abandoned documents carrying a balance in {currency}.</>}</Td></Tr>
                 ) : abandonedRows.map((r) => (
-                  <tr key={r.bill_no} className="border-t border-neutral-100 hover:bg-neutral-50/60">
-                    <td className="px-3 py-2 font-mono text-xs">{r.bill_no}</td>
-                    <td className="px-3 py-2 text-xs text-neutral-600">{day(r.bill_date)}</td>
-                    <td className="px-3 py-2">
-                      <div className="text-neutral-800">{r.supplier_name ?? '—'}</div>
-                      <div className="font-mono text-[11px] text-neutral-400">{r.supplier_code ?? '—'}</div>
-                    </td>
-                    <td className="px-3 py-2 font-mono text-xs text-neutral-600"><BillInvoices invoices={r.invoices} /></td>
-                    <td className="px-3 py-2 text-right font-mono tabular-nums text-neutral-600">{money(r.money_cr)}</td>
-                    <td className="px-3 py-2 text-right font-mono tabular-nums font-semibold text-amber-700">{money(r.money_bal)}</td>
-                    <td className="px-3 py-2 text-xs">
-                      <span className="font-mono text-neutral-500">{r.bill_status}/{r.approve_status}</span>
+                  <Tr key={r.bill_no} className="hover:bg-surface-subtle/60">
+                    <Td className="whitespace-nowrap font-mono text-xs">{r.bill_no}</Td>
+                    <Td className="whitespace-nowrap text-xs text-fg-secondary">{day(r.bill_date)}</Td>
+                    <Td>
+                      <ClampText className="min-w-40 text-fg">{r.supplier_name ?? '—'}</ClampText>
+                      <div className="font-mono text-2xs text-fg-muted">{r.supplier_code ?? '—'}</div>
+                    </Td>
+                    <Td className="font-mono text-xs text-fg-secondary"><BillInvoices invoices={r.invoices} currency={r.currency} /></Td>
+                    <Td align="right" className="font-mono tabular-nums text-fg-secondary">{money(r.money_cr, r.currency)}</Td>
+                    <Td align="right" className="font-mono tabular-nums font-semibold text-warning-fg">{money(r.money_bal, r.currency)}</Td>
+                    <Td className="text-xs">
+                      <span className="font-mono text-fg-muted">{r.bill_status}/{r.approve_status}</span>
                       {/* The cheapest ones to clear: an approved bill already
                           carries this supplier, amount and invoice number. */}
                       {r.superseded && (
-                        <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                        <Badge variant="warning" size="sm" className="ml-1.5">
                           duplicate
-                        </span>
+                        </Badge>
                       )}
-                    </td>
-                  </tr>
+                    </Td>
+                  </Tr>
                 ))}
-              </tbody>
-            </table>
-            <ListPager page={abPage} pageSize={PAGE_SIZE} total={abandoned?.total ?? 0}
-                       noun="documents" onPage={setAbPage}
-                       className="flex items-center justify-between border-t border-neutral-100 px-3 py-2 text-sm text-neutral-500" />
-          </div>
+              </TBody>
+            </Table>
+            <Pagination page={abPage} pageSize={PAGE_SIZE} total={abandoned?.total ?? 0}
+                        noun="documents" onPageChange={setAbPage}
+                        className="border-t border-line-subtle px-3 py-2" />
+          </TableScroll>
         ) : (
-        <div className="overflow-x-auto rounded-lg border border-neutral-200">
-          <table className="w-full min-w-[820px] text-sm">
-            <thead>
-              <tr className="border-b border-neutral-100 bg-neutral-50 text-xs text-neutral-500">
+        <TableScroll scroll="x" bare className="rounded-lg border border-line">
+          <Table density="compact" fit className="min-w-[820px]">
+            <THead>
+              <Tr>
                 <SortTh label="Supplier" sortKey="supplier" sort={supSort} onSort={onSupSort} className="px-3 py-2 font-medium text-left" />
                 <SortTh label="Billed" sortKey="billed" sort={supSort} onSort={onSupSort} align="right" className="px-3 py-2 font-medium" />
                 <SortTh label="Paid" sortKey="paid" sort={supSort} onSort={onSupSort} align="right" className="px-3 py-2 font-medium" />
                 <SortTh label="Subledger open" sortKey="subledger_open" sort={supSort} onSort={onSupSort} align="right" className="px-3 py-2 font-medium" />
                 <SortTh label={'Billed \u2212 paid'} sortKey="billed_minus_paid" sort={supSort} onSort={onSupSort} align="right" className="px-3 py-2 font-medium" />
                 <SortTh label="Gap" sortKey="gap" sort={supSort} onSort={onSupSort} align="right" className="px-3 py-2 font-medium" />
-                <th className="px-3 py-2 text-left font-medium"></th>
-              </tr>
-            </thead>
-            <tbody>
+                <Th pin="end"></Th>
+              </Tr>
+            </THead>
+            <TBody>
               {loadingItems && !items ? (
-                <tr><td colSpan={7} className="px-3 py-8 text-center">
-                  <Loader2 className="mx-auto h-5 w-5 animate-spin text-neutral-400" /></td></tr>
+                <Tr><Td align="center" colSpan={7}>
+                  <LoadingState className="py-0" /></Td></Tr>
               ) : supplierRows.length === 0 ? (
-                <tr><td colSpan={7} className="px-3 py-8 text-center text-neutral-400">
+                <Tr><Td align="center" colSpan={7} className="text-fg-muted">
                   {searching
                     ? <>No vendor or invoice matching &ldquo;{vendorQ.trim()}&rdquo; in {currency}.</>
-                    : <>No suppliers in this state for {currency}.</>}</td></tr>
+                    : <>No suppliers in this state for {currency}.</>}</Td></Tr>
               ) : supplierRows.map((r) => {
                 // A supplier whose whole balance has been judged away is not
                 // work any more. It stays listed and states what was ignored —
@@ -1403,60 +1380,61 @@ export default function ApLedgerHealthPage() {
                 // nothing on screen to explain why.
                 const cleared = Number(r.open_after_ignored) === 0 && r.ignored_bills > 0
                 return (
-                <tr key={(r.supplier_code ?? '') + r.currency}
-                    className={cn('border-t border-neutral-100 hover:bg-neutral-50/60',
-                                  cleared && 'text-neutral-400')}>
-                  <td className="px-3 py-2">
-                    <div className={cn(cleared ? 'text-neutral-500' : 'text-neutral-800')}>
+                <Tr key={(r.supplier_code ?? '') + r.currency}
+                    className={cn('group border-t border-line-subtle hover:bg-surface-subtle/60',
+                                  cleared && 'text-fg-muted')}>
+                  <Td>
+                    <ClampText className={cn('min-w-40', cleared ? 'text-fg-muted' : 'text-fg')}
+                               title={r.supplier_name ?? '—'}>
                       {r.supplier_name ?? '—'}
                       {cleared && (
-                        <span className="ml-1.5 rounded bg-neutral-200 px-1.5 py-0.5 text-[10px] font-medium text-neutral-500">
+                        <Badge size="sm" className="ml-1.5">
                           all ignored
-                        </span>
+                        </Badge>
                       )}
-                    </div>
-                    <div className="font-mono text-[11px] text-neutral-400">{r.supplier_code ?? '—'}</div>
+                    </ClampText>
+                    <div className="font-mono text-2xs text-fg-muted">{r.supplier_code ?? '—'}</div>
                     {r.invoice_hits.map((h) => (
-                      <div key={h.bill_no} className="mt-0.5 text-[11px] text-[#085E5E]">
+                      <div key={h.bill_no} className="mt-0.5 text-2xs text-primary-700">
                         <span className="font-mono">{h.invoice_no}</span> on <span className="font-mono">{h.bill_no}</span>
-                        {' · '}{day(h.bill_date)} · billed {money(h.money_cr)} ·{' '}
-                        {Number(h.money_bal) === 0 ? 'settled' : `open ${money(h.money_bal)}`}
+                        {' · '}{day(h.bill_date)} · billed {money(h.money_cr, r.currency)} ·{' '}
+                        {Number(h.money_bal) === 0 ? 'settled' : `open ${money(h.money_bal, r.currency)}`}
                         {h.dismissed && ' · ignored'}
                       </div>
                     ))}
-                  </td>
-                  <td className="px-3 py-2 text-right font-mono tabular-nums text-neutral-600">{money(r.billed)}</td>
-                  <td className="px-3 py-2 text-right font-mono tabular-nums text-neutral-600">{money(r.paid)}</td>
-                  <td className="px-3 py-2 text-right font-mono tabular-nums">
-                    {money(r.subledger_open)}
+                  </Td>
+                  <Td align="right" className="font-mono tabular-nums text-fg-secondary">{money(r.billed, r.currency)}</Td>
+                  <Td align="right" className="font-mono tabular-nums text-fg-secondary">{money(r.paid, r.currency)}</Td>
+                  <Td align="right" className="font-mono tabular-nums">
+                    {money(r.subledger_open, r.currency)}
                     {r.ignored_bills > 0 && (
-                      <div className="text-[11px] text-neutral-400">
-                        &minus;{money(r.ignored_bal)} ignored → {money(r.open_after_ignored)}
+                      <div className="text-2xs text-fg-muted">
+                        &minus;{money(r.ignored_bal, r.currency)} ignored → {money(r.open_after_ignored, r.currency)}
                       </div>
                     )}
-                  </td>
-                  <td className="px-3 py-2 text-right font-mono tabular-nums">{money(r.billed_minus_paid)}</td>
-                  <td className={cn('px-3 py-2 text-right font-mono tabular-nums font-semibold',
-                                    Number(r.gap) === 0 ? 'text-neutral-400' : 'text-amber-700')}>
-                    {money(r.gap)}
-                  </td>
-                  <td className="px-3 py-2">
+                  </Td>
+                  <Td align="right" className="font-mono tabular-nums">{money(r.billed_minus_paid, r.currency)}</Td>
+                  <Td className={cn('px-3 py-2 text-right font-mono tabular-nums font-semibold',
+                                    Number(r.gap) === 0 ? 'text-fg-muted' : 'text-warning-fg')}>
+                    {money(r.gap, r.currency)}
+                  </Td>
+                  <Td pin="end" className="whitespace-nowrap group-hover:bg-surface-subtle">
                     {r.supplier_code && (
-                      <button onClick={() => setOpen({ code: r.supplier_code!, name: r.supplier_name, gap: r.gap })}
-                              className="text-xs font-medium text-[#085E5E] hover:underline">
+                      <Button variant="link" onClick={() => setOpen({ code: r.supplier_code!, name: r.supplier_name, gap: r.gap })}
+                              className="text-xs">
                         Show documents
-                      </button>
+                      </Button>
                     )}
-                  </td>
-                </tr>
+                  </Td>
+                </Tr>
                 )
               })}
-            </tbody>
-          </table>
-          <ListPager page={supPage} pageSize={PAGE_SIZE} total={items?.total ?? 0}
-                     noun="suppliers" onPage={setSupPage}
-                     className="flex items-center justify-between border-t border-neutral-100 px-3 py-2 text-sm text-neutral-500" />
-        </div>
+            </TBody>
+          </Table>
+          <Pagination page={supPage} pageSize={PAGE_SIZE} total={items?.total ?? 0}
+                      noun="suppliers" onPageChange={setSupPage}
+                      className="border-t border-line-subtle px-3 py-2" />
+        </TableScroll>
         )}
       </div>
 

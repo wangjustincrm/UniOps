@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { AlertTriangle, Plus } from 'lucide-react'
 
 import { useRolePermissions } from '@/hooks/useConfig'
 import { useReviewVendorCredit, useVendorCredit, useVendorCredits } from '@/hooks/useVendorCredits'
 import type { VendorCredit } from '@/services/vendorCredits'
 import { useAuthStore } from '@/stores/auth.store'
-import { formatDate } from '@/lib/utils'
-import { Pagination, SortTh, useSort, sortParams } from '@uniops/shell'
+import { canApproveVendorCredit } from '@/lib/documentActions'
+import { formatAmount, formatDate } from '@/lib/utils'
+import { Alert, Button, Modal, Pagination, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useSort, Badge, ClampText, TableActions, TableScroll, errorText } from '@uniops/shell'
 
 type CreditSortKey =
   | 'credit_number' | 'vendor_name' | 'vendor_credit_number' | 'credit_date'
@@ -23,11 +23,8 @@ const TABS = [
   { key: 'void',           label: 'Void' },
 ] as const
 
-const fmt = (v: string, ccy: string) =>
-  `${ccy} ${Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-
-const errorMessage = (err: unknown, fallback: string) =>
-  err instanceof Error ? err.message : fallback
+// Screen money format, "CA$1,234.00" (was "CAD 1,234.00"; ISS-0307).
+const fmt = (v: string, ccy: string) => formatAmount(Number(v), ccy)
 
 export function VendorCreditsPage() {
   const [tab, setTab] = useState<(typeof TABS)[number]['key']>('pending_review')
@@ -74,128 +71,126 @@ export function VendorCreditsPage() {
   // at which action the failed call was for.
   const approveError =
     review.isError && review.variables?.action === 'approve'
-      ? errorMessage(review.error, 'Approve failed')
+      ? errorText(review.error, 'Approve failed', (e) => e instanceof Error)
       : null
 
   return (
-    <div className="p-6">
+    <div>
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold text-neutral-900">Vendor Credits</h1>
-          <p className="mt-1 text-sm text-neutral-500">
+          <h1 className="text-xl font-semibold text-fg">Vendor Credits</h1>
+          <p className="mt-1 text-sm text-fg-muted">
             Credit notes received from vendors. Approved credits are netted off the next payment to that vendor.
           </p>
         </div>
-        <button onClick={() => setShowManual(true)}
+        <Button size="md" onClick={() => setShowManual(true)}
                 title="For a credit the vendor confirmed by email but will not issue a credit note for"
-                className="flex shrink-0 items-center gap-1.5 rounded-lg bg-primary-600 px-3 py-2 text-sm font-medium text-white hover:bg-primary-700">
+                className="shrink-0">
           <Plus className="h-4 w-4" />
           Record Manual Credit
-        </button>
+        </Button>
       </div>
 
-      <div className="mt-4 flex gap-1 border-b border-neutral-200">
-        {TABS.map((t) => (
-          <button key={t.key} onClick={() => { setTab(t.key); setPage(1) }}
-                  className={`px-4 py-2 text-sm font-medium ${
-                    tab === t.key
-                      ? 'border-b-2 border-primary-600 text-primary-700'
-                      : 'text-neutral-500 hover:text-neutral-700'}`}>
-            {t.label}
-          </button>
-        ))}
+      <div className="mt-4">
+        <Tabs items={TABS.map((t) => ({ key: t.key, label: t.label }))} value={tab} onChange={(k) => { setTab(k as typeof tab); setPage(1) }} />
       </div>
 
       {approveError && !openCredit && (
-        <div className="mt-4 flex items-center gap-2 rounded-lg border border-danger-200 bg-danger-50 px-3 py-2 text-xs text-danger-700">
+        <div className="mt-4 flex items-center gap-2 rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
           {approveError}
         </div>
       )}
 
       {isLoading ? (
-        <p className="mt-6 text-sm text-neutral-500">Loading…</p>
+        <p className="mt-6 text-sm text-fg-muted">Loading…</p>
       ) : rows.length === 0 ? (
-        <p className="mt-6 text-sm text-neutral-500">No credits in this state.</p>
+        <p className="mt-6 text-sm text-fg-muted">No credits in this state.</p>
       ) : (
-        <table className="mt-4 w-full text-sm">
-          <thead className="text-left text-xs uppercase text-neutral-500">
-            <tr>
-              <SortTh label="Credit #" sortKey="credit_number" sort={sort} onSort={onSort} className="px-4 py-2" />
-              <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className="px-4 py-2" />
-              <SortTh label="Vendor Doc #" sortKey="vendor_credit_number" sort={sort} onSort={onSort} className="px-4 py-2" />
-              <SortTh label="Date" sortKey="credit_date" sort={sort} onSort={onSort} className="px-4 py-2" />
-              <SortTh label="Original" sortKey="total_amount" sort={sort} onSort={onSort} align="right" className="px-4 py-2" />
-              <SortTh label="Applied" sortKey="applied_amount" sort={sort} onSort={onSort} align="right" className="px-4 py-2" />
-              <SortTh label="Remaining" sortKey="remaining_amount" sort={sort} onSort={onSort} align="right" className="px-4 py-2" />
-              <SortTh label="PO" sortKey="po_number" sort={sort} onSort={onSort} className="px-4 py-2" />
-              <th className="px-4 py-2" />
-            </tr>
-          </thead>
-          <tbody>
+        // ISS-0322: scrolls sideways only on a narrow window; the actions stay pinned
+        <TableScroll scroll="x" bare className="mt-4">
+        <Table fit>
+          <THead>
+            <Tr>
+              <SortTh label="Credit #" sortKey="credit_number" sort={sort} onSort={onSort} className="py-2" />
+              <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className="py-2" />
+              <SortTh label="Vendor Doc #" sortKey="vendor_credit_number" sort={sort} onSort={onSort} className="py-2" />
+              <SortTh label="Date" sortKey="credit_date" sort={sort} onSort={onSort} className="py-2" />
+              <SortTh label="Original" sortKey="total_amount" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Applied" sortKey="applied_amount" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Remaining" sortKey="remaining_amount" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="PO" sortKey="po_number" sort={sort} onSort={onSort} className="py-2" />
+              <Th pin="end" />
+            </Tr>
+          </THead>
+          <TBody>
             {rows.map((c) => (
-              <tr key={c.id} onClick={() => setOpenId(c.id)}
-                  className="cursor-pointer border-t border-neutral-100 hover:bg-neutral-50">
-                <td className="px-4 py-3 font-mono text-xs">
+              <Tr key={c.id} onClick={() => setOpenId(c.id)}
+                  className="cursor-pointer hover:bg-surface-subtle">
+                <Td className="font-mono text-xs">
                   {c.credit_number}
                   {c.opening_balance && (
-                    <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] text-neutral-600">
+                    <Badge size="sm" className="ml-2">
                       Opening balance
-                    </span>
+                    </Badge>
                   )}
                   {c.source === 'manual' && (
-                    <span className="ml-2 rounded bg-warning-50 px-1.5 py-0.5 text-[10px] text-warning-700"
-                          title="No credit note issued — recorded from the vendor's email">
+                    <Badge variant="warning" size="sm" className="ml-2" title="No credit note issued — recorded from the vendor's email">
                       Manual
-                    </span>
+                    </Badge>
                   )}
-                </td>
-                <td className="px-4 py-3">{c.vendor_name}</td>
-                <td className="px-4 py-3 font-mono text-xs">{c.vendor_credit_number}</td>
-                <td className="px-4 py-3">{formatDate(c.credit_date)}</td>
-                <td className="px-4 py-3 text-right font-mono">{fmt(c.total_amount, c.currency)}</td>
-                <td className="px-4 py-3 text-right font-mono">{fmt(c.applied_amount, c.currency)}</td>
+                </Td>
+                <Td><ClampText className="min-w-36 max-w-56">{c.vendor_name}</ClampText></Td>
+                <Td className="font-mono text-xs">{c.vendor_credit_number}</Td>
+                <Td>{formatDate(c.credit_date)}</Td>
+                <Td align="right" className="font-mono">{fmt(c.total_amount, c.currency)}</Td>
+                <Td align="right" className="font-mono">{fmt(c.applied_amount, c.currency)}</Td>
                 {/* A voided credit can no longer be applied, so its Remaining
                     reads 0 (ISS-0189). Display only; the stored amount is kept. */}
-                <td className="px-4 py-3 text-right font-mono font-semibold">{fmt(c.status === 'void' ? '0' : c.remaining_amount, c.currency)}</td>
-                <td className="px-4 py-3 text-xs text-neutral-500">{c.po_number ?? '—'}</td>
-                <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                <Td align="right" className="font-mono font-semibold">{fmt(c.status === 'void' ? '0' : c.remaining_amount, c.currency)}</Td>
+                <Td className="text-xs text-fg-muted">{c.po_number ?? '—'}</Td>
+                <Td align="right" pin="end" className="whitespace-nowrap bg-canvas" onClick={(e) => e.stopPropagation()}>
+                  <TableActions align="end">
                   {/* A manual credit's evidence is the attached email, so it is
                       reviewed in the drawer where that file can be opened. */}
                   {canManage && c.status === 'pending_review' && c.source === 'manual' && (
-                    <button
-                      className="rounded border border-primary-300 px-2.5 py-1 text-xs font-medium text-primary-700"
+                    <Button variant="outline" size="xs"
+                     
                       onClick={() => { review.reset(); setOpenId(c.id) }}>
                       Review
-                    </button>
+                    </Button>
                   )}
                   {canManage && c.status === 'pending_review' && c.source !== 'manual' && (
                     <>
-                      <button
-                        className="mr-2 rounded bg-success-600 px-2.5 py-1 text-xs font-medium text-white"
-                        disabled={review.isPending}
-                        onClick={() => review.mutate({ id: c.id, action: 'approve' })}>
-                        Approve
-                      </button>
-                      <button
-                        className="rounded border border-danger-300 px-2.5 py-1 text-xs font-medium text-danger-700"
+                      {/* ISS-0239: not offered to the person who recorded it. */}
+                      {canApproveVendorCredit(c, user ?? {}, canManage) && (
+                        <Button variant="success" size="xs"
+                          disabled={review.isPending}
+                          onClick={() => review.mutate({ id: c.id, action: 'approve' })}>
+                          Approve
+                        </Button>
+                      )}
+                      <Button variant="danger-outline" size="xs"
+                       
                         onClick={() => { review.reset(); setNoteFor({ credit: c, action: 'reject' }); setNote('') }}>
                         Reject
-                      </button>
+                      </Button>
                     </>
                   )}
                   {canManage && c.status === 'available' && Number(c.applied_amount) === 0 && (
-                    <button
-                      className="rounded border border-neutral-300 px-2.5 py-1 text-xs font-medium text-neutral-700"
+                    <Button variant="secondary" size="xs"
+                     
                       onClick={() => { review.reset(); setNoteFor({ credit: c, action: 'void' }); setNote('') }}>
                       Void
-                    </button>
+                    </Button>
                   )}
-                </td>
-              </tr>
+                  </TableActions>
+                </Td>
+              </Tr>
             ))}
-          </tbody>
-        </table>
+          </TBody>
+        </Table>
+        </TableScroll>
       )}
       {total > 0 && (
         <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage}
@@ -216,6 +211,7 @@ export function VendorCreditsPage() {
         <CreditDetailDrawer
           credit={openCredit}
           canManage={canManage}
+          canApprove={canApproveVendorCredit(openCredit, user ?? {}, canManage)}
           reviewPending={review.isPending}
           approveError={approveError}
           onClose={() => { setOpenId(null); review.reset() }}
@@ -226,29 +222,22 @@ export function VendorCreditsPage() {
         />
       )}
 
-      {noteFor && createPortal(
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="w-full max-w-md rounded-lg bg-white p-5">
-            <h2 className="text-base font-semibold">
-              {noteFor.action === 'reject' ? 'Reject' : 'Void'} {noteFor.credit.credit_number}
-            </h2>
-            <textarea
-              className="mt-3 w-full rounded border border-neutral-300 p-2 text-sm"
-              rows={3} value={note} onChange={(e) => setNote(e.target.value)}
-              placeholder="Reason (required)" />
-            {review.isError && review.variables?.action === noteFor.action && (
-              <div className="mt-3 flex items-center gap-2 rounded-lg border border-danger-200 bg-danger-50 px-3 py-2 text-xs text-danger-700">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                {errorMessage(review.error, `${noteFor.action === 'reject' ? 'Reject' : 'Void'} failed`)}
-              </div>
-            )}
-            <div className="mt-4 flex justify-end gap-2">
-              <button className="rounded border border-neutral-300 px-3 py-1.5 text-sm"
+      {noteFor && (
+        <Modal
+          open
+          onClose={() => setNoteFor(null)}
+          // Closed only by its buttons, as before.
+          closeOnEscape={false}
+          size="sm"
+          title={<>{noteFor.action === 'reject' ? 'Reject' : 'Void'} <span className="font-mono">{noteFor.credit.credit_number}</span></>}
+          bodyClassName="flex flex-col gap-3"
+          footer={<>
+              <Button variant="secondary" size="sm"
                       onClick={() => setNoteFor(null)}>
                 Cancel
-              </button>
-              <button
-                className="rounded bg-danger-600 px-3 py-1.5 text-sm text-white disabled:opacity-50"
+              </Button>
+              <Button variant="danger" size="sm"
+               
                 disabled={!note.trim() || review.isPending}
                 onClick={() => {
                   review.mutate(
@@ -257,11 +246,18 @@ export function VendorCreditsPage() {
                   )
                 }}>
                 Confirm
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body,
+              </Button>
+          </>}
+        >
+            <Textarea
+              aria-label="Reason"
+              rows={3} value={note} onChange={(e) => setNote(e.target.value)}
+              placeholder="Reason (required)" />
+            {review.isError && review.variables?.action === noteFor.action && (
+              <Alert tone="danger">{errorText(review.error, `${noteFor.action === 'reject' ? 'Reject' : 'Void'} failed`, (e) => e instanceof Error)}
+              </Alert>
+            )}
+        </Modal>
       )}
     </div>
   )

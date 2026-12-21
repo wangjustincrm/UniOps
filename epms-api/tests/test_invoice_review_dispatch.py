@@ -14,13 +14,14 @@ from sqlalchemy import select
 #   test_invoice_assign     —— _make_invoice / _client_for_user / _make_user
 #     (该模块的 _make_po 会走审批提交,本地 401→502,别用它)
 from tests.test_invoice_allocations import INV_URL, _make_issued_po, _make_vendor
-from tests.test_invoice_assign import _client_for_user, _make_invoice, _make_user
+from tests.test_invoice_assign import _client_for_user, _give_po_to, _make_invoice, _make_user
 
 
 async def _delegate_matches_with_variance(admin_client, inv, po):
     """非 AP、非上传人的被指派人持有开放 match_invoice 任务,走 /match 接口完成匹配
     (发票金额与 PO 有偏差 → 触发 require_review → match_review)。"""
     assignee = await _make_user()
+    await _give_po_to(po["id"], assignee)  # ISS-0173: own POs only
     r = await admin_client.post(f"{INV_URL}/{inv['id']}/assign-match",
                                  json={"user_id": str(assignee)})
     assert r.status_code == 200, r.text

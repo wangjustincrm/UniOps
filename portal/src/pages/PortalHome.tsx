@@ -3,18 +3,20 @@ import { useQuery } from '@tanstack/react-query'
 import {
   UserCheck,
   ArrowRight, CheckCircle2, AlertCircle,
-  Briefcase, CreditCard, Activity, Cloud, Landmark, CalendarClock, Network, Warehouse,
-  Store,
+  Briefcase, CreditCard, Activity, Cloud, ChevronDown, ChevronRight, Store,
 } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
 import { epmsApi, oaApi, EPMS_URL, OA_URL, VMS_URL, FINANCE_URL, BOOKING_URL, INVENTORY_URL, SALES_URL, encodeSession } from '@/lib/api'
-import { cn, formatAmount, timeAgo } from '@/lib/utils'
+import { cn, timeAgo } from '@/lib/utils'
 import { groupTasks } from '@/lib/groupTasks'
+import { usePortalSidebarCollapsed } from '@/lib/sidebarCollapsed'
+import { MODULE, type ModuleKey } from '@/lib/modules'
 import { useRolePermissions } from '@/hooks/useRolePermissions'
 import { PortalSidebar } from '@/components/layout/PortalSidebar'
 import { TopHeader } from '@/components/layout/TopHeader'
 import { FINANCE_ACCESS_PERMS, BOOKING_ACCESS_PERMS, SALES_ACCESS_PERMS, MRP_URL } from '@/components/layout/navConfig'
 
+import { Button, Badge, Card, cardClass, formatMoney } from '@uniops/shell'
 // ── Config ────────────────────────────────────────────────────────────────────
 
 const EPMS_API = (import.meta.env.VITE_EPMS_API_URL as string | undefined) || 'http://localhost:8000'
@@ -31,9 +33,17 @@ interface EpmsTask {
   document_number: string
   title: string
   amount: number | null
+  // The document's currency (ISS-0315); null for non-EPMS documents.
+  currency?: string | null
   vendor: string | null
+  description?: string | null
   created_at: string
 }
+
+// Task types whose stored description is what the person needs to act: where
+// to collect the goods (PRD 3.13.4, ISS-0400). Same list as the EPMS Task Inbox
+// (epms/src/lib/taskTypes.ts DESCRIPTION_IN_CARD).
+const EPMS_DESCRIPTION_IN_ROW = new Set(['collect_goods'])
 
 interface OaTask {
   id: string
@@ -66,6 +76,8 @@ interface UnifiedTask {
   groupKey: string
   /** Human label for the group header. */
   groupLabel: string
+  /** A line under the title (e.g. where to collect the goods). */
+  note?: string | null
 }
 
 // ── Hooks ─────────────────────────────────────────────────────────────────────
@@ -211,6 +223,13 @@ const STATUS_LABEL: Record<string, string> = {
 
 // ── Module card ───────────────────────────────────────────────────────────────
 
+/** Words and icon of a module card come from the module registry (also used by the sign-in page). */
+function moduleCard(key: ModuleKey) {
+  const m = MODULE[key]
+  const Icon = m.icon
+  return { icon: <Icon className="h-5 w-5 text-primary-600" />, iconBg: 'bg-primary-50', label: m.label, description: m.description }
+}
+
 interface ModuleCardProps {
   icon: React.ReactNode
   iconBg: string
@@ -225,35 +244,31 @@ interface ModuleCardProps {
 function ModuleCard({ icon, iconBg, label, description, href, healthy, loading, comingSoon = false }: ModuleCardProps) {
   const isDown = !comingSoon && !loading && healthy === false
   const statusLabel = comingSoon ? 'Coming Soon' : isDown ? 'Offline' : 'Active'
-  const statusColor = comingSoon
-    ? 'bg-neutral-100 text-neutral-400'
-    : isDown
-      ? 'bg-red-50 text-red-500'
-      : 'bg-green-50 text-green-600'
+  const statusTone = comingSoon ? 'neutral' : isDown ? 'danger' : 'success'
 
   const inner = (
     <div className={cn(
-      'flex h-full flex-col rounded-xl border bg-white p-5 transition-all duration-150',
+      cn(cardClass(), 'flex h-full flex-col p-5 transition-all duration-150'),
       comingSoon
-        ? 'opacity-50 cursor-not-allowed border-neutral-200'
+        ? 'opacity-50 cursor-not-allowed border-line'
         : isDown
-          ? 'opacity-60 cursor-not-allowed border-neutral-200'
-          : 'cursor-pointer border-neutral-200 hover:border-primary-400 hover:shadow-teal-md group',
+          ? 'opacity-60 cursor-not-allowed border-line'
+          : 'cursor-pointer border-line hover:border-primary-400 hover:shadow-teal-md group',
     )}>
       <div className="flex items-start justify-between mb-4">
         <div className={cn('flex h-10 w-10 items-center justify-center rounded-lg', iconBg)}>
           {icon}
         </div>
-        <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide', statusColor)}>
+        <Badge size="sm" variant={statusTone}>
           {statusLabel}
-        </span>
+        </Badge>
       </div>
-      <p className="text-sm font-bold text-neutral-900">{label}</p>
-      <p className="mt-1 text-xs text-neutral-500 leading-relaxed">{description}</p>
+      <p className="text-sm font-semibold text-fg">{label}</p>
+      <p className="mt-1 text-xs text-fg-muted leading-relaxed">{description}</p>
       {!comingSoon && (
         <div className={cn(
           'mt-auto pt-4 flex items-center gap-1 text-xs font-medium transition-colors',
-          isDown ? 'text-neutral-300' : 'text-primary-600 group-hover:text-primary-700',
+          isDown ? 'text-fg-faint' : 'text-primary-600 group-hover:text-primary-700',
         )}>
           Explore Module <ArrowRight className="h-3.5 w-3.5" />
         </div>
@@ -270,8 +285,8 @@ function ModuleCard({ icon, iconBg, label, description, href, healthy, loading, 
 
 const MODULE_STYLE: Record<string, { border: string; badge: string; label: string }> = {
   EPMS:    { border: 'border-l-primary-500',  badge: 'text-primary-600',  label: 'EPMS' },
-  EXPENSE: { border: 'border-l-amber-400',    badge: 'text-amber-600',    label: 'Expense' },
-  VMS:     { border: 'border-l-emerald-500',  badge: 'text-emerald-600',  label: 'Visitor' },
+  EXPENSE: { border: 'border-l-warning-400',    badge: 'text-warning-fg',    label: 'Expense' },
+  VMS:     { border: 'border-l-success-solid',  badge: 'text-success-fg',  label: 'Visitor' },
   SALES:   { border: 'border-l-sky-500',      badge: 'text-sky-600',      label: 'Sales' },
 }
 
@@ -283,6 +298,7 @@ const MODULE_HEADING: Record<UnifiedTask['module'], string> = {
 }
 
 // EPMS engine task types → display labels (inlined; portal has no taskTypes.ts).
+// Names as in EPMS.md 3.7.1, one for every type the EPMS Task Inbox knows (ISS-0405).
 const EPMS_TYPE_LABELS: Record<string, string> = {
   // Sales (sales-api, document_type 'sales'; sales-api app/domain/notifications.py),
   // shown under the Sales heading.
@@ -329,19 +345,26 @@ const EPMS_TYPE_LABELS: Record<string, string> = {
   approve_pr: 'Approve Purchase Request',
   approve_po: 'Approve Purchase Order',
   approve_pa: 'Approve Payment Application',
+  sign_po: 'Sign Purchase Order',
   place_order: 'Place Order',
   confirm_settlement: 'Confirm Settlement',
-  review_match: 'Review Invoice Match',
-  match_invoice: 'Match Invoice',
+  review_match: 'Confirm Invoice Match',
+  match_invoice: 'Match Invoice to PO',
+  resolve_exception: 'Resolve Match Exception',
+  attach_receipts: 'Attach Invoice Receipts',
+  chase_agreement_invoice: 'Chase Missing Invoice',
   process_pa: 'Process Payment Application',
   approve_agr: 'Approve Agreement',
   revise_agr: 'Revise Agreement',
   revise_pr: 'Revise Purchase Request',
   revise_po: 'Revise Purchase Order',
+  revise_po_signoff: 'Revise PO Sign-off',
   revise_pa: 'Revise Payment Application',
   acknowledge_gr: 'Acknowledge Goods Receipt',
   collect_goods: 'Collect Goods',
   confirm_service_gr: 'Confirm Service Receipt',
+  confirm_receipt: 'Confirm Goods Receipt',
+  confirm_period: 'Confirm Service Period',
   gr_damage_report: 'Report Goods Damage',
   approve_budget_plan: 'Approve Budget Plan',
   revise_budget_plan: 'Revise Budget Plan',
@@ -379,12 +402,14 @@ const VMS_DOC_LABELS: Record<string, string> = {
 // keys fall to the end.
 const GROUP_ORDER = [
   // EPMS
-  'approve_pr', 'approve_po', 'approve_pa', 'approve_budget_plan',
+  'approve_pr', 'approve_po', 'approve_pa', 'approve_agr', 'sign_po', 'approve_budget_plan',
   'process_pa', 'place_order',
   'create_pr', 'create_po', 'create_pa', 'create_prepayment_pa',
-  'acknowledge_gr', 'collect_goods', 'confirm_service_gr', 'gr_damage_report',
-  'review_match', 'match_invoice', 'confirm_settlement',
-  'revise_pr', 'revise_po', 'revise_pa', 'revise_budget_plan',
+  'acknowledge_gr', 'collect_goods', 'confirm_service_gr', 'confirm_receipt', 'confirm_period', 'gr_damage_report',
+  'review_match', 'match_invoice', 'resolve_exception', 'attach_receipts', 'chase_agreement_invoice',
+  'confirm_settlement',
+  'import_erp_vendor', 'resolve_nc_sync_error',
+  'revise_pr', 'revise_po', 'revise_pa', 'revise_agr', 'revise_po_signoff', 'revise_budget_plan',
   // Expense (OA my-actions statuses)
   'submitted', 'in_review', 'approved',
   // Expense rows only the EPMS feed carried (see oaTaskLabel)
@@ -393,6 +418,16 @@ const GROUP_ORDER = [
   // VMS
   'vms_visit', 'vms_train', 'vms_ppe',
 ]
+
+// A service GR's first task is raised as acknowledge_gr but is a service
+// confirmation, titled "Confirm Service Completion: GR-…" (epms-api
+// crud/gr.py _create_ack_task); it is grouped with confirm_service_gr, not
+// under Acknowledge Goods Receipt (ISS-0179).
+function epmsGroupType(t: { type: string; title?: string | null }): string {
+  return t.type === 'acknowledge_gr' && (t.title ?? '').startsWith('Confirm Service Completion')
+    ? 'confirm_service_gr'
+    : t.type
+}
 
 function humanize(s: string): string {
   return s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
@@ -404,43 +439,45 @@ function TaskRow({ task }: { task: UnifiedTask }) {
     <a
       href={task.href}
       className={cn(
-        'flex items-center gap-4 rounded-xl border border-neutral-200 border-l-4 bg-white px-4 py-3.5 hover:shadow-teal-sm hover:border-l-primary-600 transition-all group',
+        cn(cardClass(), 'flex items-center gap-4 border-l-4 px-4 py-3.5 hover:shadow-teal-sm hover:border-l-primary-600 transition-all group'),
         style.border,
       )}
     >
       {/* Icon */}
-      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-neutral-50">
+      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-subtle">
         {task.module === 'EPMS' && <Briefcase className="h-4 w-4 text-primary-500" />}
-        {task.module === 'EXPENSE' && <CreditCard className="h-4 w-4 text-amber-500" />}
-        {task.module === 'VMS' && <UserCheck className="h-4 w-4 text-emerald-500" />}
+        {task.module === 'EXPENSE' && <CreditCard className="h-4 w-4 text-warning-fg" />}
+        {task.module === 'VMS' && <UserCheck className="h-4 w-4 text-success-fg" />}
         {task.module === 'SALES' && <Store className="h-4 w-4 text-sky-500" />}
       </div>
 
       {/* Content */}
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 mb-0.5">
-          <span className={cn('text-[10px] font-semibold uppercase tracking-wider', style.badge)}>
+          <span className={cn('text-2xs font-semibold', style.badge)}>
             {style.label}
           </span>
-          <span className="text-[11px] text-neutral-400">{timeAgo(task.createdAt)}</span>
+          <span className="text-2xs text-fg-muted">{timeAgo(task.createdAt)}</span>
           {task.urgent && (
-            <span className="rounded-full bg-red-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-red-500">Urgent</span>
+            <Badge variant="danger" size="sm">Urgent</Badge>
           )}
         </div>
-        <p className="text-sm font-medium text-neutral-800 truncate">{task.title}</p>
-        <p className="mt-0.5 font-mono text-[11px] text-neutral-400">{task.docNumber}</p>
+        <p className="text-sm font-medium text-fg truncate">{task.title}</p>
+        <p className="mt-0.5 font-mono text-2xs text-fg-muted">{task.docNumber}</p>
+        {task.note && <p className="mt-0.5 text-xs text-fg-muted line-clamp-2">{task.note}</p>}
       </div>
 
       {/* Amount */}
       {task.amount != null && (
         <div className="shrink-0 text-right">
-          <p className="text-sm font-mono font-semibold text-neutral-800">
-            {formatAmount(task.amount, task.currency)}
+          <p className="text-sm font-mono font-semibold text-fg">
+            {/* Currency before the number, "CA$226.00" (ISS-0307 money rule). */}
+            {formatMoney(task.amount, task.currency)}
           </p>
         </div>
       )}
 
-      <ArrowRight className="h-4 w-4 shrink-0 text-neutral-300 group-hover:text-primary-500 transition-colors" />
+      <ArrowRight className="h-4 w-4 shrink-0 text-fg-faint group-hover:text-primary-500 transition-colors" />
     </a>
   )
 }
@@ -466,27 +503,27 @@ function PlatformHealth({
   ]
 
   return (
-    <div className="rounded-xl border border-neutral-200 bg-white p-5">
+    <Card className="p-5">
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-sm font-semibold text-neutral-800 flex items-center gap-2">
-          <Activity className="h-4 w-4 text-neutral-400" />
+        <h3 className="text-sm font-semibold text-fg flex items-center gap-2">
+          <Activity className="h-4 w-4 text-fg-muted" />
           Platform Health
         </h3>
         {allOk
-          ? <CheckCircle2 className="h-5 w-5 text-green-500" />
-          : <AlertCircle className="h-5 w-5 text-amber-500" />
+          ? <CheckCircle2 className="h-5 w-5 text-success-fg" />
+          : <AlertCircle className="h-5 w-5 text-warning-fg" />
         }
       </div>
 
       {/* Uptime row */}
       <div className="mb-3">
         <div className="flex justify-between text-xs mb-1">
-          <span className="text-neutral-500">Services Online</span>
-          <span className="font-semibold text-neutral-800">{onlineCount}/2</span>
+          <span className="text-fg-muted">Services Online</span>
+          <span className="font-semibold text-fg">{onlineCount}/2</span>
         </div>
-        <div className="h-1.5 w-full rounded-full bg-neutral-100">
+        <div className="h-1.5 w-full rounded-full bg-surface-sunken">
           <div
-            className={cn('h-1.5 rounded-full transition-all', onlineCount === 2 ? 'bg-primary-500' : onlineCount === 1 ? 'bg-amber-400' : 'bg-red-400')}
+            className={cn('h-1.5 rounded-full transition-all', onlineCount === 2 ? 'bg-primary-500' : onlineCount === 1 ? 'bg-warning-400' : 'bg-danger-400')}
             style={{ width: `${(onlineCount / 2) * 100}%` }}
           />
         </div>
@@ -495,14 +532,14 @@ function PlatformHealth({
       {/* Response time */}
       <div className="mb-4">
         <div className="flex justify-between text-xs mb-1">
-          <span className="text-neutral-500">Avg. Response Time</span>
-          <span className="font-semibold text-neutral-800">{avgLatency}ms</span>
+          <span className="text-fg-muted">Avg. Response Time</span>
+          <span className="font-semibold text-fg">{avgLatency}ms</span>
         </div>
-        <div className="h-1.5 w-full rounded-full bg-neutral-100">
+        <div className="h-1.5 w-full rounded-full bg-surface-sunken">
           <div
             className={cn(
               'h-1.5 rounded-full transition-all',
-              avgLatency < 200 ? 'bg-green-500' : avgLatency < 500 ? 'bg-amber-400' : 'bg-red-400',
+              avgLatency < 200 ? 'bg-success-solid' : avgLatency < 500 ? 'bg-warning-400' : 'bg-danger-400',
             )}
             style={{ width: `${latencyPct}%` }}
           />
@@ -510,17 +547,17 @@ function PlatformHealth({
       </div>
 
       {/* Per-service status */}
-      <div className="space-y-2 border-t border-neutral-100 pt-3">
+      <div className="space-y-2 border-t border-line-subtle pt-3">
         {services.map((svc) => (
           <div key={svc.label} className="flex items-center justify-between text-xs">
             <div className="flex items-center gap-2">
               <div className={cn(
                 'h-1.5 w-1.5 rounded-full',
-                svc.ok === null ? 'bg-neutral-300' : svc.ok ? 'bg-green-500' : 'bg-red-500',
+                svc.ok === null ? 'bg-line-strong' : svc.ok ? 'bg-success-solid' : 'bg-danger-solid',
               )} />
-              <span className="text-neutral-600">{svc.label}</span>
+              <span className="text-fg-secondary">{svc.label}</span>
             </div>
-            <span className={cn('text-[11px]', svc.ok ? 'text-neutral-400' : 'text-red-500')}>
+            <span className={cn('text-2xs', svc.ok ? 'text-fg-muted' : 'text-danger-fg')}>
               {svc.ok === null ? '—' : svc.ok ? `${svc.ms}ms` : 'Offline'}
             </span>
           </div>
@@ -530,14 +567,14 @@ function PlatformHealth({
       {/* Status banner */}
       <div className={cn(
         'mt-3 flex items-center gap-2 rounded-lg px-3 py-2',
-        allOk ? 'bg-green-50' : 'bg-amber-50',
+        allOk ? 'bg-success-soft' : 'bg-warning-soft',
       )}>
-        <Cloud className={cn('h-4 w-4 shrink-0', allOk ? 'text-green-500' : 'text-amber-500')} />
-        <p className={cn('text-xs font-medium', allOk ? 'text-green-700' : 'text-amber-700')}>
+        <Cloud className={cn('h-4 w-4 shrink-0', allOk ? 'text-success-fg' : 'text-warning-fg')} />
+        <p className={cn('text-xs font-medium', allOk ? 'text-success-fg' : 'text-warning-fg')}>
           {allOk ? 'All systems are operational.' : 'Some services are degraded.'}
         </p>
       </div>
-    </div>
+    </Card>
   )
 }
 
@@ -546,27 +583,27 @@ function PlatformHealth({
 function RecentActivity({ tasks }: { tasks: UnifiedTask[] }) {
   const recent = tasks.slice(0, 5)
   return (
-    <div className="rounded-xl border border-neutral-200 bg-white p-5">
-      <h3 className="mb-4 text-sm font-semibold text-neutral-800">Recent Activity</h3>
+    <Card className="p-5">
+      <h3 className="mb-4 text-sm font-semibold text-fg">Recent Activity</h3>
       {recent.length === 0 ? (
-        <p className="text-xs text-neutral-400 text-center py-4">No recent activity</p>
+        <p className="text-xs text-fg-muted text-center py-4">No recent activity</p>
       ) : (
         <div className="space-y-3">
           {recent.map((t) => (
             <a key={t.id} href={t.href} className="flex items-start gap-2.5 group">
-              <div className="mt-1 h-2 w-2 shrink-0 rounded-full bg-green-500" />
+              <div className="mt-1 h-2 w-2 shrink-0 rounded-full bg-success-solid" />
               <div className="flex-1 min-w-0">
-                <p className="text-xs font-medium text-neutral-800 leading-snug truncate group-hover:text-primary-600 transition-colors">
+                <p className="text-xs font-medium text-fg leading-snug truncate group-hover:text-primary-600 transition-colors">
                   {t.title}
                 </p>
-                <p className="text-[11px] text-neutral-400 font-mono">{t.docNumber}</p>
+                <p className="text-2xs text-fg-muted font-mono">{t.docNumber}</p>
               </div>
-              <span className="shrink-0 text-[11px] text-neutral-400">{timeAgo(t.createdAt)}</span>
+              <span className="shrink-0 text-2xs text-fg-muted">{timeAgo(t.createdAt)}</span>
             </a>
           ))}
         </div>
       )}
-    </div>
+    </Card>
   )
 }
 
@@ -595,7 +632,16 @@ export default function PortalHome() {
     role === 'system_admin' ||
     SALES_ACCESS_PERMS.some((p) => !!perms?.[p])
   const [mobileOpen, setMobileOpen] = useState(false)
-  const [collapsed, setCollapsed] = useState(false)
+  const [collapsed, toggleCollapsed] = usePortalSidebarCollapsed()
+  // Task Inbox groups the user folded away: a module ("EXPENSE") or one of its
+  // type groups ("EXPENSE:approved"). All open on load, like the EPMS Task
+  // Inbox (EPMS.md: "group headers collapse"; ISS-0223 / ISS-0306, 30/11).
+  const [foldedGroups, setFoldedGroups] = useState<Set<string>>(new Set())
+  const toggleGroup = (key: string) => setFoldedGroups((s) => {
+    const next = new Set(s)
+    if (next.has(key)) next.delete(key); else next.add(key)
+    return next
+  })
 
   const epmsHealth = useHealthCheck(EPMS_API, '/api/v1/health', 'epms')
   const oaHealth   = useHealthCheck(OA_API,   '/health',        'oa')
@@ -604,7 +650,9 @@ export default function PortalHome() {
   const oaStatuses = useOaClaimStatuses(epmsTasks.data?.items)
 
   const epmsHref = session ? `${EPMS_URL}/dashboard#__session=${session}` : EPMS_URL
-  const oaHref   = session ? `${OA_URL}/pa#__session=${session}`           : OA_URL
+  // OA lands on its Task Inbox (/tasks); /pa is the retired Payment Application
+  // route (PORTAL.md PL-006, ISS-0306 point 6).
+  const oaHref   = session ? `${OA_URL}/tasks#__session=${session}`        : OA_URL
   const vmsHref  = session ? `${VMS_URL}/#__session=${session}`            : VMS_URL
   // Land on Finance root; the Finance app redirects to the first page the user
   // can access (don't deep-link to /finance/ap which needs view_finance).
@@ -724,9 +772,10 @@ export default function PortalHome() {
           groupLabel = oaTaskLabel(t.type, t.document_type)
         }
       } else {
-        // EPMS-owned: bucket by engine task type.
-        groupKey = t.type
-        groupLabel = EPMS_TYPE_LABELS[t.type] ?? humanize(t.type)
+        // EPMS-owned: bucket by engine task type, as the EPMS Task Inbox does
+        // (epms/src/lib/taskTypes.ts taskGroupType).
+        groupKey = epmsGroupType(t)
+        groupLabel = EPMS_TYPE_LABELS[groupKey] ?? humanize(groupKey)
       }
       return {
         id: `epms-${t.id}`,
@@ -735,12 +784,15 @@ export default function PortalHome() {
         docNumber: t.document_number,
         dedupKey,
         amount: t.amount,
-        currency: 'CAD',
+        // The EPMS task feed carries each document's currency (ISS-0315);
+        // OA claims and VMS come without one and stay CAD.
+        currency: t.currency ?? 'CAD',
         urgent: t.priority === 'urgent',
         href: selfHref ?? withSession(`${base}${path}`),
         createdAt: t.created_at,
         groupKey,
         groupLabel,
+        note: EPMS_DESCRIPTION_IN_ROW.has(t.type) ? t.description : null,
       }
     })
 
@@ -764,29 +816,19 @@ export default function PortalHome() {
 
   const MODULES: ModuleCardProps[] = [
     {
-      icon: <Briefcase className="h-5 w-5 text-primary-600" />,
-      iconBg: 'bg-primary-50',
-      label: 'EPMS',
-      description: 'Enterprise procurement, purchase orders, goods receipt, invoices',
+      ...moduleCard('epms'),
       href: epmsHref,
       healthy: epmsHealth.data?.ok,
       loading: epmsHealth.isLoading,
     },
     {
-      icon: <CreditCard className="h-5 w-5 text-amber-500" />,
-      iconBg: 'bg-amber-50',
-      label: 'OA',
-      // Vendor payments left OA (PRD OA §15) — expenses, mileage and travel only.
-      description: 'Expense reimbursements, mileage and travel',
+      ...moduleCard('oa'),
       href: oaHref,
       healthy: oaHealth.data?.ok,
       loading: oaHealth.isLoading,
     },
     ...(hasFinanceAccess ? [{
-      icon: <Landmark className="h-5 w-5 text-primary-600" />,
-      iconBg: 'bg-primary-50',
-      label: 'Finance',
-      description: 'AP/AR, general ledger, payments, bank rec, budgets, tax',
+      ...moduleCard('finance'),
       href: financeHref,
       healthy: undefined,
       loading: false,
@@ -794,47 +836,32 @@ export default function PortalHome() {
     // Row break: with the 3-column grid, EPMS/OA/Finance fill row 1;
     // VMS + Meeting Rooms flow onto row 2.
     {
-      icon: <UserCheck className="h-5 w-5 text-primary-600" />,
-      iconBg: 'bg-primary-50',
-      label: 'VMS',
-      description: 'Visitor appointments, badge printing, on-site tracking',
+      ...moduleCard('vms'),
       href: vmsHref,
       // No health check yet — vms-api healthcheck wiring lands in W7.
       healthy: undefined,
       loading: false,
     },
     ...(hasBookingAccess ? [{
-      icon: <CalendarClock className="h-5 w-5 text-teal-600" />,
-      iconBg: 'bg-teal-50',
-      label: 'Meeting Rooms',
-      description: 'Find and book meeting rooms',
+      ...moduleCard('booking'),
       href: bookingHref,
       healthy: undefined,
       loading: false,
     }] : []),
     ...(hasMrpAccess ? [{
-      icon: <Network className="h-5 w-5 text-indigo-600" />,
-      iconBg: 'bg-indigo-50',
-      label: 'MRP',
-      description: 'Demand forecast, MPS production planning, BOM explorer',
+      ...moduleCard('mrp'),
       href: mrpHref,
       healthy: undefined,
       loading: false,
     }] : []),
     ...(hasInventoryAccess ? [{
-      icon: <Warehouse className="h-5 w-5 text-emerald-600" />,
-      iconBg: 'bg-emerald-50',
-      label: 'Inventory',
-      description: 'WMS and NC stock side by side — reconcile, explain differences, trace batches.',
+      ...moduleCard('inventory'),
       href: inventoryHref,
       healthy: undefined,
       loading: false,
     }] : []),
     ...(hasSalesAccess ? [{
-      icon: <Store className="h-5 w-5 text-sky-600" />,
-      iconBg: 'bg-sky-50',
-      label: 'Sales',
-      description: 'Customer orders from Shopify and EDI partners through warehouse shipment to invoice.',
+      ...moduleCard('sales'),
       href: salesHref,
       healthy: undefined,
       loading: false,
@@ -842,15 +869,8 @@ export default function PortalHome() {
   ]
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[#F5F6FA]">
-      {/* Mobile overlay */}
-      {mobileOpen && (
-        <div
-          className="fixed inset-0 z-20 bg-black/50 md:hidden"
-          onClick={() => setMobileOpen(false)}
-          aria-hidden="true"
-        />
-      )}
+    // The Shell Sidebar draws its own mobile backdrop.
+    <div className="flex h-screen overflow-hidden bg-canvas">
 
       {/* ── Sidebar ─────────────────────────────── */}
       <PortalSidebar
@@ -858,14 +878,14 @@ export default function PortalHome() {
         epmsHref={epmsHref} oaHref={oaHref} vmsHref={vmsHref} financeHref={financeHref} bookingHref={bookingHref} session={session}
         userRole={auth.user?.role ?? null} perms={perms}
         mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)}
-        collapsed={collapsed} onToggleCollapse={() => setCollapsed(v => !v)}
+        collapsed={collapsed} onToggleCollapse={toggleCollapsed}
       />
 
       {/* ── Main area ───────────────────────────── */}
       <div className="flex flex-1 flex-col overflow-hidden min-w-0">
         <TopHeader session={session} onMobileMenuToggle={() => setMobileOpen(v => !v)} />
 
-        <main className="flex-1 overflow-y-auto p-4 md:p-6">
+        <main data-print-page="" className="flex-1 overflow-y-auto p-4 md:p-6">
           <div className="w-full">
             <div className="grid grid-cols-1 xl:grid-cols-[1fr_280px] gap-6">
 
@@ -875,10 +895,10 @@ export default function PortalHome() {
                 {/* Welcome + actions */}
                 <div className="flex items-start justify-between">
                   <div>
-                    <h1 className="text-2xl font-bold text-neutral-900">
+                    <h1 className="text-2xl font-semibold text-fg">
                       Welcome back, {firstName}
                     </h1>
-                    <p className="mt-1 text-sm text-neutral-500">
+                    <p className="mt-1 text-sm text-fg-muted">
                       {isLoading
                         ? 'Loading your tasks…'
                         : taskCount > 0
@@ -909,31 +929,31 @@ export default function PortalHome() {
                 <div>
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-2">
-                      <h2 className="text-base font-semibold text-neutral-800">My Task Inbox</h2>
+                      <h2 className="text-base font-semibold text-fg">My Task Inbox</h2>
                       {taskCount > 0 && (
-                        <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary-600 px-1.5 text-[10px] font-bold text-white">
+                        <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-accent-fill px-1.5 text-2xs font-semibold text-fg-on-accent-fill">
                           {taskCount > 99 ? '99+' : taskCount}
                         </span>
                       )}
                     </div>
                     {taskCount > 0 && (
-                      <button className="text-xs text-primary-600 hover:text-primary-700 font-medium transition-colors">
+                      <Button variant="link" className="text-xs">
                         Mark all as read
-                      </button>
+                      </Button>
                     )}
                   </div>
 
                   {isLoading ? (
                     <div className="space-y-2">
                       {[1, 2, 3].map((i) => (
-                        <div key={i} className="h-[68px] animate-pulse rounded-xl bg-neutral-100" />
+                        <div key={i} className="h-[68px] animate-pulse rounded-xl bg-surface-sunken" />
                       ))}
                     </div>
                   ) : allTasks.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-neutral-200 bg-white py-14 text-center">
+                    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-line bg-surface py-14 text-center">
                       <CheckCircle2 className="h-10 w-10 text-primary-200 mb-3" />
-                      <p className="font-medium text-neutral-700">All caught up!</p>
-                      <p className="mt-1 text-sm text-neutral-400">No pending tasks across any module.</p>
+                      <p className="font-medium text-fg-secondary">All caught up!</p>
+                      <p className="mt-1 text-sm text-fg-muted">No pending tasks across any module.</p>
                     </div>
                   ) : (
                     <div className="space-y-6">
@@ -947,33 +967,60 @@ export default function PortalHome() {
                           GROUP_ORDER,
                         )
                         const style = MODULE_STYLE[mod]
+                        const modFolded = foldedGroups.has(mod)
                         return (
                           <div key={mod} className="space-y-3">
-                            {/* Module header */}
-                            <div className="flex items-center gap-2 border-b border-neutral-200 pb-1.5">
-                              <span className={cn('text-xs font-bold uppercase tracking-wider', style.badge)}>
-                                {MODULE_HEADING[mod]}
-                              </span>
-                              <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-neutral-100 px-1.5 text-[10px] font-bold text-neutral-500">
-                                {modTasks.length}
-                              </span>
+                            {/* Module header: click folds the whole module (chevron, as EPMS). */}
+                            <div className="border-b border-line pb-1">
+                              <Button
+                                variant="subtle"
+                                size="sm"
+                                onClick={() => toggleGroup(mod)}
+                                aria-expanded={!modFolded}
+                                className="-ml-2 gap-2 px-2"
+                              >
+                                {modFolded
+                                  ? <ChevronRight className="h-4 w-4 text-fg-muted" />
+                                  : <ChevronDown className="h-4 w-4 text-fg-muted" />}
+                                <span className={cn('text-xs font-semibold', style.badge)}>
+                                  {MODULE_HEADING[mod]}
+                                </span>
+                                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-surface-sunken px-1.5 text-2xs font-semibold text-fg-muted">
+                                  {modTasks.length}
+                                </span>
+                              </Button>
                             </div>
-                            {/* Type sub-groups */}
-                            {groups.map((group) => (
-                              <section key={group.key}>
-                                <div className="mb-1.5 flex items-center gap-2 pl-0.5">
-                                  <h3 className="text-xs font-semibold text-neutral-600">{group.label}</h3>
-                                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-neutral-100 px-1 text-[10px] font-semibold text-neutral-400">
-                                    {group.items.length}
-                                  </span>
-                                </div>
-                                <div className="space-y-2">
-                                  {group.items.map((task) => (
-                                    <TaskRow key={task.id} task={task} />
-                                  ))}
-                                </div>
-                              </section>
-                            ))}
+                            {/* Type sub-groups, each folds on its own (EPMS TaskInboxPage). */}
+                            {!modFolded && groups.map((group) => {
+                              const groupKey = `${mod}:${group.key}`
+                              const groupFolded = foldedGroups.has(groupKey)
+                              return (
+                                <section key={group.key}>
+                                  <Button
+                                    variant="subtle"
+                                    size="sm"
+                                    onClick={() => toggleGroup(groupKey)}
+                                    aria-expanded={!groupFolded}
+                                    className="-ml-2 mb-1.5 gap-2 px-2"
+                                  >
+                                    {groupFolded
+                                      ? <ChevronRight className="h-4 w-4 text-fg-muted" />
+                                      : <ChevronDown className="h-4 w-4 text-fg-muted" />}
+                                    <h3 className="text-xs font-semibold text-fg-secondary">{group.label}</h3>
+                                    <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-surface-sunken px-1 text-2xs font-semibold text-fg-muted">
+                                      {group.items.length}
+                                    </span>
+                                  </Button>
+                                  {!groupFolded && (
+                                    <div className="space-y-2">
+                                      {group.items.map((task) => (
+                                        <TaskRow key={task.id} task={task} />
+                                      ))}
+                                    </div>
+                                  )}
+                                </section>
+                              )
+                            })}
                           </div>
                         )
                       })}

@@ -19,8 +19,8 @@ rules:
       - does the requester confirm a receipt for an imported PO
       - 没有 PR 的 PO 收货后要申请人确认吗
     answer: >
-      Nobody. A purchase order with no PR (imported from NC or PMS) has no
-      requester or owner to ask, so when its goods receipt is recorded the
+      A purchase order with no PR (imported from NC or PMS) has no requester or
+      owner to confirm a receipt, so when its goods receipt is recorded the
       acknowledge, collect and confirm steps are skipped: a physical receipt
       goes straight to Collected and a service one straight to Confirmed, the
       received quantities are posted, and System Admins get an alert so the
@@ -88,7 +88,8 @@ rules:
       - who can cancel a GR
       - 收货单可以撤销吗
     answer: >
-      Yes, while it is Pending Acknowledgement or Collection Pending — Cancel GR
+      A goods receipt can be cancelled while it is Pending Acknowledgement or
+      Collection Pending — Cancel GR
       on the GR page, for whoever recorded the receipt, anyone with the
       warehouse receive permission, and System Admins (the server refuses
       anyone else). Once the goods are
@@ -126,7 +127,7 @@ rules:
       - 收货单可以不填收货数量吗？
       - can I save a GR with zero quantities
     answer: >
-      No. A goods receipt — physical or service — needs at least one line
+      A goods receipt — physical or service — needs at least one line
       with a received quantity greater than 0. The New GR form says so before
       it is sent, and the server refuses a receipt with no lines or with every
       line at 0, whoever records it.
@@ -159,7 +160,8 @@ rules:
       - 供应商多送了货怎么收？
       - can I receive more than was ordered
     answer: >
-      Yes, but only with a reason. The New GR form shows, for each PO line,
+      More than was ordered can be received, but only with a reason. The New GR
+      form shows, for each PO line,
       what was ordered, what is already received, what is pending in receipts
       not yet collected, and what is still open. Entering more than the open
       quantity raises a warning and the GR cannot be submitted without an
@@ -185,8 +187,9 @@ rules:
       - 为什么收货了还不能建付款申请？
       - do the goods have to be collected before a PA
     answer: >
-      It depends on EPMS → Admin → Collection Config → Collection Confirmation
-      Required, which is currently {state}. When it is on, a payment
+      Whether goods must be collected before a PA is set in EPMS → Admin →
+      Collection Config → Collection Confirmation Required, which is currently
+      {state}. When it is on, a payment
       application for a physical PO (and the Create PA task) waits until goods
       on that PO have been collected — the PR's requester records the
       collection on the goods receipt (Confirm Collection); a receipt that is
@@ -218,6 +221,7 @@ rules:
     said_when:
       - '(?:GR|收货|goods\s*receipt|receipt).{0,20}(?:超时|逾期|过期|太久|没(?:有)?确认|未确认|\blate\b|overdue|not\s+(?:been\s+)?acknowledged).{0,20}(?:升级|提醒|通知|催|escalat|remind)'
       - '(?:升级|escalat\w*).{0,20}(?:GR|收货|goods\s*receipt)'
+      - '\b(?:late|overdue|unacknowledged|unconfirmed)\b.{0,30}\b(?:GR|goods\s*receipt|receipt)s?\b.{0,40}\b(?:escalat\w*|remind\w*)'
     says:
       en: >
         Physical goods receipts: a receipt still waiting for acknowledgement
@@ -260,38 +264,39 @@ rules:
     said_when:
       - '(?:GR|收货|goods\s*receipt|receipt).{0,20}(?:超时|逾期|过期|太久|没(?:有)?确认|未确认|\blate\b|overdue|not\s+(?:been\s+)?acknowledged).{0,20}(?:升级|提醒|通知|催|escalat|remind)'
       - '(?:升级|escalat\w*).{0,20}(?:GR|收货|goods\s*receipt)'
+      - '\b(?:late|overdue|unacknowledged|unconfirmed)\b.{0,30}\b(?:GR|goods\s*receipt|receipt)s?\b.{0,40}\b(?:escalat\w*|remind\w*)'
       - '(?:服务|service).{0,20}(?:完成|completion).{0,20}(?:提醒|升级|超时|逾期|remind|escalat|overdue)'
     says:
       en: >
-        Service and project POs: once a day (at {time} UTC) the system looks
+        Service and project POs: once a day (at {time} plant time) the system looks
         for orders whose PR's expected completion date is more than
         {reminder_days} day(s) past with no receipt recorded; the PR's
         Service/Project Owner (the requester when none is named) gets a Confirm
         Goods Receipt task and a reminder email. When the completion date is
         {escalation_days} or more days past and a reminder has already been
         sent, one escalation email goes to the owner's Department Manager. The
-        day counts are set in Admin → Service GR SLA. This reminder is
+        day counts are set in EPMS → Admin → Service GR SLA. This reminder is
         currently {state}.
       zh: >
-        服务类和项目类 PO：系统每天（UTC {time}）检查请购单上预计完成日期已过去超过
+        服务类和项目类 PO：系统每天（工厂时间 {time}）检查请购单上预计完成日期已过去超过
         {reminder_days} 天、但还没有登记收货的订单；请购单的 Service/Project Owner（没指定时就是
         申请人）会收到 Confirm Goods Receipt 任务和一封提醒邮件。完成日期过去 {escalation_days}
-        天或更久、并且已经提醒过的，给负责人的部门经理发一封升级邮件。天数在 Admin → Service GR
-        SLA 设置。这个提醒目前{state_zh}。
+        天或更久、并且已经提醒过的，给负责人的部门经理发一封升级邮件。天数在 EPMS → Admin →
+        Service GR SLA 设置。这个提醒目前{state_zh}。
     also_in: [notifications]
     asked_as:
       - 服务完成日到了会提醒吗？
       - 服务类 PO 确认超时会升级给谁？
       - is there a reminder when the service completion date passes
     answer: >
-      Yes, for service and project POs. Once a day (at {time} plant time) the system
-      looks for orders whose PR's expected completion date is more than
+      Service and project POs have a completion reminder: once a day (at {time}
+      plant time) the system looks for orders whose PR's expected completion date is more than
       {reminder_days} day(s) past with no receipt recorded. For each, the
       PR's Service/Project Owner (the requester when none is named) gets a
       Confirm Goods Receipt task and a reminder email; when the completion
       date is {escalation_days} or more days past and a reminder has already
       been sent, one escalation email goes to the owner's Department Manager.
-      The day counts are set in Admin → Service GR SLA. This reminder is
+      The day counts are set in EPMS → Admin → Service GR SLA. This reminder is
       currently {state}.
     provenance: derived
     derive: service_gr_reminders
@@ -304,7 +309,7 @@ rules:
       - 收货报告里有 NC 的收货吗？
       - does the Receiving Report include NC receipts
     answer: >
-      No. The Receiving Report (Goods Receipts → Receiving Report) counts
+      The Receiving Report (Goods Receipts → Receiving Report) counts
       goods (physical) receipts only; service confirmations, cancelled or
       rejected receipts, and receipts on POs mirrored from NC are left out.
     enforced_in: "epms-api app/crud/gr_report.py receiving_rows (gr_type physical, not cancelled/rejected, source distinct from nc)"
@@ -322,17 +327,21 @@ rules:
       On Confirm Service Completion the owner chooses Satisfactory, Has Issues
       or Reject Service. Satisfactory and Has Issues both confirm the GR and
       post the received quantities; with Has Issues the issue details are
-      added to the GR's acceptance notes (shown on the GR) and nobody is
-      notified. Reject Service is offered only once the GR has been
-      acknowledged (status Collection Pending): it marks the GR Rejected,
-      closes its tasks, counts nothing as received, and does not notify the
-      Procurement Officer. The GR page has no separate Acknowledge button for
-      service GRs, so a service GR recorded in EPMS normally goes straight
-      from Pending Acknowledgement to Confirmed and cannot be rejected.
-    enforced_in: "epms-api app/crud/gr.py action reject (service GR in collection_pending only) / confirm; epms ServiceGrConfirmPage canReject, GrDetailPage canAcknowledge (physical only)"
+      added to the GR's acceptance notes (shown on the GR, whose Issues then
+      reads "Service has issues") and nobody is notified. Reject Service is
+      offered while the service GR awaits confirmation (Pending Acknowledgement
+      or Collection Pending), whoever recorded it, and needs notes: it marks
+      the GR Rejected, closes its tasks and counts nothing as received, so the
+      invoice cannot be matched or paid against it; it does not notify the
+      Procurement Officer. If the vendor redoes the work, a new service GR is
+      recorded. A physical GR, or a service GR already confirmed, cannot be
+      rejected.
+    enforced_in: "epms-api app/crud/gr.py action reject (service GR in pending_ack or collection_pending, notes required; ISS-0121) / confirm; epms ServiceGrConfirmPage canReject, GrDetailPage canAcknowledge (physical only), lib/grNotes.ts serviceHasIssues (GrDetailPage Issues)"
     provenance: pinned
     test:
-      - "tests/test_gr.py::test_service_gr_reject_only_after_acknowledge"
+      - "tests/test_gr.py::test_service_gr_reject_from_pending_ack"
+      - "tests/test_gr.py::test_service_gr_reject_after_acknowledge_still_works"
+      - "tests/test_gr.py::test_physical_or_finished_gr_cannot_be_rejected"
 
 # The conclusion a question must get, placed by code (app/services/rule_verdicts.py).
 verdicts:
@@ -343,12 +352,17 @@ verdicts:
     derive: gr_po_statuses
     asks:
       - [全部收货, 已全部收货, 全部收到, 收完了, 已收齐, 收齐了, 全收了, 完全收货, fully received, fully_received,
-         all received, received in full]
+         all received, received in full, completely received, everything received, everything has been received,
+         everything is received, all the goods have been received, all goods have been received,
+         all goods received, all items received, all lines received, received everything, 100% received,
+         already received all, received all]
       - [再建, 还能建, 还能再, 还可以, 新建, 再收, 再做, 补建, 再开, 能建, 可以建, create, another, again,
-         new gr, still]
+         new gr, still, add, record, raise, make, additional, second, one more, more receipts, extra, new goods receipt]
       # It asks about a receipt ("全部收货" is in the first group): "全部收货的 PO 还可以
       # 匹配发票吗？" / "… can I still create a PA?" do not (round 2 fix, 2026-11-11).
-      - [收货单, 收货记录, 再收, 补收, gr, grs, goods receipt, receipt, receive it, receive again]
+      - [收货单, 收货记录, 再收, 补收, gr, grs, goods receipt, receipt, receive it, receive again,
+         goods receipts, receipts, receive more]
+    unless: [哪些, 哪几, 多少, 几张, 列出, which, how many, list, show me, how much]
     says:
       en: >
         No. A goods receipt can be created on a goods (physical) PO only while
@@ -359,6 +373,10 @@ verdicts:
         不能。实物（货物）PO 只有在 {physical_names_zh} 状态时才能建收货单，服务/项目 PO 是
         {service_names_zh}；其他状态都会被拒绝，包括 Fully Received、Closed、Cancelled、
         NC Pending Approval 和 Milk / NC。
+    drops:
+      - '^(?!.*(?:匹配|发票|付款|不再|不能|不可以|无法|不允许)).*(?:全部收货|完全收货|收齐|Fully Received).{0,24}(?<!不)(?:可以|还能|仍能|仍可).{0,8}(?:再|继续)?(?:建|创建|开|登记|新建).{0,8}收货'
+      - '^(?!.*(?:match|invoice|payment|cannot|can.t|not\b)).*\bfully received\b.{0,40}\b(?:can|may)\b.{0,24}\b(?:create|record|raise|add|receive)\b.{0,24}\b(?:receipt|GR)s?\b'
+      - '^(?!.*(?:match|invoice|payment|cannot|can.t|not\b)).*\b(?:can|may)\b.{0,24}\b(?:create|record|raise|add)\b.{0,24}\b(?:receipt|GR)s?\b.{0,40}\bfully received\b'
     test:
       - "tests/test_rule_registry.py::test_gr_statuses_are_the_routes"
       - "tests/test_gr.py::test_create_gr_requires_issued_po"
@@ -369,8 +387,17 @@ verdicts:
     asks:
       - [实物收货, 货物收货, 实物的收货, 收货流程, 收货的流程, 收货是怎么, 收货怎么走, 货到了, 到货后, 到货以后,
          到货了, 货到以后, 货到后, 货物到了, 货来了, physical receipt, physical gr, goods receipt process,
-         when the goods arrive, goods arrive, goods have arrived, how does a gr work, how does receiving work]
+         when the goods arrive, goods arrive, goods have arrived, how does a gr work, how does receiving work,
+         goods arrived, goods are delivered, goods have been delivered, goods come in, items arrive,
+         items arrived, items have arrived, when my order arrives, when the order arrives, order has arrived,
+         when the delivery arrives, delivery has arrived, receiving process, physical goods receipt,
+         receipt process, gr process, steps to receive, how do i receive goods, how are goods received]
     unless: [服务, 项目, service, project, 取消, 撤销, cancel, 没有 pr, 没有请购单, 没有关联, 不关联, no pr,
+             # Has it arrived, when will it: data.
+             到了吗, 到货了吗, 到了没, 什么时候到, 什么时候能到, 哪天到, 几号到, 哪些, 哪几, 多少, 几张, 列出,
+             when will, when did, has the order, has my order, have the goods, which, how many, list, show me,
+             # … and matching or damage, which are other rules.
+             match, matched, not arrived, not arrive, haven't arrived, hasn't arrived, damaged, over-receipt,
              without a pr, 编号, number, 损坏, damage, 提醒, remind, 催,
              # "货到了以后多久能付款？", "到货后发现数量不对怎么办？" (round 2 fix, 2026-11-11)
              付款, 付钱, 发票, 付款申请, pa, 多久, 不对, 怎么办, pay, paid, payment, invoice,
@@ -386,6 +413,11 @@ verdicts:
         共三步，其中两步是申请人的：① 仓库（有收货权限的人）在 EPMS 建收货单，申请人收到
         "{ack_task}" 任务；② 申请人确认到货（Acknowledge），然后收到 "{collect_task}" 任务；
         ③ 申请人领取货物（Collect），收货数量才计入 PO。
+    drops:
+      # Nothing to do only where there is no PR (or the receipt is NC's): that stands.
+      - '^(?!.*(?:没有\s*(?:PR|请购单)|无\s*PR|NC|PMS|导入|服务|项目|原料|包材|类型\s*1|采购员|仓库)).*(?:申请人|你|您).{0,10}(?:不需要|不用|无需|没有需要|没什么需要)'
+      - '^(?!.*(?:no PR|without a PR|NC|PMS|import|service|project|raw|type 1|warehouse)).*\b(?:you|the requester)\b.{0,15}\b(?:do not|don.t|does not|doesn.t|needn.t|not)\b.{0,12}\b(?:need|have|required)\b'
+      - '^(?!.*(?:no PR|without a PR|NC|PMS|import|service|project)).*\b(?:nothing (?:for you )?to do|no action (?:is )?(?:needed|required) (?:from|by) (?:you|the requester))'
     test:
       - "tests/test_gr.py::test_physical_gr_full_flow"
       - "tests/test_gr.py::test_gr_with_pr_still_requires_ack"
@@ -393,10 +425,13 @@ verdicts:
   - id: service_receipt_is_the_owners_or_the_requesters
     rule: who_confirms_a_service_receipt
     asks:
-      - [服务类, 服务型, 服务的, 服务, 项目类, 项目相关, 项目的, service, project]
-      - [谁, 哪个人, 什么人, 由谁, who, whom]
-      - [确认, 收货, 验收, confirm, confirms, confirmation, receipt, receive]
+      - [服务类, 服务型, 服务的, 服务, 项目类, 项目相关, 项目的, service, project, services, projects]
+      - [谁, 哪个人, 什么人, 由谁, who, whom, which person]
+      - [确认, 收货, 验收, confirm, confirms, confirmation, receipt, receive, confirming, acknowledge,
+         acknowledges, accept, accepts, verify, verifies, sign off on]
     unless: [审批, 批准, approv, 没有 pr, 没有请购单, 没有关联, 不关联, no pr, without a pr, 提醒, remind,
+             approve, approves, approved, approval, approver, approvers, approving,
+             哪些, 哪几, 多少, 几张, 列出, how many, list, show me, escalate, escalated, 升级,
              # "服务类 PO 收货后谁来付款？" (round 2 fix, 2026-11-11)
              付款, 付钱, pay, paid, payment]
     says:
@@ -408,17 +443,26 @@ verdicts:
       zh: >
         由请购单（PR）上的 Service/Project Owner 确认——PR 没另外指定时就是申请人本人；申请人也随时可以确认。
         在 PO 页面点 Confirm Service / Confirm Completion 确认。这不是 PO 的审批链，审批人不负责确认服务。
+    drops:
+      - '^(?!.*(?:没有\s*(?:PR|请购单)|无\s*PR|NC|导入)).*只有.{0,14}(?:负责人|Owner).{0,8}(?:才)?(?:能|可以).{0,6}(?:确认|验收)'
+      - '^(?!.*(?:没有\s*(?:PR|请购单)|无\s*PR)).*(?:申请人|你|您).{0,8}(?:不能|不可以|无法|无权|不允许).{0,8}(?:确认|验收)'
+      - '^(?!.*\bnot only\b).*\bonly\b.{0,10}\b(?:service/project |service |project )?owner\b.{0,30}\b(?:can|may)\b.{0,10}\bconfirm'
+      - '^(?!.*(?:no PR|without a PR)).*\b(?:requester|you)\b.{0,12}\b(?:cannot|can.?t|can not|may not|not allowed to)\b.{0,12}\bconfirm'
+      - '^(?!.*(?:不负责|不用|不需要|不由|不是|不会)).*(?:审批人|部门经理|采购经理|总经理|GM).{0,8}(?:来|负责|需要|进行)?确认(?:服务|收货|完成|验收)'
+      - '^(?!.*(?:\bnot\b|n.t\b|never)).*\b(?:approver|department manager|procurement manager|GM)s?\b.{0,16}\bconfirms?\b.{0,16}\b(?:service|receipt|completion)'
     test:
       - "tests/test_assistant_asst2_d.py::test_the_service_confirmer_is_the_owner_or_the_requester"
   # ISS-0055, 10/11 retest (twice): "不可以…只有那位负责人才能确认".
   - id: the_requester_can_confirm_a_service
     rule: who_confirms_a_service_receipt
     asks:
-      - [申请人, 请购人, 提单人, requester, i raised, raised the pr]
-      - [服务, 项目, service, project]
-      - [确认, 验收, confirm]
-      - [可以, 能, 可不可以, 能不能, 能否, can, may, allowed]
-    unless: [没有 pr, 没有请购单, 没有关联, no pr, without a pr]
+      - [申请人, 请购人, 提单人, requester, i raised, raised the pr, i requested, i created the pr,
+         person who raised, my pr, my own pr, my purchase request]
+      - [服务, 项目, service, project, services, projects]
+      - [确认, 验收, confirm, confirming, acknowledge, accept]
+      - [可以, 能, 可不可以, 能不能, 能否, can, may, allowed, could, able, permitted]
+    unless: [没有 pr, 没有请购单, 没有关联, no pr, without a pr, 哪些, 多少, 几张, 列出, how many, list, show me,
+             which]
     says:
       en: >
         Yes. The PR's requester can always confirm a service or project
@@ -427,6 +471,12 @@ verdicts:
       zh: >
         可以。服务/项目类的收货，请购单（PR）的申请人随时都可以确认，PR 上指定的 Service/Project Owner
         也可以（Owner 是 PR 上的，不是 PO 上的）：在 PO 页面点 Confirm Service / Confirm Completion。
+    drops:
+      - '^(?!.*(?:没有\s*(?:PR|请购单)|无\s*PR|NC|导入)).*只有.{0,14}(?:负责人|Owner).{0,8}(?:才)?(?:能|可以).{0,6}(?:确认|验收)'
+      - '^(?!.*(?:没有\s*(?:PR|请购单)|无\s*PR)).*(?:申请人|你|您).{0,8}(?:不能|不可以|无法|无权|不允许).{0,8}(?:确认|验收)'
+      - '^(?!.*\bnot only\b).*\bonly\b.{0,10}\b(?:service/project |service |project )?owner\b.{0,30}\b(?:can|may)\b.{0,10}\bconfirm'
+      - '^(?!.*(?:no PR|without a PR)).*\b(?:requester|you)\b.{0,12}\b(?:cannot|can.?t|can not|may not|not allowed to)\b.{0,12}\bconfirm'
     test:
+
       - "tests/test_gr_create_authz.py::test_naming_an_owner_does_not_strip_the_requester"
       - "tests/test_assistant_asst2_d.py::test_the_service_confirmer_is_the_owner_or_the_requester"

@@ -3,6 +3,7 @@ import { FormField } from '@/components/ui/form-field'
 import { Input } from '@/components/ui/input'
 import type { RecurringType } from '@/services/agreement'
 
+import { Checkbox, Select, Button } from '@uniops/shell'
 export interface RecurringFieldsValue {
   recurringType: RecurringType | ''
   expectedInvoiceDay: string
@@ -52,8 +53,6 @@ const MONTHS = [
 
 const ANCHORED_TYPES: RecurringType[] = ['quarterly', 'yearly']
 
-const selectClass =
-  'h-10 rounded-md border border-neutral-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600 disabled:bg-neutral-100 disabled:text-neutral-400'
 
 /**
  * Cycle / expected-invoice-day / anchor-month / amount-per-period /
@@ -110,14 +109,14 @@ export function RecurringFields(props: {
     <div className="flex flex-col gap-5">
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5">
-          <label className="text-sm font-medium text-neutral-700">
-            Cycle <span className="text-danger-600">*</span>
+          <label className="text-sm font-medium text-fg-secondary">
+            Cycle <span className="text-danger-fg">*</span>
           </label>
-          <select
+          <Select
             value={value.recurringType}
             disabled={disabled}
             onChange={(e) => handleCycleChange(e.target.value as RecurringType | '')}
-            className={selectClass}
+           
           >
             <option value="">Select cycle…</option>
             <option value="weekly">Weekly</option>
@@ -125,25 +124,25 @@ export function RecurringFields(props: {
             <option value="quarterly">Quarterly</option>
             <option value="yearly">Yearly</option>
             <option value="special_monthly">Special Monthly</option>
-          </select>
+          </Select>
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <label className="text-sm font-medium text-neutral-700">
-            Expected invoice day <span className="text-danger-600">*</span>
+          <label className="text-sm font-medium text-fg-secondary">
+            Expected invoice day <span className="text-danger-fg">*</span>
           </label>
           {value.recurringType === 'weekly' ? (
-            <select
+            <Select
               value={value.expectedInvoiceDay}
               disabled={disabled}
               onChange={(e) => set({ expectedInvoiceDay: e.target.value })}
-              className={selectClass}
+             
             >
               <option value="">Select weekday…</option>
               {WEEKDAYS.map((d) => (
                 <option key={d.value} value={d.value}>{d.label}</option>
               ))}
-            </select>
+            </Select>
           ) : (
             <>
               <Input
@@ -154,7 +153,7 @@ export function RecurringFields(props: {
                 value={value.expectedInvoiceDay}
                 onChange={(e) => set({ expectedInvoiceDay: e.target.value })}
               />
-              <p className="text-xs text-neutral-500">Clamped to the last day in shorter months</p>
+              <p className="text-xs text-fg-muted">Clamped to the last day in shorter months</p>
             </>
           )}
         </div>
@@ -194,15 +193,15 @@ export function RecurringFields(props: {
                   <label
                     key={m}
                     className={`flex items-center gap-2 text-sm ${
-                      disabled ? 'text-neutral-400' : 'cursor-pointer text-neutral-700'
+                      disabled ? 'text-fg-muted' : 'cursor-pointer text-fg-secondary'
                     }`}
                   >
-                    <input
-                      type="checkbox"
+                    <Checkbox
+                     
                       checked={value.activeMonths.includes(month)}
                       disabled={disabled}
                       onChange={() => toggleMonth(month)}
-                      className="h-4 w-4 rounded border-neutral-300 text-primary-600 focus:ring-primary-600 disabled:opacity-50"
+                      className="disabled:opacity-50"
                     />
                     {m}
                   </label>
@@ -210,23 +209,23 @@ export function RecurringFields(props: {
               })}
             </div>
             <div className="flex items-center gap-3 text-xs">
-              <button
+              <Button variant="link"
                 type="button"
                 disabled={disabled}
                 onClick={() => set({ activeMonths: MONTHS.map((_, i) => i + 1) })}
-                className="text-primary-600 hover:underline disabled:text-neutral-400 disabled:no-underline"
+               
               >
                 Select all
-              </button>
-              <button
+              </Button>
+              <Button variant="link"
                 type="button"
                 disabled={disabled}
                 onClick={() => set({ activeMonths: [] })}
-                className="text-primary-600 hover:underline disabled:text-neutral-400 disabled:no-underline"
+               
               >
                 Clear
-              </button>
-              <span className="text-neutral-500">
+              </Button>
+              <span className="text-fg-muted">
                 {value.activeMonths.length === 0
                   ? 'No months selected yet — tick at least one'
                   : `${value.activeMonths.length} month${value.activeMonths.length === 1 ? '' : 's'} per year`}
@@ -243,18 +242,18 @@ export function RecurringFields(props: {
           htmlFor="anchorMonth"
           hint="Quarterly billing often runs Feb/May/Aug/Nov rather than the calendar quarters"
         >
-          <select
+          <Select
             id="anchorMonth"
             value={value.anchorMonth}
             disabled={disabled}
             onChange={(e) => set({ anchorMonth: e.target.value })}
-            className={selectClass}
+           
           >
             <option value="">Select month…</option>
             {MONTHS.map((m, i) => (
               <option key={m} value={i + 1}>{m}</option>
             ))}
-          </select>
+          </Select>
         </FormField>
       )}
 

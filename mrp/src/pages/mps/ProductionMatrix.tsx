@@ -57,7 +57,7 @@
 // builds the per-(product, column) contributions and renders the result.
 import { useMemo, useState } from 'react'
 import { Lock, AlertTriangle, Clock, ChevronDown, ChevronRight, Wrench } from 'lucide-react'
-import { Badge } from '@uniops/shell'
+import { Badge, CellButton, TBody, TFoot, THead, Table, Td, Th, Tr } from '@uniops/shell'
 import { cn, todayISO, toLocalDate } from '@/lib/utils'
 import type { MaterialOption } from '@/lib/materials'
 import type { MpsLine, WeekGridEntry } from './mpsApi'
@@ -65,6 +65,7 @@ import {
   buildWeekColumns, buildWeekRefs, defaultExpandedMonths, sumPlannedByColumn,
   type Column, type PlannedContribution, type WeekColumn,
 } from './weekColumns'
+import { plannedCellTitle, plannedCellTone } from './plannedCellLook'
 
 // Sensible default in-container scroll cap for now — the brief notes the
 // parent may pass an explicit height later (mirroring SalesForecastPage's
@@ -185,12 +186,13 @@ function aggregateLines(lines: MpsLine[], keyFn: (line: MpsLine) => string): Map
     if (!seen.has(line.demand_month)) {
       seen.add(line.demand_month)
       cell.demand += Number(line.demand_forecast)
-      // Stock on hand PLUS whatever an earlier batch's surplus left for
-      // this month. Without the carry the matrix shows "Demand 5,
-      // Available 0, Planned 0" for a month that is fully covered — three
-      // numbers that contradict each other.
-      cell.available += Number(line.opening_stock) + Number(line.carry_in_qty)
-      cell.carriedIn += Number(line.carry_in_qty)
+      // Stock on hand PLUS whatever earlier batches' surplus left for this
+      // month, all of it and not only the part this month uses (ISS-0408).
+      // Without the carry the matrix shows "Demand 5, Available 0,
+      // Planned 0" for a month that is fully covered — three numbers that
+      // contradict each other.
+      cell.available += Number(line.opening_stock) + Number(line.carry_in_available_qty)
+      cell.carriedIn += Number(line.carry_in_available_qty)
     }
   }
   for (const cell of map.values()) cell.demandMonths.sort()
@@ -233,7 +235,7 @@ interface ProductionMatrixProps {
    *  placement — so a maintenance week has ZERO lines by construction
    *  (mpsApi.ts's own `WeekGridEntry` doc already says this) and therefore
    *  NO occupancy entry, the moment the planner does the one thing the
-   *  WeekDrawer save toast tells them to do (Recalculate). Occupancy cannot
+   *  WeekDrawer save message tells them to do (Recalculate). Occupancy cannot
    *  see what the engine enforces, precisely because enforcement there
    *  means "no lines to report". The exceptions list the page already
    *  fetches (`capacity-exceptions` query) has no such blind spot — it says
@@ -412,8 +414,8 @@ export function ProductionMatrix({
   // Readability fix (business owner: "边框颜色太淡了，很难轻松区分周" — the
   // Planned row's week-to-week separators were nearly invisible under its
   // green tint). The header already distinguishes a plain week separator
-  // (`border-neutral-200`) from a month boundary (`border-r-2
-  // border-r-neutral-300`, on the month `<th>`'s own right edge) — this set
+  // (`border-line`) from a month boundary (`border-r-2
+  // border-r-line-strong`, on the month `<th>`'s own right edge) — this set
   // carries that SAME distinction down into the body/footer, so a planner
   // scrolling horizontally can tell "next week" from "next month" at a
   // glance, not just in the header row. A column is a boundary when it is
@@ -474,18 +476,18 @@ export function ProductionMatrix({
 
   if (products.length === 0 || orderedMonths.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-neutral-300 py-12 text-center">
-        <p className="text-sm text-neutral-500">No plan lines yet — generate a run to see the matrix here.</p>
+      <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-line-strong py-12 text-center">
+        <p className="text-sm text-fg-muted">No plan lines yet — generate a run to see the matrix here.</p>
       </div>
     )
   }
 
   return (
     <div
-      className="overflow-auto rounded-lg border border-neutral-200"
+      className="overflow-auto rounded-lg border border-line"
       style={{ maxHeight: MAX_HEIGHT, maxWidth: '100%' }}
     >
-      <table className="min-w-full border-collapse text-xs">
+      <Table density="compact" className="min-w-full">
         {/* The WHOLE <thead> is the sticky-top unit (not each row/cell
             individually) — same technique the pre-week single-row header
             used (see this file's header comment): a `position: sticky`
@@ -495,41 +497,40 @@ export function ProductionMatrix({
             get their own extra `sticky left-*` — a cell can be sticky on
             one axis via its own rule while inheriting the other axis from
             an ancestor's sticky box. */}
-        <thead className="sticky top-0 z-20 bg-neutral-50">
-          <tr>
-            <th
+        <THead className="z-20">
+          <Tr>
+            <Th
               rowSpan={2}
-              className="sticky left-0 z-30 border-b border-r border-neutral-200 bg-neutral-50 px-3 py-2 text-left text-[11px] font-semibold text-neutral-600"
+              className="sticky left-0 z-30 border-b border-r border-line bg-surface-subtle"
               style={{ width: PRODUCT_COL_WIDTH, minWidth: PRODUCT_COL_WIDTH }}
             >
               Product
-            </th>
-            <th
+            </Th>
+            <Th
               rowSpan={2}
-              className="sticky z-30 border-b border-r border-neutral-200 bg-neutral-50 px-3 py-2 text-left text-[11px] font-semibold text-neutral-600"
+              className="sticky z-30 border-b border-r border-line bg-surface-subtle"
               style={{ left: PRODUCT_COL_WIDTH, width: 90, minWidth: 90 }}
             >
               Metric
-            </th>
+            </Th>
             {orderedMonths.map((month) => {
               const expanded = expandedMonths.has(month)
               const changed = diffCountByMonth.get(month) ?? 0
               return (
-                <th
+                <Th
                   key={month}
                   colSpan={monthSpans.get(month) ?? 1}
                   className={cn(
-                    'border-b border-r-2 border-r-neutral-300 p-0 text-center text-[11px] font-semibold',
+                    'border-b border-r-2 border-r-line-strong p-0 text-center text-2xs font-semibold',
                     // A changed month is called out on the header itself, so
                     // "where did anything move" is answerable with every
                     // month still collapsed.
                     changed > 0
                       ? 'bg-primary-100 text-primary-900'
-                      : 'bg-neutral-50 text-neutral-600',
+                      : 'bg-surface-subtle text-fg-secondary',
                   )}
                 >
-                  <button
-                    type="button"
+                  <CellButton
                     onClick={() => toggleMonth(month)}
                     aria-expanded={expanded}
                     title={changed > 0
@@ -537,8 +538,8 @@ export function ProductionMatrix({
                         + (expanded ? 'collapse this month' : 'expand to see which weeks')
                       : expanded ? 'Collapse this month' : 'Expand this month into weeks'}
                     className={cn(
-                      'flex h-9 w-full items-center justify-center gap-1 px-2 focus:outline-none focus:ring-1 focus:ring-primary-500',
-                      changed > 0 ? 'hover:bg-primary-200' : 'hover:bg-neutral-100',
+                      'h-9 px-2',
+                      changed > 0 ? 'hover:bg-primary-200' : 'hover:bg-surface-sunken hover:text-current',
                     )}
                   >
                     {expanded ? <ChevronDown aria-hidden className="h-3 w-3 shrink-0" /> : <ChevronRight aria-hidden className="h-3 w-3 shrink-0" />}
@@ -547,54 +548,50 @@ export function ProductionMatrix({
                       // The count, not just a dot: "12 cells moved" and "one
                       // cell moved" are different situations and a planner
                       // decides which month to open on exactly that.
-                      <span
-                        aria-label={`${changed} changed cell(s)`}
-                        className="rounded-full bg-primary-600 px-1.5 text-[10px] font-bold leading-4 text-white"
-                      >
+                      <Badge variant="solid" size="sm" aria-label={`${changed} changed cell(s)`}>
                         {changed}
-                      </span>
+                      </Badge>
                     )}
-                  </button>
-                </th>
+                  </CellButton>
+                </Th>
               )
             })}
-          </tr>
-          <tr>
+          </Tr>
+          <Tr>
             {columns.map((col) => {
               const isMaintenance = col.kind === 'week' && maintenanceWeeks.has(col.week_start)
               return (
-                <th
+                <Th
                   key={col.id}
                   className={cn(
-                    'h-7 border-b border-r border-neutral-200 p-0 text-center text-[10px] font-medium text-neutral-500',
-                    isMaintenance ? 'bg-neutral-200' : 'bg-neutral-50',
+                    'h-7 border-b border-r border-line p-0 text-center text-2xs font-medium text-fg-muted',
+                    isMaintenance ? 'bg-surface-strong' : 'bg-surface-subtle',
                   )}
                   style={{ minWidth: WEEK_COL_MIN_WIDTH }}
                 >
                   {col.kind === 'week' && onOpenWeekDrawer ? (
-                    <button
-                      type="button"
+                    <CellButton
                       onClick={() => {
                         const week = weekGridByStart.get(col.week_start)
                         if (week) onOpenWeekDrawer(week)
                       }}
                       title={`${col.label ?? col.week_start}${isMaintenance ? ' — maintenance week (click to view/edit)' : ' — click to mark as a maintenance week'}`}
-                      className="flex h-7 w-full min-w-[44px] items-center justify-center gap-1 px-1.5 hover:bg-primary-50 hover:text-primary-700 focus:outline-none focus:ring-1 focus:ring-primary-500"
+                      className="h-7 min-w-[44px]"
                     >
-                      {isMaintenance && <Wrench aria-hidden className="h-3 w-3 shrink-0 text-neutral-500" />}
+                      {isMaintenance && <Wrench aria-hidden className="h-3 w-3 shrink-0 text-fg-muted" />}
                       {weekColumnShortLabel(col)}
-                    </button>
+                    </CellButton>
                   ) : (
                     <span className="flex h-7 items-center justify-center px-1.5" title={col.kind === 'week' ? (col.label ?? col.week_start) : undefined}>
                       {col.kind === 'week' ? weekColumnShortLabel(col) : ''}
                     </span>
                   )}
-                </th>
+                </Th>
               )
             })}
-          </tr>
-        </thead>
-        <tbody>
+          </Tr>
+        </THead>
+        <TBody>
           {products.map((product) => (
             <ProductRows
               key={product.code}
@@ -614,7 +611,7 @@ export function ProductionMatrix({
               diffByCell={diffByCell}
             />
           ))}
-        </tbody>
+        </TBody>
         {/* Pinned weekly-total footer (design §5.1's last bullet, "★底部锁死
             的周合计行") — mirrors the header's own sticky technique exactly:
             the WHOLE `<tfoot>` is the sticky-bottom unit (`sticky bottom-0`),
@@ -627,36 +624,36 @@ export function ProductionMatrix({
             the two z-tiers the header already established (z-20 for the
             sticky unit itself, z-30 for the bit that's ALSO pinned
             horizontally) rather than inventing a third. */}
-        <tfoot className="sticky bottom-0 z-20 bg-neutral-50">
-          <tr>
-            <td
-              className="sticky left-0 z-30 border-t-2 border-r border-t-neutral-300 border-neutral-200 bg-neutral-50 px-3 py-1.5 text-left text-[11px] font-semibold text-neutral-600"
+        <TFoot className="sticky bottom-0 z-20">
+          <Tr>
+            <Td
+              className="sticky left-0 z-30 border-t-2 border-r border-t-line-strong border-line bg-surface-subtle text-left text-2xs font-semibold text-fg-secondary"
               style={{ width: PRODUCT_COL_WIDTH, minWidth: PRODUCT_COL_WIDTH }}
             />
-            <td
-              className="sticky z-30 border-t-2 border-r border-t-neutral-300 border-neutral-200 bg-neutral-50 px-3 py-1.5 text-left text-[11px] font-semibold text-neutral-600"
+            <Td
+              className="sticky z-30 border-t-2 border-r border-t-line-strong border-line bg-surface-subtle text-left text-2xs font-semibold text-fg-secondary"
               style={{ left: PRODUCT_COL_WIDTH, width: 90, minWidth: 90 }}
             >
               Total
-            </td>
+            </Td>
             {columns.map((col) => {
               const total = weekTotals.get(col.id) ?? 0
               const isMonthBoundary = monthBoundaryColumnIds.has(col.id)
               return (
-                <td
+                <Td
                   key={col.id}
                   className={cn(
-                    'h-8 border-t-2 border-t-neutral-300 bg-neutral-50 px-2 text-right font-mono text-xs font-semibold text-neutral-700',
-                    isMonthBoundary ? 'border-r-2 border-r-neutral-300' : 'border-r border-r-neutral-200',
+                    'h-8 border-t-2 border-t-line-strong bg-surface-subtle px-2 text-right font-mono text-xs font-semibold text-fg-secondary',
+                    isMonthBoundary ? 'border-r-2 border-r-line-strong' : 'border-r border-r-line',
                   )}
                 >
-                  {total === 0 ? <span className="text-neutral-300">—</span> : formatValue(total)}
-                </td>
+                  {total === 0 ? <span className="text-fg-faint">—</span> : formatValue(total)}
+                </Td>
               )
             })}
-          </tr>
-        </tfoot>
-      </table>
+          </Tr>
+        </TFoot>
+      </Table>
     </div>
   )
 }
@@ -686,8 +683,8 @@ function MetricValue({
   hasData: boolean
   formatValue: (kg: number) => string
 }) {
-  if (!hasData) return <span className="text-neutral-300">—</span>
-  if (value === 0) return <span className="text-neutral-300">{formatValue(0)}</span>
+  if (!hasData) return <span className="text-fg-faint">—</span>
+  if (value === 0) return <span className="text-fg-faint">{formatValue(0)}</span>
   return <>{formatValue(value)}</>
 }
 
@@ -728,9 +725,9 @@ function ProductRows({
   diffByCell?: Map<string, { before: number; after: number; delta: number }>
 }) {
   const productCell = (
-    <td
+    <Td
       rowSpan={3}
-      className="sticky left-0 z-10 border-b border-r border-t-2 border-t-neutral-300 border-neutral-200 bg-white px-3 py-1.5 align-top text-left font-medium text-neutral-800"
+      className="sticky left-0 z-10 border-b border-r border-t-2 border-t-line-strong border-line bg-surface align-top text-left font-medium text-fg"
       style={{ width: PRODUCT_COL_WIDTH, minWidth: PRODUCT_COL_WIDTH }}
     >
       <span className="flex items-center gap-1.5">
@@ -746,22 +743,22 @@ function ProductRows({
         )}
       </span>
       {product.name !== product.code && (
-        <span className="block truncate text-[11px] font-normal text-neutral-400">{product.name}</span>
+        <span className="block truncate text-2xs font-normal text-fg-muted">{product.name}</span>
       )}
-    </td>
+    </Td>
   )
 
   function metricLabelCell(metric: MetricRow, borderTop: boolean) {
     return (
-      <td
+      <Td
         className={cn(
-          'sticky z-10 border-b border-r border-neutral-200 bg-neutral-50 px-3 py-1.5 text-left text-[11px] font-medium text-neutral-500',
-          borderTop && 'border-t-2 border-t-neutral-300',
+          'sticky z-10 border-b border-r border-line bg-surface-subtle px-3 py-1.5 text-left text-2xs font-medium text-fg-muted',
+          borderTop && 'border-t-2 border-t-line-strong',
         )}
         style={{ left: PRODUCT_COL_WIDTH, width: 90, minWidth: 90 }}
       >
         {metric}
-      </td>
+      </Td>
     )
   }
 
@@ -769,7 +766,7 @@ function ProductRows({
     <>
       {/* Demand — monthly, spans + centres over that month's week columns
           (or its single collapsed summary column). */}
-      <tr className="border-b border-neutral-100">
+      <Tr>
         {productCell}
         {metricLabelCell('Demand', true)}
         {orderedMonths.map((month) => (
@@ -782,10 +779,10 @@ function ProductRows({
             formatValue={formatValue}
           />
         ))}
-      </tr>
+      </Tr>
 
       {/* Available — monthly, same spanning rule as Demand. */}
-      <tr className="border-b border-neutral-100">
+      <Tr>
         {metricLabelCell('Available', false)}
         {orderedMonths.map((month) => (
           <MonthMetricCell
@@ -797,11 +794,11 @@ function ProductRows({
             formatValue={formatValue}
           />
         ))}
-      </tr>
+      </Tr>
 
       {/* Planned — the only per-week row: one cell per column, whether that
           column is a real week or a collapsed month's summary. */}
-      <tr className="border-b-0">
+      <Tr className="border-b-0">
         {metricLabelCell('Planned', false)}
         {columns.map((col) => (
           <PlannedCell
@@ -824,7 +821,7 @@ function ProductRows({
               : undefined}
           />
         ))}
-      </tr>
+      </Tr>
     </>
   )
 }
@@ -848,7 +845,7 @@ function MonthMetricCell({
     ? `Includes ${formatValue(cell.carriedIn)} carried from an earlier minimum-lot batch`
     : undefined
   return (
-    <td
+    <Td
       title={title}
       colSpan={span}
       className={cn(
@@ -857,16 +854,16 @@ function MonthMetricCell({
         // to one column or expanded to its weeks) — its right edge is
         // therefore always a month boundary, never an interior week
         // separator, so it always gets the header's stronger boundary
-        // treatment (border-r-2 border-r-neutral-300), never the plain
-        // border-neutral-100 a same-row interior line would use if one
+        // treatment (border-r-2 border-r-line-strong), never the plain
+        // border-line-subtle a same-row interior line would use if one
         // existed here.
-        'h-10 border-b border-b-neutral-100 border-r-2 border-r-neutral-300 bg-white px-2 text-center font-mono',
-        metric === 'Demand' ? 'text-neutral-700' : 'text-neutral-500',
-        borderTop && 'border-t-2 border-t-neutral-300',
+        'h-10 border-b border-b-line-subtle border-r-2 border-r-line-strong bg-surface px-2 text-center font-mono',
+        metric === 'Demand' ? 'text-fg-secondary' : 'text-fg-muted',
+        borderTop && 'border-t-2 border-t-line-strong',
       )}
     >
       <MetricValue value={value} hasData={hasData} formatValue={formatValue} />
-    </td>
+    </Td>
   )
 }
 
@@ -877,7 +874,7 @@ function PlannedCell({
   formatValue,
   onAdjustCell,
   readOnly,
-  isFrozen,
+  isFrozen = false,
   diff,
 }: {
   cell: MatrixCell
@@ -944,57 +941,59 @@ function PlannedCell({
   // populated render below so the grid line is identical regardless of
   // which branch renders, and by the footer/MonthMetricCell so the whole
   // column lines up top to bottom.
-  const borderRClass = isMonthBoundary ? 'border-r-2 border-r-neutral-300' : 'border-r border-r-neutral-200'
+  const borderRClass = isMonthBoundary ? 'border-r-2 border-r-line-strong' : 'border-r border-r-line'
 
   if (!showCell) {
     return (
-      <td
-        title={isFrozen ? 'Frozen — materials for this month are already purchased' : undefined}
-        className={cn('h-10 border-b border-b-neutral-100 px-2 text-right font-mono text-neutral-300', borderRClass, isMaintenance || isFrozen ? 'bg-neutral-200' : 'bg-success-50')}
-      >—</td>
+      <Td
+        title={plannedCellTitle(isFrozen)}
+        className={cn('h-10 border-b border-b-line-subtle px-2 text-right font-mono text-fg-faint', borderRClass, isMaintenance || isFrozen ? 'bg-surface-strong' : 'bg-success-soft')}
+      >—</Td>
     )
   }
 
   if (!hasProduction && !cell.gap && !cell.covered && diff) {
     return (
-      <td
-        title={`Was ${formatValue(diff.before)} in the compared version — nothing is planned here now`}
+      <Td
+        title={plannedCellTitle(isFrozen,
+          `Was ${formatValue(diff.before)} in the compared version — nothing is planned here now`)}
         className={cn(
-          'h-10 border-b border-b-neutral-100 px-2 text-right font-mono text-sm text-danger-500 line-through',
-          borderRClass, isMaintenance || isFrozen ? 'bg-neutral-200' : 'bg-success-50',
+          'h-10 border-b border-b-line-subtle px-2 text-right font-mono text-sm text-danger-fg line-through',
+          borderRClass, isMaintenance || isFrozen ? 'bg-surface-strong' : 'bg-success-soft',
         )}
       >
         {formatValue(diff.before)}
-      </td>
+      </Td>
     )
   }
 
   if (!hasProduction && !cell.gap && cell.covered) {
     return (
-      <td
-        title={`Covered by an earlier minimum-lot batch${title ? ` (${title})` : ''}`}
+      <Td
+        title={plannedCellTitle(isFrozen,
+          `Covered by an earlier minimum-lot batch${title ? ` (${title})` : ''}`)}
         className={cn(
-          'h-10 border-b border-b-neutral-100 px-2 text-right font-mono text-xs italic text-neutral-400',
-          borderRClass, isMaintenance || isFrozen ? 'bg-neutral-200' : 'bg-success-50',
+          'h-10 border-b border-b-line-subtle px-2 text-right font-mono text-xs italic text-fg-muted',
+          borderRClass, isMaintenance || isFrozen ? 'bg-surface-strong' : 'bg-success-soft',
         )}
       >
         covered
-      </td>
+      </Td>
     )
   }
 
   const valueNode = (
     <span className="inline-flex items-center justify-end gap-1">
-      {cell.gap && <AlertTriangle aria-hidden className="h-3 w-3 shrink-0 text-danger-600" />}
-      {showShortfall && <Clock aria-hidden className="h-3 w-3 shrink-0 text-warning-600" />}
-      {showLate && <Clock aria-hidden className="h-3 w-3 shrink-0 text-warning-600" />}
+      {cell.gap && <AlertTriangle aria-hidden className="h-3 w-3 shrink-0 text-danger-fg" />}
+      {showShortfall && <Clock aria-hidden className="h-3 w-3 shrink-0 text-warning-fg" />}
+      {showLate && <Clock aria-hidden className="h-3 w-3 shrink-0 text-warning-fg" />}
       {formatValue(cell.planned)}
-      {cell.locked && <Lock aria-hidden className="h-3 w-3 shrink-0 text-neutral-400" />}
+      {cell.locked && <Lock aria-hidden className="h-3 w-3 shrink-0 text-fg-muted" />}
       {diff && (
         <span
           aria-hidden
-          className={cn('shrink-0 text-[10px] font-bold',
-            diff.delta > 0 ? 'text-success-600' : 'text-danger-600')}
+          className={cn('shrink-0 text-2xs font-semibold',
+            diff.delta > 0 ? 'text-success-fg' : 'text-danger-fg')}
         >
           {diff.delta > 0 ? '▲' : '▼'}
         </span>
@@ -1023,34 +1022,28 @@ function PlannedCell({
     ? `Was ${formatValue(diff.before)} → now ${formatValue(diff.after)} `
       + `(${diff.delta > 0 ? '+' : ''}${formatValue(diff.delta)})`
     : null
-  const cellTitle = [baseTitle, lotNote, diffNote].filter(Boolean).join(' · ') || undefined
+  const cellTitle = plannedCellTitle(isFrozen, baseTitle, lotNote, diffNote)
 
   return (
-    <td
+    <Td
       className={cn(
-        'h-10 border-b border-b-neutral-100 px-2 text-right font-mono text-sm font-bold',
+        'h-10 border-b border-b-line-subtle px-2 text-right font-mono text-sm font-semibold',
         borderRClass,
-        cell.gap
-          ? 'bg-danger-50 text-danger-700'
-          : showShortfall
-            ? 'bg-warning-50 text-warning-800'
-            : isMaintenance
-              ? 'bg-neutral-200 text-neutral-700'
-              : 'bg-success-50 text-neutral-800',
+        plannedCellTone({ gap: cell.gap, isFrozen, shortfall: showShortfall, isMaintenance }),
       )}
     >
       {readOnly ? (
         <span title={cellTitle}>{valueNode}</span>
       ) : (
-        <button
-          type="button"
+        <CellButton
+          align="end"
           onClick={() => onAdjustCell(cell.cellLines)}
           title={cellTitle}
-          className="inline-flex h-full w-full items-center justify-end rounded px-1 hover:bg-primary-50 hover:text-primary-700 focus:outline-none focus:ring-1 focus:ring-primary-500"
+          className="rounded px-1"
         >
           {valueNode}
-        </button>
+        </CellButton>
       )}
-    </td>
+    </Td>
   )
 }

@@ -7,6 +7,7 @@
 //   * mrp-api       (VITE_MRP_API_URL)  — the WMS snapshot (/inventory/*),
 //     which stays where it is; this module only reads it (design §7.1)
 //   * epms-api      (VITE_EPMS_API_URL) — branding + GET /config/me/permissions
+import { detailText } from '@uniops/shell'
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) || 'http://localhost:8013'
 const MRP_BASE = (import.meta.env.VITE_MRP_API_URL as string | undefined) || 'http://localhost:8011'
 const EPMS_BASE = (import.meta.env.VITE_EPMS_API_URL as string | undefined) || 'http://localhost:8000'
@@ -40,23 +41,13 @@ export class ApiError extends Error {
   }
 }
 
-function detailToMessage(detail: unknown, fallback: string): string {
-  if (detail == null) return fallback
-  if (typeof detail === 'string') return detail
-  if (Array.isArray(detail)) {
-    const msgs = detail.map((d) => (d && typeof d === 'object' && 'msg' in d ? String((d as { msg: unknown }).msg) : String(d)))
-    return msgs.join('; ') || fallback
-  }
-  if (typeof detail === 'object' && 'message' in (detail as object)) {
-    return String((detail as { message: unknown }).message)
-  }
-  try { return JSON.stringify(detail) } catch { return fallback }
-}
+export const isApiError = (e: unknown): e is ApiError => e instanceof ApiError
+
 
 async function toApiError(res: Response): Promise<ApiError> {
   const body = await res.json().catch(() => ({ detail: res.statusText }))
   const detail = (body as { detail?: unknown })?.detail
-  return new ApiError(detailToMessage(detail, `HTTP ${res.status}`), res.status, detail)
+  return new ApiError(detailText(detail, `HTTP ${res.status}`), res.status, detail)
 }
 
 async function authFetch(url: string, opts: { method?: string; body?: unknown } = {}): Promise<Response> {

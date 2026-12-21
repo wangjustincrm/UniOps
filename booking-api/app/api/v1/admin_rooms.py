@@ -6,7 +6,7 @@ import uuid
 from datetime import time
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from sqlalchemy.exc import IntegrityError
 
 from app.core.deps import SessionDep
@@ -16,6 +16,7 @@ from app.crud.room import (
     create_room,
     get_room,
     list_rooms,
+    opening_hours_error,
     update_room,
 )
 from app.schemas.room import (
@@ -29,12 +30,18 @@ from app.schemas.room import (
 router = APIRouter()
 
 
+def _check_opening_hours(start: time | None, end: time | None) -> None:
+    if error := opening_hours_error(start, end):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=error)
+
+
 @router.post("", response_model=RoomOut, status_code=status.HTTP_201_CREATED)
 async def create_room_endpoint(
     data: RoomCreate,
     db: SessionDep,
     _: AdminUser,
 ) -> Any:
+    _check_opening_hours(data.open_time_start, data.open_time_end)
     try:
         room = await create_room(db, data)
     except IntegrityError:
@@ -49,7 +56,8 @@ async def list_rooms_endpoint(
     _: AdminUser,
     floor: str | None = None,
     area: str | None = None,
-    status_filter: str | None = None,
+    # ?status= is what the page sends; read under another name it did nothing (ISS-0395).
+    status_filter: str | None = Query(default=None, alias="status"),
 ) -> Any:
     return await list_rooms(db, floor=floor, area=area, status=status_filter)
 
@@ -148,6 +156,11 @@ async def import_rooms_xlsx(
                     return time(int(parts[0]), int(parts[1]))
                 return None
 
+            open_start = parse_time(row_data.get("open_time_start"))
+            open_end = parse_time(row_data.get("open_time_end"))
+            if hours_error := opening_hours_error(open_start, open_end):
+                raise ValueError(hours_error)
+
             room_data = RoomCreate(
                 name=name,
                 code=code,
@@ -158,18 +171,21 @@ async def import_rooms_xlsx(
                 capacity=capacity,
                 equipment=equipment,
                 room_type=str(row_data.get("room_type") or "standard").strip() or "standard",
-                open_time_start=parse_time(row_data.get("open_time_start")),
-                open_time_end=parse_time(row_data.get("open_time_end")),
+                open_time_start=open_start,
+                open_time_end=open_end,
             )
         except ValueError as e:
             errors.append({"row": excel_row_number, "message": str(e)})
             continue
 
+        # One savepoint per row: a duplicate code undoes only its own row. A full
+        # rollback here also threw away the good rows before it, which were still
+        # counted as created (ISS-0420, BK-ROOM-08).
         try:
-            await create_room(db, room_data)
+            async with db.begin_nested():
+                await create_room(db, room_data)
             created += 1
         except IntegrityError:
-            await db.rollback()
             errors.append({"row": excel_row_number, "message": f"Duplicate room code: {room_data.code}"})
 
     return {"created": created, "errors": errors}
@@ -185,6 +201,12 @@ async def update_room_endpoint(
     room = await get_room(db, room_id)
     if room is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Room not found")
+    sent = data.model_fields_set
+    if sent & {"open_time_start", "open_time_end"}:
+        _check_opening_hours(
+            data.open_time_start if "open_time_start" in sent else room.open_time_start,
+            data.open_time_end if "open_time_end" in sent else room.open_time_end,
+        )
     try:
         room = await update_room(db, room, data)
     except IntegrityError:

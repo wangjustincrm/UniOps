@@ -11,21 +11,15 @@
 // starts trusting the quantities.
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CalendarClock, Download, Loader2, RefreshCw } from 'lucide-react'
-import { Badge, Button, SortTh, useSortableRows } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { AlertTriangle, CalendarClock, Download, RefreshCw } from 'lucide-react'
+import { Badge, Button, SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, TableScroll, Td, Tr, Card, cardClass, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { saveBlob } from '@/pages/forecast/forecastApi'
 import { cn, formatDate, formatDateTime, todayISO, toLocalDate } from '@/lib/utils'
-import { ToastStack } from '@/components/Toast'
-import { useToasts } from '@/hooks/useToasts'
 import { usePermissions } from '@/hooks/usePermissions'
 import {
   purchaseApi, type PurchaseLine, type PurchaseLineStatus,
 } from './purchaseApi'
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
 
 /** " (18 days ago)" — how late, not just that it is late. A date on its own
  *  makes the reader do the subtraction, and the answer decides whether this
@@ -50,7 +44,7 @@ const STATUS_VARIANT: Record<PurchaseLineStatus, 'neutral' | 'success' | 'warnin
 }
 
 export default function PurchaseSuggestionsPage() {
-  const toasts = useToasts()
+  const msgs = useActionMessages()
   const queryClient = useQueryClient()
   const permsQuery = usePermissions()
   const canExecute = !!permsQuery.data?.permissions['mrp.run.execute']
@@ -74,9 +68,9 @@ export default function PurchaseSuggestionsPage() {
     onSuccess: async (created) => {
       setRunId(created.id)
       await queryClient.invalidateQueries({ queryKey: ['purchase-runs'] })
-      toasts.success(`${created.run_no} — ${created.lines.length} suggestion(s).`)
+      msgs.success(`${created.run_no} — ${created.lines.length} suggestion(s).`)
     },
-    onError: (err) => toasts.error(errMsg(err, 'Could not calculate purchase suggestions.')),
+    onError: (err) => msgs.error(errorText(err, 'Could not calculate purchase suggestions.', isApiError)),
   })
 
   const setStatus = useMutation({
@@ -85,7 +79,7 @@ export default function PurchaseSuggestionsPage() {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['purchase-run', activeId] })
     },
-    onError: (err) => toasts.error(errMsg(err, 'Could not update this line.')),
+    onError: (err) => msgs.error(errorText(err, 'Could not update this line.', isApiError)),
   })
 
   async function handleExport() {
@@ -94,7 +88,7 @@ export default function PurchaseSuggestionsPage() {
       const { blob, filename } = await purchaseApi.exportRun(activeId)
       saveBlob(blob, filename, 'purchase-suggestions.xlsx')
     } catch (err) {
-      toasts.error(errMsg(err, 'Could not export this calculation.'))
+      msgs.error(errorText(err, 'Could not export this calculation.', isApiError))
     }
   }
 
@@ -121,71 +115,68 @@ export default function PurchaseSuggestionsPage() {
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      <ToastStack toasts={toasts.toasts} onDismiss={toasts.dismiss} />
-
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-lg font-semibold text-neutral-900">Purchase Suggestions</h1>
-          <p className="text-xs text-neutral-500">
+          <h1 className="text-lg font-semibold text-fg">Purchase Suggestions</h1>
+          <p className="text-xs text-fg-muted">
             What to buy for the production plan currently in force, and when to order it.
             {run && <> Calculated {formatDateTime(run.created_at)} · {run.run_no}</>}
           </p>
         </div>
         <div className="flex items-center gap-2">
           {runs.length > 1 && (
-            <select
+            <Select
               value={activeId ?? ''}
               onChange={(e) => setRunId(e.target.value)}
-              className="h-11 rounded-lg border border-neutral-300 px-3 text-sm"
+             
             >
               {runs.map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.run_no} · {formatDate(r.created_at)}
                 </option>
               ))}
-            </select>
+            </Select>
           )}
           {run && (
-            <Button type="button" size="sm" variant="secondary" className="min-h-[44px]"
+            <Button type="button" size="sm" variant="secondary"
               onClick={() => { void handleExport() }}>
               <Download className="h-3.5 w-3.5" /> Export
             </Button>
           )}
           {canExecute && (
-            <Button type="button" size="sm" className="min-h-[44px]"
+            <Button type="button" size="sm"
               disabled={generate.isPending}
-              onClick={() => generate.mutate()}>
-              {generate.isPending
-                ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                : <RefreshCw className="h-3.5 w-3.5" />}
+              onClick={() => generate.mutate()} loading={generate.isPending} icon={<RefreshCw className="h-3.5 w-3.5" />}>
               Calculate
             </Button>
           )}
         </div>
       </header>
 
+      <ActionMessages {...msgs.props} />
+
       {stats && (
         <div className="flex flex-wrap gap-2 text-xs">
-          <span className="rounded-md border border-neutral-200 bg-white px-2 py-1">
+          <span className={cn(cardClass({ inset: true }), 'px-2 py-1')}>
             {stats.components} component(s) · {stats.lines} line(s)
           </span>
           {stats.products_without_bom > 0 && (
-            <span className="rounded-md border border-warning-200 bg-warning-50 px-2 py-1 text-warning-800">
+            <span className="rounded-md border border-warning-line bg-warning-soft px-2 py-1 text-warning-fg">
               {stats.products_without_bom} product(s) have no BOM — nothing was exploded for them
             </span>
           )}
           {stats.supplier_missing > 0 && (
-            <span className="rounded-md border border-danger-200 bg-danger-50 px-2 py-1 text-danger-700">
+            <span className="rounded-md border border-danger-line bg-danger-soft px-2 py-1 text-danger-fg">
               {stats.supplier_missing} line(s) have no supplier
             </span>
           )}
           {stats.lead_time_missing > 0 && (
-            <span className="rounded-md border border-danger-200 bg-danger-50 px-2 py-1 text-danger-700">
+            <span className="rounded-md border border-danger-line bg-danger-soft px-2 py-1 text-danger-fg">
               {stats.lead_time_missing} line(s) have no lead time — their order date is a guess
             </span>
           )}
           {stats.order_date_passed > 0 && (
-            <span className="rounded-md border border-danger-200 bg-danger-50 px-2 py-1 text-danger-700">
+            <span className="rounded-md border border-danger-line bg-danger-soft px-2 py-1 text-danger-fg">
               {stats.order_date_passed} line(s) should already have been ordered
             </span>
           )}
@@ -193,132 +184,135 @@ export default function PurchaseSuggestionsPage() {
       )}
 
       {run && (
-        <label className="flex items-center gap-2 text-xs text-neutral-600">
-          <input type="checkbox" checked={hideDone}
+        <label className="flex items-center gap-2 text-xs text-fg-secondary">
+          <Checkbox checked={hideDone}
             onChange={(e) => setHideDone(e.target.checked)}
-            className="h-4 w-4 rounded border-neutral-300" />
+            />
           Show only lines still to deal with
         </label>
       )}
 
-      <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-white">
-        <table className="min-w-full text-sm">
-          <thead className="bg-neutral-50 text-xs uppercase tracking-wide text-neutral-500">
-            <tr>
-              <SortTh label="Order by" sortKey="order_date" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              <SortTh label="Material" sortKey="material" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              <SortTh label="Supplier" sortKey="supplier" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              <SortTh label="Needed" sortKey="need_week" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Gross" sortKey="gross" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Available" sortKey="available" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Net" sortKey="net" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Suggested" sortKey="suggested" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
-              <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} align="center" className="px-3 py-2" />
-            </tr>
-          </thead>
-          <tbody>
+      <Card inset>
+        {/* ISS-0322: scrolls sideways only on a narrow window */}
+        <TableScroll scroll="x" bare>
+        <Table fit density="compact" className="min-w-full">
+          <THead>
+            <Tr>
+              <SortTh label="Order by" sortKey="order_date" sort={sort} onSort={onSort} className="py-2 text-left" />
+              <SortTh label="Material" sortKey="material" sort={sort} onSort={onSort} className="py-2 text-left" />
+              <SortTh label="Supplier" sortKey="supplier" sort={sort} onSort={onSort} className="py-2 text-left" />
+              <SortTh label="Needed" sortKey="need_week" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Gross" sortKey="gross" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Available" sortKey="available" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Net" sortKey="net" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Suggested" sortKey="suggested" sort={sort} onSort={onSort} align="right" className="py-2" />
+              <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} align="center" className="py-2" />
+            </Tr>
+          </THead>
+          <TBody>
             {runQuery.isLoading && (
-              <tr><td colSpan={9} className="px-3 py-6 text-center text-neutral-400">Loading…</td></tr>
+              <Tr><Td align="center" colSpan={9} className="text-fg-muted">Loading…</Td></Tr>
             )}
             {!runQuery.isLoading && !run && (
-              <tr><td colSpan={9} className="px-3 py-6 text-center text-neutral-400">
+              <Tr><Td align="center" colSpan={9} className="text-fg-muted">
                 No calculation yet — press Calculate to work out what to buy for the plan in force.
-              </td></tr>
+              </Td></Tr>
             )}
             {run && lines.length === 0 && (
-              <tr><td colSpan={9} className="px-3 py-6 text-center text-neutral-400">
+              <Tr><Td align="center" colSpan={9} className="text-fg-muted">
                 {hideDone ? 'Everything here has been dealt with.' : 'This calculation produced no suggestions.'}
-              </td></tr>
+              </Td></Tr>
             )}
             {sortedLines.map((line) => (
-              <tr key={line.id} className={cn('border-t border-neutral-100',
+              <Tr key={line.id} className={cn('border-t border-line-subtle',
                 line.order_date_passed && 'bg-danger-50/40')}>
-                <td className="px-3 py-2 font-mono text-xs"
+                <Td className="font-mono text-xs"
                   title={line.order_date_passed
                     ? `Overdue — this should have been ordered on ${formatDate(line.order_date)}`
                       + `${daysAgo(line.order_date)}. Ordered now, it arrives after it is `
                       + `needed in the week of ${formatDate(line.need_week)}.`
                     : `Order by ${formatDate(line.order_date)} to have it for the week of ${formatDate(line.need_week)}.`}>
-                  <span className="flex items-center gap-1">
+                  <span className="flex items-center gap-1 whitespace-nowrap">
                     {line.order_date_passed && (
                       // Not aria-hidden: for a screen reader this icon is the
                       // only thing saying the row is late.
                       <CalendarClock aria-label="Overdue" role="img"
-                        className="h-3 w-3 shrink-0 text-danger-600" />
+                        className="h-3 w-3 shrink-0 text-danger-fg" />
                     )}
                     {formatDate(line.order_date)}
                   </span>
-                </td>
-                <td className="px-3 py-2 font-mono text-xs">{line.material_code}</td>
-                <td className="px-3 py-2 text-xs">
+                </Td>
+                <Td className="whitespace-nowrap font-mono text-xs">{line.material_code}</Td>
+                <Td className="whitespace-nowrap text-xs">
                   {line.partner_code ?? (
                     <span title="No supplier on record for this material — set one in Supply Parameters"
-                      className="text-danger-600">none</span>
+                      className="text-danger-fg">none</span>
                   )}
                   {line.lead_time_missing && (
                     <span title="No lead time on record — the order date assumes the goods arrive instantly"
-                      className="ml-1 text-danger-600">?</span>
+                      className="ml-1 text-danger-fg">?</span>
                   )}
-                </td>
-                <td className="px-3 py-2 text-right font-mono text-xs text-neutral-500">{formatDate(line.need_week)}</td>
-                <td className="px-3 py-2 text-right font-mono text-neutral-600">{fmt(line.gross_qty)}</td>
-                <td className="px-3 py-2 text-right font-mono text-neutral-600">{fmt(line.available_qty)}</td>
-                <td className="px-3 py-2 text-right font-mono">{fmt(line.net_qty)}</td>
-                <td className="px-3 py-2 text-right font-mono font-bold">
+                </Td>
+                <Td align="right" className="whitespace-nowrap font-mono text-xs text-fg-muted">{formatDate(line.need_week)}</Td>
+                <Td align="right" className="whitespace-nowrap font-mono text-fg-secondary">{fmt(line.gross_qty)}</Td>
+                <Td align="right" className="whitespace-nowrap font-mono text-fg-secondary">{fmt(line.available_qty)}</Td>
+                <Td align="right" className="whitespace-nowrap font-mono">{fmt(line.net_qty)}</Td>
+                <Td align="right" className="whitespace-nowrap font-mono font-semibold">
                   <span title={Number(line.raised_to_moq) > 0
                     ? `Includes ${fmt(line.raised_to_moq)} added to reach the minimum order quantity`
                     : undefined}>
                     {fmt(line.suggested_qty)}
-                    {Number(line.raised_to_moq) > 0 && <span className="ml-1 text-warning-600">▲</span>}
+                    {Number(line.raised_to_moq) > 0 && <span className="ml-1 text-warning-fg">▲</span>}
                   </span>
-                </td>
-                <td className="px-3 py-2 text-center">
+                </Td>
+                <Td align="center">
                   {canExecute ? (
-                    <select
+                    <Select selectSize="sm"
                       value={line.status}
                       disabled={setStatus.isPending}
                       onChange={(e) => setStatus.mutate({
                         line, status: e.target.value as PurchaseLineStatus,
                       })}
-                      className="rounded border border-neutral-300 px-1 py-0.5 text-xs"
+                     
                     >
                       <option value="pending">Pending</option>
                       <option value="ordered">Ordered</option>
                       <option value="ignored">Ignored</option>
-                    </select>
+                    </Select>
                   ) : (
                     <Badge variant={STATUS_VARIANT[line.status]}>{line.status}</Badge>
                   )}
-                </td>
-              </tr>
+                </Td>
+              </Tr>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </TBody>
+        </Table>
+        </TableScroll>
+      </Card>
 
       {run && lines.length > 0 && (
         // A legend, not just tooltips: a tooltip only helps somebody who
         // already suspects the mark means something, and a red icon on a
         // purchase list is exactly the kind of thing people learn to ignore
         // rather than hover over.
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-neutral-500">
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted">
           <span className="flex items-center gap-1">
-            <CalendarClock aria-hidden className="h-3 w-3 text-danger-600" />
+            <CalendarClock aria-hidden className="h-3 w-3 text-danger-fg" />
             Order date has passed — ordering now arrives late
           </span>
           <span className="flex items-center gap-1">
-            <span className="text-warning-600">▲</span>
+            <span className="text-warning-fg">▲</span>
             Quantity raised to reach the supplier&apos;s minimum order
           </span>
           <span className="flex items-center gap-1">
-            <span className="text-danger-600">none / ?</span>
+            <span className="text-danger-fg">none / ?</span>
             No supplier / no lead time on file — set them in Supply Parameters
           </span>
         </div>
       )}
 
       {run && Number(run.raw_material_loss_rate) === 0 && Number(run.packaging_loss_rate) === 0 && (
-        <p className="flex items-start gap-1.5 text-xs text-neutral-500">
+        <p className="flex items-start gap-1.5 text-xs text-fg-muted">
           <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           Both loss rates were 0 for this calculation, so quantities equal the BOM exactly.
           In-transit stock is not counted yet either — these are requirements, not a net

@@ -132,6 +132,18 @@ class Settings(BaseSettings):
     MDM_API_URL: str = "http://localhost:8002"
     MDM_API_TIMEOUT_SECONDS: float = 30.0
 
+    # ── AI Assistant: where its data comes from (services/assistant_port) ─────
+    #    False: read in this process, as always. True: controlled queries go to
+    #    each module's /assistant-data under the caller's own token.
+    ASSISTANT_DATA_OVER_HTTP: bool = False
+    #    Whether this service answers POST /assistant-data/answer/{name} at all.
+    ASSISTANT_ANSWERS_ENABLED: bool = False
+    EPMS_SELF_URL: str = "http://localhost:8000"
+    MRP_API_URL: str = "http://localhost:8011"
+    EXPENSE_API_URL: str = "http://localhost:8006"
+    #    assistant-api's address: set, /assistant/* is answered there (api/v1/assistant_forward).
+    ASSISTANT_API_URL: str = ""
+
     # ── Legacy PMS (SharePoint) import — used by scripts.import_pms and the ──────
     #    admin "PMS Import" page. Leave blank to disable the extract phase. ───────
     SP_USER: str = ""

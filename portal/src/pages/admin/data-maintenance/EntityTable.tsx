@@ -1,13 +1,25 @@
 import { useEffect, useState } from 'react'
-import { SortTh, useSort } from '@uniops/shell'
+import { SortTh, useSort, Checkbox, Input, Pagination, TBody, THead, Table, Td, Th, Tr, Button, formatMoney, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import type { EntitySchema } from '@/services/adminApi'
 import { adminApi } from '@/services/adminApi'
 import { useAdminList } from '@/hooks/useAdmin'
 import { BulkDeleteConfirm } from './BulkDeleteConfirm'
-import { formatDate, formatDateTime } from '@/lib/utils'
+import { cn, formatDate, formatDateTime } from '@/lib/utils'
+import { codeLabel, humanizeCode } from '@/lib/labels'
 
-// Column headers were the raw field names ("VENDOR_NAME", ISS-0183).
-const columnLabel = (c: string) => c.replace(/_/g, ' ')
+// Column headers were the raw field names ("VENDOR_NAME", ISS-0183), then
+// lower-case words ("vendor name"); now "Vendor Name", "PA Number" (ISS-0307).
+const columnLabel = humanizeCode
+
+// Code columns (status, type, document type, visit purpose, payment method,
+// assigned role, …) hold stored codes ("in_review", "checked_in",
+// "bank_transfer"); they are shown as words ("In Review", "On-Site",
+// "Bank Transfer"), yes/no columns as Yes / No. Display only — the value is
+// unchanged (ISS-0307; lib/labels.ts codeLabel).
+
+// Money columns carry their currency before the number, from the row's own
+// currency field: "CA$80.00", "US$1,200.00" (ISS-0307 money rule).
+const MONEY_COLUMNS = new Set(['amount', 'total', 'total_amount', 'payment_amount'])
 
 // ISO dates / timestamps print as YYYY-MMM-DD [HH:MM] (UI-DATE-002; was
 // DD/MM/YYYY under UI-DATE-001, ISS-0183). Like every other screen, a
@@ -16,7 +28,20 @@ const columnLabel = (c: string) => c.replace(/_/g, ' ')
 // and zone-less wall-clock values are printed as written.
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
 const ISO_TS = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/
-function cellText(v: unknown): string {
+function isDateCell(v: unknown): boolean {
+  const s = String(v ?? '')
+  return ISO_DATE.test(s) || ISO_TS.test(s)
+}
+// One word of at most 32 characters, e.g. "PO-2026-000123", "CRM-01".
+function isShortToken(s: string): boolean {
+  return s.length > 0 && s.length <= 32 && !/\s/.test(s)
+}
+function cellText(column: string, v: unknown, row: Record<string, unknown>, entity: string): string {
+  if (MONEY_COLUMNS.has(column) && v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v))) {
+    return formatMoney(v as number | string, typeof row.currency === 'string' ? row.currency : null)
+  }
+  const words = codeLabel(column, v, entity)
+  if (words !== null) return words
   const s = String(v ?? '')
   const d = ISO_DATE.exec(s)
   if (d) return formatDate(s)
@@ -46,7 +71,6 @@ export function EntityTable({ schema, onEdit, onDelete }: Props) {
   const sortable = new Set(schema.sortable_columns ?? [])
   // VMS compliance records are edit-only (backend refuses delete with 409).
   const canDelete = schema.allow_delete !== false
-  const totalPages = data ? Math.max(1, Math.ceil(data.total / 20)) : 1
   const pageIds = (data?.items ?? []).map((r) => String(r.id))
   const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selected.has(id))
 
@@ -87,99 +111,104 @@ export function EntityTable({ schema, onEdit, onDelete }: Props) {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
-        <input
+        <Input inputSize="sm"
           value={search}
           onChange={(e) => { setSearch(e.target.value); setPage(1) }}
           placeholder={`Search ${schema.label}…`}
-          className="h-9 w-72 rounded-lg border border-neutral-300 px-3 text-sm"
+          className="w-72"
         />
         {canDelete && selected.size > 0 && (
           <div className="flex items-center gap-2">
-            <button
+            <Button variant="danger" size="sm"
               onClick={() => setBulkOpen(true)}
-              className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-700"
+             
             >
               Delete selected ({selected.size})
-            </button>
-            <button onClick={clearSelection} className="text-sm text-neutral-500 hover:underline">Clear</button>
+            </Button>
+            <Button variant="link" onClick={clearSelection} className="text-sm text-fg-muted">Clear</Button>
           </div>
         )}
       </div>
 
       {canDelete && (showSelectAllMatching || allMatching) && (
-        <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800">
+        <div className="rounded-lg bg-warning-soft border border-warning-line px-3 py-2 text-xs text-warning-fg">
           {allMatching ? (
             <>All <strong>{selected.size}</strong> matching {schema.label} records are selected.</>
           ) : (
             <>
               All {pageIds.length} on this page selected.{' '}
-              <button onClick={selectAllMatching} disabled={loadingAll} className="font-semibold underline hover:text-amber-900">
+              <Button variant="link" onClick={selectAllMatching} disabled={loadingAll}>
                 {loadingAll ? 'Selecting…' : `Select all ${total} matching`}
-              </button>
+              </Button>
             </>
           )}
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-xl border border-neutral-200">
-        <table className="w-full text-sm">
-          <thead className="bg-neutral-50">
-            <tr>
+      <TableScroll scroll="x" bare className="rounded-xl border border-line">
+        <Table fit density="compact">
+          <THead>
+            <Tr>
               {canDelete && (
-                <th className="w-10 px-3 py-2">
-                  <input type="checkbox" aria-label="Select all on page"
+                <Th className="w-10">
+                  <Checkbox aria-label="Select all on page"
                     checked={allPageSelected} onChange={togglePage}
-                    className="h-4 w-4 rounded border-neutral-300" />
-                </th>
+                    />
+                </Th>
               )}
               {cols.map((c) => sortable.has(c) ? (
                 <SortTh key={c} label={columnLabel(c)} sortKey={c} sort={sort} onSort={onSort}
-                  className="px-3 py-2 text-left text-xs font-semibold uppercase text-neutral-500" />
+                  />
               ) : (
-                <th key={c} className="px-3 py-2 text-left text-xs font-semibold uppercase text-neutral-500">{columnLabel(c)}</th>
+                <Th key={c}>{columnLabel(c)}</Th>
               ))}
-              <th className="px-3 py-2" />
-            </tr>
-          </thead>
-          <tbody>
-            {isLoading && <tr><td colSpan={cols.length + (canDelete ? 2 : 1)} className="px-3 py-6 text-center text-neutral-400">Loading…</td></tr>}
+              <Th pin="end" />
+            </Tr>
+          </THead>
+          <TBody>
+            {isLoading && <Tr><Td align="center" colSpan={cols.length + (canDelete ? 2 : 1)} className="text-fg-muted">Loading…</Td></Tr>}
             {data?.items.map((row) => {
               const id = String(row.id)
               return (
-                <tr key={id} className={`border-t border-neutral-100 ${selected.has(id) ? 'bg-primary-50/40' : ''}`}>
+                <Tr key={id} className={`border-t border-line-subtle ${selected.has(id) ? 'bg-primary-50/40' : ''}`}>
                   {canDelete && (
-                    <td className="px-3 py-2">
-                      <input type="checkbox" aria-label="Select row"
+                    <Td>
+                      <Checkbox aria-label="Select row"
                         checked={selected.has(id)} onChange={() => toggleRow(id)}
-                        className="h-4 w-4 rounded border-neutral-300" />
-                    </td>
+                        />
+                    </Td>
                   )}
-                  {cols.map((c) => (
-                    <td key={c} className="px-3 py-2 text-neutral-800">{cellText(row[c])}</td>
-                  ))}
-                  <td className="px-3 py-2 text-right whitespace-nowrap">
-                    {schema.allow_edit !== false && (
-                      <button onClick={() => onEdit(row)} className="text-xs text-primary-600 hover:underline mr-3">Edit</button>
-                    )}
-                    {canDelete && (
-                      <button onClick={() => onDelete(row)} className="text-xs text-red-600 hover:underline">Delete</button>
-                    )}
-                  </td>
-                </tr>
+                  {cols.map((c) => {
+                    // Dates (ISS-0306 point 7) and amounts stay on one line on every row;
+                    // other text wraps to at most two lines, full text on hover (ISS-0322).
+                    // Short single-word values (document numbers, codes) never wrap either (ISS-0324 point 5).
+                    const text = cellText(c, row[c], row, `${schema.system}:${schema.key}`)
+                    return isDateCell(row[c]) || MONEY_COLUMNS.has(c) || isShortToken(text)
+                      ? <Td key={c} className="whitespace-nowrap text-fg">{text}</Td>
+                      : <Td key={c} className="text-fg"><ClampText>{text}</ClampText></Td>
+                  })}
+                  <Td pin="end" align="right" className={cn('whitespace-nowrap', selected.has(id) && 'bg-primary-50')}>
+                    {/* gap: the two links used to run together as "EditDelete" (ISS-0306 point 7). */}
+                    <TableActions align="end" className="gap-3">
+                      {schema.allow_edit !== false && (
+                        <Button variant="link" onClick={() => onEdit(row)} className="text-xs">Edit</Button>
+                      )}
+                      {canDelete && (
+                        <Button variant="link" onClick={() => onDelete(row)} className="text-xs text-danger-fg">Delete</Button>
+                      )}
+                    </TableActions>
+                  </Td>
+                </Tr>
               )
             })}
             {data && data.items.length === 0 && (
-              <tr><td colSpan={cols.length + (canDelete ? 2 : 1)} className="px-3 py-6 text-center text-neutral-400">No records</td></tr>
+              <Tr><Td align="center" colSpan={cols.length + (canDelete ? 2 : 1)} className="text-fg-muted">No records</Td></Tr>
             )}
-          </tbody>
-        </table>
-      </div>
+          </TBody>
+        </Table>
+      </TableScroll>
 
-      <div className="flex items-center gap-3 text-sm">
-        <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="rounded border px-2 py-1 disabled:opacity-40">Prev</button>
-        <span>Page {page} / {totalPages} · {total} total</span>
-        <button disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)} className="rounded border px-2 py-1 disabled:opacity-40">Next</button>
-      </div>
+      <Pagination page={page} pageSize={20} total={total} onPageChange={setPage} className="" />
 
       {bulkOpen && (
         <BulkDeleteConfirm

@@ -16,7 +16,7 @@ from app.models.posting import PostingEvent, PostingLine
 
 def _token(role: str = "finance_manager") -> str:
     payload = {
-        "sub": str(uuid.uuid4()), "role": role,
+        "type": "access", "sub": str(uuid.uuid4()), "role": role,
         "exp": datetime.now(timezone.utc) + timedelta(hours=1),
     }
     return jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)

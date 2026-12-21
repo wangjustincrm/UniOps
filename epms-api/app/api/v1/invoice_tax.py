@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, select
 
+from app.api.v1 import invoices as invoices_api
 from app.core.deps import CurrentUserPayload, SessionDep, require_permission
 from app.models.invoice import Invoice
 from app.models.invoice_tax_line import InvoiceTaxLine
@@ -79,7 +80,7 @@ async def replace_tax_lines(
     invoice_id: uuid.UUID,
     body: list[TaxLineIn],
     db: SessionDep,
-    _: InvoiceEditDep,
+    user: InvoiceEditDep,
 ):
     inv = await _get_invoice(db, invoice_id)
     if inv.status == "paid":
@@ -87,6 +88,12 @@ async def replace_tax_lines(
     for ln in body:
         if ln.tax_amount < 0:
             raise HTTPException(status_code=422, detail="tax_amount cannot be negative")
+
+    # Taken before the header is rewritten below (same row) — see
+    # invoice_crud.rematch_from_existing.
+    prev_status = inv.status
+    total_before = inv.total_amount
+    accepted_numbers = invoices_api.accepted_numbers_of(inv)
 
     await db.execute(delete(InvoiceTaxLine).where(InvoiceTaxLine.invoice_id == invoice_id))
     db.add_all([
@@ -101,6 +108,23 @@ async def replace_tax_lines(
     inv.tax_amount = sum((ln.tax_amount for ln in body), Decimal("0"))
     inv.total_amount = inv.amount + inv.tax_amount
     await db.flush()
+
+    # ISS-0425 / INV-3WM-005: a new total is an edit of the figures like one
+    # made through Edit, and goes through the same re-match: an accepted
+    # exception whose total or variance moved is revoked and the invoice
+    # returns to exception (with its resolve_exception task). Same conditions
+    # as Edit: an invoice linked to a PO / goods receipt, in a status Edit may
+    # change. Courier invoices are matched against shipments (freight panel),
+    # never here.
+    if (inv.total_amount != total_before
+            and inv.match_route != "freight"
+            and prev_status in ("unmatched", "exception", "matched")
+            and (inv.po_id is not None or inv.gr_ids)):
+        result = await invoices_api.rematch_after_edit(
+            db, inv, user, prev_status=prev_status, accepted_numbers=accepted_numbers)
+        await invoices_api.after_edit_outcome(
+            db, result, prev_status=prev_status, actor_id=uuid.UUID(user["sub"]))
+        inv = result
 
     lines = await _lines_of(db, invoice_id)
     return TaxLinesResponse(

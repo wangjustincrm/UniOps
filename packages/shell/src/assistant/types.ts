@@ -54,6 +54,11 @@ export interface AssistantSources {
   status?: string | null
   steps?: number
   events?: number
+  /** The kind(s) of document an approval-chain answer described. */
+  process?: string
+  /** How many rules a rules answer was read from, and their areas. */
+  rules?: number
+  areas?: string[]
 }
 
 export type AssistantKind =
@@ -61,6 +66,8 @@ export type AssistantKind =
   | 'preflight'
   | 'workflow'
   | 'document_types'
+  | 'process'
+  | 'rules'
   | 'modules'
   | 'report_lineage'
   | 'producible'
@@ -128,6 +135,21 @@ export interface AssistantReply {
   parts?: AssistantReplyPart[] | null
   /** Parts of the message beyond the ones answered — not looked up. */
   not_looked_up?: string[] | null
+  /**
+   * The answer split for reading: `shown` (conclusion, steps, who, numbers,
+   * dates, document numbers, tables) is always displayed, `more` (background,
+   * reasons, rule numbers, examples) is folded behind "More details". Display
+   * only: `answer` still holds the whole text, and everything that reuses the
+   * answer (history, copying) reads `answer`. Absent, or `more` blank: the
+   * answer is shown whole, as before.
+   */
+  layers?: AssistantAnswerLayers | null
+}
+
+/** See AssistantReply.layers. */
+export interface AssistantAnswerLayers {
+  shown: string
+  more: string
 }
 
 /** One question of a message that asked several. */

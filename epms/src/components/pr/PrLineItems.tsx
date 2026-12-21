@@ -1,9 +1,9 @@
 import { useRef, useState, useEffect, useCallback } from 'react'
-import { createPortal } from 'react-dom'
 import { Plus, X, GripVertical, Search, Package } from 'lucide-react'
-import { cn, formatCAD } from '@/lib/utils'
+import { cn, formatAmount, formatCAD } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import type { PrLineItem, ProcurementType } from '@/types'
+import { PRICE_REQUIRED, parsePrice } from './linePrice'
 import { useUomCodes } from '@/hooks/useUoms'
 import { useParts } from '@/hooks/useParts'
 import type { ApiPart } from '@/services/parts'
@@ -11,6 +11,7 @@ import { PartThumbnail } from '@/pages/parts/PartsListPage'
 import { useQuery } from '@tanstack/react-query'
 import { mdmApi } from '@/lib/api'
 
+import { DropdownPortal, Input, MenuItem, PickerTrigger, useAnchorRect, Select, TBody, THead, Table, Td, Th, Tr, Badge, Card, currencyPrefix } from '@uniops/shell'
 function newLine(): PrLineItem {
   return {
     id: crypto.randomUUID(),
@@ -26,8 +27,11 @@ function newLine(): PrLineItem {
 }
 
 function recompute(item: PrLineItem): PrLineItem {
-  return { ...item, lineTotal: Math.round(item.qty * item.unitPrice * 100) / 100 }
+  // An empty price (NaN) totals 0 until it is filled in (ISS-0387).
+  const price = Number.isFinite(item.unitPrice) ? item.unitPrice : 0
+  return { ...item, lineTotal: Math.round(item.qty * price * 100) / 100 }
 }
+
 
 // Unit price may be 0 or negative (PRD §3.2.1 / §3.12.1), so the box shows the
 // text being typed rather than re-deriving it from the number: `value || ''`
@@ -40,17 +44,19 @@ function UnitPriceInput({ value, onChange, ...rest }: {
   onChange: (value: number) => void
   className?: string
   'aria-invalid'?: boolean
+  error?: boolean
+  inputSize?: 'sm' | 'md'
 }) {
-  const [text, setText] = useState(() => String(value))
+  const [text, setText] = useState(() => (Number.isFinite(value) ? String(value) : ''))
   useEffect(() => {
-    setText((t) => ((parseFloat(t) || 0) === value ? t : String(value)))
+    setText((t) => (Object.is(parsePrice(t), value) ? t : Number.isFinite(value) ? String(value) : ''))
   }, [value])
   return (
-    <input
+    <Input
       type="number"
       step="0.01"
       value={text}
-      onChange={(e) => { setText(e.target.value); onChange(parseFloat(e.target.value) || 0) }}
+      onChange={(e) => { setText(e.target.value); onChange(parsePrice(e.target.value)) }}
       onFocus={(e) => e.target.select()}
       {...rest}
     />
@@ -68,6 +74,9 @@ interface PrLineItemsProps {
   items: PrLineItem[]
   onChange: (items: PrLineItem[]) => void
   errors?: Record<string, LineErrors>   // keyed by index string e.g. "0", "1"
+  /** The document's currency, so a USD PR / PO shows "US$…" and not "CA$…"
+   *  (ISS-0307). Default CAD. */
+  currency?: string
 }
 
 // Exported so procurementTypes.test.ts can pin them: these two rules are the
@@ -85,43 +94,26 @@ interface PartsPickerProps {
   hasError?: boolean
 }
 
+// Search box (~50 px) + results list (max-h-60 = 240 px) + borders.
+const PARTS_PANEL_HEIGHT = 300
+
 function PartsPicker({ value, onSelect, onClear, hasError }: PartsPickerProps) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
 
   const { data: partsData } = useParts({ active_only: true, search: query || undefined, page_size: 50 })
   const activeParts = partsData?.items ?? []
-  const [pos, setPos] = useState({ top: 0, left: 0, width: 0 })
-  const inputRef = useRef<HTMLInputElement>(null)
-  const dropdownRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLDivElement>(null)
+  // The Shell's anchored panel: placed against the viewport (position: fixed),
+  // follows scrolling, and opens upward when the list does not fit below. It
+  // used to add the page scroll to a fixed position and never flip, so near the
+  // bottom of the screen only the search box showed (ISS-0400).
+  const rect = useAnchorRect(open, inputRef)
 
   const filtered = activeParts
 
-  const openDropdown = useCallback(() => {
-    if (!inputRef.current) return
-    const rect = inputRef.current.getBoundingClientRect()
-    setPos({
-      top: rect.bottom + window.scrollY + 4,
-      left: rect.left + window.scrollX,
-      width: Math.max(rect.width, 360),
-    })
-    setOpen(true)
-  }, [])
-
-  useEffect(() => {
-    if (!open) return
-    const handler = (e: MouseEvent) => {
-      if (
-        !inputRef.current?.contains(e.target as Node) &&
-        !dropdownRef.current?.contains(e.target as Node)
-      ) {
-        setOpen(false)
-        setQuery('')
-      }
-    }
-    document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
-  }, [open])
+  const openDropdown = useCallback(() => setOpen(true), [])
+  const close = useCallback(() => { setOpen(false); setQuery('') }, [])
 
   const handleSelect = (part: ApiPart) => {
     onSelect(part)
@@ -134,51 +126,53 @@ function PartsPicker({ value, onSelect, onClear, hasError }: PartsPickerProps) {
       <div className="flex items-center gap-1">
         <div
           className={cn(
-            'flex h-8 flex-1 cursor-pointer items-center gap-2 rounded border bg-white px-2 text-sm transition-colors hover:border-primary-400',
-            hasError ? 'border-danger-600' : 'border-neutral-300',
+            'flex h-8 flex-1 cursor-pointer items-center gap-2 rounded border bg-surface px-2 text-sm transition-colors hover:border-primary-400',
+            hasError ? 'border-danger-solid' : 'border-line-strong',
             open && 'border-primary-600 ring-1 ring-primary-600'
           )}
           onClick={openDropdown}
-          ref={inputRef as unknown as React.RefObject<HTMLDivElement>}
+          ref={inputRef}
         >
-          <Search className="h-3 w-3 shrink-0 text-neutral-400" />
-          <span className={cn('flex-1 truncate', value ? 'text-neutral-900' : 'text-neutral-400')}>
+          <Search className="h-3 w-3 shrink-0 text-fg-muted" />
+          <span className={cn('flex-1 truncate', value ? 'text-fg' : 'text-fg-muted')}>
             {value || 'Search parts catalog…'}
           </span>
           {value && (
-            <button
+            <Button variant="danger-ghost" size="icon-xs" aria-label="Remove"
               type="button"
               onClick={(e) => { e.stopPropagation(); onClear() }}
-              className="text-neutral-300 hover:text-danger-500"
+             
             >
               <X className="h-3 w-3" />
-            </button>
+            </Button>
           )}
         </div>
       </div>
 
-      {open && createPortal(
-        <div
-          ref={dropdownRef}
-          style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width, zIndex: 9999 }}
-          className="flex flex-col overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-[0_8px_24px_rgba(10,124,124,0.12)]"
+      {open && rect && (
+        <DropdownPortal
+          anchorRect={rect}
+          onClose={close}
+          width={Math.max(rect.width, 360)}
+          flipHeight={PARTS_PANEL_HEIGHT}
+          className="flex max-h-none flex-col overflow-hidden py-0 shadow-lg"
         >
           {/* Search box inside dropdown */}
-          <div className="border-b border-neutral-100 p-2">
-            <div className="flex items-center gap-2 rounded-md border border-neutral-300 bg-neutral-50 px-2">
-              <Search className="h-3.5 w-3.5 text-neutral-400" />
-              <input
+          <div className="border-b border-line-subtle p-2">
+            <div className="flex items-center gap-2 rounded-md border border-line-strong bg-surface-subtle px-2">
+              <Search className="h-3.5 w-3.5 text-fg-muted" />
+              <Input inputSize="sm"
                 autoFocus
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search by name, code, category, supplier…"
-                className="h-7 flex-1 bg-transparent text-sm focus:outline-none"
+                bare className="flex-1"
               />
               {query && (
-                <button type="button" onClick={() => setQuery('')}>
-                  <X className="h-3 w-3 text-neutral-400 hover:text-neutral-600" />
-                </button>
+                <Button variant="subtle" size="icon-xs" aria-label="Clear" type="button" onClick={() => setQuery('')}>
+                  <X className="h-3 w-3 text-fg-muted hover:text-fg-secondary" />
+                </Button>
               )}
             </div>
           </div>
@@ -186,45 +180,44 @@ function PartsPicker({ value, onSelect, onClear, hasError }: PartsPickerProps) {
           {/* Results */}
           <div className="max-h-60 overflow-y-auto">
             {filtered.length === 0 ? (
-              <div className="flex flex-col items-center gap-1 py-6 text-neutral-400">
+              <div className="flex flex-col items-center gap-1 py-6 text-fg-muted">
                 <Package className="h-5 w-5" />
                 <span className="text-xs">No matching parts found</span>
               </div>
             ) : (
               filtered.map((part) => (
-                <button
+                <MenuItem
                   key={part.id}
                   type="button"
                   onClick={() => handleSelect(part)}
-                  className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-primary-50 transition-colors"
+                  className="gap-3"
                 >
                   <PartThumbnail src={part.image_data_url} size={32} />
                   <div className="flex min-w-0 flex-1 flex-col">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-[10px] text-primary-600 shrink-0">{part.code}</span>
-                      <span className="truncate text-xs font-medium text-neutral-900">{part.name}</span>
+                      <span className="font-mono text-2xs text-primary-600 shrink-0">{part.code}</span>
+                      <span className="truncate text-xs font-medium text-fg">{part.name}</span>
                     </div>
                     <div className="flex items-center gap-2 mt-0.5">
-                      <span className="text-[10px] text-neutral-400">{part.category}</span>
-                      <span className="text-[10px] text-neutral-300">·</span>
-                      <span className="truncate text-[10px] text-neutral-500">{part.supplier}</span>
+                      <span className="text-2xs text-fg-muted">{part.category}</span>
+                      <span className="text-2xs text-fg-faint">·</span>
+                      <span className="truncate text-2xs text-fg-muted">{part.supplier}</span>
                       {part.supplier_part_no && (
                         <>
-                          <span className="text-[10px] text-neutral-300">·</span>
-                          <span className="font-mono text-[10px] text-neutral-400">{part.supplier_part_no}</span>
+                          <span className="text-2xs text-fg-faint">·</span>
+                          <span className="font-mono text-2xs text-fg-muted">{part.supplier_part_no}</span>
                         </>
                       )}
                     </div>
                   </div>
-                  <span className="amount shrink-0 text-xs font-medium text-neutral-700">
+                  <span className="amount shrink-0 text-xs font-medium text-fg-secondary">
                     {formatCAD(part.unit_price)}/{part.unit}
                   </span>
-                </button>
+                </MenuItem>
               ))
             )}
           </div>
-        </div>,
-        document.body
+        </DropdownPortal>
       )}
     </div>
   )
@@ -269,53 +262,46 @@ function MaterialsPicker({ value, onSelect, onClear, hasError }: MaterialsPicker
   return (
     <div className="relative w-full" ref={ref}>
       <div className="flex items-center gap-1">
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className={cn(
-            'h-8 flex-1 text-left rounded border bg-white px-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary-600',
-            hasError ? 'border-danger-600' : 'border-neutral-300'
-          )}
-        >
-          {value || <span className="text-neutral-400">Pick ERP material…</span>}
-        </button>
+        <PickerTrigger pickerSize="sm" error={hasError} className="flex-1" onClick={() => setOpen(true)} placeholder="Pick ERP material…">
+          {value}
+        </PickerTrigger>
         {value && (
-          <button type="button" onClick={onClear} className="text-neutral-300 hover:text-danger-500">
+          <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" type="button" onClick={onClear}>
             <X className="h-3.5 w-3.5" />
-          </button>
+          </Button>
         )}
       </div>
       {open && (
-        <div className="absolute top-full left-0 z-30 mt-1 w-[28rem] rounded-lg border border-neutral-200 bg-white shadow-lg">
-          <div className="border-b border-neutral-100 p-2">
-            <div className="flex items-center gap-2 rounded border border-neutral-200 px-2 py-1">
-              <Search className="h-3.5 w-3.5 text-neutral-400" />
-              <input
+        <div className="absolute top-full left-0 z-30 mt-1 w-[28rem] rounded-lg border border-line bg-surface shadow-lg">
+          <div className="border-b border-line-subtle p-2">
+            <div className="flex items-center gap-2 rounded border border-line px-2 py-1">
+              <Search className="h-3.5 w-3.5 text-fg-muted" />
+              <Input inputSize="sm"
                 autoFocus
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Search part no or description…"
-                className="flex-1 text-xs focus:outline-none"
+                bare className="flex-1"
               />
             </div>
           </div>
           <div className="max-h-80 overflow-auto">
             {isLoading ? (
-              <div className="px-2 py-3 text-xs text-neutral-400">Loading…</div>
+              <div className="px-2 py-3 text-xs text-fg-muted">Loading…</div>
             ) : !data?.items.length ? (
-              <div className="px-2 py-3 text-xs text-neutral-400">No materials. Sync in AdminPanel → ERP MDM first.</div>
+              <div className="px-2 py-3 text-xs text-fg-muted">No materials. Sync in AdminPanel → ERP MDM first.</div>
             ) : (
               data.items.map((m) => (
-                <button
+                <MenuItem
                   key={m.erp_part_no}
                   type="button"
                   onClick={() => { onSelect(m); setOpen(false); setQ('') }}
-                  className="block w-full text-left px-3 py-2 hover:bg-neutral-50 border-b border-neutral-50"
+                  className="block border-b border-line-subtle"
                 >
                   <div className="font-mono text-xs">{m.erp_part_no}</div>
-                  <div className="text-xs text-neutral-700">{m.description}</div>
-                  <div className="text-[10px] text-neutral-400">{m.unit_meas} · {m.dim_quality}</div>
-                </button>
+                  <div className="text-xs text-fg-secondary">{m.description}</div>
+                  <div className="text-2xs text-fg-muted">{m.unit_meas} · {m.dim_quality}</div>
+                </MenuItem>
               ))
             )}
           </div>
@@ -327,7 +313,10 @@ function MaterialsPicker({ value, onSelect, onClear, hasError }: MaterialsPicker
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
-export function PrLineItems({ procurementType, items, onChange, errors = {} }: PrLineItemsProps) {
+export function PrLineItems({ procurementType, items, onChange, errors = {}, currency = 'CAD' }: PrLineItemsProps) {
+  // The unit-price box shows the document's currency, not a bare "$" (ISS-0307: CA$, US$, €, or the code).
+  const pricePrefix = currencyPrefix(currency).trim()
+  const pricePad = pricePrefix.length > 1 ? 'pl-9' : 'pl-5'
   const hasMaterial = showMaterialId(procurementType)
   const isType3 = isSparePartsType(procurementType)
   const isType1 = procurementType === 1
@@ -396,75 +385,77 @@ export function PrLineItems({ procurementType, items, onChange, errors = {} }: P
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <h3 className="text-sm font-semibold text-neutral-900">
-            Line Items <span className="text-danger-600">*</span>
+          <h3 className="text-sm font-semibold text-fg">
+            Line Items <span className="text-danger-fg">*</span>
           </h3>
           {isType3 && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-2 py-0.5 text-[10px] font-medium text-primary-700">
+            <Badge variant="accent" size="sm">
               <Package className="h-3 w-3" />
               Spare Parts — select from catalog
-            </span>
+            </Badge>
           )}
         </div>
-        <span className="text-xs text-neutral-400">{items.length} line{items.length !== 1 ? 's' : ''}</span>
+        <span className="text-xs text-fg-muted">{items.length} line{items.length !== 1 ? 's' : ''}</span>
       </div>
 
       {/* Desktop table */}
-      <div className="hidden md:block overflow-x-auto rounded-lg border border-neutral-200">
-        <table className={cn('w-full text-sm', isType3 ? 'min-w-[740px]' : 'min-w-[860px]')}>
-          <thead>
-            <tr className="border-b border-neutral-200 bg-neutral-50">
-              <th className="w-8 px-2 py-2.5 text-left text-xs font-semibold text-neutral-400">#</th>
-              <th className={cn('px-3 py-2.5 text-left text-xs font-semibold text-neutral-600', isType3 ? 'min-w-[220px]' : 'min-w-[180px]')}>
-                Description <span className="text-danger-600">*</span>
-              </th>
+      <div className="hidden md:block overflow-x-auto rounded-lg border border-line">
+        <Table density="compact" className={cn('w-full text-sm', isType3 ? 'min-w-[740px]' : 'min-w-[860px]')}>
+          <THead>
+            <Tr>
+              <Th className="w-8">#</Th>
+              <Th className={cn('px-3 py-2.5 text-left text-xs font-semibold text-fg-secondary', isType3 ? 'min-w-[220px]' : 'min-w-[180px]')}>
+                Description <span className="text-danger-fg">*</span>
+              </Th>
               {hasMaterial && (
-                <th className="w-28 px-3 py-2.5 text-left text-xs font-semibold text-neutral-600">
+                <Th className="w-28">
                   Material ID
-                </th>
+                </Th>
               )}
-              <th className={cn('px-3 py-2.5 text-left text-xs font-semibold text-neutral-600', isType3 ? 'w-36' : 'w-44')}>
+              <Th className={cn('px-3 py-2.5 text-left text-xs font-semibold text-fg-secondary', isType3 ? 'w-36' : 'w-44')}>
                 Supplier Item ID
-              </th>
-              <th className="w-16 px-3 py-2.5 text-left text-xs font-semibold text-neutral-600">
-                Qty <span className="text-danger-600">*</span>
-              </th>
-              <th className="w-16 px-3 py-2.5 text-left text-xs font-semibold text-neutral-600">Unit</th>
-              <th className="w-28 px-3 py-2.5 text-right text-xs font-semibold text-neutral-600">
-                Unit Price <span className="text-danger-600">*</span>
-              </th>
-              <th className="w-24 px-3 py-2.5 text-right text-xs font-semibold text-neutral-600">
+              </Th>
+              <Th className="w-16">
+                Qty <span className="text-danger-fg">*</span>
+              </Th>
+              {/* Wide enough to read the chosen unit: at w-16 the select showed
+                  only its first letter beside the arrow (ISS-0225). */}
+              <Th className="w-28">Unit</Th>
+              <Th align="right" className="w-32 ">
+                Unit Price <span className="text-danger-fg">*</span>
+              </Th>
+              <Th align="right" className="w-24 ">
                 Line Total
-              </th>
+              </Th>
               {!isType3 && (
-                <th className="w-28 px-3 py-2.5 text-left text-xs font-semibold text-neutral-400">Notes</th>
+                <Th className="w-28">Notes</Th>
               )}
-              <th className="w-8 px-2 py-2.5" />
-            </tr>
-          </thead>
-          <tbody>
+              <Th className="w-8" />
+            </Tr>
+          </THead>
+          <TBody>
             {items.map((item, i) => {
               const isLast = i === items.length - 1
               const rowErrors = errors[String(i)] ?? {}
               return (
-                <tr
+                <Tr
                   key={item.id}
                   ref={isLast ? lastRowRef : undefined}
                   className={cn(
-                    'border-b border-neutral-100 last:border-0',
-                    i % 2 === 1 ? 'bg-neutral-50/50' : 'bg-white'
+                    'border-b border-line-subtle last:border-0',
+                    i % 2 === 1 ? 'bg-surface-subtle/50' : 'bg-surface'
                   )}
                 >
                   {/* Line number */}
-                  <td className="px-2 py-2 text-xs text-neutral-400 select-none">
+                  <Td className="text-xs text-fg-muted select-none">
                     <div className="flex items-center gap-1">
-                      <GripVertical className="h-3 w-3 text-neutral-300" />
+                      <GripVertical className="h-3 w-3 text-fg-faint" />
                       {i + 1}
                     </div>
-                  </td>
+                  </Td>
 
                   {/* Description — Type 3: parts picker; Type 1: ERP materials picker; others: free text */}
-                  <td className="px-3 py-2">
+                  <Td>
                     {isType3 ? (
                       <>
                         <PartsPicker
@@ -474,7 +465,7 @@ export function PrLineItems({ procurementType, items, onChange, errors = {} }: P
                           hasError={!!rowErrors.description}
                         />
                         {rowErrors.description && (
-                          <p className="mt-0.5 text-[10px] text-danger-600">{rowErrors.description}</p>
+                          <p className="mt-0.5 text-2xs text-danger-fg">{rowErrors.description}</p>
                         )}
                       </>
                     ) : isType1 ? (
@@ -486,151 +477,144 @@ export function PrLineItems({ procurementType, items, onChange, errors = {} }: P
                           hasError={!!rowErrors.description}
                         />
                         {rowErrors.description && (
-                          <p className="mt-0.5 text-[10px] text-danger-600">{rowErrors.description}</p>
+                          <p className="mt-0.5 text-2xs text-danger-fg">{rowErrors.description}</p>
                         )}
                       </>
                     ) : (
                       <>
-                        <input
+                        <Input
                           type="text"
                           data-field="description"
                           value={item.description}
                           onChange={(e) => update(i, { description: e.target.value })}
                           placeholder="Item description"
-                          className={cn(
-                            'h-8 w-full rounded border bg-white px-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary-600',
-                            rowErrors.description ? 'border-danger-600' : 'border-neutral-300'
-                          )}
+                          error={!!rowErrors.description} inputSize="sm"
                           aria-invalid={!!rowErrors.description}
                         />
                         {rowErrors.description && (
-                          <p className="mt-0.5 text-[10px] text-danger-600">{rowErrors.description}</p>
+                          <p className="mt-0.5 text-2xs text-danger-fg">{rowErrors.description}</p>
                         )}
                       </>
                     )}
-                  </td>
+                  </Td>
 
                   {/* Material ID */}
                   {hasMaterial && (
-                    <td className="px-3 py-2">
-                      <input
+                    <Td>
+                      <Input
                         type="text"
                         value={item.materialId ?? ''}
                         onChange={(e) => update(i, { materialId: e.target.value })}
                         readOnly={isType3 || isType1}
                         placeholder="MAT-XXXXXX"
-                        className={cn(
-                          'h-8 w-full rounded border border-neutral-300 bg-white px-2 text-sm font-mono focus:outline-none focus:ring-1 focus:ring-primary-600',
-                          (isType3 || isType1) && 'bg-neutral-50 text-neutral-500 cursor-default'
-                        )}
+                        inputSize="sm" className={cn('font-mono', (isType3 || isType1) && 'cursor-default')}
                       />
-                    </td>
+                    </Td>
                   )}
 
                   {/* Supplier Item ID */}
-                  <td className="px-3 py-2">
-                    <input
+                  <Td>
+                    <Input inputSize="sm"
                       type="text"
                       value={item.supplierItemId ?? ''}
                       onChange={(e) => update(i, { supplierItemId: e.target.value })}
                       placeholder="ASIN / SKU…"
-                      className="h-8 w-full rounded border border-neutral-300 bg-white px-2 text-sm font-mono focus:outline-none focus:ring-1 focus:ring-primary-600"
+                      className="w-full font-mono"
                     />
-                  </td>
+                  </Td>
 
                   {/* Qty */}
-                  <td className="px-3 py-2">
-                    <input
+                  <Td>
+                    <Input
                       type="number"
                       min="0"
                       step="1"
                       value={item.qty || ''}
                       onChange={(e) => update(i, { qty: parseFloat(e.target.value) || 0 })}
-                      className={cn(
-                        'h-8 w-full rounded border bg-white px-2 text-sm text-right font-mono focus:outline-none focus:ring-1 focus:ring-primary-600',
-                        rowErrors.qty ? 'border-danger-600' : 'border-neutral-300'
-                      )}
+                      error={!!rowErrors.qty} inputSize="sm" className="text-right font-mono"
                       aria-invalid={!!rowErrors.qty}
                     />
-                  </td>
+                  </Td>
 
                   {/* Unit */}
-                  <td className="px-3 py-2">
-                    <select
+                  <Td>
+                    <Select selectSize="sm"
                       value={item.unit}
                       onChange={(e) => update(i, { unit: e.target.value })}
-                      className="h-8 w-full rounded border border-neutral-300 bg-white px-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-primary-600"
+                      className="w-full min-w-[5rem]"
                     >
                       {unitOptions(item.unit).map((u) => (
                         <option key={u} value={u}>{u}</option>
                       ))}
-                    </select>
-                  </td>
+                    </Select>
+                  </Td>
 
                   {/* Unit Price */}
-                  <td className="px-3 py-2">
+                  <Td>
                     <div className="relative">
-                      <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-neutral-400">$</span>
+                      <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-fg-muted">{pricePrefix}</span>
                       <UnitPriceInput
                         value={item.unitPrice}
                         onChange={(unitPrice) => update(i, { unitPrice })}
-                        className={cn(
-                          'h-8 w-full rounded border bg-white pl-5 pr-2 text-sm text-right font-mono focus:outline-none focus:ring-1 focus:ring-primary-600',
-                          rowErrors.unitPrice ? 'border-danger-600' : 'border-neutral-300'
-                        )}
+                        inputSize="sm"
+                        error={!!rowErrors.unitPrice}
+                        className={cn(pricePad, 'pr-2 text-right font-mono')}
                         aria-invalid={!!rowErrors.unitPrice}
                       />
                     </div>
-                  </td>
+                    {rowErrors.unitPrice && (
+                      <p className="mt-0.5 text-2xs text-danger-fg">{rowErrors.unitPrice}</p>
+                    )}
+                  </Td>
 
                   {/* Line Total */}
-                  <td className="px-3 py-2 text-right">
-                    <span className={cn('amount text-sm', item.lineTotal > 0 ? 'text-neutral-900' : 'text-neutral-300')}>
-                      {formatCAD(item.lineTotal)}
+                  <Td align="right">
+                    <span className={cn('amount text-sm', item.lineTotal > 0 ? 'text-fg' : 'text-fg-faint')}>
+                      {formatAmount(item.lineTotal, currency)}
                     </span>
-                  </td>
+                  </Td>
 
                   {/* Notes — hidden for Spare Parts; field still stored in state */}
                   {!isType3 && (
-                    <td className="px-3 py-2">
-                      <input
+                    <Td>
+                      <Input inputSize="sm"
                         type="text"
                         value={item.notes ?? ''}
                         onChange={(e) => update(i, { notes: e.target.value })}
                         placeholder="Optional"
-                        className="h-8 w-full rounded border border-neutral-300 bg-white px-2 text-sm text-neutral-500 focus:outline-none focus:ring-1 focus:ring-primary-600"
+                        className="w-full"
                       />
-                    </td>
+                    </Td>
                   )}
 
                   {/* Remove */}
-                  <td className="px-2 py-2">
-                    <button
+                  <Td>
+                    <Button variant="danger-ghost" size="icon-xs"
                       type="button"
                       onClick={() => removeLine(i)}
                       disabled={items.length === 1}
-                      className="flex h-7 w-7 items-center justify-center rounded text-neutral-300 hover:bg-danger-50 hover:text-danger-500 disabled:cursor-not-allowed disabled:opacity-30"
+                     
                       aria-label={`Remove line ${i + 1}`}
                     >
                       <X className="h-3.5 w-3.5" />
-                    </button>
-                  </td>
-                </tr>
+                    </Button>
+                  </Td>
+                </Tr>
               )
             })}
-          </tbody>
-        </table>
+          </TBody>
+        </Table>
 
         {/* Footer: add line + total */}
-        <div className="flex items-center justify-between border-t border-neutral-200 bg-neutral-50 px-3 py-2.5">
+        <div className="flex items-center justify-between border-t border-line bg-surface-subtle px-3 py-2.5">
           <Button type="button" variant="ghost" size="sm" onClick={addLine}>
             <Plus className="h-3.5 w-3.5" />
             Add Line
           </Button>
           <div className="flex items-center gap-3">
-            <span className="text-xs font-medium text-neutral-500">Total (CAD)</span>
-            <span className={cn('amount text-base font-bold', total > 0 ? 'text-neutral-900' : 'text-neutral-300')}>
-              {formatCAD(total)}
+            <span className="text-xs font-medium text-fg-muted">Total ({currency})</span>
+            <span className={cn('amount text-base font-semibold', total > 0 ? 'text-fg' : 'text-fg-faint')}>
+              {formatAmount(total, currency)}
             </span>
           </div>
         </div>
@@ -643,23 +627,23 @@ export function PrLineItems({ procurementType, items, onChange, errors = {} }: P
           return (
             <div
               key={item.id}
-              className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-3 flex flex-col gap-2"
+              className="rounded-xl bg-surface shadow-sm p-3 flex flex-col gap-2"
             >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-neutral-500">Line {i + 1}</span>
-                <button
+                <span className="text-xs font-semibold text-fg-muted">Line {i + 1}</span>
+                <Button variant="danger-ghost" size="icon-xs"
                   type="button"
                   onClick={() => removeLine(i)}
                   disabled={items.length === 1}
-                  className="text-neutral-300 hover:text-danger-500 disabled:opacity-30"
+                 
                   aria-label={`Remove line ${i + 1}`}
                 >
                   <X className="h-4 w-4" />
-                </button>
+                </Button>
               </div>
 
               <div className="flex flex-col gap-1">
-                <label className="text-xs text-neutral-500">Description *</label>
+                <label className="text-xs text-fg-muted">Description *</label>
                 {isType3 ? (
                   <PartsPicker
                     value={item.description}
@@ -675,100 +659,99 @@ export function PrLineItems({ procurementType, items, onChange, errors = {} }: P
                     hasError={!!rowErrors.description}
                   />
                 ) : (
-                  <input
+                  <Input
                     type="text"
                     data-field="description"
                     value={item.description}
                     onChange={(e) => update(i, { description: e.target.value })}
                     placeholder="Item description"
-                    className={cn(
-                      'h-9 w-full rounded border px-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary-600',
-                      rowErrors.description ? 'border-danger-600' : 'border-neutral-300'
-                    )}
+                    error={!!rowErrors.description}
                   />
                 )}
               </div>
 
               {hasMaterial && (
                 <div className="flex flex-col gap-1">
-                  <label className="text-xs text-neutral-500">Material ID</label>
-                  <input
+                  <label className="text-xs text-fg-muted">Material ID</label>
+                  <Input
                     type="text"
                     value={item.materialId ?? ''}
                     onChange={(e) => update(i, { materialId: e.target.value })}
                     readOnly={isType3 || isType1}
                     placeholder="MAT-XXXXXX"
-                    className={cn(
-                      'h-9 w-full rounded border border-neutral-300 px-2 font-mono text-sm focus:outline-none focus:ring-1 focus:ring-primary-600',
-                      (isType3 || isType1) && 'bg-neutral-50 text-neutral-500'
-                    )}
+                    className="font-mono"
                   />
                 </div>
               )}
 
               <div className="flex flex-col gap-1">
-                <label className="text-xs text-neutral-500">Supplier Item ID</label>
-                <input
+                <label className="text-xs text-fg-muted">Supplier Item ID</label>
+                <Input inputSize="sm"
                   type="text"
                   value={item.supplierItemId ?? ''}
                   onChange={(e) => update(i, { supplierItemId: e.target.value })}
                   placeholder="ASIN / SKU…"
-                  className="h-9 w-full rounded border border-neutral-300 px-2 font-mono text-sm focus:outline-none focus:ring-1 focus:ring-primary-600"
+                  className="w-full font-mono"
                 />
               </div>
 
               <div className="grid grid-cols-3 gap-2">
                 <div className="flex flex-col gap-1">
-                  <label className="text-xs text-neutral-500">Qty *</label>
-                  <input
+                  <label className="text-xs text-fg-muted">Qty *</label>
+                  <Input inputSize="sm"
                     type="number"
                     min="0"
                     value={item.qty || ''}
                     onChange={(e) => update(i, { qty: parseFloat(e.target.value) || 0 })}
-                    className="h-9 w-full rounded border border-neutral-300 px-2 text-right font-mono text-sm focus:outline-none focus:ring-1 focus:ring-primary-600"
+                    className="w-full text-right font-mono"
                   />
                 </div>
                 <div className="flex flex-col gap-1">
-                  <label className="text-xs text-neutral-500">Unit</label>
-                  <select
+                  <label className="text-xs text-fg-muted">Unit</label>
+                  <Select selectSize="sm"
                     value={item.unit}
                     onChange={(e) => update(i, { unit: e.target.value })}
-                    className="h-9 w-full rounded border border-neutral-300 px-1 text-sm focus:outline-none focus:ring-1 focus:ring-primary-600"
+                    className="w-full"
                   >
                     {unitOptions(item.unit).map((u) => (
                       <option key={u} value={u}>{u}</option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
                 <div className="flex flex-col gap-1">
-                  <label className="text-xs text-neutral-500">Unit Price *</label>
+                  <label className="text-xs text-fg-muted">Unit Price *</label>
                   <div className="relative">
-                    <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-neutral-400">$</span>
+                    <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-fg-muted">{pricePrefix}</span>
                     <UnitPriceInput
                       value={item.unitPrice}
                       onChange={(unitPrice) => update(i, { unitPrice })}
-                      className="h-9 w-full rounded border border-neutral-300 pl-5 pr-2 text-right font-mono text-sm focus:outline-none focus:ring-1 focus:ring-primary-600"
+                      error={!!rowErrors.unitPrice}
+                      className={cn(pricePad, 'pr-2 text-right font-mono')}
+                      aria-invalid={!!rowErrors.unitPrice}
                     />
                   </div>
+                  {rowErrors.unitPrice && (
+                    <p className="text-2xs text-danger-fg">{rowErrors.unitPrice}</p>
+                  )}
                 </div>
               </div>
 
               {!isType3 && (
                 <div className="flex flex-col gap-1">
-                  <label className="text-xs text-neutral-500">Notes</label>
-                  <input
+                  <label className="text-xs text-fg-muted">Notes</label>
+                  <Input inputSize="sm"
                     type="text"
                     value={item.notes ?? ''}
                     onChange={(e) => update(i, { notes: e.target.value })}
                     placeholder="Optional"
-                    className="h-9 w-full rounded border border-neutral-300 px-2 text-sm text-neutral-500 focus:outline-none focus:ring-1 focus:ring-primary-600"
+                    className="w-full"
                   />
                 </div>
               )}
 
-              <div className="flex items-center justify-between rounded bg-neutral-50 px-2 py-1.5">
-                <span className="text-xs text-neutral-500">Line Total</span>
-                <span className="amount text-sm font-semibold text-neutral-900">{formatCAD(item.lineTotal)}</span>
+              <div className="flex items-center justify-between rounded bg-surface-subtle px-2 py-1.5">
+                <span className="text-xs text-fg-muted">Line Total</span>
+                <span className="amount text-sm font-semibold text-fg">{formatAmount(item.lineTotal, currency)}</span>
               </div>
             </div>
           )
@@ -779,12 +762,12 @@ export function PrLineItems({ procurementType, items, onChange, errors = {} }: P
           Add Line
         </Button>
 
-        <div className="flex items-center justify-between rounded-lg border border-neutral-200 bg-white px-4 py-3">
-          <span className="text-sm font-semibold text-neutral-700">Total (CAD)</span>
-          <span className={cn('amount text-lg font-bold', total > 0 ? 'text-neutral-900' : 'text-neutral-300')}>
-            {formatCAD(total)}
+        <Card inset className="flex items-center justify-between px-4 py-3">
+          <span className="text-sm font-semibold text-fg-secondary">Total ({currency})</span>
+          <span className={cn('amount text-lg font-semibold', total > 0 ? 'text-fg' : 'text-fg-faint')}>
+            {formatAmount(total, currency)}
           </span>
-        </div>
+        </Card>
       </div>
     </div>
   )
@@ -802,7 +785,7 @@ export function validateLineItems(items: PrLineItem[]): Record<string, LineError
     if (!item.qty || item.qty <= 0) e.qty = 'Must be > 0'
     // unit price may be 0 or negative (discount / rebate / credit line); only a
     // missing / non-numeric value is an error. Applies to both PR and PO forms.
-    if (!Number.isFinite(item.unitPrice)) e.unitPrice = 'Required'
+    if (!Number.isFinite(item.unitPrice)) e.unitPrice = PRICE_REQUIRED
     if (Object.keys(e).length) errs[String(i)] = e
   })
   return errs

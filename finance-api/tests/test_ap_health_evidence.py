@@ -31,7 +31,7 @@ def _exec(sql, params=()):
 async def client(db_session):
     async def _db():
         yield db_session
-    tok = jwt.encode({"sub": str(uuid.uuid4()), "role": "finance_manager", "full_name": "Test",
+    tok = jwt.encode({"type": "access", "sub": str(uuid.uuid4()), "role": "finance_manager", "full_name": "Test",
                       "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                      settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     app.dependency_overrides[get_db] = _db

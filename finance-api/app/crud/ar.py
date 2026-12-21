@@ -11,7 +11,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.plant_time import plant_today
-from app.crud._numbering import next_number
+from uniops_numbering import next_number
+from app.models.number_counter import FinanceNumberCounter
 from app.crud.payment_execute import _stamp_account_codes, _stamp_fx
 from app.models.ar import (
     OPEN_STATUSES, PAID, PARTIALLY_PAID, POSTED, ArInvoice, ArInvoiceTaxLine, ArReceipt,
@@ -33,7 +34,7 @@ async def _next_number(db: AsyncSession, col, prefix: str) -> str:
     (Company Settings → Time Zone); max-tail+1 means a prefix already used
     under the old UTC date just continues — no collision."""
     today = plant_today().strftime("%Y%m%d")
-    return await next_number(db, col, f"{prefix}-{today}-", width=4)
+    return await next_number(db, col, f"{prefix}-{today}-", width=4, counter=FinanceNumberCounter)
 
 
 # ── invoice creation ──────────────────────────────────────────────────────────────

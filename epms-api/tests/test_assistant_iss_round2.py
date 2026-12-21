@@ -96,7 +96,8 @@ async def test_chat_exit_cleans_any_answer(admin_client, monkeypatch):
         return {"kind": "cannot", "reason": "x", "explanation": "不行。</invoke>"}
 
     monkeypatch.setattr(assistant_llm, "plan", fake_plan)
-    r = await admin_client.post(CHAT, json={"message": "能在 Teams 里审批吗？"})
+    # Not the Teams question: since ISS-0019 the code answers that one.
+    r = await admin_client.post(CHAT, json={"message": "能在微信里审批吗？"})
     assert r.json()["answer"] == "不行。"
 
 
@@ -171,7 +172,8 @@ async def test_guide_carries_the_rules():
     assert "cannot be chosen" in _rules("pr")["type_1_not_selectable"]
     assert "PR-YYYYMMDD-NNNN" in _rules("pr")["pr_numbering"]
     m = _rules("invoice")["matching_compares_amounts_not_received_quantity"]
-    assert m.startswith("No.") and "not compared" in m
+    # A statement, not "No." — the narrator took it for its opening (ISS-0249, ISS-0262).
+    assert m.startswith("Matching compares AMOUNTS") and "not compared" in m
     assert "payment application" in m and "Override Receipt on PA" in m   # PA-013 gate
     # The sentence that told the model the receipt is part of the match is gone.
     assert "receipt proving" not in doc_type_guide.build("invoice")["what_it_is"]

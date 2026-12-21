@@ -127,10 +127,10 @@ async def build_chain(
 
     # ── 3. Create PA / 4. Payment ─────────────────────────────────────────────
     # Both live in the PA module; a caller the Access Control Matrix keeps out
-    # of it must not read payment state through this drawer instead.
+    # of it must not read payment state through this drawer instead. INV-LIST-002:
+    # "PA steps are shown only to users with View PA" — so without it the chain
+    # ends at Link GR, with no greyed-out PA steps either (ISS-0420 A7).
     if not can_view_pa:
-        steps.append(_step("create_pa", RESTRICTED))
-        steps.append(_step("payment", RESTRICTED))
         return _envelope(invoice, steps)
 
     pa = await _active_pa(db, invoice.id)

@@ -4,6 +4,7 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
+import pytest_asyncio
 from openpyxl import Workbook
 from sqlalchemy import select
 
@@ -195,6 +196,13 @@ async def do_import(client, data, **kw):
     return applied.json()
 
 
+async def follow(client, action="follow"):
+    """IMP-016: an import only records differences; this decides them all."""
+    r = await client.post("/mdm/v1/staff/adp-decisions", json={"action": action, "all": True})
+    assert r.status_code == 200, r.text
+    return r.json()["decided"]
+
+
 async def employee(db, number="000052"):
     await db.flush()
     return (await db.execute(select(Employee).where(Employee.employee_number == number).execution_options(populate_existing=True))).scalar_one()
@@ -243,6 +251,7 @@ async def test_apply_never_touches_the_user(client, db_session, nc):
     u = await add_user(db_session, full_name="Frank Qin")
     await do_import(client, roster(row(name="QIN, PENG FRANK")))
     await do_import(client, roster(row(name="QIN, PENG", title="Director")), roster_date="2026-11-15")
+    await follow(client)
     await db_session.flush()
     fresh = await db_session.get(User, u.id, populate_existing=True)
     assert fresh.full_name == "Frank Qin"
@@ -303,6 +312,8 @@ async def test_left_employee_back_on_the_roster_is_rehired(client, db_session, n
     nc.clear()
     await client.post("/mdm/v1/staff/nc/check")          # terminate closes
     await do_import(client, roster(row()), roster_date="2026-11-15")
+    assert (await employee(db_session)).status == "left"      # waits for a decision
+    await follow(client)
     back = await employee(db_session)
     assert back.status == "active" and back.left_on is None
     assert {t.type for t in await todos(db_session)} == {"rehire"}
@@ -388,6 +399,8 @@ async def test_adp_department_change_applies_the_map_and_raises_a_todo(client, d
     nc.append(person())
     await do_import(client, roster(row()))
     await do_import(client, roster(row(dept="Sales")), roster_date="2026-11-15")
+    assert (await employee(db_session)).department_id == finance.id and not await todos(db_session)
+    await follow(client)
     assert (await employee(db_session)).department_id == sales.id
     [todo] = await todos(db_session)
     assert todo.type == "change_department" and todo.target["nc_department_code"] == "0110"
@@ -425,13 +438,44 @@ async def test_map_needs_a_department_or_choose(client):
 # ── Employee rules ───────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
-async def test_adp_fields_are_read_only(client, db_session, nc):
+async def test_edit_changes_every_field_of_an_adp_employee_and_the_next_import_puts_adp_back(client, db_session, nc):
     await do_import(client, roster(row()))
     e = await employee(db_session)
-    r = await client.patch(f"/mdm/v1/staff/{e.id}", json={"work_email": "x@example.com"})
-    assert r.status_code == 422
-    ok = await client.patch(f"/mdm/v1/staff/{e.id}", json={"notes": "hello"})
-    assert ok.status_code == 200
+    r = await client.patch(f"/mdm/v1/staff/{e.id}", json={
+        "display_name": "Frank Qin", "payroll_name": "QIN, FRANK", "work_email": "X@Example.com",
+        "job_title": "Director", "adp_department": " ", "status": "on_leave", "notes": "hello"})
+    assert r.status_code == 200, r.text
+    e = await employee(db_session)
+    assert (e.display_name, e.payroll_name, e.work_email, e.job_title, e.adp_department, e.status) == (
+        "Frank Qin", "QIN, FRANK", "x@example.com", "Director", None, "on_leave")
+    again = await do_import(client, roster(row()), roster_date="2026-11-15")
+    assert again["counts"]["changed"] == 1               # listed; waits for Follow ADP / Keep Current
+    assert (await employee(db_session)).display_name == "Frank Qin"
+    await follow(client)
+    e = await employee(db_session)
+    assert (e.display_name, e.work_email, e.job_title, e.status) == ("Peng Frank Qin", "qin@example.com", "Manager", "active")
+    assert e.notes == "hello"
+
+
+@pytest.mark.asyncio
+async def test_edit_refuses_empty_names_and_a_taken_email(client, db_session, nc):
+    await do_import(client, roster(row(), row("000053", email="b@example.com")))
+    e = await employee(db_session)
+    assert (await client.patch(f"/mdm/v1/staff/{e.id}", json={"display_name": None})).status_code == 422
+    assert (await client.patch(f"/mdm/v1/staff/{e.id}", json={"status": None})).status_code == 422
+    assert (await client.patch(f"/mdm/v1/staff/{e.id}", json={"work_email": "b@example.com"})).status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_left_date_is_editable_only_for_someone_who_left(client, db_session, nc):
+    await do_import(client, roster(row()))
+    e = await employee(db_session)
+    assert (await client.patch(f"/mdm/v1/staff/{e.id}", json={"left_on": "2026-10-01"})).status_code == 422
+    await client.post(f"/mdm/v1/staff/{e.id}/leave", json={"left_on": "2026-10-01"})
+    assert (await client.patch(f"/mdm/v1/staff/{e.id}", json={"left_on": "2026-10-03"})).status_code == 200
+    assert (await employee(db_session)).left_on == date(2026, 10, 3)
+    assert (await client.patch(f"/mdm/v1/staff/{e.id}", json={"left_on": None})).status_code == 422
+    assert (await client.patch(f"/mdm/v1/staff/{e.id}", json={"status": "active"})).status_code == 409
 
 
 @pytest.mark.asyncio
@@ -493,6 +537,21 @@ async def test_exports_are_workbooks(client, nc):
     for path in ("/mdm/v1/staff/export", "/mdm/v1/staff/nc-todos/export"):
         r = await client.get(path)
         assert r.status_code == 200 and r.content[:2] == b"PK"
+
+
+@pytest.mark.asyncio
+async def test_staff_export_shows_labels_not_codes(client, db_session, nc):
+    """ISS-0420: Status and Source as the page shows them; Pay Type already was.
+    Dates stay ISO date cells (EMPLOYEES.md NFR-004)."""
+    from openpyxl import load_workbook
+    await do_import(client, roster(row()))
+    b = await employee(db_session, "000052")
+    await client.patch(f"/mdm/v1/staff/{b.id}", json={"status": "on_leave"})
+    book = load_workbook(io.BytesIO((await client.get("/mdm/v1/staff/export")).content))
+    rows = list(book.active.values)
+    header, first = rows[0], rows[1]
+    assert first[header.index("Status")] == "On Leave"
+    assert first[header.index("Source")] == "ADP"
 
 
 @pytest.mark.asyncio
@@ -729,3 +788,316 @@ async def test_correct_number_is_system_admin_only(client, db_session, nc):
     app.dependency_overrides[get_token_payload] = lambda: {"sub": str(uuid.uuid4()), "role": "requester"}
     r = await client.post(f"/mdm/v1/staff/{e.id}/correct-number", json={"new_number": "000995", "reason": "x"})
     assert r.status_code == 403
+
+
+# ── Hire date, pay type, Manager (IMP-015, EMP-009) ──────────────────────────
+
+HEADER_HR = HEADER + ["Hire Date", "Pay Type"]
+
+
+def row_hr(number="000052", hire="2024-03-04", pay="Hourly", **kw):
+    return row(number, **kw) + (hire, pay)
+
+
+@pytest.mark.parametrize("raw,expected", [
+    (datetime(2024, 3, 4), "2024-03-04"),
+    (date(2024, 3, 4), "2024-03-04"),
+    ("2024-03-04", "2024-03-04"),
+    ("03/04/2024", "2024-03-04"),            # ADP writes month first
+    (45355, "2024-03-04"),                   # an unformatted Excel date
+    ("", None),
+    (None, None),
+])
+def test_hire_date_formats(raw, expected):
+    [parsed] = adp_roster.parse_roster(roster(row() + (raw, "Hourly"), header=HEADER_HR))
+    assert parsed.errors == [] and parsed.hire_date == expected
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ("Hourly", "hourly"), ("HOURLY", "hourly"), ("Salary", "salaried"), ("Salaried", "salaried"), ("", None),
+])
+def test_pay_type_values(raw, expected):
+    [parsed] = adp_roster.parse_roster(roster(row_hr(pay=raw), header=HEADER_HR))
+    assert parsed.errors == [] and parsed.pay_type == expected
+
+
+def test_bad_hire_date_and_pay_type_are_row_errors():
+    [parsed] = adp_roster.parse_roster(roster(row_hr(hire="sometime", pay="Contract"), header=HEADER_HR))
+    assert len(parsed.errors) == 2
+    assert "Hire Date" in parsed.errors[0] and "Pay Type" in parsed.errors[1]
+
+
+def test_alternative_header_names_are_found():
+    header = HEADER + ["Hire/Rehire Date", "Regular Pay Rate Description"]
+    [parsed] = adp_roster.parse_roster(roster(row_hr(pay="Salary"), header=header))
+    assert parsed.optional == ("hire_date", "pay_type")
+    assert parsed.hire_date == "2024-03-04" and parsed.pay_type == "salaried"
+
+
+def test_without_the_columns_nothing_is_compared():
+    [parsed] = adp_roster.parse_roster(roster(row()))
+    assert parsed.optional == ()
+    stored = emp(hire_date="2020-01-01", pay_type="hourly")
+    groups = adp_roster.classify([parsed], [stored], {}, {})
+    assert len(groups["unchanged"]) == 1
+
+
+def test_with_the_columns_a_change_is_listed():
+    [parsed] = adp_roster.parse_roster(roster(row_hr(pay="Salary"), header=HEADER_HR))
+    stored = emp(hire_date=None, pay_type="hourly")
+    [changed] = adp_roster.classify([parsed], [stored], {}, {})["changed"]
+    assert {c["field"]: (c["old"], c["new"]) for c in changed["changes"]} == {
+        "hire_date": (None, "2024-03-04"), "pay_type": ("hourly", "salaried")}
+
+
+@pytest.mark.asyncio
+async def test_import_writes_hire_date_and_pay_type_and_an_older_file_keeps_them(client, db_session, nc):
+    await do_import(client, roster(row_hr(), header=HEADER_HR))
+    e = await employee(db_session)
+    assert e.hire_date == date(2024, 3, 4) and e.pay_type == "hourly"
+    # A roster without the columns leaves them as they are.
+    again = await do_import(client, roster(row()), roster_date="2026-11-15")
+    assert again["counts"]["unchanged"] == 1
+    e = await employee(db_session)
+    assert e.hire_date == date(2024, 3, 4) and e.pay_type == "hourly"
+    # Same file again: nothing changes (IMP-010).
+    assert (await do_import(client, roster(row_hr(), header=HEADER_HR), roster_date="2026-11-16"))["counts"]["unchanged"] == 1
+    changed = await do_import(client, roster(row_hr(pay="Salary"), header=HEADER_HR), roster_date="2026-11-17")
+    assert changed["counts"]["changed"] == 1
+    await follow(client)
+    assert (await employee(db_session)).pay_type == "salaried"
+
+
+@pytest.mark.asyncio
+async def test_manager_tick_is_set_by_hand_and_kept_by_imports(client, db_session, nc):
+    await do_import(client, roster(row_hr(), header=HEADER_HR))
+    e = await employee(db_session)
+    assert e.is_manager is False
+    r = await client.patch(f"/mdm/v1/staff/{e.id}", json={"is_manager": True})
+    assert r.status_code == 200, r.text
+    await do_import(client, roster(row_hr(title="Supervisor"), header=HEADER_HR), roster_date="2026-11-15")
+    await follow(client)
+    e = await employee(db_session)
+    assert e.is_manager is True and e.job_title == "Supervisor"
+    detail = (await client.get(f"/mdm/v1/staff/{e.id}")).json()
+    assert detail["is_manager"] is True and detail["hire_date"] == "2024-03-04" and detail["pay_type"] == "hourly"
+    assert any(h["field"] == "is_manager" and h["new_value"] == "True" for h in detail["history"])
+    assert (await client.patch(f"/mdm/v1/staff/{e.id}", json={"is_manager": None})).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_hire_date_and_pay_type_can_be_edited_on_an_adp_employee(client, db_session, nc):
+    await do_import(client, roster(row()))
+    e = await employee(db_session)
+    r = await client.patch(f"/mdm/v1/staff/{e.id}", json={"hire_date": "2023-05-01", "pay_type": "salaried"})
+    assert r.status_code == 200, r.text
+    e = await employee(db_session)
+    assert e.hire_date == date(2023, 5, 1) and e.pay_type == "salaried"
+    assert (await client.patch(f"/mdm/v1/staff/{e.id}", json={"pay_type": "contract"})).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_list_filters_and_sorts_by_the_new_fields(client, db_session, nc):
+    await do_import(client, roster(row_hr(), row_hr("000053", email="b@example.com", hire="2021-01-01", pay="Salary"),
+                                   row("000054", email="c@example.com") + ("", ""), header=HEADER_HR))
+    b = await employee(db_session, "000053")
+    await client.patch(f"/mdm/v1/staff/{b.id}", json={"is_manager": True})
+
+    async def numbers(qs):
+        r = await client.get(f"/mdm/v1/staff?{qs}")
+        assert r.status_code == 200, r.text
+        return [i["employee_number"] for i in r.json()["items"]]
+
+    assert await numbers("is_manager=true") == ["000053"]
+    assert await numbers("pay_type=hourly") == ["000052"]
+    assert await numbers("pay_type=none") == ["000054"]
+    assert (await numbers("sort=hire_date&dir=asc"))[:2] == ["000053", "000052"]
+    assert (await client.get("/mdm/v1/staff/export")).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_non_adp_create_takes_the_new_fields(client, db_session, nc):
+    r = await client.post("/mdm/v1/staff", json={"employee_number": "900001", "display_name": "Head Office",
+                                                  "hire_date": "2022-02-02", "pay_type": "salaried", "is_manager": True})
+    assert r.status_code == 201, r.text
+    e = await employee(db_session, "900001")
+    assert e.hire_date == date(2022, 2, 2) and e.pay_type == "salaried" and e.is_manager is True
+
+
+# ── Follow ADP / Keep Current (IMP-016) ──────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_import_holds_differences_until_someone_decides(client, db_session, nc):
+    await do_import(client, roster(row()))
+    await do_import(client, roster(row(title="Director", email="new@example.com")), roster_date="2026-11-15")
+    e = await employee(db_session)
+    assert e.job_title == "Manager" and e.work_email == "qin@example.com"
+    listed = (await client.get("/mdm/v1/staff?adp_differs=true")).json()
+    assert listed["adp_differs"] == 1 and listed["total"] == 1
+    assert {p["field"]: (p["current"], p["adp"]) for p in listed["items"][0]["adp_pending"]} == {
+        "job_title": ("Manager", "Director"), "work_email": ("qin@example.com", "new@example.com")}
+    r = await client.post("/mdm/v1/staff/adp-decisions", json={"action": "follow", "employee_ids": [str(e.id)]})
+    assert r.json()["decided"] == 1
+    e = await employee(db_session)
+    assert e.job_title == "Director" and e.adp_pending is None
+    assert (await client.get("/mdm/v1/staff?adp_differs=true")).json()["total"] == 0
+
+
+@pytest.mark.asyncio
+async def test_follow_adp_history_rows_all_say_follow_adp(client, db_session, nc):
+    """ISS-0420: every row Follow ADP writes (department too) carries the reason,
+    so the History "By" column can name the HR user rather than "ADP import"."""
+    finance, sales = await dept(db_session), await dept(db_session, "0110", "Sales")
+    await map_dept(db_session, "Finance", finance)
+    await map_dept(db_session, "Sales", sales)
+    nc.append(person())
+    await do_import(client, roster(row()))
+    await do_import(client, roster(row(title="Director", dept="Sales")), roster_date="2026-11-15")
+    await follow(client)
+    e = await employee(db_session)
+    detail = (await client.get(f"/mdm/v1/staff/{e.id}")).json()
+    followed = [h for h in detail["history"] if h["from_import"] and h["reason"] == "Follow ADP"]
+    assert {h["field"] for h in followed} >= {"job_title", "adp_department", "department_id"}
+
+
+@pytest.mark.asyncio
+async def test_keep_current_is_not_asked_again_until_adp_changes(client, db_session, nc):
+    await do_import(client, roster(row()))
+    await do_import(client, roster(row(title="Director")), roster_date="2026-11-15")
+    assert await follow(client, "keep") == 1
+    e = await employee(db_session)
+    assert e.job_title == "Manager" and e.adp_kept == {"job_title": "Director"} and e.adp_pending is None
+    detail = (await client.get(f"/mdm/v1/staff/{e.id}")).json()
+    assert any(h["field"] == "job_title (kept)" for h in detail["history"])
+    # The same ADP value again: nothing to decide.
+    again = await do_import(client, roster(row(title="Director")), roster_date="2026-11-16")
+    assert again["counts"]["unchanged"] == 1 and (await employee(db_session)).adp_pending is None
+    # ADP changes the field again: asked again.
+    third = await do_import(client, roster(row(title="Senior Director")), roster_date="2026-11-17")
+    assert third["counts"]["changed"] == 1
+    assert (await employee(db_session)).adp_pending == {"job_title": "Senior Director"}
+
+
+@pytest.mark.asyncio
+async def test_a_kept_value_is_forgotten_once_adp_agrees_again(client, db_session, nc):
+    await do_import(client, roster(row()))
+    await do_import(client, roster(row(title="Director")), roster_date="2026-11-15")
+    await follow(client, "keep")
+    await do_import(client, roster(row()), roster_date="2026-11-16")            # ADP back to Manager
+    assert (await employee(db_session)).adp_kept == {}
+    later = await do_import(client, roster(row(title="Director")), roster_date="2026-11-17")
+    assert later["counts"]["changed"] == 1                                       # asked, not ignored
+
+
+@pytest.mark.asyncio
+async def test_a_newer_roster_replaces_or_clears_what_waits(client, db_session, nc):
+    await do_import(client, roster(row()))
+    await do_import(client, roster(row(title="Director")), roster_date="2026-11-15")
+    await do_import(client, roster(row(title="VP")), roster_date="2026-11-16")
+    assert (await employee(db_session)).adp_pending == {"job_title": "VP"}
+    await do_import(client, roster(row()), roster_date="2026-11-17")
+    assert (await employee(db_session)).adp_pending is None
+
+
+@pytest.mark.asyncio
+async def test_decision_needs_someone_to_decide_for(client, nc):
+    r = await client.post("/mdm/v1/staff/adp-decisions", json={"action": "follow"})
+    assert r.status_code == 422
+
+
+# ── ISS-0405: sort by what the cell shows; uploaded by / created by ──────────
+
+@pytest_asyncio.fixture
+async def anna(client, db_session):
+    """The requests come from one known person instead of a random id."""
+    from app.core.deps import get_token_payload
+    from app.main import app
+
+    u = await add_user(db_session, email="anna@example.com", code=None, full_name="Anna Admin")
+    app.dependency_overrides[get_token_payload] = lambda: {
+        "sub": str(u.id), "role": "system_admin", "type": "access"}
+    return u
+
+
+async def _sorted_numbers(client, key, dir_):
+    r = await client.get(f"/mdm/v1/staff?sort={key}&dir={dir_}")
+    assert r.status_code == 200, r.text
+    return [i["employee_number"] for i in r.json()["items"]]
+
+
+@pytest.mark.asyncio
+async def test_user_column_sorts_by_yes_inactive_and_keeps_no_user_last(client, db_session, nc):
+    """EPMS.md UI-SORT-002 / 003: the cell shows Yes, Inactive or nothing. It
+    was sorted by the user's email, so Inactive stood between the Yes rows."""
+    people = [("000052", "a@example.com", True), ("000053", "b@example.com", True),
+              ("000054", "c@example.com", False), ("000055", "d@example.com", True),
+              ("000056", "e@example.com", None)]
+    await do_import(client, roster(*(row(n, email=m) for n, m, _ in people)))
+    for number, mail, active in people:
+        if active is not None:
+            await add_user(db_session, email=mail, code=number, is_active=active)
+    up = await _sorted_numbers(client, "user", "asc")
+    assert up[0] == "000054" and sorted(up[1:4]) == ["000052", "000053", "000055"] and up[4] == "000056"
+    down = await _sorted_numbers(client, "user", "desc")
+    assert sorted(down[:3]) == ["000052", "000053", "000055"] and down[3:] == ["000054", "000056"]
+
+
+@pytest.mark.asyncio
+async def test_nc_column_sorts_by_its_label(client, db_session, nc):
+    """"Not checked" is stored as `unknown`, which sorted it after "Not in NC"."""
+    states = ["unknown", "in_step", "not_in_nc", "different_status", "different_department", "different_code"]
+    for i, state in enumerate(states):
+        db_session.add(Employee(id=uuid.uuid4(), employee_number=f"00010{i}", source="adp", payroll_name="X",
+                                display_name="X", status="active", nc_state=state))
+    await db_session.flush()
+    labels = ["different_code", "different_department", "different_status", "in_step", "unknown", "not_in_nc"]
+    expected = [f"00010{states.index(s)}" for s in labels]
+    assert await _sorted_numbers(client, "nc_state", "asc") == expected
+    assert await _sorted_numbers(client, "nc_state", "desc") == expected[::-1]
+
+
+@pytest.mark.asyncio
+async def test_import_history_says_who_uploaded_the_file(client, db_session, nc, anna):
+    """EMPLOYEES.md IMP-013."""
+    await do_import(client, roster(row()))
+    [item] = (await client.get("/mdm/v1/staff/imports")).json()["items"]
+    assert item["uploaded_by"] == "Anna Admin"
+
+
+@pytest.mark.asyncio
+async def test_todo_says_who_created_it(client, db_session, nc, anna):
+    """EMPLOYEES.md NCT-001: the import or the user; the read-back's own
+    mismatches come from neither."""
+    finance, sales = await dept(db_session), await dept(db_session, "0112", "Sales")
+    await map_dept(db_session, "Finance", finance)
+    nc[:] = [person(), person("000053"), person("000054")]
+    await do_import(client, roster(row(), row("000053", email="b@example.com"), row("000054", email="c@example.com")))
+    e = await employee(db_session)
+    assert (await client.post(f"/mdm/v1/staff/{e.id}/leave", json={"left_on": "2026-11-02"})).status_code == 200
+    await staff.raise_todo(db_session, await employee(db_session, "000053"), "change_department",
+                           {"nc_department_code": sales.code}, by=anna.id, import_id=uuid.uuid4())
+    nc[2] = person("000054", dept="0199")
+    await client.post("/mdm/v1/staff/nc/check")
+
+    rows = (await client.get("/mdm/v1/staff/nc-todos?status=open&sort=created_by&dir=asc")).json()["items"]
+    assert [(r["employee_number"], r["created_by"]) for r in rows] == [
+        ("000053", "ADP import"), ("000052", "Anna Admin"), ("000054", "NC check")]
+
+    from openpyxl import load_workbook
+    book = load_workbook(io.BytesIO((await client.get("/mdm/v1/staff/nc-todos/export")).content))
+    header, *body = list(book.active.values)
+    assert header[-1] == "Created By"
+    assert {r[0]: r[-1] for r in body}["000052"] == "Anna Admin"
+
+
+@pytest.mark.asyncio
+async def test_history_names_the_department(client, db_session, nc):
+    """The stored value is the department's id; the page needs its name."""
+    finance, sales = await dept(db_session), await dept(db_session, "0112", "Sales")
+    await map_dept(db_session, "Finance", finance)
+    await do_import(client, roster(row()))
+    e = await employee(db_session)
+    await client.patch(f"/mdm/v1/staff/{e.id}", json={"department_id": str(sales.id)})
+    history = (await client.get(f"/mdm/v1/staff/{e.id}")).json()["history"]
+    [change] = [h for h in history if h["field"] == "department_id"]
+    assert (change["old_value"], change["new_value"]) == ("Finance", "Sales")

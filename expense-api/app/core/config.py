@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     budget_api_url: str = "http://localhost:8007"
     finance_api_url: str = "http://localhost:8004"
 
+    # What OA answers to the assistant (POST /assistant-data/answer/{name}); 404 when off.
+    assistant_answers_enabled: bool = False
+
     # Claude API for OCR
     anthropic_api_key: str = ""
 

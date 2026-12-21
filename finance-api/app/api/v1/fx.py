@@ -96,6 +96,15 @@ async def status(user: CurrentUser, db: AsyncSession = Depends(get_db)):
             "fetch_currencies": await fx_rates.currencies_to_fetch(db)}
 
 
+@router.get("/postings-without-rate")
+async def postings_without_rate(user: CurrentUser, db: AsyncSession = Depends(get_db),
+                                limit: int = Query(default=50, ge=1, le=500),
+                                offset: int = Query(default=0, ge=0)):
+    """Foreign currency postings booked at rate 1 for want of a rate (FIN-FX-05)."""
+    await authorize_finance_read(db, user)
+    return await fx_rates.postings_without_rate(db, limit=limit, offset=offset)
+
+
 class FetchIn(BaseModel):
     date_from: date
     date_to: date | None = None
@@ -126,9 +135,10 @@ class OverrideIn(BaseModel):
 @router.put("/rates")
 async def override_rate(body: OverrideIn, user: CurrentUser, db: AsyncSession = Depends(get_db)):
     """Set a rate by hand (an override of BoC, or a currency BoC does not
-    publish). The daily fetch will not overwrite it."""
+    publish). The daily fetch will not overwrite it. RMB is saved as CNY, the
+    only code the lookup reads (FIN-FX-01, ISS-0377)."""
     await _require_manage(db, user)
-    ccy = body.from_currency.upper()
+    ccy = fx_rates.iso_currency(body.from_currency)
     if ccy == fx_rates.BASE:
         raise HTTPException(status_code=422, detail="CAD is the base currency")
     row = (await db.execute(select(ExchangeRate).where(

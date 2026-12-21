@@ -22,6 +22,9 @@ ENV ORACLE_CLIENT_LIB=/opt/oracle/instantclient_19_28
 COPY packages/authz /packages/authz
 RUN pip install --no-cache-dir /packages/authz
 
+COPY packages/assistant-query /packages/assistant-query
+RUN pip install --no-cache-dir /packages/assistant-query
+
 COPY mrp-api/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 

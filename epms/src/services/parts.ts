@@ -1,3 +1,4 @@
+import type { PartImportResult } from '@/lib/partsImport'
 import { api, fetchAllPages } from '@/lib/api'
 
 export interface ApiPart {
@@ -49,6 +50,7 @@ export interface PartFilters {
   category?: string
   supplier?: string
   active_only?: boolean
+  inactive_only?: boolean
   // Server-side column sort (epms-api crud/part.py PART_SORTABLE).
   sort?: string
   dir?: 'asc' | 'desc'
@@ -112,7 +114,7 @@ export const partService = {
   },
 
   /** Import parts from a CSV file (multipart/form-data) */
-  importCsv: async (file: File): Promise<{ imported: number; errors: number }> => {
+  importCsv: async (file: File): Promise<PartImportResult> => {
     const { useAuthStore } = await import('@/stores/auth.store')
     const token = useAuthStore.getState().token
     const base = (import.meta.env.VITE_API_URL as string | undefined) || '/api/v1'
@@ -128,7 +130,10 @@ export const partService = {
     })
 
     if (!response.ok) {
-      throw new Error(`Parts import failed: ${response.status} ${response.statusText}`)
+      // The server's reason when it gives one (e.g. no permission).
+      const body = await response.json().catch(() => null) as { detail?: unknown } | null
+      throw new Error(typeof body?.detail === 'string' ? body.detail
+        : `the server answered ${response.status} ${response.statusText}`)
     }
 
     return response.json()

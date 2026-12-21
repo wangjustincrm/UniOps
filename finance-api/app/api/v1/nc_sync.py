@@ -14,6 +14,7 @@ from app.db.base import get_db
 from app.models.mirrors import CompanyConfig
 from app.models.nc_sync import RUNNING, NcSyncRun
 from app.services import nc_sync as svc
+from app.services.nc_errors import shown_error
 from app.tasks import nc_sync_scheduler as sched
 
 router = APIRouter(prefix="/nc-sync", tags=["nc-sync"])
@@ -28,7 +29,7 @@ class SyncIn(BaseModel):
     confirm: str | None = None
 
 
-def _run_out(r: NcSyncRun | None) -> dict | None:
+def _run_out(r: NcSyncRun | None, user: dict | None = None) -> dict | None:
     if r is None:
         return None
     return {
@@ -38,7 +39,7 @@ def _run_out(r: NcSyncRun | None) -> dict | None:
         "watermark_from": r.watermark_from, "watermark_to": r.watermark_to,
         "vouchers_deleted": r.vouchers_deleted, "vouchers_inserted": r.vouchers_inserted,
         "lines_inserted": r.lines_inserted, "dims_inserted": r.dims_inserted,
-        "unmapped_cc_count": r.unmapped_cc_count, "error": r.error,
+        "unmapped_cc_count": r.unmapped_cc_count, "error": shown_error(r.error, user),   # ISS-0420
     }
 
 
@@ -73,8 +74,8 @@ async def status(user: CurrentUser, db: AsyncSession = Depends(get_db)):
     return {
         "can_sync": user.get("role") == "system_admin",
         "configured": svc.nc_configured(),
-        "current_run": _run_out(current),
-        "last_run": _run_out(last),
+        "current_run": _run_out(current, user),
+        "last_run": _run_out(last, user),
         "interval_minutes": interval,
         "next_due_at": next_due_at,
     }

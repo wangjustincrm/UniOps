@@ -18,7 +18,7 @@ from app.models.posting import PostingEvent, PostingLine
 
 
 def _token(role="finance_manager"):
-    return jwt.encode({"sub": str(uuid.uuid4()), "role": role,
+    return jwt.encode({"type": "access", "sub": str(uuid.uuid4()), "role": role,
                        "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                       settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
 
@@ -70,6 +70,42 @@ async def test_gst_hst_return_aggregates_itc_by_code(client, db_session):
     assert b["itc_total"] == "27.50"
     assert b["output_tax_total"] == "0"
     assert b["net_tax"] == "-27.50"   # all input, refund/credit
+
+
+async def test_itc_is_net_of_a_voided_invoices_reversal(client, db_session):
+    """ISS-0426 / FIN-AP-03: voiding a posted AP invoice reverses its accrual
+    (a credit on sales_tax); ITC goes back down by that tax."""
+    from app.crud.ap_accrual import reverse_invoice_accrual
+    from app.services.posting import emit_event
+    today = plant_today()
+    period = today.strftime("%Y-%m")
+    inv_ids = []
+    for tax in ("14.30", "28.60"):
+        inv_id = uuid.uuid4()
+        inv_ids.append(inv_id)
+        await emit_event(
+            db_session, source_service="finance", source_doc_type="ap_invoice",
+            source_doc_id=inv_id, source_doc_number=f"AP-{inv_id.hex[:6]}",
+            event_type="accrual", prepared_by=uuid.uuid4(),
+            lines=[{"line_role": "purchase_expense", "account_code": "6602",
+                    "debit": Decimal("110.00"), "currency": "CAD"},
+                   {"line_role": "sales_tax", "account_code": "222101", "tax_code": "HST_ON",
+                    "debit": Decimal(tax), "currency": "CAD"},
+                   {"line_role": "accounts_payable", "account_code": "2000",
+                    "credit": Decimal("110.00") + Decimal(tax), "currency": "CAD"}])
+
+    async def itc():
+        r = await client.get("/finance/v1/tax/gst-hst-return", headers=_h(),
+                             params={"period": period})
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    base = Decimal((await itc())["itc_total"])
+    for inv_id in inv_ids:
+        assert (await reverse_invoice_accrual(db_session, inv_id))["reversed"]
+    b = await itc()
+    assert Decimal(b["itc_total"]) == base - Decimal("42.90")
+    assert Decimal(b["net_tax"]) == Decimal(b["output_tax_total"]) - Decimal(b["itc_total"])
 
 
 async def test_export_csv(client, db_session):

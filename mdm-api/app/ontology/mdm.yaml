@@ -1,0 +1,227 @@
+# Master data — materials, and the recipes that turn some of them into others;
+# and the staff list (`employee`, gated on employee.view — see that entity).
+#
+# Owned by mdm-api; reached by `table:`. Served to the assistant by mdm-api's
+# /mdm/v1/assistant-data since the assistant split (step 2, 2026-11-23); this
+# file moved here from epms-api/app/ontology/mdm.yaml. Gated on
+# mrp.report.view, the same permission mdm-api's own /mdm/v1/boms endpoints
+# require, so the assistant cannot show a recipe to anyone the BOM screens would
+# not.
+#
+# ── Two things about BOM quantities that are wrong by default ────────────────
+#
+#   1. A product has SEVERAL BOMs and only one is the default. CF0063 has six
+#      packaging BOMs, versions 1.0 to 1.5, five of them approved. They are not
+#      variants of one quantity — v1.2 is built in batches of 1000 and v1.4 in
+#      batches of 660 — so their lines cannot be compared, let alone added. The
+#      `bom` and `bom_line` entities are scoped to the default, which is a NC
+#      flag reached through nc_source_pk because the sync never carried it into
+#      `boms`.
+#
+#   2. `qty_per` IS per unit of product, and this file said the opposite until
+#      2026-09-15. The claim was that it is a whole-batch quantity needing
+#      division by `batch_output_qty`; that division has already happened. The
+#      sync does it on the way in — mdm-api nc_bom_sync/transform.py, "PATCH 6":
+#      "NITEMNUM ... are whole-BATCH quantities, not per-unit ones — normalize
+#      against this line's parent header's HNPARENTNUM". Verified three ways:
+#      the arithmetic (nitemnum 550 / hnparentnum 486 = the stored 1.1316872428);
+#      coverage (all 286 BOMs carry a real batch_output_qty, minimum 4.8, so no
+#      row escaped the division); and mass balance (BOMs whose lines are all in
+#      KGM sum to exactly 1.0000 — one kilo of inputs per kilo of output. Under
+#      the old reading they would sum to 0.001, i.e. a kilo of ingredients
+#      yielding a tonne of product).
+#
+#      Dividing by batch_output_qty a second time, which the old note instructed
+#      the planner to do, understates every requirement by the batch size —
+#      three orders of magnitude for a 1000-unit batch, and in the direction
+#      that makes a shortage look like a surplus.
+#
+# There is no metric that sums qty_per, deliberately: a total of quantities
+# measured against different batch sizes, in different units, is not a number
+# anybody wants.
+version: 1
+
+entities:
+
+  material:
+    table: materials
+    label: "Material — a product, ingredient or packaging item"
+    perm_key: mrp.report.view
+    scope: permission_only
+    date_field: created_at
+    fields:
+      code: {kind: text, label: "Material code"}
+      name: {kind: text, label: "Name"}
+      spec: {kind: text, label: "Specification"}
+      base_uom: {kind: text, label: "Base unit"}
+      # How it is obtained — bought in, or made here. This is what decides
+      # whether a shortage is a purchasing problem or a production one.
+      procurement_type: {kind: text, label: "Procurement type", enumerate: true}
+      shelf_life_months: {kind: int, label: "Shelf life (months)"}
+      erp_class_name: {kind: text, label: "ERP class"}
+      is_active: {kind: bool, label: "Active"}
+      created_at: {kind: datetime, label: "Created"}
+    metrics:
+      count: {fn: count, field: "*", label: "Materials"}
+
+  bom:
+    table: boms
+    label: "BOM header — the default recipe's batch size, version and stage. What
+      goes INTO the product is on bom_line, not here; for \"what does X need\",
+      query bom_line and filter it by bom.product_material_code"
+    perm_key: mrp.report.view
+    # NOT scoped to the default. A scope cannot be opted out of, and that turned
+    # "how many BOM versions does CS0026 have" into "1" when the answer is 7 —
+    # every other version was invisible. The default is applied as a default
+    # instead: assumed when the question is about the recipe, dropped when the
+    # question is about versions.
+    scope: permission_only
+    default_filter:
+      field: is_default
+      value: true
+      stand_down_on: [version, status, batch_output_qty, created_at]
+      note: "Showing the default version of each recipe. Ask about versions to see all of them."
+    date_field: created_at
+    fields:
+      nc_source_pk: {kind: text, internal: true}
+      # Which version is the one in force. The flag lives on the NC mirror and
+      # the sync never carried it into `boms`, so it is computed here — reached
+      # through nc_source_pk, which is populated on all 286 rows. If `boms` ever
+      # gains a real column, this expression is the single place to change.
+      is_default:
+        kind: bool
+        label: "Is the default version (the one actually in force)"
+        # Both columns qualified (ISS-0281): bom_line reaches this through a join
+        # to boms, and the real bom_lines table has an nc_source_pk of its own, so
+        # an unqualified name was ambiguous and every bom_line query failed.
+        expr: "boms.nc_source_pk IN (SELECT n.nc_source_pk FROM nc_bom n WHERE n.hbdefault = 'Y')"
+      product_material_code: {kind: text, label: "Product material code"}
+      # Which stage of manufacture this recipe covers. A product usually has one
+      # BOM per stage rather than a single recipe end to end, so "the BOM" for a
+      # finished good may legitimately be several rows.
+      bom_type: {kind: text, label: "Manufacturing stage", enumerate: true}
+      version: {kind: text, label: "Version"}
+      status: {kind: text, label: "Status", enumerate: true}
+      # How much one run of this recipe makes. NOT a divisor for qty_per, which
+      # is already per unit — useful for "how big is a batch", nothing else.
+      batch_output_qty: {kind: money, label: "Output per batch"}
+      yield_rate: {kind: money, label: "Yield rate"}
+      factory_code: {kind: text, label: "Factory code"}
+      # No effective_from here: the column exists and is NULL on all 286 rows,
+      # so offering it would let a filter be built that silently matches nothing.
+      # The dates that are real live on the lines.
+      created_at: {kind: datetime, label: "Created"}
+    metrics:
+      count: {fn: count, field: "*", label: "BOMs"}
+    links:
+      components:
+        target: bom_line
+        cardinality: one_to_many
+        local: id
+        remote: bom_id
+        label: "What goes into it"
+
+  bom_line:
+    table: bom_lines
+    label: "BOM line — one component that goes into a product, and how much. This
+      is the entity for \"what is X made of\"; filter by bom.product_material_code
+      and read the batch size from bom.batch_output_qty"
+    perm_key: mrp.report.view
+    # Same reasoning as `bom`: assumed, not enforced. Comparing what changed
+    # between two versions is a real question and a scope would make it
+    # unanswerable.
+    scope: permission_only
+    default_filter:
+      field: bom.is_default
+      value: true
+      stand_down_on: [bom.version, bom.is_default, bom.status, bom.batch_output_qty]
+      note: "Showing components of the default version. Name a version to compare."
+    # The date the component actually applies from — 0 of 2,035 null, spanning
+    # 2020 to 2026. created_at is when the row was synced and is all one year.
+    date_field: effective_from
+    fields:
+      bom_id: {kind: uuid, internal: true}
+      line_no: {kind: int, label: "Line number"}
+      component_material_code: {kind: text, label: "Component material code"}
+      # Per UNIT of product — see the note at the top of this file, and do not
+      # "correct" it back to per-batch without re-running the mass-balance check
+      # described there.
+      qty_per:
+        kind: money
+        label: "Quantity of this component consumed per ONE unit of the product.
+          Already normalised against the batch size by the sync — do NOT divide
+          it by bom.batch_output_qty, that division has happened"
+      uom: {kind: text, label: "Unit"}
+      scrap_rate: {kind: money, label: "Scrap rate"}
+      qty_per_secondary: {kind: money, label: "Quantity per batch (secondary unit)"}
+      uom_secondary: {kind: text, label: "Secondary unit"}
+      effective_from: {kind: date, label: "Effective from"}
+      created_at: {kind: datetime, label: "Created"}
+    metrics:
+      count: {fn: count, field: "*", label: "Components"}
+    links:
+      bom:
+        target: bom
+        cardinality: many_to_one
+        local: bom_id
+        remote: id
+        label: "The recipe this line belongs to"
+
+  # Staff (EMPLOYEES.md). "Employee data is only available to the Assistant for
+  # users who hold employee.view" (EMPLOYEES.md, Assistant) — the key the Staff
+  # list and detail require (api/v1/staff.py ViewDep): System Admin and HR.
+  # Everyone else gets the usual denied answer and the schema does not name it.
+  #
+  # Only the columns Cassie chose on 2026-12-02 are declared. Not here, on
+  # purpose: pay_type, notes, payroll_name, source, the ADP import state
+  # (adp_department, adp_pending*, adp_kept, needs_department), the NC read-back
+  # (nc_*), and the change history (employee_history). A column left out of this
+  # list cannot be selected, filtered or grouped on — the engine refuses it.
+  employee:
+    table: employees
+    label: "Employee (Staff) — a person on the company's books: number, name,
+      email, job title, department, status, manager flag, hire and leaving dates.
+      The entity for \"how many people / how many staff\", \"who is …\", \"who
+      works in which department\" and \"new hires\" (filter or group by
+      hire_date). Count people with the count metric; people who have left are
+      included unless status is filtered"
+    perm_key: employee.view
+    scope: permission_only
+    # For "new hires this year". NULL where neither the ADP roster nor HR gave a
+    # hire date; such people drop out of period questions only.
+    date_field: hire_date
+    date_field_nullable_ok: true
+    fields:
+      employee_number: {kind: text, label: "Employee number", short: "No.", zh: "员工编号"}
+      # The name the Staff list shows (its Name column), not payroll_name.
+      display_name: {kind: text, label: "Name", short: "Name", zh: "姓名"}
+      work_email: {kind: text, label: "Work email", short: "Email", zh: "邮箱"}
+      job_title: {kind: text, label: "Job title", short: "Job Title", zh: "职位"}
+      # The UniOps department's name, as the Staff list's Department column
+      # shows it. employees carries only department_id; the name is read from
+      # departments here (both columns qualified, see ISS-0281 under `bom`).
+      department:
+        kind: text
+        label: "Department (UniOps department name)"
+        short: "Department"
+        zh: "部门"
+        # Not `enumerate`: the shared schema code lists distinct values with a
+        # bare SELECT of the column, which for an expression has no FROM and
+        # fails (packages/assistant-query schema._distinct_values).
+        expr: "SELECT d.name FROM departments d WHERE d.id = employees.department_id"
+      status:
+        kind: enum
+        label: "Employment status"
+        short: "Status"
+        zh: "状态"
+        values: [active, on_leave, left]
+        # As the Staff list shows them (portal staff/shared.tsx STATUS_LABEL).
+        value_labels:
+          active: "Active"
+          on_leave: "On Leave"
+          left: {label: "Left", note: "No longer employed; left_on is the leaving date"}
+      is_manager: {kind: bool, label: "Is a manager (set by HR; gets the manager review form)", short: "Manager", zh: "是否经理"}
+      hire_date: {kind: date, label: "Hire date", short: "Hire Date", zh: "入职日期"}
+      left_on: {kind: date, label: "Date the employee left", short: "Left On", zh: "离职日期"}
+    metrics:
+      count: {fn: count, field: "*", label: "Number of employees", zh: "员工人数"}

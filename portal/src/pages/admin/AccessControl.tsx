@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react'
-import { Lock, Loader2, Search, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { Lock, Search, AlertCircle, CheckCircle2 } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { SortTh, useSortableRows } from '@uniops/shell'
+import { Button, Checkbox, Chip, Input, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useSortableRows, Card, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { epmsApi } from '@/lib/api'
+import { userResyncMessage } from '@/lib/routingResync'
 import { cn } from '@/lib/utils'
+import { acronymCase } from '@/lib/labels'
 import { PortalPageLayout } from '@/components/layout/PortalPageLayout'
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -47,8 +49,13 @@ type Matrix = Record<string, Record<string, boolean>>
  * patch_matrix couples them), so showing it as a separate toggle would let an
  * admin desync the two. See
  * docs/superpowers/specs/2026-08-01-vendor-master-authz-coupling-design.md
+ *
+ * `create_gr` ("Create GR") decides nothing: recording a receipt is gated by
+ * Receive Goods (`epms.gr.receive`), so ticking it promised something the
+ * server refused (ISS-0370). Only the row is hidden — the stored values stay
+ * as they are, because Save sends changed cells only.
  */
-const HIDDEN_PERMISSION_KEYS = new Set<string>(['mdm.vendor.write'])
+const HIDDEN_PERMISSION_KEYS = new Set<string>(['mdm.vendor.write', 'create_gr'])
 
 interface ApiUser {
   id: string
@@ -84,6 +91,8 @@ function useAuthzMatrix() {
   })
 }
 
+const FINANCE_BP = 'finance_bp'
+
 /** user_id (string UUID) → additional role codes. From GET /config/user-roles. */
 function useUserRoles() {
   return useQuery<{ user_roles: Record<string, string[]> }>({
@@ -112,17 +121,9 @@ function useAllUsers() {
 
 // ── Shared UI bits ───────────────────────────────────────────────────────────
 
-function LoadingBlock() {
-  return (
-    <div className="flex items-center justify-center gap-2 py-16 text-sm text-neutral-400">
-      <Loader2 className="h-4 w-4 animate-spin" />Loading…
-    </div>
-  )
-}
-
 function ErrorBlock({ message }: { message: string }) {
   return (
-    <div className="flex items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+    <div className="flex items-center gap-2 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-fg">
       <AlertCircle className="h-4 w-4 shrink-0" />{message}
     </div>
   )
@@ -137,7 +138,7 @@ export default function AccessControl() {
   // UI-level gate; the backend independently enforces system_admin on the
   // underlying identity authz endpoints.
   if (user?.role !== 'system_admin') {
-    return <p className="p-6 text-sm text-red-600">You do not have access to Access Control.</p>
+    return <p className="p-6 text-sm text-danger-fg">You do not have access to Access Control.</p>
   }
 
   return (
@@ -145,25 +146,12 @@ export default function AccessControl() {
       <div className="flex flex-col gap-5">
         <div>
           <h1 className="text-lg font-semibold">Access Control</h1>
-          <p className="text-sm text-neutral-500">
+          <p className="text-sm text-fg-muted">
             Manage the role permission matrix and per-user role assignments across every module.
           </p>
         </div>
 
-        <div className="flex gap-1 border-b border-neutral-200">
-          {(['matrix', 'users'] as const).map((t) => (
-            <button
-              key={t}
-              onClick={() => setTab(t)}
-              className={cn(
-                '-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors',
-                tab === t ? 'border-primary-600 text-primary-700' : 'border-transparent text-neutral-500 hover:text-neutral-700',
-              )}
-            >
-              {t === 'matrix' ? 'Permission Matrix' : 'User Roles'}
-            </button>
-          ))}
-        </div>
+        <Tabs items={[{ key: 'matrix', label: 'Permission Matrix' }, { key: 'users', label: 'User Roles' }]} value={tab} onChange={setTab} />
 
         {tab === 'matrix' ? <PermissionMatrixTab /> : <UserRolesTab />}
       </div>
@@ -220,18 +208,15 @@ function PermissionMatrixTab() {
     [defsQ.data],
   )
 
-  // Group permissions by module, preserving the backend-defined sort order.
+  // One group per module (PORTAL.md 4.1): modules in the order of their first
+  // permission, permissions in the backend-defined sort order (ISS-0405).
   const groups = useMemo(() => {
-    const out: { module: string; perms: AuthzPermission[] }[] = []
-    for (const p of permissions) {
-      const last = out[out.length - 1]
-      if (last && last.module === p.module) last.perms.push(p)
-      else out.push({ module: p.module, perms: [p] })
-    }
-    return out
+    const byModule = new Map<string, AuthzPermission[]>()
+    for (const p of permissions) byModule.set(p.module, [...(byModule.get(p.module) ?? []), p])
+    return [...byModule].map(([module, perms]) => ({ module, perms }))
   }, [permissions])
 
-  if (defsQ.isLoading || matrixQ.isLoading) return <LoadingBlock />
+  if (defsQ.isLoading || matrixQ.isLoading) return <LoadingState />
   if (defsQ.isError || matrixQ.isError) {
     return <ErrorBlock message="Failed to load the permission matrix. Please refresh and try again." />
   }
@@ -283,7 +268,7 @@ function PermissionMatrixTab() {
   return (
     <div className="flex flex-col gap-3">
       {error && (
-        <div className="flex flex-col gap-1 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+        <div className="flex flex-col gap-1 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-fg">
           <span className="flex items-center gap-2"><AlertCircle className="h-4 w-4 shrink-0" />{error}</span>
           {lockedCells && lockedCells.length > 0 && (
             <ul className="ml-6 list-disc text-xs">
@@ -295,83 +280,85 @@ function PermissionMatrixTab() {
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-xl border border-neutral-200 bg-white">
-        <table className="w-full min-w-max text-sm">
-          <thead className="border-b border-neutral-100 bg-neutral-50">
-            <tr>
-              <th className="sticky left-0 bg-neutral-50 px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-neutral-500">
+      <Card className="overflow-x-auto">
+        <Table density="compact" className="min-w-max">
+          <THead>
+            <Tr>
+              <Th className="sticky left-0 bg-surface-subtle">
                 Permission
-              </th>
+              </Th>
               {roles.map((r) => (
-                <th key={r.code} className="whitespace-nowrap px-3 py-3 text-center text-xs font-medium uppercase tracking-wide text-neutral-500">
+                <Th align="center" key={r.code}>
                   {r.label}
-                </th>
+                </Th>
               ))}
-            </tr>
-          </thead>
-          <tbody>
+            </Tr>
+          </THead>
+          <TBody>
             {groups.map((group) => (
               <FragmentGroup key={group.module} module={group.module}>
                 {group.perms.map((perm, i) => (
-                  <tr
+                  <Tr
                     key={perm.key}
                     className={cn(
-                      'border-b border-neutral-100',
+                      'border-b border-line-subtle',
                       i === group.perms.length - 1 && 'border-b-0',
                     )}
                   >
-                    <td className="sticky left-0 whitespace-nowrap bg-white px-4 py-2.5 text-neutral-700">
-                      {perm.label}
-                    </td>
+                    <Td className="sticky left-0 whitespace-nowrap bg-surface text-fg-secondary">
+                      {/* permission_defs labels are worded from the key ("View Pr"); the
+                          short forms are capitalised for display only, data unchanged (ISS-0307). */}
+                      {acronymCase(perm.label)}
+                    </Td>
                     {roles.map((r) => {
                       const locked = isLocked(r.code, perm)
                       const rejected = cellIsLockedError(r.code, perm.key)
                       const cellKey = `${r.code}.${perm.key}`
                       return (
-                        <td key={r.code} className={cn('px-3 py-2.5 text-center', rejected && 'bg-red-50')}>
+                        <Td key={r.code} className={cn('px-3 py-2.5 text-center', rejected && 'bg-danger-soft')}>
                           <label
                             className={cn('inline-flex items-center justify-center gap-1', locked ? 'cursor-not-allowed' : 'cursor-pointer')}
                             title={locked ? 'Locked for this role' : undefined}
                           >
-                            <input
-                              type="checkbox"
+                            <Checkbox
+                             
                               checked={cellValue(r.code, perm.key)}
                               disabled={locked}
                               onChange={() => toggleCell(r.code, perm)}
-                              className="h-4 w-4 rounded border-neutral-300 text-primary-600 focus:ring-primary-400 disabled:cursor-not-allowed disabled:opacity-70"
+                              className="disabled:cursor-not-allowed disabled:opacity-70"
                             />
-                            {locked && <Lock className="h-3 w-3 text-neutral-400" />}
-                            {cellKey in dirty && !locked && <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />}
+                            {locked && <Lock className="h-3 w-3 text-fg-muted" />}
+                            {cellKey in dirty && !locked && <span className="h-1.5 w-1.5 rounded-full bg-warning-400" />}
                           </label>
-                        </td>
+                        </Td>
                       )
                     })}
-                  </tr>
+                  </Tr>
                 ))}
               </FragmentGroup>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </TBody>
+        </Table>
+      </Card>
 
       {dirtyCount > 0 && (
-        <div className="sticky bottom-4 flex items-center gap-3 self-start rounded-xl border border-neutral-200 bg-white px-4 py-3 shadow-lg">
-          <span className="text-sm font-medium text-neutral-700">{dirtyCount} unsaved change{dirtyCount === 1 ? '' : 's'}</span>
-          <button
+        <div className="sticky bottom-4 flex items-center gap-3 self-start rounded-xl border border-line bg-surface px-4 py-3 shadow-lg">
+          <span className="text-sm font-medium text-fg-secondary">{dirtyCount} unsaved change{dirtyCount === 1 ? '' : 's'}</span>
+          <Button variant="secondary" size="sm"
             onClick={handleDiscard}
             disabled={save.isPending}
-            className="rounded-lg border border-neutral-200 px-3 py-1.5 text-sm text-neutral-600 hover:bg-neutral-50 disabled:opacity-60"
+           
           >
             Discard
-          </button>
-          <button
+          </Button>
+          <Button size="sm"
             onClick={handleSave}
             disabled={save.isPending}
-            className="flex items-center gap-1.5 rounded-lg bg-[#085E5E] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#064A4A] disabled:opacity-60"
+           
+            loading={save.isPending}
           >
-            {save.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Save
-          </button>
+          </Button>
         </div>
       )}
     </div>
@@ -382,11 +369,11 @@ function PermissionMatrixTab() {
 function FragmentGroup({ module, children }: { module: string; children: React.ReactNode }) {
   return (
     <>
-      <tr>
-        <td colSpan={999} className="sticky left-0 bg-neutral-100 px-4 py-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+      <Tr>
+        <Td colSpan={999} className="sticky left-0 bg-surface-sunken text-xs font-semibold text-fg-muted">
           {module.toUpperCase()}
-        </td>
-      </tr>
+        </Td>
+      </Tr>
       {children}
     </>
   )
@@ -408,7 +395,7 @@ function UserRolesTab() {
   const [filter, setFilter] = useState('')
   const [edits, setEdits] = useState<Record<string, RowEdit>>({})
   const [saving, setSaving] = useState<Record<string, boolean>>({})
-  const [rowMsg, setRowMsg] = useState<Record<string, { ok: boolean; msg: string } | undefined>>({})
+  const [rowMsg, setRowMsg] = useState<Record<string, { tone: 'success' | 'warning' | 'error'; msg: string } | undefined>>({})
 
   const activeRoles = useMemo(
     () => [...(defsQ.data?.roles ?? [])].filter((r) => r.is_active).sort((a, b) => a.sort - b.sort),
@@ -448,8 +435,12 @@ function UserRolesTab() {
     setSaving((s) => ({ ...s, [u.id]: true }))
     setRowMsg((m) => ({ ...m, [u.id]: undefined }))
     try {
-      await epmsApi.put(`/config/users/${u.id}/roles`, { primary: row.primary, additional: row.additional })
-      setRowMsg((m) => ({ ...m, [u.id]: { ok: true, msg: 'Saved' } }))
+      const res = await epmsApi.put<{ routing_resync?: string | null }>(`/config/users/${u.id}/roles`, { primary: row.primary, additional: row.additional })
+      // A primary-role change re-routes the user's documents awaiting approval;
+      // say how many, or warn when that failed (PORTAL ROLE-004, ISS-0433).
+      // Null = only additional roles changed, nothing was re-routed.
+      const resync = userResyncMessage(res?.routing_resync)
+      setRowMsg((m) => ({ ...m, [u.id]: resync ? { tone: resync.tone, msg: resync.text } : { tone: 'success', msg: 'Saved' } }))
       setEdits((prev) => {
         const next = { ...prev }
         delete next[u.id]
@@ -459,7 +450,7 @@ function UserRolesTab() {
       qc.invalidateQueries({ queryKey: ['authz-user-roles'] })
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Save failed'
-      setRowMsg((m) => ({ ...m, [u.id]: { ok: false, msg } }))
+      setRowMsg((m) => ({ ...m, [u.id]: { tone: 'error', msg } }))
     } finally {
       setSaving((s) => ({ ...s, [u.id]: false }))
     }
@@ -479,38 +470,41 @@ function UserRolesTab() {
     primary: (u) => roleLabel(u.role),
   })
 
-  if (defsQ.isLoading || usersQ.isLoading || userRolesQ.isLoading) return <LoadingBlock />
+  if (defsQ.isLoading || usersQ.isLoading || userRolesQ.isLoading) return <LoadingState />
   if (defsQ.isError || usersQ.isError || userRolesQ.isError) {
     return <ErrorBlock message="Failed to load users. Please refresh and try again." />
   }
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2 max-w-xs">
-        <Search className="h-4 w-4 shrink-0 text-neutral-400" />
-        <input
-          className="flex-1 text-sm focus:outline-none"
+      <Card inset className="flex items-center gap-2 px-3 py-2 max-w-xs">
+        <Search className="h-4 w-4 shrink-0 text-fg-muted" />
+        <Input
+          className="flex-1"
           placeholder="Search name or email…"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
-      </div>
+      </Card>
+      <p className="text-xs text-fg-muted">
+        Finance BP approves documents only when it is given as an additional role.
+      </p>
 
-      <div className="overflow-x-auto rounded-xl border border-neutral-200 bg-white">
+      <Card className="overflow-x-auto">
         {filtered.length === 0 ? (
-          <div className="py-10 text-center text-sm text-neutral-400">No users found.</div>
+          <div className="py-10 text-center text-sm text-fg-muted">No users found.</div>
         ) : (
-          <table className="w-full text-sm">
-            <thead className="border-b border-neutral-100 bg-neutral-50">
-              <tr>
-                <SortTh label="Name / Email" sortKey="name" sort={sorted.sort} onSort={sorted.onSort} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-neutral-500" />
-                <SortTh label="Primary Role" sortKey="primary" sort={sorted.sort} onSort={sorted.onSort} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-neutral-500" />
+          <Table>
+            <THead>
+              <Tr>
+                <SortTh label="Name / Email" sortKey="name" sort={sorted.sort} onSort={sorted.onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
+                <SortTh label="Primary Role" sortKey="primary" sort={sorted.sort} onSort={sorted.onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />
                 {/* Additional Roles is a row of toggle chips (an editor), not a value — not sortable. */}
-                <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-neutral-500">Additional Roles</th>
-                <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-neutral-500" />
-              </tr>
-            </thead>
-            <tbody>
+                <Th>Additional Roles</Th>
+                <Th />
+              </Tr>
+            </THead>
+            <TBody>
               {sorted.rows.map((u, i) => {
                 const row = rowFor(u)
                 const msg = rowMsg[u.id]
@@ -526,69 +520,72 @@ function UserRolesTab() {
                 const additionalOptions = activeRoles.filter((r) => r.code !== row.primary)
 
                 return (
-                  <tr key={u.id} className={cn('border-b border-neutral-100 align-top', i === sorted.rows.length - 1 && 'border-b-0')}>
-                    <td className="px-4 py-3">
-                      <p className="font-medium text-neutral-800">{u.full_name}</p>
-                      <p className="text-[11px] text-neutral-400">{u.email}</p>
-                    </td>
-                    <td className="px-4 py-3">
-                      <select
+                  <Tr key={u.id} className={cn('border-b border-line-subtle align-top', i === sorted.rows.length - 1 && 'border-b-0')}>
+                    <Td>
+                      <p className="font-medium text-fg">{u.full_name}</p>
+                      <p className="text-2xs text-fg-muted">{u.email}</p>
+                    </Td>
+                    <Td>
+                      <Select
                         value={row.primary}
                         onChange={(e) => setPrimary(u, e.target.value)}
-                        className="rounded-lg border border-neutral-200 px-2 py-1.5 text-sm focus:outline-none focus:border-primary-400"
+                       
                       >
                         {primaryOptions.map((r) => (
                           <option key={r.code} value={r.code}>{r.label}</option>
                         ))}
-                      </select>
-                    </td>
-                    <td className="px-4 py-3">
+                      </Select>
+                    </Td>
+                    <Td>
                       <div className="flex max-w-sm flex-wrap gap-1.5">
                         {additionalOptions.map((r) => {
                           const on = row.additional.includes(r.code)
                           return (
-                            <button
+                            <Chip
                               key={r.code}
-                              type="button"
+                              pressed={on}
                               onClick={() => toggleAdditional(u, r.code)}
-                              className={cn(
-                                'rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors',
-                                on
-                                  ? 'border-primary-400 bg-primary-50 text-primary-700'
-                                  : 'border-neutral-200 text-neutral-500 hover:bg-neutral-50',
-                              )}
+                              className="px-2 py-0.5 text-2xs"
                             >
                               {r.label}
-                            </button>
+                            </Chip>
                           )
                         })}
                       </div>
-                    </td>
-                    <td className="px-4 py-3">
+                      {/* PORTAL.md 4.2: Finance BP approves only as an additional role (ISS-0391). */}
+                      {row.primary === FINANCE_BP && (
+                        <p className="mt-1.5 max-w-sm text-xs text-warning-fg">
+                          With Finance BP as the primary role this user gets no approval tasks.
+                          To let them approve, choose another primary role and add Finance BP here.
+                        </p>
+                      )}
+                    </Td>
+                    <Td>
                       <div className="flex items-center gap-2">
-                        <button
+                        <Button size="sm"
                           onClick={() => handleSave(u)}
                           disabled={!row.touched || isSaving}
-                          className="flex items-center gap-1.5 rounded-lg bg-[#085E5E] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#064A4A] disabled:opacity-40 transition-colors"
+                         
+                          loading={isSaving}
                         >
-                          {isSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                           Save
-                        </button>
+                        </Button>
                         {msg && (
-                          <span className={cn('flex items-center gap-1 text-xs', msg.ok ? 'text-green-700' : 'text-red-600')}>
-                            {msg.ok ? <CheckCircle2 className="h-3.5 w-3.5" /> : <AlertCircle className="h-3.5 w-3.5" />}
+                          <span className={cn('flex max-w-xs items-start gap-1 text-xs',
+                            msg.tone === 'success' ? 'text-success-fg' : msg.tone === 'warning' ? 'text-warning-fg' : 'text-danger-fg')}>
+                            {msg.tone === 'success' ? <CheckCircle2 className="mt-px h-3.5 w-3.5 shrink-0" /> : <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" />}
                             {msg.msg}
                           </span>
                         )}
                       </div>
-                    </td>
-                  </tr>
+                    </Td>
+                  </Tr>
                 )
               })}
-            </tbody>
-          </table>
+            </TBody>
+          </Table>
         )}
-      </div>
+      </Card>
     </div>
   )
 }

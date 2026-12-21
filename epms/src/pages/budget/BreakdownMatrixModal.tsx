@@ -14,17 +14,16 @@
  * Workday Adaptive Planning (Reference sidebar with last year + actuals),
  * and Vena (Excel paste compatibility, keyboard navigation).
  */
-import { useState, useMemo, useEffect, useCallback } from 'react'
-import {
-  X, Save, RotateCcw, Sparkles, ChevronDown, Copy, Info,
-  Undo2, Redo2, MessageSquare,
-} from 'lucide-react'
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react'
+import { Save, RotateCcw, Sparkles, ChevronDown, Copy, Info, Undo2, Redo2, MessageSquare } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn, formatAmount } from '@/lib/utils'
 import { useFactors, useReplaceBreakdowns, useBaseline } from '@/hooks/useBudget'
 import type { ApiBreakdown, ApiFactor, ApiFactorValue } from '@/services/budget'
 import { spreadEvenly, spreadProportional, spreadFill } from './spreadUtils'
+import { isMatrixMove, nextMatrixCell } from './matrixNav'
 
+import { Checkbox, DropdownPortal, Input, Modal, TBody, THead, Table, Td, Textarea, Th, Tr, useAnchorRect } from '@uniops/shell'
 const MONTHS = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const MAX_FACTORS_IN_MATRIX = 3
 
@@ -132,6 +131,8 @@ export function BreakdownMatrixModal({
 
   const [focusedKey, setFocusedKey] = useState<CellKey | null>(null)
   const [spreadOpen, setSpreadOpen] = useState(false)
+  const spreadAnchorRef = useRef<HTMLDivElement>(null)
+  const spreadRect = useAnchorRect(spreadOpen, spreadAnchorRef)
   const [saveError, setSaveError] = useState<string | null>(null)
 
   const commitSnapshot = useCallback((updater: (prev: Snapshot) => Snapshot) => {
@@ -513,14 +514,13 @@ export function BreakdownMatrixModal({
     setSpreadOpen(false)
   }
 
-  // ── Keyboard: Cmd+Enter saves, Esc closes ──────────────────────────────────
+  // ── Keyboard: Cmd+Enter saves, Cmd+Z / Cmd+Y undo and redo ──────────────────
+  // Escape is the Shell window's: it closes the matrix only when it is
+  // read-only, never while it is being edited (ISS-0348, ISS-0350).
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        onClose()
-      } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
         e.preventDefault()
         if (editable) handleSave()
       } else if (editable && (e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
@@ -542,29 +542,46 @@ export function BreakdownMatrixModal({
 
   if (factors.length === 0) {
     return (
-      <ModalShell title={`Breakdown — ${MONTHS[month]}`} subtitle={`${accountCode} · ${accountName}`} onClose={onClose}>
-        <div className="p-6 text-center text-sm text-neutral-500">
+      // Only a note: closes on Escape.
+      <Modal open onClose={onClose} title={`Breakdown — ${MONTHS[month]}`} description={`${accountCode} · ${accountName}`}
+        size="full" className="max-w-md">
+        <div className="py-2 text-center text-sm text-fg-muted">
           No active factors configured for this Account. Configure factors on the Catalog page first.
         </div>
-      </ModalShell>
+      </Modal>
     )
   }
 
   const grandFathered = factorsRaw.filter((f) => f.is_active).length > MAX_FACTORS_IN_MATRIX
 
   return (
-    <ModalShell
-      title={`Budget Breakdown — ${MONTHS[month]}`}
-      subtitle={`${accountCode} · ${accountName}`}
+    // Being edited: a form, no Escape (ISS-0348). Read-only: Escape closes.
+    <Modal
+      open
       onClose={onClose}
-      wide
+      closeOnEscape={!editable}
+      size="full"
+      className="max-w-6xl"
+      title={`Budget Breakdown — ${MONTHS[month]}`}
+      description={`${accountCode} · ${accountName}`}
+      // The matrix keeps its own scroll areas.
+      bodyClassName="flex min-h-0 flex-col overflow-hidden p-0"
+      footer={<>
+        <Button type="button" size="sm" variant="secondary" onClick={onClose}>Cancel</Button>
+        {editable && (
+          <Button type="button" size="sm" onClick={handleSave} disabled={replaceMut.isPending}>
+            <Save className="h-3.5 w-3.5" />
+            {replaceMut.isPending ? 'Saving…' : 'Save Matrix'}
+          </Button>
+        )}
+      </>}
     >
       <div className="flex flex-1 overflow-hidden">
         {/* Main panel */}
         <div className="flex-1 flex flex-col overflow-hidden">
           {/* Tool strip */}
-          <div className="border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 flex items-center gap-3 flex-wrap shrink-0">
-            <span className="text-xs text-neutral-500">
+          <div className="border-b border-line bg-surface-subtle px-4 py-2.5 flex items-center gap-3 flex-wrap shrink-0">
+            <span className="text-xs text-fg-muted">
               <strong>Rows</strong>: {rowFactor.factor_name}
               {colFactor && <> · <strong>Cols</strong>: {colFactor.factor_name}</>}
               {subColFactor && <> · <strong>Sub</strong>: {subColFactor.factor_name}</>}
@@ -572,18 +589,19 @@ export function BreakdownMatrixModal({
             <div className="flex-1" />
             {editable && (
               <>
-                <div className="relative">
-                  <button
+                <div className="relative" ref={spreadAnchorRef}>
+                  <Button variant="secondary" size="xs"
                     type="button"
                     onClick={() => setSpreadOpen((v) => !v)}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+                   
                     title="Distribute a value across row, column, or all cells"
                   >
                     <Sparkles className="h-3.5 w-3.5" /> Spread
                     <ChevronDown className="h-3 w-3" />
-                  </button>
-                  {spreadOpen && (
+                  </Button>
+                  {spreadOpen && spreadRect && (
                     <SpreadMenu
+                      anchorRect={spreadRect}
                       onClose={() => setSpreadOpen(false)}
                       onApply={applySpread}
                       hasFocus={!!focusedKey}
@@ -592,50 +610,50 @@ export function BreakdownMatrixModal({
                   )}
                 </div>
                 {baseline?.last_year_breakdowns?.length ? (
-                  <button
+                  <Button variant="secondary" size="xs"
                     type="button"
                     onClick={handleCopyFromLastYear}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+                   
                     title="Replace matrix with last year same-month breakdowns"
                   >
                     <Copy className="h-3.5 w-3.5" /> Copy Last Year
-                  </button>
+                  </Button>
                 ) : null}
-                <button
+                <Button variant="secondary" size="xs"
                   type="button"
                   onClick={undo}
                   disabled={!canUndo}
-                  className="inline-flex items-center gap-1 rounded-md border border-neutral-300 bg-white px-2 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-40"
+                 
                   title={`Undo (${navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'}+Z)`}
                 >
                   <Undo2 className="h-3.5 w-3.5" />
-                </button>
-                <button
+                </Button>
+                <Button variant="secondary" size="xs"
                   type="button"
                   onClick={redo}
                   disabled={!canRedo}
-                  className="inline-flex items-center gap-1 rounded-md border border-neutral-300 bg-white px-2 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-40"
+                 
                   title={`Redo (${navigator.platform.includes('Mac') ? '⌘⇧' : 'Ctrl+Shift'}+Z)`}
                 >
                   <Redo2 className="h-3.5 w-3.5" />
-                </button>
-                <button
+                </Button>
+                <Button variant="secondary" size="xs"
                   type="button"
                   onClick={handleReset}
                   disabled={netChange === 0}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-40"
+                 
                   title="Discard unsaved edits"
                 >
                   <RotateCcw className="h-3.5 w-3.5" /> Reset
-                </button>
+                </Button>
               </>
             )}
-            <label className="inline-flex items-center gap-1.5 text-[11px] text-neutral-600 cursor-pointer select-none">
-              <input
-                type="checkbox"
+            <label className="inline-flex items-center gap-1.5 text-2xs text-fg-secondary cursor-pointer select-none">
+              <Checkbox
+               
                 checked={showInactive}
                 onChange={(e) => setShowInactive(e.target.checked)}
-                className="accent-primary-600 h-3 w-3"
+               
               />
               Show inactive
             </label>
@@ -643,7 +661,7 @@ export function BreakdownMatrixModal({
 
           {/* Grandfathered notice */}
           {grandFathered && (
-            <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-800">
+            <div className="bg-warning-soft border-b border-warning-line px-4 py-2 text-xs text-warning-fg">
               This Account has more than 3 factors. The matrix uses the first 3 by sort order;
               additional factors are preserved in the database but not editable here.
             </div>
@@ -675,30 +693,30 @@ export function BreakdownMatrixModal({
           </div>
 
           {/* Bottom status bar */}
-          <div className="border-t border-neutral-200 bg-neutral-50 px-4 py-2 flex items-center gap-3 text-xs text-neutral-600 shrink-0">
+          <div className="border-t border-line bg-surface-subtle px-4 py-2 flex items-center gap-3 text-xs text-fg-secondary shrink-0">
             <span>
               Net change:{' '}
               <span className={cn(
                 'font-mono font-semibold',
-                netChange > 0 ? 'text-success-700' : netChange < 0 ? 'text-danger-700' : 'text-neutral-500',
+                netChange > 0 ? 'text-success-fg' : netChange < 0 ? 'text-danger-fg' : 'text-fg-muted',
               )}>
                 {netChange >= 0 ? '+' : ''}{formatAmount(netChange, 'CAD')}
               </span>
             </span>
-            <span className="text-neutral-300">|</span>
+            <span className="text-fg-faint">|</span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="inline-block h-3 w-3 rounded border border-neutral-200 bg-white" /> editable
-              <span className="ml-2 inline-block h-3 w-3 rounded border border-neutral-200 bg-neutral-100" /> computed
-              <span className="ml-2 inline-block h-3 w-3 rounded border border-amber-200 bg-amber-100" /> modified
+              <span className="inline-block h-3 w-3 rounded border border-line bg-surface" /> editable
+              <span className="ml-2 inline-block h-3 w-3 rounded border border-line bg-surface-sunken" /> computed
+              <span className="ml-2 inline-block h-3 w-3 rounded border border-warning-line bg-warning-soft" /> modified
             </span>
             <div className="flex-1" />
-            <span className="text-neutral-400">
-              Tab moves · Esc closes · {navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'}+Enter saves · {navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'}+Z undo · Paste from Excel
+            <span className="text-fg-muted">
+              Tab moves · {!editable && 'Esc closes · '}{navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'}+Enter saves · {navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'}+Z undo · Paste from Excel
             </span>
           </div>
 
           {saveError && (
-            <div className="border-t border-danger-200 bg-danger-50 px-4 py-2 text-xs text-danger-700 shrink-0">
+            <div className="border-t border-danger-line bg-danger-soft px-4 py-2 text-xs text-danger-fg shrink-0">
               {saveError}
             </div>
           )}
@@ -715,53 +733,7 @@ export function BreakdownMatrixModal({
           grandTotal={grandTotal}
         />
       </div>
-
-      {/* Footer */}
-      <div className="border-t border-neutral-200 px-5 py-3 flex items-center justify-end gap-2 shrink-0">
-        <Button size="sm" variant="secondary" onClick={onClose}>Cancel</Button>
-        {editable && (
-          <Button size="sm" onClick={handleSave} disabled={replaceMut.isPending}>
-            <Save className="h-3.5 w-3.5" />
-            {replaceMut.isPending ? 'Saving…' : 'Save Matrix'}
-          </Button>
-        )}
-      </div>
-    </ModalShell>
-  )
-}
-
-// ── Modal shell ──────────────────────────────────────────────────────────────
-
-function ModalShell({
-  title, subtitle, onClose, children, wide = false,
-}: {
-  title: string
-  subtitle: string
-  onClose: () => void
-  children: React.ReactNode
-  wide?: boolean
-}) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <div
-        className={cn(
-          'bg-white rounded-xl shadow-xl max-h-[92vh] flex flex-col overflow-hidden',
-          wide ? 'w-full max-w-6xl' : 'w-full max-w-md',
-        )}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between px-5 py-3 border-b border-neutral-200 shrink-0">
-          <div>
-            <h3 className="text-sm font-semibold text-neutral-900">{title}</h3>
-            <p className="text-xs text-neutral-500 mt-0.5">{subtitle}</p>
-          </div>
-          <button onClick={onClose} className="p-1 rounded hover:bg-neutral-100">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
+    </Modal>
   )
 }
 
@@ -799,90 +771,90 @@ function MatrixTable(props: MatrixTableProps) {
   } = props
 
   return (
-    <table className="min-w-full border-collapse text-xs">
-      <thead className="sticky top-0 bg-neutral-50 z-10">
+    <Table density="compact" className="min-w-full">
+      <THead>
         {/* Top header row (only when 3 factors → col group labels) */}
         {subColFactor && (
-          <tr>
-            <th className="sticky left-0 bg-neutral-50 border-b border-r border-neutral-200 px-3 py-2 text-left text-[11px] font-semibold text-neutral-600" />
+          <Tr>
+            <Th className="sticky left-0 bg-surface-subtle border-b border-r border-line" />
             {colValues.map((cv) => (
-              <th
+              <Th align="center"
                 key={cv.id}
                 colSpan={subColValues.length + 1}
-                className="border-b border-r border-neutral-200 px-2 py-2 text-center text-[11px] font-semibold text-neutral-700 bg-neutral-100"
+                className="border-b border-r border-line bg-surface-sunken"
               >
                 {colFactor!.factor_name}: {cv.value_name}
-                {!cv.is_active && <span className="ml-1 text-neutral-400 line-through">·</span>}
-              </th>
+                {!cv.is_active && <span className="ml-1 text-fg-muted line-through">·</span>}
+              </Th>
             ))}
-            <th rowSpan={2} className="border-b border-neutral-200 px-2 py-2 text-right text-[11px] font-semibold text-primary-700 bg-primary-50 align-bottom">
+            <Th align="right" rowSpan={2} className="border-b border-line text-primary-700 bg-primary-50">
               Row Total
-            </th>
-          </tr>
+            </Th>
+          </Tr>
         )}
 
         {/* Leaf header row */}
-        <tr>
-          <th className="sticky left-0 bg-neutral-50 border-b border-r border-neutral-200 px-3 py-2 text-left text-[11px] font-semibold text-neutral-600 min-w-32">
+        <Tr>
+          <Th className="sticky left-0 bg-surface-subtle border-b border-r border-line min-w-32">
             {rowFactor.factor_name}
-          </th>
+          </Th>
           {leafCols.map((lc, i) => {
             if (lc.kind === 'amount') {
               return (
-                <th key={i} className="border-b border-r border-neutral-200 px-2 py-2 text-right text-[11px] font-semibold text-neutral-600 min-w-24">
+                <Th align="right" key={i} className="border-b border-r border-line min-w-24">
                   Amount
-                </th>
+                </Th>
               )
             }
             if (lc.kind === 'col') {
               return (
-                <th
+                <Th
                   key={i}
                   className={cn(
-                    'border-b border-r border-neutral-200 px-2 py-2 text-right text-[11px] font-semibold text-neutral-600 min-w-24',
-                    !lc.col.is_active && 'text-neutral-400 line-through',
+                    'border-b border-r border-line px-2 py-2 text-right text-2xs font-semibold text-fg-secondary min-w-24',
+                    !lc.col.is_active && 'text-fg-muted line-through',
                   )}
                 >
                   {colFactor!.factor_name}: {lc.col.value_name}
-                </th>
+                </Th>
               )
             }
             if (lc.kind === 'sub') {
               return (
-                <th
+                <Th
                   key={i}
                   className={cn(
-                    'border-b border-r border-neutral-200 px-2 py-2 text-right text-[11px] font-semibold text-neutral-600 min-w-20',
-                    !lc.sub.is_active && 'text-neutral-400 line-through',
+                    'border-b border-r border-line px-2 py-2 text-right text-2xs font-semibold text-fg-secondary min-w-20',
+                    !lc.sub.is_active && 'text-fg-muted line-through',
                   )}
                 >
                   {lc.sub.value_name}
-                </th>
+                </Th>
               )
             }
             return (
-              <th key={i} className="border-b border-r border-neutral-200 px-2 py-2 text-right text-[11px] font-semibold text-neutral-700 bg-neutral-100">
+              <Th align="right" key={i} className="border-b border-r border-line bg-surface-sunken">
                 Sum
-              </th>
+              </Th>
             )
           })}
           {!subColFactor && (
-            <th className="border-b border-neutral-200 px-2 py-2 text-right text-[11px] font-semibold text-primary-700 bg-primary-50">
+            <Th align="right" className="border-b border-line text-primary-700 bg-primary-50">
               Row Total
-            </th>
+            </Th>
           )}
-        </tr>
-      </thead>
+        </Tr>
+      </THead>
 
-      <tbody>
-        {rowValues.map((rv) => (
-          <tr key={rv.id} className={cn(!rv.is_active && 'opacity-50')}>
-            <td className={cn(
-              'sticky left-0 bg-white border-b border-r border-neutral-200 px-3 py-1.5 text-left font-medium text-neutral-800',
-              !rv.is_active && 'line-through text-neutral-400',
+      <TBody>
+        {rowValues.map((rv, ri) => (
+          <Tr key={rv.id} className={cn(!rv.is_active && 'opacity-50')}>
+            <Td className={cn(
+              'sticky left-0 bg-surface border-b border-r border-line px-3 py-1.5 text-left font-medium text-fg',
+              !rv.is_active && 'line-through text-fg-muted',
             )}>
               {rv.value_name}
-            </td>
+            </Td>
             {leafCols.map((lc, i) => {
               if (lc.kind === 'amount') {
                 const combo = comboFor(rv, null, null)
@@ -896,6 +868,7 @@ function MatrixTable(props: MatrixTableProps) {
                     editable={editable && rv.is_active}
                     onChange={(v) => combo && setCellValue(combo, v)}
                     onFocus={() => combo && setFocusedKey(comboKey(combo))}
+                    nav={{ row: ri, col: i, rows: rowValues.length, cols: leafCols.length }}
                   />
                 )
               }
@@ -911,6 +884,7 @@ function MatrixTable(props: MatrixTableProps) {
                     editable={editable && rv.is_active && lc.col.is_active}
                     onChange={(v) => combo && setCellValue(combo, v)}
                     onFocus={() => combo && setFocusedKey(comboKey(combo))}
+                    nav={{ row: ri, col: i, rows: rowValues.length, cols: leafCols.length }}
                   />
                 )
               }
@@ -926,6 +900,7 @@ function MatrixTable(props: MatrixTableProps) {
                     editable={editable && rv.is_active && lc.col.is_active && lc.sub.is_active}
                     onChange={(v) => combo && setCellValue(combo, v)}
                     onFocus={() => combo && setFocusedKey(comboKey(combo))}
+                    nav={{ row: ri, col: i, rows: rowValues.length, cols: leafCols.length }}
                   />
                 )
               }
@@ -935,71 +910,71 @@ function MatrixTable(props: MatrixTableProps) {
                 return c ? s + cellValue(c) : s
               }, 0)
               return (
-                <td key={i} className="border-b border-r border-neutral-200 px-2 py-1.5 text-right font-mono text-xs bg-neutral-50 text-neutral-700">
+                <Td align="right" key={i} className="border-b border-r border-line font-mono text-xs bg-surface-subtle text-fg-secondary">
                   {formatAmount(rowColSum, 'CAD')}
-                </td>
+                </Td>
               )
             })}
             {!subColFactor && (
-              <td className="border-b border-neutral-200 px-2 py-1.5 text-right font-mono text-xs bg-primary-50 text-primary-800 font-semibold">
+              <Td align="right" className="border-b border-line font-mono text-xs bg-primary-50 text-primary-800 font-semibold">
                 {formatAmount(rowTotal(rv), 'CAD')}
-              </td>
+              </Td>
             )}
             {subColFactor && (
-              <td className="border-b border-neutral-200 px-2 py-1.5 text-right font-mono text-xs bg-primary-50 text-primary-800 font-semibold">
+              <Td align="right" className="border-b border-line font-mono text-xs bg-primary-50 text-primary-800 font-semibold">
                 {formatAmount(rowTotal(rv), 'CAD')}
-              </td>
+              </Td>
             )}
-          </tr>
+          </Tr>
         ))}
 
         {/* Column total footer */}
-        <tr className="bg-neutral-50">
-          <td className="sticky left-0 bg-neutral-50 border-t border-r border-neutral-200 px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-neutral-600">
+        <Tr className="bg-surface-subtle">
+          <Td className="sticky left-0 bg-surface-subtle border-t border-r border-line text-left text-2xs font-semibold text-fg-secondary">
             Total
-          </td>
+          </Td>
           {leafCols.map((lc, i) => {
             if (lc.kind === 'amount') {
               const total = rowValues.reduce((s, rv) => s + rowTotal(rv), 0)
               return (
-                <td key={i} className="border-t border-r border-neutral-200 px-2 py-1.5 text-right font-mono text-xs bg-neutral-100 text-neutral-800 font-semibold">
+                <Td align="right" key={i} className="border-t border-r border-line font-mono text-xs bg-surface-sunken text-fg font-semibold">
                   {formatAmount(total, 'CAD')}
-                </td>
+                </Td>
               )
             }
             if (lc.kind === 'col') {
               return (
-                <td key={i} className="border-t border-r border-neutral-200 px-2 py-1.5 text-right font-mono text-xs bg-neutral-100 text-neutral-800 font-semibold">
+                <Td align="right" key={i} className="border-t border-r border-line font-mono text-xs bg-surface-sunken text-fg font-semibold">
                   {formatAmount(colTotal(lc.col), 'CAD')}
-                </td>
+                </Td>
               )
             }
             if (lc.kind === 'sub') {
               return (
-                <td key={i} className="border-t border-r border-neutral-200 px-2 py-1.5 text-right font-mono text-xs bg-neutral-100 text-neutral-800 font-semibold">
+                <Td align="right" key={i} className="border-t border-r border-line font-mono text-xs bg-surface-sunken text-fg font-semibold">
                   {formatAmount(subColTotal(lc.col, lc.sub), 'CAD')}
-                </td>
+                </Td>
               )
             }
             return (
-              <td key={i} className="border-t border-r border-neutral-200 px-2 py-1.5 text-right font-mono text-xs bg-neutral-200 text-neutral-800 font-semibold">
+              <Td align="right" key={i} className="border-t border-r border-line font-mono text-xs bg-surface-strong text-fg font-semibold">
                 {formatAmount(colTotal(lc.col), 'CAD')}
-              </td>
+              </Td>
             )
           })}
-          <td className="border-t border-neutral-200 px-2 py-1.5 text-right font-mono text-xs bg-primary-100 text-primary-900 font-bold">
+          <Td align="right" className="border-t border-line font-mono text-xs bg-primary-100 text-primary-900 font-semibold">
             {formatAmount(grandTotal, 'CAD')}
-          </td>
-        </tr>
-      </tbody>
-    </table>
+          </Td>
+        </Tr>
+      </TBody>
+    </Table>
   )
 }
 
 // ── Editable cell ────────────────────────────────────────────────────────────
 
 function EditableCell({
-  value, modified, hasNote, editable, onChange, onFocus,
+  value, modified, hasNote, editable, onChange, onFocus, nav,
 }: {
   combo: Record<string, string> | null
   value: number
@@ -1008,6 +983,8 @@ function EditableCell({
   editable: boolean
   onChange: (v: number) => void
   onFocus: () => void
+  /** Where the cell sits, for arrow-key moves (BPLAN-004, ISS-0389). */
+  nav: { row: number; col: number; rows: number; cols: number }
 }) {
   const [local, setLocal] = useState(value === 0 ? '' : String(value))
 
@@ -1021,50 +998,67 @@ function EditableCell({
     <span
       aria-hidden
       title="Has note — see Reference panel"
-      className="pointer-events-none absolute top-0 right-0 h-0 w-0 border-t-[6px] border-l-[6px] border-l-transparent border-t-amber-500"
+      className="pointer-events-none absolute top-0 right-0 h-0 w-0 border-t-[6px] border-l-[6px] border-l-transparent border-t-warning-solid"
     />
   ) : null
 
   if (!editable) {
     return (
-      <td className="relative border-b border-r border-neutral-200 px-2 py-1.5 text-right font-mono text-xs text-neutral-500 bg-neutral-50">
+      <Td align="right" className="relative border-b border-r border-line font-mono text-xs text-fg-muted bg-surface-subtle">
         {noteIndicator}
         {value > 0 ? formatAmount(value, 'CAD') : '—'}
-      </td>
+      </Td>
     )
   }
 
   return (
-    <td
+    <Td
       className={cn(
-        'relative border-b border-r border-neutral-200 p-0',
-        modified ? 'bg-amber-50' : 'bg-white',
+        'relative border-b border-r border-line p-0',
+        modified ? 'bg-warning-soft' : 'bg-surface',
       )}
     >
       {noteIndicator}
-      <input
-        type="number"
-        step="0.01"
-        min="0"
+      {/* A text field, not a number field: there the up / down arrows stepped
+          the amount by 0.01 and that was saved (ISS-0389). */}
+      <Input bare
+        type="text"
+        inputMode="decimal"
         value={local}
+        data-mx-r={nav.row}
+        data-mx-c={nav.col}
         onFocus={onFocus}
         onChange={(e) => setLocal(e.target.value)}
+        onKeyDown={(e) => {
+          const el = e.currentTarget
+          const caret = { start: el.selectionStart, end: el.selectionEnd, length: el.value.length }
+          if (!isMatrixMove(e.key, caret)) return
+          e.preventDefault()
+          const table = el.closest('table')
+          const cell = (r: number, c: number) =>
+            table?.querySelector<HTMLInputElement>(`input[data-mx-r="${r}"][data-mx-c="${c}"]`) ?? null
+          const to = nextMatrixCell(e.key, nav, nav.rows, nav.cols, (r, c) => cell(r, c) !== null)
+          const target = to ? cell(to.row, to.col) : null
+          target?.focus()
+          target?.select()
+        }}
         onBlur={() => {
           const n = parseFloat(local || '0')
           onChange(Number.isFinite(n) && n >= 0 ? n : 0)
         }}
         placeholder="0"
-        className="w-full text-right font-mono text-xs px-2 py-1.5 bg-transparent border-0 focus:outline-none focus:ring-1 focus:ring-primary-500 focus:bg-white"
+        className="w-full text-right font-mono text-xs px-2 py-1.5 border-0 focus:ring-1 focus:ring-primary-500 focus:bg-surface"
       />
-    </td>
+    </Td>
   )
 }
 
 // ── Spread menu ──────────────────────────────────────────────────────────────
 
 function SpreadMenu({
-  onClose, onApply, hasFocus, hasColAxis,
+  anchorRect, onClose, onApply, hasFocus, hasColAxis,
 }: {
+  anchorRect: DOMRect
   onClose: () => void
   onApply: (scope: 'row' | 'col' | 'all', method: 'evenly' | 'proportional' | 'fill', target: number) => void
   hasFocus: boolean
@@ -1081,29 +1075,29 @@ function SpreadMenu({
   }
 
   return (
-    <>
-      <div className="fixed inset-0 z-40" onClick={onClose} />
-      <div className="absolute right-0 top-full mt-1 w-72 rounded-lg border border-neutral-200 bg-white shadow-lg z-50 p-3 flex flex-col gap-2.5">
+    // Portalled above the matrix dialog (z-50) so an outside click inside it closes the menu.
+    <DropdownPortal anchorRect={anchorRect} onClose={onClose} align="end" width={288}
+      className="flex max-h-none flex-col gap-2.5 overflow-visible p-3">
         <div className="flex flex-col gap-1">
-          <label className="text-[10px] uppercase tracking-wide text-neutral-500 font-semibold">Scope</label>
+          <label className="text-2xs text-fg-muted font-semibold">Scope</label>
           <div className="grid grid-cols-3 gap-1">
             <ScopeBtn active={scope === 'row'} disabled={!hasFocus} onClick={() => setScope('row')}>Row</ScopeBtn>
             <ScopeBtn active={scope === 'col'} disabled={!hasFocus || !hasColAxis} onClick={() => setScope('col')}>Column</ScopeBtn>
             <ScopeBtn active={scope === 'all'} onClick={() => setScope('all')}>All</ScopeBtn>
           </div>
           {(scope === 'row' || scope === 'col') && !hasFocus && (
-            <p className="text-[10px] text-neutral-400">Click a cell first to anchor row/column.</p>
+            <p className="text-2xs text-fg-muted">Click a cell first to anchor row/column.</p>
           )}
         </div>
 
         <div className="flex flex-col gap-1">
-          <label className="text-[10px] uppercase tracking-wide text-neutral-500 font-semibold">Method</label>
+          <label className="text-2xs text-fg-muted font-semibold">Method</label>
           <div className="grid grid-cols-3 gap-1">
             <ScopeBtn active={method === 'evenly'} onClick={() => setMethod('evenly')}>Evenly</ScopeBtn>
             <ScopeBtn active={method === 'proportional'} onClick={() => setMethod('proportional')}>Proportional</ScopeBtn>
             <ScopeBtn active={method === 'fill'} onClick={() => setMethod('fill')}>Fill</ScopeBtn>
           </div>
-          <p className="text-[10px] text-neutral-500 leading-snug">
+          <p className="text-2xs text-fg-muted leading-snug">
             {method === 'evenly' && 'Equal value in every target cell. Total = entered value.'}
             {method === 'proportional' && 'Weighted by current cell values. Total = entered value.'}
             {method === 'fill' && 'Set every target cell to the entered value.'}
@@ -1111,15 +1105,15 @@ function SpreadMenu({
         </div>
 
         <div className="flex flex-col gap-1">
-          <label className="text-[10px] uppercase tracking-wide text-neutral-500 font-semibold">
+          <label className="text-2xs text-fg-muted font-semibold">
             {method === 'fill' ? 'Value per cell' : 'Target total'}
           </label>
-          <input
+          <Input inputSize="sm"
             type="number" step="0.01" min="0"
             value={value}
             onChange={(e) => setValue(e.target.value)}
             placeholder="0.00"
-            className="h-8 text-xs rounded border border-neutral-300 px-2 font-mono"
+            className="font-mono"
             autoFocus
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submit() } }}
           />
@@ -1129,8 +1123,7 @@ function SpreadMenu({
           <Button size="sm" variant="ghost" onClick={onClose}>Cancel</Button>
           <Button size="sm" onClick={submit} disabled={!value || ((scope !== 'all') && !hasFocus)}>Apply</Button>
         </div>
-      </div>
-    </>
+    </DropdownPortal>
   )
 }
 
@@ -1143,20 +1136,16 @@ function ScopeBtn({
   children: React.ReactNode
 }) {
   return (
-    <button
-      type="button"
+    <Button
+      size="xs"
+      variant={active ? 'primary' : 'subtle'}
       onClick={onClick}
       disabled={disabled}
-      className={cn(
-        'h-7 rounded text-[11px] font-medium transition-colors',
-        active
-          ? 'bg-primary-600 text-white'
-          : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200',
-        disabled && 'opacity-40 cursor-not-allowed',
-      )}
+      aria-pressed={active}
+      className={cn('w-full px-1 text-2xs', !active && 'bg-surface-sunken hover:bg-surface-strong')}
     >
       {children}
-    </button>
+    </Button>
   )
 }
 
@@ -1201,10 +1190,10 @@ function BaselineSidebar({
   useEffect(() => { setNoteDraft(selectedNote) }, [selectedNote, focusedKey])
 
   return (
-    <aside className="w-64 shrink-0 border-l border-neutral-200 bg-neutral-50/60 overflow-y-auto">
+    <aside className="w-64 shrink-0 border-l border-line bg-surface-subtle/60 overflow-y-auto">
       <div className="p-4 flex flex-col gap-4 text-xs">
         <div>
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-neutral-500 mb-2">
+          <div className="flex items-center gap-1.5 text-2xs font-semibold text-fg-muted mb-2">
             <Info className="h-3 w-3" /> Reference
           </div>
         </div>
@@ -1212,27 +1201,27 @@ function BaselineSidebar({
         <Section label="Last year · same month">
           {lastYear != null ? (
             <>
-              <p className="font-mono text-sm font-semibold text-neutral-800">{formatAmount(lastYear, 'CAD')}</p>
+              <p className="font-mono text-sm font-semibold text-fg">{formatAmount(lastYear, 'CAD')}</p>
               {yoyDelta != null && (
                 <p className={cn(
-                  'text-[11px] mt-0.5',
-                  yoyDelta > 0 ? 'text-success-700' : yoyDelta < 0 ? 'text-danger-700' : 'text-neutral-500',
+                  'text-2xs mt-0.5',
+                  yoyDelta > 0 ? 'text-success-fg' : yoyDelta < 0 ? 'text-danger-fg' : 'text-fg-muted',
                 )}>
                   {yoyDelta >= 0 ? '+' : ''}{yoyDelta.toFixed(1)}% vs current total
                 </p>
               )}
             </>
-          ) : <p className="text-neutral-400">—</p>}
+          ) : <p className="text-fg-muted">—</p>}
         </Section>
 
         <Section label="Actual · this month">
-          <p className="font-mono text-sm text-neutral-700">
+          <p className="font-mono text-sm text-fg-secondary">
             {actual != null ? formatAmount(actual, 'CAD') : '—'}
           </p>
         </Section>
 
         <Section label="Actual · YTD">
-          <p className="font-mono text-sm text-neutral-700">
+          <p className="font-mono text-sm text-fg-secondary">
             {ytd != null ? formatAmount(ytd, 'CAD') : '—'}
           </p>
         </Section>
@@ -1240,18 +1229,18 @@ function BaselineSidebar({
         <Section label="Selected cell">
           {selectedCombo ? (
             <>
-              <p className="text-[11px] text-neutral-600">
+              <p className="text-2xs text-fg-secondary">
                 {Object.entries(selectedCombo).map(([k, v]) => `${k}=${v}`).join(' × ')}
               </p>
-              <p className="font-mono text-sm font-semibold text-neutral-800 mt-1">
+              <p className="font-mono text-sm font-semibold text-fg mt-1">
                 {formatAmount(selectedValue, 'CAD')}
               </p>
               <div className="mt-2">
-                <label className="text-[10px] uppercase tracking-wide text-neutral-500 font-medium flex items-center gap-1 mb-1">
+                <label className="text-2xs text-fg-muted font-medium flex items-center gap-1 mb-1">
                   <MessageSquare className="h-3 w-3" /> Note
                 </label>
                 {editable ? (
-                  <textarea
+                  <Textarea
                     value={noteDraft}
                     onChange={(e) => setNoteDraft(e.target.value)}
                     onBlur={() => {
@@ -1261,23 +1250,23 @@ function BaselineSidebar({
                     }}
                     placeholder="Add a note for this cell…"
                     rows={3}
-                    className="w-full text-[11px] rounded border border-neutral-300 bg-white px-1.5 py-1 resize-y focus:outline-none focus:ring-1 focus:ring-primary-500"
+                    className="w-full resize-y"
                   />
                 ) : (
-                  <p className="text-[11px] text-neutral-600 whitespace-pre-wrap">
-                    {selectedNote || <span className="text-neutral-400">—</span>}
+                  <p className="text-2xs text-fg-secondary whitespace-pre-wrap">
+                    {selectedNote || <span className="text-fg-muted">—</span>}
                   </p>
                 )}
               </div>
             </>
-          ) : <p className="text-neutral-400">Click a cell</p>}
+          ) : <p className="text-fg-muted">Click a cell</p>}
         </Section>
 
         <Section label="Matrix total">
-          <p className="font-mono text-sm font-bold text-primary-800">
+          <p className="font-mono text-sm font-semibold text-primary-800">
             {formatAmount(grandTotal, 'CAD')}
           </p>
-          <p className="text-[11px] text-neutral-500 mt-0.5">
+          <p className="text-2xs text-fg-muted mt-0.5">
             Saved to plan_line.amount on Save.
           </p>
         </Section>
@@ -1289,7 +1278,7 @@ function BaselineSidebar({
 function Section({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
-      <p className="text-[10px] uppercase tracking-wide text-neutral-500 font-medium mb-1">{label}</p>
+      <p className="text-2xs text-fg-muted font-medium mb-1">{label}</p>
       {children}
     </div>
   )

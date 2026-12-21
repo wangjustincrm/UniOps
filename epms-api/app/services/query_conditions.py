@@ -11,8 +11,8 @@ from __future__ import annotations
 import re
 from datetime import date
 
-from app.core.ontology import REGISTRY
-from app.services import controlled_query as cq
+from app.core.ontology import BOOL, REGISTRY
+from app.services import controlled_query as cq, period_words
 
 # What is asked about: the conditions / criteria / range / filter …
 _ABOUT = ("条件", "口径", "筛选", "过滤", "范围", "标准", r"\bconditions?\b", r"\bcriteria\b",
@@ -31,7 +31,7 @@ _OPS = {
     "gte": ("is on or after / at least", "≥"), "lt": ("is before / below", "<"),
     "lte": ("is on or before / at most", "≤"), "in": ("is one of", "属于"),
     "not_in": ("is none of", "不属于"), "like": ("contains", "包含"),
-    "not_like": ("does not contain", "不包含"),
+    "not_like": ("does not contain", "不包含"), "between": ("is between", "介于"),
 }
 
 
@@ -43,22 +43,39 @@ def asks_for_conditions(message: str) -> bool:
             and any(re.search(p, text) for p in _THAT_ANSWER))
 
 
-def _field(entity, name: str):
-    parts = name.split(".")
-    current = entity
-    for step in parts[:-1]:
-        link = current.links.get(step)
-        if link is None:
-            return None
-        current = REGISTRY[link.target]
-    return current.fields.get(parts[-1])
+_field = period_words.field_of
+_GRAINS = {"day": ("day", "日"), "week": ("week", "周"), "month": ("month", "月"),
+           "quarter": ("quarter", "季度"), "year": ("year", "年")}
 
 
-def _value(f, value) -> str:
+def yes_no(value, lang: str) -> str:
+    """A true/false field as a person reads it: "overdue = true = True" was shown
+    (ISS-0035)."""
+    truth = value if isinstance(value, bool) else str(value).strip().lower() in ("true", "1", "yes")
+    return ("是" if truth else "否") if lang == "zh" else ("yes" if truth else "no")
+
+
+def _value(f, value, lang: str = "en") -> str:
     labels = dict(f.value_labels) if f is not None else {}
     values = value if isinstance(value, list) else [value]
-    shown = [f"{labels[str(v)]} ({v})" if str(v) in labels else str(v) for v in values]
+    if f is not None and f.kind == BOOL:
+        shown = [yes_no(v, lang) for v in values]
+    else:
+        shown = [f"{labels[str(v)]} ({v})" if str(v) in labels else str(v) for v in values]
     return ", ".join(shown) if shown else "—"
+
+
+def _grouped_by(entity, names, lang: str) -> str:
+    """The grouping in words: "Created at by month", not "created_at:month"."""
+    out = []
+    for name in names:
+        field, _, grain = str(name).partition(":")
+        f = _field(entity, field)
+        words = f.words(lang) if f is not None else field
+        if grain in _GRAINS:
+            words = f"{words}（按{_GRAINS[grain][1]}）" if lang == "zh" else f"{words} by {_GRAINS[grain][0]}"
+        out.append(words)
+    return ("、" if lang == "zh" else ", ").join(out)
 
 
 def _ddmmyyyy(day: date | str | None) -> str:
@@ -82,19 +99,20 @@ def describe(query: dict, today: date | None = None) -> tuple[str, str] | None:
         if not isinstance(c, dict) or not c.get("field"):
             continue
         f = _field(entity, str(c["field"]))
-        label = f.label if f is not None else c["field"]
+        label, label_zh = (f.words("en"), f.words("zh")) if f is not None else (c["field"], c["field"])
         op_en, op_zh = _OPS.get(str(c.get("op")), (str(c.get("op")), str(c.get("op"))))
-        value = _value(f, c.get("value"))
+        value, value_zh = _value(f, c.get("value")), _value(f, c.get("value"), "zh")
         if c.get("value") is None and c.get("op") in ("eq", "ne"):
-            value = "empty"
+            value, value_zh = "empty", "空"
         en.append(f"- {label} {op_en} {value}")
-        zh.append(f"- {label} {op_zh} {value}")
+        zh.append(f"- {label_zh} {op_zh} {value_zh}")
 
     period = query.get("period") or {}
     if period:
         field = period.get("field") or entity.date_field
         f = _field(entity, field)
-        label = f.label if f is not None else field
+        label, label_zh = (f.words("en"), f.words("zh")) if f is not None else (field, field)
+        span_zh = None
         if period.get("calendar"):
             frm, to = cq.calendar_range(period["calendar"], int(period.get("shift_years") or 0),
                                         today=today,
@@ -104,13 +122,15 @@ def describe(query: dict, today: date | None = None) -> tuple[str, str] | None:
             span = f"{_ddmmyyyy(period.get('from'))} – {_ddmmyyyy(period.get('to'))}"
         elif period.get("last_n_months"):
             span = f"last {period['last_n_months']} month(s)"
+            span_zh = f"最近 {period['last_n_months']} 个月"
         elif period.get("last_n_days"):
             span = f"last {period['last_n_days']} day(s)"
+            span_zh = f"最近 {period['last_n_days']} 天"
         else:
             span = None
         if span:
             en.append(f"- {label}: {span}")
-            zh.append(f"- {label}：{span}")
+            zh.append(f"- {label_zh}：{span_zh or span}")
 
     if len(en) == 1:
         en.append("- no conditions: every record this person may see")
@@ -122,8 +142,9 @@ def describe(query: dict, today: date | None = None) -> tuple[str, str] | None:
             isinstance(c, dict) and c.get("field") == excludes[0]
             for c in query.get("where") or []):
         en.append(f"- {excludes[2]}")
-        zh.append(f"- 金额合计不含状态为 {', '.join(excludes[1])} 的记录（问题没有指定状态时的默认口径）")
+        shown = _value(_field(entity, excludes[0]), list(excludes[1]), "zh")
+        zh.append(f"- 金额合计不含状态为 {shown} 的记录（问题没有指定状态时的默认口径）")
     if query.get("group_by"):
-        en.append(f"Grouped by: {', '.join(query['group_by'])}.")
-        zh.append(f"分组：{', '.join(query['group_by'])}。")
+        en.append(f"Grouped by: {_grouped_by(entity, query['group_by'], 'en')}.")
+        zh.append(f"分组：{_grouped_by(entity, query['group_by'], 'zh')}。")
     return "\n".join(en), "\n".join(zh)

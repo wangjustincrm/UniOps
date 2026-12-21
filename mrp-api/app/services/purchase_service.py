@@ -114,7 +114,6 @@ async def fetch_supply_params(token: str) -> dict[str, SupplyParams]:
     which is primary.
     """
     chosen: dict[str, SupplyParams] = {}
-    primary_seen: set[str] = set()
     async with httpx.AsyncClient(
         base_url=f"{settings.MDM_API_URL}/mdm/v1",
         headers={"Authorization": f"Bearer {token}"},
@@ -132,10 +131,10 @@ async def fetch_supply_params(token: str) -> dict[str, SupplyParams]:
             body = response.json()
             for row in body.get("items", []):
                 code = row["material_code"]
-                if code in primary_seen and not row["is_primary"]:
+                # Rows come sorted by supplier code, so without a primary the
+                # first one seen stays (ISS-0396, FR-PUR-05).
+                if code in chosen and not row["is_primary"]:
                     continue
-                if row["is_primary"]:
-                    primary_seen.add(code)
                 chosen[code] = SupplyParams(
                     partner_code=row.get("partner_code"),
                     lead_time_days=row.get("lead_time_days"),

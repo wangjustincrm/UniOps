@@ -21,3 +21,16 @@ export function useBranding(module = 'portal') {
     retry: 1,
   })
 }
+
+/** The Portal sidebar brand: company name, Portal tagline and logo from
+ *  Company Settings. Used by PortalSidebar and by the Admin Panel's own
+ *  sidebar, which drew a fixed "U" / "UniOps · Admin Panel" instead
+ *  (ISS-0306 point 9). */
+export function usePortalBrand() {
+  const { data: branding } = useBranding('portal')
+  return {
+    name: branding?.name || 'UniOps',
+    tagline: branding?.tagline || 'Admin Portal',
+    logoUrl: branding?.logo_data_url || null,
+  }
+}

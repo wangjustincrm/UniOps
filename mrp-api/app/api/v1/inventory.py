@@ -676,7 +676,7 @@ async def list_batches(
     warn_before = today + timedelta(days=EXPIRY_WARNING_DAYS)
     expiring_soon = (
         WmsInventoryLot.expiry_date.is_not(None)
-        & (WmsInventoryLot.expiry_date > today)
+        & (WmsInventoryLot.expiry_date >= today)    # FR-STK-02: today still counts
         & (WmsInventoryLot.expiry_date < warn_before)
     )
     batch_key = func.concat(

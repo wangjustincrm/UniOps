@@ -14,6 +14,8 @@ export interface ConsignmentStock {
   material_code: string
   lot_no: string
   qty: string // Decimal-as-string
+  /** Unit of `qty` — always KG, the unit the plan counts stock in. */
+  uom: string
   count_date: string // YYYY-MM-DD
   expiry_date: string | null
   expiry_source: ExpirySource
@@ -63,11 +65,9 @@ export interface CreateStockBody {
   lot_no: string
   qty: number
   count_date: string
-  // Omitted (not just undefined-but-present) so the backend actually
-  // attempts a WMS lookup — see consignment.py: "expiry_date omitted ->
-  // auto lot-lookup". The page never sends this field itself; a manual
-  // expiry override isn't part of this page's scope (design spec only
-  // describes auto-fill-or-blank, no manual entry field).
+  /** Typed by the planner: takes precedence over WMS (FR-CON-03). Left out,
+   *  the server looks the lot up in WMS — see consignment.py. */
+  expiry_date?: string
 }
 
 /** Column sort keys mrp-api `GET /consignment/stock` whitelists

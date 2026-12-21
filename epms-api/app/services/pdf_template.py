@@ -1,14 +1,19 @@
 """Shared PDF template utilities — applied uniformly to all document PDFs."""
 import base64
+import re
 from decimal import ROUND_HALF_UP, Decimal
 from io import BytesIO
 from typing import Any
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
+from reportlab.lib.fonts import addMapping
+from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.platypus import HRFlowable, Image, Paragraph, Spacer, Table, TableStyle
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+from reportlab.platypus import HRFlowable, Image, KeepInFrame, Paragraph, Spacer, Table, TableStyle
 
 from app.core.plant_time import fmt_date
 
@@ -16,6 +21,21 @@ _GRAY = colors.HexColor("#737373")
 _PRIMARY = colors.HexColor("#0A7C7C")
 _DARK = colors.HexColor("#1A1A1A")
 _LIGHT = colors.HexColor("#F5F5F5")
+
+
+# Helvetica has no Chinese characters: they printed as black squares (ISS-0386).
+# STSong-Light is ReportLab's own Simplified Chinese font; the PDF only names it
+# and the viewer draws it, so no font file is needed. It has one weight.
+CJK_FONT = "STSong-Light"
+pdfmetrics.registerFont(UnicodeCIDFont(CJK_FONT))
+for _bold in (0, 1):
+    for _italic in (0, 1):
+        addMapping(CJK_FONT, _bold, _italic, CJK_FONT)
+# Chinese characters, their punctuation and full-width forms, and the signs
+# Chinese text uses that Helvetica lacks (numero, roman numerals, degree signs).
+_CJK_RUN = re.compile(
+    "[\u2103\u2109\u2116\u2160-\u216b\u2170-\u217b"
+    "\u2e80-\ua4cf\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]+")
 
 
 def _s(name: str, **kw) -> ParagraphStyle:
@@ -30,10 +50,11 @@ def esc(text: Any) -> str:
     break collapses into a space. Escape &, < and >, and keep line breaks as
     breaks. Every value a person typed (titles, names, descriptions, notes, the
     Admin PDF-template texts) goes through this before it reaches Paragraph.
+    Chinese parts are set in CJK_FONT, the rest keeps the paragraph's font.
     """
     if text is None:
         return ""
-    out = escape(str(text))
+    out = _CJK_RUN.sub(rf'<font name="{CJK_FONT}">\g<0></font>', escape(str(text)))
     return out.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "<br/>")
 
 
@@ -108,7 +129,8 @@ def build_logo(logo_data_url: str | None, size_mm: float = 18.0) -> Image | None
 
 
 def header_note_element(text: str) -> list:
-    """Return flowable elements for the header note banner."""
+    """Return flowable elements for the header note banner, which prints below
+    the document title (PDF_TMPL-001)."""
     if not text or not text.strip():
         return []
     style = _s("hdr_note", fontSize=8, textColor=_PRIMARY, fontName="Helvetica",
@@ -116,12 +138,35 @@ def header_note_element(text: str) -> list:
     return [Paragraph(esc(text.strip()), style), Spacer(1, 3 * mm)]
 
 
-def footer_note_element(text: str) -> list:
-    """Return flowable elements for the footer note."""
-    if not text or not text.strip():
-        return []
-    style = _s("ftr_note", fontSize=8, textColor=_GRAY, fontName="Helvetica-Oblique")
-    return [Spacer(1, 3 * mm), Paragraph(esc(text.strip()), style)]
+#: Page margin of the document PDFs, and the most a footer note may take of a page.
+_MARGIN = 20 * mm
+_FOOTER_NOTE_MAX = 60 * mm
+
+
+def build_with_footer_note(doc, story: list, text: str | None) -> None:
+    """Build the PDF with the template's footer note at the bottom of EVERY page
+    (PDF_TMPL-001, ISS-0386: it was printed once, after the last line).
+
+    The bottom margin grows only as far as the note needs; without a note the
+    layout is unchanged."""
+    text = (text or "").strip()
+    if not text:
+        doc.build(story)
+        return
+    style = _s("ftr_note", fontSize=8, leading=10, textColor=_GRAY, fontName="Helvetica-Oblique")
+    width = A4[0] - 2 * _MARGIN - 12        # the frame's own 6pt padding on each side
+
+    _, height = Paragraph(esc(text), style).wrap(width, A4[1])
+    height = min(height, _FOOTER_NOTE_MAX)          # a longer note is shrunk to fit
+    bottom = 8 * mm
+    doc.bottomMargin = max(doc.bottomMargin, bottom + height + 4 * mm)
+
+    def _draw(canvas, _doc):
+        note = KeepInFrame(width, height, [Paragraph(esc(text), style)], mode="shrink")
+        _, h = note.wrapOn(canvas, width, height)
+        note.drawOn(canvas, _MARGIN + 6, bottom + height - h)
+
+    doc.build(story, onFirstPage=_draw, onLaterPages=_draw)
 
 
 def terms_element(text: str) -> list:

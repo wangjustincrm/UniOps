@@ -1,5 +1,6 @@
 import { useTabStore } from './TabStoreContext'
 import { RouteRenderer } from './RouteRenderer'
+import { TabPane } from './TabPane'
 import type { RouteDef } from './types'
 
 interface TabHostProps {
@@ -25,9 +26,9 @@ export function TabHost({ routes, pageClassName }: TabHostProps) {
   // mismatch is diagnosable on sight rather than by bisecting the store.
   if (mounted.length === 0 || !mounted.some((t) => t.key === activeKey)) {
     return (
-      <div className="p-6 text-sm text-danger-600">
+      <div className="p-6 text-sm text-danger-fg">
         <p className="font-medium">No tab is mounted for the active key.</p>
-        <p className="mt-2 font-mono text-xs text-neutral-600">
+        <p className="mt-2 font-mono text-xs text-fg-secondary">
           activeKey={JSON.stringify(activeKey)} · alive={JSON.stringify(alive)} ·
           tabKeys={JSON.stringify(tabs.map((t) => t.key))}
         </p>
@@ -50,20 +51,25 @@ export function TabHost({ routes, pageClassName }: TabHostProps) {
           <div
             key={t.key}
             hidden={t.key !== activeKey}
+            // Print: tokens.css puts this page and every ancestor back into
+            // normal flow, so a long page prints in full, not one screen.
+            data-print-page={t.key === activeKey ? '' : undefined}
             className="absolute inset-0 overflow-y-auto"
           >
             {t.kind === 'iframe' ? (
-              <iframe title={t.title} src={t.src} className="block h-full w-full border-0 bg-white" />
+              <iframe title={t.title} src={t.src} className="block h-full w-full border-0 bg-surface" />
             ) : (
               // Rendered via the single shared BrowserRouter using <Routes location>,
               // which pins this tab to its own path independent of the browser URL
               // without nesting a Router — this preserves all app-level React context
               // (QueryClientProvider, zustand stores, etc.) inside the tab.
-              <div className={pageClassName}>
+              // TabPane: the page's own div, which also marks a form tab dirty
+              // on the user's first edit (guardUnsaved, UI-TAB-002, ISS-0392).
+              <TabPane tabKey={t.key} guardUnsaved={t.guardUnsaved} className={pageClassName}>
                 {/* reloadOnQuery: a new path is a new page instance, so its
                     state initialises from the new query (ISS-0150). */}
                 <RouteRenderer key={t.reloadOnQuery ? t.path : undefined} routes={routes} path={t.path!} />
-              </div>
+              </TabPane>
             )}
           </div>
         ))}

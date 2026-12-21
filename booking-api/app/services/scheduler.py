@@ -4,8 +4,8 @@ Mirrors the vms-api scheduler shape (asyncio task, Postgres advisory lock,
 interval from settings).
 
 Each tick:
-  1. Take a Postgres session-level advisory lock (so multi-replica deploys
-     don't double-fire).
+  1. Take a Postgres advisory lock (so multi-replica deploys don't
+     double-fire). A tick that does not get it is skipped with a warning.
   2. Pick NotificationLog rows where status='failed' AND notif_type != 'sync_alert'
      AND retry_count < 5.
   3. For each eligible row: apply exponential backoff gate
@@ -21,6 +21,13 @@ Each tick:
 Advisory lock key:  0x424F4F4B_5343_4844  ("BOOKSCHED")
 — distinct from the VMS key (0x564D5343_4845_4400).
 
+The lock lives on a connection of its own, in a transaction that stays open for
+the whole tick (ISS-0372). A session-level lock taken on the working session is
+not safe: the session gives its connection back to the pool at commit, so the
+unlock can go to another connection, where it does nothing, and the next ticks
+are skipped. Here there is no unlock to miss: Postgres releases the lock when
+the transaction ends, also after an error, a cancelled task or a lost connection.
+
 Tests invoke `_run_tick_with_session(db)` directly with SCHEDULER_ENABLED=false
 so the asyncio loop is never started.
 """
@@ -28,6 +35,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select, text
@@ -147,26 +155,33 @@ async def _run_tick_with_session(db: AsyncSession) -> None:
                 log.exception("Scheduler: failed to insert/send sync_alert for log %s", log_entry.id)
 
 
+@asynccontextmanager
+async def _run_lock(db: AsyncSession):
+    """Yield whether this tick got the lock; hold it until the block ends,
+    whatever `db` commits or rolls back meanwhile. Never waits."""
+    async with db.bind.connect() as conn:
+        got = (await conn.execute(
+            text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": _ADVISORY_LOCK_KEY}
+        )).scalar_one()
+        yield bool(got)
+
+
 async def _run_tick() -> None:
     """One scheduler iteration with its own session + advisory lock."""
     async with AsyncSessionLocal() as db:
-        got = (await db.execute(
-            text("SELECT pg_try_advisory_lock(:k)"), {"k": _ADVISORY_LOCK_KEY}
-        )).scalar_one()
-        if not got:
-            log.debug("Booking scheduler tick skipped — advisory lock held elsewhere")
-            return
         try:
-            await _run_tick_with_session(db)
-            await db.commit()
+            async with _run_lock(db) as got:
+                if not got:
+                    log.warning("Booking scheduler tick skipped: another run is still in progress")
+                    return
+                try:
+                    await _run_tick_with_session(db)
+                    await db.commit()
+                except BaseException:  # also a cancelled task: undo before the lock goes
+                    await db.rollback()
+                    raise
         except Exception:
-            await db.rollback()
             log.exception("Booking scheduler tick failed")
-        finally:
-            await db.execute(
-                text("SELECT pg_advisory_unlock(:k)"), {"k": _ADVISORY_LOCK_KEY}
-            )
-            await db.commit()
 
 
 async def _loop() -> None:

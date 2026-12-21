@@ -14,7 +14,7 @@
 // leaf-only buckets (CR->raw, CP->packaging-material) that table doesn't
 // need server-side (those codes never own a BOM, so the backend never
 // classifies them) but the design spec's 5-value badge legend calls for.
-import { cn } from '@/lib/utils'
+import { Badge, type BadgeTone } from '@uniops/shell'
 
 export type ForecastVersionStatus = 'draft' | 'confirmed' | 'superseded'
 // `powdering` replaces the old `milling` label for CS-prefix semi-products,
@@ -39,28 +39,25 @@ const LABEL: Record<ForecastVersionStatus | BomTypeStatus, string> = {
   'packaging-material': 'Packaging Material',
 }
 
-const STYLE: Record<ForecastVersionStatus | BomTypeStatus, string> = {
-  draft: 'bg-amber-50 text-amber-700 ring-amber-200',
-  confirmed: 'bg-success-50 text-success-700 ring-emerald-200',
-  superseded: 'bg-neutral-100 text-neutral-500 ring-neutral-200',
-  milling: 'bg-violet-50 text-violet-700 ring-violet-200',
-  powdering: 'bg-violet-50 text-violet-700 ring-violet-200',
-  drymix: 'bg-sky-50 text-sky-700 ring-sky-200',
-  packaging: 'bg-indigo-50 text-indigo-700 ring-indigo-200',
-  past: 'bg-rose-50 text-rose-700 ring-rose-200',
-  raw: 'bg-teal-50 text-teal-700 ring-teal-200',
-  'packaging-material': 'bg-orange-50 text-orange-700 ring-orange-200',
+const TONE: Record<ForecastVersionStatus | BomTypeStatus, BadgeTone> = {
+  draft: 'warning',
+  confirmed: 'success',
+  superseded: 'neutral',
+  milling: 'cat4',
+  powdering: 'cat4',
+  drymix: 'cat2',
+  packaging: 'cat8',
+  past: 'cat5',
+  raw: 'cat1',
+  'packaging-material': 'cat7',
 }
 
 export function StatusBadge({ status }: { status: string }) {
   const key = status as ForecastVersionStatus | BomTypeStatus
   const known = key in LABEL
   return (
-    <span className={cn(
-      'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset whitespace-nowrap',
-      known ? STYLE[key] : 'bg-neutral-100 text-neutral-500 ring-neutral-200',
-    )}>
+    <Badge variant={known ? TONE[key] : 'neutral'}>
       {known ? LABEL[key] : status}
-    </span>
+    </Badge>
   )
 }

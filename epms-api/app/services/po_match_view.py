@@ -22,8 +22,8 @@ from decimal import Decimal
 
 from sqlalchemy import or_, select
 
-from app.core.access_scope import is_po_visible
-from app.core.po_facts import PASSED_MATCHING, three_way_match_passed
+from app.core.access_scope import is_gr_visible, is_po_visible
+from app.core.po_facts import three_way_match_passed
 from app.models.gr import GoodsReceipt
 from app.models.invoice import Invoice
 from app.models.invoice_allocation import InvoicePoAllocation
@@ -34,15 +34,6 @@ _DEAD_GR = ("cancelled", "rejected")
 _STATUS_NAMES = {"unmatched": "Unmatched", "match_review": "Pending Review",
                  "matched": "Matched", "exception": "Exception", "paid": "Paid",
                  "partially_paid": "Partially Paid", "cancelled": "Cancelled"}
-_STATUS_ZH = {"unmatched": "未匹配", "match_review": "待审核", "matched": "已匹配",
-              "exception": "异常", "paid": "已付款", "partially_paid": "部分付款",
-              "cancelled": "已取消"}
-
-
-def _money(value) -> str:
-    return f"{Decimal(value or 0):,.2f}"
-
-
 def _date(value) -> str | None:
     if value is None:
         return None
@@ -102,7 +93,11 @@ async def compare(db, scope: dict, po_number: str) -> dict | None:
     # Tax compared on the invoices' own figures, not re-computed.
     invoiced_total = sum((Decimal(i.total_amount or 0) for i in invoices), Decimal(0))
 
-    linked_gr = [r.number for r in receipts]
+    # Their numbers only to a caller who may see this PO's goods receipts, as on the
+    # GR pages (View GR and the GR scope; ISS-0289). Whether something was received
+    # still decides the three-way match below.
+    receipts_seen = bool(receipts) and await is_gr_visible(db, receipts[0], scope)
+    linked_gr = [r.number for r in receipts] if receipts_seen else []
     # INV-3WM-006, by the one definition of it: matched to the PO (header or
     # allocation) and something received; no quantity is compared and
     # under-invoicing passes (INV-3WM-002).
@@ -123,61 +118,60 @@ async def compare(db, scope: dict, po_number: str) -> dict | None:
                       "pre_tax": str(Decimal(i.amount or 0)),
                       "total": str(Decimal(i.total_amount or 0))} for i in invoices],
         "goods_receipts": linked_gr,
+        "goods_receipts_hidden": bool(receipts) and not receipts_seen,
         "three_way_matched": three_way,
     }
 
 
-def sentences(view: dict) -> tuple[str, str]:
-    """What must be said about the comparison, in English and Chinese."""
-    cur = view["currency"] or ""
-    if not view["invoices"]:
-        return (f"{view['po_number']} has no invoice yet (cancelled ones not counted).",
-                f"{view['po_number']} 还没有发票（已取消的不计）。")
-    diff = Decimal(view["difference_pre_tax"])
-    diff_total = Decimal(view["difference_total"])
-    numbers = ", ".join(i["number"] for i in view["invoices"])
-    if diff > 0:
-        en_v, zh_v = (f"invoiced {cur} {_money(diff)} MORE than the PO before tax",
-                      f"税前比 PO 多开 {cur} {_money(diff)}")
-    elif diff < 0:
-        en_v, zh_v = (f"{cur} {_money(-diff)} below the PO before tax "
-                      f"({cur} {_money(-diff_total)} including tax) — not over the PO",
-                      f"税前比 PO 少 {cur} {_money(-diff)}（含税少 {cur} {_money(-diff_total)}），没有超过 PO")
-    else:
-        en_v, zh_v = ("exactly the PO's pre-tax amount", "与 PO 税前金额完全相同")
-    en = [f"Code check of {view['po_number']}: PO before tax {cur} {_money(view['po_pre_tax'])}, "
-          f"invoiced before tax {cur} {_money(view['invoiced_pre_tax'])} ({numbers}) — {en_v}."]
-    zh = [f"系统核对 {view['po_number']}：PO 税前 {cur} {_money(view['po_pre_tax'])}，"
-          f"已开票税前 {cur} {_money(view['invoiced_pre_tax'])}（{numbers}）——{zh_v}。"]
-    missing = view["lines_not_invoiced"]
-    if missing:
-        en.append("Not invoiced: " + "; ".join(
-            f"line {r['line']} {r['description']} ({cur} {_money(r['value'])})" for r in missing) + ".")
-        zh.append("未开票的行：" + "；".join(
-            f"第 {r['line']} 行 {r['description']}（{cur} {_money(r['value'])}）" for r in missing) + "。")
-    other = [r for r in view["lines"] if r not in missing and Decimal(r["difference"]) != 0]
-    if other:
-        en.append("Other line differences: " + "; ".join(
-            f"line {r['line']} {cur} {_money(r['difference'])}" for r in other) + ".")
-        zh.append("其他行差异：" + "；".join(
-            f"第 {r['line']} 行 {cur} {_money(r['difference'])}" for r in other) + "。")
-    en.append("Invoice status: " + "; ".join(
-        f"{i['number']} {i['status_name']}" + (f", matched {i['matched_on']}" if i["matched_on"] else "")
-        for i in view["invoices"]) + ".")
-    zh.append("发票状态：" + "；".join(
-        f"{i['number']} {_STATUS_ZH.get(i['status'], i['status_name'])}"
-        + (f"，{i['matched_on']} 匹配" if i["matched_on"] else "") for i in view["invoices"]) + "。")
-    grs = ", ".join(view["goods_receipts"])
-    if view["three_way_matched"]:
-        en.append(f"Three-way matched (INV-3WM-006: an invoice matched to the PO and a goods "
-                  f"receipt linked{' — ' + grs if grs else ''}; quantities are not compared and "
-                  f"invoicing less than the PO passes).")
-        zh.append(f"三单匹配：已通过（INV-3WM-006：发票已匹配到该 PO 且有收货"
-                  f"{'——' + grs if grs else ''}；不比较数量，少开票也算通过）。")
-    else:
-        why_en = ("no invoice has been matched" if not any(
-            i["status"] in PASSED_MATCHING for i in view["invoices"]) else "nothing has been received")
-        why_zh = "还没有已匹配的发票" if why_en.startswith("no invoice") else "还没有收货"
-        en.append(f"Not three-way matched yet: {why_en} (INV-3WM-006).")
-        zh.append(f"三单匹配：尚未通过——{why_zh}（INV-3WM-006）。")
-    return " ".join(en), "".join(zh)
+# ── PO progress: received, invoiced, paid (PRD draft AST-063, 2026-12-02) ─────
+#
+# "这张 PO 收了多少、开票多少、付了多少？" Each part only as far as the asker may
+# see it, as on its own pages: the received quantities are on the PO's lines (the
+# PO page shows them); invoices need View Invoices; payments are the PAs the asker
+# may see. A PA that also pays other POs is listed but not added in: nothing
+# records which part of it is for this PO.
+
+_PAID_PA = ("processed", "paid")
+
+
+async def progress(db, scope: dict, po_number: str) -> dict | None:
+    """None when the PO is not there or not this caller's to see."""
+    from app.core.access_scope import is_pa_visible
+    from app.core.ontology import epms_owned_pa
+    from app.crud.pa_links import pa_ids_for_po, po_ids_of_pa
+    from app.models.pa import PaymentApplication
+
+    po = (await db.execute(select(PurchaseOrder).where(
+        PurchaseOrder.number == po_number))).scalar_one_or_none()
+    if po is None or not await is_po_visible(db, po.id, scope):
+        return None
+    lines = (await db.execute(select(PoLineItem).where(PoLineItem.po_id == po.id))).scalars().all()
+    ordered = sum((Decimal(l.line_total or 0) for l in lines), Decimal(0))
+    received = sum((min(Decimal(l.received_qty or 0), Decimal(l.qty or 0)) * Decimal(l.unit_price or 0)
+                    for l in lines), Decimal(0)).quantize(Decimal("0.01"))
+    out = {"po_number": po.number, "currency": po.currency, "status": po.status,
+           "po_pre_tax": str(Decimal(po.subtotal or 0)), "po_total": str(Decimal(po.total or 0)),
+           "lines_value": str(ordered), "received_value": str(received),
+           "invoiced": None, "payments": None}
+
+    matched = await compare(db, scope, po_number)
+    if matched is not None:
+        out["invoiced"] = {"pre_tax": matched["invoiced_pre_tax"], "total": matched["invoiced_total"],
+                           "invoices": len(matched["invoices"])}
+
+    perms = scope.get("perms") or {}
+    if not perms or perms.get("view_pa", False):
+        pas = (await db.execute(select(PaymentApplication).where(
+            PaymentApplication.id.in_(pa_ids_for_po(po.id)), epms_owned_pa())
+            .order_by(PaymentApplication.pa_number))).scalars().all()
+        own, shared = [], []
+        for pa in pas:
+            if pa.status not in _PAID_PA or not await is_pa_visible(db, pa, scope):
+                continue
+            others = (await db.execute(po_ids_of_pa(pa.id))).scalars().all()
+            row = {"pa_number": pa.pa_number, "amount": str(Decimal(pa.payment_amount or 0)),
+                   "currency": pa.currency}
+            (shared if len(set(others) - {po.id}) else own).append(row)
+        out["payments"] = {"paid_for_this_po": own, "paid_with_other_pos": shared,
+                           "paid_total": str(sum((Decimal(p["amount"]) for p in own), Decimal(0)))}
+    return out

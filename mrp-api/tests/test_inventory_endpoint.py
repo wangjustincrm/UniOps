@@ -255,9 +255,39 @@ async def test_aging_counts_expired_separately_from_nearly_expired(
     r = await client.get("/api/v1/inventory/aging",
                          headers={AUTH: f"Bearer {admin_token}"})
     buckets = {b["key"]: b for b in r.json()["buckets"]}
-    assert buckets["expired"]["lots"] == 2, "a lot expiring today is expired"
-    assert Decimal(buckets["expired"]["qty"]) == Decimal("110")
-    assert buckets["under_30"]["lots"] == 1
+    assert buckets["expired"]["lots"] == 1
+    assert Decimal(buckets["expired"]["qty"]) == Decimal("100")
+    assert buckets["under_30"]["lots"] == 2, "a lot expiring today is still available"
+
+
+@pytest.mark.anyio
+async def test_a_lot_expiring_today_has_the_same_status_on_every_tab(
+    client, db_session, admin_token,
+):
+    """ISS-0397 / FR-STK-02: expiring today still counts as available. Aging
+    said Expired for a lot that Batches and Materials called available."""
+    from app.services.wms_sync.transform import transform_lot
+
+    await _material(db_session, "CR0025", "Lactose")
+    raw = {"warehouseid": "WH01", "sku": "CR0025", "lotnum": "L1", "qty": 10,
+           "lotatt08": "02", "lotatt02": TODAY.isoformat()}
+    status = transform_lot(raw, {"02": "available"}, TODAY)["mapped_status"]
+    await _lot(db_session, "CR0025", "L1", "10", supplier_batch="SB",
+               expiry=TODAY, status=status)
+
+    headers = {AUTH: f"Bearer {admin_token}"}
+    body = (await client.get("/api/v1/inventory/batches", headers=headers)).json()
+    assert body["items"][0]["aging_bucket"] == "under_30"
+    assert body["items"][0]["mapped_status"] == "available"
+    line = body["summary"][0]
+    assert (Decimal(line["available_qty"]), Decimal(line["expired_qty"])) == (10, 0)
+    assert Decimal(line["expiring_soon_qty"]) == Decimal("10")
+
+    buckets = (await client.get("/api/v1/inventory/aging", headers=headers)).json()["buckets"]
+    assert [b["key"] for b in buckets if b["lots"]] == ["under_30"]
+
+    material = (await client.get("/api/v1/inventory/materials", headers=headers)).json()["items"][0]
+    assert (Decimal(material["available"]), Decimal(material["expired_qty"])) == (10, 0)
 
 
 @pytest.mark.anyio
@@ -399,7 +429,7 @@ async def test_lots_can_be_filtered_to_one_aging_band(client, db_session, admin_
     under it shows 91, and nothing reports an error. The three lots below sit
     exactly on the boundaries that were wrong.
     """
-    await _lot(db_session, "CR0025", "TODAY", expiry=TODAY)                      # expired
+    await _lot(db_session, "CR0025", "TODAY", expiry=TODAY)                      # under_30
     await _lot(db_session, "CR0025", "DAY-29", expiry=TODAY + timedelta(days=29))  # under_30
     await _lot(db_session, "CR0025", "DAY-30", expiry=TODAY + timedelta(days=30))  # 30_to_60
     await _lot(db_session, "CR0025", "DAY-60", expiry=TODAY + timedelta(days=60))  # 60_to_90
@@ -409,8 +439,8 @@ async def test_lots_can_be_filtered_to_one_aging_band(client, db_session, admin_
 
     headers = {AUTH: f"Bearer {admin_token}"}
     for band, expected in [
-        ("expired", ["TODAY"]),
-        ("under_30", ["DAY-29"]),
+        ("expired", []),
+        ("under_30", ["DAY-29", "TODAY"]),
         ("30_to_60", ["DAY-30"]),
         ("60_to_90", ["DAY-60"]),
         ("90_to_180", ["DAY-90"]),
@@ -1089,9 +1119,9 @@ async def test_the_expiring_tile_and_the_rows_it_filters_to_are_the_same_set(
     client, db_session, admin_token,
 ):
     """★ The one that matters. Clicking the tile filters with
-    `expiring_after = as_of` and `expiring_before = as_of + N`, and the count on
-    the tile came from `expiry > today AND expiry < today + N`. Both API bounds
-    are exclusive, so the two must agree exactly — including at the boundaries,
+    `expiring_after = as_of - 1` and `expiring_before = as_of + N`, and the count
+    on the tile came from `expiry >= today AND expiry < today + N`. Both API
+    bounds are exclusive, so the two must agree exactly — including at the boundaries,
     which is where every version of this bug has lived on this page.
     """
     await _material(db_session, "CR0025", "Lactose")
@@ -1099,7 +1129,7 @@ async def test_the_expiring_tile_and_the_rows_it_filters_to_are_the_same_set(
                         ("DAY-89", 89), ("DAY-90", 90), ("DAY-91", 91)]:
         await _lot(db_session, "CR0025", label, "10", supplier_batch=label,
                    expiry=TODAY + timedelta(days=days),
-                   status="expired" if days <= 0 else "available")
+                   status="expired" if days < 0 else "available")
 
     headers = {AUTH: f"Bearer {admin_token}"}
     body = (await client.get("/api/v1/inventory/batches", headers=headers)).json()
@@ -1109,14 +1139,14 @@ async def test_the_expiring_tile_and_the_rows_it_filters_to_are_the_same_set(
 
     filtered = (await client.get(
         "/api/v1/inventory/batches",
-        params={"expiring_after": body["as_of"],
+        params={"expiring_after": (TODAY - timedelta(days=1)).isoformat(),
                 "expiring_before": (TODAY + timedelta(days=horizon)).isoformat()},
         headers=headers)).json()
 
     assert line["expiring_soon_batches"] == filtered["total"], "tile and rows must agree"
     assert sorted(i["supplier_batch"] for i in filtered["items"]) == [
-        "DAY-89", "TOMORROW"], "today is expired, day 90 is beyond the horizon"
-    assert Decimal(line["expiring_soon_qty"]) == Decimal("20")
+        "DAY-89", "TODAY", "TOMORROW"], "day 90 is beyond the horizon"
+    assert Decimal(line["expiring_soon_qty"]) == Decimal("30")
 
 
 # ── byproducts filed as finished goods (2026-08-18) ──────────────────────

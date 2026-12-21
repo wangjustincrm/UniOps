@@ -88,7 +88,9 @@ def test_every_rule_card_is_derived_or_pinned_by_a_test_that_exists():
             if name:
                 assert name in _defined_tests(path), f"{where}: no {name} in {file}"
     # Every card was looked at; only the files of unmounted trees were not.
-    assert all("/tests/" in u or u.endswith(".test.ts") for u in unchecked)
+    # A front-end test is .test.ts or .test.tsx (assistant.answer_tables_sort_and_fold
+    # points at packages/shell/src/assistant/table.test.tsx; found 26/11).
+    assert all("/tests/" in u or u.endswith((".test.ts", ".test.tsx")) for u in unchecked), unchecked
 
 
 def test_rule_ids_are_unique_and_areas_match_their_files():
@@ -462,11 +464,14 @@ def test_the_pr_page_offers_withdraw_where_the_engine_allows():
     """withdraw_a_pr: Withdraw is offered only where the engine cancels a PR
     (approval-api _DOC_META['pr']['valid_cancel'] = draft/returned/submitted)."""
     page = _src("epms/src/pages/pr/PrDetailPage.tsx")
-    assert "['draft', 'returned', 'submitted', 'in_review'].includes(pr.status) && !canApprove" in page
+    assert "['draft', 'returned', 'submitted', 'in_review'].includes(pr.status) && !isCurrentApprover" in page
     assert "{['draft', 'returned', 'submitted'].includes(pr.status) && (" in page
     assert "action: 'cancel'" in page
     # …and only to the requester or a System Admin, with a refusal shown (ISS-0156).
-    assert "&& !canApprove && isRequesterOrAdmin" in page
+    assert "&& !isCurrentApprover && isRequesterOrAdmin" in page
+    # "Not the current approver" means not the step holder: the System Admin
+    # bypass on the approval bar must not hide Recall from them (ISS-0156).
+    assert "const isCurrentApprover = hasApproveTask || (!tasksLoaded && !isAdmin && roleMatchesStep)" in page
     assert "pr.created_by === user?.id" in page and "onError: onActionError" in page
 
 
@@ -482,7 +487,9 @@ def test_pr_line_prices_may_be_zero_or_negative():
     with pytest.raises(ValidationError):
         PrLineItemIn(**base, qty=Decimal("0"), unit_price=Decimal("1"))
     page = _src("epms/src/pages/pr/PrCreatePage.tsx")
-    assert "estimatedAmount === 0" in page and "At least one line must have a price" in page
+    # The text lives in linePrice.ts since ISS-0387 (shared by New PR and Edit PR).
+    assert "estimatedAmount === 0" in page and "NO_PRICE_AT_ALL" in page
+    assert "'At least one line must have a price'" in _src("epms/src/components/pr/linePrice.ts")
     # The form keeps a typed 0: `value={item.unitPrice || ''}` emptied the box (ISS-0083).
     lines = _src("epms/src/components/pr/PrLineItems.tsx")
     assert "item.unitPrice || ''" not in lines
@@ -508,8 +515,13 @@ def test_decomposition_factors_are_required_on_submit_only():
 def test_pr_list_filters():
     page = _src("epms/src/pages/pr/PrListPage.tsx")
     for text in ("Search by PR#, title, vendor, budget code", "All Departments",
-                 "{!isRequesterOnly && (", "My Purchase Requisitions", "prepaidFilter"):
+                 "{!isRequesterOnly && (", "['created_by_name', 'Requester']", "prepaidFilter"):
         assert text in page, text
+    # ISS-0360: the page pins nobody to their own PRs — the server's scope
+    # decides (PL-008: Service/Project Owner too).
+    assert "My Purchase Requisitions" not in page
+    assert "created_by: createdByFilter" in page
+    assert "const createdByFilter = requesterFilter !== 'all' ? requesterFilter : undefined" in page
 
 
 def test_a_pr_is_copied_from_the_list():
@@ -906,10 +918,13 @@ def test_non_po_fee_lines_are_paid_but_not_matched():
 
 # ── Agreements ───────────────────────────────────────────────────────────────
 
-def test_nothing_moves_an_agreement_to_expired_or_closed():
-    writes = [f"{p.name}" for p in (EPMS_API / "app").rglob("*.py")
-              if re.search(r"status\s*=\s*['\"]expired['\"]", p.read_text(encoding="utf-8"))]
-    assert not writes, writes
+def test_only_the_daily_sweep_moves_an_agreement_to_expired():
+    """agreement.yaml active_is_not_in_force: the status flips once a day in
+    tasks/agreement_overdue.py and nowhere else — if another writer appears,
+    the guide's account of when Expired shows up is no longer the whole story."""
+    writes = sorted(p.name for p in (EPMS_API / "app").rglob("*.py")
+                    if re.search(r"status\s*=\s*['\"]expired['\"]", p.read_text(encoding="utf-8")))
+    assert writes == ["agreement_overdue.py"], writes
 
 
 async def test_agreement_periods_are_queryable(test_engine, admin_client):
@@ -1087,6 +1102,10 @@ def test_report_types_are_the_routers():
 def test_vendor_pickers_list_active_vendors_only():
     for page in ("pr/PrCreatePage.tsx", "po/PoCreatePage.tsx", "agreements/AgreementCreatePage.tsx"):
         assert "active_only: true" in _src(f"epms/src/pages/{page}"), page
+    # PO-006 / VND-002 on the server for POs (ISS-0267).
+    from app.api.v1 import po
+    for fn in (po.create_po, po.update_po, po.po_action):
+        assert "_refuse_inactive_vendor(" in inspect.getsource(fn), fn.__name__
 
 
 def test_vendor_edits_leave_no_history():

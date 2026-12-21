@@ -1,14 +1,14 @@
 import { useState, type ChangeEvent } from 'react'
-import { Plus, Pencil, Loader2 } from 'lucide-react'
+import { Plus, Pencil } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useDepartments } from '@/hooks/useDepartments'
 import { useCostCenters } from '@/hooks/useCostCenters'
 import { useVendors } from '@/hooks/useVendors'
-import { useFreightCarriersAll, useSaveCarrier } from '@/hooks/useFreight'
+import { useFreightCarriersAll, useFreightSettings, useSaveCarrier, useSaveFreightSettings } from '@/hooks/useFreight'
 import type { FreightCarrier } from '@/services/freight'
-import { CostCenterSelect, Modal, SELECT_CLS, TH_CLS, errorMessage } from './freightUi'
-import { SortTh, useSortableRows } from '@uniops/shell'
+import { CostCenterSelect } from './freightUi'
+import { SortTh, useSortableRows, Checkbox, Modal, Select, TBody, THead, Table, Td, Th, Tr, Card, LoadingState, Spinner, errorText } from '@uniops/shell'
 
 /** Couriers paid through Freight. Doubles as the whitelist: only a vendor set
  *  up here can be paid by a Freight PA (design §1.1). epms.freight.admin only. */
@@ -33,9 +33,10 @@ export function CarriersTab() {
   })
 
   return (
-    <div className="rounded-xl border border-neutral-200 bg-white shadow-sm">
-      <div className="flex items-center justify-between gap-3 border-b border-neutral-100 px-5 py-4">
-        <p className="text-sm text-neutral-500">
+    <div className="flex flex-col gap-4">
+    <Card>
+      <div className="flex items-center justify-between gap-3 border-b border-line-subtle px-5 py-4">
+        <p className="text-sm text-fg-muted">
           Only these vendors can be paid by a Freight PA. Charges without a tracking number
           (pickups, late fees) go to the carrier&apos;s default cost center.
         </p>
@@ -44,43 +45,44 @@ export function CarriersTab() {
         </Button>
       </div>
       {isLoading ? (
-        <div className="flex justify-center py-12"><Loader2 className="h-5 w-5 animate-spin text-neutral-300" /></div>
+        <LoadingState className="py-12" />
       ) : carriers.length === 0 ? (
-        <p className="py-12 text-center text-sm text-neutral-400">No carriers yet. Add UPS, FedEx, Purolator…</p>
+        <p className="py-12 text-center text-sm text-fg-muted">No carriers yet. Add UPS, FedEx, Purolator…</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-neutral-50">
-              <tr>
-                <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className={TH_CLS} />
-                <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} className={TH_CLS} />
-                <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className={TH_CLS} />
-                <SortTh label="Tracking pattern" sortKey="tracking_pattern" sort={sort} onSort={onSort} className={TH_CLS} />
-                <SortTh label="Default cost center" sortKey="default_cost_center" sort={sort} onSort={onSort} className={TH_CLS} />
-                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className={TH_CLS} />
-                <th className={TH_CLS} />
-              </tr>
-            </thead>
-            <tbody>
+          {/* ISS-0322: scrolls sideways only on a narrow window; Edit stays pinned */}
+          <Table fit>
+            <THead>
+              <Tr>
+                <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} />
+                <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} />
+                <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} />
+                <SortTh label="Tracking pattern" sortKey="tracking_pattern" sort={sort} onSort={onSort} />
+                <SortTh label="Default cost center" sortKey="default_cost_center" sort={sort} onSort={onSort} />
+                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} />
+                <Th pin="end" />
+              </Tr>
+            </THead>
+            <TBody>
               {carriers.map((c) => (
-                <tr key={c.id} className="border-t border-neutral-100">
-                  <td className="px-3 py-2.5 font-medium text-neutral-900">{c.code}</td>
-                  <td className="px-3 py-2.5">{c.name}</td>
-                  <td className="px-3 py-2.5 text-neutral-600">{c.vendor_name ?? '—'}</td>
-                  <td className="px-3 py-2.5 font-mono text-xs text-neutral-600">{c.tracking_pattern ?? '—'}</td>
-                  <td className="px-3 py-2.5 text-neutral-600">{ccLabel(c.default_cost_center_id)}</td>
-                  <td className="px-3 py-2.5">
-                    <span className={c.is_active ? 'text-success-700' : 'text-neutral-400'}>{c.is_active ? 'Active' : 'Inactive'}</span>
-                  </td>
-                  <td className="px-3 py-2.5 text-right">
-                    <button onClick={() => setEditing(c)} className="inline-flex items-center gap-1 text-xs text-primary-600 hover:text-primary-800">
+                <Tr key={c.id}>
+                  <Td className="font-medium text-fg">{c.code}</Td>
+                  <Td>{c.name}</Td>
+                  <Td className="text-fg-secondary">{c.vendor_name ?? '—'}</Td>
+                  <Td className="font-mono text-xs text-fg-secondary">{c.tracking_pattern ?? '—'}</Td>
+                  <Td className="text-fg-secondary">{ccLabel(c.default_cost_center_id)}</Td>
+                  <Td>
+                    <span className={c.is_active ? 'text-success-fg' : 'text-fg-muted'}>{c.is_active ? 'Active' : 'Inactive'}</span>
+                  </Td>
+                  <Td align="right" pin="end">
+                    <Button variant="link" onClick={() => setEditing(c)} className="text-xs">
                       <Pencil className="h-3.5 w-3.5" /> Edit
-                    </button>
-                  </td>
-                </tr>
+                    </Button>
+                  </Td>
+                </Tr>
               ))}
-            </tbody>
-          </table>
+            </TBody>
+          </Table>
         </div>
       )}
       {editing && (
@@ -91,7 +93,47 @@ export function CarriersTab() {
           onClose={() => setEditing(null)}
         />
       )}
+    </Card>
+    <ProjectFreightSetting costCenters={costCenters} departments={departments} />
     </div>
+  )
+}
+
+/** The cost center pre-filled on a courier invoice line that bills a
+ *  "Project related" shipment (FRT-019); the matcher confirms or changes it. */
+function ProjectFreightSetting({ costCenters, departments }: {
+  costCenters: Parameters<typeof CostCenterSelect>[0]['costCenters']
+  departments: Parameters<typeof CostCenterSelect>[0]['departments']
+}) {
+  const { data: settings, isPending } = useFreightSettings()
+  const save = useSaveFreightSettings()
+  const [error, setError] = useState<string | null>(null)
+  const change = (id: string) => {
+    if (save.isPending) return
+    setError(null)
+    save.mutate(id || null, { onError: (e) => setError(errorText(e, 'Could not save the setting', (e) => e instanceof Error)) })
+  }
+  return (
+    <Card className="px-5 py-4">
+      <h3 className="text-sm font-semibold text-fg">Project freight</h3>
+      <p className="mt-0.5 text-xs text-fg-muted">
+        A shipment registered as <em>Project related</em> has no cost center. When the carrier&apos;s invoice is
+        matched, its line is pre-filled with this cost center and the person matching confirms or changes it.
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <label className="text-xs font-medium text-fg-secondary">Default cost center</label>
+        {isPending ? <Spinner className="text-fg-faint" /> : (
+          <CostCenterSelect
+            value={settings?.project_cost_center_id ?? ''} onChange={change}
+            costCenters={costCenters} departments={departments}
+            disabled={save.isPending} placeholder="None — the matcher picks one"
+            className="min-w-72"
+          />
+        )}
+        {save.isPending && <span className="text-xs text-fg-muted">Saving…</span>}
+      </div>
+      {error && <p className="mt-2 text-xs text-danger-fg">{error}</p>}
+    </Card>
   )
 }
 
@@ -125,58 +167,60 @@ function CarrierDialog({ carrier, costCenters, departments, onClose }: {
       } })
       onClose()
     } catch (e) {
-      setError(errorMessage(e, 'Could not save the carrier'))
+      setError(errorText(e, 'Could not save the carrier', (e) => e instanceof Error))
     }
   }
 
   return (
-    <Modal title={isEdit ? `Edit ${carrier!.name}` : 'Add Carrier'} subtitle="A courier paid through Freight" onClose={onClose}>
+    // A form: closes by its buttons only, no backdrop, no Escape (ISS-0348).
+    <Modal open onClose={onClose} title={isEdit ? `Edit ${carrier!.name}` : 'Add Carrier'} description="A courier paid through Freight"
+      closeOnEscape={false} size="full" className="max-w-lg"
+      footer={<>
+        <Button type="button" variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="sm" onClick={submit} disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</Button>
+      </>}>
       <div className="flex flex-col gap-4">
         {!isEdit && (
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">Vendor *</label>
+            <label className="text-xs font-medium text-fg-secondary">Vendor *</label>
             <Input value={vendorSearch} placeholder="Search vendor name…"
               onChange={(e: ChangeEvent<HTMLInputElement>) => setVendorSearch(e.target.value)} />
-            <select value={vendorId} onChange={(e) => setVendorId(e.target.value)} className={SELECT_CLS}>
+            <Select value={vendorId} onChange={(e) => setVendorId(e.target.value)}>
               <option value="">Select vendor…</option>
               {(vendors?.items ?? []).slice(0, 200).map((v) => <option key={v.id} value={v.id}>{v.name} ({v.code})</option>)}
-            </select>
+            </Select>
           </div>
         )}
         <div className="grid grid-cols-2 gap-3">
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">Code *</label>
+            <label className="text-xs font-medium text-fg-secondary">Code *</label>
             <Input value={code} disabled={isEdit} placeholder="UPS"
               onChange={(e: ChangeEvent<HTMLInputElement>) => setCode(e.target.value)} />
           </div>
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">Name *</label>
+            <label className="text-xs font-medium text-fg-secondary">Name *</label>
             <Input value={name} placeholder="UPS"
               onChange={(e: ChangeEvent<HTMLInputElement>) => setName(e.target.value)} />
           </div>
         </div>
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium text-neutral-700">Tracking number pattern</label>
+          <label className="text-xs font-medium text-fg-secondary">Tracking number pattern</label>
           <Input value={pattern} className="font-mono" placeholder="e.g. 1Z[0-9A-Z]{16} (optional)"
             onChange={(e: ChangeEvent<HTMLInputElement>) => setPattern(e.target.value)} />
-          <p className="text-xs text-neutral-400">A regular expression. Tracking numbers that do not match are refused when registered.</p>
+          <p className="text-xs text-fg-muted">A regular expression. Tracking numbers that do not match are refused when registered.</p>
         </div>
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium text-neutral-700">Default cost center</label>
+          <label className="text-xs font-medium text-fg-secondary">Default cost center</label>
           <CostCenterSelect value={defaultCc} onChange={setDefaultCc} costCenters={costCenters}
             departments={departments} placeholder="None — assign by hand" />
-          <p className="text-xs text-neutral-400">For pickups and fees that have no tracking number.</p>
+          <p className="text-xs text-fg-muted">For pickups and fees that have no tracking number.</p>
         </div>
         {isEdit && (
-          <label className="flex items-center gap-2 text-sm text-neutral-700">
-            <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Active
+          <label className="flex items-center gap-2 text-sm text-fg-secondary">
+            <Checkbox checked={active} onChange={(e) => setActive(e.target.checked)} /> Active
           </label>
         )}
-        {error && <p className="rounded-lg bg-danger-50 px-3 py-2 text-sm text-danger-700">{error}</p>}
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
-          <Button size="sm" onClick={submit} disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</Button>
-        </div>
+        {error && <p className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-fg">{error}</p>}
       </div>
     </Modal>
   )

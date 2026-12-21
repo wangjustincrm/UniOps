@@ -11,7 +11,12 @@ from app.core.access_scope import build_scope, is_agreement_visible
 from app.core.authz import require_permission
 from app.core.config import settings
 from app.core.deps import BearerToken, SessionDep
-from app.crud.agreement import get_by_id as get_agreement
+from app.crud.agreement import (
+    DEPOSIT_EVENT_ATTACHMENT_ADDED,
+    DEPOSIT_EVENT_ATTACHMENT_REMOVED,
+    get_by_id as get_agreement,
+    record_deposit_event,
+)
 from app.models.agreement_attachment import AgreementAttachment
 from app.services.attachment_helper import delete_from_file_server, proxy_download, upload_to_file_server
 
@@ -82,6 +87,9 @@ async def upload_attachment(
         storage_key=storage_key,
     )
     db.add(att)
+    # Deposit agreement: its attachments are the deposit's evidence, so who
+    # added which file shows in Audit History (ISS-0276).
+    await record_deposit_event(db, agr, DEPOSIT_EVENT_ATTACHMENT_ADDED, user, att.filename)
     await db.flush()
     await db.refresh(att)
     return _meta(att)
@@ -127,6 +135,25 @@ async def delete_attachment(
     att = result.scalar_one_or_none()
     if att is None:
         raise HTTPException(status_code=404, detail="Attachment not found")
+    # A deposit agreement past draft must keep at least one attachment — the
+    # submit gate (agreements.py) and the deposit PA rely on it.
+    agr = await get_agreement(db, agreement_id)
+    if (agr is not None and agr.agreement_type == "deposit"
+            and agr.status not in ("draft", "returned", "cancelled")):
+        others = (await db.execute(
+            select(AgreementAttachment.id).where(
+                AgreementAttachment.agreement_id == agreement_id,
+                AgreementAttachment.id != att_id,
+            ).limit(1)
+        )).first()
+        if others is None:
+            raise HTTPException(
+                status_code=409,
+                detail="This is the deposit agreement's only attachment — the deposit's "
+                       "evidence. Upload the replacement first, then remove this one.",
+            )
+    if agr is not None:
+        await record_deposit_event(db, agr, DEPOSIT_EVENT_ATTACHMENT_REMOVED, user, att.filename)
     if att.storage_key:
         await delete_from_file_server(att.storage_key, token)
     await db.delete(att)

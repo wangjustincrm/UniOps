@@ -7,22 +7,19 @@
 // treats as a nice-to-have freshness indicator, not the page's core value.
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { RefreshCw, Loader2, ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react'
-import { Button } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { RefreshCw, ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react'
+import { Button, Card, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { ApiError, isApiError } from '@/lib/api'
 import { cn, formatDateTime } from '@/lib/utils'
 import { bomApi, NC_NOT_CONFIGURED_DETAIL, type BomSyncStats } from './bomApi'
-import type { useToasts } from '@/hooks/useToasts'
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
 
 function hoursAgo(iso: string): number {
   return (Date.now() - new Date(iso).getTime()) / 3_600_000
 }
 
-export function SyncSection({ canSync, toasts }: { canSync: boolean; toasts: ReturnType<typeof useToasts> }) {
+export function SyncSection({ canSync }: { canSync: boolean }) {
+  // The sync result shows under the Sync button and stays until closed (UI-MSG-001).
+  const msgs = useActionMessages()
   const queryClient = useQueryClient()
   const [syncing, setSyncing] = useState(false)
   const [result, setResult] = useState<BomSyncStats | null>(null)
@@ -48,21 +45,21 @@ export function SyncSection({ canSync, toasts }: { canSync: boolean; toasts: Ret
       const stats = await bomApi.sync()
       setResult(stats)
       setDetailOpen(true)
-      // warnings/skipped are surfaced in the toast headline itself, not just
+      // warnings/skipped are surfaced in the result message itself, not just
       // buried in the expandable panel — "must be visible" per the brief.
       const parts = [`${stats.boms} BOMs, ${stats.lines} lines, ${stats.substitutes} substitutes synced`]
       if (stats.warnings > 0) parts.push(`${stats.warnings} warning(s)`)
       if (stats.skipped > 0) parts.push(`${stats.skipped} skipped`)
-      toasts.success(parts.join(' — ') + '.')
+      msgs.success(parts.join(' — ') + '.')
       await queryClient.invalidateQueries({ queryKey: ['bom-sync-state'] })
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
-        toasts.error('Another sync is already running — try again shortly.')
+        msgs.error('Another sync is already running — try again shortly.')
       } else if (err instanceof ApiError && err.status === 503) {
-        toasts.error('NC connection is not configured — cannot sync.')
+        msgs.error('NC connection is not configured — cannot sync.')
         await queryClient.invalidateQueries({ queryKey: ['bom-sync-state'] })
       } else {
-        toasts.error(errMsg(err, 'Sync failed — please retry.'))
+        msgs.error(errorText(err, 'Sync failed — please retry.', isApiError))
       }
     } finally {
       setSyncing(false)
@@ -76,7 +73,7 @@ export function SyncSection({ canSync, toasts }: { canSync: boolean; toasts: Ret
     <div className="flex flex-col items-end gap-1">
       <div className="flex items-center gap-2">
         {!stateQuery.isError && (
-          <span className={cn('text-xs', stale ? 'font-medium text-amber-700' : 'text-neutral-500')}>
+          <span className={cn('text-xs', stale ? 'font-medium text-warning-fg' : 'text-fg-muted')}>
             {lastSuccess
               ? `Last synced: ${formatDateTime(lastSuccess)} (${Math.round(hoursAgo(lastSuccess))}h ago)`
               : 'Never synced'}
@@ -90,30 +87,33 @@ export function SyncSection({ canSync, toasts }: { canSync: boolean; toasts: Ret
             onClick={handleSync}
             disabled={syncing || ncLikelyNotConfigured}
             title={ncLikelyNotConfigured ? 'NC connection not configured — the last sync attempt failed for this reason.' : undefined}
+            loading={syncing}
+            icon={<RefreshCw className="h-3.5 w-3.5" />}
           >
-            {syncing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
             {syncing ? 'Syncing from NC…' : 'Sync from NC'}
           </Button>
         )}
       </div>
 
+      <ActionMessages {...msgs.props} className="w-full max-w-sm" />
+
       {canSync && ncLikelyNotConfigured && !syncing && (
-        <p className="text-xs text-amber-700">NC connection not configured.</p>
+        <p className="text-xs text-warning-fg">NC connection not configured.</p>
       )}
 
       {canSync && result && (
-        <div className="mt-1 w-full max-w-sm rounded-md border border-neutral-200 bg-white text-xs shadow-sm">
-          <button
+        <Card inset className="mt-1 w-full max-w-sm text-xs">
+          <Button variant="subtle" size="xs"
             type="button"
             onClick={() => setDetailOpen((v) => !v)}
-            className="flex w-full items-center justify-between px-3 py-1.5 font-medium text-neutral-700 hover:bg-neutral-50"
+            className="w-full justify-between"
             aria-expanded={detailOpen}
           >
             Last sync result
             {detailOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-          </button>
+          </Button>
           {detailOpen && (
-            <div className="border-t border-neutral-100 px-3 py-2">
+            <div className="border-t border-line-subtle px-3 py-2">
               <dl className="grid grid-cols-2 gap-x-3 gap-y-1">
                 <Stat label="BOMs" value={result.boms} />
                 <Stat label="Lines" value={result.lines} />
@@ -123,7 +123,7 @@ export function SyncSection({ canSync, toasts }: { canSync: boolean; toasts: Ret
                 <Stat label="Warnings" value={result.warnings} warn={result.warnings > 0} />
               </dl>
               {result.tombstone_skipped.length > 0 && (
-                <p className="mt-2 flex items-start gap-1 text-amber-700">
+                <p className="mt-2 flex items-start gap-1 text-warning-fg">
                   <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
                   Tombstone skipped for: {result.tombstone_skipped.join(', ')} (resolved set came back empty this run —
                   existing rows were kept rather than risking a wipe).
@@ -131,7 +131,7 @@ export function SyncSection({ canSync, toasts }: { canSync: boolean; toasts: Ret
               )}
             </div>
           )}
-        </div>
+        </Card>
       )}
     </div>
   )
@@ -140,8 +140,8 @@ export function SyncSection({ canSync, toasts }: { canSync: boolean; toasts: Ret
 function Stat({ label, value, warn }: { label: string; value: number; warn?: boolean }) {
   return (
     <>
-      <dt className="text-neutral-500">{label}</dt>
-      <dd className={cn('text-right font-semibold tabular-nums', warn ? 'text-amber-700' : 'text-neutral-900')}>{value}</dd>
+      <dt className="text-fg-muted">{label}</dt>
+      <dd className={cn('text-right font-semibold tabular-nums', warn ? 'text-warning-fg' : 'text-fg')}>{value}</dd>
     </>
   )
 }

@@ -156,7 +156,7 @@ async def test_the_open_view_over_http_filter_sort_and_count(api):
         shopify_order(3, 9303, cancelled_at="2026-10-29T12:00:00+00:00")]
     await api.env.pull()
     meta = (await api.get("/api/v1/orders/meta", headers=READER)).json()
-    [f] = meta["views"][0]["state"]["filters"]
+    f, _amazon = meta["views"][0]["state"]["filters"]  # the second leaves Amazon's orders to Open Amazon (test_views.py)
     assert meta["views"][0]["key"] == "open" and f["op"] in next(x for x in meta["fields"] if x["name"] == "order_status")["operators"]
     r = await api.get("/api/v1/orders", params={"filter": f"{f['field']}:{f['op']}:{'|'.join(f['value'])}", "sort": "-order_status"}, headers=READER)
     assert r.status_code == 200, r.text

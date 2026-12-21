@@ -20,7 +20,9 @@ export type InvoiceStatus =
   | 'exception'
   | 'match_review'
   | 'approved'
+  | 'partially_paid'
   | 'paid'
+  | 'cancelled'
 
 // Task 8: one claimed receipt as returned on InvoiceResponse.claimed_receipts
 // (Task 5, backend-only until now) — mirrors ClaimedReceipt in
@@ -372,6 +374,11 @@ export const invoiceService = {
 
   unmatchDirect: (id: string, reason: string) =>
     api.post<ApiInvoice>(`/invoices/${id}/unmatch-direct`, { reason }),
+
+  // Agreement route reversal (AP only, refused while a live PA lists it):
+  // releases the claimed billing period / milestone / receipts back to the agreement.
+  unmatchAgreement: (id: string, reason: string) =>
+    api.post<ApiInvoice>(`/invoices/${id}/unmatch-agreement`, { reason }),
 
   // Candidate POs for allocation (same vendor, open statuses) — authorized by
   // the invoice's match rights, NOT the caller's general PO scope, so task

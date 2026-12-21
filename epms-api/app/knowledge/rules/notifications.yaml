@@ -15,12 +15,12 @@ rules:
       - '\b(?:remind|chase|nudge)(?:ing)?\s+(?:an?\s+|the\s+|my\s+)?approver'
     says:
       en: >
-        Use Send reminder: on {documents} waiting for approval, the Approval
-        Timeline on the document's page shows a Send reminder button under the
+        Use "Send reminder": on {documents} waiting for approval, the Approval
+        Timeline on the document's page shows a "Send reminder" button under the
         current step. It emails the current approver(s) at once — including
         anyone covering for them — and can be pressed once every {hours} hours
         per approval step; a second press inside that time is refused. Payment
-        applications have no Send reminder.
+        applications have no "Send reminder".
       zh: >
         用 Send reminder（发送提醒）：等待审批的{documents_zh}，在单据页面的审批时间线
         （Approval Timeline）上、当前步骤下方有 Send reminder 按钮。点击后立即给当前审批人
@@ -31,11 +31,11 @@ rules:
       - 我能连续催审批人两次吗？PA 能催办吗？
       - how do I chase an approver
     answer: >
-      On {documents} waiting for approval, the Approval Timeline shows Send
-      reminder under the current step. It emails the current approver(s) at
+      On {documents} waiting for approval, the Approval Timeline shows "Send
+      reminder" under the current step. It emails the current approver(s) at
       once — including whoever is covering for them — and can be used once
       every {hours} hours per approval step; a second press inside that time
-      is refused. Payment applications have no Send reminder.
+      is refused. Payment applications have no "Send reminder".
     provenance: derived
     derive: reminder_rules
     enforced_in: "epms-api app/services/manual_reminder.py COOLDOWN_HOURS / APPROVAL_TASK_TYPES; app/api/v1/pr.py and po.py /remind (none on pa)"
@@ -84,9 +84,10 @@ rules:
       - PA 批准后申请人会收到通知吗？
       - am I told when my PA is approved
     answer: >
-      Yes, unless an admin has switched it off: Portal → Admin → Notification
-      Settings → PA Approved — Notify Requester (on by default). When on, the
-      person who raised the PA gets one email once it is fully approved
+      Whether the requester is emailed when a PA is approved is set in Portal →
+      Admin → Notification Settings → PA Approved — Notify Requester (on by
+      default). When on, the person who raised the PA gets one email once it is
+      fully approved
       (information only — no task; paying it is the Payment Officer's). It is
       currently {pa_approved}.
       Their own channel choice in My Profile still applies.
@@ -103,8 +104,8 @@ rules:
       - 协议逾期提醒能关掉吗？
       - can the agreement overdue reminder be switched off
     answer: >
-      Yes: Portal → Admin → Notification Settings → Agreement Overdue Reminder
-      (on by default). When a billing period of a purchase agreement is
+      The agreement overdue reminder can be switched off in Portal → Admin →
+      Notification Settings → Agreement Overdue Reminder (on by default). When a billing period of a purchase agreement is
       overdue with no invoice, the agreement owner gets a Chase Invoice task
       and an email; switching it off stops both, though the period is still
       marked overdue. It is currently {agreement_overdue}.
@@ -135,9 +136,9 @@ rules:
       - 能在邮件里修改通知模板吗？
       - can I edit the notification email templates
     answer: >
-      No. The notification email templates are the system's defaults; no
+      The notification email templates are the system's defaults; no
       admin screen edits them. (What can be set is the email to suppliers
-      for purchase orders, in EPMS Admin → Email Settings.)
+      for purchase orders, in EPMS → Admin → Email Settings.)
     enforced_in: "epms/src/pages/admin/AdminPanel.tsx (notifications section → MovedToPortal; template editor never rendered); portal has no email_templates editor"
     provenance: not_built
     test:
@@ -148,7 +149,7 @@ rules:
       - PR 被退回的邮件里有退回意见吗？
       - does the returned PR email say who returned it
     answer: >
-      Yes. When a purchase request is returned for revision, the requester's
+      When a purchase request is returned for revision, the requester's
       email names who returned it and quotes their comment (the comment is
       required to return), with a link to open and edit the PR. A returned
       PO sign-off email quotes the comment the same way.

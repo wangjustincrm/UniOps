@@ -17,12 +17,13 @@
  */
 import { type ReactNode, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronRight, Download, Loader2 } from 'lucide-react'
+import { ChevronRight, Download } from 'lucide-react'
 import { financeApi, financeDownload } from '@/lib/api'
-import { cn, currentMonthISO } from '@/lib/utils'
+import { cn, currentMonthISO, formatAmount } from '@/lib/utils'
 import { UnallocatedLinesModal } from './UnallocatedLinesModal'
 import { JvDetailModal } from './JvDetailModal'
 
+import { Button, Checkbox, MenuItem, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Badge, Card, LoadingState, Spinner } from '@uniops/shell'
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
                 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -56,10 +57,11 @@ interface Rollup {
   }
 }
 
+// Book currency, whole dollars: "CA$1,234" (ISS-0307).
 function money(v: string | null) {
   if (v === null) return '—'
   const n = Number(v)
-  return n ? n.toLocaleString(undefined, { maximumFractionDigits: 0 }) : '—'
+  return n ? formatAmount(n, 'CAD', { decimals: 0 }) : '—'
 }
 function pct(v: string | null) {
   // null means the denominator was zero. "0%" would read as "on budget" for a
@@ -79,7 +81,6 @@ function presetRange(preset: Preset, now: number): [number, number] {
   return [1, now]
 }
 
-const selectCls = 'h-9 rounded-lg border border-neutral-300 bg-white px-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600'
 
 export function BudgetActualRollup({ fiscalYear, onFiscalYearChange, window: win,
                                     onWindowChange, scope, onScopeChange,
@@ -147,75 +148,73 @@ export function BudgetActualRollup({ fiscalYear, onFiscalYearChange, window: win
   const windowLabel = from === to ? MONTHS[from - 1] : `${MONTHS[from - 1]}–${MONTHS[to - 1]}`
 
   return (
-    <div className="mb-6 rounded-lg border border-neutral-200 bg-white">
+    <Card inset className="mb-6">
       {/* controls */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-neutral-100 px-3 py-2.5">
-        <select value={fiscalYear} onChange={(e) => onFiscalYearChange(Number(e.target.value))}
-                className={selectCls}>
+      <div className="flex flex-wrap items-center gap-2 border-b border-line-subtle px-3 py-2.5">
+        <Select value={fiscalYear} onChange={(e) => onFiscalYearChange(Number(e.target.value))}
+               >
           {years.map((y) => <option key={y} value={y}>FY {y}</option>)}
-        </select>
-        <div className="flex rounded-lg border border-neutral-300 p-0.5">
+        </Select>
+        <div className="flex rounded-lg border border-line-strong p-0.5">
           {([['month', 'Month'], ['quarter', 'Quarter'], ['ytd', 'YTD'],
              ['custom', 'Custom']] as [Preset, string][]).map(([p, label]) => (
-            <button key={p} onClick={() => choosePreset(p)}
-                    className={cn('rounded-md px-2.5 py-1 text-xs font-medium',
-                      'cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600',
-                      preset === p ? 'bg-primary-600 text-white shadow-sm' : 'text-neutral-600 hover:bg-neutral-100')}>
+            <Button key={p} onClick={() => choosePreset(p)}
+                    variant={preset === p ? 'primary' : 'subtle'} size="xs" aria-pressed={preset === p}>
               {label}
-            </button>
+            </Button>
           ))}
         </div>
         {preset === 'custom' && (
           <span className="flex items-center gap-1">
-            <select value={custom[0]} className={selectCls}
+            <Select value={custom[0]}
                     onChange={(e) => {
                       const next: [number, number] = [Number(e.target.value), custom[1]]
                       setCustom(next); applyWindow(next)
                     }}>
               {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
-            </select>
-            <span className="text-xs text-neutral-400">to</span>
-            <select value={custom[1]} className={selectCls}
+            </Select>
+            <span className="text-xs text-fg-muted">to</span>
+            <Select value={custom[1]}
                     onChange={(e) => {
                       const next: [number, number] = [custom[0], Number(e.target.value)]
                       setCustom(next); applyWindow(next)
                     }}>
               {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
-            </select>
+            </Select>
           </span>
         )}
         {/* NC counts a voucher once it is tallied (记账); a month still being
             closed reads nearly empty without this. Same toggle as Account
             Balance's, same rule (finance-api fiscal.status_filter). */}
-        <label className="ml-2 inline-flex cursor-pointer select-none items-center gap-1.5 text-xs text-neutral-700"
+        <label className="ml-2 inline-flex cursor-pointer select-none items-center gap-1.5 text-xs text-fg-secondary"
                title="Also count vouchers entered in NC but not yet tallied (记账). Discarded or deleted vouchers never count.">
-          <input type="checkbox" checked={includeUnposted}
+          <Checkbox checked={includeUnposted}
                  onChange={(e) => onIncludeUnpostedChange(e.target.checked)}
-                 className="h-3.5 w-3.5 cursor-pointer rounded border-neutral-300 accent-primary-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600" />
+                 className="h-3.5 w-3.5" />
           Include unposted vouchers
         </label>
-        <span className="ml-auto text-xs text-neutral-400">
-          {isFetching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : `${windowLabel} ${fiscalYear}`}
+        <span className="ml-auto text-xs text-fg-muted">
+          {isFetching ? <Spinner className="h-3.5 w-3.5" /> : `${windowLabel} ${fiscalYear}`}
         </span>
       </div>
       {includeUnposted && (
-        <p className="border-b border-amber-100 bg-amber-50 px-4 py-1.5 text-xs text-amber-800">
+        <p className="border-b border-warning-line bg-warning-soft px-4 py-1.5 text-xs text-warning-fg">
           Actual includes vouchers not yet tallied in NC — these figures can still change until the month is closed.
         </p>
       )}
 
       {!data ? (
-        <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-neutral-400" /></div>
+        <LoadingState className="py-10" />
       ) : (
         <>
           {/* company — clicking the header resets the composition to everything */}
-          <button onClick={() => onScopeChange({ kind: 'company', key: '', label: 'All cost centres' })}
-                  className={cn('w-full cursor-pointer border-b border-neutral-100 px-4 py-2 text-left text-xs transition-colors',
-                    scope?.kind === 'company' ? 'bg-primary-50/70 font-medium text-primary-800'
-                                              : 'text-neutral-500 hover:bg-neutral-50')}>
+          <MenuItem active={scope?.kind === 'company'} aria-pressed={scope?.kind === 'company'}
+                  onClick={() => onScopeChange({ kind: 'company', key: '', label: 'All cost centres' })}
+                  className={cn('border-b border-line-subtle px-4 py-2 text-xs',
+                    scope?.kind === 'company' ? 'font-medium text-accent-fg' : 'text-fg-muted')}>
             Whole company — click for its composition
-          </button>
-          <div className="grid grid-cols-2 gap-px bg-neutral-100 lg:grid-cols-4">
+          </MenuItem>
+          <div className="grid grid-cols-2 gap-px bg-surface-sunken lg:grid-cols-4">
             {[
               { label: `Plan ${windowLabel}`, v: data.company.plan_period },
               { label: `Actual ${windowLabel}`, v: data.company.actual_period },
@@ -225,35 +224,33 @@ export function BudgetActualRollup({ fiscalYear, onFiscalYearChange, window: win
               { label: 'Full-year plan', v: data.company.plan_full_year,
                 sub: `${pct(data.company.consumed_pct)} consumed` },
             ].map((c) => (
-              <div key={c.label} className="bg-white px-4 py-3.5">
-                <p className="text-[11px] font-medium uppercase tracking-wide text-neutral-500">{c.label}</p>
+              <div key={c.label} className="bg-surface px-4 py-3.5">
+                <p className="text-2xs font-medium text-fg-muted">{c.label}</p>
                 <p className={cn('mt-1 font-mono text-xl font-semibold tabular-nums tracking-tight',
-                  c.bad ? 'text-danger-600' : 'text-neutral-900')}>{money(c.v)}</p>
-                {c.sub && <p className="mt-0.5 text-xs text-neutral-400">{c.sub}</p>}
+                  c.bad ? 'text-danger-fg' : 'text-fg')}>{money(c.v)}</p>
+                {c.sub && <p className="mt-0.5 text-xs text-fg-muted">{c.sub}</p>}
               </div>
             ))}
           </div>
 
           {/* tree */}
-          <div className="flex items-center gap-1 border-t border-neutral-100 px-3 py-2">
+          <div className="flex items-center gap-1 border-t border-line-subtle px-3 py-2">
             {([['centre', 'By expense centre'], ['department', 'By department']] as const)
               .map(([t, label]) => (
-                <button key={t} onClick={() => { setTab(t); setOpen(new Set()) }}
-                        className={cn('rounded-md px-2.5 py-1 text-xs font-medium',
-                          'cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600',
-                          tab === t ? 'bg-neutral-900 text-white' : 'text-neutral-500 hover:bg-neutral-100')}>
+                <Button key={t} onClick={() => { setTab(t); setOpen(new Set()) }}
+                        variant={tab === t ? 'primary' : 'subtle'} size="xs" aria-pressed={tab === t}>
                   {label}
-                </button>
+                </Button>
               ))}
-            <span className="ml-2 text-xs text-neutral-400">
+            <span className="ml-2 text-xs text-fg-muted">
               Same cost centres, two ways in
             </span>
 
             {multiMonth && (
-              <label className="ml-auto inline-flex cursor-pointer select-none items-center gap-1.5 text-xs text-neutral-700">
-                <input type="checkbox" checked={expandMonths}
+              <label className="ml-auto inline-flex cursor-pointer select-none items-center gap-1.5 text-xs text-fg-secondary">
+                <Checkbox checked={expandMonths}
                        onChange={(e) => setExpandMonths(e.target.checked)}
-                       className="h-3.5 w-3.5 cursor-pointer rounded border-neutral-300 accent-primary-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600" />
+                       className="h-3.5 w-3.5" />
                 Expand by months
               </label>
             )}
@@ -261,7 +258,7 @@ export function BudgetActualRollup({ fiscalYear, onFiscalYearChange, window: win
             {/* Exports whichever grouping is on screen, fully expanded — a
                 collapsed row is a convenience on a page and missing data in a
                 spreadsheet. */}
-            <button
+            <Button variant="secondary" size="sm"
               onClick={async () => {
                 setExporting(true); setExportError(null)
                 try {
@@ -276,45 +273,37 @@ export function BudgetActualRollup({ fiscalYear, onFiscalYearChange, window: win
                 } finally { setExporting(false) }
               }}
               disabled={exporting || !data}
-              className={cn(
-                'inline-flex cursor-pointer items-center gap-1.5 rounded-lg border',
-                multiMonth ? 'ml-3' : 'ml-auto',
-                'border-neutral-300 px-2.5 py-1.5 text-xs font-medium text-neutral-700',
-                'transition-colors hover:bg-neutral-50',
-                'focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600',
-                'disabled:cursor-not-allowed disabled:opacity-50')}>
-              {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                         : <Download className="h-3.5 w-3.5" />}
+              className={multiMonth ? 'ml-3' : 'ml-auto'} loading={exporting} icon={<Download className="h-3.5 w-3.5" />}>
               Export to Excel
-            </button>
+            </Button>
           </div>
           {exportError && (
-            <p role="alert" className="px-3 pb-2 text-xs text-danger-600">{exportError}</p>
+            <p role="alert" className="px-3 pb-2 text-xs text-danger-fg">{exportError}</p>
           )}
 
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[60rem] text-sm"
+            <Table density="compact" className="min-w-[60rem]"
                    style={months.length ? { minWidth: `${60 + months.length * 11}rem` } : undefined}>
-              <thead className="sticky top-0 z-10">
-                <tr className="border-y border-neutral-200 bg-neutral-50/95 text-xs font-medium text-neutral-600 backdrop-blur">
-                  <th className="px-3 py-2 text-left font-medium">
+              <THead>
+                <Tr>
+                  <Th>
                     {tab === 'centre' ? 'Expense centre' : 'Department'}
-                  </th>
+                  </Th>
                   {months.map((m, i) => (
                     <MonthHeads key={m} month={m} first={i === 0} />
                   ))}
-                  <th className={cn('px-3 py-2 text-right font-medium',
-                    months.length > 0 && 'border-l border-neutral-200')}>Plan {windowLabel}</th>
-                  <th className="px-3 py-2 text-right font-medium">Actual {windowLabel}</th>
-                  <th className="px-3 py-2 text-right font-medium">Variance</th>
-                  <th className="px-3 py-2 text-right font-medium">%</th>
-                  <th className="border-l border-neutral-200 px-3 py-2 text-right font-medium">Full-year plan</th>
-                  <th className="px-3 py-2 text-right font-medium">Actual YTD</th>
-                  <th className="px-3 py-2 text-right font-medium">Remaining</th>
-                  <th className="px-3 py-2 text-right font-medium">Consumed</th>
-                </tr>
-              </thead>
-              <tbody>
+                  <Th className={cn('px-3 py-2 text-right font-medium',
+                    months.length > 0 && 'border-l border-line')}>Plan {windowLabel}</Th>
+                  <Th align="right">Actual {windowLabel}</Th>
+                  <Th align="right">Variance</Th>
+                  <Th align="right">%</Th>
+                  <Th align="right" className="border-l border-line ">Full-year plan</Th>
+                  <Th align="right">Actual YTD</Th>
+                  <Th align="right">Remaining</Th>
+                  <Th align="right">Consumed</Th>
+                </Tr>
+              </THead>
+              <TBody>
                 {nodes.map((n) => (
                   <Row key={n.code || n.label} node={n} isOpen={open.has(n.code || n.label)}
                        onToggle={() => toggle(n.code || n.label)} tab={tab} months={months}
@@ -322,72 +311,72 @@ export function BudgetActualRollup({ fiscalYear, onFiscalYearChange, window: win
                 ))}
 
                 {/* Not a footnote — see the file header. */}
-                <tr className="border-t-2 border-neutral-200 bg-amber-50/40">
-                  <td className="px-3 py-2">
-                    <button onClick={() => setShowUnallocated((v) => !v)}
-                            className="flex cursor-pointer items-center gap-1 text-left text-neutral-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600">
+                <Tr className="border-t-2 bg-warning-soft/40">
+                  <Td>
+                    <Button variant="subtle" size="xs" onClick={() => setShowUnallocated((v) => !v)}
+                            className="text-left">
                       <ChevronRight className={cn('h-3.5 w-3.5 motion-safe:transition-transform',
                         showUnallocated && 'rotate-90')} />
                       <span className="font-medium">Category-level (not allocated)</span>
-                    </button>
-                    <p className="pl-5 text-xs text-neutral-500">
+                    </Button>
+                    <p className="pl-5 text-xs text-fg-muted">
                       Tracked by category, never spread over cost centres
                     </p>
-                  </td>
+                  </Td>
                   <MonthActualOnly months={months} cells={data.unallocated.monthly} />
-                  <td className={cn('px-3 py-2 text-right text-neutral-400',
-                    months.length > 0 && 'border-l border-neutral-200')}>—</td>
-                  <td className="px-3 py-2 text-right font-mono">{money(data.unallocated.actual_period)}</td>
-                  <td colSpan={3} className="px-3 py-2 text-right text-neutral-400">—</td>
-                  <td className="px-3 py-2 text-right font-mono">{money(data.unallocated.actual_ytd)}</td>
-                  <td colSpan={2} className="px-3 py-2 text-right text-neutral-400">—</td>
-                </tr>
+                  <Td className={cn('px-3 py-2 text-right text-fg-muted',
+                    months.length > 0 && 'border-l border-line')}>—</Td>
+                  <Td align="right" className="font-mono">{money(data.unallocated.actual_period)}</Td>
+                  <Td align="right" colSpan={3} className="text-fg-muted">—</Td>
+                  <Td align="right" className="font-mono">{money(data.unallocated.actual_ytd)}</Td>
+                  <Td align="right" colSpan={2} className="text-fg-muted">—</Td>
+                </Tr>
                 {showUnallocated && data.unallocated.breakdown.map((b) => (
-                  <tr key={b.key} className="border-t border-neutral-100 bg-amber-50/30 text-neutral-600">
-                    <td className="py-1.5 pl-10 pr-3 text-xs">
-                      <button onClick={() => setDrillBucket({ key: b.key, label: b.label })}
-                              className="cursor-pointer text-left hover:text-primary-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600">
+                  <Tr key={b.key} className="bg-warning-soft/30 text-fg-secondary">
+                    <Td className="pl-10 pr-3 text-xs">
+                      <Button variant="link" onClick={() => setDrillBucket({ key: b.key, label: b.label })}
+                              className="text-left">
                         {b.label}
-                      </button>
-                      <button onClick={() => setDrillBucket({ key: b.key, label: b.label })}
-                              className="ml-2 cursor-pointer rounded text-[11px] font-medium text-[#085E5E] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600">
+                      </Button>
+                      <Button variant="link" onClick={() => setDrillBucket({ key: b.key, label: b.label })}
+                              className="ml-2 text-2xs">
                         Vouchers
-                      </button>
-                    </td>
+                      </Button>
+                    </Td>
                     <MonthActualOnly months={months} cells={b.monthly} small />
-                    <td className={cn('px-3 py-1.5 text-right text-neutral-300',
-                      months.length > 0 && 'border-l border-neutral-200')}>—</td>
-                    <td className="px-3 py-1.5 text-right font-mono text-xs">{money(b.actual_period)}</td>
-                    <td colSpan={3} className="px-3 py-1.5 text-right text-neutral-300">—</td>
-                    <td className="px-3 py-1.5 text-right font-mono text-xs">{money(b.actual_ytd)}</td>
-                    <td colSpan={2} className="px-3 py-1.5 text-right text-neutral-300">—</td>
-                  </tr>
+                    <Td className={cn('px-3 py-1.5 text-right text-fg-faint',
+                      months.length > 0 && 'border-l border-line')}>—</Td>
+                    <Td align="right" className="font-mono text-xs">{money(b.actual_period)}</Td>
+                    <Td align="right" colSpan={3} className="text-fg-faint">—</Td>
+                    <Td align="right" className="font-mono text-xs">{money(b.actual_ytd)}</Td>
+                    <Td align="right" colSpan={2} className="text-fg-faint">—</Td>
+                  </Tr>
                 ))}
-              </tbody>
-              <tfoot>
+              </TBody>
+              <TFoot>
                 {/* The report's own proof: placed + unallocated == everything
                     posted in the window. A summary whose parts do not add to the
                     whole is what this page was rebuilt to stop being. */}
-                <tr className="border-t-2 border-neutral-300 bg-neutral-50 font-semibold">
-                  <td className="px-3 py-2">Total actual {windowLabel}</td>
+                <Tr className="border-t-2 bg-surface-subtle font-semibold">
+                  <Td>Total actual {windowLabel}</Td>
                   <MonthActualOnly months={months} cells={data.reconciliation.total_monthly} />
                   {/* No plan figure beside this total on purpose: the plan
                       covers only what lands in a cost centre, while this actual
                       includes the category-level items, which are not budgeted
                       at all. Printing them side by side reads as a 12M overrun
                       that does not exist. The company plan is in the card above. */}
-                  <td className={cn('px-3 py-2 text-right text-neutral-300',
-                    months.length > 0 && 'border-l border-neutral-200')}>—</td>
-                  <td className="px-3 py-2 text-right font-mono">
+                  <Td className={cn('px-3 py-2 text-right text-fg-faint',
+                    months.length > 0 && 'border-l border-line')}>—</Td>
+                  <Td align="right" className="font-mono">
                     {money(data.reconciliation.total_actual_period)}
-                  </td>
-                  <td colSpan={6} className="px-3 py-2 text-xs font-normal text-neutral-400">
+                  </Td>
+                  <Td colSpan={6} className="text-xs font-normal text-fg-muted">
                     = {money(data.reconciliation.placed_actual_period)} in cost centres
                     + {money(data.reconciliation.unallocated_actual_period)} category-level
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
+                  </Td>
+                </Tr>
+              </TFoot>
+            </Table>
           </div>
         </>
       )}
@@ -402,7 +391,7 @@ export function BudgetActualRollup({ fiscalYear, onFiscalYearChange, window: win
       {jvId && (
         <JvDetailModal jvId={jvId} canAct={false} onClose={() => setJvId(null)} />
       )}
-    </div>
+    </Card>
   )
 }
 
@@ -416,48 +405,48 @@ function Row({ node, isOpen, onToggle, tab, months, scope, onScopeChange }: {
   const selected = scope?.kind === kind && scope.key === node.code
   return (
     <>
-      <tr className={cn('border-t border-neutral-100 transition-colors hover:bg-neutral-50',
+      <Tr className={cn('border-t border-line-subtle transition-colors hover:bg-surface-subtle',
         selected && 'bg-primary-50/70 hover:bg-primary-50/70')}>
-        <td className="px-3 py-2">
+        <Td>
           <span className="flex items-center gap-1">
             {/* The chevron expands in place; the label drives the composition
                 below. Two separate targets, because "show me the cost centres"
                 and "show me what this is made of" are different questions. */}
-            <button onClick={onToggle} aria-label="Expand rows"
-                    className="shrink-0 cursor-pointer rounded p-0.5 hover:bg-neutral-200/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600">
-              <ChevronRight className={cn('h-3.5 w-3.5 text-neutral-400 transition-transform',
+            <Button variant="subtle" size="icon-xs" onClick={onToggle} aria-label="Expand rows"
+                    className="shrink-0">
+              <ChevronRight className={cn('h-3.5 w-3.5 text-fg-muted transition-transform',
                 isOpen && 'rotate-90')} />
-            </button>
-            <button onClick={() => onScopeChange({ kind, key: node.code, label: node.label })}
-                    className="cursor-pointer rounded text-left transition-colors hover:text-primary-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600">
-              <span className="font-medium text-neutral-800">{node.label}</span>
-              {node.code && <span className="ml-1.5 font-mono text-xs text-neutral-400">{node.code}</span>}
-            </button>
+            </Button>
+            <Button variant="link" size="xs" onClick={() => onScopeChange({ kind, key: node.code, label: node.label })}
+                    className="h-auto text-left text-sm text-fg hover:text-accent-fg">
+              <span className="font-medium text-fg">{node.label}</span>
+              {node.code && <span className="ml-1.5 font-mono text-xs text-fg-muted">{node.code}</span>}
+            </Button>
           </span>
-        </td>
+        </Td>
         <Cells m={node} overspent={overspent} months={months} />
-      </tr>
+      </Tr>
       {isOpen && node.children.map((c) => (
-        <tr key={c.cost_center_id}
-            className={cn('border-t border-neutral-100 bg-neutral-50/40 text-neutral-600',
+        <Tr key={c.cost_center_id}
+            className={cn('border-t border-line-subtle bg-surface-subtle/40 text-fg-secondary',
               scope?.kind === 'cost_centre' && scope.key === c.cost_center_code && 'bg-primary-50/70')}>
-          <td className="border-l-2 border-primary-200 py-1.5 pl-9 pr-3">
-            <button className="cursor-pointer rounded text-left transition-colors hover:text-primary-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
+          <Td className="border-l-2 border-primary-200 pl-9 pr-3">
+            <Button variant="link" size="xs" className="h-auto text-left text-fg hover:text-accent-fg"
                     onClick={() => onScopeChange({ kind: 'cost_centre', key: c.cost_center_code,
                                                    label: `${c.cost_center_code} ${c.cost_center_name}` })}>
               <span className="font-mono text-xs">{c.cost_center_code}</span>
               <span className="ml-1.5 text-xs">{c.cost_center_name}</span>
-            </button>
+            </Button>
             {/* In the department tree, say which expense centre a cost centre
                 belongs to — that is exactly what the department spans. */}
             {tab === 'department' && (
-              <span className="ml-1.5 rounded bg-neutral-200/70 px-1.5 py-0.5 text-[10px] text-neutral-600">
+              <Badge size="sm" className="ml-1.5">
                 {c.expense_centre}
-              </span>
+              </Badge>
             )}
-          </td>
+          </Td>
           <Cells m={c} overspent={Number(c.variance_period) < 0} months={months} small />
-        </tr>
+        </Tr>
       ))}
     </>
   )
@@ -466,9 +455,9 @@ function Row({ node, isOpen, onToggle, tab, months, scope, onScopeChange }: {
 function MonthHeads({ month, first }: { month: number; first: boolean }) {
   return (
     <>
-      <th className={cn('whitespace-nowrap px-3 py-2 text-right font-medium text-neutral-500',
-        !first && 'border-l border-neutral-100')}>{MONTHS[month - 1]} plan</th>
-      <th className="whitespace-nowrap px-3 py-2 text-right font-medium">{MONTHS[month - 1]} actual</th>
+      <Th className={cn('whitespace-nowrap px-3 py-2 text-right font-medium text-fg-muted',
+        !first && 'border-l border-line-subtle')}>{MONTHS[month - 1]} plan</Th>
+      <Th align="right">{MONTHS[month - 1]} actual</Th>
     </>
   )
 }
@@ -484,7 +473,7 @@ function MonthActualOnly({ months, cells, small }: {
     <>
       {months.map((m, i) => (
         <MonthPair key={m} first={i === 0}
-                   plan={<span className="text-neutral-300">—</span>}
+                   plan={<span className="text-fg-faint">—</span>}
                    actual={money(by.get(m)?.actual ?? null)} cls={cls} />
       ))}
     </>
@@ -496,8 +485,8 @@ function MonthPair({ plan, actual, cls, first }: {
 }) {
   return (
     <>
-      <td className={cn(cls, 'text-neutral-500', !first && 'border-l border-neutral-100')}>{plan}</td>
-      <td className={cls}>{actual}</td>
+      <Td className={cn(cls, 'text-fg-muted', !first && 'border-l border-line-subtle')}>{plan}</Td>
+      <Td className={cls}>{actual}</Td>
     </>
   )
 }
@@ -518,22 +507,22 @@ function Cells({ m, overspent, months, small }: {
                    plan={money(by.get(mo)?.plan ?? null)}
                    actual={money(by.get(mo)?.actual ?? null)} />
       ))}
-      <td className={cn(cls, 'text-neutral-500', months.length > 0 && 'border-l border-neutral-200')}>
+      <Td className={cn(cls, 'text-fg-muted', months.length > 0 && 'border-l border-line')}>
         {money(m.plan_period)}
-      </td>
-      <td className={cls}>{money(m.actual_period)}</td>
-      <td className={cn(cls, overspent && 'text-danger-600 font-semibold')}>
+      </Td>
+      <Td className={cls}>{money(m.actual_period)}</Td>
+      <Td className={cn(cls, overspent && 'text-danger-fg font-semibold')}>
         {money(m.variance_period)}
-      </td>
-      <td className={cn(cls, 'text-neutral-500')}>{pct(m.variance_period_pct)}</td>
-      <td className={cn(cls, 'border-l border-neutral-200 text-neutral-500')}>
+      </Td>
+      <Td className={cn(cls, 'text-fg-muted')}>{pct(m.variance_period_pct)}</Td>
+      <Td className={cn(cls, 'border-l border-line text-fg-muted')}>
         {money(m.plan_full_year)}
-      </td>
-      <td className={cls}>{money(m.actual_ytd)}</td>
-      <td className={cn(cls, Number(m.remaining_full_year) < 0 && 'text-danger-600')}>
+      </Td>
+      <Td className={cls}>{money(m.actual_ytd)}</Td>
+      <Td className={cn(cls, Number(m.remaining_full_year) < 0 && 'text-danger-fg')}>
         {money(m.remaining_full_year)}
-      </td>
-      <td className={cn(cls, 'text-neutral-500')}>{pct(m.consumed_pct)}</td>
+      </Td>
+      <Td className={cn(cls, 'text-fg-muted')}>{pct(m.consumed_pct)}</Td>
     </>
   )
 }

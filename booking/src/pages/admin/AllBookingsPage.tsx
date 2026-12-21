@@ -8,16 +8,14 @@
  * Actions: Force Cancel (confirm dialog, series-aware), Export CSV
  */
 import { useState, useEffect } from 'react'
-import { createPortal } from 'react-dom'
 import { useLocation } from 'react-router-dom'
 import {
-  Loader2,
   AlertCircle,
   Download,
   X as XIcon,
   Repeat,
 } from 'lucide-react'
-import { SortTh, useSort, sortParams } from '@uniops/shell'
+import { SortTh, useSort, sortParams, Input, LoadingState, Pagination, Select, TBody, THead, Table, Td, Th, Tr, Button, Modal, Badge, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
 import { cn, formatDate, formatTime } from '@/lib/utils'
 import {
   useAdminRoomList,
@@ -33,19 +31,19 @@ function fmtTime(iso: string): string {
   return formatTime(iso)
 }
 
-const STATUS_STYLE: Record<string, string> = {
-  confirmed:  'bg-emerald-50 text-emerald-700 ring-emerald-200',
-  cancelled:  'bg-neutral-100 text-neutral-400 ring-neutral-200',
-  completed:  'bg-sky-50 text-sky-700 ring-sky-200',
-  pending:    'bg-amber-50 text-amber-700 ring-amber-200',
-  no_show:    'bg-red-50 text-red-600 ring-red-200',
+const STATUS_TONE: Record<string, BadgeTone> = {
+  confirmed:  'accent',
+  cancelled:  'outline',
+  completed:  'success',
+  pending:    'warning',
+  no_show:    'danger',
 }
 
-const SYNC_STYLE: Record<string, string> = {
-  sent:          'bg-emerald-50 text-emerald-700 ring-emerald-200',
-  pending:       'bg-amber-50  text-amber-700  ring-amber-200',
-  compensating:  'bg-amber-50  text-amber-700  ring-amber-200',
-  failed:        'bg-red-50    text-red-600    ring-red-200',
+const SYNC_TONE: Record<string, BadgeTone> = {
+  sent:          'success',
+  pending:       'warning',
+  compensating:  'warning',
+  failed:        'danger',
 }
 
 const SYNC_LABEL: Record<string, string> = {
@@ -53,22 +51,22 @@ const SYNC_LABEL: Record<string, string> = {
 }
 
 function BookingStatusBadge({ status }: { status: string }) {
-  const style = STATUS_STYLE[status] ?? 'bg-neutral-100 text-neutral-500 ring-neutral-200'
+  const tone = STATUS_TONE[status] ?? 'neutral'
   const label = status.charAt(0).toUpperCase() + status.slice(1).replace('_', ' ')
   return (
-    <span className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset', style)}>
+    <Badge variant={tone}>
       {label}
-    </span>
+    </Badge>
   )
 }
 
 function SyncBadge({ syncStatus }: { syncStatus: string }) {
-  const style = SYNC_STYLE[syncStatus] ?? 'bg-neutral-100 text-neutral-500 ring-neutral-200'
+  const tone = SYNC_TONE[syncStatus] ?? 'neutral'
   const label = SYNC_LABEL[syncStatus] ?? syncStatus
   return (
-    <span title="Calendar invite delivery" className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset cursor-help', style)}>
+    <Badge variant={tone} title="Calendar invite delivery" className="cursor-help">
       {label}
-    </span>
+    </Badge>
   )
 }
 
@@ -83,47 +81,50 @@ interface ForceCancelDialogProps {
 
 function ForceCancelDialog({ booking, onConfirm, onClose, isPending }: ForceCancelDialogProps) {
   const isSeries = !!booking.series_id
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-sm rounded-xl border border-neutral-200 bg-white p-6 shadow-xl space-y-4">
-        <h2 className="text-base font-semibold text-neutral-900">Force Cancel Booking</h2>
-        <p className="text-sm text-neutral-600">
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      busy={isPending}
+      title="Force Cancel Booking"
+      // Closes by Keep, the close button or Escape (= Keep).
+      size="full"
+      className="max-w-sm"
+      footer={<>
+        <Button variant="secondary" size="sm"
+          type="button"
+          onClick={onClose}
+          disabled={isPending}
+        >
+          Keep
+        </Button>
+        {isSeries && (
+          <Button variant="danger-outline" size="sm"
+            type="button"
+            onClick={() => onConfirm(false)}
+            disabled={isPending}
+          >
+            This occurrence
+          </Button>
+        )}
+        <Button variant="danger" size="sm"
+          type="button"
+          onClick={() => onConfirm(isSeries)}
+          disabled={isPending}
+          loading={isPending}
+        >
+          {isSeries ? 'Cancel series' : 'Force cancel'}
+        </Button>
+      </>}
+    >
+      <div className="space-y-4">
+        <p className="text-sm text-fg-secondary">
           {isSeries
             ? `"${booking.title}" booked by ${booking.organizer_name} is part of a recurring series. Cancel only this occurrence, or the whole series? Cancelling the series keeps past and in-progress occurrences.`
             : `Cancel "${booking.title}" booked by ${booking.organizer_name}? This cannot be undone.`}
         </p>
-        <div className="flex justify-end gap-2 pt-1">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isPending}
-            className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm text-neutral-700 hover:bg-neutral-50 disabled:opacity-50"
-          >
-            Keep
-          </button>
-          {isSeries && (
-            <button
-              type="button"
-              onClick={() => onConfirm(false)}
-              disabled={isPending}
-              className="rounded-md border border-red-200 px-3 py-1.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
-            >
-              This occurrence
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => onConfirm(isSeries)}
-            disabled={isPending}
-            className="inline-flex items-center gap-1.5 rounded-md bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
-          >
-            {isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {isSeries ? 'Cancel series' : 'Force cancel'}
-          </button>
-        </div>
       </div>
-    </div>,
-    document.body,
+    </Modal>
   )
 }
 
@@ -181,7 +182,6 @@ export default function AllBookingsPage() {
   const items = data?.items ?? []
 
   const total = data?.total ?? 0
-  const totalPages = Math.ceil(total / PAGE_SIZE)
   const currentPage = Math.floor(offset / PAGE_SIZE) + 1
 
   function handleCancelConfirm(series: boolean) {
@@ -221,203 +221,184 @@ export default function AllBookingsPage() {
     }
   }
 
-  const thCls = 'px-4 py-3 text-xs font-semibold uppercase tracking-wider text-neutral-500 text-left'
-  const tdCls = 'px-4 py-3 text-sm'
+  const thCls = 'py-3 text-xs font-semibold text-fg-muted text-left'
+  const tdCls = 'py-3 text-sm'
 
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-4">
         {/* Header */}
         <div className="flex items-center justify-between">
-          <h1 className="text-2xl font-bold text-neutral-900">All Bookings</h1>
-          <button
+          <h1 className="text-2xl font-semibold text-fg">All Bookings</h1>
+          <Button variant="secondary" size="sm"
             type="button"
             onClick={handleExport}
             disabled={exporting}
-            className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-50"
+           
+            loading={exporting} icon={<Download className="h-4 w-4" />}
           >
-            {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
             Export CSV
-          </button>
+          </Button>
         </div>
 
         {/* Banners */}
         {successNote && (
-          <div className="flex items-center justify-between rounded-md border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-700">
+          <div className="flex items-center justify-between rounded-md border border-success-line bg-success-soft px-4 py-2.5 text-sm text-success-fg">
             <span>{successNote}</span>
-            <button type="button" onClick={() => setSuccessNote(null)}><XIcon className="h-4 w-4 text-emerald-500" /></button>
+            <Button variant="subtle" size="icon-xs" aria-label="Clear" type="button" onClick={() => setSuccessNote(null)}><XIcon className="h-4 w-4 text-success-fg" /></Button>
           </div>
         )}
         {cancelError && (
-          <div className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-600">
+          <div className="flex items-center gap-2 rounded-md border border-danger-line bg-danger-soft px-4 py-2.5 text-sm text-danger-fg">
             <AlertCircle className="h-4 w-4 shrink-0" />
             {cancelError}
-            <button type="button" onClick={() => setCancelError(null)} className="ml-auto"><XIcon className="h-4 w-4" /></button>
+            <Button aria-label="Dismiss" variant="subtle" size="icon-xs" type="button" onClick={() => setCancelError(null)} className="ml-auto"><XIcon className="h-4 w-4" /></Button>
           </div>
         )}
         {exportError && (
-          <div className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-600">
+          <div className="flex items-center gap-2 rounded-md border border-danger-line bg-danger-soft px-4 py-2.5 text-sm text-danger-fg">
             <AlertCircle className="h-4 w-4 shrink-0" />
             Export failed: {exportError}
-            <button type="button" onClick={() => setExportError(null)} className="ml-auto"><XIcon className="h-4 w-4" /></button>
+            <Button aria-label="Dismiss" variant="subtle" size="icon-xs" type="button" onClick={() => setExportError(null)} className="ml-auto"><XIcon className="h-4 w-4" /></Button>
           </div>
         )}
 
         {/* Filters */}
         <div className="flex flex-wrap gap-3">
-          <select
+          <Select
             value={roomId}
             onChange={(e) => setRoomId(e.target.value)}
-            className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#085E5E]/40"
+           
           >
             <option value="">All Rooms</option>
             {(rooms ?? []).map((r) => (
               <option key={r.id} value={r.id}>{r.name} ({r.code})</option>
             ))}
-          </select>
+          </Select>
           <div className="flex items-center gap-1.5">
-            <label className="text-xs text-neutral-500">From</label>
-            <input
+            <label className="text-xs text-fg-muted">From</label>
+            <Input
               type="date"
               value={dateFrom}
               onChange={(e) => setDateFrom(e.target.value)}
-              className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#085E5E]/40"
+             
             />
           </div>
           <div className="flex items-center gap-1.5">
-            <label className="text-xs text-neutral-500">To</label>
-            <input
+            <label className="text-xs text-fg-muted">To</label>
+            <Input
               type="date"
               value={dateTo}
               onChange={(e) => setDateTo(e.target.value)}
-              className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#085E5E]/40"
+             
             />
           </div>
-          <select
+          <Select
             value={status}
             onChange={(e) => setStatus(e.target.value)}
-            className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#085E5E]/40"
+           
           >
             <option value="">All Statuses</option>
             <option value="confirmed">Confirmed</option>
             <option value="cancelled">Cancelled</option>
             <option value="completed">Completed</option>
             <option value="no_show">No Show</option>
-          </select>
-          <input
+          </Select>
+          <Input
             value={organizerFilter}
             onChange={(e) => setOrganizerFilter(e.target.value)}
             placeholder="Organizer name…"
-            className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#085E5E]/40 w-44"
+            className="w-44"
           />
         </div>
 
         {/* Content */}
         {isLoading && (
-          <div className="flex items-center justify-center py-16 text-sm text-neutral-500">
-            <Loader2 className="h-5 w-5 animate-spin mr-2" />
-            Loading bookings…
-          </div>
+          <LoadingState label="Loading bookings…" />
         )}
         {!isLoading && error && (
-          <div className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
+          <div className="flex items-center gap-2 rounded-md border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-fg">
             <AlertCircle className="h-4 w-4 shrink-0" />
             Failed to load bookings.
           </div>
         )}
         {!isLoading && !error && (
           <>
-            <div className="overflow-x-auto rounded-xl border border-neutral-200 bg-white shadow-sm">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-neutral-200 bg-neutral-50">
-                  <tr>
+            <Card className="overflow-hidden">
+              <TableScroll scroll="x" bare>
+              <Table fit className="text-left">
+                <THead>
+                  <Tr>
                     <SortTh label="Title" sortKey="title" sort={sort} onSort={onSort} className={thCls} />
                     <SortTh label="Room" sortKey="room" sort={sort} onSort={onSort} className={thCls} />
                     <SortTh label="Organizer" sortKey="organizer" sort={sort} onSort={onSort} className={thCls} />
                     <SortTh label="Date / Time" sortKey="starts_at" sort={sort} onSort={onSort} className={thCls} />
                     <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className={thCls} />
                     <SortTh label="Sync" sortKey="sync_status" sort={sort} onSort={onSort} className={thCls} />
-                    <th className={thCls}>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
+                    <Th pin="end" className={thCls}>Actions</Th>
+                  </Tr>
+                </THead>
+                <TBody>
                   {items.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="px-4 py-12 text-center text-sm text-neutral-400">
+                    <Tr>
+                      <Td align="center" colSpan={7} className="text-sm text-fg-muted">
                         No bookings found.
-                      </td>
-                    </tr>
+                      </Td>
+                    </Tr>
                   ) : (
                     items.map((b) => (
-                      <tr key={b.id} className="border-b border-neutral-100 last:border-0 hover:bg-neutral-50 transition-colors">
-                        <td className={tdCls}>
+                      <Tr key={b.id} className="group hover:bg-surface-subtle transition-colors">
+                        <Td className={tdCls}>
                           <div className="flex items-center gap-1.5">
-                            <span className="font-medium text-neutral-900">{b.title}</span>
+                            <ClampText className="font-medium text-fg">{b.title}</ClampText>
                             {b.series_id && (
                               <span title={b.rrule ?? 'Recurring'}>
-                                <Repeat className="h-3.5 w-3.5 text-neutral-400" />
+                                <Repeat className="h-3.5 w-3.5 text-fg-muted" />
                               </span>
                             )}
                           </div>
-                        </td>
-                        <td className={tdCls}>
-                          <span className="font-medium">{b.room_name}</span>
-                          <span className="ml-1 text-xs text-neutral-400">({b.room_code})</span>
-                        </td>
-                        <td className={cn(tdCls, 'text-neutral-600')}>{b.organizer_name}</td>
-                        <td className={cn(tdCls, 'whitespace-nowrap')}>
-                          <div className="text-neutral-600">{formatDate(b.starts_at)}</div>
-                          <div className="text-xs text-neutral-400">{fmtTime(b.starts_at)}–{fmtTime(b.ends_at)}</div>
-                        </td>
-                        <td className={tdCls}>
+                        </Td>
+                        <Td className={tdCls}>
+                          <ClampText title={`${b.room_name} (${b.room_code})`}>
+                            <span className="font-medium">{b.room_name}</span>
+                            <span className="ml-1 text-xs text-fg-muted">({b.room_code})</span>
+                          </ClampText>
+                        </Td>
+                        <Td className={cn(tdCls, 'text-fg-secondary')}><ClampText>{b.organizer_name}</ClampText></Td>
+                        <Td className={cn(tdCls, 'whitespace-nowrap')}>
+                          <div className="text-fg-secondary">{formatDate(b.starts_at)}</div>
+                          <div className="text-xs text-fg-muted">{fmtTime(b.starts_at)}–{fmtTime(b.ends_at)}</div>
+                        </Td>
+                        <Td className={tdCls}>
                           <BookingStatusBadge status={b.status} />
-                        </td>
-                        <td className={tdCls}>
+                        </Td>
+                        <Td className={tdCls}>
                           <SyncBadge syncStatus={b.sync_status} />
-                        </td>
-                        <td className={tdCls}>
+                        </Td>
+                        <Td pin="end" className={cn(tdCls, 'group-hover:bg-surface-subtle')}>
                           {b.status === 'confirmed' && (
-                            <button
+                            <Button variant="danger-outline" size="xs"
                               type="button"
                               onClick={() => setCancelTarget(b)}
-                              className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-white px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
+                             
                             >
                               <XIcon className="h-3 w-3" />
                               Cancel
-                            </button>
+                            </Button>
                           )}
-                        </td>
-                      </tr>
+                        </Td>
+                      </Tr>
                     ))
                   )}
-                </tbody>
-              </table>
-            </div>
+                </TBody>
+              </Table>
+              </TableScroll>
+            </Card>
 
             {/* Pagination */}
             {total > PAGE_SIZE && (
-              <div className="flex items-center justify-between text-sm text-neutral-600">
-                <span>{total} total</span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={offset === 0}
-                    onClick={() => setOffset((o) => Math.max(0, o - PAGE_SIZE))}
-                    className="rounded-md border border-neutral-300 px-3 py-1 text-sm disabled:opacity-40 hover:bg-neutral-50"
-                  >
-                    Previous
-                  </button>
-                  <span>Page {currentPage} of {totalPages}</span>
-                  <button
-                    type="button"
-                    disabled={offset + PAGE_SIZE >= total}
-                    onClick={() => setOffset((o) => o + PAGE_SIZE)}
-                    className="rounded-md border border-neutral-300 px-3 py-1 text-sm disabled:opacity-40 hover:bg-neutral-50"
-                  >
-                    Next
-                  </button>
-                </div>
-              </div>
+              <Pagination page={currentPage} pageSize={PAGE_SIZE} total={total}
+                onPageChange={(p) => setOffset((p - 1) * PAGE_SIZE)} className="" />
             )}
           </>
         )}

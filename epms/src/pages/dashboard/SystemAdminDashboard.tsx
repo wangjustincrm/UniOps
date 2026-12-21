@@ -1,9 +1,8 @@
 import { Link } from 'react-router-dom'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
-import { ROLE_LABELS } from '@/stores/user.store'
-import type { UserRole } from '@/types'
-import { SortTh, useSortableRows } from '@uniops/shell'
+import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, cardClass, roleLabel } from '@uniops/shell'
+import { cn } from '@/lib/utils'
 
 const QUICK_LINKS: { label: string; href: string; description: string }[] = [
   { label: 'User Management',       href: '/admin',    description: 'Manage users, roles and access' },
@@ -19,13 +18,13 @@ export default function SystemAdminDashboard() {
 
   const kpi = (title: string) => data?.kpis.find((k) => k.title === title)
   const { rows: roleRows, sort, onSort } = useSortableRows(data?.users_by_role, {
-    role: (r) => ROLE_LABELS[r.role as UserRole] ?? r.role,
+    role: (r) => roleLabel(r.role),
     count: (r) => Number(r.count),
   })
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-bold text-neutral-900">System Admin Dashboard</h1>
+      <h1 className="text-2xl font-semibold text-fg">System Admin Dashboard</h1>
 
       {/* Stats bar */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -39,33 +38,33 @@ export default function SystemAdminDashboard() {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Users by role */}
         <div className="lg:col-span-6">
-          <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-5">
+          <div className="rounded-xl bg-surface shadow-sm p-5">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-base font-semibold text-neutral-900">Users by Role</h2>
+              <h2 className="text-base font-semibold text-fg">Users by Role</h2>
               <Link to="/admin" className="text-xs text-primary-600 hover:underline">Manage Users →</Link>
             </div>
             {roleRows.length === 0 ? (
-              <p className="py-8 text-center text-sm text-neutral-400">No users found.</p>
+              <p className="py-8 text-center text-sm text-fg-muted">No users found.</p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-neutral-100 text-left">
-                      <SortTh label="Role" sortKey="role" sort={sort} onSort={onSort} className="pb-2 font-medium text-neutral-500" />
-                      <SortTh label="Users" sortKey="count" sort={sort} onSort={onSort} align="right" className="pb-2 font-medium text-neutral-500" />
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-neutral-50">
+                <Table fit>
+                  <THead>
+                    <Tr>
+                      <SortTh label="Role" sortKey="role" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted" />
+                      <SortTh label="Users" sortKey="count" sort={sort} onSort={onSort} align="right" className="pb-2 font-medium text-fg-muted" />
+                    </Tr>
+                  </THead>
+                  <TBody>
                     {roleRows.map(({ role, count }) => (
-                      <tr key={role} className="hover:bg-neutral-50">
-                        <td className="py-2 pr-3 text-neutral-700">
-                          {ROLE_LABELS[role as UserRole] ?? role}
-                        </td>
-                        <td className="py-2 text-right font-mono font-semibold text-neutral-900">{count}</td>
-                      </tr>
+                      <Tr key={role} className="hover:bg-surface-subtle">
+                        <Td className="pr-3 text-fg-secondary">
+                          {roleLabel(role)}
+                        </Td>
+                        <Td align="right" className="font-mono font-semibold text-fg whitespace-nowrap">{count}</Td>
+                      </Tr>
                     ))}
-                  </tbody>
-                </table>
+                  </TBody>
+                </Table>
               </div>
             )}
           </div>
@@ -73,20 +72,20 @@ export default function SystemAdminDashboard() {
 
         {/* Quick links */}
         <div className="lg:col-span-6">
-          <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-5">
-            <h2 className="mb-4 text-base font-semibold text-neutral-900">Admin Sections</h2>
+          <div className="rounded-xl bg-surface shadow-sm p-5">
+            <h2 className="mb-4 text-base font-semibold text-fg">Admin Sections</h2>
             <div className="flex flex-col gap-2">
               {QUICK_LINKS.map((item) => (
                 <Link
                   key={item.label}
                   to={item.href}
-                  className="rounded-lg border border-neutral-200 bg-white p-3 flex items-center justify-between hover:bg-primary-50 transition-colors"
+                  className={cn(cardClass({ inset: true }), 'p-3 flex items-center justify-between hover:bg-primary-50 transition-colors')}
                 >
                   <div>
-                    <p className="text-sm font-medium text-neutral-800">{item.label}</p>
-                    <p className="text-xs text-neutral-500">{item.description}</p>
+                    <p className="text-sm font-medium text-fg">{item.label}</p>
+                    <p className="text-xs text-fg-muted">{item.description}</p>
                   </div>
-                  <span className="text-neutral-400 ml-2">→</span>
+                  <span className="text-fg-muted ml-2">→</span>
                 </Link>
               ))}
             </div>

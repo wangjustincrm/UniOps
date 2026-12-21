@@ -33,7 +33,10 @@ rules:
     answer: >
       Reports → Report Centre has {count} exports (CSV): {reports}. The
       Receiving Report is separate — open it from the Goods Receipts list.
-      Budget figures in detail are on the Budget Dashboard.
+      Each person sees only the exports they may use (the View permission of
+      that document; the Budget Dashboard permission for budgets; Vendors is
+      open to everyone), and a file holds only the documents that person can
+      see in EPMS. Budget figures in detail are on the Budget Dashboard.
     provenance: derived
     derive: report_types
     enforced_in: "epms-api app/api/v1/reports.py router; epms/src/pages/reports/ReportCentrePage.tsx"
@@ -45,7 +48,7 @@ rules:
       - does the To date include that day
       - why is my same-day report export empty
     answer: >
-      Yes. In Reports → Report Centre, From and To are whole days at the plant
+      In Reports → Report Centre, From and To are whole days at the plant
       (the Company Settings time zone) and both are included: From 2026-OCT-27
       To 2026-OCT-27 exports every record created on that day. That is the same reading the Receiving Report
       gives its Arrival From / To.

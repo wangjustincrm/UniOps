@@ -10,7 +10,7 @@ import datetime as dt
 
 import pytest
 
-from app.services import assistant_llm, guide_view, marked_view, rule_registry
+from app.services import assistant_llm, assistant_words, guide_view, rule_registry
 
 pytestmark = pytest.mark.asyncio
 CHAT = "/api/v1/assistant/chat"
@@ -36,9 +36,9 @@ _NOT_ASKED = [
 
 async def test_the_question_is_recognised_in_code():
     for q in _ASKED:
-        assert marked_view.asks_for_marked(q), q
+        assert assistant_words.asks_for_marked(q), q
     for q in _NOT_ASKED:
-        assert not marked_view.asks_for_marked(q), q
+        assert not assistant_words.asks_for_marked(q), q
 
 
 def _uncooperative(monkeypatch, kind: str = "next"):

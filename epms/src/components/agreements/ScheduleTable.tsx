@@ -9,6 +9,7 @@ import type { ApiScheduleRow } from '@/services/agreement'
 import type { ApiTask } from '@/services/tasks'
 import type { ApiUserBrief } from '@/services/users'
 
+import { TBody, THead, Table, Td, Th, Tr, errorText } from '@uniops/shell'
 interface ScheduleTableProps {
   scheduleType: 'period' | 'milestone'
   rows: ApiScheduleRow[]
@@ -42,7 +43,7 @@ function resolveUserName(users: ApiUserBrief[] | undefined, id: string | null): 
 // one, so whoever clicks Confirm sees exactly what they are confirming.
 function PeriodInvoices({ row, currency }: { row: ApiScheduleRow; currency: string }) {
   const invoices = row.invoices ?? []
-  if (invoices.length === 0) return <span className="text-neutral-300">—</span>
+  if (invoices.length === 0) return <span className="text-fg-faint">—</span>
   // Pre-tax, like the expected / stage amount in the same row (ISS-0128).
   const total = invoices.reduce((sum, i) => sum + Number(i.amount), 0)
   return (
@@ -54,11 +55,11 @@ function PeriodInvoices({ row, currency }: { row: ApiScheduleRow; currency: stri
           className="inline-flex items-center gap-1.5 text-xs text-primary-700 hover:text-primary-900"
         >
           <span className="font-medium">{i.internal_ref ?? 'Invoice'}</span>
-          <span className="amount text-neutral-500" title="Pre-tax">{formatAmount(Number(i.amount), currency)}</span>
+          <span className="amount text-fg-muted" title="Pre-tax">{formatAmount(Number(i.amount), currency)}</span>
         </Link>
       ))}
       {invoices.length > 1 && (
-        <span className="text-[11px] text-neutral-500">
+        <span className="text-2xs text-fg-muted">
           {invoices.length} invoices · <span className="amount">{formatAmount(total, currency)}</span>
         </span>
       )}
@@ -80,46 +81,53 @@ export function ScheduleTable({
 
   const handleConfirm = (rowId: string) => {
     setPendingRowId(rowId)
+    confirmPeriod.reset()
     confirmPeriod.mutate(rowId, { onSettled: () => setPendingRowId(null) })
   }
 
   if (rows.length === 0) {
     return (
-      <div className="py-8 text-center text-sm text-neutral-400">
+      <div className="py-8 text-center text-sm text-fg-muted">
         No {scheduleType === 'period' ? 'periods' : 'stages'} generated yet.
       </div>
     )
   }
 
   return (
-    <div className="rounded-lg border border-neutral-200 overflow-hidden">
+    <div className="rounded-lg border border-line overflow-hidden">
+      {/* A refused Confirm, shown above the table (was a browser alert). */}
+      {confirmPeriod.isError && (
+        <p role="alert" className="border-b border-danger-line bg-danger-soft px-4 py-2 text-sm text-danger-fg">
+          {errorText(confirmPeriod.error, 'Failed to confirm the period', (e) => e instanceof Error)}
+        </p>
+      )}
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-neutral-200 bg-neutral-50">
-              <th className="px-4 py-2.5 text-left text-xs font-semibold text-neutral-500">#</th>
+        <Table density="compact">
+          <THead>
+            <Tr>
+              <Th>#</Th>
               {scheduleType === 'period' ? (
                 <>
-                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-neutral-500">Period</th>
-                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-neutral-500">Expected date</th>
-                  <th className="px-4 py-2.5 text-right text-xs font-semibold text-neutral-500">Expected amount</th>
-                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-neutral-500">Status</th>
-                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-neutral-500">Invoices</th>
-                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-neutral-500">Confirmed</th>
+                  <Th>Period</Th>
+                  <Th>Expected date</Th>
+                  <Th align="right">Expected amount</Th>
+                  <Th>Status</Th>
+                  <Th>Invoices</Th>
+                  <Th>Confirmed</Th>
                 </>
               ) : (
                 <>
-                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-neutral-500">Stage</th>
-                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-neutral-500">Timing</th>
-                  <th className="px-4 py-2.5 text-right text-xs font-semibold text-neutral-500">Expected amount</th>
-                  <th className="px-4 py-2.5 text-right text-xs font-semibold text-neutral-500">% of NTE</th>
-                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-neutral-500">Status</th>
-                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-neutral-500">Invoice</th>
+                  <Th>Stage</Th>
+                  <Th>Timing</Th>
+                  <Th align="right">Expected amount</Th>
+                  <Th align="right">% of NTE</Th>
+                  <Th>Status</Th>
+                  <Th>Invoice</Th>
                 </>
               )}
-            </tr>
-          </thead>
-          <tbody>
+            </Tr>
+          </THead>
+          <TBody>
             {scheduleType === 'period'
               ? rows.map((row) => {
                   const docNumber = `${agreementNumber} · ${row.period_label ?? ''}`
@@ -129,22 +137,22 @@ export function ScheduleTable({
                   const canConfirm = row.status === 'received' && !row.accepted_at && holdsTask
                   const confirmedName = resolveUserName(users, row.accepted_by)
                   return (
-                    <tr key={row.id} className="border-b border-neutral-100 last:border-0 bg-white">
-                      <td className="px-4 py-2.5 text-neutral-500">{row.sequence}</td>
-                      <td className="px-4 py-2.5 text-neutral-900">{row.period_label ?? '—'}</td>
-                      <td className="px-4 py-2.5 text-xs text-neutral-500">{formatDate(row.expected_date)}</td>
-                      <td className="px-4 py-2.5 text-right amount font-medium text-neutral-900">
+                    <Tr key={row.id} className="bg-surface">
+                      <Td className="text-fg-muted">{row.sequence}</Td>
+                      <Td className="text-fg">{row.period_label ?? '—'}</Td>
+                      <Td className="text-xs text-fg-muted">{formatDate(row.expected_date)}</Td>
+                      <Td align="right" className="amount font-medium text-fg">
                         {row.expected_amount !== null ? formatAmount(Number(row.expected_amount), currency) : '—'}
-                      </td>
-                      <td className="px-4 py-2.5"><StatusBadge status={row.status} /></td>
-                      <td className="px-4 py-2.5">
+                      </Td>
+                      <Td><StatusBadge status={row.status} /></Td>
+                      <Td>
                         <PeriodInvoices row={row} currency={currency} />
-                      </td>
-                      <td className="px-4 py-2.5">
+                      </Td>
+                      <Td>
                         {row.accepted_at ? (
                           <div className="flex flex-col">
-                            {confirmedName && <span className="text-neutral-900">{confirmedName}</span>}
-                            <span className={confirmedName ? 'text-xs text-neutral-400' : 'text-neutral-700'}>
+                            {confirmedName && <span className="text-fg">{confirmedName}</span>}
+                            <span className={confirmedName ? 'text-xs text-fg-muted' : 'text-fg-secondary'}>
                               {formatDateTime(row.accepted_at)}
                             </span>
                           </div>
@@ -153,25 +161,25 @@ export function ScheduleTable({
                             {confirmPeriod.isPending && pendingRowId === row.id ? 'Working…' : 'Confirm'}
                           </Button>
                         ) : (
-                          <span className="text-neutral-300">—</span>
+                          <span className="text-fg-faint">—</span>
                         )}
-                      </td>
-                    </tr>
+                      </Td>
+                    </Tr>
                   )
                 })
               : rows.map((row) => (
-                  <tr key={row.id} className="border-b border-neutral-100 last:border-0 bg-white">
-                    <td className="px-4 py-2.5 text-neutral-500">{row.sequence}</td>
-                    <td className="px-4 py-2.5 text-neutral-900">{row.milestone_name ?? '—'}</td>
-                    <td className="px-4 py-2.5 text-xs text-neutral-500">{row.expected_timing ?? '—'}</td>
-                    <td className="px-4 py-2.5 text-right amount font-medium text-neutral-900">
+                  <Tr key={row.id} className="bg-surface">
+                    <Td className="text-fg-muted">{row.sequence}</Td>
+                    <Td className="text-fg">{row.milestone_name ?? '—'}</Td>
+                    <Td className="text-xs text-fg-muted">{row.expected_timing ?? '—'}</Td>
+                    <Td align="right" className="amount font-medium text-fg">
                       {row.expected_amount !== null ? formatAmount(Number(row.expected_amount), currency) : '—'}
-                    </td>
-                    <td className="px-4 py-2.5 text-right text-neutral-600">
+                    </Td>
+                    <Td align="right" className="text-fg-secondary">
                       {row.amount_pct !== null ? `${Number(row.amount_pct).toFixed(2)}%` : '—'}
-                    </td>
-                    <td className="px-4 py-2.5"><StatusBadge status={row.status} /></td>
-                    <td className="px-4 py-2.5">
+                    </Td>
+                    <Td><StatusBadge status={row.status} /></Td>
+                    <Td>
                       {row.invoice_id ? (
                         <Link
                           to={`/invoices/${row.invoice_id}`}
@@ -180,13 +188,13 @@ export function ScheduleTable({
                           View <ExternalLink className="h-3 w-3" />
                         </Link>
                       ) : (
-                        <span className="text-neutral-300">—</span>
+                        <span className="text-fg-faint">—</span>
                       )}
-                    </td>
-                  </tr>
+                    </Td>
+                  </Tr>
                 ))}
-          </tbody>
-        </table>
+          </TBody>
+        </Table>
       </div>
     </div>
   )

@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertCircle, Check, CheckCircle2, Loader2 } from 'lucide-react'
+import { AlertCircle, Check } from 'lucide-react'
 import { epmsApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
+import { ActionMessage, Checkbox, Select, TBody, THead, Table, Td, Th, Tr, Button, ClampText, TableScroll } from '@uniops/shell'
 // Per-task-type email policy — epms-api GET/PUT /config/task-notifications.
 // The list of task types comes from the server (derived from the task
 // registries, OA claim types and the tasks table), so a new task type shows up
@@ -66,102 +67,99 @@ export function TaskNotificationPolicies() {
   }
 
   return (
-    <div className="mt-8 border-t border-neutral-200 pt-6">
-      <h3 className="text-base font-semibold text-neutral-900">Task Notifications</h3>
-      <p className="mt-1 max-w-3xl text-sm text-neutral-500">
+    <div className="mt-8 border-t border-line pt-6">
+      <h3 className="text-base font-semibold text-fg">Task Notifications</h3>
+      <p className="mt-1 max-w-3xl text-sm text-fg-muted">
         Choose which tasks email the person they are assigned to, and when.
-        <span className="font-medium text-neutral-700"> Immediately</span> sends one email as soon as the task is created;
-        <span className="font-medium text-neutral-700"> Daily digest</span> sends each person one email a day, at the
+        <span className="font-medium text-fg-secondary"> Immediately</span> sends one email as soon as the task is created;
+        <span className="font-medium text-fg-secondary"> Daily digest</span> sends each person one email a day, at the
         digest time above, listing all of their open tasks of those types. Applies to tasks created from now on.
         People who turned notifications off in their own profile are not emailed.
       </p>
 
-      {isLoading && <div className="py-8 text-center text-sm text-neutral-400">Loading…</div>}
+      {isLoading && <div className="py-8 text-center text-sm text-fg-muted">Loading…</div>}
       {isError && (
-        <div className="mt-4 flex items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+        <div className="mt-4 flex items-center gap-2 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-fg">
           <AlertCircle className="h-4 w-4" /> Couldn't load task types: {(error as Error)?.message}
         </div>
       )}
 
       {groups.map(([module, rows]) => (
         <div key={module} className="mt-5">
-          <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">{module}</h4>
-          <div className="overflow-hidden rounded-lg border border-neutral-200">
-            <table className="w-full text-sm">
-              <thead className="bg-neutral-50 text-left text-xs text-neutral-500">
-                <tr>
-                  <th className="px-3 py-2 font-medium">Task</th>
-                  <th className="w-20 px-3 py-2 font-medium">Email</th>
-                  <th className="w-48 px-3 py-2 font-medium">When</th>
-                </tr>
-              </thead>
-              <tbody>
+          <h4 className="mb-2 text-xs font-semibold text-fg-muted">{module}</h4>
+          <TableScroll scroll="x" bare className="rounded-lg border border-line">
+            <Table fit density="compact">
+              <THead>
+                <Tr>
+                  <Th>Task</Th>
+                  <Th className="w-20">Email</Th>
+                  <Th className="w-48">When</Th>
+                </Tr>
+              </THead>
+              <TBody>
                 {rows.map((p) => {
                   const c = current(p)
                   const changed = !!draft[p.task_type]
                   return (
-                    <tr key={p.task_type} className={cn('border-t border-neutral-100', changed && 'bg-amber-50/60')}>
-                      <td className="px-3 py-2">
-                        <div className="text-neutral-800">{p.label}</div>
-                        <div className="font-mono text-[11px] text-neutral-400">{p.task_type}</div>
-                      </td>
+                    <Tr key={p.task_type} className={cn('border-t border-line-subtle', changed && 'bg-warning-soft/60')}>
+                      <Td>
+                        <ClampText className="text-fg">{p.label}</ClampText>
+                        <div className="font-mono text-2xs text-fg-muted">{p.task_type}</div>
+                      </Td>
                       {p.note ? (
-                        <td colSpan={2} className="px-3 py-2 text-xs text-neutral-500">{p.note}</td>
+                        <Td colSpan={2} className="text-xs text-fg-muted"><ClampText>{p.note}</ClampText></Td>
                       ) : (
                         <>
-                          <td className="px-3 py-2">
-                            <input
-                              type="checkbox"
+                          <Td>
+                            <Checkbox
                               aria-label={`Email for ${p.label}`}
                               checked={c.email}
                               onChange={(e) => set(p, { email: e.target.checked })}
-                              className="h-4 w-4 accent-[#085E5E]"
                             />
-                          </td>
-                          <td className="px-3 py-2">
-                            <select
+                          </Td>
+                          <Td>
+                            <Select selectSize="sm"
                               aria-label={`When to email for ${p.label}`}
                               value={c.mode}
                               disabled={!c.email}
                               onChange={(e) => set(p, { mode: e.target.value as Mode })}
-                              className="w-full rounded-md border border-neutral-200 bg-white px-2 py-1 text-sm disabled:bg-neutral-50 disabled:text-neutral-400"
+                              className="w-full"
                             >
                               <option value="immediate">Immediately</option>
                               <option value="digest">Daily digest</option>
-                            </select>
-                          </td>
+                            </Select>
+                          </Td>
                         </>
                       )}
-                    </tr>
+                    </Tr>
                   )
                 })}
-              </tbody>
-            </table>
-          </div>
+              </TBody>
+            </Table>
+          </TableScroll>
         </div>
       ))}
 
       {policies.length > 0 && (
         <div className="mt-5 flex items-center gap-3">
-          <button
+          <Button size="md"
             type="button"
             onClick={() => save.mutate()}
             disabled={!dirty || save.isPending}
-            className="flex items-center gap-2 rounded-lg bg-[#085E5E] px-4 py-2 text-sm font-medium text-white hover:bg-[#064A4A] disabled:opacity-60 transition-colors"
+           
+            loading={save.isPending} icon={<Check className="h-4 w-4" />}
           >
-            {save.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
             {save.isPending ? 'Saving…' : 'Save Task Notifications'}
-          </button>
+          </Button>
           {dirty && !save.isPending && (
-            <button type="button" onClick={() => setDraft({})} className="text-sm text-neutral-500 hover:underline">
+            <Button variant="link" type="button" onClick={() => setDraft({})} className="text-sm text-fg-muted">
               Discard changes
-            </button>
+            </Button>
           )}
           {toast && (
-            <div className={cn('flex items-center gap-2 rounded-lg px-3 py-2 text-sm', toast.ok ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700')}>
-              {toast.ok ? <CheckCircle2 className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
+            <ActionMessage tone={toast.ok ? 'success' : 'error'} onDismiss={() => setToast(null)}>
               {toast.msg}
-            </div>
+            </ActionMessage>
           )}
         </div>
       )}

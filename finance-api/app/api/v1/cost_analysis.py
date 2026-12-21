@@ -28,6 +28,7 @@ from app.services import cost_composition as cc
 from app.services import cost_margin as mg
 from app.services import cost_standard as sc
 from app.services import nc_cost_sync as svc
+from app.services.nc_errors import shown_error
 from app.tasks import nc_cost_sync_scheduler as sched
 
 VIEW = "finance.analysis.view"
@@ -55,7 +56,7 @@ def _range(period_from: str, period_to: str) -> tuple[str, str]:
     return a, b
 
 
-def _run_out(r: NcCostSyncRun | None) -> dict | None:
+def _run_out(r: NcCostSyncRun | None, user: dict | None = None) -> dict | None:
     if r is None:
         return None
     return {
@@ -64,7 +65,7 @@ def _run_out(r: NcCostSyncRun | None) -> dict | None:
         "finished_at": r.finished_at.isoformat() if r.finished_at else None,
         "counts": r.counts, "tie_out_ok": r.tie_out_ok,
         "tie_out_diffs": (r.tie_out or {}).get("diffs") if r.tie_out else None,
-        "error": r.error,
+        "error": shown_error(r.error, user),   # ISS-0420
     }
 
 
@@ -90,9 +91,9 @@ async def status(user: dict = Depends(_can_view), db: AsyncSession = Depends(get
         "can_sync": user.get("role") == "system_admin",
         "configured": svc.nc_configured(),
         "scope_from": svc.PERIOD_FLOOR,
-        "current_run": _run_out(current),
-        "last_run": _run_out(last),
-        "last_success": _run_out(last_ok),
+        "current_run": _run_out(current, user),
+        "last_run": _run_out(last, user),
+        "last_success": _run_out(last_ok, user),
         "interval_minutes": sched.resolve_interval_minutes(
             cfg.sync_interval_minutes if cfg else None),
         "thresholds": await ca.load_thresholds(db),
@@ -123,7 +124,7 @@ async def runs(limit: int = 20, user: dict = Depends(_can_view),
     rows = (await db.execute(
         select(NcCostSyncRun).order_by(NcCostSyncRun.started_at.desc()).limit(limit)
     )).scalars().all()
-    return {"runs": [_run_out(r) for r in rows]}
+    return {"runs": [_run_out(r, user) for r in rows]}
 
 
 class ConfigIn(BaseModel):

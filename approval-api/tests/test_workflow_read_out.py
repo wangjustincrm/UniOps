@@ -32,7 +32,7 @@ def _override_get_db(engine_db_session):
 
 
 def _client():
-    token = jose_jwt.encode({"sub": str(uuid.uuid4()), "role": "requester"},
+    token = jose_jwt.encode({"type": "access", "sub": str(uuid.uuid4()), "role": "requester"},
                             settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://test",
                        headers={"Authorization": f"Bearer {token}"})
@@ -45,7 +45,7 @@ async def _config(db, *, mode="fm_gm_opm", workflow_defs=None):
 
 
 @pytest.mark.parametrize("doc_type", ["agr", "exp", "mil", "trv", "tra", "budget_plan",
-                                      "posign", "pa_dir"])
+                                      "posign", "pa_dir", "cfm"])
 async def test_chains_the_assistant_could_not_explain_are_now_served(engine_db_session, doc_type):
     await _config(engine_db_session)
     async with _client() as c:
@@ -106,3 +106,26 @@ async def test_unknown_type_is_still_refused(engine_db_session):
     await _config(engine_db_session)
     async with _client() as c:
         assert (await c.get(f"{BASE}/workflows/nonsense")).status_code == 400
+        # A custom form chain key is a lower-case code, nothing else.
+        assert (await c.get(f"{BASE}/workflows/cfm_Bad-Code")).status_code == 400
+
+
+async def test_a_custom_form_with_its_own_chain_is_read_out_as_its_own(engine_db_session):
+    """OA CFM-003 / AST-OI-12: a custom form may have its own chain."""
+    own = [{"id": "fm", "role": "finance_manager", "label": "Finance Manager"}]
+    await _config(engine_db_session, workflow_defs={"cfm_training": own})
+    async with _client() as c:
+        body = (await c.get(f"{BASE}/workflows/cfm_training")).json()
+    assert [s["label"] for s in body["steps"]] == ["Finance Manager"]
+    assert body["own_chain"] is True and body["doc_type"] == "cfm_training"
+
+
+async def test_a_custom_form_without_one_runs_the_default_custom_form_chain(engine_db_session):
+    await _config(engine_db_session)
+    async with _client() as c:
+        body = (await c.get(f"{BASE}/workflows/cfm_training")).json()
+        default = (await c.get(f"{BASE}/workflows/cfm")).json()
+    assert body["own_chain"] is False
+    assert [s["id"] for s in body["steps"]] == [s["id"] for s in default["steps"]]
+    # Other chains do not carry the flag.
+    assert default["own_chain"] is None

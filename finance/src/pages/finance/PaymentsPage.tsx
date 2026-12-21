@@ -19,17 +19,16 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { SortTh, deriveTabMeta, sortParams, useOptionalTabStoreApi, useSort } from '@uniops/shell'
+import { Alert, Button, Checkbox, Input, MenuItem, Select, SortTh, TBody, THead, Table, Td, Th, Tr, deriveTabMeta, sortParams, useOptionalTabStoreApi, useSort, Badge, type BadgeTone, Card, ClampText, TableScroll, Pagination } from '@uniops/shell'
 import { Download, Receipt, Send, X } from 'lucide-react'
 import { financeRoutes } from '@/app/routes'
-import { financeApi, financeDownload, mdmApi } from '@/lib/api'
-import { cn, formatDate } from '@/lib/utils'
+import { financeApi, financeDownload, isForbidden, mdmApi } from '@/lib/api'
+import { paymentMethodLabel } from '@/lib/codeLabels'
+import { sourceDocTypeLabel } from '@/lib/sourceDocType'
+import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { RemittanceStatusBadge, type RemittanceStatus } from '@/components/remittance/RemittancePanel'
 import { RemittanceDialog } from '@/components/remittance/RemittanceDialog'
-import { primaryBtn, secondaryBtn } from '@/components/remittance/buttonStyles'
-
-const inputCls = 'h-9 rounded-lg border border-neutral-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600'
 
 /** GET /payments sort keys (finance-api crud/payment.PAYMENT_SORT). */
 type PaymentSortKey = 'payment_date' | 'doc_number' | 'payee' | 'amount' | 'credit_applied'
@@ -78,6 +77,10 @@ interface Filters {
   q: string
   currency: string
   payment_method: string
+  // FIN-PAY-07 lists these three; the API already took them (ISS-0388).
+  doc_kind: string
+  status: string
+  batch_id: string
   source: string
   remittance: string
   /** Business partner id — same field the backend's `PaymentFilters.vendor_id`
@@ -92,9 +95,17 @@ interface Filters {
 
 const EMPTY_FILTERS: Filters = {
   date_from: '', date_to: '', q: '',
-  currency: '', payment_method: '', source: '', remittance: '', vendor_id: '',
+  currency: '', payment_method: '', doc_kind: '', status: '', batch_id: '',
+  source: '', remittance: '', vendor_id: '',
   bank_account_id: '',
 }
+
+/** payment_records.doc_kind values (finance-api app/models/payment.py). */
+const DOC_KINDS = ['pa', 'pa_dir', 'expense_claim']
+/** payment_records.status: pending | completed | cancelled (a reversal). */
+const PAYMENT_STATUSES: [string, string][] = [
+  ['completed', 'Completed'], ['pending', 'Pending'], ['cancelled', 'Cancelled'],
+]
 
 const PAGE_SIZE = 50
 const CURRENCIES = ['CAD', 'USD', 'CNY', 'EUR']
@@ -137,14 +148,15 @@ function toQuery(f: object): string {
   return p.toString()
 }
 
+// "CA$1,234.00": currency before the number (ISS-0307).
 function fmtMoney(v: string, ccy: string): string {
-  return `${Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${ccy}`
+  return formatAmount(Number(v), ccy || 'CAD')
 }
 
-const PAYMENT_STATUS_STYLE: Record<string, string> = {
-  pending: 'bg-amber-50 text-amber-700',
-  completed: 'bg-green-50 text-green-700',
-  cancelled: 'bg-neutral-100 text-neutral-400',
+const PAYMENT_STATUS_TONE: Record<string, BadgeTone> = {
+  pending: 'warning',
+  completed: 'success',
+  cancelled: 'outline',
 }
 
 /** Local badge for the payment lifecycle (pending/completed/cancelled),
@@ -152,10 +164,9 @@ const PAYMENT_STATUS_STYLE: Record<string, string> = {
  * shared `StatusBadge` in `@uniops/shell`. */
 function PaymentStatusBadge({ status }: { status: string }) {
   return (
-    <span className={cn('inline-flex rounded-full px-2 py-0.5 text-xs font-medium capitalize',
-      PAYMENT_STATUS_STYLE[status] ?? 'bg-neutral-100 text-neutral-600')}>
+    <Badge variant={PAYMENT_STATUS_TONE[status] ?? 'neutral'} className="capitalize">
       {status}
-    </span>
+    </Badge>
   )
 }
 
@@ -239,10 +250,10 @@ function VendorFilter({ vendorId, vendorName, onChange }: {
 
   return (
     <div ref={triggerRef} className="relative">
-      <input
+      <Input
         value={query}
         placeholder="All vendors"
-        className={cn(inputCls, 'block w-48 pr-6')}
+        className="block w-48 pr-6"
         onFocus={openDropdown}
         onChange={(e) => {
           setQuery(e.target.value)
@@ -250,26 +261,28 @@ function VendorFilter({ vendorId, vendorName, onChange }: {
           openDropdown()
         }}
       />
+      {/* Placed without a translate (ISS-0388): the Shell Button's pressed
+          state sets its own translate, which dropped a -50% one and moved
+          the X from under the pointer, so the click never landed. */}
       {vendorId && (
-        <button type="button" title="Clear vendor filter"
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700"
+        <Button aria-label="Clear vendor filter" variant="subtle" size="icon-xs" type="button" title="Clear vendor filter"
+                className="absolute right-1.5 top-1.5"
                 onClick={() => { onChange(null); setQuery(''); setOpen(false) }}>
           <X className="h-3.5 w-3.5" />
-        </button>
+        </Button>
       )}
       {open && createPortal(
         <div ref={overlayRef}
              style={{ position: 'fixed', top: rect?.top, left: rect?.left, width: rect?.width, zIndex: 60 }}
-             className="max-h-64 overflow-y-auto rounded-lg border border-neutral-200 bg-white py-1 shadow-lg">
+             className="max-h-64 overflow-y-auto rounded-lg border border-line bg-surface py-1 shadow-lg">
           {options.length === 0 && (
-            <div className="px-3 py-2 text-xs text-neutral-400">No vendors found</div>
+            <div className="px-3 py-2 text-xs text-fg-muted">No vendors found</div>
           )}
           {options.map((v) => (
-            <button key={v.id} type="button"
-                    className="block w-full px-3 py-1.5 text-left text-sm hover:bg-neutral-50"
+            <MenuItem key={v.id} className="py-1.5"
                     onClick={() => { onChange({ id: v.id, name: v.name }); setQuery(v.name); setOpen(false) }}>
-              {v.name} <span className="text-xs text-neutral-400">({v.code})</span>
-            </button>
+              {v.name} <span className="text-xs text-fg-muted">({v.code})</span>
+            </MenuItem>
           ))}
         </div>,
         document.body,
@@ -335,7 +348,7 @@ export default function PaymentsPage() {
     setFilters((f) => ({ ...f, ...patch }))
   }
 
-  const { data: list, isLoading } = useQuery({
+  const { data: list, isLoading, error: listError } = useQuery({
     queryKey: ['payments', qs, page, sort],
     queryFn: () => financeApi.get<{ items: PaymentRow[]; total: number }>(
       `/payments?${toQuery({ ...queryFilters, page: String(page), page_size: String(PAGE_SIZE),
@@ -343,7 +356,6 @@ export default function PaymentsPage() {
   })
   const rows = list?.items ?? []
   const total = list?.total ?? 0
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   // The filtered set or the visible page changed — the checked ids may no
   // longer even be on screen, so drop the selection rather than carry stale
@@ -381,10 +393,30 @@ export default function PaymentsPage() {
 
   // Totals over the WHOLE filtered set, not the visible page — wired to the
   // filters only, never to `page`.
-  const { data: summary = [] } = useQuery({
+  const { data: summary = [], error: summaryError } = useQuery({
     queryKey: ['payments-summary', qs],
     queryFn: () => financeApi.get<SummaryRow[]>(`/payments/summary?${qs}`),
   })
+  // A role without finance read access gets 403 on every read here; say so
+  // instead of "No payments match" (F1 — whether a role may see payments is
+  // Access Control's business, not this page's).
+  const noAccess = isForbidden(listError) || isForbidden(summaryError)
+
+  // Method options are the values payments are stored with (ISS-0388: the old
+  // fixed EFT / Cheque / Wire / Other matched none of them).
+  const { data: methods = [] } = useQuery({
+    queryKey: ['payment-methods'],
+    queryFn: () => financeApi.get<string[]>('/payments/methods'),
+    enabled: !noAccess,
+  })
+  // Batch filter options: the most recent runs, newest first.
+  const { data: batchList } = useQuery({
+    queryKey: ['payment-batches-filter'],
+    queryFn: () => financeApi.get<{ items: { id: string; batch_number: string }[] }>(
+      '/payments/batches?limit=200'),
+    enabled: !noAccess,
+  })
+  const batchOptions = batchList?.items ?? []
 
   async function handleExport() {
     setExporting(true)
@@ -428,90 +460,132 @@ export default function PaymentsPage() {
       activeKey="portal:/finance/payments"
       title="Payments"
       subtitle="Every payment made, single or batched — send remittance advice for the ones a batch never covered"
+      headerActions={noAccess ? undefined : (
+        <Button variant="secondary" size="md" type="button" onClick={() => void handleExport()} disabled={exporting}>
+          <Download className="h-4 w-4" />
+          {exporting ? 'Exporting…' : 'Export CSV'}
+        </Button>
+      )}
     >
-      <div className="mx-auto max-w-6xl">
+      {noAccess ? (
+        <div className="mx-auto max-w-7xl">
+          <Alert tone="warning" title="You do not have permission to view payments.">
+            Payments are shown to finance roles. Ask a System Admin if you need access.
+          </Alert>
+        </div>
+      ) : (
+      <div className="mx-auto max-w-7xl">
         <AwaitingClaimsBanner />
         <div className="mb-4 flex flex-wrap gap-4">
           {summary.map((s) => (
-            <div key={s.currency} className="rounded-lg border border-neutral-200 bg-white px-5 py-4">
-              <p className="text-xs uppercase tracking-wide text-neutral-500">Total Paid ({s.currency})</p>
-              <p className="mt-1 font-mono text-2xl font-bold text-neutral-900">
-                {Number(s.total).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            <Card inset className="px-5 py-4" key={s.currency}>
+              {/* FIN-PAY-07 "money already paid": a reversed (cancelled)
+                  payment is not counted unless the Status filter asks for it
+                  (ISS-0388). */}
+              <p className="text-xs text-fg-muted">
+                {filters.status === 'cancelled' ? 'Total Cancelled' : 'Total Paid'} ({s.currency})
               </p>
-              <p className="text-xs text-neutral-500">{s.count} payment{s.count === 1 ? '' : 's'}</p>
-            </div>
+              <p className="mt-1 font-mono text-2xl font-semibold text-fg">
+                {fmtMoney(s.total, s.currency)}
+              </p>
+              <p className="text-xs text-fg-muted">
+                {s.count} payment{s.count === 1 ? '' : 's'}
+                {!filters.status && ' · cancelled not counted'}
+              </p>
+            </Card>
           ))}
           {summary.length === 0 && (
-            <div className="rounded-lg border border-dashed border-neutral-200 px-5 py-4 text-sm text-neutral-400">
+            <div className="rounded-lg border border-dashed border-line px-5 py-4 text-sm text-fg-muted">
               No payments match the current filters.
             </div>
           )}
         </div>
 
         <div className="mb-3 flex flex-wrap items-end gap-3">
-          <label className="text-xs text-neutral-600">
+          <label className="text-xs text-fg-secondary">
             From
-            <input type="date" value={filters.date_from} className={cn(inputCls, 'block')}
+            <Input type="date" value={filters.date_from} className="block"
                    onChange={(e) => setFilter({ date_from: e.target.value })} />
           </label>
-          <label className="text-xs text-neutral-600">
+          <label className="text-xs text-fg-secondary">
             To
-            <input type="date" value={filters.date_to} className={cn(inputCls, 'block')}
+            <Input type="date" value={filters.date_to} className="block"
                    onChange={(e) => setFilter({ date_to: e.target.value })} />
           </label>
-          <label className="text-xs text-neutral-600">
+          <label className="text-xs text-fg-secondary">
             Search
-            <input value={filters.q} placeholder="Document, payee, reference" className={cn(inputCls, 'block w-56')}
+            <Input value={filters.q} placeholder="Document, payee, reference" className="block w-56"
                    onChange={(e) => setFilter({ q: e.target.value })} />
           </label>
-          <label className="text-xs text-neutral-600">
+          <label className="text-xs text-fg-secondary">
             Currency
-            <select value={filters.currency} className={cn(inputCls, 'block w-24')}
+            <Select value={filters.currency} className="block w-24"
                     onChange={(e) => setFilter({ currency: e.target.value })}>
               <option value="">All</option>
               {CURRENCIES.map((c) => <option key={c}>{c}</option>)}
-            </select>
+            </Select>
           </label>
-          <label className="text-xs text-neutral-600">
+          <label className="text-xs text-fg-secondary">
             Method
-            <select value={filters.payment_method} className={cn(inputCls, 'block w-28')}
+            <Select value={filters.payment_method} className="block w-28"
                     onChange={(e) => setFilter({ payment_method: e.target.value })}>
               <option value="">All</option>
-              <option value="eft">EFT</option>
-              <option value="cheque">Cheque</option>
-              <option value="wire">Wire</option>
-              <option value="other">Other</option>
-            </select>
+              {methods.map((m) => <option key={m} value={m}>{paymentMethodLabel(m)}</option>)}
+            </Select>
           </label>
-          <label className="text-xs text-neutral-600">
+          <label className="text-xs text-fg-secondary">
+            Document
+            <Select value={filters.doc_kind} className="block w-32"
+                    onChange={(e) => setFilter({ doc_kind: e.target.value })}>
+              <option value="">All</option>
+              {DOC_KINDS.map((k) => <option key={k} value={k}>{sourceDocTypeLabel(k)}</option>)}
+            </Select>
+          </label>
+          <label className="text-xs text-fg-secondary">
+            Status
+            <Select value={filters.status} className="block w-28"
+                    onChange={(e) => setFilter({ status: e.target.value })}>
+              <option value="">All</option>
+              {PAYMENT_STATUSES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </Select>
+          </label>
+          <label className="text-xs text-fg-secondary">
+            Batch
+            <Select value={filters.batch_id} className="block w-36"
+                    onChange={(e) => setFilter({ batch_id: e.target.value })}>
+              <option value="">All</option>
+              {batchOptions.map((b) => <option key={b.id} value={b.id}>{b.batch_number}</option>)}
+            </Select>
+          </label>
+          <label className="text-xs text-fg-secondary">
             Bank Account
-            <select value={filters.bank_account_id} className={cn(inputCls, 'block w-56')}
+            <Select value={filters.bank_account_id} className="block w-56"
                     onChange={(e) => setFilter({ bank_account_id: e.target.value })}>
               <option value="">All</option>
               {bankAccounts.map((a) => (
                 <option key={a.id} value={a.id}>{bankLabel(a)}</option>
               ))}
-            </select>
+            </Select>
           </label>
-          <label className="text-xs text-neutral-600">
+          <label className="text-xs text-fg-secondary">
             Source
-            <select value={filters.source} className={cn(inputCls, 'block w-24')}
+            <Select value={filters.source} className="block w-24"
                     onChange={(e) => setFilter({ source: e.target.value })}>
               <option value="">All</option>
               <option value="batch">Batch</option>
               <option value="single">Single</option>
-            </select>
+            </Select>
           </label>
-          <label className="text-xs text-neutral-600">
+          <label className="text-xs text-fg-secondary">
             Remittance
-            <select value={filters.remittance} className={cn(inputCls, 'block w-28')}
+            <Select value={filters.remittance} className="block w-28"
                     onChange={(e) => setFilter({ remittance: e.target.value })}>
               <option value="">All</option>
               <option value="sent">Sent</option>
               <option value="not_sent">Not sent</option>
-            </select>
+            </Select>
           </label>
-          <label className="text-xs text-neutral-600">
+          <label className="text-xs text-fg-secondary">
             Vendor
             <VendorFilter
               vendorId={filters.vendor_id}
@@ -522,47 +596,43 @@ export default function PaymentsPage() {
               }}
             />
           </label>
-          <button type="button" onClick={() => void handleExport()} disabled={exporting}
-                  className={cn(secondaryBtn, 'ml-auto')}>
-            <Download className="h-4 w-4" />
-            {exporting ? 'Exporting…' : 'Export CSV'}
-          </button>
         </div>
 
-        {exportError && <div className="mb-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{exportError}</div>}
+        {exportError && <div className="mb-3 rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-fg">{exportError}</div>}
 
         {selectedIds.size > 0 && (
           <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-primary-200 bg-primary-50 px-4 py-2">
-            <span className="text-sm font-medium text-neutral-800">
+            <span className="text-sm font-medium text-fg">
               {selectedIds.size} payment{selectedIds.size === 1 ? '' : 's'} selected
             </span>
             {!singlePayee && (
-              <span className="text-xs text-amber-700">
+              <span className="text-xs text-warning-fg">
                 Selected payments must all be for the same payee to send one remittance advice — narrow the selection or filter by vendor first.
               </span>
             )}
             <div className="ml-auto flex items-center gap-2">
-              <button type="button" className={secondaryBtn} onClick={() => setSelectedIds(new Set())}>
+              <Button variant="secondary" size="md" type="button" onClick={() => setSelectedIds(new Set())}>
                 Clear
-              </button>
-              <button type="button" className={primaryBtn} disabled={!singlePayee}
+              </Button>
+              <Button size="md" type="button"  disabled={!singlePayee}
                       onClick={() => setSelectionScopeIds([...selectedIds])}>
                 <Send className="h-4 w-4" />
                 Send remittance
-              </button>
+              </Button>
             </div>
           </div>
         )}
 
-        <div className="overflow-hidden rounded-lg border border-neutral-200">
-          <table className="w-full text-sm">
-            <thead className="bg-neutral-50 text-left text-xs text-neutral-500">
-              <tr>
-                <th className="w-8 px-3 py-2">
-                  <input type="checkbox" checked={allOnPageSelected}
+        {/* ISS-0322: scrolls sideways only on a narrow window */}
+        <TableScroll scroll="x" bare className="rounded-lg border border-line">
+          <Table density="compact" fit>
+            <THead>
+              <Tr>
+                <Th className="w-8">
+                  <Checkbox checked={allOnPageSelected}
                          onChange={(e) => toggleAllOnPage(e.target.checked)}
                          aria-label="Select all payments on this page" />
-                </th>
+                </Th>
                 <SortTh label="Date" sortKey="payment_date" sort={sort} onSort={onSort} className="px-3 py-2" />
                 <SortTh label="Document" sortKey="doc_number" sort={sort} onSort={onSort} className="px-3 py-2" />
                 <SortTh label="Payee" sortKey="payee" sort={sort} onSort={onSort} className="px-3 py-2" />
@@ -577,56 +647,47 @@ export default function PaymentsPage() {
                 <SortTh label="Source" sortKey="source" sort={sort} onSort={onSort} className="px-3 py-2" />
                 <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="px-3 py-2" />
                 <SortTh label="Remittance" sortKey="remittance" sort={sort} onSort={onSort} title="Send history only — open a row to check whether it can actually be sent" className="px-3 py-2" />
-              </tr>
-            </thead>
-            <tbody>
+              </Tr>
+            </THead>
+            <TBody>
               {isLoading && (
-                <tr><td colSpan={10} className="px-3 py-6 text-center text-neutral-400">Loading…</td></tr>
+                <Tr><Td align="center" colSpan={10} className="text-fg-muted">Loading…</Td></Tr>
               )}
               {!isLoading && rows.length === 0 && (
-                <tr><td colSpan={10} className="px-3 py-6 text-center text-neutral-400">No payments match the current filters.</td></tr>
+                <Tr><Td align="center" colSpan={10} className="text-fg-muted">No payments match the current filters.</Td></Tr>
               )}
               {rows.map((r, i) => (
-                <tr key={r.id} className={cn('cursor-pointer border-t border-neutral-100 hover:bg-neutral-50', i % 2 && 'bg-neutral-50/40')}
+                <Tr key={r.id} className={cn('cursor-pointer border-t border-line-subtle hover:bg-surface-subtle', i % 2 && 'bg-surface-subtle/40')}
                     onClick={() => setOpenRow(r)}>
-                  <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
-                    <input type="checkbox" checked={selectedIds.has(r.id)}
+                  <Td onClick={(e) => e.stopPropagation()}>
+                    <Checkbox checked={selectedIds.has(r.id)}
                            onChange={(e) => toggleRow(r.id, e.target.checked)}
                            aria-label={`Select payment ${r.doc_number ?? r.id}`} />
-                  </td>
-                  <td className="px-3 py-2 text-xs text-neutral-600">{formatDate(r.payment_date)}</td>
-                  <td className="px-3 py-2 font-mono text-xs">{r.doc_number ?? '—'}</td>
-                  <td className="px-3 py-2">{r.payee_name ?? '—'}</td>
-                  <td className="px-3 py-2 text-right font-mono">{fmtMoney(r.amount, r.currency)}</td>
+                  </Td>
+                  <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(r.payment_date)}</Td>
+                  <Td className="whitespace-nowrap font-mono text-xs">{r.doc_number ?? '—'}</Td>
+                  <Td><ClampText className="min-w-32">{r.payee_name ?? '—'}</ClampText></Td>
+                  <Td align="right" className="font-mono whitespace-nowrap">{fmtMoney(r.amount, r.currency)}</Td>
                   {/* Without this the short payment has no explanation inside
                       the app at all — `amount` is already net. Dash rather
                       than "0.00" so a genuinely netted row stands out. */}
-                  <td className="px-3 py-2 text-right font-mono text-xs text-neutral-500">
+                  <Td align="right" className="font-mono text-xs text-fg-muted whitespace-nowrap">
                     {Number(r.credit_applied ?? 0) > 0 ? fmtMoney(r.credit_applied, r.currency) : '—'}
-                  </td>
-                  <td className="px-3 py-2 text-xs text-neutral-600">{r.bank_account_name ?? '—'}</td>
-                  <td className="px-3 py-2 text-xs text-neutral-500">{r.batch_id ? 'Batch' : 'Single'}</td>
-                  <td className="px-3 py-2"><PaymentStatusBadge status={r.status} /></td>
-                  <td className="px-3 py-2"><RemittanceStatusBadge status={remittanceColumnStatus(r.remittance_status)} /></td>
-                </tr>
+                  </Td>
+                  <Td className="text-xs text-fg-secondary"><ClampText>{r.bank_account_name ?? '—'}</ClampText></Td>
+                  <Td className="text-xs text-fg-muted">{r.batch_id ? 'Batch' : 'Single'}</Td>
+                  <Td><PaymentStatusBadge status={r.status} /></Td>
+                  <Td><RemittanceStatusBadge status={remittanceColumnStatus(r.remittance_status)} /></Td>
+                </Tr>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </TBody>
+          </Table>
+        </TableScroll>
 
-        <div className="mt-3 flex items-center justify-between text-xs text-neutral-500">
-          <span>{total} payment{total === 1 ? '' : 's'}</span>
-          {pageCount > 1 && (
-            <div className="flex items-center gap-2">
-              <button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}
-                      className="rounded border border-neutral-300 px-2 py-1 disabled:opacity-40">Prev</button>
-              <span>Page {page} of {pageCount}</span>
-              <button type="button" disabled={page >= pageCount} onClick={() => setPage((p) => p + 1)}
-                      className="rounded border border-neutral-300 px-2 py-1 disabled:opacity-40">Next</button>
-            </div>
-          )}
-        </div>
+        <Pagination page={page} pageSize={PAGE_SIZE} total={total} noun={total === 1 ? 'payment' : 'payments'}
+                    onPageChange={setPage} className="mt-3" />
       </div>
+      )}
 
       {openRow && <PaymentDetailModal row={openRow} onClose={() => setOpenRow(null)} />}
 
@@ -641,15 +702,11 @@ export default function PaymentsPage() {
           // docstring).
           onSent={() => setSelectedIds(new Set())}
           scope={{ kind: 'selection', paymentIds: selectionScopeIds }}
-          header={
-            <div>
-              <h2 className="text-base font-semibold text-neutral-800">Send Remittance Advice</h2>
-              <p className="mt-1 text-sm text-neutral-500">
-                {selectionScopeIds.length} payment{selectionScopeIds.length === 1 ? '' : 's'}
-                {dialogPayeeName && <> · {dialogPayeeName}</>}
-              </p>
-            </div>
-          }
+          title="Send Remittance Advice"
+          description={<>
+            {selectionScopeIds.length} payment{selectionScopeIds.length === 1 ? '' : 's'}
+            {dialogPayeeName && <> · {dialogPayeeName}</>}
+          </>}
         />
       )}
     </PortalChromeLayout>
@@ -657,9 +714,8 @@ export default function PaymentsPage() {
 }
 
 /**
- * Uses `RemittanceDialog`'s shared modal shell (backdrop, panel, X button,
- * Close button — see Tasks 12/13) with a payment-specific header slotted in,
- * rather than a second copy of that shell.
+ * Uses `RemittanceDialog` with a payment-specific title and description,
+ * rather than a second copy of that dialog.
  */
 function PaymentDetailModal({ row, onClose }: { row: PaymentRow; onClose: () => void }) {
   return (
@@ -667,16 +723,18 @@ function PaymentDetailModal({ row, onClose }: { row: PaymentRow; onClose: () => 
       open
       onClose={onClose}
       scope={{ kind: 'payment', id: row.id }}
-      header={
+      title={
+        <span className="inline-flex items-center gap-2">
+          {row.doc_number ?? 'Payment'}
+          <PaymentStatusBadge status={row.status} />
+        </span>
+      }
+      description={
         <div>
-          <h2 className="text-base font-semibold text-neutral-800">
-            {row.doc_number ?? 'Payment'}
-            <span className="ml-2"><PaymentStatusBadge status={row.status} /></span>
-          </h2>
-          <p className="mt-1 text-sm text-neutral-500">
+          <p>
             {row.payee_name ?? '—'} · <span className="font-mono">{fmtMoney(row.amount, row.currency)}</span>
             {Number(row.credit_applied ?? 0) > 0 && (
-              <span className="text-neutral-400">
+              <span className="text-fg-muted">
                 {' '}(gross <span className="font-mono">{fmtMoney(String(Number(row.amount) + Number(row.credit_applied)), row.currency)}</span>
                 {' '}less <span className="font-mono">{fmtMoney(row.credit_applied, row.currency)}</span> vendor credit)
               </span>
@@ -684,15 +742,15 @@ function PaymentDetailModal({ row, onClose }: { row: PaymentRow; onClose: () => 
             {/* The list column now shows the bank account instead of the
                 method, so this drawer is the only place left that states the
                 method per payment — keep both here. */}
-            <span className="uppercase"> · {row.payment_method}</span>
+            <span> · {paymentMethodLabel(row.payment_method)}</span>
             {row.bank_account_name && <> · from {row.bank_account_name}</>}
-            {row.batch_id && <span className="ml-1 text-neutral-400">· part of a batch</span>}
+            {row.batch_id && <span className="ml-1 text-fg-muted">· part of a batch</span>}
           </p>
           {/* The table column stays a single netted figure; this is the one
               place that names which credit note(s) made it up — never just
               the total, since a payment can net more than one. */}
           {row.credit_notes && row.credit_notes.length > 0 && (
-            <ul className="mt-1 space-y-0.5 text-sm text-neutral-500">
+            <ul className="mt-1 space-y-0.5 text-sm text-fg-muted">
               {row.credit_notes.map((cn, i) => (
                 <li key={i}>
                   Vendor credit <span className="font-mono">{cn.vendor_credit_number}</span>
@@ -753,17 +811,17 @@ function AwaitingClaimsBanner() {
       {byCurrency.map(([ccy, { count, total }]) => {
         const href = `/finance/payment-batches?type=claim&currency=${ccy}`
         return (
-          <div key={ccy} className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <div key={ccy} className="flex flex-wrap items-center gap-3 rounded-lg border border-warning-line bg-warning-soft px-4 py-3 text-sm text-warning-fg">
             <Receipt className="h-4 w-4 shrink-0" />
             <span>
               <span className="font-semibold">{count} expense claim{count === 1 ? '' : 's'}</span> approved and awaiting payment
               {' · '}
               <span className="font-mono">
-                {total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {ccy}
+                {formatAmount(total, ccy)}
               </span>
             </span>
             <Link to={href} onClick={() => retarget(href)}
-                  className="ml-auto whitespace-nowrap font-medium text-[#085E5E] underline hover:text-[#064A4A]">
+                  className="ml-auto whitespace-nowrap font-medium text-primary-700 underline hover:text-primary-800">
               View in Payment Batches →
             </Link>
           </div>

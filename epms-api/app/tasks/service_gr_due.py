@@ -42,6 +42,7 @@ from app.models.notification_log import NotificationLog
 from app.models.po import PurchaseOrder
 from app.models.pr import PurchaseRequest
 from app.models.task import Task
+from app.services.task_titles import task_title
 from app.models.user import User
 from app.schemas.gr import GR_VOID_STATUSES, SERVICE_TYPES
 from app.services.notification import (
@@ -168,7 +169,7 @@ async def _ensure_task(db: AsyncSession, due: DueService) -> tuple[Task, bool]:
         # requester's seat on this document; the assignee is what routes.
         assigned_role="requester",
         assigned_user_id=owner_id_of(due.pr),
-        title=f"Confirm service completion for {due.po.number}",
+        title=task_title("Confirm Service Completion", due.po.number),
         description=(
             f"The expected completion date for {due.po.number} "
             f"({fmt_date(due.pr.service_completion_date)}) has passed. "

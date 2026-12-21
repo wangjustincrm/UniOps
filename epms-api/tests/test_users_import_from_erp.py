@@ -139,8 +139,12 @@ async def test_import_from_erp_rejects_singleton_post_held_by_another_user(test_
     assert data["created"] == []
     assert len(data["errors"]) == 1
     assert data["errors"][0]["erp_person_code"] == "200200"
-    assert "singleton post" in data["errors"][0]["reason"]
-    assert holder_id in data["errors"][0]["reason"]
+    # PORTAL.md ROLE-002: the refusal names the holder (full name) and the post
+    # by its §4.2 label — not the role code, not the holder's user id.
+    reason = data["errors"][0]["reason"]
+    assert "General Manager is already held by ERP Import Test Gm" in reason
+    assert holder_id not in reason
+    assert "'gm'" not in reason
 
 
 @pytest.mark.asyncio
@@ -172,5 +176,6 @@ async def test_import_from_erp_two_items_same_singleton_post_second_rejected(tes
     assert data["created"][0]["email"] == email_first
     assert len(data["errors"]) == 1
     assert data["errors"][0]["erp_person_code"] == "300301"
-    assert "singleton post" in data["errors"][0]["reason"]
-    assert "300300" in data["errors"][0]["reason"]
+    reason = data["errors"][0]["reason"]
+    assert "Finance Manager is already given to First FM Claimant (ERP 300300)" in reason
+    assert "'finance_manager'" not in reason

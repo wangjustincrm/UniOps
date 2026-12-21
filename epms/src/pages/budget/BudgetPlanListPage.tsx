@@ -1,13 +1,14 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useId } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Plus, X, Save, Trash2 } from 'lucide-react'
+import { Plus, Save, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge, statusLabel } from '@/components/ui/badge'
-import { SortTh, useSortableRows } from '@uniops/shell'
+import { Checkbox, Modal, Select, SortTh, TBody, THead, Table, TableMessage, TableScroll, Td, Textarea, Th, Tr, useSortableRows, Badge, Card } from '@uniops/shell'
 import { cn, formatDate, todayISO } from '@/lib/utils'
 import { usePlans, useCreatePlan, useDeletePlan, useAvailableFiscalYears } from '@/hooks/useBudget'
 import { useCostCenters } from '@/hooks/useCostCenters'
 import { useAuthStore } from '@/stores/auth.store'
+import { useConfirmDialog } from '@uniops/shell'
 import type { DocumentStatus } from '@/types'
 
 const STATUS_FILTER = [
@@ -39,12 +40,18 @@ export default function BudgetPlanListPage() {
   const costCenters = ccData ?? []
   const yearOptions = useAvailableFiscalYears()
   const deleteMut = useDeletePlan()
+  const confirmDlg = useConfirmDialog()
 
   const handleDelete = (e: React.MouseEvent, planId: string, label: string) => {
     e.stopPropagation()
-    if (!confirm(`Delete draft plan "${label}"? This cannot be undone.`)) return
-    deleteMut.mutate(planId, {
-      onError: (err) => alert(err instanceof Error ? err.message : 'Delete failed'),
+    // Asked in-page; a refusal shows in the dialog (both were browser pop-ups).
+    confirmDlg.ask({
+      title: 'Delete Draft Plan',
+      subtitle: label,
+      message: `Delete draft plan "${label}"? This cannot be undone.`,
+      confirmLabel: 'Delete',
+      failureFallback: 'Delete failed',
+      onConfirm: () => deleteMut.mutateAsync(planId),
     })
   }
 
@@ -89,12 +96,12 @@ export default function BudgetPlanListPage() {
   })
 
   return (
-    <div className="flex flex-col gap-6 p-6">
+    <div className="flex flex-col gap-6">
       {/* Header */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Budget Plans</h1>
-          <p className="text-sm text-neutral-500 mt-0.5">
+          <h1 className="text-2xl font-semibold text-fg">Budget Plans</h1>
+          <p className="text-sm text-fg-muted mt-0.5">
             Annual budget plans per Cost Center · Fiscal Year
           </p>
         </div>
@@ -107,78 +114,80 @@ export default function BudgetPlanListPage() {
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3">
-        <select value={filterYear} onChange={(e) => setFilterYear(e.target.value === 'all' ? 'all' : Number(e.target.value))}
-          className="h-9 rounded-lg border border-neutral-300 bg-white px-3 text-sm">
+        <Select selectSize="sm" value={filterYear} onChange={(e) => setFilterYear(e.target.value === 'all' ? 'all' : Number(e.target.value))}
+         >
           <option value="all">All Years</option>
           {yearOptions.map((y) => <option key={y} value={y}>FY {y}</option>)}
-        </select>
-        <select value={filterCcId} onChange={(e) => setFilterCcId(e.target.value)}
-          className="h-9 rounded-lg border border-neutral-300 bg-white px-3 text-sm">
+        </Select>
+        <Select selectSize="sm" value={filterCcId} onChange={(e) => setFilterCcId(e.target.value)}
+         >
           <option value="all">All Cost Centers</option>
           {costCenters.map((cc) => <option key={cc.id} value={cc.id}>{cc.code} — {cc.name}</option>)}
-        </select>
-        <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}
-          className="h-9 rounded-lg border border-neutral-300 bg-white px-3 text-sm">
+        </Select>
+        <Select selectSize="sm" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}
+         >
           {STATUS_FILTER.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-        </select>
-        <label className="ml-auto flex items-center gap-2 text-xs text-neutral-600 cursor-pointer select-none">
-          <input
-            type="checkbox"
+        </Select>
+        <label className="ml-auto flex items-center gap-2 text-xs text-fg-secondary cursor-pointer select-none">
+          <Checkbox
+           
             checked={includeHistory}
             onChange={(e) => setIncludeHistory(e.target.checked)}
-            className="accent-primary-600"
+           
           />
           Show superseded versions
         </label>
       </div>
 
       {/* Plans table */}
-      <div className="rounded-xl border border-neutral-200 bg-white overflow-hidden">
-        <table className="w-full text-sm">
-          <thead className="bg-neutral-50 border-b border-neutral-200">
-            <tr>
-              <SortTh label="Cost Center" sortKey="cost_center" sort={sort} onSort={onSort} className={TH_CLASS} />
-              <SortTh label="Fiscal Year" sortKey="fiscal_year" sort={sort} onSort={onSort} className={TH_CLASS} />
-              <SortTh label="Version" sortKey="version" sort={sort} onSort={onSort} className={TH_CLASS} />
-              <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className={TH_CLASS} />
-              <SortTh label="Submitted" sortKey="submitted_at" sort={sort} onSort={onSort} className={TH_CLASS} />
-              <SortTh label="Approved" sortKey="approved_at" sort={sort} onSort={onSort} className={TH_CLASS} />
-              <SortTh label="Last Updated" sortKey="updated_at" sort={sort} onSort={onSort} className={TH_CLASS} />
-              <Th className="w-24"></Th>
-            </tr>
-          </thead>
-          <tbody>
+      <Card className="overflow-hidden">
+        {/* ISS-0322: scrolls sideways only on a narrow window; the actions column stays pinned */}
+        <TableScroll scroll="x" bare>
+        <Table fit>
+          <THead>
+            <Tr>
+              <SortTh label="Cost Center" sortKey="cost_center" sort={sort} onSort={onSort} />
+              <SortTh label="Fiscal Year" sortKey="fiscal_year" sort={sort} onSort={onSort} />
+              <SortTh label="Version" sortKey="version" sort={sort} onSort={onSort} />
+              <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} />
+              <SortTh label="Submitted" sortKey="submitted_at" sort={sort} onSort={onSort} />
+              <SortTh label="Approved" sortKey="approved_at" sort={sort} onSort={onSort} />
+              <SortTh label="Last Updated" sortKey="updated_at" sort={sort} onSort={onSort} />
+              <Th pin="end" className="w-24"></Th>
+            </Tr>
+          </THead>
+          <TBody>
             {isLoading ? (
-              <tr><td colSpan={8} className="py-12 text-center text-sm text-neutral-400">Loading…</td></tr>
+              <TableMessage colSpan={8} className="py-12">Loading…</TableMessage>
             ) : shownPlans.length === 0 ? (
-              <tr><td colSpan={8} className="py-12 text-center text-sm text-neutral-400">No plans match the current filters</td></tr>
+              <TableMessage colSpan={8} className="py-12">No plans match the current filters</TableMessage>
             ) : (
               shownPlans.map((p) => {
                 const cc = ccById.get(p.cost_center_id)
                 const isSuperseded = !p.is_current && p.status === 'approved'
                 return (
-                  <tr key={p.id}
+                  <Tr key={p.id}
                     className={cn(
-                      'border-b border-neutral-100 cursor-pointer',
-                      isSuperseded ? 'bg-neutral-50/60 text-neutral-500 hover:bg-neutral-100' : 'hover:bg-neutral-50',
+                      'group border-b border-line-subtle cursor-pointer',
+                      isSuperseded ? 'bg-surface-subtle/60 text-fg-muted hover:bg-surface-sunken' : 'hover:bg-surface-subtle',
                     )}
                     onClick={() => navigate(`/budget/plans/${p.id}`)}
                   >
                     <Td>
-                      <span className="font-mono text-xs text-neutral-500 mr-2">{cc?.code ?? '—'}</span>
+                      <span className="font-mono text-xs text-fg-muted mr-2">{cc?.code ?? '—'}</span>
                       {cc?.name ?? p.cost_center_id}
                     </Td>
                     <Td>FY {p.fiscal_year}</Td>
                     <Td>
                       <span className="font-mono text-xs">v{p.version}</span>
                       {p.is_current ? (
-                        <span className="ml-2 rounded-full bg-primary-50 text-primary-700 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide">
+                        <Badge variant="accent" size="sm" className="ml-2">
                           Current
-                        </span>
+                        </Badge>
                       ) : isSuperseded ? (
-                        <span className="ml-2 rounded-full bg-neutral-100 text-neutral-500 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide">
+                        <Badge size="sm" className="ml-2">
                           Superseded
-                        </span>
+                        </Badge>
                       ) : null}
                     </Td>
                     <Td>
@@ -186,37 +195,39 @@ export default function BudgetPlanListPage() {
                     </Td>
                     <Td>{p.submitted_at ? formatDate(p.submitted_at) : '—'}</Td>
                     <Td>{p.approved_at ? formatDate(p.approved_at) : '—'}</Td>
-                    <Td className="text-neutral-500">{formatDate(p.updated_at)}</Td>
-                    <Td className="text-right">
+                    <Td className="text-fg-muted">{formatDate(p.updated_at)}</Td>
+                    <Td pin="end" className={cn('text-right', isSuperseded && 'bg-surface-subtle group-hover:bg-surface-sunken')}>
                       <div className="flex items-center justify-end gap-3">
                         {p.status === 'draft' && canCreate && (
-                          <button
+                          <Button variant="danger-ghost" size="icon-xs"
                             type="button"
                             onClick={(e) => handleDelete(
                               e, p.id,
                               `${cc?.code ?? p.cost_center_id} · FY ${p.fiscal_year} · v${p.version}`,
                             )}
                             disabled={deleteMut.isPending}
-                            className="text-neutral-400 hover:text-danger-600 transition-colors disabled:opacity-40"
+                           
                             title="Delete draft"
                             aria-label="Delete draft plan"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          </Button>
                         )}
                         <Link to={`/budget/plans/${p.id}`} className="text-primary-600 hover:underline text-xs">
                           Open →
                         </Link>
                       </div>
                     </Td>
-                  </tr>
+                  </Tr>
                 )
               })
             )}
-          </tbody>
-        </table>
-      </div>
+          </TBody>
+        </Table>
+        </TableScroll>
+      </Card>
 
+      {confirmDlg.dialog}
       {showCreate && canCreate && (
         <CreatePlanModal onClose={() => setShowCreate(false)} />
       )}
@@ -239,6 +250,7 @@ function CreatePlanModal({ onClose }: { onClose: () => void }) {
   const createMut = useCreatePlan()
   const { data: ccData } = useCostCenters({ active_only: true })
   const costCenters = ccData ?? []
+  const formId = useId()
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -253,62 +265,56 @@ function CreatePlanModal({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-md" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-5 py-3 border-b border-neutral-200">
-          <h3 className="text-sm font-semibold">New Budget Plan</h3>
-          <button onClick={onClose} className="p-1 rounded hover:bg-neutral-100"><X className="h-4 w-4" /></button>
-        </div>
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4 p-5">
+    <Modal
+      open
+      onClose={onClose}
+      // A form: no backdrop close, no Escape (ISS-0348).
+      closeOnEscape={false}
+      size="full"
+      className="max-w-md"
+      title="New Budget Plan"
+      bodyClassName="p-0"
+      footer={<>
+        <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+        <Button type="submit" form={formId} disabled={createMut.isPending || yearOptions.length === 0}>
+          <Save className="h-4 w-4" />
+          {createMut.isPending ? 'Creating…' : 'Create & Open'}
+        </Button>
+      </>}
+    >
+        <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-4 p-5">
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">Cost Center <span className="text-danger-600">*</span></label>
-            <select value={ccId} onChange={(e) => setCcId(e.target.value)} required
-              className="h-10 rounded-md border border-neutral-300 px-3 text-sm">
+            <label className="text-xs font-medium text-fg-secondary">Cost Center <span className="text-danger-fg">*</span></label>
+            <Select value={ccId} onChange={(e) => setCcId(e.target.value)} required
+             >
               <option value="">Select…</option>
               {costCenters.map((cc) => <option key={cc.id} value={cc.id}>{cc.code} — {cc.name}</option>)}
-            </select>
+            </Select>
           </div>
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">Fiscal Year <span className="text-danger-600">*</span></label>
-            <select value={year} onChange={(e) => setYear(Number(e.target.value))}
-              className="h-10 rounded-md border border-neutral-300 px-3 text-sm">
+            <label className="text-xs font-medium text-fg-secondary">Fiscal Year <span className="text-danger-fg">*</span></label>
+            <Select value={year} onChange={(e) => setYear(Number(e.target.value))}
+              disabled={yearOptions.length === 0}>
               {yearOptions.map((y) => <option key={y} value={y}>FY {y}</option>)}
-            </select>
+            </Select>
             {yearOptions.length === 0 && (
-              <p className="text-[11px] text-amber-700">
-                No fiscal years configured — ask an admin to add at least one year in Portal → Budget Config.
+              <p className="text-2xs text-warning-fg">
+                No fiscal year is configured. Ask your administrator.
               </p>
             )}
           </div>
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">Notes</label>
-            <textarea value={notes} onChange={(e) => setNotes(e.target.value)}
-              className="rounded-md border border-neutral-300 px-3 py-2 text-sm min-h-16" />
+            <label className="text-xs font-medium text-fg-secondary">Notes</label>
+            <Textarea value={notes} onChange={(e) => setNotes(e.target.value)}
+              className="min-h-16" />
           </div>
-          {error && <p className="text-sm text-danger-600">{error}</p>}
-          <p className="text-xs text-neutral-400">
+          {error && <p className="text-sm text-danger-fg">{error}</p>}
+          <p className="text-xs text-fg-muted">
             Creating a plan will seed every active Account × 12 months with amount = 0.
             You can then enter monthly amounts in the grid editor.
           </p>
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-neutral-100">
-            <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={createMut.isPending}>
-              <Save className="h-4 w-4" />
-              {createMut.isPending ? 'Creating…' : 'Create & Open'}
-            </Button>
-          </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   )
 }
 
-const TH_CLASS = 'text-left px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-neutral-500'
-
-function Th({ children, className }: { children?: React.ReactNode; className?: string }) {
-  return <th className={cn(TH_CLASS, className)}>{children}</th>
-}
-
-function Td({ children, className }: { children?: React.ReactNode; className?: string }) {
-  return <td className={cn('px-4 py-2.5 text-sm', className)}>{children}</td>
-}

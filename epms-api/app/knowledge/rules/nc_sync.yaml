@@ -64,7 +64,7 @@ rules:
       - 有发票之后 NC 还会更新这张 PO 吗？
       - does NC still update a PO once it has an invoice
     answer: >
-      No. Once an invoice is recorded against a PO mirrored from NC, the
+      Once an invoice is recorded against a PO mirrored from NC, the
       sync stops rewriting it — its header, lines and receipts stay as they
       are, and changes made in NC after that do not come through.
     enforced_in: "epms-api app/services/nc_purchase_sync/writer.py _po_consumed / upsert (skipped_consumed)"
@@ -111,12 +111,13 @@ verdicts:
     rule: milk_and_nc_statuses
     asks:
       - [milk / nc, milk/nc, nc_milk, nc milk, milk, 奶单, 奶类订单, nc pending, nc_pending, nc pending approval]
-      - [意思, 是什么, 什么状态, 代表, 表示, 指什么, 含义, mean, means, meaning, what is, what's, stand for]
+      - [意思, 是什么, 什么状态, 代表, 表示, 指什么, 含义, mean, means, meaning, what is, what's, stand for,
+         stands for, definition, define, explain, what does]
     unless: [价格, 单价, price, 成本, cost, 多少, how much, how many, mrp, 库存, stock,
              # "milk 订单是什么状态的有几张", "What is the status of milk orders this week?"
              # ask for data (round 2 fix, 2026-11-11).
              几张, 几个, 几笔, 有几, 哪些, 哪几, 本周, 这周, 上周, 本月, status of, this week, last week,
-             which, list]
+             which, list, show me, this month, last month, total, 合计, 总额]
     says:
       en: >
         Milk / NC (nc_milk) is a milk order mirrored from NC — raw milk and
@@ -131,6 +132,13 @@ verdicts:
         再镜像成 EPMS 的收货单，所以在 EPMS 里不能建收货单；但它的发票可以在 EPMS 匹配，也可以建付款申请付款，
         和其他已开出的 NC 订单一样。NC Pending Approval（nc_pending）是还没在 NC 审批通过的订单：
         在 NC 批准前不能收货、不能匹配发票、也不能付款。
+    drops:
+      - '(?:没有|找不到|不清楚|不知道).{0,14}(?:定义|说明|资料|信息|含义)'
+      - '^(?!.*(?:nc.?pending|待\s*NC|NC\s*审批|批准前)).*(?:milk|奶).{0,24}(?:不能|不可以|无法).{0,10}(?:匹配|付款)'
+      - '^(?!.*(?:批准(?:后|之后|前|才)|审批通过后|不)).*nc.?pending.{0,30}(?:可以|能).{0,8}(?:收货|匹配|付款)'
+      - '\b(?:no|not have a?|don.t have a?)\b.{0,12}\b(?:definition|information)\b'
+      - '^(?!.*(?:nc.?pending|until|approved in NC)).*\bmilk\b.{0,40}\b(?:cannot|can.?t|not)\b.{0,12}\b(?:be )?(?:matched|paid)'
+      - '^(?!.*(?:until|once|after|\bnot\b|cannot|n.t\b)).*\bnc.?pending\b.{0,40}\bcan be (?:received|matched|paid)'
     test:
       - "tests/test_rule_registry.py::test_milk_orders_take_no_receipts_but_are_matched_and_paid"
       - "tests/test_assistant_asst2_d.py::test_nc_pending_is_not_received_matched_or_paid"

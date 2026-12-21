@@ -1,17 +1,13 @@
 import { useEffect, useState } from 'react'
 import { BackLink } from '@/components/BackLink'
-import { useReplaceTab, Button } from '@uniops/shell'
+import { useReplaceTab, Button, Checkbox, Input, Textarea, Card } from '@uniops/shell'
 import { ArrowLeft } from 'lucide-react'
 import { oaRoutes } from '@/app/routes'
 import { todayLocal } from '@/lib/utils'
 import { useEditableClaim, useSaveClaim, type EditableFormProps } from '@/lib/editableClaim'
 import { TravelerPicker, type Traveler } from '@/components/TravelerPicker'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
-
-const TRANSPORT = [
-  ['airplane', 'Airplane'], ['train', 'Train'], ['ship', 'Ship'], ['car', 'Car'],
-  ['accommodation', 'Accommodation'], ['meal', 'Meal'], ['other', 'Other'],
-] as const
+import { TRAVEL_MODES } from '@/lib/travelModes'
 
 const today = todayLocal
 
@@ -72,7 +68,7 @@ export default function TraCreatePage({ editClaimId }: EditableFormProps = {}) {
   }
 
   if (loadingClaim) {
-    return <div className="p-8 text-sm text-neutral-500">Loading application…</div>
+    return <div className="p-8 text-sm text-fg-muted">Loading application…</div>
   }
   if (loadError) {
     return <ErrorBanner message={loadError.message} />
@@ -81,87 +77,88 @@ export default function TraCreatePage({ editClaimId }: EditableFormProps = {}) {
   return (
     <form onSubmit={submit} className="flex flex-col gap-6 max-w-3xl">
       <div>
-        <BackLink to="/travel" className="inline-flex items-center gap-1.5 text-sm text-neutral-500 hover:text-neutral-700 mb-4">
+        <BackLink to="/travel" className="inline-flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg-secondary mb-4">
           <ArrowLeft className="h-4 w-4" />Back to Travel Applications
         </BackLink>
-        <h1 className="text-2xl font-bold text-neutral-900">
+        <h1 className="text-2xl font-semibold text-fg">
           {editing ? `Edit ${editing.claim_number}` : 'Travel Application'}
         </h1>
-        <p className="mt-0.5 text-sm text-neutral-500">Apply for a business trip before claiming expenses</p>
+        <p className="mt-0.5 text-sm text-fg-muted">Apply for a business trip before claiming expenses</p>
       </div>
 
-      <div className="rounded-xl border border-neutral-200 bg-white p-5 flex flex-col gap-4">
+      <Card className="p-5 flex flex-col gap-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-600">Application Date *</label>
-            <input type="date" required value={appDate} onChange={e => setAppDate(e.target.value)}
-              className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm" />
+            <label className="mb-1 block text-xs font-medium text-fg-secondary">Application Date *</label>
+            <Input type="date" required value={appDate} onChange={e => setAppDate(e.target.value)}
+              className="w-full" />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-600">Number of Persons</label>
-            <input readOnly value={travelers.length}
-              className="w-full rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm text-neutral-500" />
+            <label className="mb-1 block text-xs font-medium text-fg-secondary">Number of Persons</label>
+            <Input readOnly value={travelers.length}
+              className="w-full" />
           </div>
         </div>
         <div>
-          <label className="mb-1 block text-xs font-medium text-neutral-600">Travelers (Staff) *</label>
+          <label className="mb-1 block text-xs font-medium text-fg-secondary">Travelers (Staff) *</label>
           <TravelerPicker value={travelers} onChange={setTravelers} />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="sm:col-span-1">
-            <label className="mb-1 block text-xs font-medium text-neutral-600">Destination *</label>
-            <input required value={destination} onChange={e => setDestination(e.target.value)}
-              placeholder="e.g. Toronto, ON" className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm" />
+            <label className="mb-1 block text-xs font-medium text-fg-secondary">Destination *</label>
+            <Input required value={destination} onChange={e => setDestination(e.target.value)}
+              placeholder="e.g. Toronto, ON" className="w-full" />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-600">From *</label>
-            <input type="date" required value={fromDate} onChange={e => setFromDate(e.target.value)}
-              className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm" />
+            <label className="mb-1 block text-xs font-medium text-fg-secondary">From *</label>
+            <Input type="date" required value={fromDate} onChange={e => setFromDate(e.target.value)}
+              className="w-full" />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-600">To *</label>
-            <input type="date" required value={toDate} min={fromDate} onChange={e => setToDate(e.target.value)}
-              className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm" />
+            <label className="mb-1 block text-xs font-medium text-fg-secondary">To *</label>
+            <Input type="date" required value={toDate} min={fromDate} onChange={e => setToDate(e.target.value)}
+              className="w-full" />
           </div>
         </div>
         <div>
-          <label className="mb-1 block text-xs font-medium text-neutral-600">Reasons and Explanation *</label>
-          <textarea required value={reason} onChange={e => setReason(e.target.value)} rows={3}
-            className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm resize-none" />
+          <label className="mb-1 block text-xs font-medium text-fg-secondary">Reasons and Explanation *</label>
+          <Textarea required value={reason} onChange={e => setReason(e.target.value)} rows={3}
+            className="w-full resize-none" />
         </div>
         <div>
-          <label className="mb-1 block text-xs font-medium text-neutral-600">Transportation & Accommodation</label>
+          <label className="mb-1 block text-xs font-medium text-fg-secondary">Transportation & Accommodation</label>
           <div className="flex flex-wrap gap-3">
-            {TRANSPORT.map(([k, lbl]) => (
-              <label key={k} className="inline-flex items-center gap-1.5 text-sm text-neutral-700">
-                <input type="checkbox" checked={modes.includes(k)} onChange={() => toggleMode(k)} />{lbl}
+            {TRAVEL_MODES.map(([k, lbl]) => (
+              <label key={k} className="inline-flex items-center gap-1.5 text-sm text-fg-secondary">
+                <Checkbox checked={modes.includes(k)} onChange={() => toggleMode(k)} />{lbl}
               </label>
             ))}
           </div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-600">Leave From (optional)</label>
-            <input type="date" value={leaveFrom} onChange={e => setLeaveFrom(e.target.value)}
-              className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm" />
+            <label className="mb-1 block text-xs font-medium text-fg-secondary">Leave From (optional)</label>
+            <Input type="date" value={leaveFrom} onChange={e => setLeaveFrom(e.target.value)}
+              className="w-full" />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-600">Leave To (optional)</label>
-            <input type="date" value={leaveTo} onChange={e => setLeaveTo(e.target.value)}
-              className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm" />
+            <label className="mb-1 block text-xs font-medium text-fg-secondary">Leave To (optional)</label>
+            <Input type="date" value={leaveTo} onChange={e => setLeaveTo(e.target.value)}
+              className="w-full" />
           </div>
         </div>
         <div>
-          <label className="mb-1 block text-xs font-medium text-neutral-600">Remarks (external companions, notes)</label>
-          <textarea value={remarks} onChange={e => setRemarks(e.target.value)} rows={2}
-            className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm resize-none" />
+          <label className="mb-1 block text-xs font-medium text-fg-secondary">Remarks (external companions, notes)</label>
+          <Textarea value={remarks} onChange={e => setRemarks(e.target.value)} rows={2}
+            className="w-full resize-none" />
         </div>
-      </div>
+      </Card>
 
       {error && <ErrorBanner message={error} />}
       <Button type="submit" size="sm" disabled={mutation.isPending} className="self-start">
         {mutation.isPending ? 'Saving…' : editing ? 'Save Changes' : 'Save Draft'}
       </Button>
+      {mutation.dialog}
     </form>
   )
 }

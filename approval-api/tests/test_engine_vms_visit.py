@@ -177,3 +177,74 @@ async def test_resync_reissues_zone_tasks_to_the_snapshotted_managers(engine_db_
     assert open_ids == sorted([m1.id, m2.id])
     # Already right → nothing to do.
     assert await _resync_document(db, "vms_visit", visit.id) is None
+
+
+# ── Department Manager step (ISS-0356) ───────────────────────────────────────
+
+_DEPT_WORKFLOW = [{"id": "dm", "role": "dept_manager", "label": "Department Manager"},
+                  {"id": "zone_manager", "role": "zone_manager", "label": "Zone Manager"}]
+
+
+async def _dept_setup(db, *, workflow=_DEPT_WORKFLOW, zone_name="Cold Room", with_manager=True):
+    visit, owner, (zm,) = await _zone_setup(db, managers=1, workflow=workflow, zone_name=zone_name)
+    dept = uuid.uuid4()
+    owner.department_id = dept
+    dm = User(id=uuid.uuid4(), full_name="Dept Mgr", role="dept_manager", department_id=dept,
+              is_active=with_manager)
+    db.add(dm)
+    await db.flush()
+    return visit, owner, dm, zm
+
+
+@pytest.mark.parametrize("zone_name", ["Cold Room", None])
+async def test_visit_with_a_department_manager_step_can_be_submitted(engine_db_session, zone_name):
+    """Looking up the department's manager writes the visit first (autoflush),
+    which dropped the loaded zone name; the task title then read it again
+    outside the async call and the submit failed with a server error.
+
+                     task goes to          engine accepts
+    step 1           Department Manager    Department Manager
+    step 2           the zone's manager    the zone's manager
+    """
+    db = engine_db_session
+    visit, owner, dm, zm = await _dept_setup(db, zone_name=zone_name)
+    visit_id, owner_id, dm_id, zm_id = visit.id, owner.id, dm.id, zm.id
+    db.expire_all()   # as in the API: the visit is loaded by the submit itself
+    result = await execute_action(db, "vms_visit", visit_id, "submit", owner_id, "requester")
+    assert result.new_status == "submitted"
+    (task,) = await _open_tasks(db, visit_id)
+    assert (task.assigned_role, task.assigned_user_id) == ("dept_manager", dm_id)
+    if zone_name:
+        assert task.title.endswith("— Cold Room, 2026-10-02")
+
+    with pytest.raises(ValueError):      # the zone's manager is not next yet
+        await execute_action(db, "vms_visit", visit_id, "approve", zm_id, "requester")
+    result = await execute_action(db, "vms_visit", visit_id, "approve", dm_id, "dept_manager")
+    assert result.new_status == "in_review"
+    (task,) = await _open_tasks(db, visit_id)
+    assert (task.assigned_role, task.assigned_user_id) == ("zone_manager", zm_id)
+    result = await execute_action(db, "vms_visit", visit_id, "approve", zm_id, "requester")
+    assert result.new_status == "approved"
+
+
+async def test_department_manager_as_the_last_step(engine_db_session):
+    db = engine_db_session
+    visit, owner, dm, zm = await _dept_setup(db, workflow=list(reversed(_DEPT_WORKFLOW)))
+    visit_id, owner_id, dm_id, zm_id = visit.id, owner.id, dm.id, zm.id
+    db.expire_all()
+    await execute_action(db, "vms_visit", visit_id, "submit", owner_id, "requester")
+    db.expire_all()
+    await execute_action(db, "vms_visit", visit_id, "approve", zm_id, "requester")
+    assert [t.assigned_user_id for t in await _open_tasks(db, visit_id)] == [dm_id]
+    result = await execute_action(db, "vms_visit", visit_id, "approve", dm_id, "dept_manager")
+    assert result.new_status == "approved"
+
+
+async def test_department_without_a_manager_is_a_plain_refusal(engine_db_session):
+    """Not a server error: the creator is told what is missing."""
+    db = engine_db_session
+    visit, owner, _dm, _zm = await _dept_setup(db, with_manager=False)
+    visit_id, owner_id = visit.id, owner.id
+    db.expire_all()
+    with pytest.raises(ValueError, match="(?i)department manager"):
+        await execute_action(db, "vms_visit", visit_id, "submit", owner_id, "requester")

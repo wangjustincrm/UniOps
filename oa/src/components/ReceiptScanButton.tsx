@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react'
-import { ScanLine, Loader2 } from 'lucide-react'
+import { ScanLine } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { api, ApiError } from '@/lib/api'
 
+import { Button, FileInput } from '@uniops/shell'
 // Receipt OCR result — matches expense-api ocr_service.extract_receipt output.
 export interface ReceiptFields {
   vendor_name:  string | null
@@ -64,31 +65,28 @@ export function ReceiptScanButton({
 
   return (
     <span className={cn('inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5', className)}>
-      <button
+      <Button
         type="button"
+        variant={err ? 'danger-outline' : 'secondary'}
+        size="xs"
         disabled={loading}
         title={err || 'Scan a receipt image/PDF to auto-fill this line'}
         onClick={() => ref.current?.click()}
-        className={cn(
-          'inline-flex items-center gap-1 rounded border px-1.5 py-1 text-[10px] font-medium transition-colors',
-          err
-            ? 'border-danger-200 text-danger-500 hover:bg-danger-50'
-            : 'border-neutral-200 text-neutral-500 hover:text-primary-700 hover:border-primary-300',
-          loading && 'opacity-60',
-        )}
+        className="h-6 gap-1 px-1.5 text-2xs"
+        loading={loading}
+        icon={<ScanLine className="h-3 w-3" />}
       >
-        {loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <ScanLine className="h-3 w-3" />}
         {loading ? 'Scanning…' : 'Scan'}
-      </button>
-      <input
+      </Button>
+      <FileInput
         ref={ref}
-        type="file"
+       
         accept="image/*,.pdf"
         className="hidden"
         onChange={handle}
       />
       {err && !loading && (
-        <span role="alert" className="text-[10px] leading-tight text-danger-600">{err}</span>
+        <span role="alert" className="text-2xs leading-tight text-danger-fg">{err}</span>
       )}
     </span>
   )

@@ -168,6 +168,8 @@ export interface ApiEvent {
   kind: ApprovalEventKind
   /** Why the step was skipped, marker stripped; set only when kind is skipped. */
   skip_reason?: string | null
+  /** Rebuilt by the PMS history import (its actor was reconstructed), ISS-0273. */
+  reconstructed?: boolean
 }
 
 export const prService = {
@@ -176,6 +178,10 @@ export const prService = {
 
   listAll: (filters?: Omit<PrFilters, 'page' | 'page_size'>): Promise<PrListResponse> =>
     fetchAllPages((page, page_size) => prService.list({ ...filters, page, page_size })),
+
+  /** Who raised the PRs the caller may see (the Requester filter, ISS-0387). */
+  requesters: () =>
+    api.get<{ id: string; full_name: string }[]>('/pr/requesters'),
 
   get: (id: string) =>
     api.get<ApiPr>(`/pr/${id}`),

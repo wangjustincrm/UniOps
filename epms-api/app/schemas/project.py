@@ -3,9 +3,19 @@ import uuid
 from datetime import date
 from decimal import Decimal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
-PROJECT_STATUSES = {"active", "on_hold", "closed"}
+# EPMS 3.11: Active / Completed / On Hold / Cancelled. "closed" is the stored
+# value shown as Completed; "cancelled" replaces deleting a project
+# (ISS-0411, Cassie 15/12/2026).
+PROJECT_STATUSES = {"active", "on_hold", "closed", "cancelled"}
+
+
+def _check_status(v: str | None) -> str | None:
+    if v is not None and v not in PROJECT_STATUSES:
+        raise ValueError(
+            "status must be one of: " + ", ".join(sorted(PROJECT_STATUSES)))
+    return v
 
 
 class ProjectCreate(BaseModel):
@@ -20,6 +30,8 @@ class ProjectCreate(BaseModel):
     owner_dept: str | None = Field(default=None, max_length=50)
     manager_name: str | None = Field(default=None, max_length=255)
 
+    _status_ok = field_validator("status")(_check_status)
+
 
 class ProjectUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
@@ -31,6 +43,8 @@ class ProjectUpdate(BaseModel):
     end_date: date | None = None
     owner_dept: str | None = Field(default=None, max_length=50)
     manager_name: str | None = Field(default=None, max_length=255)
+
+    _status_ok = field_validator("status")(_check_status)
 
 
 class ProjectResponse(BaseModel):

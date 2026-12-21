@@ -13,13 +13,15 @@
 import { useState } from 'react'
 import { BackLink } from '@/components/BackLink'
 import {
-  Keyboard, Camera, Loader2, AlertCircle, ArrowLeft, Search,
+  Keyboard, Camera, AlertCircle, ArrowLeft, Search,
 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useCheckOutVisit, useVisitor, useUserBrief, type Visit } from '@/services/api'
 import { QrScanner } from '@/components/QrScanner'
 import { CheckOutConfirm } from '@/components/CheckOutConfirm'
 
+import { Button, Input, Segmented, cardClass } from '@uniops/shell'
+import { cn } from '@/lib/utils'
 type Mode = 'scan' | 'input'
 
 // UUID v4-ish — the API returns the proper format, but we want to accept any
@@ -99,71 +101,59 @@ export default function CheckOutPage() {
     <div className="max-w-2xl">
       <BackLink
         to="/"
-        className="inline-flex items-center gap-1 text-xs text-neutral-500 hover:text-neutral-700"
+        className="inline-flex items-center gap-1 text-xs text-fg-muted hover:text-fg-secondary"
       >
         <ArrowLeft className="h-3 w-3" />
         Back
       </BackLink>
 
-      <h1 className="mt-2 text-2xl font-bold text-neutral-900">Check out</h1>
-      <p className="mt-1 text-sm text-neutral-500">
+      <h1 className="mt-2 text-2xl font-semibold text-fg">Check Out</h1>
+      <p className="mt-1 text-sm text-fg-muted">
         Scan the QR code on the visitor badge — or paste the visit ID — to record their departure.
       </p>
 
       {/* Mode toggle */}
-      <div className="mt-5 inline-flex rounded-md border border-neutral-200 bg-white p-0.5 text-sm">
-        <button
-          onClick={() => setMode('scan')}
-          className={
-            'inline-flex items-center gap-1.5 rounded px-3 py-1.5 ' +
-            (mode === 'scan' ? 'bg-primary-600 text-white' : 'text-neutral-600 hover:bg-neutral-50')
-          }
-        >
-          <Camera className="h-4 w-4" />
-          Camera
-        </button>
-        <button
-          onClick={() => setMode('input')}
-          className={
-            'inline-flex items-center gap-1.5 rounded px-3 py-1.5 ' +
-            (mode === 'input' ? 'bg-primary-600 text-white' : 'text-neutral-600 hover:bg-neutral-50')
-          }
-        >
-          <Keyboard className="h-4 w-4" />
-          Scanner / type
-        </button>
-      </div>
+      <Segmented<Mode>
+        size="md"
+        className="mt-5"
+        items={[
+          { key: 'scan', label: <span className="inline-flex items-center gap-1.5"><Camera className="h-4 w-4" />Camera</span> },
+          { key: 'input', label: <span className="inline-flex items-center gap-1.5"><Keyboard className="h-4 w-4" />Scanner / type</span> },
+        ]}
+        value={mode}
+        onChange={setMode}
+      />
 
       {/* Mode body */}
       <div className="mt-4">
         {mode === 'scan' ? (
           <QrScanner onDecode={onDecoded} />
         ) : (
-          <form
+          <form data-enter-submits
             onSubmit={(e) => { e.preventDefault(); void lookupVisit(input) }}
-            className="rounded-md border border-neutral-200 bg-white p-4"
+            className={cn(cardClass({ inset: true }), 'p-4')}
           >
-            <label className="block text-sm font-medium text-neutral-700">
+            <label className="block text-sm font-medium text-fg-secondary">
               Visit ID (paste / scan into this field)
             </label>
             <div className="mt-1 flex gap-2">
-              <input
+              <Input
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 placeholder="e.g. 8a7b3f8e-…"
                 autoFocus
-                className="flex-1 rounded-md border border-neutral-300 px-3 py-2 text-sm font-mono outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
+                className="flex-1 font-mono"
               />
-              <button
+              <Button size="md"
                 type="submit"
                 disabled={lookingUp || !input.trim()}
-                className="inline-flex items-center gap-1 rounded-md bg-primary-600 px-3 py-2 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50"
+               
+                loading={lookingUp} icon={<Search className="h-4 w-4" />}
               >
-                {lookingUp ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
                 Look up
-              </button>
+              </Button>
             </div>
-            <p className="mt-2 text-xs text-neutral-500">
+            <p className="mt-2 text-xs text-fg-muted">
               A USB barcode scanner sends the QR contents as keyboard input — focus this field and
               scan to look up automatically.
             </p>
@@ -173,7 +163,7 @@ export default function CheckOutPage() {
 
       {/* Lookup error */}
       {lookupError && (
-        <div className="mt-4 flex items-start gap-2 rounded-md border border-red-200 bg-danger-50 px-3 py-2 text-sm text-danger-600">
+        <div className="mt-4 flex items-start gap-2 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           {lookupError}
         </div>

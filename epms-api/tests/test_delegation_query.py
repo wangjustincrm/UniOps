@@ -133,16 +133,18 @@ async def test_broadcast_roles_union_minus_personal(test_engine):
     minus the personal-routed roles (director/supervisor)."""
     sf = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
     async with sf() as db:
-        d1 = _user(role="finance_bp")
+        d1 = _user(role="finance_manager")
         d2 = _user(role="director")  # personal role — must be excluded
-        db.add_all([d1, d2])
+        # Finance BP approves only as an additional role (ISS-0391).
+        d3 = _user(role="finance_bp")
+        db.add_all([d1, d2, d3])
         await db.flush()
         await db.execute(text(
             "INSERT INTO user_roles (user_id, role_code) VALUES (:u, :r)"),
             {"u": d1.id, "r": "procurement_manager"})
         await db.commit()
-        got = await delegated_broadcast_roles(db, {d1.id, d2.id})
-        assert got == {"finance_bp", "procurement_manager"}
+        got = await delegated_broadcast_roles(db, {d1.id, d2.id, d3.id})
+        assert got == {"finance_manager", "procurement_manager"}
 
 
 async def test_broadcast_roles_empty_input(test_engine):

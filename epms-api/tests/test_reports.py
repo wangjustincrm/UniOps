@@ -13,6 +13,14 @@ PA_URL = "/api/v1/pa"
 _PO_LINE = {"description": "Pump", "qty": "3", "unit": "EA", "unit_price": "200.00"}
 
 
+@pytest.fixture(autouse=True)
+def _budget_api(monkeypatch):
+    """The Budget export now asks budget-api (ISS-0387); not running here."""
+    async def _summary(*a, **k):
+        return {"accounts": []}
+    monkeypatch.setattr("app.services.budget_client.get_actuals_summary", _summary)
+
+
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
 def _parse_csv(text: str) -> list[dict]:

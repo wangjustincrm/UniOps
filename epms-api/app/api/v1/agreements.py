@@ -31,6 +31,7 @@ from app.schemas.agreement import (
 from app.schemas.pr import ApprovalEventResponse
 from app.services.approval_client import delegate_action
 from app.services.budget_client import ensure_known_budget_code
+from app.services.submit_rules import assert_creator_submits
 
 logger = logging.getLogger(__name__)
 
@@ -143,6 +144,50 @@ async def update_agreement(
         raise HTTPException(status_code=409, detail=str(exc))
 
 
+async def on_agreement_active(db, agr) -> None:
+    """What EPMS does once an agreement is approved and active: generate its
+    payment schedule. Called by the approve action, and by an Approval
+    Workflows save that left an agreement with every step of its new chain
+    already given (approval-api approves it in the realignment)."""
+    # 排期在这里生成,不在 approval-api 的 _post_approve_agr —— 那样 approval-api
+    # 就得镜像 agreement_payment_schedule,为一个纯 EPMS 概念增加跨服务耦合点。
+    # 状态机归 approval-api,排期归 EPMS。
+    try:
+        await agr_sched_crud.ensure_period_rows(db, agr)
+        await db.commit()
+        await db.refresh(agr)
+    except ValueError:
+        # build_period_rows 理论上不会在这里炸 —— validate_recurrence 在
+        # create/update 时已经用同样的入参跑过一次,一份存进库的协议不该
+        # 再产出无法生成排期的周期参数。但万一它还是炸了:此时审批已经在
+        # approval-api 落地(状态已 active、审批任务已关闭),把 500 扔回
+        # 前端只会让调用方误以为审批本身失败了,而它没有。所以这里既不
+        # 重新抛出,也不静默吞掉——记一条 error 日志留痕,并且额外发一条
+        # admin alert(照抄 gr.py 里 GR 自动完成成异常态时的同一套模式):
+        # 一份 active 却没有排期行的循环协议,在所有 UI 上都不可见,而且
+        # 永远不会有发票能自动认领到它,光靠日志没人会盯着看。
+        logger.error(
+            "ensure_period_rows failed for agreement %s (id=%s) after "
+            "approval was already recorded as active; schedule not "
+            "generated, needs manual resync",
+            agr.number, agr.id, exc_info=True,
+        )
+        from app.services import notification as notification_service
+        notification_service.fire_and_forget_admin_alert(
+            f"[EPMS] Agreement {agr.number} is active with no payment schedule",
+            (
+                f"Recurring agreement <b>{agr.number}</b> was just approved and is now "
+                f"<b>active</b>, but its payment schedule could not be generated "
+                f"(its recurring cycle settings are invalid). No schedule rows exist, "
+                f"so it will not show a schedule on any screen and no invoice will ever "
+                f"auto-claim against it.\n\n"
+                f"Please correct the agreement's cycle settings (recurring type / "
+                f"expected invoice day / anchor month) and trigger a resync to "
+                f"regenerate the schedule."
+            ),
+        )
+
+
 @router.post("/{agreement_id}/action", response_model=AgreementResponse)
 async def agreement_action(
     agreement_id: uuid.UUID,
@@ -154,6 +199,11 @@ async def agreement_action(
     # Gated by the open approval task, not by epms.agreement.write — approval
     # authority comes from the approval engine, mirroring po.py::po_action.
     agr = await _visible_agreement_or_404(db, user, agreement_id)
+    # Only the creator or a System Admin submits — not the Owner or another
+    # editor (§3.3.3; ISS-0228). Checked before the field gates below, so a
+    # non-creator is told this first rather than asked to fix fields.
+    if body.action == "submit":
+        assert_creator_submits(agr.created_by, user, "agreement")
     # Owner is mandatory from the moment an agreement leaves draft. It is the
     # first thing _confirm_assignee (crud/agreement_schedule.py) looks at when
     # it has to decide who confirms a period; with no owner it falls back to
@@ -195,6 +245,23 @@ async def agreement_action(
                        "agreement for approval — once approved and active, no stage "
                        "can be added, and no invoice will ever be matchable to it.",
             )
+    # OneTime (Deposit): the attachments are the deposit PA's only evidence
+    # (pa.py _apply_deposit_pa_rules), so an agreement without one must not be
+    # approved only to be stopped at Create Deposit PA — found in DEV1 testing
+    # 2026-11-17 (AGR-202611-0001 went all the way through with none).
+    if body.action == "submit" and agr.agreement_type == "deposit":
+        from app.models.agreement_attachment import AgreementAttachment
+        has_att = (await db.execute(
+            select(AgreementAttachment.id)
+            .where(AgreementAttachment.agreement_id == agr.id).limit(1)
+        )).first()
+        if has_att is None:
+            raise HTTPException(
+                status_code=422,
+                detail="Upload the signed agreement (or the deposit request) under "
+                       "Attachments before submitting — it is the only evidence the "
+                       "deposit PA is paid on.",
+            )
     try:
         await delegate_action("agr", str(agreement_id), body.action, body.comment, token)
     except LookupError as exc:
@@ -204,44 +271,8 @@ async def agreement_action(
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
     await db.refresh(agr)
-    # 排期在这里生成,不在 approval-api 的 _post_approve_agr —— 那样 approval-api
-    # 就得镜像 agreement_payment_schedule,为一个纯 EPMS 概念增加跨服务耦合点。
-    # 状态机归 approval-api,排期归 EPMS。
     if agr.status == "active":
-        try:
-            await agr_sched_crud.ensure_period_rows(db, agr)
-            await db.commit()
-            await db.refresh(agr)
-        except ValueError:
-            # build_period_rows 理论上不会在这里炸 —— validate_recurrence 在
-            # create/update 时已经用同样的入参跑过一次,一份存进库的协议不该
-            # 再产出无法生成排期的周期参数。但万一它还是炸了:此时审批已经在
-            # approval-api 落地(状态已 active、审批任务已关闭),把 500 扔回
-            # 前端只会让调用方误以为审批本身失败了,而它没有。所以这里既不
-            # 重新抛出,也不静默吞掉——记一条 error 日志留痕,并且额外发一条
-            # admin alert(照抄 gr.py 里 GR 自动完成成异常态时的同一套模式):
-            # 一份 active 却没有排期行的循环协议,在所有 UI 上都不可见,而且
-            # 永远不会有发票能自动认领到它,光靠日志没人会盯着看。
-            logger.error(
-                "ensure_period_rows failed for agreement %s (id=%s) after "
-                "approval was already recorded as active; schedule not "
-                "generated, needs manual resync",
-                agr.number, agr.id, exc_info=True,
-            )
-            from app.services import notification as notification_service
-            notification_service.fire_and_forget_admin_alert(
-                f"[EPMS] Agreement {agr.number} is active with no payment schedule",
-                (
-                    f"Recurring agreement <b>{agr.number}</b> was just approved and is now "
-                    f"<b>active</b>, but its payment schedule could not be generated "
-                    f"(its recurring cycle settings are invalid). No schedule rows exist, "
-                    f"so it will not show a schedule on any screen and no invoice will ever "
-                    f"auto-claim against it.\n\n"
-                    f"Please correct the agreement's cycle settings (recurring type / "
-                    f"expected invoice day / anchor month) and trigger a resync to "
-                    f"regenerate the schedule."
-                ),
-            )
+        await on_agreement_active(db, agr)
     return agr
 
 

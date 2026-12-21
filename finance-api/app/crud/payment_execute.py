@@ -38,7 +38,7 @@ from app.models.pa import PaymentApplication
 from app.models.pa_po_link import PaPoLink
 from app.models.payment import PaymentRecord
 from app.crud import vendor_credit as vendor_credit_crud
-from app.services import budget_client
+from app.services import budget_client, fx_rates
 from app.schemas.payment_execute import PaymentExecuteRequest, PaymentExecuteResponse
 from app.services.posting import emit_event
 
@@ -267,17 +267,19 @@ async def _stamp_account_codes(db: AsyncSession, lines: list[dict]) -> list[dict
 
 
 async def _stamp_fx(db: AsyncSession, lines: list[dict], as_of: date) -> list[dict]:
-    """A3 (FIN-CASH-003): lock the FX rate on non-CAD lines from exchange_rates
-    effective on the business date. No rate found → fx_rate stays 1 (surfaces
-    on the A5 FX exception list — never blocks the posting)."""
-    from app.crud.bank import rate_on
+    """A3 (FIN-CASH-003): lock the FX rate on non-CAD lines — the rate the
+    Exchange Rates page shows for the business date (fx_rates.rate_for: RMB is
+    CNY, at most 7 days old — FIN-FX-01/04, ISS-0377). No rate found → fx_rate
+    stays 1 and the document appears under "Postings without a rate" on that
+    page (FIN-FX-05); it never blocks the posting."""
     cache: dict[str, Decimal | None] = {}
     for ln in lines:
         ccy = ln.get("currency", "CAD")
         if ccy == "CAD":
             continue
         if ccy not in cache:
-            cache[ccy] = await rate_on(db, ccy, as_of)
+            hit = await fx_rates.rate_for(db, ccy, as_of)
+            cache[ccy] = hit.rate if hit else None
         if cache[ccy] is not None:
             ln.setdefault("fx_rate", cache[ccy])
     return lines

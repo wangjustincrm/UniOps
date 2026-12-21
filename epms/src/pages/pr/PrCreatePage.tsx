@@ -1,12 +1,12 @@
 import { useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
-import { useReplaceTab } from '@uniops/shell'
+import { useReplaceTab, Checkbox, FileInput, Select, Textarea, MenuItem, Badge, Card, usePickerKeys, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { ArrowLeft, Upload, X, Calendar, Search } from 'lucide-react'
+import { ArrowLeft, Upload, X, Search, Check, Paperclip } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { FormField } from '@/components/ui/form-field'
@@ -14,8 +14,9 @@ import { DropdownPortal, useAnchorRect } from '@/components/ui/DropdownPortal'
 import { ProcurementTypeSelector } from '@/components/pr/ProcurementTypeSelector'
 import { BudgetBalanceWidget, OverBudgetWarning } from '@/components/pr/BudgetBalanceWidget'
 import { PrLineItems, lineItemsTotal, validateLineItems } from '@/components/pr/PrLineItems'
+import { NO_PRICE_AT_ALL, draftLineErrors, lineErrorsSummary } from '@/components/pr/linePrice'
 import { budgetAccountError, requiresBudgetAccount, budgetCheckPayload } from '@/lib/prBudget'
-import { errorMessage, rememberSubmitFailure } from '@/lib/submitFailure'
+import { rememberSubmitFailure } from '@/lib/submitFailure'
 import { useAuthStore } from '@/stores/auth.store'
 import { useConfig } from '@/hooks/useConfig'
 import { useBudgetOverview, useFactors, useBalance } from '@/hooks/useBudget'
@@ -130,6 +131,8 @@ export default function PrCreatePage() {
   const [selectedL1Obj, setSelectedL1Obj] = useState<(typeof ccL1Groups)[number] | null>(null)
   const [vendorQuery, setVendorQuery] = useState('')
   const [vendorOpen, setVendorOpen] = useState(false)
+  const vendorAnchorRef = useRef<HTMLDivElement>(null)
+  const vendorRect = useAnchorRect(vendorOpen, vendorAnchorRef)
   const [selectedVendor, setSelectedVendor] = useState<ApiVendor | null>(null)
   const [vendorError, setVendorError] = useState<string | null>(null)
   // Service/Project Owner combo box — who confirms the service was delivered.
@@ -148,7 +151,7 @@ export default function PrCreatePage() {
   const ownerRect = useAnchorRect(ownerOpen, ownerAnchorRef)
   const [ownerQuery, setOwnerQuery] = useState('')
   const [selectedOwner, setSelectedOwner] = useState<ApiUserBrief | null>(null)
-  const { data: ownersData } = useQuery({
+  const { data: ownersData, isFetching: ownersFetching } = useQuery({
     queryKey: ['users', 'directory', ownerQuery],
     queryFn: () => userService.directory({ search: ownerQuery || undefined }),
     enabled: ownerOpen,
@@ -185,8 +188,11 @@ export default function PrCreatePage() {
   // otherwise picking the department afterwards would clear them again.
   const [copyDeptApplied, setCopyDeptApplied] = useState(false)
   const [copyDeptNote, setCopyDeptNote] = useState<string | null>(null)
+  // Copying a PR whose vendor was deactivated since: the name is not left in
+  // the field as if chosen (VND-002, ISS-0400).
+  const [copyVendorNote, setCopyVendorNote] = useState<string | null>(null)
 
-  const { data: vendorsData } = useVendors({
+  const { data: vendorsData, isFetching: vendorsFetching } = useVendors({
     active_only: true,
     search: vendorQuery || undefined,
     page_size: 50,
@@ -367,6 +373,29 @@ export default function PrCreatePage() {
 
   const filteredVendors = vendors
 
+  // Enter in the vendor / owner search picks the highlighted match, arrows move
+  // it (ISS-0336). Nothing is picked while a search is still loading.
+  const vendorKeys = usePickerKeys(filteredVendors, (v) => {
+    setSelectedVendor(v); setVendorOpen(false); setVendorQuery(''); setVendorError(null)
+  }, {
+    open: vendorOpen && !selectedVendor && !vendorsFetching,
+    // Nothing typed yet: Enter closes the list and picks nothing, so an empty
+    // field never silently takes the first vendor of the whole list.
+    arrowsFirst: !vendorQuery.trim(),
+    onOpen: () => { setVendorOpen(true); if (selectedVendor) setVendorQuery('') },
+    onClose: () => setVendorOpen(false),
+  })
+  const ownerKeys = usePickerKeys(owners, (u) => {
+    setSelectedOwner(u); setOwnerOpen(false); setOwnerQuery('')
+  }, {
+    open: ownerOpen && !ownersFetching,
+    // Nothing typed yet: Enter keeps the current owner instead of replacing it
+    // with the first person in the directory.
+    arrowsFirst: !ownerQuery.trim(),
+    onOpen: () => { setOwnerOpen(true); setOwnerQuery('') },
+    onClose: () => { setOwnerOpen(false); setOwnerQuery('') },
+  })
+
   const onSubmit = async (data: unknown) => {
     const formData = data as { title: string; requiredBy: string; deliveryAddress?: string; notes?: string; fixedAssetId?: string; projectCode?: string; serviceCompletionDate?: string; prepaymentRequired?: boolean; justification?: string }
     // Vendor is required on Submit — the field lives in local state (not RHF), so
@@ -382,7 +411,7 @@ export default function PrCreatePage() {
       return
     }
     if (estimatedAmount === 0) {
-      setLineErrors({ '0': { unitPrice: 'At least one line must have a price' } })
+      setLineErrors({ '0': { unitPrice: NO_PRICE_AT_ALL } })
       return
     }
     // Hard-block guard — Submit button is already disabled, but guard the
@@ -471,7 +500,7 @@ export default function PrCreatePage() {
       // click saved another draft (PR-20261028-0005…0009, ISS-0166). Once the
       // PR exists it is a draft — go to it, with the reason, and submit from
       // there. Before that, the form stays and says why.
-      const message = errorMessage(err, 'The purchase request could not be submitted')
+      const message = errorText(err, 'The purchase request could not be submitted', (e) => e instanceof Error)
       if (newPr) {
         rememberSubmitFailure(newPr.id, `Saved as a draft but not submitted: ${message}`)
         replaceTab(`/pr/${newPr.id}/edit`)
@@ -486,10 +515,14 @@ export default function PrCreatePage() {
   const handleDraftSave = async () => {
     const values = getValues()
     if (!values.title?.trim() || !selectedType) return
+    const draftErrs = draftLineErrors(lineItems)
+    if (Object.keys(draftErrs).length > 0) { setLineErrors(draftErrs); return }
+    setSubmitError(null)
     setIsSubmitting(true)
+    let newPr: { id: string } | null = null
     try {
       const draftJustification = (values.justification ?? '').trim()
-      const newPr = await createPr.mutateAsync({
+      newPr = await createPr.mutateAsync({
         title: values.title.trim(),
         type: selectedType,
         currency,
@@ -528,8 +561,20 @@ export default function PrCreatePage() {
             notes: item.notes || undefined,
           })),
       })
-      await Promise.all(attachments.map((f) => prAttachmentService.upload(newPr.id, f)))
-      replaceTab(`/pr/${newPr.id}`)
+      const created = newPr
+      await Promise.all(attachments.map((f) => prAttachmentService.upload(created.id, f)))
+      replaceTab(`/pr/${created.id}`)
+    } catch (err) {
+      // A refused file used to leave the form open, silent, and each further
+      // click saved another draft (ISS-0410). The draft exists: open it, with
+      // the reason at the top; before that, the form says why.
+      const message = errorText(err, 'The draft could not be saved', (e) => e instanceof Error)
+      if (newPr) {
+        rememberSubmitFailure(newPr.id, `Saved as a draft, but not every attachment was saved: ${message}`)
+        replaceTab(`/pr/${newPr.id}/edit`)
+      } else {
+        setSubmitError(message)
+      }
     } finally {
       setIsSubmitting(false)
     }
@@ -556,6 +601,19 @@ export default function PrCreatePage() {
       setCopyVendorId(null)
     }
   }, [copyVendorId, vendorsData, selectedVendor])
+
+  // The copied vendor is not among the active vendors of that name: it was
+  // deactivated. Empty the field and say so (ISS-0400).
+  useEffect(() => {
+    if (!copyVendorId || selectedVendor || !sourcePr || vendorsFetching || !vendorsData) return
+    if (vendorQuery !== (sourcePr.vendor_name ?? '')) return
+    if (vendorsData.items.some((v) => v.id === copyVendorId)) return
+    setCopyVendorId(null)
+    setVendorQuery('')
+    setCopyVendorNote(
+      `The vendor of ${sourcePr.number}${sourcePr.vendor_name ? ` (${sourcePr.vendor_name})` : ''} is no longer active — choose a vendor.`,
+    )
+  }, [copyVendorId, selectedVendor, sourcePr, vendorsFetching, vendorsData, vendorQuery])
 
   useEffect(() => {
     if (selectedType) setValue('procurementType', selectedType)
@@ -590,16 +648,16 @@ export default function PrCreatePage() {
       <div className="flex flex-col gap-3">
         <div className="flex items-center gap-3">
           <Link to="/pr">
-            <Button variant="ghost" size="icon-sm">
+            <Button aria-label="Back" variant="ghost" size="icon-sm">
               <ArrowLeft className="h-4 w-4" />
             </Button>
           </Link>
-          <h1 className="text-2xl font-bold text-neutral-900">
+          <h1 className="text-2xl font-semibold text-fg">
             {sourcePr ? `New Purchase Requisition — Copy of ${sourcePr.number}` : 'New Purchase Requisition'}
           </h1>
         </div>
         {sourcePr && (
-          <div className="rounded-lg border border-info-200 bg-info-50 px-4 py-2.5 text-sm text-info-700">
+          <div className="rounded-lg border border-info-line bg-info-soft px-4 py-2.5 text-sm text-info-fg">
             Copied from <span className="font-medium">{sourcePr.number}</span> — review all fields before submitting. Required By date has been cleared.
           </div>
         )}
@@ -611,21 +669,20 @@ export default function PrCreatePage() {
           <div className="lg:col-span-9 flex flex-col gap-6">
 
             {/* Procurement Type */}
-            <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-6">
-              <h2 className="text-base font-semibold text-neutral-900 mb-4">
-                Select Procurement Type <span className="text-danger-600">*</span>
+            <div className="rounded-xl bg-surface shadow-sm p-6">
+              <h2 className="text-base font-semibold text-fg mb-4">
+                Select Procurement Type <span className="text-danger-fg">*</span>
               </h2>
               <ProcurementTypeSelector value={selectedType} onChange={setSelectedType} />
               {errors.procurementType && (
-                <p className="mt-2 text-xs text-danger-600">{errors.procurementType.message}</p>
+                <p className="mt-2 text-xs text-danger-fg">{errors.procurementType.message}</p>
               )}
             </div>
 
-            {/* Basic info + Line Items */}
+            {/* Basic info */}
             {selectedType && (
-              <>
-                <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-6 flex flex-col gap-5">
-                  <h2 className="text-base font-semibold text-neutral-900">Requisition Details</h2>
+                <div className="rounded-xl bg-surface shadow-sm p-6 flex flex-col gap-5">
+                  <h2 className="text-base font-semibold text-fg">Requisition Details</h2>
 
                   {/* PR Title */}
                   <FormField label="PR Title / Description" required htmlFor="title" error={errors.title?.message}>
@@ -639,71 +696,72 @@ export default function PrCreatePage() {
 
                   {/* Vendor search */}
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-sm font-medium text-neutral-700">
-                      Preferred Vendor <span className="text-danger-600">*</span>
+                    <label className="text-sm font-medium text-fg-secondary">
+                      Preferred Vendor <span className="text-danger-fg">*</span>
                     </label>
                     <div className="relative">
-                      <div className="relative">
-                        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
-                        <input
+                      <div className="relative" ref={vendorAnchorRef}>
+                        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
+                        <Input
                           type="text"
                           placeholder="Search vendor by name or POID…"
                           value={selectedVendor ? selectedVendor.name : vendorQuery}
                           onFocus={() => { setVendorOpen(true); if (selectedVendor) setVendorQuery('') }}
-                          onChange={(e) => { setVendorQuery(e.target.value); setSelectedVendor(null); setCopyVendorId(null); setVendorOpen(true) }}
-                          className={`h-10 w-full rounded-md border bg-white pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600 ${vendorError && !selectedVendor ? 'border-danger-500' : 'border-neutral-300'}`}
+                          onChange={(e) => { setVendorQuery(e.target.value); setSelectedVendor(null); setCopyVendorId(null); setCopyVendorNote(null); setVendorOpen(true) }}
+                          onKeyDown={vendorKeys.onKeyDown}
+                          onClick={vendorKeys.onClick}
+                          error={!!(vendorError && !selectedVendor)}
+                          className="pl-9 pr-3"
                         />
                         {selectedVendor && (
-                          <button
+                          <Button variant="subtle" size="icon-xs" aria-label="Clear"
                             type="button"
                             onClick={() => { setSelectedVendor(null); setVendorQuery(''); setCopyVendorId(null) }}
-                            className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600"
+                            className="absolute right-1.5 top-1/2 -translate-y-1/2"
                           >
                             <X className="h-3.5 w-3.5" />
-                          </button>
+                          </Button>
                         )}
                       </div>
-                      {vendorOpen && !selectedVendor && (
+                      {vendorOpen && !selectedVendor && vendorRect && (
                         <>
-                          <div className="fixed inset-0 z-10" onClick={() => setVendorOpen(false)} />
-                          <div className="absolute z-20 mt-1 w-full rounded-lg border border-neutral-200 bg-white py-1 shadow-lg">
-                            {filteredVendors.map((v) => (
-                              <button
+                          <DropdownPortal panelRef={vendorKeys.listRef} anchorRect={vendorRect} onClose={() => setVendorOpen(false)}>
+                            {filteredVendors.map((v, i) => (
+                              <MenuItem
                                 key={v.id}
+                                active={i === vendorKeys.active}
                                 type="button"
-                                className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-primary-50 text-left"
                                 onClick={() => { setSelectedVendor(v); setVendorOpen(false); setVendorQuery(''); setVendorError(null) }}
                               >
-                                <span className="font-mono text-xs rounded bg-neutral-100 px-1.5 py-0.5 text-neutral-600">{v.code}</span>
+                                <Badge className="font-mono">{v.code}</Badge>
                                 {v.name}
-                              </button>
+                              </MenuItem>
                             ))}
                             {filteredVendors.length === 0 && (
-                              <p className="px-3 py-2 text-sm text-neutral-400">No vendors found</p>
+                              <p className="px-3 py-2 text-sm text-fg-muted">No vendors found</p>
                             )}
-                            <div className="border-t border-neutral-100 px-3 py-2">
-                              <button type="button" className="text-xs text-primary-600 hover:underline">
-                                + Add new vendor
-                              </button>
-                            </div>
-                          </div>
+                            {/* "+ Add new vendor" removed: it had no action at all (ISS-0242). */}
+                          </DropdownPortal>
                         </>
                       )}
                     </div>
                     {selectedVendor && (
-                      <p className="text-xs text-success-600">✓ {selectedVendor.name} ({selectedVendor.code})</p>
+                      <p className="text-xs text-success-fg"><Check aria-hidden className="mr-1 inline h-3 w-3 -mt-0.5" />{selectedVendor.name} ({selectedVendor.code})</p>
+                    )}
+                    {copyVendorNote && !selectedVendor && !vendorError && (
+                      <p className="text-xs text-warning-fg">{copyVendorNote}</p>
                     )}
                     {vendorError && !selectedVendor && (
-                      <p className="text-xs text-danger-600">{vendorError}</p>
+                      <p className="text-xs text-danger-fg">{vendorError}</p>
                     )}
                   </div>
 
                   {/* Department — drives cost center / budget filtering and approval routing */}
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-sm font-medium text-neutral-700">
-                      Department <span className="text-danger-600">*</span>
+                    <label className="text-sm font-medium text-fg-secondary">
+                      Department <span className="text-danger-fg">*</span>
                     </label>
-                    <select
+                    <Select
                       value={selectedDepartmentId ?? ''}
                       onChange={(e) => {
                         setSelectedDepartmentId(e.target.value || undefined)
@@ -714,29 +772,28 @@ export default function PrCreatePage() {
                         setSelectedL1(''); setSelectedL1Obj(null); setSelectedL2('')
                         setFactorCombo({}); setFactorComboError(null)
                       }}
-                      className="h-10 rounded-md border border-neutral-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
                     >
                       <option value="">Select Department…</option>
                       {departments.map((d) => (
                         <option key={d.id} value={d.id}>{d.name}</option>
                       ))}
-                    </select>
+                    </Select>
                     {departmentError && (
-                      <p className="text-xs text-danger-600">{departmentError}</p>
+                      <p className="text-xs text-danger-fg">{departmentError}</p>
                     )}
                     {copyDeptNote && !departmentError && (
-                      <p className="text-xs text-warning-600">{copyDeptNote}</p>
+                      <p className="text-xs text-warning-fg">{copyDeptNote}</p>
                     )}
                   </div>
 
                   {/* Budget — hidden for Type 1 */}
                   {requiresBudget && (
                     <div className="flex flex-col gap-2">
-                      <label className="text-sm font-medium text-neutral-700">
-                        Budget Account <span className="text-danger-600">*</span>
+                      <label className="text-sm font-medium text-fg-secondary">
+                        Budget Account <span className="text-danger-fg">*</span>
                       </label>
                       {/* Step 1: Cost Center */}
-                      <select
+                      <Select
                         value={selectedCostCenter}
                         onChange={(e) => {
                           const code = e.target.value
@@ -744,15 +801,14 @@ export default function PrCreatePage() {
                           setSelectedCostCenterId(costCenters.find((cc) => cc.code === code)?.id)
                           setSelectedL1(''); setSelectedL1Obj(null); setSelectedL2('')
                         }}
-                        className="h-10 rounded-md border border-neutral-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
                       >
                         <option value="">Select Cost Center…</option>
                         {costCenters.map((cc) => (
                           <option key={cc.id} value={cc.code}>{cc.name}</option>
                         ))}
-                      </select>
+                      </Select>
                       {/* Step 2: L1 Category (scoped to cost center) */}
-                      <select
+                      <Select
                         value={selectedL1}
                         onChange={(e) => {
                           const code = e.target.value
@@ -761,27 +817,25 @@ export default function PrCreatePage() {
                           setSelectedL2('')
                         }}
                         disabled={!selectedCostCenter}
-                        className="h-10 rounded-md border border-neutral-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600 disabled:bg-neutral-100 disabled:text-neutral-400"
                       >
                         <option value="">Select L1 Category…</option>
                         {ccL1Groups.map((l1) => (
                           <option key={l1.id} value={l1.code}>{l1.name}</option>
                         ))}
-                      </select>
+                      </Select>
                       {/* Step 3: L2 Account */}
-                      <select
+                      <Select
                         value={selectedL2}
                         onChange={(e) => { setSelectedL2(e.target.value); setBudgetError(null) }}
                         disabled={!selectedL1}
-                        className="h-10 rounded-md border border-neutral-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600 disabled:bg-neutral-100 disabled:text-neutral-400"
                       >
                         <option value="">Select L2 Sub-account…</option>
                         {ccL2Accounts.map((l2) => (
                           <option key={l2.id} value={l2.code}>{l2.code} — {l2.name}</option>
                         ))}
-                      </select>
+                      </Select>
                       {budgetError && (
-                        <p className="text-xs text-danger-600">{budgetError}</p>
+                        <p className="text-xs text-danger-fg">{budgetError}</p>
                       )}
                     </div>
                   )}
@@ -793,7 +847,7 @@ export default function PrCreatePage() {
                         <p className="text-xs font-semibold text-primary-800">
                           Decomposition Factors — required
                         </p>
-                        <p className="text-[11px] text-primary-700/80">
+                        <p className="text-2xs text-primary-700/80">
                           Pick a value for each factor so this PR's budget impact maps to the right breakdown line.
                         </p>
                       </div>
@@ -803,11 +857,11 @@ export default function PrCreatePage() {
                           const current = factorCombo[f.factor_code] ?? ''
                           return (
                             <div key={f.id} className="flex flex-col gap-1">
-                              <label className="text-[11px] font-medium text-neutral-700">
+                              <label className="text-2xs font-medium text-fg-secondary">
                                 {f.factor_name}
-                                <span className="ml-1 font-mono text-neutral-400">({f.factor_code})</span>
+                                <span className="ml-1 font-mono text-fg-muted">({f.factor_code})</span>
                               </label>
-                              <select
+                              <Select selectSize="sm"
                                 value={current}
                                 onChange={(e) => {
                                   const v = e.target.value
@@ -819,7 +873,6 @@ export default function PrCreatePage() {
                                   })
                                   setFactorComboError(null)
                                 }}
-                                className="h-9 rounded-md border border-neutral-300 bg-white px-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
                               >
                                 <option value="">Select…</option>
                                 {activeValues.map((v) => (
@@ -827,13 +880,13 @@ export default function PrCreatePage() {
                                     {v.value_code} — {v.value_name}
                                   </option>
                                 ))}
-                              </select>
+                              </Select>
                             </div>
                           )
                         })}
                       </div>
                       {factorComboError && (
-                        <p className="mt-2 text-xs text-danger-600">{factorComboError}</p>
+                        <p className="mt-2 text-xs text-danger-fg">{factorComboError}</p>
                       )}
                     </div>
                   )}
@@ -850,9 +903,9 @@ export default function PrCreatePage() {
 
                   {/* Hard-block notice — replaces justification when Budget Config = hard_block */}
                   {isHardBlock && (
-                    <div className="rounded-md border border-danger-300 bg-danger-50 px-4 py-3 text-sm text-danger-700">
+                    <div className="rounded-md border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-fg">
                       <p className="font-medium">Submission blocked — over budget</p>
-                      <p className="mt-1 text-danger-600">
+                      <p className="mt-1 text-danger-fg">
                         Budget Config is set to <strong>Hard block</strong>. This PR cannot be submitted while it exceeds the available budget for account {selectedL2}. Reduce the budget code's commitment or split the PR into smaller items.
                       </p>
                     </div>
@@ -861,11 +914,11 @@ export default function PrCreatePage() {
                   {/* Justification — required when over-budget AND mode is not hard_block (fm_gm_opm / fm_only / allow) */}
                   {isOverBudget && !isHardBlock && (
                     <FormField label="Over-Budget Justification" required htmlFor="justification" error={errors.justification?.message}>
-                      <textarea
+                      <Textarea
                         id="justification"
                         {...register('justification')}
                         placeholder="Explain why this expenditure is necessary despite exceeding budget…"
-                        className="min-h-20 w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
+                        className="min-h-20 w-full"
                       />
                     </FormField>
                   )}
@@ -884,10 +937,8 @@ export default function PrCreatePage() {
 
                   {requiresServiceDate && (
                     <FormField label="Service/Project Expected Completion Date" required htmlFor="serviceDate" error={errors.serviceCompletionDate?.message}>
-                      <div className="relative">
-                        <Input id="serviceDate" type="date" {...register('serviceCompletionDate')} />
-                        <Calendar className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
-                      </div>
+                      {/* The browser's own date control has its icon (ISS-0400). */}
+                      <Input id="serviceDate" type="date" {...register('serviceCompletionDate')} />
                     </FormField>
                   )}
 
@@ -898,40 +949,43 @@ export default function PrCreatePage() {
                       requester (epms-api app/tasks/service_gr_due.py). */}
                   {requiresServiceDate && (
                     <div ref={ownerAnchorRef} className="flex flex-col gap-1.5">
-                      <label className="text-sm font-medium text-neutral-700" htmlFor="serviceOwner">
-                        Service/Project Owner <span className="text-danger-600">*</span>
+                      <label className="text-sm font-medium text-fg-secondary" htmlFor="serviceOwner">
+                        Service/Project Owner <span className="text-danger-fg">*</span>
                       </label>
                       <div className="relative">
-                        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
-                        <input
+                        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
+                        <Input
                           id="serviceOwner"
                           type="text"
                           placeholder="Search people by name…"
                           value={ownerOpen ? ownerQuery : (selectedOwner?.full_name ?? '')}
                           onFocus={() => { setOwnerOpen(true); setOwnerQuery('') }}
                           onChange={(e) => { setOwnerQuery(e.target.value); setOwnerOpen(true) }}
-                          className="h-10 w-full rounded-md border border-neutral-300 bg-white pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
+                          onKeyDown={ownerKeys.onKeyDown}
+                          onClick={ownerKeys.onClick}
+                          className="w-full pl-9 pr-3"
                         />
                       </div>
                       {ownerOpen && ownerRect && (
-                        <DropdownPortal anchorRect={ownerRect} onClose={() => { setOwnerOpen(false); setOwnerQuery('') }}>
-                          {owners.map((u) => (
-                            <button
+                        <DropdownPortal panelRef={ownerKeys.listRef} anchorRect={ownerRect} onClose={() => { setOwnerOpen(false); setOwnerQuery('') }}>
+                          {owners.map((u, i) => (
+                            <MenuItem
                               key={u.id}
+                              active={i === ownerKeys.active}
                               type="button"
-                              className="flex w-full items-center justify-between px-3 py-2 text-sm hover:bg-primary-50 text-left"
+                              className="justify-between"
                               onClick={() => { setSelectedOwner(u); setOwnerOpen(false); setOwnerQuery('') }}
                             >
                               <span>{u.full_name}</span>
-                              {u.department_name && <span className="text-xs text-neutral-400">{u.department_name}</span>}
-                            </button>
+                              {u.department_name && <span className="text-xs text-fg-muted">{u.department_name}</span>}
+                            </MenuItem>
                           ))}
                           {owners.length === 0 && (
-                            <p className="px-3 py-2 text-sm text-neutral-400">No people found</p>
+                            <p className="px-3 py-2 text-sm text-fg-muted">No people found</p>
                           )}
                         </DropdownPortal>
                       )}
-                      <p className="text-xs text-neutral-400">
+                      <p className="text-xs text-fg-muted">
                         Receives the task and email to confirm the service was delivered.
                         Defaults to you; search to hand it to someone else.
                       </p>
@@ -939,27 +993,26 @@ export default function PrCreatePage() {
                   )}
 
                   <div className="flex items-center gap-2">
-                    <input
+                    <Checkbox
                       id="prepayment"
-                      type="checkbox"
-                      className="h-4 w-4 rounded border-neutral-300 text-primary-600"
+                     
                       {...register('prepaymentRequired')}
                     />
-                    <label htmlFor="prepayment" className="text-sm text-neutral-700">Prepayment Required</label>
+                    <label htmlFor="prepayment" className="text-sm text-fg-secondary">Prepayment Required</label>
                   </div>
 
                   {/* Currency */}
                   <FormField label="Currency" required htmlFor="currency">
-                    <select
+                    <Select
                       id="currency"
                       value={currency}
                       onChange={(e) => setCurrency(e.target.value as Currency)}
-                      className="h-10 w-full rounded-md border border-neutral-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
+                      className="w-full"
                     >
                       {enabledCurrencyOptions(config, currency).map((c) => (
                         <option key={c.value} value={c.value}>{c.value} — {c.label}</option>
                       ))}
-                    </select>
+                    </Select>
                   </FormField>
 
                   {/* Delivery address — optional */}
@@ -977,101 +1030,106 @@ export default function PrCreatePage() {
                   </FormField>
 
                   <FormField label="Required By Date" required htmlFor="requiredBy" error={errors.requiredBy?.message}>
-                    <div className="relative">
-                      <Input id="requiredBy" type="date" error={!!errors.requiredBy} {...register('requiredBy')} />
-                      <Calendar className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
-                    </div>
+                    <Input id="requiredBy" type="date" error={!!errors.requiredBy} {...register('requiredBy')} />
                   </FormField>
                 </div>
+            )}
 
-                {/* Line Items — separate card */}
-                <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-6">
+            {/* Action bar fallback when no type selected yet */}
+            {!selectedType && (
+              <Card inset className="flex items-center justify-between px-6 py-4">
+                <Link to="/pr">
+                  <Button type="button" variant="secondary">Cancel</Button>
+                </Link>
+                <Button data-assistant-clear type="submit" disabled>Submit for Approval</Button>
+              </Card>
+            )}
+          </div>
+
+          {selectedType && (
+              <>
+                {/* Line Items — separate card, across the full page width
+                    (under the sidebar too) so its columns are not squeezed and
+                    the placeholders are not cut (ISS-0306). */}
+                <div className="lg:col-span-12 rounded-xl bg-surface shadow-sm p-6">
                   <PrLineItems
                     procurementType={selectedType}
                     items={lineItems}
                     onChange={(items) => { setLineItems(items); setLineErrors({}) }}
                     errors={lineErrors}
+                    currency={currency}
                   />
-                  {Object.keys(lineErrors).length > 0 && (
-                    <p className="mt-2 text-xs text-danger-600">Please fix the errors in the line items above.</p>
+                  {lineErrorsSummary(lineErrors) && (
+                    <p className="mt-2 text-xs text-danger-fg">{lineErrorsSummary(lineErrors)}</p>
                   )}
                 </div>
 
+                <div className="lg:col-span-9 flex flex-col gap-6">
                 {/* Supporting documents + notes */}
-                <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-6 flex flex-col gap-5">
-                  <h2 className="text-base font-semibold text-neutral-900">Supporting Documents &amp; Notes</h2>
+                <div className="rounded-xl bg-surface shadow-sm p-6 flex flex-col gap-5">
+                  <h2 className="text-base font-semibold text-fg">Supporting Documents &amp; Notes</h2>
 
                   <div className="flex flex-col gap-2">
-                    <label className="text-sm font-medium text-neutral-700">Attachments</label>
+                    <label className="text-sm font-medium text-fg-secondary">Attachments</label>
                     <label
                       htmlFor="file-upload"
-                      className="flex cursor-pointer flex-col items-center gap-2 rounded-lg border-2 border-dashed border-neutral-300 p-6 text-center hover:border-primary-400 hover:bg-primary-50 transition-colors"
+                      className="flex cursor-pointer flex-col items-center gap-2 rounded-lg border-2 border-dashed border-line-strong p-6 text-center hover:border-primary-400 hover:bg-primary-50 transition-colors"
                     >
-                      <Upload className="h-8 w-8 text-neutral-400" />
+                      <Upload className="h-8 w-8 text-fg-muted" />
                       <div>
-                        <p className="text-sm font-medium text-neutral-700">Drag &amp; drop or click to upload</p>
-                        <p className="text-xs text-neutral-400 mt-1">{ATTACHMENT_RULE.hint}</p>
+                        <p className="text-sm font-medium text-fg-secondary">Drag &amp; drop or click to upload</p>
+                        <p className="text-xs text-fg-muted mt-1">{ATTACHMENT_RULE.hint}</p>
                       </div>
-                      <input id="file-upload" type="file" multiple accept={ATTACHMENT_RULE.accept} className="sr-only" onChange={handleFileInput} />
+                      <FileInput id="file-upload" multiple accept={ATTACHMENT_RULE.accept} className="sr-only" onChange={handleFileInput} />
                     </label>
-                    {attachmentError && <p role="alert" className="text-xs text-danger-600">{attachmentError}</p>}
+                    {attachmentError && <p role="alert" className="text-xs text-danger-fg">{attachmentError}</p>}
                     {attachments.map((f, i) => (
-                      <div key={i} className="flex items-center gap-2 rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm">
-                        <span className="flex-1 truncate text-neutral-700">📎 {f.name}</span>
-                        <span className="text-neutral-400 text-xs">{formatBytes(f.size)}</span>
-                        <button
+                      <div key={i} className="flex items-center gap-2 rounded-md border border-line bg-surface-subtle px-3 py-2 text-sm">
+                        <Paperclip aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-muted" /><span className="flex-1 truncate text-fg-secondary">{f.name}</span>
+                        <span className="text-fg-muted text-xs">{formatBytes(f.size)}</span>
+                        <Button variant="danger-ghost" size="icon-xs"
                           type="button"
                           onClick={() => setAttachments((prev) => prev.filter((_, j) => j !== i))}
-                          className="text-neutral-400 hover:text-danger-600"
                           aria-label="Remove file"
                         >
                           <X className="h-3.5 w-3.5" />
-                        </button>
+                        </Button>
                       </div>
                     ))}
                   </div>
 
                   <FormField label="Requester Notes" htmlFor="notes">
-                    <textarea
+                    <Textarea
                       id="notes"
                       {...register('notes')}
                       placeholder="Any additional context for the approver…"
-                      className="min-h-20 w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
+                      className="min-h-20 w-full"
                     />
                   </FormField>
                 </div>
 
                 {/* Action bar — inside 8-col column so it aligns with cards above */}
-                <div className="flex items-center justify-between rounded-lg border border-neutral-200 bg-white px-6 py-4">
+                <Card inset className="flex items-center justify-between px-6 py-4">
                   <Link to="/pr">
-                    <Button variant="secondary">Cancel</Button>
+                    <Button type="button" variant="secondary">Cancel</Button>
                   </Link>
                   {submitError && (
-                    <p role="alert" className="flex-1 mx-4 text-sm text-danger-600">{submitError}</p>
+                    <p role="alert" className="flex-1 mx-4 text-sm text-danger-fg">{submitError}</p>
                   )}
-                  <div className="flex items-center gap-3">
+                  <div data-assistant-clear className="flex items-center gap-3">
                     <Button type="button" variant="secondary" disabled={isSubmitting} onClick={handleDraftSave}>Save as Draft</Button>
                     <Button type="submit" disabled={!selectedType || isSubmitting || isHardBlock}>
                       {isSubmitting ? 'Submitting…' : 'Submit for Approval'}
                     </Button>
                   </div>
+                </Card>
                 </div>
               </>
-            )}
+          )}
 
-            {/* Action bar fallback when no type selected yet */}
-            {!selectedType && (
-              <div className="flex items-center justify-between rounded-lg border border-neutral-200 bg-white px-6 py-4">
-                <Link to="/pr">
-                  <Button variant="secondary">Cancel</Button>
-                </Link>
-                <Button type="submit" disabled>Submit for Approval</Button>
-              </div>
-            )}
-          </div>
-
-          {/* Sidebar */}
-          <div className="lg:col-span-3 flex flex-col gap-4">
+          {/* Sidebar — placed in the first row beside the main column, so the
+              full-width Line Items card can run under it. */}
+          <div className="lg:col-span-3 lg:col-start-10 lg:row-start-1 flex flex-col gap-4">
             {/* Budget balance widget */}
             {selectedL2 && selectedBudgetAccount && (
               <BudgetBalanceWidget
@@ -1087,9 +1145,9 @@ export default function PrCreatePage() {
             )}
 
             {/* Tips card */}
-            <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-4">
-              <h3 className="text-sm font-semibold text-neutral-700 mb-3">💡 Tips</h3>
-              <ul className="space-y-2 text-xs text-neutral-500">
+            <div className="rounded-xl bg-surface shadow-sm p-4">
+              <h3 className="text-sm font-semibold text-fg-secondary mb-3">Tips</h3>
+              <ul className="space-y-2 text-xs text-fg-muted">
                 <li>• Select the procurement type that best matches your purchase</li>
                 <li>• Type 1 (Raw Materials) does not require a budget code</li>
                 <li>• Add all items in the Line Items table — totals update automatically</li>

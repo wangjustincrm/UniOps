@@ -10,9 +10,9 @@ This folder holds the **authoritative, maintained PRD for every UniOps module**.
 | Module | Document | Version | Status | Apps / services |
 |---|---|---|---|---|
 | Portal & platform | [PORTAL.md](PORTAL.md) | 2.7 | In production | portal, identity-api, approval-api, mdm-api, file-api |
-| EPMS — procurement | [EPMS.md](EPMS.md) | 2.49 | In production | epms, epms-api |
+| EPMS — procurement | [EPMS.md](EPMS.md) | 2.61 | In production | epms, epms-api |
 | OA — reimbursement & travel | [OA.md](OA.md) | 3.4 | In production | oa, expense-api |
-| Finance | [FINANCE.md](FINANCE.md) | 2.22 | In production | finance, finance-api |
+| Finance | [FINANCE.md](FINANCE.md) | 2.30 | In production | finance, finance-api |
 | AI Financial Analysis | [AI-FINANCIAL-ANALYSIS.md](AI-FINANCIAL-ANALYSIS.md) | 1.0 | In production (Phases 1–5); Phase 6 not started | finance, finance-api |
 | Budget | [BUDGET.md](BUDGET.md) | 2.1 | In production | budget-api (UI in finance / epms) |
 | MRP | [MRP.md](MRP.md) | 2.1 | In production | mrp, mrp-api |
@@ -28,7 +28,7 @@ This folder holds the **authoritative, maintained PRD for every UniOps module**.
 | VMS visitor self-registration & QR check-in | [VMS-SELF-REGISTRATION.md](VMS-SELF-REGISTRATION.md) | 0.2 | Proposed: stakeholder decisions pending |
 | Order Bridge (migration from Zoho) | [ORDER-BRIDGE.md](ORDER-BRIDGE.md) | 1.2 | Proposed — decisions applied, awaiting approval |
 | CMMS — maintenance management | [CMMS.md](CMMS.md) | 2.1 | Proposed: not started |
-| Staff — employee master & ADP roster import | [EMPLOYEES.md](EMPLOYEES.md) | 0.5 | In production |
+| Staff — employee master & ADP roster import | [EMPLOYEES.md](EMPLOYEES.md) | 0.7 | In production; 0.7 (hire date, pay type, Manager) not yet released |
 
 ## Where shared behaviour is specified
 

@@ -24,10 +24,11 @@ from app.crud.remittance import applied_credit_notes_by_payment
 from app.models.bank import BankAccount
 from app.models.mirrors import ExpenseClaim
 from app.models.payment import PaymentRecord
-from app.models.payment_batch import PaymentBatch, PaymentBatchLine
+from app.models.payment_batch import DRAFT, RAN, PaymentBatch, PaymentBatchLine
 from app.models.remittance import SENT
 from app.schemas.payment import PaymentListResponse, PaymentResponse, PaymentSummaryRow
 from app.schemas.payment_execute import PaymentExecuteRequest, PaymentExecuteResponse
+from app.schemas.vendor_credit import BatchCreditPlan
 
 router = APIRouter(prefix="/payments", tags=["payments"])
 
@@ -217,6 +218,13 @@ async def payments_summary(filters: PaymentFilters = Depends(),
     return await payment_crud.summary(db, **filters.model_dump())
 
 
+@router.get("/methods", response_model=list[str])
+async def payment_methods(db: AsyncSession = Depends(get_db), user: CurrentUser = ...):
+    """Method filter options: the values payments are stored with (ISS-0388)."""
+    await _authorize_read(db, user)
+    return await payment_crud.payment_methods(db)
+
+
 @router.get("/export")
 async def export_payments(filters: PaymentFilters = Depends(),
                           db: AsyncSession = Depends(get_db),
@@ -300,10 +308,29 @@ class BatchOut(BaseModel):
     total: str
     payment_method: str
     bank_account_id: uuid.UUID | None = None
+    # A batch that has run (executed / partly paid / failed): the sum of its
+    # paid lines, what it actually paid (ISS-0415). None before it runs.
+    paid_total: str | None = None
 
     @field_validator("total", mode="before")
     @classmethod
     def _tot(cls, v): return str(v)
+
+    @field_validator("paid_total", mode="before")
+    @classmethod
+    def _paid(cls, v): return None if v is None else str(v)
+
+
+async def _batches_out(db: AsyncSession, batches: list[PaymentBatch]) -> list[dict]:
+    """BatchOut rows, paid_total filled in for every batch that has run."""
+    paid = await batch_crud.paid_totals(db, [b.id for b in batches if b.status in RAN])
+    out = []
+    for b in batches:
+        d = BatchOut.model_validate(b).model_dump()
+        if b.status in RAN:
+            d["paid_total"] = str(paid.get(b.id, Decimal("0.00")))
+        out.append(d)
+    return out
 
 
 class DocRef(BaseModel):
@@ -324,6 +351,11 @@ class ExecuteBatchRequest(BaseModel):
     # doc_id -> credit ids to apply. A document absent from the map uses the
     # automatic FIFO default; an explicit empty list pays that line in full.
     credit_ids_by_doc: dict[uuid.UUID, list[uuid.UUID]] | None = None
+
+
+class CreditPlanRequest(BaseModel):
+    # doc_id -> credits the operator unticked on that line
+    unticked: dict[uuid.UUID, list[uuid.UUID]] = {}
 
 
 class ReverseBatchRequest(BaseModel):
@@ -391,7 +423,7 @@ async def list_batches(user: CurrentUser, db: AsyncSession = Depends(get_db),
     rows = (await db.execute(
         select(PaymentBatch).order_by(*order).offset(offset).limit(limit)
     )).scalars().all()
-    return {"total": total, "items": list(rows)}
+    return {"total": total, "items": await _batches_out(db, list(rows))}
 
 
 @router.get("/batches/{batch_id}")
@@ -404,12 +436,9 @@ async def get_batch(batch_id: uuid.UUID, user: CurrentUser, db: AsyncSession = D
     )).scalar_one_or_none()
     if batch is None:
         raise HTTPException(status_code=404, detail="Batch not found")
-    lines = (await db.execute(
-        select(PaymentBatchLine).where(PaymentBatchLine.batch_id == batch_id)
-        .order_by(PaymentBatchLine.created_at)
-    )).scalars().all()
+    lines = await batch_crud.batch_lines(db, batch_id)
     return {
-        "batch": BatchOut.model_validate(batch).model_dump(),
+        "batch": (await _batches_out(db, [batch]))[0],
         "lines": await _lines_out(db, lines),
     }
 
@@ -435,6 +464,23 @@ async def create_batch(body: CreateBatchRequest, user: CurrentUser,
         return batch
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e))
+
+
+@router.post("/batches/{batch_id}/credit-plan", response_model=BatchCreditPlan)
+async def batch_credit_plan(batch_id: uuid.UUID, body: CreditPlanRequest, user: CurrentUser,
+                            db: AsyncSession = Depends(get_db)):
+    """Preview: the vendor credits executing this draft would net off, shared out
+    over its lines (ISS-0161). Read only — POST because the unticked credits are
+    part of the question."""
+    await _authorize_read(db, user)
+    batch = (await db.execute(
+        select(PaymentBatch).where(PaymentBatch.id == batch_id)
+    )).scalar_one_or_none()
+    if batch is None:
+        raise HTTPException(status_code=404, detail="Batch not found")
+    if batch.status != DRAFT:
+        raise HTTPException(status_code=409, detail=f"Batch is already {batch.status}")
+    return await batch_crud.credit_plan(db, batch, body.unticked)
 
 
 @router.post("/batches/{batch_id}/cancel", response_model=BatchOut)
@@ -482,10 +528,9 @@ async def execute_batch(batch_id: uuid.UUID, token: BearerToken, user: CurrentUs
         raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e))
-    lines = (await db.execute(
-        select(PaymentBatchLine).where(PaymentBatchLine.batch_id == batch_id))).scalars().all()
+    lines = await batch_crud.batch_lines(db, batch_id)
     return {
-        "batch": BatchOut.model_validate(batch).model_dump(),
+        "batch": (await _batches_out(db, [batch]))[0],
         "paid": sum(1 for l in lines if l.status == "paid"),
         "failed": sum(1 for l in lines if l.status == "failed"),
         "lines": await _lines_out(db, lines),

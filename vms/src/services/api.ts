@@ -1,5 +1,6 @@
 /** Typed React Query hooks for vms-api + epms-api directory. */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { detailText } from '@uniops/shell'
 import { api, epmsApi } from '@/lib/api'
 
 // ── Types (mirror vms-api Pydantic schemas) ─────────────────────────────────-
@@ -96,8 +97,9 @@ export interface Visit {
   additional_visitors: Visitor[]
   /** Detail only: the approver's comment on the last return / reject. */
   approval_note?: ApprovalNote | null
-  /** Create only: why the visit could not be sent for approval (it is saved
-   *  as Pending Approval and waits for "Submit for approval"). */
+  /** Why the visit could not be sent for approval (it is saved as Pending
+   *  Approval and waits for "Submit for approval"). On create: any failure;
+   *  on detail: only while its zone has no active manager. */
   approval_submit_error?: string | null
   /** Detail only: may I edit / resubmit / cancel it (server's own rule). */
   can_manage?: boolean | null
@@ -536,7 +538,7 @@ export function useUploadVisitAttachment(visitId: string) {
       })
       if (!resp.ok) {
         const err = await resp.json().catch(() => ({ detail: resp.statusText }))
-        throw new Error(err.detail ?? `HTTP ${resp.status}`)
+        throw new Error(detailText(err.detail, `HTTP ${resp.status}`))
       }
       return resp.json() as Promise<VisitAttachment>
     },
@@ -566,7 +568,7 @@ export async function openAttachment(att: VisitAttachment): Promise<void> {
     })
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({ detail: resp.statusText }))
-      throw new Error(err.detail ?? `HTTP ${resp.status}`)
+      throw new Error(detailText(err.detail, `HTTP ${resp.status}`))
     }
     const url = URL.createObjectURL(await resp.blob())
     if (win) win.location.href = url
@@ -605,7 +607,7 @@ export async function downloadReport(
   })
   if (!resp.ok) {
     const err = await resp.json().catch(() => ({ detail: resp.statusText }))
-    throw new Error(err.detail ?? `HTTP ${resp.status}`)
+    throw new Error(detailText(err.detail, `HTTP ${resp.status}`))
   }
   const blob = await resp.blob()
   const filename = `vms-${kind}-${dateFrom}-${dateTo}.csv`
@@ -823,6 +825,7 @@ export interface BadgePrint {
   id: string
   visit_id: string
   printed_by: string
+  printed_by_name: string | null
   printed_at: string
   reprint_reason: string | null
   template_used: string

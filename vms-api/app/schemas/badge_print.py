@@ -21,6 +21,7 @@ class BadgePrintResponse(BaseModel):
     id: uuid.UUID
     visit_id: uuid.UUID
     printed_by: uuid.UUID
+    printed_by_name: str | None = None
     printed_at: datetime
     reprint_reason: str | None
     template_used: str

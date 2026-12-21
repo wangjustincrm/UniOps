@@ -14,6 +14,7 @@ from sqlalchemy import text
 from app.api.v1.nc_inventory import _s
 from app.api.v1.perms import ViewDep
 from app.core.deps import SessionDep
+from app.core.plant_time import fmt_date
 from app.services import asof, trace
 from app.services import recon as recon_svc
 from app.services.recon import group_batches, norm_batch
@@ -147,7 +148,7 @@ async def trace_material(
         raise HTTPException(status_code=404, detail=f"Material {code} is in neither NC nor WMS")
     if t["batch"] and t["no_batch_since"] and t["no_batch_since"] <= d:
         raise HTTPException(status_code=422,
-                            detail=f"NC stopped recording {code} by batch on {t['no_batch_since']}; trace the material instead")
+                            detail=f"NC stopped recording {code} by batch on {fmt_date(t['no_batch_since'])}; trace the material instead")
 
     # Running balance per side, in time order.
     def balances(lines, opening):

@@ -13,23 +13,19 @@ import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Check, FileText, HandCoins, Loader2, Plus, Send, Trash2, X,
+  Check, FileText, HandCoins, Plus, Send, Trash2, X,
 } from 'lucide-react'
-import { SortTh, sortParams, useSort, useSortableRows } from '@uniops/shell'
+import { ActionMessage, SortTh, sortParams, useSort, useSortableRows, Input, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal, createStatusBadge, ClampText, TableActions, TableScroll, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, mdmApi } from '@/lib/api'
-import { cn, formatDate, todayISO } from '@/lib/utils'
+import { paymentMethodLabel } from '@/lib/codeLabels'
+import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
-import { ListPager } from '@/components/ListPager'
 
 const PAGE_SIZE = 50
 /** GET /ar/invoices sort keys (finance-api ar._INVOICE_SORT). */
 type ArSortKey = 'invoice_number' | 'customer_name' | 'invoice_date' | 'due_date'
   | 'total_amount' | 'outstanding' | 'status'
-
-const inputCls = 'h-9 rounded-lg border border-neutral-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600'
-const primaryBtn = 'flex items-center gap-1.5 rounded-lg bg-[#085E5E] px-3 py-2 text-sm font-medium text-white hover:bg-[#064A4A] disabled:opacity-50'
-const secondaryBtn = 'flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-50'
 
 interface Invoice {
   id: string; invoice_number: string; customer_id: string; customer_name: string
@@ -46,18 +42,20 @@ interface AgingRow {
 
 const STATUSES = ['draft', 'posted', 'partially_paid', 'paid', 'void'] as const
 
-function fmtMoney(v: string, ccy?: string): string {
-  const s = Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-  return ccy ? `${s} ${ccy}` : s
+// On screen an amount carries its currency before the number, "CA$1,234.00"
+// (ISS-0307); no currency given = the company currency, CAD.
+function fmtMoney(v: string, ccy?: string | null): string {
+  return formatAmount(Number(v), ccy || 'CAD')
 }
-function StatusPill({ status }: { status: string }) {
-  const map: Record<string, string> = {
-    draft: 'bg-neutral-100 text-neutral-600', posted: 'bg-blue-50 text-blue-700',
-    partially_paid: 'bg-amber-50 text-amber-700', paid: 'bg-green-50 text-green-700',
-    void: 'bg-neutral-100 text-neutral-400',
-  }
-  return <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', map[status] ?? 'bg-neutral-100 text-neutral-600')}>{status.replace('_', ' ')}</span>
-}
+// void is the lighter of two greys (draft is the other) → outline; paid was already the dark fill.
+// Capitalised words on screen, not codes.
+const { StatusBadge: StatusPill, statusLabel } = createStatusBadge({
+  draft: { label: 'Draft', tone: 'neutral' },
+  posted: { label: 'Posted', tone: 'blue' },
+  partially_paid: { label: 'Partially Paid', tone: 'warning' },
+  paid: { label: 'Paid', tone: 'dark' },
+  void: { label: 'Void', tone: 'outline' },
+})
 
 export default function AccountsReceivablePage() {
   const { user } = useAuthStore()
@@ -102,7 +100,7 @@ export default function AccountsReceivablePage() {
     d90_plus: (r) => Number(r.d90_plus), total: (r) => Number(r.total),
   })
 
-  const flash = (kind: 'ok' | 'err', text: string) => { setBanner({ kind, text }); setTimeout(() => setBanner(null), 5000) }
+  const flash = (kind: 'ok' | 'err', text: string) => { setBanner({ kind, text }) }
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['ar-invoices'] })
     qc.invalidateQueries({ queryKey: ['ar-aging'] })
@@ -127,44 +125,41 @@ export default function AccountsReceivablePage() {
       title="Accounts Receivable"
       subtitle="Customer invoices, revenue recognition, receipts, and aging"
     >
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-7xl">
         <div className="mb-4 flex items-center gap-2">
           {([['invoices', 'Invoices'], ['aging', 'Aging']] as const).map(([t, label]) => (
-            <button key={t} onClick={() => setTab(t)}
-                    className={cn('rounded-lg px-4 py-2 text-sm font-medium',
-                      tab === t ? 'bg-[#085E5E] text-white'
-                                : 'border border-neutral-300 bg-white text-neutral-600 hover:bg-neutral-50')}>
+            <Button key={t} onClick={() => setTab(t)}
+                    variant={tab === t ? 'primary' : 'secondary'} size="md" aria-pressed={tab === t}>
               {label}
-            </button>
+            </Button>
           ))}
         </div>
 
         {banner && (
-          <div className={cn('mb-3 rounded-md px-3 py-2 text-sm',
-            banner.kind === 'err' ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700')}>
+          <ActionMessage tone={banner.kind === 'err' ? 'error' : 'success'} onDismiss={() => setBanner(null)} className="mb-3">
             {banner.text}
-          </div>
+          </ActionMessage>
         )}
 
         {tab === 'invoices' ? (
           <>
             <div className="mb-3 flex flex-wrap items-center gap-3">
-              <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
-                      className={cn(inputCls, 'w-44')}>
+              <Select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
+                      className="w-44">
                 <option value="">All statuses</option>
-                {STATUSES.map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
-              </select>
+                {STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
+              </Select>
               {canManage && (
-                <button onClick={() => setNewInvoice(true)} className={cn(primaryBtn, 'ml-auto')}>
+                <Button size="md" onClick={() => setNewInvoice(true)} className={cn('ml-auto')}>
                   <Plus className="h-4 w-4" /> New Invoice
-                </button>
+                </Button>
               )}
             </div>
 
-            <div className="overflow-hidden rounded-lg border border-neutral-200">
-              <table className="w-full text-sm">
-                <thead className="bg-neutral-50 text-left text-xs text-neutral-500">
-                  <tr>
+            <TableScroll scroll="x" bare className="rounded-lg border border-line">
+              <Table density="compact" fit>
+                <THead>
+                  <Tr>
                     <SortTh label="Invoice" sortKey="invoice_number" sort={sort} onSort={onSort} className="px-3 py-2 w-40" />
                     <SortTh label="Customer" sortKey="customer_name" sort={sort} onSort={onSort} className="px-3 py-2" />
                     <SortTh label="Date" sortKey="invoice_date" sort={sort} onSort={onSort} className="px-3 py-2 w-24" />
@@ -172,63 +167,63 @@ export default function AccountsReceivablePage() {
                     <SortTh label="Total" sortKey="total_amount" sort={sort} onSort={onSort} align="right" className="px-3 py-2 w-32" />
                     <SortTh label="Outstanding" sortKey="outstanding" sort={sort} onSort={onSort} align="right" className="px-3 py-2 w-32" />
                     <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="px-3 py-2 w-28" />
-                    <th className="px-3 py-2 w-32" />
-                  </tr>
-                </thead>
-                <tbody>
+                    <Th pin="end" className="w-32" />
+                  </Tr>
+                </THead>
+                <TBody>
                   {isFetching && (
-                    <tr><td colSpan={8} className="px-3 py-6 text-center text-neutral-400">
-                      <Loader2 className="mx-auto h-5 w-5 animate-spin" /></td></tr>
+                    <Tr><Td align="center" colSpan={8} className="text-fg-muted">
+                      <LoadingState className="py-0" /></Td></Tr>
                   )}
                   {!isFetching && invoices.length === 0 && (
-                    <tr><td colSpan={8} className="px-3 py-6 text-center text-neutral-400">No invoices.</td></tr>
+                    <Tr><Td align="center" colSpan={8} className="text-fg-muted">No invoices.</Td></Tr>
                   )}
                   {invoices.map((inv, i) => {
                     const outstanding = Number(inv.total_amount) - Number(inv.paid_amount)
                     const open = inv.status === 'posted' || inv.status === 'partially_paid'
                     return (
-                      <tr key={inv.id} className={cn('border-t border-neutral-100', i % 2 && 'bg-neutral-50/40')}>
-                        <td className="px-3 py-2 font-mono text-xs">{inv.invoice_number}</td>
-                        <td className="px-3 py-2">{inv.customer_name}</td>
-                        <td className="px-3 py-2 text-xs text-neutral-600">{formatDate(inv.invoice_date)}</td>
-                        <td className="px-3 py-2 text-xs text-neutral-600">{formatDate(inv.due_date)}</td>
-                        <td className="px-3 py-2 text-right font-mono">{fmtMoney(inv.total_amount, inv.currency)}</td>
-                        <td className="px-3 py-2 text-right font-mono">{open ? fmtMoney(String(outstanding)) : '—'}</td>
-                        <td className="px-3 py-2"><StatusPill status={inv.status} /></td>
-                        <td className="px-3 py-2">
+                      <Tr key={inv.id} className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
+                        <Td className="whitespace-nowrap font-mono text-xs">{inv.invoice_number}</Td>
+                        <Td><ClampText className="min-w-40">{inv.customer_name}</ClampText></Td>
+                        <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(inv.invoice_date)}</Td>
+                        <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(inv.due_date)}</Td>
+                        <Td align="right" className="font-mono">{fmtMoney(inv.total_amount, inv.currency)}</Td>
+                        <Td align="right" className="font-mono">{open ? fmtMoney(String(outstanding), inv.currency) : '—'}</Td>
+                        <Td><StatusPill status={inv.status} /></Td>
+                        <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
                           {canManage && (
-                            <div className="flex justify-end gap-1.5">
+                            <TableActions align="end" className="gap-1.5">
                               {inv.status === 'draft' && (
                                 <>
-                                  <button onClick={() => post.mutate(inv.id)} title="Post (recognize revenue)"
-                                          className="rounded p-1 text-neutral-400 hover:text-[#085E5E]">
-                                    <Send className="h-4 w-4" /></button>
-                                  <button onClick={() => voidInv.mutate(inv.id)} title="Void"
-                                          className="rounded p-1 text-neutral-400 hover:text-red-600">
-                                    <Trash2 className="h-4 w-4" /></button>
+                                  <Button aria-label="Post (recognize revenue)" variant="subtle" size="icon-xs" onClick={() => post.mutate(inv.id)} title="Post (recognize revenue)"
+                                         >
+                                    <Send className="h-4 w-4" /></Button>
+                                  <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" onClick={() => voidInv.mutate(inv.id)} title="Void"
+                                         >
+                                    <Trash2 className="h-4 w-4" /></Button>
                                 </>
                               )}
                               {open && (
-                                <button onClick={() => setReceiptFor(inv)} title="Record receipt"
-                                        className="rounded p-1 text-neutral-400 hover:text-[#085E5E]">
-                                  <HandCoins className="h-4 w-4" /></button>
+                                <Button aria-label="Record receipt" variant="subtle" size="icon-xs" onClick={() => setReceiptFor(inv)} title="Record receipt"
+                                       >
+                                  <HandCoins className="h-4 w-4" /></Button>
                               )}
-                            </div>
+                            </TableActions>
                           )}
-                        </td>
-                      </tr>
+                        </Td>
+                      </Tr>
                     )
                   })}
-                </tbody>
-              </table>
-            </div>
-            <ListPager page={page} pageSize={PAGE_SIZE} total={invTotal} noun="invoices" onPage={setPage} />
+                </TBody>
+              </Table>
+            </TableScroll>
+            <Pagination page={page} pageSize={PAGE_SIZE} total={invTotal} noun="invoices" onPageChange={setPage} className="mt-3" />
           </>
         ) : (
-          <div className="overflow-hidden rounded-lg border border-neutral-200">
-            <table className="w-full text-sm">
-              <thead className="bg-neutral-50 text-left text-xs text-neutral-500">
-                <tr>
+          <TableScroll scroll="x" bare className="rounded-lg border border-line">
+            <Table density="compact" fit>
+              <THead>
+                <Tr>
                   <SortTh label="Customer" sortKey="customer" sort={agingSort.sort} onSort={agingSort.onSort} className="px-3 py-2" />
                   <SortTh label="Ccy" sortKey="currency" sort={agingSort.sort} onSort={agingSort.onSort} className="px-3 py-2 w-16" />
                   <SortTh label="Current" sortKey="current" sort={agingSort.sort} onSort={agingSort.onSort} align="right" className="px-3 py-2" />
@@ -237,27 +232,27 @@ export default function AccountsReceivablePage() {
                   <SortTh label="61-90" sortKey="d61_90" sort={agingSort.sort} onSort={agingSort.onSort} align="right" className="px-3 py-2" />
                   <SortTh label="90+" sortKey="d90_plus" sort={agingSort.sort} onSort={agingSort.onSort} align="right" className="px-3 py-2" />
                   <SortTh label="Total" sortKey="total" sort={agingSort.sort} onSort={agingSort.onSort} align="right" className="px-3 py-2 font-semibold" />
-                </tr>
-              </thead>
-              <tbody>
+                </Tr>
+              </THead>
+              <TBody>
                 {aging.length === 0 && (
-                  <tr><td colSpan={8} className="px-3 py-6 text-center text-neutral-400">No open receivables.</td></tr>
+                  <Tr><Td align="center" colSpan={8} className="text-fg-muted">No open receivables.</Td></Tr>
                 )}
                 {agingSort.rows.map((r, i) => (
-                  <tr key={`${r.customer_id}-${r.currency}`} className={cn('border-t border-neutral-100', i % 2 && 'bg-neutral-50/40')}>
-                    <td className="px-3 py-2">{r.customer_name}</td>
-                    <td className="px-3 py-2 text-xs text-neutral-500">{r.currency}</td>
-                    <td className="px-3 py-2 text-right font-mono">{fmtMoney(r.current)}</td>
-                    <td className="px-3 py-2 text-right font-mono">{fmtMoney(r.d1_30)}</td>
-                    <td className="px-3 py-2 text-right font-mono">{fmtMoney(r.d31_60)}</td>
-                    <td className="px-3 py-2 text-right font-mono">{fmtMoney(r.d61_90)}</td>
-                    <td className={cn('px-3 py-2 text-right font-mono', Number(r.d90_plus) > 0 && 'text-red-600')}>{fmtMoney(r.d90_plus)}</td>
-                    <td className="px-3 py-2 text-right font-mono font-semibold">{fmtMoney(r.total, r.currency)}</td>
-                  </tr>
+                  <Tr key={`${r.customer_id}-${r.currency}`} className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
+                    <Td><ClampText className="min-w-40">{r.customer_name}</ClampText></Td>
+                    <Td className="text-xs text-fg-muted">{r.currency}</Td>
+                    <Td align="right" className="font-mono">{fmtMoney(r.current, r.currency)}</Td>
+                    <Td align="right" className="font-mono">{fmtMoney(r.d1_30, r.currency)}</Td>
+                    <Td align="right" className="font-mono">{fmtMoney(r.d31_60, r.currency)}</Td>
+                    <Td align="right" className="font-mono">{fmtMoney(r.d61_90, r.currency)}</Td>
+                    <Td className={cn('px-3 py-2 text-right font-mono', Number(r.d90_plus) > 0 && 'text-danger-fg')}>{fmtMoney(r.d90_plus, r.currency)}</Td>
+                    <Td align="right" className="font-mono font-semibold">{fmtMoney(r.total, r.currency)}</Td>
+                  </Tr>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </TBody>
+            </Table>
+          </TableScroll>
         )}
       </div>
 
@@ -342,85 +337,87 @@ function InvoiceModal({ onClose, onSaved, onError }: {
   const total = (Number(amount) || 0) + taxTotal
 
   return (
-    <Modal title="New AR invoice" onClose={onClose} wide>
+    // A form: closes by its buttons only, no backdrop, no Escape (ISS-0348).
+    <Modal open onClose={onClose} title="New AR invoice" closeOnEscape={false}
+      size="full" className="max-w-2xl"
+      footer={<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="md" onClick={save} disabled={busy} loading={busy} icon={<FileText className="h-4 w-4" />}>
+          Create Draft
+        </Button>
+      </>}>
       <div className="grid grid-cols-2 gap-3">
         <label className="col-span-2 flex flex-col gap-1 text-sm">
-          <span className="text-neutral-600">Customer</span>
-          <select value={customerId} onChange={(e) => onPickCustomer(e.target.value)} className={inputCls}>
+          <span className="text-fg-secondary">Customer</span>
+          <Select value={customerId} onChange={(e) => onPickCustomer(e.target.value)}>
             <option value="">Select a customer…</option>
             {customers?.items.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.currency}</option>)}
-          </select>
+          </Select>
         </label>
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-neutral-600">Invoice date</span>
-          <input type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} className={inputCls} />
+          <span className="text-fg-secondary">Invoice date</span>
+          <Input type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} />
         </label>
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-neutral-600">Due date</span>
-          <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={inputCls} />
+          <span className="text-fg-secondary">Due date</span>
+          <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
         </label>
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-neutral-600">Currency</span>
-          <select value={currency} onChange={(e) => setCurrency(e.target.value)} className={inputCls}>
+          <span className="text-fg-secondary">Currency</span>
+          <Select value={currency} onChange={(e) => setCurrency(e.target.value)}>
             {['CAD', 'USD', 'CNY', 'EUR'].map((c) => <option key={c}>{c}</option>)}
-          </select>
+          </Select>
         </label>
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-neutral-600">Pre-tax amount</span>
-          <input type="number" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)}
-                 placeholder="0.00" className={cn(inputCls, 'text-right font-mono')} />
+          <span className="text-fg-secondary">Pre-tax amount</span>
+          <Input type="number" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)}
+                 placeholder="0.00" className="text-right font-mono" />
         </label>
         <label className="col-span-2 flex flex-col gap-1 text-sm">
-          <span className="text-neutral-600">Description</span>
-          <input value={description} onChange={(e) => setDescription(e.target.value)} className={inputCls} />
+          <span className="text-fg-secondary">Description</span>
+          <Input value={description} onChange={(e) => setDescription(e.target.value)} />
         </label>
       </div>
 
       <div className="mt-4">
         <div className="mb-2 flex items-center justify-between">
-          <span className="text-sm font-medium text-neutral-700">Output tax lines</span>
-          <button onClick={addTaxLine} className={secondaryBtn}><Plus className="h-4 w-4" /> Add</button>
+          <span className="text-sm font-medium text-fg-secondary">Output tax lines</span>
+          <Button variant="secondary" size="md" onClick={addTaxLine}><Plus className="h-4 w-4" /> Add</Button>
         </div>
         {taxLines.length === 0 ? (
-          <p className="text-xs text-neutral-400">No tax (zero-rated / exempt). Add a line for GST/HST.</p>
+          <p className="text-xs text-fg-muted">No tax (zero-rated / exempt). Add a line for GST/HST.</p>
         ) : (
           <div className="space-y-2">
             {taxLines.map((t, i) => (
               <div key={i} className="grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-2">
                 <label className="flex flex-col gap-1 text-xs">
-                  <span className="text-neutral-500">Tax code</span>
-                  <select value={t.tax_code} onChange={(e) => onCodeChange(i, e.target.value)} className={inputCls}>
+                  <span className="text-fg-muted">Tax code</span>
+                  <Select value={t.tax_code} onChange={(e) => onCodeChange(i, e.target.value)}>
                     <option value="">—</option>
                     {taxCodes.map((tc) => <option key={`${tc.code}-${tc.rate}`} value={tc.code}>{tc.code} ({(Number(tc.rate) * 100).toFixed(0)}%)</option>)}
-                  </select>
+                  </Select>
                 </label>
                 <label className="flex flex-col gap-1 text-xs">
-                  <span className="text-neutral-500">Taxable base</span>
-                  <input type="number" step="0.01" value={t.taxable_base}
-                         onChange={(e) => onBaseChange(i, e.target.value)} className={cn(inputCls, 'text-right font-mono')} />
+                  <span className="text-fg-muted">Taxable base</span>
+                  <Input type="number" step="0.01" value={t.taxable_base}
+                         onChange={(e) => onBaseChange(i, e.target.value)} className="text-right font-mono" />
                 </label>
                 <label className="flex flex-col gap-1 text-xs">
-                  <span className="text-neutral-500">Tax amount</span>
-                  <input type="number" step="0.01" value={t.tax_amount}
-                         onChange={(e) => setLine(i, { tax_amount: e.target.value })} className={cn(inputCls, 'text-right font-mono')} />
+                  <span className="text-fg-muted">Tax amount</span>
+                  <Input type="number" step="0.01" value={t.tax_amount}
+                         onChange={(e) => setLine(i, { tax_amount: e.target.value })} className="text-right font-mono" />
                 </label>
-                <button onClick={() => setTaxLines((p) => p.filter((_, idx) => idx !== i))}
-                        className="mb-1 rounded p-1.5 text-neutral-400 hover:text-red-600"><X className="h-4 w-4" /></button>
+                <Button variant="danger-ghost" size="icon-sm" aria-label="Remove" onClick={() => setTaxLines((p) => p.filter((_, idx) => idx !== i))}
+                        className="mb-1"><X className="h-4 w-4" /></Button>
               </div>
             ))}
           </div>
         )}
       </div>
 
-      <div className="mt-4 flex items-center justify-end gap-6 border-t border-neutral-100 pt-3 text-sm">
-        <span className="text-neutral-500">Tax: <span className="font-mono">{fmtMoney(String(taxTotal))}</span></span>
+      <div className="mt-4 flex items-center justify-end gap-6 border-t border-line-subtle pt-3 text-sm">
+        <span className="text-fg-muted">Tax: <span className="font-mono">{fmtMoney(String(taxTotal), currency)}</span></span>
         <span className="font-semibold">Total: <span className="font-mono">{fmtMoney(String(total), currency)}</span></span>
-      </div>
-      <div className="mt-4 flex justify-end gap-2">
-        <button onClick={onClose} className={secondaryBtn}>Cancel</button>
-        <button onClick={save} disabled={busy} className={primaryBtn}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />} Create Draft
-        </button>
       </div>
     </Modal>
   )
@@ -459,66 +456,48 @@ function ReceiptModal({ invoice, onClose, onSaved, onError }: {
   }
 
   return (
-    <Modal title={`Record receipt — ${invoice.invoice_number}`} onClose={onClose}>
-      <div className="mb-3 rounded-md bg-neutral-50 px-3 py-2 text-sm">
+    // A form: closes by its buttons only, no backdrop, no Escape (ISS-0348).
+    <Modal open onClose={onClose} title={`Record receipt — ${invoice.invoice_number}`} closeOnEscape={false}
+      size="full" className="max-w-md"
+      footer={<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="md" onClick={save} disabled={busy} loading={busy} icon={<Check className="h-4 w-4" />}>
+          Record
+        </Button>
+      </>}>
+      <div className="mb-3 rounded-md bg-surface-subtle px-3 py-2 text-sm">
         {invoice.customer_name} · outstanding <span className="font-mono">{fmtMoney(outstanding, invoice.currency)}</span>
       </div>
       <div className="grid gap-3">
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-neutral-600">Amount received</span>
-          <input type="number" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)}
-                 className={cn(inputCls, 'text-right font-mono')} />
+          <span className="text-fg-secondary">Amount received</span>
+          <Input type="number" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)}
+                 className="text-right font-mono" />
         </label>
         <div className="grid grid-cols-2 gap-3">
           <label className="flex flex-col gap-1 text-sm">
-            <span className="text-neutral-600">Receipt date</span>
-            <input type="date" value={receiptDate} onChange={(e) => setReceiptDate(e.target.value)} className={inputCls} />
+            <span className="text-fg-secondary">Receipt date</span>
+            <Input type="date" value={receiptDate} onChange={(e) => setReceiptDate(e.target.value)} />
           </label>
           <label className="flex flex-col gap-1 text-sm">
-            <span className="text-neutral-600">Method</span>
-            <select value={method} onChange={(e) => setMethod(e.target.value)} className={inputCls}>
-              {['bank_transfer', 'cheque', 'cash', 'card', 'other'].map((m) => <option key={m} value={m}>{m.replace('_', ' ')}</option>)}
-            </select>
+            <span className="text-fg-secondary">Method</span>
+            <Select value={method} onChange={(e) => setMethod(e.target.value)}>
+              {['bank_transfer', 'cheque', 'cash', 'card', 'other'].map((m) => <option key={m} value={m}>{paymentMethodLabel(m)}</option>)}
+            </Select>
           </label>
         </div>
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-neutral-600">Bank account (optional)</span>
-          <select value={bankAccountId} onChange={(e) => setBankAccountId(e.target.value)} className={inputCls}>
+          <span className="text-fg-secondary">Bank account (optional)</span>
+          <Select value={bankAccountId} onChange={(e) => setBankAccountId(e.target.value)}>
             <option value="">—</option>
             {sameCcy.map((a) => <option key={a.id} value={a.id}>{a.name} · {a.currency}</option>)}
-          </select>
+          </Select>
         </label>
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-neutral-600">Reference (optional)</span>
-          <input value={reference} onChange={(e) => setReference(e.target.value)} className={inputCls} />
+          <span className="text-fg-secondary">Reference (optional)</span>
+          <Input value={reference} onChange={(e) => setReference(e.target.value)} />
         </label>
       </div>
-      <div className="mt-5 flex justify-end gap-2">
-        <button onClick={onClose} className={secondaryBtn}>Cancel</button>
-        <button onClick={save} disabled={busy} className={primaryBtn}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Record
-        </button>
-      </div>
     </Modal>
-  )
-}
-
-// ── shared modal shell ───────────────────────────────────────────────────────────
-function Modal({ title, children, onClose, wide }: {
-  title: string; children: React.ReactNode; onClose: () => void; wide?: boolean
-}) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
-      <div className={cn('w-full rounded-xl bg-white p-5 shadow-xl', wide ? 'max-w-2xl' : 'max-w-md')}
-           onClick={(e) => e.stopPropagation()}>
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-base font-semibold text-neutral-800">{title}</h2>
-          <button onClick={onClose} className="rounded p-1 text-neutral-400 hover:text-neutral-700">
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
   )
 }

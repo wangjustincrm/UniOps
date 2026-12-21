@@ -1,30 +1,29 @@
 import { useState, useRef } from 'react'
-import { createPortal } from 'react-dom'
 import {
-  Search, Plus, Pencil, Trash2, X, Check, Filter,
-  Building2, ToggleLeft, ToggleRight, Download, Upload, Database,
+  Search, Plus, Pencil, X, Check, Filter,
+  Building2, ToggleLeft, ToggleRight, Download, Upload, Database, AlertTriangle,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
-import { formatDate } from '@/lib/utils'
 import { downloadCsv } from '@/lib/api'
 import { normalizeEmailList } from '@/lib/emailList'
 import { useVendors, useCreateVendor, useUpdateVendor, useImportVendors } from '@/hooks/useVendors'
 import type { VendorImportResult } from '@/hooks/useVendors'
-import type { ApiVendor, CreateVendorBody, UpdateVendorBody } from '@/services/vendors'
+import { vendorService } from '@/services/vendors'
+import type { ApiVendor, CreateVendorBody, SimilarVendor, SimilarVendors, UpdateVendorBody } from '@/services/vendors'
 import { useAuthStore } from '@/stores/auth.store'
 import { useConfig, useRolePermissions } from '@/hooks/useConfig'
 import {
   PRESET_PAYMENT_TERMS, MAX_NET_DAYS, customDaysToTerms, formatPaymentTerms, isPresetTerms, netDays,
 } from '@/lib/paymentTerms'
 import { ErpVendorImportDrawer } from './ErpVendorImportDrawer'
-import { SortTh, useSort, sortParams } from '@uniops/shell'
+import { FileInput, Modal, Radio, Segmented, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Badge, ClampText, Pagination, errorText } from '@uniops/shell'
 
 type VendorSortKey =
   | 'code' | 'erp_id' | 'name' | 'category' | 'contact'
   | 'payment_terms' | 'currency' | 'status'
-const VENDOR_TH = 'px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-neutral-500 whitespace-nowrap'
+const VENDOR_TH = 'py-3 text-left text-xs font-semibold text-fg-muted whitespace-nowrap'
 
 // Select value for "Custom (Net N days)"; the day count lives in customDays.
 const CUSTOM_TERMS = '__custom'
@@ -116,49 +115,55 @@ interface VendorFormProps {
   currencies: string[]
   saveError?: string | null
   saving?: boolean
+  /** Likely duplicate (ISS-0268): a warning the user may save through. */
+  duplicateWarning?: string | null
+  onSaveAnyway?: () => void
 }
 
-function VendorForm({ form, onChange, onSave, onCancel, title, errors, categories, currencies, saveError, saving }: VendorFormProps) {
+function VendorForm({ form, onChange, onSave, onCancel, title, errors, categories, currencies, saveError, saving, duplicateWarning, onSaveAnyway }: VendorFormProps) {
   const set = (k: keyof VendorFormData, v: string | boolean) =>
     onChange({ ...form, [k]: v })
 
-  const inputCls = (err?: string) =>
-    cn(
-      'h-10 w-full rounded-lg border bg-neutral-100 px-3 text-sm focus:outline-none focus:bg-white focus:border-primary-600 focus:shadow-[0_0_0_3px_rgba(10,124,124,0.10)] transition-colors',
-      err ? 'border-danger-600 bg-danger-50' : 'border-neutral-200'
-    )
-
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 backdrop-blur-sm p-4 animate-[overlay-in_0.15s_ease-out]">
-      <div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-xl border border-primary-200 bg-white shadow-xl p-5">
-      <div className="flex items-center justify-between mb-4">
-        <h3 className="text-sm font-semibold text-neutral-900">{title}</h3>
-        <button onClick={onCancel} className="text-neutral-400 hover:text-neutral-600">
-          <X className="h-4 w-4" />
-        </button>
-      </div>
+  return (
+    <Modal
+      open
+      onClose={onCancel}
+      // Closed only by its buttons, as before.
+      closeOnEscape={false}
+      size="full"
+      className="max-w-4xl"
+      title={title}
+      footer={<>
+        <Button variant="secondary" size="sm" onClick={onCancel} disabled={saving}>
+          Cancel
+        </Button>
+        <Button size="sm" onClick={onSave} disabled={saving}>
+          <Check className="h-3.5 w-3.5" />
+          {saving ? 'Saving…' : 'Save Vendor'}
+        </Button>
+      </>}
+    >
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {/* POID */}
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium text-neutral-700">
-            POID <span className="text-danger-600">*</span>
+          <label className="text-xs font-medium text-fg-secondary">
+            POID <span className="text-danger-fg">*</span>
           </label>
-          <input
-            className={inputCls(errors.code)}
+          <Input
+            error={!!errors.code}
             value={form.code}
             onChange={(e) => set('code', e.target.value.toUpperCase())}
             placeholder="ABC"
             maxLength={50}
           />
-          {errors.code && <p className="text-xs text-danger-600">{errors.code}</p>}
+          {errors.code && <p className="text-xs text-danger-fg">{errors.code}</p>}
         </div>
 
         {/* ERP ID */}
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium text-neutral-700">ERP ID</label>
-          <input
-            className={inputCls()}
+          <label className="text-xs font-medium text-fg-secondary">ERP ID</label>
+          <Input
             value={form.erpId}
             onChange={(e) => set('erpId', e.target.value)}
             placeholder="ERP system reference"
@@ -168,25 +173,25 @@ function VendorForm({ form, onChange, onSave, onCancel, title, errors, categorie
 
         {/* Name */}
         <div className="flex flex-col gap-1.5 sm:col-span-1 lg:col-span-2">
-          <label className="text-xs font-medium text-neutral-700">
-            Vendor Name <span className="text-danger-600">*</span>
+          <label className="text-xs font-medium text-fg-secondary">
+            Vendor Name <span className="text-danger-fg">*</span>
           </label>
-          <input
-            className={inputCls(errors.name)}
+          <Input
+            error={!!errors.name}
             value={form.name}
             onChange={(e) => set('name', e.target.value)}
             placeholder="Acme Supplies Inc."
           />
-          {errors.name && <p className="text-xs text-danger-600">{errors.name}</p>}
+          {errors.name && <p className="text-xs text-danger-fg">{errors.name}</p>}
         </div>
 
         {/* Category */}
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium text-neutral-700">
-            Category <span className="text-danger-600">*</span>
+          <label className="text-xs font-medium text-fg-secondary">
+            Category <span className="text-danger-fg">*</span>
           </label>
-          <select
-            className={inputCls(errors.category)}
+          <Select
+            error={!!errors.category}
             value={form.category}
             onChange={(e) => set('category', e.target.value)}
           >
@@ -194,15 +199,14 @@ function VendorForm({ form, onChange, onSave, onCancel, title, errors, categorie
             {categories.map((c) => (
               <option key={c} value={c}>{c}</option>
             ))}
-          </select>
-          {errors.category && <p className="text-xs text-danger-600">{errors.category}</p>}
+          </Select>
+          {errors.category && <p className="text-xs text-danger-fg">{errors.category}</p>}
         </div>
 
         {/* Contact Name */}
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium text-neutral-700">Contact Name</label>
-          <input
-            className={inputCls()}
+          <label className="text-xs font-medium text-fg-secondary">Contact Name</label>
+          <Input
             value={form.contactName}
             onChange={(e) => set('contactName', e.target.value)}
             placeholder="Jane Smith"
@@ -211,40 +215,39 @@ function VendorForm({ form, onChange, onSave, onCancel, title, errors, categorie
 
         {/* Contact Email */}
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium text-neutral-700">Contact Email</label>
-          <input
+          <label className="text-xs font-medium text-fg-secondary">Contact Email</label>
+          <Input
             type="text"
-            className={inputCls(errors.contactEmail)}
+            error={!!errors.contactEmail}
             value={form.contactEmail}
             onChange={(e) => set('contactEmail', e.target.value)}
             placeholder="jane@vendor.com, ap@vendor.com"
           />
-          {errors.contactEmail && <p className="text-xs text-danger-600">{errors.contactEmail}</p>}
+          {errors.contactEmail && <p className="text-xs text-danger-fg">{errors.contactEmail}</p>}
         </div>
 
         {/* Remittance Email */}
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium text-neutral-700">Remittance Email</label>
-          <input
+          <label className="text-xs font-medium text-fg-secondary">Remittance Email</label>
+          <Input
             type="text"
-            className={inputCls(errors.remittanceEmail)}
+            error={!!errors.remittanceEmail}
             value={form.remittanceEmail}
             onChange={(e) => set('remittanceEmail', e.target.value)}
             placeholder="ap@vendor.com, remit@vendor.com"
           />
-          <p className="text-xs text-neutral-400">
+          <p className="text-xs text-fg-muted">
             Where remittance advice is sent. Separate several addresses with a comma.
             Defaults to the contact email if left blank — if both are blank, remittance
             advice cannot be sent for this vendor.
           </p>
-          {errors.remittanceEmail && <p className="text-xs text-danger-600">{errors.remittanceEmail}</p>}
+          {errors.remittanceEmail && <p className="text-xs text-danger-fg">{errors.remittanceEmail}</p>}
         </div>
 
         {/* Phone */}
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium text-neutral-700">Phone</label>
-          <input
-            className={inputCls()}
+          <label className="text-xs font-medium text-fg-secondary">Phone</label>
+          <Input
             value={form.phone}
             onChange={(e) => set('phone', e.target.value)}
             placeholder="(416) 555-0100"
@@ -253,9 +256,8 @@ function VendorForm({ form, onChange, onSave, onCancel, title, errors, categorie
 
         {/* Address */}
         <div className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-3">
-          <label className="text-xs font-medium text-neutral-700">Address</label>
-          <input
-            className={inputCls()}
+          <label className="text-xs font-medium text-fg-secondary">Address</label>
+          <Input
             value={form.address}
             onChange={(e) => set('address', e.target.value)}
             placeholder="123 Main St, Toronto, ON M5V 2T6"
@@ -264,10 +266,9 @@ function VendorForm({ form, onChange, onSave, onCancel, title, errors, categorie
 
         {/* Payment Terms */}
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium text-neutral-700">Payment Terms</label>
+          <label className="text-xs font-medium text-fg-secondary">Payment Terms</label>
           <div className="flex gap-2">
-            <select
-              className={inputCls()}
+            <Select
               value={form.paymentTerms}
               onChange={(e) => set('paymentTerms', e.target.value)}
             >
@@ -277,47 +278,46 @@ function VendorForm({ form, onChange, onSave, onCancel, title, errors, categorie
                 </option>
               ))}
               <option value={CUSTOM_TERMS}>Custom (Net N days)…</option>
-            </select>
+            </Select>
             {form.paymentTerms === CUSTOM_TERMS && (
               <div className="relative w-32 shrink-0">
-                <input
+                <Input
                   type="number"
                   min={1}
                   max={MAX_NET_DAYS}
                   step={1}
                   inputMode="numeric"
                   aria-label="Net days"
-                  className={cn(inputCls(errors.customDays), 'pr-11')}
+                  error={!!errors.customDays} className="pr-11"
                   value={form.customDays}
                   onChange={(e) => set('customDays', e.target.value)}
                   placeholder="21"
                   autoFocus
                 />
-                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-neutral-400">
+                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-fg-muted">
                   days
                 </span>
               </div>
             )}
           </div>
           {errors.customDays ? (
-            <p className="text-xs text-danger-600">{errors.customDays}</p>
+            <p className="text-xs text-danger-fg">{errors.customDays}</p>
           ) : form.paymentTerms === CUSTOM_TERMS && (
-            <p className="text-xs text-neutral-400">Due this many days after the invoice date.</p>
+            <p className="text-xs text-fg-muted">Due this many days after the invoice date.</p>
           )}
         </div>
 
         {/* Max Prepayment % — only relevant when payment_terms = prepayment */}
         {form.paymentTerms === 'prepayment' && (
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">
-              Max Prepayment % <span className="text-neutral-400 font-normal">(1–100, overrides system cap)</span>
+            <label className="text-xs font-medium text-fg-secondary">
+              Max Prepayment % <span className="text-fg-muted font-normal">(1–100, overrides system cap)</span>
             </label>
-            <input
+            <Input
               type="number"
               min={1}
               max={100}
               step={1}
-              className={inputCls()}
               value={form.maxPrepaymentPct}
               onChange={(e) => set('maxPrepaymentPct', e.target.value)}
               placeholder="e.g. 50"
@@ -327,31 +327,30 @@ function VendorForm({ form, onChange, onSave, onCancel, title, errors, categorie
 
         {/* Currency */}
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium text-neutral-700">Currency</label>
-          <select
-            className={inputCls()}
+          <label className="text-xs font-medium text-fg-secondary">Currency</label>
+          <Select
             value={form.currency}
             onChange={(e) => set('currency', e.target.value)}
           >
             {currencies.map((c) => (
               <option key={c} value={c}>{c}</option>
             ))}
-          </select>
+          </Select>
         </div>
 
         {/* Status */}
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium text-neutral-700">Status</label>
+          <label className="text-xs font-medium text-fg-secondary">Status</label>
           <div className="flex items-center gap-4 h-10">
             {([true, false] as boolean[]).map((val) => (
               <label key={String(val)} className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="radio"
+                <Radio
+                 
                   checked={form.active === val}
                   onChange={() => set('active', val)}
-                  className="accent-primary-600"
+                 
                 />
-                <span className="text-sm text-neutral-700">{val ? 'Active' : 'Inactive'}</span>
+                <span className="text-sm text-fg-secondary">{val ? 'Active' : 'Inactive'}</span>
               </label>
             ))}
           </div>
@@ -359,9 +358,8 @@ function VendorForm({ form, onChange, onSave, onCancel, title, errors, categorie
 
         {/* Notes */}
         <div className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-3">
-          <label className="text-xs font-medium text-neutral-700">Notes</label>
-          <input
-            className={inputCls()}
+          <label className="text-xs font-medium text-fg-secondary">Notes</label>
+          <Input
             value={form.notes}
             onChange={(e) => set('notes', e.target.value)}
             placeholder="Optional notes about this vendor"
@@ -370,29 +368,24 @@ function VendorForm({ form, onChange, onSave, onCancel, title, errors, categorie
       </div>
 
       {saveError && (
-        <div className="mt-4 rounded-lg border border-danger-200 bg-danger-50 px-3 py-2 text-sm text-danger-700">
+        <div className="mt-4 rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
           {saveError}
         </div>
       )}
 
-      <div className="mt-4 flex justify-end gap-2 border-t border-primary-200 pt-4">
-        <Button variant="secondary" size="sm" onClick={onCancel} disabled={saving}>
-          Cancel
-        </Button>
-        <Button size="sm" onClick={onSave} disabled={saving}>
-          <Check className="h-3.5 w-3.5" />
-          {saving ? 'Saving…' : 'Save Vendor'}
-        </Button>
-      </div>
-      </div>
-    </div>,
-    document.body
+      {duplicateWarning && (
+        <div role="alert" className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning-line bg-warning-soft px-3 py-2 text-sm text-warning-fg">
+          <span>{duplicateWarning} Check it is not the same vendor before saving.</span>
+          <Button variant="secondary" size="sm" onClick={onSaveAnyway} disabled={saving}>
+            Save anyway
+          </Button>
+        </div>
+      )}
+    </Modal>
   )
 }
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
-
-const PAGE_SIZE_OPTIONS = [10, 20, 50, 100]
 
 export default function VendorsPage() {
   const createVendor = useCreateVendor()
@@ -420,7 +413,11 @@ export default function VendorsPage() {
   const [formData, setFormData] = useState<VendorFormData>(BLANK_FORM)
   const [formErrors, setFormErrors] = useState<Partial<Record<keyof VendorFormData, string>>>({})
   const [saveError, setSaveError] = useState<string | null>(null)
-  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
+  // ISS-0268: a hand-entered vendor with the same name or ERP ID as one we
+  // already have (e.g. ALS / ALS-DUP, ERP ID 0001155) is warned about, not
+  // refused — VND-001 refuses only a repeated POID.
+  const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null)
+  const [editOriginal, setEditOriginal] = useState<ApiVendor | null>(null)
   const [importResult, setImportResult] = useState<VendorImportResult | null>(null)
   const [importError, setImportError] = useState<string | null>(null)
   const [showErpImport, setShowErpImport] = useState(false)
@@ -491,24 +488,63 @@ export default function VendorsPage() {
     setFormData({ ...BLANK_FORM })
     setFormErrors({})
     setSaveError(null)
+    setDuplicateWarning(null)
+    setEditOriginal(null)
     setMode('add')
-    setDeleteConfirm(null)
   }
 
   const openEdit = (vendor: ApiVendor) => {
     setFormData(vendorToForm(vendor))
     setFormErrors({})
     setSaveError(null)
+    setDuplicateWarning(null)
+    setEditOriginal(vendor)
     setMode({ edit: vendor.id })
-    setDeleteConfirm(null)
   }
 
-  const asMessage = (err: unknown) =>
-    err instanceof Error ? err.message : 'Failed to save vendor'
+  const asMessage = (err: unknown) => errorText(err, 'Failed to save vendor', (e) => e instanceof Error)
 
-  const handleSave = () => {
+  // On edit only a CHANGED name / ERP ID is checked, so a vendor that already
+  // has a twin does not warn on every contact-detail edit.
+  const findDuplicates = async (): Promise<string | null> => {
+    const name = formData.name.trim()
+    const erpId = formData.erpId.trim()
+    const squash = (v: string) => v.split(/\s+/).join('').toLowerCase()
+    const orig = typeof mode === 'object' ? editOriginal : null
+    const q = {
+      name: !orig || squash(orig.name) !== squash(name) ? name : undefined,
+      erp_id: !orig || (orig.erp_id ?? '').trim().toLowerCase() !== erpId.toLowerCase() ? erpId : undefined,
+      exclude_id: orig?.id,
+    }
+    if (!q.name && !q.erp_id) return null
+    let found: SimilarVendors
+    try {
+      found = await vendorService.similar(q)
+    } catch {
+      return null // a failed check must not stop the save; the warning is advisory
+    }
+    const codes = (vs: SimilarVendor[]) =>
+      vs.map((v) => (v.is_active ? v.code : `${v.code} (inactive)`)).join(', ')
+    const byName = codes(found.name_matches)
+    const byErp = codes(found.erp_id_matches)
+    if (byName && byName === byErp) return `A vendor with this name and ERP ID already exists: ${byName}.`
+    return [
+      byName && `A vendor with this name already exists: ${byName}.`,
+      byErp && `A vendor with this ERP ID already exists: ${byErp}.`,
+    ].filter(Boolean).join(' ') || null
+  }
+
+  const handleSave = async () => {
     if (!validate(formData)) return
     setSaveError(null)
+    setDuplicateWarning(null)
+    const warning = await findDuplicates()
+    if (warning) { setDuplicateWarning(warning); return }
+    saveVendor()
+  }
+
+  const saveVendor = () => {
+    setDuplicateWarning(null)
     if (mode === 'add') {
       const body: CreateVendorBody = {
         code: formData.code.trim(),
@@ -566,8 +602,8 @@ export default function VendorsPage() {
       {/* Page header */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Vendors</h1>
-          <p className="mt-0.5 text-sm text-neutral-500">
+          <h1 className="text-2xl font-semibold text-fg">Vendors</h1>
+          <p className="mt-0.5 text-sm text-fg-muted">
             Manage your supplier and vendor directory
           </p>
         </div>
@@ -586,9 +622,9 @@ export default function VendorsPage() {
                 <Upload className="h-4 w-4" />
                 {importVendors.isPending ? 'Importing…' : 'Import CSV'}
               </Button>
-              <input
+              <FileInput
                 ref={importInputRef}
-                type="file"
+               
                 accept=".csv"
                 className="sr-only"
                 onChange={handleImportFile}
@@ -608,51 +644,51 @@ export default function VendorsPage() {
 
       {/* Stats bar */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] px-4 py-3">
-          <p className="text-xs text-neutral-500 font-medium uppercase tracking-wide">Total</p>
-          <p className="mt-1 text-2xl font-bold text-neutral-900">{totalVendors}</p>
+        <div className="rounded-xl bg-surface shadow-sm px-4 py-3">
+          <p className="text-xs text-fg-muted font-medium">Total</p>
+          <p className="mt-1 text-2xl font-semibold text-fg">{totalVendors}</p>
         </div>
-        <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] px-4 py-3">
-          <p className="text-xs text-neutral-500 font-medium uppercase tracking-wide">Showing</p>
-          <p className="mt-1 text-2xl font-bold text-primary-700">{total}</p>
+        <div className="rounded-xl bg-surface shadow-sm px-4 py-3">
+          <p className="text-xs text-fg-muted font-medium">Showing</p>
+          <p className="mt-1 text-2xl font-semibold text-primary-700">{total}</p>
         </div>
-        <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] px-4 py-3">
-          <p className="text-xs text-neutral-500 font-medium uppercase tracking-wide">Page</p>
-          <p className="mt-1 text-2xl font-bold text-neutral-700">{page} / {totalPages}</p>
+        <div className="rounded-xl bg-surface shadow-sm px-4 py-3">
+          <p className="text-xs text-fg-muted font-medium">Page</p>
+          <p className="mt-1 text-2xl font-semibold text-fg-secondary">{page} / {totalPages}</p>
         </div>
       </div>
 
       {/* Import result / error */}
       {importResult && (
-        <div className="rounded-lg border border-success-200 bg-success-50 px-4 py-3 text-sm flex items-start justify-between gap-3">
+        <div className="rounded-lg border border-success-line bg-success-soft px-4 py-3 text-sm flex items-start justify-between gap-3">
           <div>
-            <p className="font-medium text-success-700">
+            <p className="font-medium text-success-fg">
               Import complete — {importResult.created} created, {importResult.updated} updated
             </p>
             {importResult.errors.length > 0 && (
-              <ul className="mt-1 space-y-0.5 text-xs text-warning-700">
-                {importResult.errors.map((e, i) => <li key={i}>⚠ {e}</li>)}
+              <ul className="mt-1 space-y-0.5 text-xs text-warning-fg">
+                {importResult.errors.map((e, i) => <li key={i} className="flex items-start gap-1.5"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />{e}</li>)}
               </ul>
             )}
           </div>
-          <button onClick={() => setImportResult(null)} className="text-neutral-400 hover:text-neutral-600 shrink-0">
+          <Button aria-label="Dismiss" variant="subtle" size="icon-xs" onClick={() => setImportResult(null)} className="shrink-0">
             <X className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
       )}
       {importError && (
-        <div className="rounded-lg border border-danger-200 bg-danger-50 px-4 py-3 text-sm flex items-start justify-between gap-3">
-          <p className="text-danger-700">{importError}</p>
-          <button onClick={() => setImportError(null)} className="text-neutral-400 hover:text-neutral-600 shrink-0">
+        <div className="rounded-lg border border-danger-line bg-danger-soft px-4 py-3 text-sm flex items-start justify-between gap-3">
+          <p className="text-danger-fg">{importError}</p>
+          <Button aria-label="Dismiss" variant="subtle" size="icon-xs" onClick={() => setImportError(null)} className="shrink-0">
             <X className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
       )}
 
       {/* Filter bar */}
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-52">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
           <Input
             placeholder="Search name, POID, ERP ID, contact…"
             value={search}
@@ -661,35 +697,20 @@ export default function VendorsPage() {
           />
         </div>
         <div className="flex items-center gap-2">
-          <Filter className="h-4 w-4 text-neutral-400" />
-          <select
+          <Filter className="h-4 w-4 text-fg-muted" />
+          <Select
             value={catFilter}
             onChange={(e) => setCatFilterAndReset(e.target.value)}
-            className="h-10 rounded-lg border border-neutral-200 bg-neutral-100 px-3 text-sm text-neutral-700 focus:outline-none focus:ring-2 focus:ring-primary-600"
+           
           >
             <option value="all">All Categories</option>
             {vendorCategories.map((c) => (
               <option key={c} value={c}>{c}</option>
             ))}
-          </select>
+          </Select>
         </div>
         {/* Active/All/Inactive tabs */}
-        <div className="flex rounded-lg border border-neutral-200 overflow-hidden">
-          {TABS.map((tab) => (
-            <button
-              key={tab.key}
-              onClick={() => setActiveTabAndReset(tab.key)}
-              className={cn(
-                'px-3.5 py-2 text-xs font-medium transition-colors',
-                activeTab === tab.key
-                  ? 'bg-primary-600 text-white'
-                  : 'bg-white text-neutral-600 hover:bg-neutral-50'
-              )}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        <Segmented items={TABS.map((tab) => ({ key: tab.key, label: tab.label }))} value={activeTab} onChange={setActiveTabAndReset} />
       </div>
 
       {/* Add / Edit form */}
@@ -702,22 +723,25 @@ export default function VendorsPage() {
           }
           form={formData}
           errors={formErrors}
-          onChange={setFormData}
-          onSave={handleSave}
-          onCancel={() => { setMode('none'); setSaveError(null) }}
+          onChange={(f) => { setFormData(f); setDuplicateWarning(null) }}
+          onSave={() => { void handleSave() }}
+          onCancel={() => { setMode('none'); setSaveError(null); setDuplicateWarning(null) }}
           categories={vendorCategories}
           currencies={enabledCurrencies}
           saveError={saveError}
           saving={createVendor.isPending || updateVendor.isPending}
+          duplicateWarning={duplicateWarning}
+          onSaveAnyway={saveVendor}
         />
       )}
 
       {/* Table */}
-      <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] overflow-hidden">
+      <div className="rounded-xl bg-surface shadow-sm overflow-hidden">
+        {/* ISS-0322: scrolls sideways only on a narrow window; the actions stay pinned */}
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-neutral-200 bg-neutral-50">
+          <Table fit>
+            <THead>
+              <Tr>
                 <SortTh label="POID" sortKey="code" sort={sort} onSort={onSort} className={VENDOR_TH} />
                 <SortTh label="ERP ID" sortKey="erp_id" sort={sort} onSort={onSort} className={VENDOR_TH} />
                 <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} className={VENDOR_TH} />
@@ -726,231 +750,138 @@ export default function VendorsPage() {
                 <SortTh label="Payment Terms" sortKey="payment_terms" sort={sort} onSort={onSort} className={VENDOR_TH} />
                 <SortTh label="Currency" sortKey="currency" sort={sort} onSort={onSort} className={VENDOR_TH} />
                 <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className={VENDOR_TH} />
-                {canWrite && <th className={VENDOR_TH} />}
-              </tr>
-            </thead>
-            <tbody>
+                {canWrite && <Th pin="end" className={VENDOR_TH} />}
+              </Tr>
+            </THead>
+            <TBody>
               {filtered.length === 0 && (
-                <tr>
-                  <td colSpan={canWrite ? 9 : 8} className="py-16 text-center">
-                    <Building2 className="h-8 w-8 text-neutral-300 mx-auto mb-3" />
-                    <p className="text-sm font-medium text-neutral-500">No vendors found</p>
-                    <p className="text-xs text-neutral-400 mt-1">
+                <Tr>
+                  <Td align="center" colSpan={canWrite ? 9 : 8}>
+                    <Building2 className="h-8 w-8 text-fg-faint mx-auto mb-3" />
+                    <p className="text-sm font-medium text-fg-muted">No vendors found</p>
+                    <p className="text-xs text-fg-muted mt-1">
                       {search || catFilter !== 'all' || activeTab !== 'all'
                         ? 'Try adjusting your filters'
                         : 'Add your first vendor to get started'}
                     </p>
-                  </td>
-                </tr>
+                  </Td>
+                </Tr>
               )}
               {filtered.map((vendor, i) => (
-                <tr
+                <Tr
                   key={vendor.id}
                   className={cn(
-                    'border-b border-neutral-100 hover:bg-primary-50/40 transition-colors',
-                    i % 2 === 1 ? 'bg-neutral-50/60' : 'bg-white',
+                    'group border-b border-line-subtle hover:bg-primary-50/40 transition-colors',
+                    i % 2 === 1 ? 'bg-surface-subtle/60' : 'bg-surface',
                     !vendor.is_active && 'opacity-60'
                   )}
                 >
                   {/* POID */}
-                  <td className="px-4 py-3">
-                    <span className="font-mono text-xs font-semibold text-primary-700 bg-primary-50 px-1.5 py-0.5 rounded">
+                  <Td>
+                    <Badge variant="accent" className="font-mono">
                       {vendor.code}
-                    </span>
-                  </td>
+                    </Badge>
+                  </Td>
 
                   {/* ERP ID */}
-                  <td className="px-4 py-3 font-mono text-xs text-neutral-500">
-                    {vendor.erp_id || <span className="text-neutral-300">—</span>}
-                  </td>
+                  <Td className="font-mono text-xs text-fg-muted">
+                    {vendor.erp_id || <span className="text-fg-faint">—</span>}
+                  </Td>
 
                   {/* Name */}
-                  <td className="px-4 py-3 text-neutral-900 font-medium max-w-52">
-                    <p className="truncate">{vendor.name}</p>
+                  <Td className="text-fg font-medium">
+                    <ClampText className="min-w-40 max-w-56">{vendor.name}</ClampText>
                     {vendor.notes && (
-                      <p className="text-xs text-neutral-400 truncate">{vendor.notes}</p>
+                      <p className="max-w-56 text-xs text-fg-muted truncate" title={vendor.notes ?? undefined}>{vendor.notes}</p>
                     )}
-                  </td>
+                  </Td>
 
                   {/* Category */}
-                  <td className="px-4 py-3 text-neutral-500 whitespace-nowrap">
+                  <Td className="text-fg-muted whitespace-nowrap">
                     {vendor.category}
-                  </td>
+                  </Td>
 
                   {/* Contact */}
-                  <td className="px-4 py-3">
+                  <Td>
                     {vendor.contact_name && (
-                      <p className="text-neutral-700 font-medium text-xs">{vendor.contact_name}</p>
+                      <p className="text-fg-secondary font-medium text-xs">{vendor.contact_name}</p>
                     )}
                     {vendor.contact_email && (
-                      <p className="text-xs text-neutral-400 truncate max-w-44">
+                      <p className="text-xs text-fg-muted truncate max-w-44">
                         {vendor.contact_email}
                       </p>
                     )}
                     {vendor.remittance_email && (
-                      <p className="text-xs text-neutral-400 truncate max-w-44" title="Remittance email">
+                      <p className="text-xs text-fg-muted truncate max-w-44" title="Remittance email">
                         ↳ {vendor.remittance_email}
                       </p>
                     )}
-                  </td>
+                  </Td>
 
                   {/* Payment Terms */}
-                  <td className="px-4 py-3 text-neutral-600 whitespace-nowrap">
+                  <Td className="text-fg-secondary whitespace-nowrap">
                     {formatPaymentTerms(vendor.payment_terms)}
-                  </td>
+                  </Td>
 
                   {/* Currency */}
-                  <td className="px-4 py-3 font-mono text-xs text-neutral-500">
+                  <Td className="font-mono text-xs text-fg-muted">
                     {vendor.currency}
-                  </td>
+                  </Td>
 
                   {/* Status */}
-                  <td className="px-4 py-3">
-                    <span
-                      className={cn(
-                        'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium',
-                        vendor.is_active
-                          ? 'bg-success-50 text-success-700'
-                          : 'bg-neutral-100 text-neutral-500'
-                      )}
-                    >
-                      {vendor.is_active ? '● Active' : '○ Inactive'}
-                    </span>
-                  </td>
+                  <Td>
+                    <Badge variant={vendor.is_active ? 'success' : 'neutral'} dot>
+                      {vendor.is_active ? 'Active' : 'Inactive'}
+                    </Badge>
+                  </Td>
 
                   {/* Actions */}
                   {canWrite && (
-                    <td className="px-4 py-3">
+                    <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle', 'group-hover:bg-primary-50')}>
                       <div className="flex items-center justify-end gap-1">
-                        {deleteConfirm === vendor.id ? (
-                          <>
-                            <button
-                              onClick={() => {
-                                // No delete endpoint available — dismiss confirmation
-                                setDeleteConfirm(null)
-                              }}
-                              className="flex h-7 w-7 items-center justify-center rounded text-danger-600 hover:bg-danger-50"
-                              title="Confirm delete"
-                            >
-                              <Check className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              onClick={() => setDeleteConfirm(null)}
-                              className="flex h-7 w-7 items-center justify-center rounded text-neutral-400 hover:bg-neutral-100"
-                              title="Cancel"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <button
-                              onClick={() => {
-                                openEdit(vendor)
-                                setDeleteConfirm(null)
-                              }}
-                              className="flex h-7 w-7 items-center justify-center rounded text-neutral-400 hover:bg-primary-50 hover:text-primary-600"
-                              title="Edit vendor"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              onClick={() => {
-                                updateVendor.mutate({
-                                  id: vendor.id,
-                                  body: { is_active: !vendor.is_active },
-                                })
-                              }}
-                              className={cn(
-                                'flex h-7 w-7 items-center justify-center rounded text-neutral-400',
-                                vendor.is_active
-                                  ? 'hover:bg-warning-50 hover:text-warning-600'
-                                  : 'hover:bg-success-50 hover:text-success-600'
-                              )}
-                              title={vendor.is_active ? 'Deactivate vendor' : 'Activate vendor'}
-                            >
-                              {vendor.is_active ? (
-                                <ToggleRight className="h-3.5 w-3.5" />
-                              ) : (
-                                <ToggleLeft className="h-3.5 w-3.5" />
-                              )}
-                            </button>
-                            <button
-                              onClick={() => {
-                                setDeleteConfirm(vendor.id)
-                                setMode('none')
-                              }}
-                              className="flex h-7 w-7 items-center justify-center rounded text-neutral-400 hover:bg-danger-50 hover:text-danger-500"
-                              title="Delete vendor"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </>
-                        )}
+                        {/* No delete (ISS-0268): vendors have no delete in the PRD
+                            (EPMS §3.10, Portal "There is no delete"); deactivate
+                            retires a vendor. */}
+                        <Button aria-label="Edit vendor" variant="subtle" size="icon-xs"
+                          onClick={() => openEdit(vendor)}
+                         
+                          title="Edit vendor"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          size="icon-xs"
+                          variant="subtle"
+                          aria-label={vendor.is_active ? 'Deactivate vendor' : 'Activate vendor'}
+                          onClick={() => {
+                            updateVendor.mutate({
+                              id: vendor.id,
+                              body: { is_active: !vendor.is_active },
+                            })
+                          }}
+                          className={cn('text-fg-muted',
+                            vendor.is_active
+                              ? 'hover:bg-warning-soft hover:text-warning-fg'
+                              : 'hover:bg-success-soft hover:text-success-fg'
+                          )}
+                          title={vendor.is_active ? 'Deactivate vendor' : 'Activate vendor'}
+                        >
+                          {vendor.is_active ? (
+                            <ToggleRight className="h-3.5 w-3.5" />
+                          ) : (
+                            <ToggleLeft className="h-3.5 w-3.5" />
+                          )}
+                        </Button>
                       </div>
-                    </td>
+                    </Td>
                   )}
-                </tr>
+                </Tr>
               ))}
-            </tbody>
-          </table>
+            </TBody>
+          </Table>
         </div>
-        {/* Pagination footer */}
-        <div className="border-t border-neutral-200 bg-neutral-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-sm text-neutral-500">
-            <span>Rows per page:</span>
-            <select
-              value={pageSize}
-              onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1) }}
-              className="h-8 rounded-md border border-neutral-200 bg-white px-2 text-sm text-neutral-700 focus:outline-none focus:ring-2 focus:ring-primary-600"
-            >
-              {PAGE_SIZE_OPTIONS.map((n) => (
-                <option key={n} value={n}>{n}</option>
-              ))}
-            </select>
-            <span className="text-neutral-400">
-              {total === 0 ? '0' : `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)}`} of {total}
-            </span>
-          </div>
-          <div className="flex items-center gap-1">
-            <button
-              onClick={() => setPage(1)}
-              disabled={page === 1}
-              className="h-8 w-8 rounded-md border border-neutral-200 bg-white text-sm text-neutral-600 hover:bg-neutral-50 disabled:opacity-40 disabled:cursor-not-allowed"
-            >«</button>
-            <button
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={page === 1}
-              className="h-8 w-8 rounded-md border border-neutral-200 bg-white text-sm text-neutral-600 hover:bg-neutral-50 disabled:opacity-40 disabled:cursor-not-allowed"
-            >‹</button>
-            {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-              const start = Math.max(1, Math.min(page - 2, totalPages - 4))
-              const p = start + i
-              return (
-                <button
-                  key={p}
-                  onClick={() => setPage(p)}
-                  className={cn(
-                    'h-8 w-8 rounded-md border text-sm transition-colors',
-                    p === page
-                      ? 'border-primary-600 bg-primary-600 text-white'
-                      : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50'
-                  )}
-                >{p}</button>
-              )
-            })}
-            <button
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              disabled={page === totalPages}
-              className="h-8 w-8 rounded-md border border-neutral-200 bg-white text-sm text-neutral-600 hover:bg-neutral-50 disabled:opacity-40 disabled:cursor-not-allowed"
-            >›</button>
-            <button
-              onClick={() => setPage(totalPages)}
-              disabled={page === totalPages}
-              className="h-8 w-8 rounded-md border border-neutral-200 bg-white text-sm text-neutral-600 hover:bg-neutral-50 disabled:opacity-40 disabled:cursor-not-allowed"
-            >»</button>
-          </div>
-        </div>
+        <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} onPageSizeChange={setPageSize}
+          className="border-t border-line bg-surface-subtle px-4 py-3" />
       </div>
       {showErpImport && <ErpVendorImportDrawer vendorCategories={vendorCategories} onClose={() => setShowErpImport(false)} />}
     </div>

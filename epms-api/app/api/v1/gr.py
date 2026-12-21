@@ -18,7 +18,8 @@ from app.crud import gr_report as gr_report_crud
 from app.crud import po as po_crud
 from app.crud.pr_owner import get_pr_owner_id
 from app.schemas.gr import (
-    GrActionRequest, GrCreate, GrListResponse, GrResponse, PoLineOpenQty, is_service,
+    GrActionRequest, GrCreate, GrListResponse, GrResponse, PoLineOpenQty, ReceivablePo,
+    ReceivablePoDetail, is_service,
 )
 from app.schemas.gr_report import (
     ReceivingReportResponse,
@@ -67,6 +68,30 @@ async def list_grs(
     return GrListResponse(items=items, total=total)
 
 
+async def _holds_receive(db, user: dict) -> bool:
+    """Warehouse admission is the `epms.gr.receive` matrix permission — the same
+    gate as every other warehouse GR action (acknowledge/collect/confirm), so
+    it honors ADDITIONAL roles from identity's user_roles (a user whose JWT
+    primary role is e.g. `requester` but carries warehouse_staff via Portal
+    Admin must be admitted). system_admin short-circuits inside."""
+    return await has_permission(
+        db, uuid.UUID(user["sub"]), user.get("role", ""), "epms.gr.receive")
+
+
+def _receivable_statuses(po) -> tuple[str, ...]:
+    return SERVICE_GR_PO_STATUSES if is_service(po.type) else PHYSICAL_GR_PO_STATUSES
+
+
+async def _may_confirm_service(db, user: dict, po) -> bool:
+    """The linked PR's requester or Service/Project Owner, on a service or
+    project PO (see create_gr for why both)."""
+    if not is_service(po.type):
+        return False
+    pr_requester_id = await gr_crud.get_pr_requester_id(db, po.pr_id)
+    pr_owner_id = await get_pr_owner_id(db, po.pr_id)
+    return uuid.UUID(user["sub"]) in {i for i in (pr_requester_id, pr_owner_id) if i}
+
+
 @router.post("", response_model=GrResponse, status_code=201)
 async def create_gr(body: GrCreate, db: SessionDep, user: CurrentUserPayload, token: BearerToken):
     po = await po_crud.get_by_id(db, body.po_id)
@@ -74,13 +99,7 @@ async def create_gr(body: GrCreate, db: SessionDep, user: CurrentUserPayload, to
         raise HTTPException(status_code=404, detail="Purchase order not found")
 
     is_service_po = is_service(po.type)   # Service (4) and Project (6) follow service GR flow
-    # Warehouse admission is the `epms.gr.receive` matrix permission — the same
-    # gate as every other warehouse GR action (acknowledge/collect/confirm), so
-    # it honors ADDITIONAL roles from identity's user_roles (a user whose JWT
-    # primary role is e.g. `requester` but carries warehouse_staff via Portal
-    # Admin must be admitted). system_admin short-circuits inside.
-    can_receive = await has_permission(
-        db, uuid.UUID(user["sub"]), user.get("role", ""), "epms.gr.receive")
+    can_receive = await _holds_receive(db, user)
 
     # Service/Project POs (type 4, 6): the linked PR's OWNER *or* its requester
     # can confirm delivery; PO must be approved+.
@@ -102,11 +121,7 @@ async def create_gr(body: GrCreate, db: SessionDep, user: CurrentUserPayload, to
     # A service/project PO with no linked PR has neither, so only the warehouse
     # permission admits its GR.
     if is_service_po:
-        pr_requester_id = await gr_crud.get_pr_requester_id(db, po.pr_id)
-        pr_owner_id = await get_pr_owner_id(db, po.pr_id)
-        actor_id = uuid.UUID(user["sub"])
-        may_confirm = actor_id in {i for i in (pr_requester_id, pr_owner_id) if i}
-        if not can_receive and not may_confirm:
+        if not can_receive and not await _may_confirm_service(db, user, po):
             raise HTTPException(status_code=403, detail="Insufficient permissions")
         if po.status not in SERVICE_GR_PO_STATUSES:
             raise HTTPException(
@@ -230,6 +245,69 @@ async def export_receiving_report(
     )
 
 
+# ── New GR's own PO source (ISS-0358) ─────────────────────────────────────────
+#
+# GR-P-001 / GR-P-002: whoever may record a receipt can search the eligible POs.
+# The form used GET /po, which is empty without View PO — and Warehouse Staff
+# has View GR only (RM-019). These two answer "for which POs may THIS person
+# record a receipt", with the fields the form needs and no others, so View PO
+# does not have to be widened.
+
+
+async def _receiver_may_see(db, po_id: uuid.UUID, scope: dict) -> bool:
+    """A receiver's PO, View PO or not: any for a company-wide role such as
+    Warehouse Staff; for a restricted role (a Requester given Receive Goods)
+    only those in its own PO scope — the key lets them receive, not browse."""
+    from app.core.access_scope import is_po_visible
+    return await is_po_visible(
+        db, po_id, {**scope, "perms": {**scope["perms"], "view_po": True}})
+
+
+@router.get("/receivable-pos", response_model=list[ReceivablePo])
+async def list_receivable_pos(db: SessionDep, user: CurrentUserPayload):
+    """Every PO a receipt can be created for, for a holder of `epms.gr.receive`,
+    within the PO scope of their role (_receiver_may_see).
+
+    Anyone else: the service / project POs they may confirm (POST /gr's rule),
+    and only those inside their own PO visibility — no PO is gained here."""
+    statuses = dict(service_statuses=SERVICE_GR_PO_STATUSES,
+                    physical_statuses=PHYSICAL_GR_PO_STATUSES)
+    scope = await build_scope(db, user)
+    if await _holds_receive(db, user):
+        return await gr_crud.receivable_pos(db, **statuses, po_ids_subq=scope["po_subq"])
+    if not scope["perms"].get("view_po", False):
+        return []
+    return await gr_crud.receivable_pos(
+        db, **statuses, confirmer_id=scope["user_id"], po_ids_subq=scope["po_subq"])
+
+
+@router.get("/receivable-pos/{po_id}", response_model=ReceivablePoDetail)
+async def get_receivable_po(po_id: uuid.UUID, db: SessionDep, user: CurrentUserPayload):
+    """One of them with its lines: the PO picked, or the one a link names
+    (/gr/new?poId=…). 403 / 409 say why a known PO cannot be received."""
+    from app.core.access_scope import is_po_visible
+    po = await po_crud.get_by_id(db, po_id)
+    if po is None:
+        raise HTTPException(status_code=404, detail="Purchase order not found")
+    scope = await build_scope(db, user)
+    if await _holds_receive(db, user):
+        if not await _receiver_may_see(db, po_id, scope):
+            raise HTTPException(status_code=404, detail="Purchase order not found")
+    else:
+        if not await is_po_visible(db, po_id, scope):
+            raise HTTPException(status_code=404, detail="Purchase order not found")
+        if not await _may_confirm_service(db, user, po):
+            raise HTTPException(
+                status_code=403,
+                detail=f"You cannot record a goods receipt for {po.number}.")
+    if po.status not in _receivable_statuses(po):
+        raise HTTPException(
+            status_code=409,
+            detail=f"{po.number} cannot take a goods receipt right now. "
+                   f"Its status is {po.status.replace('_', ' ')}.")
+    return po
+
+
 @router.get("/open-quantities", response_model=list[PoLineOpenQty])
 async def po_open_quantities(
     db: SessionDep, user: CurrentUserPayload, po_id: uuid.UUID = Query(...),
@@ -239,7 +317,13 @@ async def po_open_quantities(
     from app.core.access_scope import is_po_visible
     scope = await build_scope(db, user)
     if not await is_po_visible(db, po_id, scope):
-        raise HTTPException(status_code=404, detail="Purchase order not found")
+        # A receiver without View PO still needs these figures for a PO they
+        # may receive (ISS-0358) — only while it can take a receipt.
+        po = await po_crud.get_by_id(db, po_id)
+        if (po is None or po.status not in _receivable_statuses(po)
+                or not await _holds_receive(db, user)
+                or not await _receiver_may_see(db, po_id, scope)):
+            raise HTTPException(status_code=404, detail="Purchase order not found")
     rows = await gr_crud.open_qty_by_po_line(db, po_id)
     return [
         PoLineOpenQty(po_line_id=pl_id, ordered=r["ordered"], received=r["received"],

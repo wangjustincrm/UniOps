@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
-import { AlertCircle, Loader2 } from 'lucide-react'
+import { AlertCircle } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { SortTh, useSortableRows } from '@uniops/shell'
+import { ActionMessage, SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, Td, Tr, Button, Card, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { epmsApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { routingSavedMessage, type RoutingResync } from '@/lib/routingResync'
 import { PortalPageLayout } from '@/components/layout/PortalPageLayout'
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -34,6 +35,8 @@ interface RoutingResponse {
   // decides for all such payments. Their Department Manager and Director steps
   // are skipped (visibly, with a reason) and this post approves instead.
   cross_department_gm_or_opm: Post
+  /** PUT only: what happened to the documents already awaiting approval. */
+  routing_resync?: RoutingResync
 }
 
 interface ApiUser {
@@ -85,17 +88,9 @@ function useAllUsers() {
 
 // ── Shared UI bits ───────────────────────────────────────────────────────────
 
-function LoadingBlock() {
-  return (
-    <div className="flex items-center justify-center gap-2 py-16 text-sm text-neutral-400">
-      <Loader2 className="h-4 w-4 animate-spin" />Loading…
-    </div>
-  )
-}
-
 function ErrorBlock({ message }: { message: string }) {
   return (
-    <div className="flex items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+    <div className="flex items-center gap-2 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-fg">
       <AlertCircle className="h-4 w-4 shrink-0" />{message}
     </div>
   )
@@ -108,7 +103,7 @@ export default function ApprovalRouting() {
 
   // UI-level gate; the backend independently enforces system_admin on PUT /routing.
   if (user?.role !== 'system_admin') {
-    return <p className="p-6 text-sm text-red-600">You do not have access to Approval Routing.</p>
+    return <p className="p-6 text-sm text-danger-fg">You do not have access to Approval Routing.</p>
   }
 
   return (
@@ -116,7 +111,7 @@ export default function ApprovalRouting() {
       <div className="flex flex-col gap-5">
         <div>
           <h1 className="text-lg font-semibold">Approval Routing</h1>
-          <p className="text-sm text-neutral-500">
+          <p className="text-sm text-fg-muted">
             Configure which post (GM or OPM) approves each department, that department's director,
             whether its supervisor layer is on, who approves payments spanning several departments,
             and the GM/OPM backup approvers.
@@ -144,6 +139,8 @@ function ApprovalRoutingBody() {
   const [backupEdits, setBackupEdits] = useState<Partial<Backups>>({})
   const [crossDeptEdit, setCrossDeptEdit] = useState<Post | null>(null)
   const [error, setError] = useState('')
+  // Stays until dismissed or the next save (ISS-0364).
+  const [saved, setSaved] = useState<ReturnType<typeof routingSavedMessage> | null>(null)
 
   const save = useMutation<RoutingResponse, ApiError, RoutingResponse>({
     mutationFn: (body) => epmsApi.put<RoutingResponse>('/config/approval-routing', body),
@@ -152,6 +149,7 @@ function ApprovalRoutingBody() {
       setDeptEdits({})
       setBackupEdits({})
       setError('')
+      setSaved(routingSavedMessage(data.routing_resync))
     },
     onError: (e) => setError(e.message || 'Save failed'),
   })
@@ -175,7 +173,7 @@ function ApprovalRoutingBody() {
     supervisor: (d) => (d.supervisor_enabled ? 'Enabled' : 'Disabled'),
   })
 
-  if (routingQ.isLoading || usersQ.isLoading) return <LoadingBlock />
+  if (routingQ.isLoading || usersQ.isLoading) return <LoadingState />
   if (routingQ.isError || usersQ.isError) {
     return <ErrorBlock message="Failed to load approval routing. Please refresh and try again." />
   }
@@ -235,6 +233,7 @@ function ApprovalRoutingBody() {
       backups: effectiveBackups,
       cross_department_gm_or_opm: effectiveCrossDept,
     }
+    setSaved(null)
     save.mutate(body)
   }
 
@@ -248,82 +247,87 @@ function ApprovalRoutingBody() {
   return (
     <div className="flex flex-col gap-4">
       {error && <ErrorBlock message={error} />}
+      {saved && <ActionMessage tone={saved.tone} onDismiss={() => setSaved(null)}>{saved.text}</ActionMessage>}
 
-      <div className="overflow-x-auto rounded-xl border border-neutral-200 bg-white">
-        <table className="w-full min-w-max text-sm">
-          <thead className="border-b border-neutral-100 bg-neutral-50">
-            <tr>
-              <SortTh label="Department" sortKey="department" sort={sortedDepts.sort} onSort={sortedDepts.onSort} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-neutral-500" />
-              <SortTh label="GM or OPM" sortKey="gm_or_opm" sort={sortedDepts.sort} onSort={sortedDepts.onSort} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-neutral-500" />
-              <SortTh label="Director" sortKey="director" sort={sortedDepts.sort} onSort={sortedDepts.onSort} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-neutral-500" />
-              <SortTh label="Supervisor" sortKey="supervisor" sort={sortedDepts.sort} onSort={sortedDepts.onSort} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-neutral-500" />
-            </tr>
-          </thead>
-          <tbody>
+      <Card className="overflow-hidden">
+        <TableScroll scroll="x" bare>
+        <Table fit density="compact">
+          <THead>
+            <Tr>
+              <SortTh label="Department" sortKey="department" sort={sortedDepts.sort} onSort={sortedDepts.onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+              <SortTh label="GM or OPM" sortKey="gm_or_opm" sort={sortedDepts.sort} onSort={sortedDepts.onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+              <SortTh label="Director" sortKey="director" sort={sortedDepts.sort} onSort={sortedDepts.onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+              <SortTh label="Supervisor" sortKey="supervisor" sort={sortedDepts.sort} onSort={sortedDepts.onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+            </Tr>
+          </THead>
+          <TBody>
             {departments.length === 0 ? (
-              <tr>
-                <td colSpan={4} className="py-10 text-center text-sm text-neutral-400">
+              <Tr>
+                <Td align="center" colSpan={4} className="text-sm text-fg-muted">
                   No active departments found.
-                </td>
-              </tr>
+                </Td>
+              </Tr>
             ) : (
               sortedDepts.rows.map((dept, i) => {
                 const row = effectiveRow(dept)
                 const isDirty = dept.dept_id in deptEdits
                 return (
-                  <tr
+                  <Tr
                     key={dept.dept_id}
-                    className={cn('border-b border-neutral-100', i === departments.length - 1 && 'border-b-0')}
+                    className={cn('border-b border-line-subtle', i === departments.length - 1 && 'border-b-0')}
                   >
-                    <td className="px-4 py-2.5 text-neutral-700">
-                      <span className="font-medium">{dept.dept_code}</span>
-                      <span className="text-neutral-400"> — {dept.dept_name}</span>
-                      {isDirty && <span className="ml-2 inline-block h-1.5 w-1.5 rounded-full bg-amber-400 align-middle" />}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <select
+                    <Td className="text-fg-secondary">
+                      <ClampText className="min-w-40" title={`${dept.dept_code} — ${dept.dept_name}`}>
+                        <span className="font-medium">{dept.dept_code}</span>
+                        <span className="text-fg-muted"> — {dept.dept_name}</span>
+                        {isDirty && <span className="ml-2 inline-block h-1.5 w-1.5 rounded-full bg-warning-400 align-middle" />}
+                      </ClampText>
+                    </Td>
+                    <Td>
+                      <Select
                         value={row.gm_or_opm}
                         onChange={(e) => setDeptField(dept, 'gm_or_opm', e.target.value as Post)}
-                        className="rounded-lg border border-neutral-200 px-2 py-1.5 text-sm focus:outline-none focus:border-primary-400"
+                       
                       >
                         <option value="gm">GM</option>
                         <option value="opm">OPM</option>
-                      </select>
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <select
+                      </Select>
+                    </Td>
+                    <Td>
+                      <Select
                         value={row.director_user_id ?? ''}
                         onChange={(e) => setDeptField(dept, 'director_user_id', e.target.value || null)}
-                        className="max-w-xs rounded-lg border border-neutral-200 px-2 py-1.5 text-sm focus:outline-none focus:border-primary-400"
+                        className="max-w-xs"
                       >
                         <option value="">None</option>
                         {activeUsers.map((u) => (
                           <option key={u.id} value={u.id}>{userLabel(u)}</option>
                         ))}
-                      </select>
-                    </td>
-                    <td className="px-4 py-2.5">
+                      </Select>
+                    </Td>
+                    <Td>
                       <label className="inline-flex cursor-pointer items-center gap-2">
-                        <input
-                          type="checkbox"
+                        <Checkbox
+                         
                           checked={row.supervisor_enabled}
                           onChange={(e) => setDeptField(dept, 'supervisor_enabled', e.target.checked)}
-                          className="h-4 w-4 rounded border-neutral-300 text-primary-600 focus:ring-primary-400"
+                         
                         />
-                        <span className="text-xs text-neutral-500">{row.supervisor_enabled ? 'Enabled' : 'Disabled'}</span>
+                        <span className="text-xs text-fg-muted">{row.supervisor_enabled ? 'Enabled' : 'Disabled'}</span>
                       </label>
-                    </td>
-                  </tr>
+                    </Td>
+                  </Tr>
                 )
               })
             )}
-          </tbody>
-        </table>
-      </div>
+          </TBody>
+        </Table>
+        </TableScroll>
+      </Card>
 
-      <div className="flex flex-col gap-3 rounded-xl border border-neutral-200 bg-white p-4">
-        <h2 className="text-sm font-semibold text-neutral-700">Cross-Department Payments</h2>
-        <p className="text-xs text-neutral-500">
+      <Card className="flex flex-col gap-3 p-4">
+        <h2 className="text-sm font-semibold text-fg-secondary">Cross-Department Payments</h2>
+        <p className="text-xs text-fg-muted">
           A vendor invoice often covers purchase orders from several departments, and such a
           payment is raised as one document. The table above cannot say who approves it — its
           departments may point at different posts — so this setting decides. Those payments
@@ -331,64 +335,64 @@ function ApprovalRoutingBody() {
           timeline, with the reason) and are approved here instead.
         </p>
         <div className="flex flex-col gap-1">
-          <label className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+          <label className="text-xs font-medium text-fg-muted">
             Approved by
           </label>
-          <select
+          <Select
             value={effectiveCrossDept}
             onChange={(e) => setCrossDeptEdit(e.target.value as Post)}
-            className="min-w-[240px] max-w-[240px] rounded-lg border border-neutral-200 px-2 py-1.5 text-sm focus:outline-none focus:border-primary-400"
+            className="min-w-[240px] max-w-[240px]"
           >
             <option value="gm">GM</option>
             <option value="opm">OPM</option>
-          </select>
+          </Select>
         </div>
-      </div>
+      </Card>
 
-      <div className="flex flex-col gap-3 rounded-xl border border-neutral-200 bg-white p-4">
-        <h2 className="text-sm font-semibold text-neutral-700">Backup Approvers</h2>
-        <p className="text-xs text-neutral-500">
+      <Card className="flex flex-col gap-3 p-4">
+        <h2 className="text-sm font-semibold text-fg-secondary">Backup Approvers</h2>
+        <p className="text-xs text-fg-muted">
           Stand-in approver used when the primary GM or OPM is unavailable.
         </p>
         <div className="flex flex-wrap gap-6">
           {(['gm', 'opm'] as const).map((role) => (
             <div key={role} className="flex flex-col gap-1">
-              <label className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+              <label className="text-xs font-medium text-fg-muted">
                 {role.toUpperCase()} Backup
               </label>
-              <select
+              <Select
                 value={effectiveBackups[role] ?? ''}
                 onChange={(e) => setBackupField(role, e.target.value || null)}
-                className="min-w-[240px] rounded-lg border border-neutral-200 px-2 py-1.5 text-sm focus:outline-none focus:border-primary-400"
+                className="min-w-[240px]"
               >
                 <option value="">None</option>
                 {activeUsers.map((u) => (
                   <option key={u.id} value={u.id}>{userLabel(u)}</option>
                 ))}
-              </select>
+              </Select>
             </div>
           ))}
         </div>
-      </div>
+      </Card>
 
       {dirtyCount > 0 && (
-        <div className="sticky bottom-4 flex items-center gap-3 self-start rounded-xl border border-neutral-200 bg-white px-4 py-3 shadow-lg">
-          <span className="text-sm font-medium text-neutral-700">{dirtyCount} unsaved change{dirtyCount === 1 ? '' : 's'}</span>
-          <button
+        <div className="sticky bottom-4 flex items-center gap-3 self-start rounded-xl border border-line bg-surface px-4 py-3 shadow-lg">
+          <span className="text-sm font-medium text-fg-secondary">{dirtyCount} unsaved change{dirtyCount === 1 ? '' : 's'}</span>
+          <Button variant="secondary" size="sm"
             onClick={handleDiscard}
             disabled={save.isPending}
-            className="rounded-lg border border-neutral-200 px-3 py-1.5 text-sm text-neutral-600 hover:bg-neutral-50 disabled:opacity-60"
+           
           >
             Discard
-          </button>
-          <button
+          </Button>
+          <Button size="sm"
             onClick={handleSave}
             disabled={save.isPending}
-            className="flex items-center gap-1.5 rounded-lg bg-[#085E5E] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#064A4A] disabled:opacity-60"
+           
+            loading={save.isPending}
           >
-            {save.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Save
-          </button>
+          </Button>
         </div>
       )}
     </div>

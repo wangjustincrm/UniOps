@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
 
-from app.core.approval_event_kind import EventKind, event_kind
+from app.core.approval_event_kind import EventKind, event_kind, is_reconstructed
 from app.core.approval_event_kind import skip_reason as _skip_reason
 from app.schemas.current_step import CurrentStep
 
@@ -221,6 +221,12 @@ class PrListResponse(BaseModel):
     total: int
 
 
+class PrRequester(BaseModel):
+    """One choice of the PR list's Requester filter."""
+    id: uuid.UUID
+    full_name: str
+
+
 # ── Approval event ─────────────────────────────────────────────────────────────
 
 class ApprovalEventResponse(BaseModel):
@@ -249,5 +255,12 @@ class ApprovalEventResponse(BaseModel):
     @property
     def skip_reason(self) -> str | None:
         return _skip_reason(self.comment) if self.kind == "skipped" else None
+
+    # Rebuilt by the PMS history import: its actor was reconstructed, not
+    # recorded (e.g. a PO's creator is not shown from it, ISS-0273).
+    @computed_field
+    @property
+    def reconstructed(self) -> bool:
+        return is_reconstructed(self.comment)
 
     model_config = {"from_attributes": True}

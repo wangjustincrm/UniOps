@@ -20,6 +20,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.services.service_token import mint_service_token
 
 
 async def list_attachments(db: AsyncSession, visit_id: uuid.UUID) -> list[dict[str, Any]]:
@@ -103,10 +104,13 @@ async def fetch_attachment(
     )).first()
     if row is None:
         return None
+    # file-api is called with vms-api's own service token (ISS-0312): file-api no
+    # longer accepts a user's token for download. `bearer_token` stays in the
+    # signature for existing callers but is no longer sent.
     async with httpx.AsyncClient(timeout=60) as client:
         resp = await client.get(
             f"{settings.FILE_SERVER_URL}/files/{file_id}",
-            headers={"Authorization": f"Bearer {bearer_token}"},
+            headers={"Authorization": f"Bearer {mint_service_token()}"},
         )
         resp.raise_for_status()
         return resp.content, row[1] or "application/octet-stream", row[0]

@@ -22,6 +22,8 @@ export interface TabMeta {
   dirty?: boolean
   /** From TabSpec.reloadOnQuery: the page is remounted when `path` changes. */
   reloadOnQuery?: boolean
+  /** From TabSpec.guardUnsaved: typing in the page marks the tab dirty. */
+  guardUnsaved?: boolean
 }
 
 /** How a route's tab identity (key) is computed. */
@@ -43,6 +45,18 @@ export interface TabSpec {
    * initialises from the query it was opened with.
    */
   reloadOnQuery?: boolean
+  /**
+   * A create / edit form (PORTAL.md UI-TAB-002, ISS-0392). The first change
+   * the user makes in the page (typing, choosing, ticking) marks the tab as
+   * carrying unsaved changes, so closing it with the X asks first and LRU
+   * eviction skips it. Saving or cancelling through useReplaceTab /
+   * useBackTab replaces the tab, which drops the mark; a page that leaves
+   * the tab open after a save calls useTabSaved(). A field that is not part
+   * of the document (a search box) can opt out with `data-unsaved-ignore`.
+   * Required on every route whose path has a new / edit / create / book
+   * segment (scripts/rules-guard.mjs, UI-TAB-002).
+   */
+  guardUnsaved?: boolean
 }
 
 export interface RouteDef {

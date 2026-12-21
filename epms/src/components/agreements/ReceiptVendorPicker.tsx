@@ -4,9 +4,9 @@ import { useVendors } from '@/hooks/useVendors'
 import { useReceiptVendorCheck } from '@/hooks/useAgreementReceipts'
 import { AiBadge } from '@/components/ui/AiBadge'
 import { DropdownPortal, useAnchorRect } from '@/components/ui/DropdownPortal'
-import { cn } from '@/lib/utils'
 import type { ApiVendor } from '@/services/vendors'
 
+import { Input, MenuItem, Button, Badge, usePickerKeys } from '@uniops/shell'
 // The merchant on a receipt, as the two things it actually is: a row in the
 // vendor master (or not), and the text that gets stored either way.
 export interface ReceiptVendorValue {
@@ -232,6 +232,16 @@ export function ReceiptVendorPicker({
     setOpen(false)
   }
 
+  // Arrows move a highlight and Enter picks it (ISS-0336). Enter alone never
+  // picks the first row: the typed text is a valid answer here (a merchant
+  // not in the vendor list), and a wrong binding is worse than none.
+  const keys = usePickerKeys(options, pick, {
+    open: open && !disabled && !isFetching && pending === null,
+    onOpen: () => { if (!disabled) setOpen(true) },
+    onClose: () => setOpen(false),
+    arrowsFirst: true,
+  })
+
   const clear = () => {
     onChange({ vendorId: null, vendorName: '' })
     setQuery('')
@@ -242,8 +252,8 @@ export function ReceiptVendorPicker({
   return (
     <div ref={anchorRef} className="flex flex-col gap-1">
       <div className="relative">
-        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
-        <input
+        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
+        <Input
           id={inputId}
           type="text"
           disabled={disabled}
@@ -256,38 +266,37 @@ export function ReceiptVendorPicker({
           value={value.vendorName}
           onFocus={() => { if (!disabled) setOpen(true) }}
           onChange={(e) => typed(e.target.value)}
-          className={cn(
-            'h-10 w-full rounded-md border bg-white pl-9 pr-9 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600',
-            'border-neutral-300 disabled:cursor-not-allowed disabled:bg-neutral-50 disabled:text-neutral-500',
-          )}
+          onKeyDown={keys.onKeyDown}
+          onClick={keys.onClick}
+          className="pl-9 pr-9"
         />
         {value.vendorName !== '' && !disabled && (
-          <button
+          <Button variant="subtle" size="icon-xs"
             type="button"
             onClick={clear}
             aria-label="Clear vendor"
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600"
+            className="absolute right-3 top-1/2 -translate-y-1/2"
           >
             <X className="h-3.5 w-3.5" />
-          </button>
+          </Button>
         )}
       </div>
 
       {open && !disabled && anchorRect && (
-        <DropdownPortal anchorRect={anchorRect} onClose={() => setOpen(false)}>
-          {options.map((v) => (
-            <button
+        <DropdownPortal panelRef={keys.listRef} anchorRect={anchorRect} onClose={() => setOpen(false)}>
+          {options.map((v, i) => (
+            <MenuItem
               key={v.id}
               type="button"
-              className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-primary-50 text-left"
+              active={i === keys.active}
               onClick={() => pick(v)}
             >
-              <span className="font-mono text-xs rounded bg-neutral-100 px-1.5 py-0.5 text-neutral-600">{v.code}</span>
+              <Badge className="font-mono">{v.code}</Badge>
               {v.name}
-            </button>
+            </MenuItem>
           ))}
           {options.length === 0 && (
-            <p className="px-3 py-2 text-sm text-neutral-400">
+            <p className="px-3 py-2 text-sm text-fg-muted">
               No vendor found — the text above is saved with the receipt as it is
             </p>
           )}
@@ -304,14 +313,14 @@ export function ReceiptVendorPicker({
         // RENTALS" auto-bound to "Princess Auto" leaves nothing anywhere for
         // the recorder to catch it by. That is exactly the promise the AI
         // badge makes: a machine filled this in, check it before relying on it.
-        <p className="flex items-center text-xs text-success-600">
+        <p className="flex items-center text-xs text-success-fg">
           {aiBound && aiText
             ? `Matched from "${aiText}"`
             : 'Matched to the vendor list'}
           {aiBound && <AiBadge />}
         </p>
       ) : value.vendorName.trim() ? (
-        <p className="flex items-center text-xs text-neutral-500">
+        <p className="flex items-center text-xs text-fg-muted">
           Not in the vendor list — saved as the text printed on the receipt
           {aiText && <AiBadge />}
         </p>
@@ -323,7 +332,7 @@ export function ReceiptVendorPicker({
           warning): different stores of the same group are fine, so nothing is
           blocked — the recorder is only asked to look. */}
       {differs && (
-        <p className="flex items-start gap-1 text-xs text-warning-700">
+        <p className="flex items-start gap-1 text-xs text-warning-fg">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>
             Differs from the agreement's vendor ({vendorCheck!.agreement_vendor_name}) — check

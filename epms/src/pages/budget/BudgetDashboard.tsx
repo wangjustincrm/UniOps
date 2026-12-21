@@ -24,6 +24,7 @@ import { useCostCenters } from '@/hooks/useCostCenters'
 import type { ApiAccountSummary, ApiMonthlyAccountSummary } from '@/services/budget'
 import { downloadFinanceFile } from '@/lib/api'
 
+import { Button, Checkbox, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Badge } from '@uniops/shell'
 /** The plant's calendar year (company time zone), read when used. */
 const currentYear = () => Number(todayISO().slice(0, 4))
 
@@ -65,11 +66,14 @@ export default function BudgetDashboard() {
   const [includeUnposted, setIncludeUnposted] = useState(true)
   const ncLabel = includeUnposted ? 'NC incl. unposted' : 'NC posted'
   const [exporting, setExporting] = useState(false)
+  // A failed export, shown under the grid's header (was a browser alert).
+  const [exportError, setExportError] = useState<string | null>(null)
   // Export only: follow each budget account with its vendor rows (the inline
   // drill, for every account at once). Does not change what the grid shows.
   const [exportByVendor, setExportByVendor] = useState(false)
   const handleExport = async () => {
     setExporting(true)
+    setExportError(null)
     try {
       await downloadFinanceFile(
         '/gl/budget-actual/partner-export',
@@ -82,7 +86,7 @@ export default function BudgetDashboard() {
         `budget-actual-FY${fiscalYear}${exportByVendor ? '-by-vendor' : ''}.xlsx`,
       )
     } catch {
-      alert('Export failed. Please try again.')
+      setExportError('Export failed. Please try again.')
     } finally {
       setExporting(false)
     }
@@ -168,7 +172,8 @@ export default function BudgetDashboard() {
   const totalNcSpent = Object.values(ncByAccount).reduce(
     (s, months) => s + Object.values(months).reduce((t, v) => t + Number(v), 0), 0)
   const totalAvailable = totalBudget - totalCommitted - totalNcSpent
-  const totalPct = totalBudget > 0 ? Math.round(((totalCommitted + totalNcSpent) / totalBudget) * 100) : 0
+  // BBVA-002 (ISS-0314): with a zero budget the percentage is blank, not 0%.
+  const totalPct = totalBudget > 0 ? Math.round(((totalCommitted + totalNcSpent) / totalBudget) * 100) : null
 
   // over-budget alerts judged on NC posted (the final actual): per account,
   // NC year total vs annual budget.
@@ -184,10 +189,17 @@ export default function BudgetDashboard() {
     const budget = Number(a.annual_budget)
     const nc_util = budget > 0 ? Math.round((ncYear / budget) * 100) : (ncYear > 0 ? 999 : 0)
     return { account_id: a.account_id, account_code: a.account_code, account_name: a.account_name,
-             nc_util, nc_over: ncYear - budget }
+             nc_util, nc_over: ncYear - budget, has_budget: budget > 0 }
   }), [accounts, ncYearByAccount])
   const overBudget = accountsNc.filter((a) => a.nc_util >= redThreshold)
   const nearBudget = accountsNc.filter((a) => a.nc_util >= yellowThreshold && a.nc_util < redThreshold)
+
+  const noPlanMessage = (
+    <>
+      No approved plan for FY {fiscalYear} in this scope yet.{' '}
+      <Link to="/budget/plans" className="text-primary-600 hover:underline">Create a plan →</Link>
+    </>
+  )
 
   // A Director can be responsible for several departments, so the chip must not
   // hard-code the singular.
@@ -199,43 +211,48 @@ export default function BudgetDashboard() {
     : (costCenters.find((cc) => cc.id === ccId)?.name ?? '')
 
   return (
-    <div className="flex flex-col gap-6 p-6">
+    <div className="flex flex-col gap-6">
       {/* Header */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Budget Dashboard</h1>
-          <p className="text-sm text-neutral-500 mt-0.5">
+          <h1 className="text-2xl font-semibold text-fg">Budget Dashboard</h1>
+          <p className="text-sm text-fg-muted mt-0.5">
             Plan vs Actual · FY {fiscalYear}
             {scopeLabel && (
-              <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-primary-50 border border-primary-200 px-2 py-0.5 text-xs text-primary-700 font-medium">
+              <Badge variant="accent" className="ml-2">
                 <Building2 className="h-3 w-3" />
                 {scopeLabel}
-              </span>
+              </Badge>
             )}
           </p>
           {!scopeLoading && !scopeError && scope && !scope.full_access && scope.cost_centers.length === 0 && (
-            <p className="text-sm text-warning-700 mt-1">
+            <p className="text-sm text-warning-fg mt-1">
               No budget is visible for your account. Contact your administrator if this is unexpected.
             </p>
           )}
         </div>
-        <div className="flex items-center gap-2">
-          <select value={fiscalYear} onChange={(e) => setFiscalYear(Number(e.target.value))}
-            className="h-10 rounded-md border border-neutral-300 bg-white px-3 text-sm text-neutral-700 focus:outline-none focus:ring-2 focus:ring-primary-600">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* shrink-0: on a phone the row wraps instead of squeezing the year
+              to nothing (ISS-0420). With no years configured (BCFG-001) the
+              selector says so rather than showing an empty box. */}
+          <Select value={yearOptions.length === 0 ? '' : fiscalYear}
+                  onChange={(e) => setFiscalYear(Number(e.target.value))}
+                  disabled={yearOptions.length === 0} className="shrink-0">
+            {yearOptions.length === 0 && <option value="">No fiscal year configured</option>}
             {yearOptions.map((y) => <option key={y} value={y}>FY {y}</option>)}
-          </select>
+          </Select>
           {(visibleCCs.length > 1 || (!isFullAccess && visibleCCs.length >= 1)) && (
-            <select value={ccId} onChange={(e) => setCcId(e.target.value)}
-              className="h-10 rounded-md border border-neutral-300 bg-white px-3 text-sm text-neutral-700 focus:outline-none focus:ring-2 focus:ring-primary-600">
+            <Select value={ccId} onChange={(e) => setCcId(e.target.value)}
+             >
               <option value="all">All Cost Centers</option>
               {visibleCCs.map((cc) => <option key={cc.id} value={cc.id}>{cc.code} — {cc.name}</option>)}
-            </select>
+            </Select>
           )}
-          <label className="inline-flex cursor-pointer select-none items-center gap-1.5 text-sm text-neutral-700"
+          <label className="inline-flex cursor-pointer select-none items-center gap-1.5 text-sm text-fg-secondary"
                  title="Also count vouchers entered in NC but not yet tallied (记账). Discarded or deleted vouchers never count.">
-            <input type="checkbox" checked={includeUnposted}
+            <Checkbox checked={includeUnposted}
                    onChange={(e) => setIncludeUnposted(e.target.checked)}
-                   className="h-4 w-4 cursor-pointer rounded border-neutral-300 accent-primary-600" />
+                   />
             Include unposted vouchers
           </label>
           <Link to="/budget/plans" className="inline-flex items-center gap-1 text-sm text-primary-600 hover:underline">
@@ -257,12 +274,12 @@ export default function BudgetDashboard() {
             { label: 'Total Annual Budget', value: totalBudget, sub: 'Approved plan' },
             { label: 'Total Committed',     value: totalCommitted, sub: 'PA in-flight' },
             { label: 'Total Actual Spent',  value: totalNcSpent, sub: ncLabel },
-            { label: 'Total Available',     value: totalAvailable, sub: `${totalPct}% utilised`, alert: totalAvailable < 0 },
+            { label: 'Total Available',     value: totalAvailable, sub: totalPct === null ? '—' : `${totalPct}% utilised`, alert: totalAvailable < 0 },
           ].map((s) => (
-            <Card key={s.label} className={cn('p-4', s.alert && 'ring-1 ring-danger-200')}>
-              <p className="text-xs text-neutral-500">{s.label}</p>
-              <p className={cn('text-xl font-bold mt-1 font-mono', s.alert ? 'text-danger-600' : 'text-neutral-900')}><CompactAmount value={s.value} /></p>
-              <p className="text-xs text-neutral-400 mt-0.5">{s.sub}</p>
+            <Card key={s.label} className={cn('p-4', s.alert && 'ring-1 ring-danger-line')}>
+              <p className="text-xs text-fg-muted">{s.label}</p>
+              <p className={cn('text-xl font-semibold mt-1 font-mono', s.alert ? 'text-danger-fg' : 'text-fg')}><CompactAmount value={s.value} /></p>
+              <p className="text-xs text-fg-muted mt-0.5">{s.sub}</p>
             </Card>
           ))}
         </div>
@@ -270,26 +287,27 @@ export default function BudgetDashboard() {
 
       {/* Over-budget alerts */}
       {overBudget.length > 0 && (
-        <div className="rounded-xl border border-danger-200 bg-danger-50 p-4">
+        <div className="rounded-xl border border-danger-line bg-danger-soft p-4">
           <div className="flex items-center gap-2 mb-3">
-            <AlertTriangle className="h-4 w-4 text-danger-600 shrink-0" />
-            <h2 className="text-sm font-semibold text-danger-700">
+            <AlertTriangle className="h-4 w-4 text-danger-fg shrink-0" />
+            <h2 className="text-sm font-semibold text-danger-fg">
               {overBudget.length} account{overBudget.length !== 1 ? 's' : ''} over budget ({ncLabel})
             </h2>
           </div>
           <div className="flex flex-wrap gap-2">
             {overBudget.map((a) => (
-              <button type="button" key={a.account_id} onClick={() => jumpToAccount(a.account_id)}
-                className="rounded-md border border-danger-200 bg-white px-3 py-2 text-xs text-left transition-colors hover:border-danger-400 hover:bg-danger-50"
+              <Button variant="danger-outline" size="xs" type="button" key={a.account_id} onClick={() => jumpToAccount(a.account_id)}
+               
                 title="Jump to this account in the table">
-                <span className="font-mono font-semibold text-danger-700">{a.account_code}</span>
-                <span className="text-neutral-500 mx-1">·</span>
-                <span className="text-neutral-700">{a.account_name}</span>
-                <span className="ml-2 font-semibold text-danger-600">{a.nc_util}%</span>
-                <div className="text-[10px] text-danger-500 mt-0.5">
+                <span className="font-mono font-semibold text-danger-fg">{a.account_code}</span>
+                <span className="text-fg-muted mx-1">·</span>
+                <span className="text-fg-secondary">{a.account_name}</span>
+                {/* No budget: no percentage (BBVA-002, ISS-0314); "Over by" still shows. */}
+                {a.has_budget && <span className="ml-2 font-semibold text-danger-fg">{a.nc_util}%</span>}
+                <div className="text-2xs text-danger-fg mt-0.5">
                   Over by {formatAmount(a.nc_over, 'CAD')}
                 </div>
-              </button>
+              </Button>
             ))}
           </div>
         </div>
@@ -297,23 +315,23 @@ export default function BudgetDashboard() {
 
       {/* Near-budget warnings */}
       {nearBudget.length > 0 && (
-        <div className="rounded-xl border border-warning-200 bg-warning-50 p-4">
+        <div className="rounded-xl border border-warning-line bg-warning-soft p-4">
           <div className="flex items-center gap-2 mb-3">
-            <TrendingUp className="h-4 w-4 text-warning-600 shrink-0" />
-            <h2 className="text-sm font-semibold text-warning-700">
+            <TrendingUp className="h-4 w-4 text-warning-fg shrink-0" />
+            <h2 className="text-sm font-semibold text-warning-fg">
               {nearBudget.length} account{nearBudget.length !== 1 ? 's' : ''} approaching budget limit ({ncLabel})
             </h2>
           </div>
           <div className="flex flex-wrap gap-2">
             {nearBudget.map((a) => (
-              <button type="button" key={a.account_id} onClick={() => jumpToAccount(a.account_id)}
-                className="rounded-md border border-warning-200 bg-white px-3 py-2 text-xs text-left transition-colors hover:border-warning-400 hover:bg-warning-50"
+              <Button variant="warning-outline" size="xs" type="button" key={a.account_id} onClick={() => jumpToAccount(a.account_id)}
+               
                 title="Jump to this account in the table">
-                <span className="font-mono font-semibold text-warning-700">{a.account_code}</span>
-                <span className="text-neutral-500 mx-1">·</span>
-                <span className="text-neutral-700">{a.account_name}</span>
-                <span className="ml-2 font-semibold text-warning-600">{a.nc_util}%</span>
-              </button>
+                <span className="font-mono font-semibold text-warning-fg">{a.account_code}</span>
+                <span className="text-fg-muted mx-1">·</span>
+                <span className="text-fg-secondary">{a.account_name}</span>
+                <span className="ml-2 font-semibold text-warning-fg">{a.nc_util}%</span>
+              </Button>
             ))}
           </div>
         </div>
@@ -323,87 +341,94 @@ export default function BudgetDashboard() {
       <Card className="overflow-hidden">
         <CardHeader>
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-semibold text-neutral-900">Monthly Plan vs Actual</h2>
+            <h2 className="text-base font-semibold text-fg">Monthly Plan vs Actual</h2>
             <div className="flex items-center gap-2 text-xs">
-              <label className="inline-flex cursor-pointer select-none items-center gap-1 text-neutral-600"
+              <label className="inline-flex cursor-pointer select-none items-center gap-1 text-fg-secondary"
                      title="In the exported file, list each budget account's NC actual by vendor under the account row">
-                <input type="checkbox" checked={exportByVendor} disabled={exporting}
+                <Checkbox checked={exportByVendor} disabled={exporting}
                        onChange={(e) => setExportByVendor(e.target.checked)}
-                       className="h-3.5 w-3.5 cursor-pointer rounded border-neutral-300 accent-primary-600" />
+                       className="h-3.5 w-3.5" />
                 Expand vendor
               </label>
-              <button type="button" onClick={handleExport} disabled={exporting}
-                className="rounded-md border border-primary-300 bg-white px-2.5 py-1 font-medium text-primary-700 hover:bg-primary-50 disabled:opacity-50">
+              <Button variant="outline" size="xs" type="button" onClick={handleExport} disabled={exporting}
+               >
                 {exporting ? 'Exporting…' : 'Export XLSX'}
-              </button>
-              <span className="text-neutral-300">·</span>
-              <button type="button" onClick={expandAll} className="text-primary-600 hover:underline">Expand all</button>
-              <span className="text-neutral-300">·</span>
-              <button type="button" onClick={collapseAll} className="text-primary-600 hover:underline">Collapse all</button>
+              </Button>
+              <span className="text-fg-faint">·</span>
+              <Button variant="link" type="button" onClick={expandAll}>Expand all</Button>
+              <span className="text-fg-faint">·</span>
+              <Button variant="link" type="button" onClick={collapseAll}>Collapse all</Button>
             </div>
           </div>
-          <p className="text-xs text-neutral-500 mt-0.5">
-            Each cell: <span className="text-neutral-600 font-medium">plan</span> /{' '}
-            <span className="text-emerald-700 font-medium">{ncLabel} actual</span> · over budget in red
-            {ccId === 'all' && <span className="ml-2 text-neutral-400">· Aggregated across cost centers</span>}
+          <p className="text-xs text-fg-muted mt-0.5">
+            Each cell: <span className="text-fg-secondary font-medium">plan</span> /{' '}
+            <span className="text-success-fg font-medium">{ncLabel} actual</span> · over budget in red
+            {ccId === 'all' && <span className="ml-2 text-fg-muted">· Aggregated across cost centers</span>}
           </p>
+          {exportError && <p role="alert" className="mt-1 text-xs text-danger-fg">{exportError}</p>}
         </CardHeader>
 
         {monthlyLoading ? (
-          <div className="py-12 text-center text-sm text-neutral-400">Loading monthly data…</div>
+          <div className="py-12 text-center text-sm text-fg-muted">Loading monthly data…</div>
         ) : monthlyAccounts.length === 0 ? (
-          <div className="py-12 text-center text-sm text-neutral-400">
-            No approved plan for FY {fiscalYear} in this scope yet.{' '}
-            <Link to="/budget/plans" className="text-primary-600 hover:underline">Create a plan →</Link>
-          </div>
+          <div className="py-12 text-center text-sm text-fg-muted">{noPlanMessage}</div>
         ) : (
+          <>
+          {/* BDASH-007 (ISS-0403): the account list is there even without a
+              plan, so say why every plan figure is "–". NC actuals still show. */}
+          {monthlyData?.has_approved_plan === false && (
+            <div className="border-b border-line px-4 py-3 text-center text-sm text-fg-muted">{noPlanMessage}</div>
+          )}
           <div className="max-h-[70vh] overflow-auto">
-          <table className="text-sm w-full table-fixed border-collapse">
+          {/* min width: below it the box scrolls sideways instead of squeezing
+              twelve months into a phone screen (ISS-0420). */}
+          <Table density="compact" className="table-fixed min-w-[72rem]">
             <colgroup>
               <col className="w-[15%] min-w-[160px]" />
               {MONTHS.map((m) => <col key={m} />)}
               <col className="w-[8%]" />
             </colgroup>
-            <thead>
-              <tr>
-                <th className="sticky top-0 z-20 border-b-2 border-neutral-300 bg-neutral-200 py-2.5 px-3 text-left text-xs font-semibold uppercase tracking-wide text-neutral-500">
+            <THead>
+              <Tr>
+                <Th className="sticky top-0 z-20 border-b-2 border-line-strong bg-surface-strong">
                   Account
-                </th>
+                </Th>
                 {MONTHS.map((m) => (
-                  <th key={m} className="sticky top-0 z-20 border-b-2 border-neutral-300 bg-neutral-200 py-2.5 px-1.5 text-right text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                  <Th align="right" key={m} className="sticky top-0 z-20 border-b-2 border-line-strong bg-surface-strong ">
                     {m}
-                  </th>
+                  </Th>
                 ))}
-                <th className="sticky top-0 z-20 border-b-2 border-neutral-300 bg-neutral-200 py-2.5 px-2 text-right text-xs font-semibold uppercase tracking-wide text-neutral-700">
+                <Th align="right" className="sticky top-0 z-20 border-b-2 border-line-strong bg-surface-strong ">
                   Year
-                </th>
-              </tr>
-            </thead>
-            <tbody>
+                </Th>
+              </Tr>
+            </THead>
+            <TBody>
               {monthlyByL1.map((g) => (
                 <MonthlyL1Group key={g.code} l1Code={g.code} accounts={g.accounts} ncByAccount={ncByAccount}
                   fiscalYear={fiscalYear} costCenterId={ccId !== 'all' ? ccId : undefined} highlightId={highlightId}
                   includeUnposted={includeUnposted}
                   expanded={!collapsedL1.has(g.code)} onToggle={() => toggleL1(g.code)} />
               ))}
-            </tbody>
-            <tfoot>
-              <tr>
-                <td className="sticky bottom-0 z-20 border-t-2 border-neutral-400 bg-neutral-200 py-3 px-3 text-sm font-bold text-neutral-900 uppercase tracking-wide">
+            </TBody>
+            <TFoot>
+              <Tr>
+                <Td className="sticky bottom-0 z-20 border-t-2 border-fg-faint bg-surface-strong text-sm font-semibold text-fg">
                   Total
-                </td>
+                </Td>
                 {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
-                  <td key={m} className="sticky bottom-0 z-20 border-t-2 border-neutral-400 bg-neutral-200 py-3 px-1.5">
+                  <Td key={m} className="sticky bottom-0 z-20 border-t-2 border-fg-faint bg-surface-strong">
                     <PlanActualCell plan={monthlyGrandTotals.plan[m]} nc={monthlyGrandTotals.nc[m]} strong />
-                  </td>
+                  </Td>
                 ))}
-                <td className="sticky bottom-0 z-20 border-t-2 border-neutral-400 bg-neutral-300 py-3 px-2">
+                <Td className="sticky bottom-0 z-20 border-t-2 border-fg-faint bg-line-strong">
                   <PlanActualCell plan={monthlyGrandTotals.planYear} nc={monthlyGrandTotals.ncYear} strong />
-                </td>
-              </tr>
-            </tfoot>
-          </table>
+                </Td>
+              </Tr>
+            </TFoot>
+          </Table>
           </div>
+          </>
         )}
       </Card>
     </div>
@@ -425,13 +450,13 @@ function PlanActualCell({ plan, nc, strong }: { plan: number; nc?: number; stron
   const over = nc !== undefined && nc > plan && (plan > 0 || nc > 0)
   return (
     <div className="flex flex-col items-end leading-tight font-mono">
-      <span className={cn('text-[11px] whitespace-nowrap text-neutral-500', strong && 'font-semibold text-neutral-600')}>
+      <span className={cn('text-2xs whitespace-nowrap text-fg-muted', strong && 'font-semibold text-fg-secondary')}>
         {plan ? <CompactAmount value={plan} hint="Plan" /> : '–'}
       </span>
       {nc !== undefined && (
         <span className={cn(
-          'text-[11px] whitespace-nowrap',
-          over ? 'text-danger-600 font-bold' : 'text-emerald-700',
+          'text-2xs whitespace-nowrap',
+          over ? 'text-danger-fg font-semibold' : 'text-success-fg',
           strong && 'font-semibold',
         )}>
           {nc ? <CompactAmount value={nc} hint="NC actual (red = over budget)" /> : '–'}
@@ -473,49 +498,51 @@ function MonthlyL1Group({ l1Code, accounts, ncByAccount, fiscalYear, costCenterI
 
   return (
     <>
-      <tr className="border-t-2 border-neutral-300 bg-neutral-100 cursor-pointer hover:bg-neutral-200" onClick={onToggle}>
-        <td className="py-2.5 px-3 text-sm font-semibold text-neutral-800">
-          <span className="mr-1 text-[10px] text-neutral-500">{expanded ? '▾' : '▸'}</span>
-          <span className="font-mono text-xs text-neutral-500">{l1Code}</span>
-        </td>
+      <Tr className="border-t-2 bg-surface-sunken cursor-pointer hover:bg-surface-strong" onClick={onToggle}>
+        <Td className="text-sm font-semibold text-fg">
+          <span className="mr-1 text-2xs text-fg-muted">{expanded ? '▾' : '▸'}</span>
+          <span className="font-mono text-xs text-fg-muted">{l1Code}</span>
+        </Td>
         {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
-          <td key={m} className="py-2.5 px-1.5">
+          <Td key={m}>
             <PlanActualCell plan={totals.plan[m]} nc={totals.nc[m]} strong />
-          </td>
+          </Td>
         ))}
-        <td className="py-2.5 px-2 bg-neutral-200">
+        <Td className="bg-surface-strong">
           <PlanActualCell plan={totals.planYear} nc={totals.ncYear} strong />
-        </td>
-      </tr>
+        </Td>
+      </Tr>
       {expanded && accounts.map((a) => {
         const isOpen = expandedAcct === a.account_id
         return (
           <Fragment key={a.account_id}>
-            <tr id={`ba-row-${a.account_id}`}
-                className={cn('border-b border-neutral-100 transition-colors hover:bg-primary-50/60',
-                  highlightId === a.account_id ? 'bg-amber-100' : 'bg-white')}>
-              <td className="py-2 px-3">
-                <button type="button"
+            <Tr id={`ba-row-${a.account_id}`}
+                className={cn('border-b border-line-subtle transition-colors hover:bg-primary-50/60',
+                  highlightId === a.account_id ? 'bg-warning-soft' : 'bg-surface')}>
+              <Td>
+                {/* A long name wraps inside the column instead of running over
+                    January (ISS-0403): the link button is one line by default. */}
+                <Button variant="link" type="button"
                   onClick={() => setExpandedAcct((id) => (id === a.account_id ? null : a.account_id))}
-                  className="flex items-start gap-1 text-left hover:underline"
+                  className="max-w-full items-start whitespace-normal text-left"
                   title="Break down NC actual by vendor/customer">
-                  <span className="mt-0.5 w-3 shrink-0 text-[10px] text-neutral-400">{isOpen ? '▾' : '▸'}</span>
-                  <span>
-                    <span className="font-mono text-xs text-neutral-500 mr-2">{a.account_code}</span>
-                    <span className="text-xs text-primary-700 break-words">{a.account_name}</span>
+                  <span className="mt-0.5 w-3 shrink-0 text-2xs text-fg-muted">{isOpen ? '▾' : '▸'}</span>
+                  <span className="min-w-0">
+                    <span className="font-mono text-xs text-fg-muted mr-2">{a.account_code}</span>
+                    <span className="text-xs text-primary-700 wrap-anywhere">{a.account_name}</span>
                   </span>
-                </button>
-              </td>
+                </Button>
+              </Td>
               {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
-                <td key={m} className="py-2 px-1.5">
+                <Td key={m}>
                   <PlanActualCell plan={Number(a.plan_by_month?.[m] ?? 0)}
                     nc={Number(ncByAccount[a.account_id]?.[m] ?? 0)} />
-                </td>
+                </Td>
               ))}
-              <td className="py-2 px-2 bg-neutral-50">
+              <Td className="bg-surface-subtle">
                 <PlanActualCell plan={Number(a.plan_year)} nc={ncYearFor(a.account_id)} strong />
-              </td>
-            </tr>
+              </Td>
+            </Tr>
             {isOpen && <PartnerRows account={a} fiscalYear={fiscalYear} costCenterId={costCenterId}
                                     includeUnposted={includeUnposted} />}
           </Fragment>
@@ -552,10 +579,10 @@ function PartnerRows({ account, fiscalYear, costCenterId, includeUnposted }: {
   const [voucherKey, setVoucherKey] = useState<string | null>(null)  // `${partnerId}:${month}`
 
   if (isLoading) {
-    return <tr><td colSpan={14} className="bg-emerald-50 py-2 pl-10 pr-3 text-xs text-neutral-400">Loading vendor breakdown…</td></tr>
+    return <Tr><Td colSpan={14} className="bg-success-soft pl-10 pr-3 text-xs text-fg-muted">Loading vendor breakdown…</Td></Tr>
   }
   if (partners.length === 0) {
-    return <tr><td colSpan={14} className="bg-emerald-50 py-2 pl-10 pr-3 text-xs text-neutral-400">No NC actuals for this item in the current scope.</td></tr>
+    return <Tr><Td colSpan={14} className="bg-success-soft pl-10 pr-3 text-xs text-fg-muted">No NC actuals for this item in the current scope.</Td></Tr>
   }
   return (
     <>
@@ -563,39 +590,40 @@ function PartnerRows({ account, fiscalYear, costCenterId, includeUnposted }: {
         const pid = p.key
         return (
           <Fragment key={`${pid}-${i}`}>
-            <tr className="border-b border-neutral-100 bg-emerald-50">
-              <td className="py-1.5 pl-10 pr-3 text-xs text-neutral-600 break-words">
-                {p.partner_name || <span className="text-neutral-400">{NO_VENDOR_LABEL[p.source]}</span>}
+            <Tr className="bg-success-soft">
+              <Td className="pl-10 pr-3 text-xs text-fg-secondary break-words">
+                {p.partner_name || <span className="text-fg-muted">{NO_VENDOR_LABEL[p.source]}</span>}
                 {/* NC hangs the vendor on the payable line, not the expense
                     line, so most of these are read off the voucher rather than
                     off the line the money is on. Say so — a vendor that is not
                     on the line in NC must not look like one that is. */}
                 {(p.source === 'voucher' || p.source === 'mixed') && p.partner_name && (
-                  <span className="ml-1.5 rounded bg-emerald-100 px-1 py-0.5 text-[10px] text-emerald-800"
+                  <Badge variant="success" size="sm" className="ml-1.5"
                         title={p.source === 'voucher'
                           ? 'Vendor taken from the voucher (the expense line itself names none)'
                           : `Partly from the voucher: ${p.inferred_total} of ${p.year_total}`}>
                     {p.source === 'voucher' ? 'from voucher' : 'partly from voucher'}
-                  </span>
+                  </Badge>
                 )}
-              </td>
+              </Td>
               {Array.from({ length: 12 }, (_, k) => k + 1).map((m) => {
                 const v = Number(p.by_month[m] ?? 0)
                 const key = `${pid}:${m}`
                 return (
-                  <td key={m} className="py-1.5 px-1.5 text-right">
+                  <Td align="right" key={m}>
                     {v ? (
-                      <button className={cn('font-mono text-[11px] hover:underline',
-                        voucherKey === key ? 'font-semibold text-emerald-900' : 'text-emerald-700')}
+                      <Button variant="link" size="xs"
+                        className={cn('h-auto font-mono text-2xs text-success-fg', voucherKey === key && 'font-semibold')}
+                        aria-expanded={voucherKey === key}
                         onClick={() => setVoucherKey((k) => (k === key ? null : key))}>
                         <CompactAmount value={v} />
-                      </button>
-                    ) : <span className="text-[11px] text-neutral-300">–</span>}
-                  </td>
+                      </Button>
+                    ) : <span className="text-2xs text-fg-faint">–</span>}
+                  </Td>
                 )
               })}
-              <td className="py-1.5 px-2 text-right font-mono text-[11px] font-semibold bg-emerald-100"><CompactAmount value={Number(p.year_total)} /></td>
-            </tr>
+              <Td align="right" className="font-mono text-2xs font-semibold bg-success-soft"><CompactAmount value={Number(p.year_total)} /></Td>
+            </Tr>
             {voucherKey && voucherKey.startsWith(`${pid}:`) && (
               <VoucherRow account={account} fiscalYear={fiscalYear} costCenterId={costCenterId}
                 includeUnposted={includeUnposted}
@@ -624,48 +652,47 @@ function VoucherRow({ account, fiscalYear, costCenterId, includeUnposted, partne
   })
   const rows = data?.rows ?? []
   return (
-    <tr>
-      <td colSpan={14} className="border-l-4 border-emerald-400 bg-neutral-100 px-10 py-2">
-        <div className="mb-1 text-[11px] font-semibold text-neutral-600">
+    <Tr>
+      <Td colSpan={14} className="border-l-4 border-success-400 bg-surface-sunken">
+        <div className="mb-1 text-2xs font-semibold text-fg-secondary">
           Vouchers · {partnerName || '(no vendor)'} · {MONTHS[month - 1]} {fiscalYear}
         </div>
         {isLoading ? (
-          <div className="text-xs text-neutral-400">Loading…</div>
+          <div className="text-xs text-fg-muted">Loading…</div>
         ) : rows.length === 0 ? (
-          <div className="text-xs text-neutral-400">No vouchers.</div>
+          <div className="text-xs text-fg-muted">No vouchers.</div>
         ) : (
-          <table className="w-full text-[11px]">
-            <thead>
-              <tr className="text-neutral-500">
-                <th className="px-2 py-1 text-left font-medium">Date</th>
-                <th className="px-2 py-1 text-left font-medium">Voucher</th>
-                <th className="px-2 py-1 text-left font-medium">Account</th>
-                <th className="px-2 py-1 text-left font-medium">Summary</th>
-                <th className="px-2 py-1 text-right font-medium">Debit</th>
-              </tr>
-            </thead>
-            <tbody>
+          <Table density="compact" className="text-2xs">
+            <THead>
+              <Tr>
+                <Th>Date</Th>
+                <Th>Voucher</Th>
+                <Th>Account</Th>
+                <Th>Summary</Th>
+                <Th align="right">Debit</Th>
+              </Tr>
+            </THead>
+            <TBody>
               {rows.map((r, i) => (
-                <tr key={`${r.jv_id}-${i}`} className="border-t border-neutral-100">
-                  <td className="px-2 py-1 font-mono text-neutral-600">{formatDate(r.voucher_date)}</td>
-                  <td className="px-2 py-1 font-mono">
+                <Tr key={`${r.jv_id}-${i}`}>
+                  <Td className="font-mono text-fg-secondary">{formatDate(r.voucher_date)}</Td>
+                  <Td className="font-mono">
                     {r.jv_number}
                     {r.posted === false && (
-                      <span className="ml-1.5 rounded bg-amber-50 px-1.5 py-0.5 font-sans text-[10px] font-medium text-amber-700"
-                            title="Entered in NC, not yet tallied">
+                      <Badge variant="warning" size="sm" className="ml-1.5 font-sans" title="Entered in NC, not yet tallied">
                         Unposted
-                      </span>
+                      </Badge>
                     )}
-                  </td>
-                  <td className="px-2 py-1 font-mono text-neutral-600">{r.account_code}</td>
-                  <td className="px-2 py-1 text-neutral-700">{r.summary || '—'}</td>
-                  <td className="px-2 py-1 text-right font-mono"><CompactAmount value={Number(r.local_debit)} /></td>
-                </tr>
+                  </Td>
+                  <Td className="font-mono text-fg-secondary">{r.account_code}</Td>
+                  <Td className="text-fg-secondary">{r.summary || '—'}</Td>
+                  <Td align="right" className="font-mono"><CompactAmount value={Number(r.local_debit)} /></Td>
+                </Tr>
               ))}
-            </tbody>
-          </table>
+            </TBody>
+          </Table>
         )}
-      </td>
-    </tr>
+      </Td>
+    </Tr>
   )
 }
