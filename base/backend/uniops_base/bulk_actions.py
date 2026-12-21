@@ -16,6 +16,9 @@ as the list's own query string with the count the person saw (at most MAX_RECORD
   second run of a done action is skipped whatever the version, never a second write); a version that moved → failed
   ("changed since you selected it"); `run` raises a BusinessError → failed; else done;
 - dry_run: the same, without `run` and without the input (the confirm step's preview: "10 will …, 2 skipped");
+- the records run in the order of their ids, whatever order they were chosen in (`prepare` gets that order too), so two
+  people's selections never wait for each other; the answer keeps the order asked. Locks a module takes besides can
+  still do so: the database then ends one of the requests, which is answered 409, "try again", with nothing kept;
 - a record's domain events go with its writes: every rollback (skipped, failed, stale, dry run) also drops the events
   it raised, so commit dispatches only those of the records done.
 
@@ -31,6 +34,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm.exc import StaleDataError
 from starlette.datastructures import QueryParams
 
@@ -44,6 +48,7 @@ from uniops_base.routes import Router, own_commit
 
 logger = logging.getLogger(__name__)
 MAX_RECORDS = 500
+DEADLOCK = "40P01"  # PostgreSQL ended this transaction: it and another waited for each other
 # (uow, record) → None, or why it is skipped: the words, or the rule's own BusinessError (its words and its code)
 Check = Callable[..., Awaitable["str | BusinessError | None"]]
 Run = Callable[..., Awaitable[None]]                         # (uow, record, input) — or with a context: (uow, record, input, ctx)
@@ -206,7 +211,8 @@ async def run_action(uow: Any, registry: ActionRegistry, action_id: str, body: A
     s = uow.session
     model = registry.repo_cls.model
     out: list[ActionResult] = []
-    targets = await _targets(uow, registry, body)
+    asked = await _targets(uow, registry, body)
+    targets = dict(sorted(asked.items()))
     ctx.by_query = body.query is not None
     ctx.many = len(targets) > 1
     # P1.4 §4.2: a field below editable for this person that the run changes refuses that record (field_access.denied)
@@ -258,6 +264,8 @@ async def run_action(uow: Any, registry: ActionRegistry, action_id: str, body: A
     if scope is not None and not body.dry_run and len(out) == 1 and out[0].status != "done":
         # One record refused: kept on the audit log as a refused request is (the answer itself is a result, not an error).
         scope.add_exception(f"{out[0].code or 'action.skipped'}: {out[0].reason}", code=out[0].code or "action.skipped")
+    place = {rid: i for i, rid in enumerate(asked)}
+    out.sort(key=lambda r: place[r.id])
     counts = {k: sum(1 for r in out if r.status == k) for k in ("done", "skipped", "failed")}
     return ActionOut(action=action_id, dry_run=body.dry_run, results=out, counts=counts)
 
@@ -275,9 +283,16 @@ def action_router(registry: ActionRegistry, get_uow: Callable[..., Any], get_run
     @own_commit("a dry run keeps nothing")
     async def run(action_id: str, body: ActionIn, u: Annotated[Any, Depends(get_uow)],
                   rt: Annotated[Any, Depends(get_runtime or _no_runtime)] = None) -> ActionOut:
-        out = await run_action(u, registry, action_id, body, rt)
-        if not body.dry_run:
-            await u.commit()
+        try:
+            out = await run_action(u, registry, action_id, body, rt)
+            if not body.dry_run:
+                await u.commit()
+        except DBAPIError as e:
+            if getattr(e.orig, "sqlstate", None) != DEADLOCK:
+                raise
+            logger.warning("deadlock in action %s on %s", action_id, registry.repo_cls.model.__name__)
+            raise BusinessError("action.busy", "Someone else is changing some of these records right now. Nothing was "
+                                "done: try again.") from e
         return out
 
     return router
