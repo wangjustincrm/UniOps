@@ -243,6 +243,7 @@ async def test_try_takes_the_step_on_paper(app, http):
     assert (ra.status_code, rb.status_code) == (200, 200), (ra.text, rb.text)
     a, b = ra.json(), rb.json()
     assert a["told"] is True and a["path"][0]["lines"][0] == "State before is Held", a
+    assert a["record"] == f"A (#{held})"  # by its name, with its number
     assert len(a["path"][0]["lines"]) == 2 and "status is Shut" in a["path"][0]["lines"][1], a
     assert b["told"] is False and b["path"][0]["lines"] == ["State before is New"], b
     async with app.uow_factory(SYSTEM_ACTOR) as uow:

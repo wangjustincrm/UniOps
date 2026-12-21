@@ -994,7 +994,7 @@ async def test_try_says_the_way_and_the_people_and_does_nothing(app, http):
     assert got.status_code == 200, got.text
     x = got.json()
     assert (x["record"], x["told"]) == (f"Ledger #{app.ids['Ottawa']}", True)
-    assert x["summary"] == "If this happened to it now, 3 people would be told."
+    assert x["summary"] == "If this happened to it now, 3 people would be told. Nothing was sent."
     assert [(p["step"], p["node"], p["kind"], p["result"], p["people"], p["external"]) for p in x["path"]] == [
         (1, "c1", "check", True, [], 0), (2, "a", "action", None, ["Ray Reader"], 1),
         (3, "b", "action", None, ["Wes Writer"], 0)]
@@ -1005,9 +1005,23 @@ async def test_try_says_the_way_and_the_people_and_does_nothing(app, http):
     assert [(p["node"], p["result"]) for p in x["path"]] == [("c1", False), ("c", None)]
     [why] = x["path"][0]["lines"]  # only the line that decided
     assert "Toronto rent" in why and "Ontario" not in why
-    assert x["told"] is False and x["summary"] == "If this happened to it now, nobody would be told."
+    assert x["told"] is False and x["summary"] == "If this happened to it now, nobody would be told. Nothing was sent."
     await settle(app)
     assert app.mail.sent == [] and await history(app) == before == []
+
+
+async def test_try_says_as_what_the_record_names_a_person_where_one_sees_that_field(app, http, monkeypatch):
+    r = await rule(http, app, record=["owner_id"])
+    await give(app, "tom", RULES_READ, RULES_MANAGE)
+    q = {"params": {"record": app.ids["Toronto rent"]}}
+    told = lambda x: [p["people"] for p in x.json()["path"] if p["kind"] == "action"]  # noqa: E731
+    assert told(await http.get(f"{RULES}/{r['id']}/try", headers=who("tom"), **q)) == [["Ray Reader (owner)"]]  # admit
+    # Owner is no access field of the test ledger: as if it were hidden from Tom (the real plan is tested in
+    # test_field_access.py; here only that Try asks it)
+    import uniops_base.notifications.service as svc
+    seen = svc.unseen_fields
+    monkeypatch.setattr(svc, "unseen_fields", lambda s, rt, **k: seen(s, rt, **k) | {"owner_id"})
+    assert told(await http.get(f"{RULES}/{r['id']}/try", headers=who("tom"), **q)) == [["Ray Reader"]]  # deny: the name alone
 
 
 async def test_try_shows_only_a_record_the_person_may_read(app, http):

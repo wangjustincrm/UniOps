@@ -26,9 +26,9 @@ from uniops_base.field_access import hidden, plan_of, whole_value_only
 from uniops_base.identity.data_rules import DataRuleService, _Words, fields_named, unseen_fields
 from uniops_base.identity.models import Role, User
 from uniops_base.notifications.engine import Notifications
-from uniops_base.notifications.events import BEFORE, NotificationEvent
+from uniops_base.notifications.events import BEFORE, MANAGERS, NotificationEvent
 from uniops_base.notifications.models import CHANNELS, EMAIL, STATUSES
-from uniops_base.notifications.recipients import addresses, check_addresses, people, unmasked
+from uniops_base.notifications.recipients import Person, addresses, check_addresses, managers_of, people, unmasked
 from uniops_base.notifications.steps import (
     ACTION, ACTION_KINDS, CHECK, VARIABLES, actions_of, check_steps, external_text, externals, flows, given, stuck,
     walk, with_externals, without_externals,
@@ -40,7 +40,7 @@ from uniops_base.resource import Resource
 from uniops_base.routes import Router
 from uniops_base.records import RecordType
 from uniops_base.sensitive import MaskedRead, declare
-from uniops_base.sentences import email_words, notification_sentence
+from uniops_base.sentences import email_words, notification_sentence, one_line
 from uniops_base.services import CrudService, ReadOnlyService
 from uniops_base.views import Preset
 from uniops_base.workflow import workflows
@@ -187,6 +187,11 @@ class TryResult(BaseModel):
     told: bool
     summary: str
     path: list[TryStep]
+
+
+def came_from(p: Person, as_: list[str]) -> str:
+    """"Sam Patel (owner)": a person told, and what the record names them as."""
+    return f"{p.name} ({', '.join(dict.fromkeys(as_))})" if as_ else p.name
 
 
 def _before_field(ev: NotificationEvent) -> list[dict[str, Any]]:
@@ -480,6 +485,8 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
             if ev.step is not None:
                 before = self._as_after(ev, row)
             unseen = unseen_fields(self.s, rt, whole=True)
+            plan = plan_of(self.s, rt.model)
+            shut = hidden(plan) | whole_value_only(rt.model, plan) | unseen
             for n in walk(rule.steps):  # its answer would tell the value (P1.4 §4.9)
                 if n["kind"] == CHECK and (names := fields_named(n["criteria"]) & unseen):
                     what = ", ".join(sorted(fields_of(rt)[f].label for f in names))
@@ -489,6 +496,7 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
             hits = [(row, rule, n) for n, _ in path if n["kind"] == ACTION and not stuck(path)]
             with integrity(self.s, "who a rule tells does not depend on who asks"):
                 reached = iter(await engine.reached(self.s, ev, hits))
+                came = await self._came_from(ev, row, path, shut)
             out, told = [], set()
             for n, yes in path:
                 step = TryStep(node=n["id"], step=flow.order[n["id"]], kind=n["kind"], result=yes)
@@ -510,7 +518,7 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
                 if stuck(path):
                     step.note = "Nobody is told: a later check can no longer be judged"
                     continue
-                who = {p.email.lower(): p.name for p in next(reached) if p.email}
+                who = {p.email.lower(): came_from(p, came.get(n["id"], {}).get(p.user_id, [])) for p in next(reached) if p.email}
                 outside = {a.lower() for a in addresses(own.get(n["id"]))} - set(who)
                 step.people, step.external = [v for k, v in who.items() if k not in told], len(outside - told)
                 if (set(who) | outside) & told:
@@ -518,11 +526,31 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
                 elif not who and not outside:
                     step.note = "Nobody to tell: no active person with an e-mail address"
                 told |= set(who) | outside
-            n = len(told)
+            n, key = len(told), getattr(row, rt.key_field)
+            name = getattr(row, rt.title) if rt.title is not None and rt.title not in shut else None
             return TryResult(
-                record=f"{rt.label} #{record}", told=n > 0, path=out,
+                record=f"{one_line(str(name))} (#{key})" if name else f"{rt.label} #{key}", told=n > 0, path=out,
                 summary=f"If this happened to it now, {n or 'nobody'} "
-                        f"{'people' if n > 1 else 'person' if n else ''}".rstrip() + " would be told.")
+                        f"{'people' if n > 1 else 'person' if n else ''}".rstrip() + " would be told. Nothing was sent.")
+
+        async def _came_from(self, ev: NotificationEvent, row: Any, path: list[Any], shut: set[str]) \
+                -> dict[str, dict[uuid.UUID, list[str]]]:
+            """Per action: who the record names, and as what ("owner", "owner's managers"), of the fields this person
+            sees whole; a person named by a field they do not see stands by name alone."""
+            offered = ev.people()
+            out: dict[str, dict[uuid.UUID, list[str]]] = {}
+            for n, _ in path:
+                if n["kind"] != ACTION:
+                    continue
+                mine = out.setdefault(n["id"], {})
+                for x in n["config"].get("record", []):
+                    field = x.removesuffix(MANAGERS)
+                    if x not in offered or field in shut or (who := getattr(row, field, None)) is None:
+                        continue
+                    ids = (await managers_of(self.s, [who])).get(who, set()) if x.endswith(MANAGERS) else {who}
+                    for i in ids:
+                        mine.setdefault(i, []).append(offered[x].lower())
+            return out
 
         def _as_after(self, ev: NotificationEvent, row: Any) -> str:
             """The state this step would leave; `row` then stands as after the step, not as a change to it: nothing
