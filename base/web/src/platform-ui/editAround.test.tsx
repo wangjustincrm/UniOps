@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { CrudPage, MasterDetailForm, PermissionProvider, SchemaForm, ViewsProvider, textColumn, type FieldSpec, type ListMeta } from './index'
-import { keptFields, mayHaveChanged } from './patterns/withheldChange'
+import { keptFields, mayHaveChanged, micros } from './patterns/withheldChange'
 import type { AuditEntry, ResourceClient } from './resource/ResourceClient'
 
 // Typed input when the record moves under it: a version that changed none of the fields the form edits is taken around what
@@ -162,6 +162,18 @@ describe('mayHaveChanged', () => {
     expect(mayHaveChanged([entry(2, 'a', { phone: '•••' })], T(1), 1, kept)).toBe(true)
     expect(mayHaveChanged([step], T(1), 2, kept)).toBe(true)            // two versions, one entry
     expect(mayHaveChanged([], T(1), 1, kept)).toBe(true)
+  })
+  it('a version without an audit row of its own (a part moved it, or touch) is not known, whichever it is', () => {
+    const later = { ...step, id: 3, at: '2026-12-21T10:00:03.000400Z' }
+    expect(mayHaveChanged([later, own], T(1), 2, kept)).toBe(true)     // the seen one's entry, and one of the two since
+    expect(mayHaveChanged([step], T(1), 1, kept)).toBe(true)           // the seen version has none: nothing to place by
+    expect(mayHaveChanged([later, step, own], T(1), 2, kept)).toBe(false)
+  })
+  it('an older entry of the same millisecond is not taken for the seen version\'s own', () => {
+    const older = entry(0, 'a', {}, { at: '2026-12-21T10:00:01.000050Z' })   // a flush before the seen one, 50 µs before
+    expect(mayHaveChanged([step, older], T(1), 1, kept)).toBe(true)
+    expect(micros('2026-12-21T10:00:01.000050Z') < micros(T(1))).toBe(true)
+    expect(micros('2026-12-21T10:00:01Z')).toBe(Date.parse('2026-12-21T10:00:01Z') * 1000)
   })
   it('keptFields: hidden, masked and sensitive; read-only is seen whole', () => {
     const l = (level: 'hidden' | 'masked' | 'read_only') => ({ level, reason: null })

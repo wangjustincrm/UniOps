@@ -15,14 +15,25 @@ export function keptFields(levels: FieldLevels, meta: ListMeta | undefined): Set
   ])
 }
 
+/** An ISO time in microseconds (the server writes them; Date keeps milliseconds only, and two flushes can share one). */
+export function micros(iso: string): number {
+  const m = /^(.*?)(?:\.(\d+))?(Z|[+-]\d\d:?\d\d)$/.exec(iso)
+  if (!m) return Date.parse(iso) * 1000
+  return Date.parse(m[1] + m[3]) * 1000 + Number((m[2] ?? '').padEnd(6, '0').slice(0, 6))
+}
+
 /** Whether the audit history may hold a change of a kept field after the version whose row was written at `since`.
- *  Every version has one entry, so with exactly one more than the versions passed the oldest is the seen version's own;
- *  with fewer, a change is not in the history (a part's, or it was cut): not known, so yes. */
+ *
+ *  Not every version has an audit row of its own: a part's change moves its root's version with none on the root (parts.py:
+ *  "No audit row of its own"), and so does `touch` (commands.py). A count alone cannot tell such a version apart, so the
+ *  history must show exactly one entry per version since, plus the seen version's own (its entry is written after its row's
+ *  updated_at, in the same flush; an earlier flush's entry is before it, to the microsecond). Anything else, more or fewer,
+ *  is not known: yes. */
 export function mayHaveChanged(entries: AuditEntry[], since: string, versions: number, kept: ReadonlySet<string>): boolean {
-  const from = Date.parse(since)
-  const after = entries.filter((e) => !(Date.parse(e.at) < from))
-  if (after.length < versions) return true
-  return (after.length === versions + 1 ? after.slice(0, -1) : after)
+  const from = micros(since)
+  const after = entries.filter((e) => micros(e.at) >= from)
+  if (after.length !== versions + 1) return true
+  return after.slice(0, -1)
     .some((e) => !!e.withheld || [...Object.keys(e.before ?? {}), ...Object.keys(e.after ?? {})].some((k) => kept.has(k)))
 }
 
