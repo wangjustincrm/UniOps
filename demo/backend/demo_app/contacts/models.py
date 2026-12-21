@@ -2,7 +2,7 @@
 sit in (Canada › Ontario › Toronto / Ottawa; Quebec › Montreal).
 
 Contact opts in to data access (P1.2, `DataRules`): who sees which contacts is the rules of their roles and units
-(Roles → a role → Data access). Its rule fields: the owner, the organization unit it is filed to, the city, whether it
+(Roles → a role → Data access). Its rule fields: the owner, the organization unit it is filed to, the city, its status, whether it
 is enabled (`active`) and when it was made — each indexed (the start refuses a rule field without one) — and, since slice 3,
 Company › Region: a field of the related company (one hop, through `company_id`). Slice 4: an organization unit carries
 a Region (a unit attribute, N1), so a rule may say "Company › Region under my unit's region".
@@ -25,6 +25,10 @@ from uniops_base.tree import Hierarchical
 
 from demo_app.contacts.permissions import MANAGE, READ
 from demo_app.db import DemoBase
+
+
+# The states of the contact's workflow (workflow.py), also a rule field: which contacts a role sees, by their status.
+STATUSES = (("lead", "Lead"), ("active", "Active"), ("archived", "Archived"))
 
 
 class Region(Record, Hierarchical, Audited, DemoBase, record_type="contacts.region", label="Region", read=READ,
@@ -54,6 +58,7 @@ class Contact(Record, DataRules, FieldAccess, Audited, Versioned, Deactivatable,
                   "company.region_id": RuleField("Company › Region", kind="tree", tree="contacts.region",
                                                  through=Through("contacts.company", "company_id")),
                   "city": RuleField("City", kind="text"),
+                  "status": RuleField("Status", kind="enum", choices=STATUSES, role="state"),
                   "active": RuleField("Enabled", kind="bool", role="state"),  # judged by its value before a change
                   "created_at": RuleField("Created", kind="datetime"),
               },

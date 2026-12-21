@@ -1,5 +1,6 @@
 import { createContext } from 'react'
 import type { SheetSize } from '../primitives/sheetSizes'
+import type { NoticeInput } from './notices'
 import type { RefreshState } from './useRefresh'
 
 /** What the list that opened a record gives its sheet: open / close, the
@@ -8,6 +9,8 @@ import type { RefreshState } from './useRefresh'
 export interface RecordSheetHost {
   open: boolean
   close: () => void
+  /** Says something in the list's own status row: for what is said when the sheet has closed. */
+  say?: (notice: NoticeInput) => void
   prev?: () => void
   next?: () => void
   /** "3 of 50": where the record is in the list's current rows. */

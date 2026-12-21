@@ -5,11 +5,13 @@ import { RecordActionBar } from '../../patterns/RecordActionBar'
 import { RecordActionDialog } from '../../patterns/RecordActionDialog'
 import type { ActionHost, RecordAction } from '../../patterns/recordActions'
 import { Popover } from '../../primitives/Popover'
+import { useNow } from '../../primitives/useNow'
 import { Badge } from '../../primitives/shell'
 import type { WorkflowMeta, WorkflowTransition } from '../../resource/listMeta'
-import type { OpenTransition } from '../../resource/ResourceClient'
+import type { AuditEntry, OpenTransition } from '../../resource/ResourceClient'
 import { ruleSentence } from '../sentence'
 import { reasonInput } from './stepActions'
+import { timeInState } from './timeInState'
 
 const VARIANT = { neutral: 'neutral', info: 'info', success: 'success', warning: 'warning', danger: 'danger' } as const
 
@@ -24,7 +26,7 @@ export function StateBadge({ workflow, state }: { workflow: WorkflowMeta | undef
  *  a phone). Each shows its sentence as the hint; one the person may not take is greyed with why (`why_not`, from the
  *  server's /allowed). Running one opens the confirm step: the server's dry run, the reason where it asks for one.
  *  `who`: each transition's holders (role labels) for its sentence; not given, it says "You". The server decides again when it runs. */
-export function RecordStatus<T extends { id: number; version: number }>({ workflow, state, transitions, record, host, who,
+export function RecordStatus<T extends { id: number; version: number }>({ workflow, state, transitions, record, host, who, entries,
   label = 'Status', onDone }: {
   workflow: WorkflowMeta
   state: string
@@ -33,6 +35,8 @@ export function RecordStatus<T extends { id: number; version: number }>({ workfl
   record: T
   host: ActionHost<T>
   who?: Record<string, string[]>
+  /** The record's audit history (newest first): how long it has been in this state is read from it. */
+  entries?: AuditEntry[]
   label?: string
   /** After a transition ran: what is on screen (the record, its history, its transitions, the list) is read again; then this. */
   onDone?: () => void
@@ -46,6 +50,8 @@ export function RecordStatus<T extends { id: number; version: number }>({ workfl
     from.current = null
     if (document.activeElement === document.body) box.current?.focus()
   })
+  const now = useNow()
+  const since = entries ? timeInState(workflow, state, entries, now) : null
   const st = workflow.states.find((s) => s.key === state)
   const labelOf = (key: string) => workflow.states.find((s) => s.key === key)?.label ?? key
   const declared = new Map(workflow.transitions.map((t) => [t.id, t]))
@@ -73,6 +79,7 @@ export function RecordStatus<T extends { id: number; version: number }>({ workfl
             <p>{st.help}</p>
           </Popover>
         )}
+      {since && <span className="text-sm text-neutral-600" title={since.title} data-time-in-state>{since.words}</span>}
       </div>
       {items.length > 0 && <RecordActionBar items={items} label="Next steps" />}
       {running && (

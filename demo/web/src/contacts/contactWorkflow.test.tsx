@@ -92,6 +92,7 @@ it('a contact shows its state, its steps and their history; its form has Enabled
   const sheet = await screen.findByRole('dialog')
   const bar = await waitFor(() => { const e = sheet.querySelector('[data-record-status]'); expect(e).not.toBeNull(); return e as HTMLElement })
   expect(within(bar).getByText('Lead')).toBeInTheDocument()
+  expect(await within(bar).findByText(/^for \d+ days$/)).toBeInTheDocument()                    // from its history
   expect(await within(bar).findByRole('button', { name: 'Activate' })).toBeInTheDocument()
   expect(within(sheet).getByLabelText('Enabled')).toBeChecked()
   expect(within(sheet).queryByLabelText('Status')).toBeNull()

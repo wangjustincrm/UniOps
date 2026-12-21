@@ -24,6 +24,6 @@ CONTACT_FLOW = Workflow(Contact, name="contact", field="status", states=[
 ], transitions=[
     Transition("activate", "lead", "active", key=STATUS, label="Activate", guard=_enabled),
     Transition("archive", ["lead", "active"], "archived", key=ARCHIVE, label="Archive", reason="required",
-               confirm="It stays in the list, as Archived, with its history.", condition=True, guard=_enabled),
+               confirm="It is kept, as Archived, with its history.", condition=True, guard=_enabled),
     Transition("reopen", "archived", "active", key=STATUS, label="Reopen", reason="optional", guard=_enabled),
 ])

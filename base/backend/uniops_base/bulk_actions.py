@@ -61,6 +61,7 @@ class ActionContext:
     by_query: bool = False
     many: bool = False
     seen: int | None = None
+    leaves_sight: bool = False             # after it, the person no longer sees this record (set by the check)
     dry_run: bool = False                  # the preview: a check says why not, and refuses nothing more (workflow.py)
 
 
@@ -136,6 +137,7 @@ class ActionResult(BaseModel):
     code: str | None = None      # why it was not done, for the page's words: entity.stale, entity.not_found, the rule's own
     note: str | None = None      # what to say of a done one
     problem: str | None = None   # done, and yet not what was asked for: never said as a success
+    leaves_sight: bool = False   # it takes the record out of what this person may see (a dry run says so before)
 
 
 class ActionOut(BaseModel):
@@ -213,7 +215,7 @@ async def run_action(uow: Any, registry: ActionRegistry, action_id: str, body: A
         ctx.prepared = await action.prepare(uow, list(targets), ctx)
     for rid, version in targets.items():
         ctx.note = ctx.problem = None
-        ctx.seen = version
+        ctx.seen, ctx.leaves_sight = version, False
         sp = await Savepoint.begin(uow)  # a record's events go with its writes: dropped on every undo below
         try:
             if registry.lock_first is not None and action.lock:
@@ -235,7 +237,8 @@ async def run_action(uow: Any, registry: ActionRegistry, action_id: str, body: A
                 await action.run(uow, record, data, *([ctx] if action.context else []))
                 check_changed(record, plan, before, reasons)
                 await s.flush()
-            out.append(ActionResult(id=rid, status="done", version=getattr(record, "version", None), note=ctx.note, problem=ctx.problem))
+            out.append(ActionResult(id=rid, status="done", version=getattr(record, "version", None), note=ctx.note, problem=ctx.problem,
+                                    leaves_sight=ctx.leaves_sight))
             if body.dry_run:
                 await sp.undo()
             else:

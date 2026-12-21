@@ -301,7 +301,7 @@ export function ListPage<T extends { id: number }>(props: ListPageProps<T>) {
   const close = () => setOpen(null)
   const at = current ? rows.findIndex((r) => r.id === current.id) : -1
   const host: RecordSheetHost = {
-    open: current !== null, close, tab, onTabChange: setTab, size: props.detailSize,
+    open: current !== null, close, say: notices.notify, tab, onTabChange: setTab, size: props.detailSize,
     prev: at > 0 ? () => whenDiscarded(detailScope, () => setOpen(rows[at - 1])) : undefined,
     next: at >= 0 && at < rows.length - 1 ? () => whenDiscarded(detailScope, () => setOpen(rows[at + 1])) : undefined,
     position: at >= 0 ? `${(spec.page - 1) * spec.pageSize + at + 1} of ${list.data?.total ?? rows.length}` : undefined,

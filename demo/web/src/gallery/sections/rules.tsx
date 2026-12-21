@@ -141,7 +141,7 @@ function StatusSample() {
   }
   return (
     <Stack gap={3}>
-      <RecordStatus workflow={CONTACT_FLOW} state={state} transitions={open} record={record} host={host} who={CONTACT_WHO} />
+      <RecordStatus workflow={CONTACT_FLOW} state={state} transitions={open} record={record} host={host} who={CONTACT_WHO} entries={entries} />
       <StatusHistory workflow={CONTACT_FLOW} entries={entries} />
     </Stack>
   )

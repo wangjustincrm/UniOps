@@ -143,8 +143,8 @@ def test_every_key_must_be_declared_when_the_app_is_built():
         FLOW.check_keys({"led.read"})
 
     class Typo(dr.LedgerService):
-        resource = Resource(path="/ledgers", workflow=Workflow(Ledger, name="typo", states=[OPEN, DONE], transitions=[
-            Transition("t", "a", "z", key="led.wrte")]))
+        resource = Resource(path="/ledgers", workflow=Workflow(Ledger, name="typo", states=FLOW.states, transitions=[
+            Transition("t", "open", "done", key="led.wrte")]))
     with pytest.raises(ValueError, match="led.wrte"):
         build((Typo,))
 

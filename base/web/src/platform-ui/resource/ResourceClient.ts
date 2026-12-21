@@ -47,6 +47,8 @@ export interface AuditEntry {
   before: Record<string, unknown> | null
   after: Record<string, unknown> | null
   reason: string | null
+  /** How many changed fields are kept from this person (field access). */
+  withheld?: number
 }
 
 /** One verb on one record: allowed, or the code and reason it is not (e.g. data_rule.write_denied). */
@@ -112,6 +114,8 @@ export interface ActionResultRow {
   code?: string | null; note?: string | null
   /** Done, and yet not what was asked for (a file that failed its checks): said as an error. */
   problem?: string | null
+  /** It takes the record out of what this person may see (a dry run says so before it runs). */
+  leaves_sight?: boolean
 }
 export interface ActionOut { action: string; dry_run: boolean; results: ActionResultRow[]; counts: Record<'done' | 'skipped' | 'failed', number> }
 

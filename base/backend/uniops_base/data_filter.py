@@ -755,6 +755,11 @@ class _AsOf:
         return self._old[name] if name in self._old else getattr(self._row, name)
 
 
+def row_with(row: Any, **values: Any) -> Any:
+    """The row as it would be with these values, for `admits`: the row itself is not touched."""
+    return _AsOf(row, values)
+
+
 def _old_values(session: Session, row: Any) -> dict[str, Any]:
     """The changed column attributes' stored values, by attribute name: from the attribute history, or — a field set
     without being loaded first (no history of its old value) — read from the database."""

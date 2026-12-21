@@ -34,6 +34,10 @@ When a person runs a transition, in order, under the record's lock (run_action):
 - then the move: the state machine's transition (its StatusChanged event and audit row), the audit reason
   "<label>: <reason>".
 
+The status may be a rule field too (`RuleField(kind="enum", choices=…, role="state")` on the model): which records a role
+sees or edits, by their state. Its choices are the workflow's states, checked here. A step that takes the record out of the
+person's own View rows still runs; the dry run says so first (`leaves_sight`).
+
 `condition=True` gives a transition criteria of its own on Data access (components.md §4): one more data-rule action,
 `move:<workflow>.<transition>`, that a role or a unit narrows with the same conditions. Always inside the Edit cell;
 no rule for it: the Edit cell alone. It needs a record type with data rules, and a person's transition.
@@ -51,8 +55,8 @@ from uniops_base.actors import Actor
 from uniops_base.authorization import may
 from uniops_base.bulk_actions import Action, ActionContext, ActionRegistry
 from uniops_base.correlation import current as current_correlation
-from uniops_base.data_filter import plural_of, spec_for
-from uniops_base.data_rules import MOVE, Move, declare_moves
+from uniops_base.data_filter import plural_of, row_with, spec_for
+from uniops_base.data_rules import MOVE, Move, declare_moves, fields_of
 from uniops_base.entities import Versioned
 from uniops_base.errors import BusinessError
 from uniops_base.records import record_type_of
@@ -184,6 +188,10 @@ class Workflow:
         stuck = [s.key for s in self.states if not s.final and not any(s.key in t.from_ for t in self.transitions)]
         if stuck:
             raise fail(f"no way out, and not final: {stuck} (mark it final or add a transition out of it)")
+        rt = record_type_of(self.model)
+        rf = fields_of(rt).get(self.field) if rt is not None else None
+        if rf is not None and (rf.kind, rf.role, dict(rf.choices)) != ("enum", "state", self.labels):
+            raise fail(f"the rule field {self.field!r} must be an enum of the states with their labels, role=\"state\"")
         entered = {t.to for t in self.transitions}
         self.warnings = [f"{NO_WAY_IN}: {s.key}" for s in self.states[1:] if s.key not in entered]
 
@@ -258,6 +266,11 @@ class Workflow:
                 return f"You may not {t.verb} this {one}: it is outside the {many} you {words}."
         return None
 
+    def _leaves_sight(self, uow: Any, record: Any, t: Transition) -> bool:
+        """Whether the step takes the record out of what this person may see (their View rows name the state, say)."""
+        spec = spec_for(uow.session, self.model, "read")
+        return spec is not None and not spec.admits(row_with(record, **{self.field: t.to}))
+
     async def why_not(self, uow: Any, record: Any, t: Transition, *, holds_key: bool) -> str | None:
         """Why this person may not take `t` on `record` now, in words; None: they may. A question: nothing is logged."""
         if t.system:
@@ -327,6 +340,7 @@ class Workflow:
                 await _refused(uow, self, t, record)
                 raise TransitionRefused("workflow.outside_criteria", words,
                                         {"transition": t.id, "id": getattr(record, "id", None)})
+            ctx.leaves_sight = self._leaves_sight(uow, record, t)
             return None
         return check
 

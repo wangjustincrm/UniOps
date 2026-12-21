@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { z } from 'zod'
 import type { FieldValues } from 'react-hook-form'
+import { flushSync } from 'react-dom'
+import { QueryClientContext } from '@tanstack/react-query'
 import type { ActionOut, ActionResultRow, ActionRunBody } from '../resource/ResourceClient'
 import { businessErrorOf, errorText, isStale } from '../resource/businessError'
 import { ActionRefused } from '../resource/runOne'
@@ -8,6 +10,7 @@ import { ActionBar, Stack } from '../primitives/Layout'
 import { Button } from '../primitives/shell'
 import { Hint, Text } from '../primitives/Text'
 import { FormDialog } from './FormDialog'
+import { RecordSheetHostContext } from './recordSheetHost'
 import { SchemaForm, type FieldSpec } from './SchemaForm'
 import { resultText, type ActionHost, type RecordAction } from './recordActions'
 import { useAfterAction } from './useAction'
@@ -39,6 +42,8 @@ export function RecordActionDialog<T extends { id: number; version: number }>({ 
   one?: boolean
 }) {
   const afterAction = useAfterAction()
+  const sheet = useContext(RecordSheetHostContext)
+  const qc = useContext(QueryClientContext)
   const [refused, setRefused] = useState<string | null>(null)  // `one`: why it does not apply
   const [preview, setPreview] = useState<ActionOut | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -95,10 +100,13 @@ export function RecordActionDialog<T extends { id: number; version: number }>({ 
   }
   const left = preview ? preview.results.filter((r) => r.status !== 'done') : []
   const will = preview?.counts.done ?? 0
+  // Those the person's own View rows no longer hold afterwards: said before, for no list will show them again.
+  const leaving = (preview?.results ?? []).filter((r) => r.status === 'done' && r.leaves_sight)
   // How the ones that fit go, when the server says it (a dry run's note per record): "2 — an 810 file to …".
   const how = [...(preview?.results ?? []).filter((r) => r.status === 'done' && r.note)
     .reduce((m, r) => m.set(r.note!, [...(m.get(r.note!) ?? []), r.id]), new Map<string, number[]>())]
   const sends = host.sends?.(action.id)
+  const gone = (out: ActionOut) => !!out.results[0]?.leaves_sight
   return (
     <FormDialog open={open} onOpenChange={onOpenChange} title={action.title?.(n) ?? `${action.label}: ${one && rows[0] ? host.name(rows[0]) : `${n} ${n === 1 ? 'record' : 'records'}`}`}
       description={refused ? undefined : action.description}>
@@ -118,6 +126,10 @@ export function RecordActionDialog<T extends { id: number; version: number }>({ 
                     </Text>
                   ))}
                 </Stack>
+              )}
+              {leaving.length > 0 && (
+                <Text as="p" tone="warning">{one ? `After this you will no longer see ${nameOf(leaving[0].id)}.`
+                  : `After this you will no longer see ${leaving.length === will ? (will === 1 ? 'it' : 'them') : `${leaving.length} of them`}: ${leaving.slice(0, SHOWN).map((r) => nameOf(r.id)).join(', ')}${leaving.length > SHOWN ? ` and ${leaving.length - SHOWN} more` : ''}.`}</Text>
               )}
               {sends && will > 0 && <Hint as="p">Sends {sends}.</Hint>}
               {left.length > 0 && <Text tone="secondary">{left.length} {left.length === 1 ? 'is' : 'are'} left out:</Text>}
@@ -141,12 +153,22 @@ export function RecordActionDialog<T extends { id: number; version: number }>({ 
             onSubmit={run} invalidates={action.invalidates}
             done={(res) => {
               const out = res as ActionOut
+              if (one && sheet && gone(out)) return null  // said by the list, below
               return { key: `action:${action.id}`, tone: out.counts.failed || out.results.some((r) => r.problem) ? 'warning' : 'success', text: resultText(action, out, nameOf) }
             }}
-            after={() => {
+            after={(res) => {
               onOpenChange(false)
               // The form reads again only what an action names; one that names nothing changed what is on screen.
-              if (!action.invalidates) void afterAction(null, {})
+              const again = !action.invalidates
+              if (one && sheet && gone(res as ActionOut)) {
+                // The sheet's record cannot be read any more: it closes, and only then is the screen read again (the
+                // sheet's own reads would all be refused). The list says what was done after its own "1 gone", which
+                // would else cover it.
+                const text = `You no longer see ${nameOf(rows[0].id)}. ${resultText(action, res as ActionOut, nameOf)}`  // first what a narrow row must not cut
+                flushSync(() => sheet.close())  // at once: a sheet still there would be read too
+                void Promise.resolve(again ? qc?.invalidateQueries() : undefined).then(() =>
+                  sheet.say?.({ key: `action:${action.id}`, tone: 'success', text }))
+              } else if (again) void afterAction(null, {})
               onDone?.()
             }} />
         )}

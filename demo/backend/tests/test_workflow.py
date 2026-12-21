@@ -13,7 +13,7 @@ import sqlalchemy as sa
 from uniops_base.actors import SYSTEM_ACTOR
 from uniops_base.identity import DataRule, Role
 from uniops_base.migrations import runner
-from uniops_base.workflow import TransitionConflict
+from uniops_base.workflow import State, TransitionConflict, Workflow
 
 from demo_app.contacts.models import Contact
 from demo_app.contacts.workflow import CONTACT_FLOW
@@ -345,3 +345,67 @@ async def test_the_workflow_pages_counts_are_of_the_contacts_the_person_sees_and
     for state, n in eve.items():                                                    # a click opens exactly those
         r = await http.get("/contacts", params={"page_size": 1, "filter": f"status:eq:{state}"}, headers=as_("eve"))
         assert r.json()["total"] == n
+
+
+async def view_rule(demo, condition: dict | None, role: str = "contacts_editor") -> None:
+    """The role's View rows of contacts, as its Access tab would leave them (one block)."""
+    async with demo.uow_factory(SYSTEM_ACTOR, reason="test") as uow:
+        rid = await uow.session.scalar(sa.select(Role.id).where(Role.key == role))
+        await uow.session.execute(sa.update(DataRule).where(
+            DataRule.role_ref == rid, DataRule.action == "read", DataRule.record_type == "contacts.contact",
+            DataRule.revoked_at.is_(None)).values(revoked_at=sa.func.now(), revoked_by_name="test"))
+        uow.session.add(DataRule(role_ref=rid, record_type="contacts.contact", action="read",
+                                 mode="conditions" if condition else "all", condition=condition, created_by_name="test"))
+        await uow.commit()
+
+
+NOT_ARCHIVED = {"field": "status", "op": "in", "value": ["lead", "active"]}
+
+
+async def test_the_status_is_a_rule_field_with_its_words(http):
+    types = (await http.get("/identity/data-rules/types", headers=as_("ivy"))).json()
+    f = next(f for t in types if t["key"] == "contacts.contact" for f in t["fields"] if f["name"] == "status")
+    assert (f["label"], f["kind"], f["role"]) == ("Status", "enum", "state")
+    assert [(c["value"], c["label"]) for c in f["choices"]] == [("lead", "Lead"), ("active", "Active"), ("archived", "Archived")]
+
+
+def test_a_rule_field_that_says_the_states_otherwise_is_refused_when_declared():
+    states = [State("lead", "Prospect"), *CONTACT_FLOW.states[1:]]
+    with pytest.raises(ValueError, match="the rule field 'status' must be an enum of the states"):
+        Workflow(Contact, name="bad", states=states, transitions=CONTACT_FLOW.transitions)
+
+
+async def test_view_rows_by_status_and_the_step_that_leaves_them_says_so_before(http, demo):
+    before = await rows(http, "eve")
+    assert any(c["status"] == "archived" for c in before)
+    await view_rule(demo, {"all": [NOT_ARCHIVED, {"field": "org_unit_id", "op": "under", "value": {"var": "me.org_units"}}]})
+    seen = await rows(http, "eve")
+    assert {c["status"] for c in seen} == {"lead", "active"}                                     # deny, beside its admit
+    hers = next(c for c in seen if c["active"] and c["status"] == "active" and c["owner_name"] is None)
+    lead = next((c for c in seen if c["active"] and c["status"] == "lead"), None)
+    dry = await many(http, [hers], "archive", dry_run=True)
+    assert dry[hers["id"]]["status"] == "done" and dry[hers["id"]]["leaves_sight"] is True
+    ava = await many(http, [hers], "archive", "ava", dry_run=True)
+    assert ava[hers["id"]]["leaves_sight"] is False                                              # who sees everything
+    if lead is not None:
+        assert (await many(http, [lead], "activate", dry_run=True))[lead["id"]]["leaves_sight"] is False  # still in sight
+    r = await step(http, hers, "archive", "eve", reason="a test")
+    assert done(r) and r.json()["results"][0]["leaves_sight"] is True, r.text                    # a warning, not a refusal
+    assert (await http.get(f"/contacts/{hers['id']}", headers=as_("eve"))).status_code == 404
+    assert (await get(http, hers["id"]))["status"] == "archived"
+
+
+async def test_edit_rows_by_status_are_judged_by_where_the_contact_stood(http, demo):
+    """role="state": Edit while it is Active lets the step out of Active run, and nothing after it."""
+    async with demo.uow_factory(SYSTEM_ACTOR, reason="test") as uow:
+        rid = await uow.session.scalar(sa.select(Role.id).where(Role.key == "contacts_editor"))
+        await uow.session.execute(sa.update(DataRule).where(
+            DataRule.role_ref == rid, DataRule.action.in_(["write", ARCHIVE_ACTION]), DataRule.revoked_at.is_(None))
+            .values(revoked_at=sa.func.now(), revoked_by_name="test"))
+        uow.session.add(DataRule(role_ref=rid, record_type="contacts.contact", action="write", mode="conditions",
+                                 condition={"field": "status", "op": "eq", "value": "active"}, created_by_name="test"))
+        await uow.commit()
+    c = next(c for c in await rows(http, "eve") if c["active"] and c["status"] == "active")
+    assert done(await step(http, c, "archive", "eve", reason="a test"))                          # admit
+    r = await step(http, await get(http, c["id"]), "reopen", "eve")
+    assert r.status_code == 403 and "outside the contacts you may change" in r.text              # deny

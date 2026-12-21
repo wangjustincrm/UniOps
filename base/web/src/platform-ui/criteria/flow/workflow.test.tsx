@@ -1,12 +1,15 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { PermissionProvider } from '../../patterns/PermissionGate'
 import type { WorkflowMeta } from '../../resource/listMeta'
 import type { ActionOut, ActionRunBody, AuditEntry, OpenTransition } from '../../resource/ResourceClient'
 import { RecordStatus, StateBadge } from './RecordStatus'
 import { stepActions } from './stepActions'
+import { timeInState } from './timeInState'
+import { RecordActionDialog } from '../../patterns/RecordActionDialog'
+import { RecordSheetHostContext } from '../../patterns/recordSheetHost'
 import { SelectionBar } from '../../patterns/SelectionBar'
 import { StatusHistory, statusSteps } from './StatusHistory'
 import { WorkflowOverview } from './WorkflowOverview'
@@ -309,5 +312,94 @@ describe('stepActions on a selection', () => {
     await waitFor(() => expect(run).toHaveBeenCalledTimes(2))
     expect(run.mock.calls[1]).toEqual(['archive', { ids: { 7: 3, 9: 4 }, reason: 'gone away', input: { reason: 'gone away' } }])
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+})
+
+// Slice 4 (round 2): how long in this state, and a step that takes the record out of one's own sight.
+describe('timeInState', () => {
+  const now = new Date(2026, 11, 21, 12).getTime(), at = (day: number, hour = 9) => new Date(2026, 11, day, hour).toISOString()
+  const row = (id: number, day: number, more: Partial<AuditEntry>): AuditEntry => ({ id, at: at(day), user_name: 'Dana', action: 'update', before: null, after: null, reason: null, ...more })
+  const made = row(1, 1, { action: 'create', after: { status: 'lead' } })
+  const moved = row(2, 9, { before: { status: 'lead' }, after: { status: 'active' }, reason: 'Activate' })
+  const edit = row(3, 15, { before: { city: 'A' }, after: { city: 'B' } })
+  it('from the last move into it, never from a later edit; whole days', () => {
+    expect(timeInState(FLOW, 'active', [edit, moved, made], now).words).toBe('for 12 days')
+    expect(timeInState(FLOW, 'lead', [made], now).words).toBe('for 20 days')
+    expect(timeInState(FLOW, 'active', [{ ...moved, at: at(20, 23) }, made], now).words).toBe('for 1 day')
+    expect(timeInState(FLOW, 'active', [{ ...moved, at: at(21) }, made], now).words).toBe('since today')
+  })
+  it('a history that does not hold the move says only what is sure, or that it is not known', () => {
+    expect(timeInState(FLOW, 'active', [edit], now).words).toBe('for at least 6 days')
+    expect(timeInState(FLOW, 'active', [], now).words).toBe('since when is not recorded')
+    expect(timeInState(FLOW, 'archived', [moved, made], now).words).toBe('since when is not recorded')  // it ends elsewhere
+    expect(timeInState(FLOW, 'active', [{ ...edit, withheld: 1 }], now).words).toBe('since when is not recorded')  // the hidden change may be it
+  })
+  it('stands beside the badge; not given, nothing is said', () => {
+    const { rerender } = wrap(<RecordStatus workflow={FLOW} state="lead" transitions={[]} record={ADA} host={host()} entries={[]} />)
+    expect(document.querySelector('[data-record-status]')).toHaveTextContent('Lead')
+    expect(document.querySelector('[data-time-in-state]')).toHaveTextContent('since when is not recorded')
+    rerender(<QueryClientProvider client={new QueryClient()}><PermissionProvider can={() => true}><RecordStatus workflow={FLOW} state="lead" transitions={[]} record={ADA} host={host()} /></PermissionProvider></QueryClientProvider>)
+    expect(document.querySelector('[data-time-in-state]')).toBeNull()
+  })
+})
+
+describe('a step that takes the record out of sight', () => {
+  const ACT = stepActions<Contact>(FLOW)[0], BOB: Contact = { id: 8, version: 1, name: 'Bob', status: 'lead' }
+  const run = (gone: number[]) => vi.fn(async (id: string, b: ActionRunBody): Promise<ActionOut> => {
+    const results = Object.keys(b.ids ?? {}).map((k) => ({ id: Number(k), status: 'done' as const, leaves_sight: gone.includes(Number(k)) }))
+    return { action: id, dry_run: !!b.dry_run, results, counts: { done: results.length, skipped: 0, failed: 0 } }
+  })
+  const show = (rows: Contact[], gone: number[], one = false, close = vi.fn(), say = vi.fn()) => {
+    wrap(<RecordSheetHostContext.Provider value={{ open: true, close, say } as never}>
+      <RecordActionDialog one={one} open onOpenChange={() => {}} action={ACT} target={{ rows }} host={{ run: run(gone), name: (c: Contact) => c.name }} /></RecordSheetHostContext.Provider>)
+    return { close, say }
+  }
+  it('of many: how many and which; none: no such line', async () => {
+    show([ADA, BOB], [8])
+    expect(await screen.findByText('After this you will no longer see 1 of them: Bob.')).toBeInTheDocument()
+  })
+  it('of many, none leaves: no such line', async () => {
+    show([ADA, BOB], [])
+    expect(await screen.findByText('2 contacts will be Active.')).toBeInTheDocument()
+    expect(screen.queryByText(/no longer see/)).toBeNull()
+  })
+  it('of one, from its own sheet: said before, and the sheet closes after; one that stays keeps it open', async () => {
+    const { close, say } = show([ADA], [7], true)
+    expect(await screen.findByText('After this you will no longer see Ada.')).toBeInTheDocument()
+    expect(close).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Activate' }))
+    await waitFor(() => expect(close).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(say).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringMatching(/^You no longer see Ada\. .*now Active$/) })))
+  })
+  it('the sheet is gone before the screen is read again, and the list speaks after that read', async () => {
+    const order: string[] = []
+    const Reads = ({ what }: { what: string }) => { useQuery({ queryKey: [what], queryFn: async () => { await new Promise((ok) => setTimeout(ok, 20)); order.push(what); return 1 } }); return null }
+    function Page() {
+      const [open, setOpen] = useState(true)
+      return (
+        <>
+          <Reads what="list" />
+          {open && (
+            <RecordSheetHostContext.Provider value={{ open, close: () => setOpen(false), say: () => order.push('said') } as never}>
+              <Reads what="sheet" />
+              <RecordActionDialog one open onOpenChange={() => {}} action={ACT} target={{ rows: [ADA] }} host={{ run: run([7]), name: (c: Contact) => c.name }} />
+            </RecordSheetHostContext.Provider>
+          )}
+        </>
+      )
+    }
+    wrap(<Page />)
+    await waitFor(() => expect(order).toEqual(['list', 'sheet']))
+    fireEvent.click(await screen.findByRole('button', { name: 'Activate' }))
+    await waitFor(() => expect(order).toContain('said'))
+    expect(order).toEqual(['list', 'sheet', 'list', 'said'])
+  })
+  it('of one that stays in sight the sheet stays', async () => {
+    const { close } = show([ADA], [], true)
+    const button = await screen.findByRole('button', { name: 'Activate' })
+    fireEvent.click(button)
+    await waitFor(() => expect(button).not.toBeDisabled())
+    await new Promise((r) => setTimeout(r, 30))
+    expect(close).not.toHaveBeenCalled()
   })
 })
