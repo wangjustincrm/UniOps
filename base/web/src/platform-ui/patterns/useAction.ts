@@ -26,16 +26,23 @@ export interface ActionOptions {
 
 /** What follows an action that worked, the same for a button, a menu item and a confirmation: read again
  *  what it changed, say it, then the caller's `after`. */
+/** How long an action waits for the reads it started before it says it is done. */
+export const READ_WAIT_MS = 3000
+
 export function useAfterAction() {
   const notices = useNotices()
   const qc = useContext(QueryClientContext)  // none outside the app (a test, an embedded page): nothing to refresh
   return useCallback(async (result: unknown, opts: Pick<ActionOptions, 'done' | 'refreshes' | 'invalidates' | 'after'>) => {
     const { done, refreshes = true, invalidates, after } = opts
     // What it changed shows at once, wherever it is on screen; what it says comes once that has landed, so a list's
-    // "1 updated" does not take its place.
+    // "1 updated" does not take its place — but never later than READ_WAIT_MS: one slow read does not hold every action.
     const read = invalidates ? Promise.all(invalidates.map((queryKey) => qc?.invalidateQueries({ queryKey })))
       : refreshes ? qc?.invalidateQueries() : undefined
-    await read?.catch(() => undefined)
+    if (read) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([read.catch(() => undefined), new Promise((ok) => { timer = setTimeout(ok, READ_WAIT_MS) })])
+      clearTimeout(timer)
+    }
     const said = typeof done === 'function' ? done(result) : done
     if (said) notices.notify(typeof said === 'string' ? { tone: 'success', text: said } : said)
     await after?.(result)
