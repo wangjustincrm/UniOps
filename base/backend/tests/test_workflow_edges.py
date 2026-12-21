@@ -196,3 +196,21 @@ async def test_an_action_needs_the_read_key_and_answers_as_reading_does(app, htt
               await act(http, "memos", app.memos, login="sol", dry_run=True), await act(http, "parts", [app.part], login="sol")):
         assert (r.status_code, r.json()) == (403, read.json()), r.text
     assert said(await act(http, "plains", [app.plain])) == [(app.plain, "done")]  # admit: Wes holds both keys
+
+
+# ── a child whose parent one may not change ──────────────────────────────────
+async def test_a_child_step_says_its_parent_is_outside_what_one_may_change(app, http):
+    """The save refused it already (a 403 at flush); the question and the dry run now say why before."""
+    rid = await dr.role_id(app, "writer")
+    r = await http.put(f"{P}/identity/roles/{rid}/data-rules/led.memo/write",
+                       json={"mode": "none", "condition": None, "reason": "test"}, headers=who("ava"))
+    assert r.status_code == 200, r.text
+    words = "You may not close this part: its memo is outside the memos you may change."
+    opened = await http.get(f"{P}/parts/transitions", params={"ids": app.part}, headers=who("wes"))
+    assert [(t["allowed"], t["why_not"]) for t in opened.json()[str(app.part)]] == [(False, words)]       # deny: asked
+    dry = await act(http, "parts", [app.part], dry_run=True)
+    assert words in dry.text, dry.text                                                            # deny: dry run
+    run = await act(http, "parts", [app.part])
+    assert run.status_code == 403 and run.json()["error"]["message"] == words, run.text           # deny: run
+    plain = await http.get(f"{P}/plains/transitions", params={"ids": app.plain}, headers=who("wes"))
+    assert [t["allowed"] for t in plain.json()[str(app.plain)]] == [True]                                 # admit: no parent

@@ -55,7 +55,7 @@ from uniops_base.actors import Actor
 from uniops_base.authorization import may
 from uniops_base.bulk_actions import Action, ActionContext, ActionRegistry
 from uniops_base.correlation import current as current_correlation
-from uniops_base.data_filter import plural_of, row_with, spec_for
+from uniops_base.data_filter import parent_admits, plural_of, row_with, spec_for
 from uniops_base.data_rules import MOVE, Move, declare_moves, fields_of
 from uniops_base.entities import Versioned
 from uniops_base.errors import BusinessError
@@ -270,13 +270,19 @@ class Workflow:
         }
 
     # ── who may, which record ───────────────────────────────────────────────
-    def _outside(self, uow: Any, record: Any, t: Transition) -> str | None:
+    async def _outside(self, uow: Any, record: Any, t: Transition) -> str | None:
         """Why the record is outside the transition's criteria, in words (None: inside): the person's Edit cell, then
-        the transition's own within it."""
+        the transition's own within it. A child: the Edit cell of its parent, as the save would judge it."""
         rt = record_type_of(self.model)
-        if rt is None or rt.parent is not None:
+        if rt is None:
             return None
         one, many = self._nouns()
+        if rt.parent is not None:
+            if await parent_admits(uow.session, record):
+                return None
+            parent = rt.model.__record_registry__.get(rt.parent)
+            return f"You may not {t.verb} this {one}: its {parent.label.lower()} is outside the {plural_of(parent)} " \
+                   "you may change."
         for action, words in (("write", "may change"), (self.action_of(t), f"may {t.verb}")):
             spec = spec_for(uow.session, self.model, action)
             if spec is not None and not spec.admits(record):
@@ -300,7 +306,7 @@ class Workflow:
             return f"Your role does not let you {t.verb} a {one}."
         if t.guard is not None and (why := await t.guard(uow, record)):
             return why
-        return self._outside(uow, record, t)
+        return await self._outside(uow, record, t)
 
     async def open_for(self, uow: Any, records: Iterable[Any]) -> dict[Any, list[dict[str, Any]]]:
         """Per record: the transitions out of its state a person could take, each {id, label, allowed, why_not}. The
@@ -351,7 +357,7 @@ class Workflow:
                                          {"transition": t.id, "state": state})
             if t.guard is not None and (why := await t.guard(uow, record)):
                 return why
-            if words := self._outside(uow, record, t):
+            if words := await self._outside(uow, record, t):
                 if ctx.dry_run or ctx.by_query:  # "all matching": nobody asked for this one by name
                     return words
                 await _refused(uow, self, t, record)

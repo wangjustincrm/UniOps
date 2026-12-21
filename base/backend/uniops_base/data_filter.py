@@ -810,6 +810,18 @@ def _admits_by_parent(session: Session, ctx: ScopeContext, rt: RecordType, row: 
                                .where(column == value, spec.where(parent.model))).first() is not None
 
 
+async def parent_admits(session: AsyncSession, row: Any, action: str = "write") -> bool:
+    """A child row: whether the person's `action` cell admits its parent, as the flush will judge it (True for a type
+    without a parent and wherever the flush check is off) — so a question can say so before the step is taken."""
+    if getattr(_policy, "action_spec", None) is None or SCOPED not in _active(_sync(session)):
+        return True
+    ctx = session.info.get(CONTEXT)
+    rt = record_type_of(type(row))
+    if ctx is None or ctx.grant is UNRESTRICTED or rt is None or rt.parent is None:
+        return True
+    return await session.run_sync(lambda s: _admits_by_parent(s, ctx, rt, row, action))
+
+
 @event.listens_for(DataFilterSession, "before_flush")
 def _check_writes(session: Session, flush_context: Any, instances: Any) -> None:  # noqa: ARG001
     """Each row this flush creates, changes or deletes, against the person's cells (§3.3, §5.1):
