@@ -23,7 +23,7 @@ import { Tabs } from '../../primitives/Tabs'
 import { Text } from '../../primitives/Text'
 import { RuleSentence } from '../RuleSentence'
 import type { NotificationClient, NotificationOptions, NotificationOutcome, NotificationRow, NotificationRule, NotificationRuleChange, NotificationRuleForm } from './client'
-import { ANYONE, emailKind, type Choice, type EmailChoices } from './emailKind'
+import { ANYONE, NOBODY, emailKind, type Choice, type EmailChoices } from './emailKind'
 import { externalsOf } from './emailStep'
 import { RuleSteps } from './RuleSteps'
 import { TryRule } from './TryRule'
@@ -44,6 +44,7 @@ const picks = z.array(z.string()).nullable().optional()
 const common = { name: z.string().trim().min(1, 'Required').max(200), users: picks, roles: picks, record: picks,
   external: z.string().trim().max(4000).nullable().optional() }
 const createSchema = z.object({ event: z.string({ error: 'Pick what happens' }).min(1, 'Pick what happens'), ...common })
+  .refine((v) => Boolean(v.users?.length || v.roles?.length || v.record?.length || v.external?.trim()), { message: NOBODY, path: ['users'] })  // as the step builder says of an e-mail step
 const updateSchema = z.object({ name: common.name, active: z.boolean() })
 
 const col = columnsOf<NotificationRule>()

@@ -20,6 +20,8 @@ export interface EmailChoices {
 }
 
 /** Said where one chooses whom to tell: naming someone here shows them what the mail says. */
+/** A rule, or an e-mail step, that tells nobody: refused with these words. */
+export const NOBODY = 'Say who is told: at least one person, role or address.'
 export const ANYONE = 'Everyone named here gets the mail, whether or not they may open the record.'
 
 const and = (items: string[]) => (items.length <= 2 ? items.join(' and ') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`)
@@ -38,7 +40,7 @@ export function emailKind(c: EmailChoices): StepActionKind {
     },
     problem: (config) => {
       const w = who(config)
-      return w.users.length || w.roles.length || w.record.length || w.external?.trim() ? null : 'Say who is told: at least one person, role or address.'
+      return w.users.length || w.roles.length || w.record.length || w.external?.trim() ? null : NOBODY
     },
     editor: ({ config, onChange }) => <EmailEditor choices={c} who={who(config)}
       onChange={(w) => onChange({ ...w, roles: w.roles.map(Number), external: w.external || null })} />,

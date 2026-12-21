@@ -78,6 +78,9 @@ describe('NotificationsPage', () => {
     expect(within(form).getByText('Everyone named here gets the mail, whether or not they may open the record.')).toBeInTheDocument()
     expect(within(form).getByText('When a contact is deactivated, send e-mail to nobody.')).toBeInTheDocument()
     fireEvent.change(within(form).getByLabelText(/^Rule name/), { target: { value: 'N' } })
+    fireEvent.click(within(form).getByRole('button', { name: /^(Create|Save)/ }))
+    expect(await within(form).findByText('Say who is told: at least one person, role or address.')).toBeInTheDocument()
+    expect(post).not.toHaveBeenCalled()  // a rule that tells nobody is not saved
     fireEvent.change(within(form).getByLabelText(/^External addresses/), { target: { value: 'a@x.example, A@x.example' } })
     expect(within(form).getByText('When a contact is deactivated, send e-mail to 1 external address.')).toBeInTheDocument()
     fireEvent.click(within(form).getByRole('button', { name: /^(Create|Save)/ }))
