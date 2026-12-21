@@ -328,7 +328,7 @@ def rollup(model: type, facts, *, node: str = "node_id", record: str = "record_i
 def _measured(per, sums: Sequence[str], key: str | None):
     """Per `key` (None: one row), the distinct records and their sums (a missing sum is 0)."""
     cols = [func.count().label("n"), *[func.coalesce(func.sum(per.c[m]), 0).label(m) for m in sums]]
-    return select(per.c[key], *cols).group_by(per.c[key]) if key else select(*cols)
+    return select(per.c[key], *cols).group_by(per.c[key]) if key else select(*cols).select_from(per)
 
 
 def rollup_level(model: type, facts, *, depth: int, under_path: str | None = None, node: str = "node_id",

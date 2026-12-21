@@ -262,7 +262,8 @@ class ReadOnlyService(Service, Generic[T, R]):
 
     async def _export_columns(self, spec: QuerySpec, columns: list[str]) -> bytes:
         computed = self.resolved().computed
-        fields = {f["name"]: f for f in self.repo_cls.field_meta(self.read_schema) if f["in_row"]}
+        gone = sorted(hidden(self.field_plan()))  # a hidden currency is not added beside its amount
+        fields = {f["name"]: f for f in self.repo_cls.field_meta(self.read_schema, without=gone) if f["in_row"]}
         cols: list[str] = []
         for c in columns:  # an amount without its currency column beside it gets one, once
             cols.append(c)
@@ -434,7 +435,7 @@ class ReadOnlyService(Service, Generic[T, R]):
                 f["reason"] = levels[f["name"]]["reason"]
         gone = hidden(plan)
         return {"version": self.META_VERSION, "fields": fields,
-                "searchable": bool(repo.search_fields or repo.search_related), "default_sort": list(repo.default_sort),
+                "searchable": bool(repo.search_fields or repo.search_related), "default_sort": repo.sort_for(plan),
                 # what the search box looks in, for its hint and chip (P1.4: never a hidden field; UX round 4 H1: the
                 # labels it reaches through a key too, and which fields match only by their whole value)
                 "search_fields": [f for f in (*repo.search_fields, *repo.search_related) if f not in gone

@@ -157,6 +157,11 @@ A person's level for field F of type T is computed like this:
   - Filter, scope, sort and group get the same refusals as a field the list does not have.
   - It is dropped from `search_fields`' `ilike` for this person (otherwise searching "416" finds a hidden phone).
   - It is left out of `/suggest` and of totals.
+  - A hidden (or masked) **currency**: the amounts are not totalled, in the list or its groups ("Not totalled: you do
+    not see the currency of these amounts"). Totals per currency would name it, one sum would add two currencies. (A
+    roll-up never sums an amount with a currency, and is not split by a hidden one.) `/meta` does not name it
+    beside the amount, and an exported amount does not bring it along.
+  - The list's own default sort skips it: the order of the rows would tell its values.
   - A saved or shared view naming it loses that column or filter for this person, as `views.py` already does for
     gated fields.
 - **Masked**:
@@ -415,9 +420,8 @@ on create, update and import (F1, probe 19).
      form will show it.
   4. A clone sets each copied level as rule 1 does, starting from the default. A delegate who sees a field hidden
      cannot clone a role that sets it, even to hidden.
-  5. Not built yet: `derived_from` for computed columns; record files and refs gated by level; totals over a hidden
-     money field; custom `Resource.detail` schemas; the audit log page and the request-log reader (none in base
-     yet).
+  5. Not built yet: `derived_from` for computed columns; record files and refs gated by level; custom
+     `Resource.detail` schemas; the audit log page and the request-log reader (none in base yet).
   6. A saved view sorting or grouping on a sensitive field now answers 422 (Q8). Fixed in slice 2 (§12).
 
 ## 12. Slice 2 as built

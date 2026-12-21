@@ -51,6 +51,7 @@ MAX_SUGGESTIONS = 20
 OTHER = "Other"
 # A total withheld from a person who sees the field masked (P1.4 §4.3), as the footer says it.
 TOTAL_WITHHELD = "Not totalled: you see this field only in part"
+TOTAL_NO_CURRENCY = "Not totalled: you do not see the currency of these amounts"
 
 
 def _tree_key(model: type) -> str:
@@ -289,10 +290,22 @@ class Repository(Generic[T]):
         gone, whole = hidden(plan), whole_value_only(self.model, plan)
         kept = tuple(f for f in self.totalled if f not in gone and f not in whole)
         withheld = {f: TOTAL_WITHHELD for f in self.totalled if f in whole and f not in gone}
+        if not self._currency_seen():
+            # Totals split per currency would name the currencies; one sum across them would add CAD to USD. So
+            # neither: the amounts are not totalled, and said so (the count stays).
+            withheld.update({f: TOTAL_NO_CURRENCY for f in kept})
+            kept = ()
         return kept, withheld
 
+    def _currency_seen(self) -> bool:
+        """Whether this person sees the totals' currency whole (no currency: nothing to see)."""
+        if not self.sum_currency:
+            return True
+        plan = self._plan()
+        return self.sum_currency not in hidden(plan) and self.sum_currency not in whole_value_only(self.model, plan)
+
     def _sum_columns(self, fields: Sequence[str]) -> tuple[Any, list[Any]]:
-        cur = self.sortable[self.sum_currency] if self.sum_currency else None
+        cur = self.sortable[self.sum_currency] if self.sum_currency and self._currency_seen() else None
         return cur, [func.sum(self.sortable[f]) for f in fields]
 
     @staticmethod
@@ -467,7 +480,8 @@ class Repository(Generic[T]):
                 "in_row": n in in_row,  # else a key to filter or sort on only: never offered as a column
                 **({"suggestable": True} if n in cls.suggestable else {}),
                 **({"summable": True} if n in cls.summable else {}),
-                **({"money": True, "currency_field": currency} if n in cls.money_fields else {}),
+                # None: the currency is one of `without` (its name is not theirs either)
+                **({"money": True, "currency_field": None if currency in without else currency} if n in cls.money_fields else {}),
                 "group": cls.group_of(n),
                 **({"ref": r.as_dict(n)} if (r := cls.refs.get(n)) is not None else {}),
                 **({"tree": _tree_key(t)} if (t := getattr(cls.filterable.get(n), "tree", None)) is not None else {}),
@@ -544,8 +558,14 @@ class Repository(Generic[T]):
                 "query.bad_value", f"bad value for {f.field!r}: {e}", {"field": f.field},
             ) from e
 
+    @classmethod
+    def sort_for(cls, plan: Mapping[str, str]) -> list[str]:
+        """The list's own sort as this person gets it: without a field hidden or masked for them (P1.4 §4.3: the order
+        of the rows would tell its values). A sort they ask for is refused instead (`_admit`)."""
+        return [k for k in cls.default_sort if plan.get(k.removeprefix("-")) not in ("hidden", "masked")]
+
     def _order(self, q: Select, spec: QuerySpec) -> Select:
-        keys = spec.sort or parse_sort(",".join(self.default_sort))
+        keys = spec.sort or parse_sort(",".join(self.sort_for(self._plan())))
         clauses = [o for _, o in self._group_order(spec)]  # grouped rows first, then the sort
         for k in keys:
             col = self.sortable.get(k.field)
