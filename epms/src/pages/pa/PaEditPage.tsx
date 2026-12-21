@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useParams } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { Checkbox, Input, MenuItem, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Badge, Card } from '@uniops/shell'
+import { PageTitle, PageDescription, Checkbox, Input, MenuItem, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Badge, Card } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, AlertTriangle, CreditCard, Info, Package, FileText, CircleDot } from 'lucide-react'
@@ -486,10 +486,10 @@ function PoPaEditPage() {
           <ArrowLeft className="h-5 w-5" />
         </Button>
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Edit Payment Application</h1>
-          <p className="text-sm text-fg-muted mt-0.5">
+          <PageTitle>Edit Payment Application</PageTitle>
+          <PageDescription>
             {pa.pa_number} · {pa.status === 'returned' ? 'Returned — revise and resubmit' : 'Draft'}
-          </p>
+          </PageDescription>
         </div>
       </div>
 

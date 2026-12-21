@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { attachmentFailure } from '@/lib/attachmentRequest'
 import { DropdownPortal, useAnchorRect } from '@/components/ui/DropdownPortal'
 import { useSearchParams, useNavigate, Link } from 'react-router-dom'
-import { useReplaceTab, Checkbox, FileInput, Select, Textarea, MenuItem, Badge, Card, errorText } from '@uniops/shell'
+import { PageTitle, PageDescription, useReplaceTab, Checkbox, FileInput, Select, Textarea, MenuItem, Badge, Card, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, Upload, X, Calendar, Search, Receipt, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -311,14 +311,14 @@ export default function PoCreatePage() {
           </Button>
         </Link>
         <div>
-          <h1 className="text-2xl font-semibold text-fg">New Purchase Order</h1>
+          <PageTitle>New Purchase Order</PageTitle>
           {linkedPr && (
-            <p className="text-sm text-fg-muted mt-0.5">
+            <PageDescription>
               Pre-filled from{' '}
               <Link to={`/pr/${prId}`} className="text-primary-600 hover:underline">
                 {linkedPr.number}
               </Link>
-            </p>
+            </PageDescription>
           )}
         </div>
       </div>

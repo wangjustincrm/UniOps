@@ -13,7 +13,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus, Trash2, X as XIcon } from 'lucide-react'
-import { Button, ClampText, ConfirmDialog, SortTh, useSortableRows, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, Badge, LoadingState, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { PageTitle, Button, ClampText, ConfirmDialog, SortTh, useSortableRows, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, Badge, LoadingState, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
 import { isApiError } from '@/lib/api'
 import { formatDate } from '@/lib/utils'
 import { usePermissions } from '@/hooks/usePermissions'
@@ -92,7 +92,7 @@ export default function CapacityRulesPage() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-lg font-semibold text-fg">Capacity Rules</h1>
+        <PageTitle>Capacity Rules</PageTitle>
         {canWrite && (
           <Button type="button" size="sm" onClick={() => setDrawerRule('new')}>
             <Plus className="h-3.5 w-3.5" /> New rule

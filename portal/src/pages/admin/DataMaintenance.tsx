@@ -7,7 +7,7 @@ import { PortalPageLayout } from '@/components/layout/PortalPageLayout'
 import { EntityTable } from './data-maintenance/EntityTable'
 import { RecordEditForm } from './data-maintenance/RecordEditForm'
 import { DeleteConfirm } from './data-maintenance/DeleteConfirm'
-import { Button } from '@uniops/shell'
+import { PageTitle, PageDescription, Button } from '@uniops/shell'
 
 // EPMS and OA both list "Payment Application" under the key "pa", so a key alone
 // does not name one entry.
@@ -37,8 +37,8 @@ export default function DataMaintenance() {
     <PortalPageLayout activeKey="portal:/admin/data-maintenance">
       <div className="flex flex-col gap-5">
         <div>
-          <h1 className="text-lg font-semibold">Data Maintenance</h1>
-          <p className="text-sm text-fg-muted">Browse, edit, and cascade-delete records. Every action is audited.</p>
+          <PageTitle>Data Maintenance</PageTitle>
+          <PageDescription>Browse, edit, and cascade-delete records. Every action is audited.</PageDescription>
         </div>
 
         {systems.map((sys) => (

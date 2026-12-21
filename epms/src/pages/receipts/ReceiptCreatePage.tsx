@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
-import { ChoiceCard, Input, MenuItem, useReplaceTab, Card, Spinner } from '@uniops/shell'
+import { PageTitle, PageDescription, ChoiceCard, Input, MenuItem, useReplaceTab, Card, Spinner } from '@uniops/shell'
 import { ArrowLeft } from 'lucide-react'
 import { epmsRoutes } from '@/app/routes'
 import { Button } from '@/components/ui/button'
@@ -80,10 +80,10 @@ export default function ReceiptCreatePage() {
           <ArrowLeft className="h-5 w-5" />
         </Link>
         <div>
-          <h1 className="text-2xl font-semibold text-fg">New Agreement Receipt</h1>
-          <p className="mt-1 text-sm text-fg-muted">
+          <PageTitle>New Agreement Receipt</PageTitle>
+          <PageDescription>
             Record a counter slip, delivery note, or service sign-off against a house-account agreement
-          </p>
+          </PageDescription>
         </div>
       </div>
 

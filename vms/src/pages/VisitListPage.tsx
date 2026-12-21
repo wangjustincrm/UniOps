@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Plus, AlertCircle } from 'lucide-react'
-import { Pagination, SortTh, useSort, sortParams, TBody, THead, Table, Td, Tr, Card, buttonVariants, ClampText, TableScroll } from '@uniops/shell'
+import { PageTitle, PageDescription, Pagination, SortTh, useSort, sortParams, TBody, THead, Table, Td, Tr, Card, buttonVariants, ClampText, TableScroll } from '@uniops/shell'
 import { useVisits, type Visit } from '@/services/api'
 import { StatusBadge, AccessAreaBadge, OverdueBadge, isVisitOverdue } from '@/components/StatusBadge'
 import { displayTimeZone, formatDate, formatDateTime, localToday } from '@/lib/utils'
@@ -36,8 +36,8 @@ export default function VisitListPage({ scope }: { scope: 'today' | 'all' }) {
     <div>
       <div className="flex items-start justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">{title}</h1>
-          <p className="mt-1 text-sm text-fg-muted">{subtitle}</p>
+          <PageTitle>{title}</PageTitle>
+          <PageDescription>{subtitle}</PageDescription>
         </div>
         {/* Shared primary-button look (filled accent, ISS-0302). */}
         <Link to="/new" className={buttonVariants()}>

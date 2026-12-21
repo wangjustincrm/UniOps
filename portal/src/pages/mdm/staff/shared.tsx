@@ -4,7 +4,7 @@ import { useAuthStore } from '@/store/auth'
 import { useRolePermissions } from '@/hooks/useRolePermissions'
 import { PortalPageLayout } from '@/components/layout/PortalPageLayout'
 import { cn, formatDate } from '@/lib/utils'
-import { Badge } from '@uniops/shell'
+import { PageTitle, tabRowClass, tabClass, PageDescription, Badge } from '@uniops/shell'
 
 export interface StaffRow {
   id: string
@@ -153,16 +153,15 @@ export function StaffShell({ permission, children }: { permission: string; child
       <div>
         {/* Page title and description, like the other MDM / admin pages (ISS-0306 point 8). */}
         <div className="mb-4">
-          <h1 className="text-lg font-semibold">Staff</h1>
-          <p className="text-sm text-fg-muted">
+          <PageTitle>Staff</PageTitle>
+          <PageDescription>
             The employee master: everyone on the ADP roster and non-ADP staff, with their department, user account and NC status.
-          </p>
+          </PageDescription>
         </div>
-        <div className="mb-5 flex gap-1 border-b border-line">
+        <div className={cn(tabRowClass, 'mb-5')}>
           {TABS.filter((t) => can(t.permission)).map((t) => (
             <Link key={t.to} to={t.to}
-              className={cn('-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors',
-                current === t.to ? 'border-primary-700 text-primary-700' : 'border-transparent text-fg-muted hover:text-fg')}>
+              aria-current={current === t.to ? 'page' : undefined} className={tabClass(current === t.to)}>
               {t.label}
             </Link>
           ))}

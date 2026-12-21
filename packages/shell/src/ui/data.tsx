@@ -140,18 +140,29 @@ export interface TabItem<K extends string = string> {
   countTone?: 'muted' | 'danger'
 }
 
+/** The look of an underline tab row and of one tab. <Tabs> uses it; a row of
+ *  links (Portal Staff, where each tab is its own page) uses it directly.
+ *  The rule under the row is an inset shadow, not a border: with a border the
+ *  selected tab had to reach 1px below the row to cover it, that 1px was cut
+ *  off, and at some zoom levels nothing of the line was left (ISS-0443). */
+export const tabRowClass = 'flex gap-1 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--color-line)]'
+export function tabClass(on: boolean) {
+  return cn(
+    'inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm transition-colors disabled:opacity-40',
+    on ? 'border-accent font-medium text-fg' : 'border-transparent text-fg-muted hover:text-fg',
+  )
+}
+
 /** Underline tabs for switching views on one page. */
 // K is inferred from `value` only (items are NoInfer): otherwise an items array
 // built with .map() widens K to string and a typed setState no longer fits onChange.
 export function Tabs<K extends string>({ items, value, onChange, className }: {
   items: TabItem<NoInfer<K>>[]; value: K; onChange: (k: NoInfer<K>) => void; className?: string
 }) {
-  // overflow-y-hidden: overflow-x-auto alone makes overflow-y auto too, and the
-  // tabs' -mb-px reaches 1px past the row's padding box, so every tab row showed
-  // a tiny vertical scrollbar (ISS-0305). That 1px was already clipped, so the
-  // active underline looks the same as before.
+  // overflow-y-hidden: overflow-x-auto alone makes overflow-y auto too, and a
+  // rounding pixel would show a tiny vertical scrollbar (ISS-0305).
   return (
-    <div role="tablist" className={cn('flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line', className)}>
+    <div role="tablist" className={cn(tabRowClass, className)}>
       {items.map((t) => {
         const on = t.key === value
         return (
@@ -162,10 +173,7 @@ export function Tabs<K extends string>({ items, value, onChange, className }: {
             aria-selected={on}
             disabled={t.disabled}
             onClick={() => onChange(t.key)}
-            className={cn(
-              '-mb-px inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm transition-colors disabled:opacity-40',
-              on ? 'border-accent font-medium text-fg' : 'border-transparent text-fg-muted hover:text-fg',
-            )}
+            className={tabClass(on)}
           >
             {t.label}
             {t.count !== undefined && (

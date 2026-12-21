@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
 import { displayTimeZone, formatAmount, formatDate } from '@/lib/utils'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, Badge, ClampText } from '@uniops/shell'
+import { PageTitle, SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, Badge, ClampText } from '@uniops/shell'
 
 /**
  * Payment Officer — the payment-execution half split out of AP Clerk
@@ -43,7 +43,7 @@ export default function PaymentOfficerDashboard() {
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold text-fg">Payment Officer Dashboard</h1>
+      <PageTitle>Payment Officer Dashboard</PageTitle>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard

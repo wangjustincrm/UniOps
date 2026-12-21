@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { AlertCircle } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ActionMessage, SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, Td, Tr, Button, Card, ClampText, TableScroll, LoadingState } from '@uniops/shell'
+import { PageTitle, PageDescription, ActionMessage, SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, Td, Tr, Button, Card, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { epmsApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -110,12 +110,12 @@ export default function ApprovalRouting() {
     <PortalPageLayout activeKey="portal:/admin/approval-routing">
       <div className="flex flex-col gap-5">
         <div>
-          <h1 className="text-lg font-semibold">Approval Routing</h1>
-          <p className="text-sm text-fg-muted">
+          <PageTitle>Approval Routing</PageTitle>
+          <PageDescription>
             Configure which post (GM or OPM) approves each department, that department's director,
             whether its supervisor layer is on, who approves payments spanning several departments,
             and the GM/OPM backup approvers.
-          </p>
+          </PageDescription>
         </div>
 
         <ApprovalRoutingBody />

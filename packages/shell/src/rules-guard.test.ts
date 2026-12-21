@@ -65,7 +65,16 @@ describe('rules-guard', () => {
     expect(rules('<h1 className="text-xl">PR</h1>', 'pages/pr/PrDetailPage.tsx')).toEqual(['UI-HDR-001'])
     expect(rules('<h1>Staff</h1>', 'pages/staff/StaffDetail.tsx')).toEqual(['UI-HDR-001'])
     expect(rules('<DetailHeader title="PR" />', 'pages/pr/PrDetailPage.tsx')).toEqual([])
-    expect(rules('<h1>PRs</h1>', 'pages/pr/PrListPage.tsx')).toEqual([])
+    expect(rules('<PageTitle>PR</PageTitle>', 'pages/pr/PrDetailPage.tsx')).toEqual(['UI-HDR-001'])
+    expect(rules('<PageTitle>PRs</PageTitle>', 'pages/pr/PrListPage.tsx')).toEqual([])
+  })
+
+  it('UI-TTL-001: a page title is the Shell PageTitle, without its own size (ISS-0443)', async () => {
+    const guard = await load()
+    const rules = (src: string) => (guard.frontendHits(src, 'pages/pr/PrListPage.tsx') as Hit[]).map((h) => h.rule)
+    expect(rules('<h1 className="text-xl">PRs</h1>')).toEqual(['UI-TTL-001'])
+    expect(rules('<PageTitle className="mt-2 text-xl">PRs</PageTitle>')).toEqual(['UI-TTL-001'])
+    expect(rules('<PageTitle className="mt-2">PRs</PageTitle>')).toEqual([])
   })
 
   it('NUM-001: a next-number function must call uniops_numbering.next_number', async () => {

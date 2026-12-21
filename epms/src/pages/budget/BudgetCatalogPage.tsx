@@ -13,7 +13,7 @@ import { CODE_HINT, CODE_PATTERN } from './catalogCode'
 import { useAuthStore } from '@/stores/auth.store'
 import { BUDGET_BASE } from '@/lib/api'
 import { FactorConfigPanel } from './FactorConfigPanel'
-import { useConfirmDialog, FormField } from '@uniops/shell'
+import { PageTitle, PageDescription, useConfirmDialog, FormField } from '@uniops/shell'
 
 import { Checkbox, FileInput, MenuItem, Modal, Textarea, Badge, Card, cardClass } from '@uniops/shell'
 const WRITE_ROLES = new Set(['system_admin', 'finance_manager', 'finance_bp'])
@@ -84,10 +84,10 @@ export default function BudgetCatalogPage() {
       {/* Header */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Budget Account Catalog</h1>
-          <p className="text-sm text-fg-muted mt-0.5">
+          <PageTitle>Budget Account Catalog</PageTitle>
+          <PageDescription>
             Shared L1/L2 account template — applies to all Cost Centers
-          </p>
+          </PageDescription>
         </div>
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-2 text-sm text-fg-secondary">

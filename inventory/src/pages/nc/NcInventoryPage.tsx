@@ -8,7 +8,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, BookOpen, Coins, Package, Search, X } from 'lucide-react'
-import { Badge, Button, Input, Select, Tabs } from '@uniops/shell'
+import { PageTitle, PageDescription, Badge, Button, Input, Select, Tabs } from '@uniops/shell'
 import { displayTimeZone, formatDate } from '@/lib/utils'
 import { formatDateTimeToronto, relativeAge, todayToronto } from '@/lib/time'
 import { MATERIAL_CLASSES, WAREHOUSE_CLASSES, ncApi, type NcMeta } from './ncApi'
@@ -106,8 +106,8 @@ export default function NcInventoryPage() {
     <div className="flex flex-col gap-4">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-fg">NC Inventory</h1>
-          <p className="text-xs text-fg-muted">{TABS.find((t) => t.key === tab)?.hint}</p>
+          <PageTitle>NC Inventory</PageTitle>
+          <PageDescription>{TABS.find((t) => t.key === tab)?.hint}</PageDescription>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">

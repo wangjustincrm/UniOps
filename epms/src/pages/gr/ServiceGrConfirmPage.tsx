@@ -2,7 +2,7 @@ import { useState, useRef } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import { NotFoundState } from '@/components/shared/NotFoundState'
-import { ChoiceCard, FileInput, Input, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Card } from '@uniops/shell'
+import { PageTitle, PageDescription, ChoiceCard, FileInput, Input, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Card } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, CheckCircle2, AlertTriangle, Upload, X, FileText } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -161,11 +161,11 @@ export default function ServiceGrConfirmPage() {
         <div>
           <div className="flex items-center gap-2">
             <CheckCircle2 className="h-5 w-5 text-primary-600" />
-            <h1 className="text-2xl font-semibold text-fg">Confirm Service Completion</h1>
+            <PageTitle>Confirm Service Completion</PageTitle>
           </div>
-          <p className="mt-1 text-sm text-fg-muted">
+          <PageDescription>
             {gr.number} · {gr.po_number} · {gr.vendor_name}
-          </p>
+          </PageDescription>
         </div>
       </div>
 

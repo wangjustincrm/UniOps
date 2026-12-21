@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { FreightPaCreate } from './FreightPaCreate'
 import { DirectPaCreate } from './DirectPaCreate'
-import { Checkbox, ChoiceCard, FileInput, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Badge, Card, errorText } from '@uniops/shell'
+import { PageTitle, PageDescription, Checkbox, ChoiceCard, FileInput, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Badge, Card, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, AlertTriangle, CreditCard, Info, Package, FileText, CircleDot, Upload, X } from 'lucide-react'
@@ -1028,10 +1028,10 @@ function PoPaCreate() {
           <ArrowLeft className="h-5 w-5" />
         </Button>
         <div>
-          <h1 className="text-2xl font-semibold text-fg">New Payment Application</h1>
-          <p className="text-sm text-fg-muted mt-0.5">
+          <PageTitle>New Payment Application</PageTitle>
+          <PageDescription>
             {isAgreementMode ? 'Create a payment request against an agreement' : 'Create a payment request linked to a PO'}
-          </p>
+          </PageDescription>
         </div>
       </div>
 

@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
 import { displayTimeZone, formatAmount, formatDate, todayISO } from '@/lib/utils'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, Badge, ClampText } from '@uniops/shell'
+import { PageTitle, SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, Badge, ClampText } from '@uniops/shell'
 
 function PaTypeBadge({ type }: { type: string }) {
   return type === 'prepayment' ? (
@@ -36,7 +36,7 @@ export default function FinanceBpDashboard() {
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold text-fg">Finance BP Dashboard</h1>
+      <PageTitle>Finance BP Dashboard</PageTitle>
 
       {/* Stats bar */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

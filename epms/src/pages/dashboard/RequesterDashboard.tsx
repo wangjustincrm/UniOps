@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom'
-import { cardClass } from '@uniops/shell'
+import { PageTitle, cardClass } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { TaskInbox } from '@/components/dashboard/TaskInbox'
@@ -79,7 +79,7 @@ export default function RequesterDashboard() {
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold text-fg">Dashboard</h1>
+      <PageTitle>Dashboard</PageTitle>
 
       {/* Stats bar */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

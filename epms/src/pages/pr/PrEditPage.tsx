@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useParams, Link } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { useReplaceTab, Alert, Checkbox, Select, Textarea, MenuItem, Badge, Card, usePickerKeys, errorText } from '@uniops/shell'
+import { PageTitle, PageDescription, useReplaceTab, Alert, Checkbox, Select, Textarea, MenuItem, Badge, Card, usePickerKeys, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, X, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -419,8 +419,8 @@ export default function PrEditPage() {
           </Button>
         </Link>
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Edit PR</h1>
-          <p className="text-sm text-fg-muted">{pr.number} — Type {pr.type}: {TYPE_LABELS[pr.type]}</p>
+          <PageTitle>Edit PR</PageTitle>
+          <PageDescription>{pr.number} — Type {pr.type}: {TYPE_LABELS[pr.type]}</PageDescription>
         </div>
       </div>
       {arrivalNotice && <Alert tone="danger">{arrivalNotice}</Alert>}

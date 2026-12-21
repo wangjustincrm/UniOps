@@ -7,7 +7,7 @@ import type { VendorCredit } from '@/services/vendorCredits'
 import { useAuthStore } from '@/stores/auth.store'
 import { canApproveVendorCredit } from '@/lib/documentActions'
 import { formatAmount, formatDate } from '@/lib/utils'
-import { Alert, Button, Modal, Pagination, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useSort, Badge, ClampText, TableActions, TableScroll, errorText } from '@uniops/shell'
+import { PageTitle, PageDescription, Alert, Button, Modal, Pagination, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useSort, Badge, ClampText, TableActions, TableScroll, errorText } from '@uniops/shell'
 
 type CreditSortKey =
   | 'credit_number' | 'vendor_name' | 'vendor_credit_number' | 'credit_date'
@@ -78,10 +78,10 @@ export function VendorCreditsPage() {
     <div>
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold text-fg">Vendor Credits</h1>
-          <p className="mt-1 text-sm text-fg-muted">
+          <PageTitle>Vendor Credits</PageTitle>
+          <PageDescription>
             Credit notes received from vendors. Approved credits are netted off the next payment to that vendor.
-          </p>
+          </PageDescription>
         </div>
         <Button size="md" onClick={() => setShowManual(true)}
                 title="For a credit the vendor confirmed by email but will not issue a credit note for"

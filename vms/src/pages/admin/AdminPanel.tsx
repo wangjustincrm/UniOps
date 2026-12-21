@@ -18,7 +18,7 @@ import NotificationContactsPage from '@/pages/admin/NotificationContactsPage'
 import HealthQuestionsPage from '@/pages/admin/HealthQuestionsPage'
 import BadgeTemplatesPage from '@/pages/admin/BadgeTemplatesPage'
 import EmailSettingsPage from '@/pages/admin/EmailSettingsPage'
-import { Tabs } from '@uniops/shell'
+import { PageTitle, PageDescription, Tabs } from '@uniops/shell'
 
 type Tab = 'zones' | 'notifications' | 'email' | 'health' | 'badges'
 
@@ -61,10 +61,10 @@ export default function AdminPanel() {
 
   return (
     <div>
-      <h1 className="text-2xl font-semibold text-fg">VMS Admin</h1>
-      <p className="mt-1 text-sm text-fg-muted">
+      <PageTitle>VMS Admin</PageTitle>
+      <PageDescription>
         Zones, notification, email, questionnaire, and badge template configuration.
-      </p>
+      </PageDescription>
 
       {/* Tabs */}
       <Tabs<Tab>

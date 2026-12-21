@@ -12,7 +12,7 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CalendarClock, Download, RefreshCw } from 'lucide-react'
-import { Badge, Button, SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, TableScroll, Td, Tr, Card, cardClass, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { PageTitle, PageDescription, Badge, Button, SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, TableScroll, Td, Tr, Card, cardClass, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
 import { isApiError } from '@/lib/api'
 import { saveBlob } from '@/pages/forecast/forecastApi'
 import { cn, formatDate, formatDateTime, todayISO, toLocalDate } from '@/lib/utils'
@@ -117,11 +117,11 @@ export default function PurchaseSuggestionsPage() {
     <div className="flex flex-col gap-4 p-4">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-lg font-semibold text-fg">Purchase Suggestions</h1>
-          <p className="text-xs text-fg-muted">
+          <PageTitle>Purchase Suggestions</PageTitle>
+          <PageDescription>
             What to buy for the production plan currently in force, and when to order it.
             {run && <> Calculated {formatDateTime(run.created_at)} · {run.run_no}</>}
-          </p>
+          </PageDescription>
         </div>
         <div className="flex items-center gap-2">
           {runs.length > 1 && (

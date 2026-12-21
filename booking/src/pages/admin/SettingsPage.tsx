@@ -15,7 +15,7 @@ import { AlertCircle, Eye, EyeOff } from 'lucide-react'
 import { useAdminConfig, useAdminUpdateConfig } from '@/services/api'
 import type { BookingRules, SmtpSettings } from '@/lib/types'
 
-import { ActionMessage, Checkbox, FormField, Input, LoadingState, Select, Button, Card } from '@uniops/shell'
+import { PageTitle, ActionMessage, Checkbox, FormField, Input, LoadingState, Select, Button, Card } from '@uniops/shell'
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 // ── Rules card ────────────────────────────────────────────────────────────────
@@ -412,7 +412,7 @@ export default function SettingsPage() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         <div className="max-w-2xl space-y-6">
-          <h1 className="text-2xl font-semibold text-fg">Settings</h1>
+          <PageTitle>Settings</PageTitle>
           <RulesCard
             rules={rules}
             onSave={handleRulesSave}

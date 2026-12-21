@@ -17,7 +17,7 @@ import { formatDateTime } from '@/lib/utils'
 import { NcPurchaseSyncSection } from '../NcPurchaseSyncSection'
 import { ScheduleCard, type ScheduleEndpoint } from './ScheduleCard'
 
-import { Button, Input, Radio, Spinner, Tabs } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, Input, Radio, Spinner, Tabs } from '@uniops/shell'
 const FULL_CONFIRM = 'FULL RELOAD'
 
 type Tab = 'purchase' | 'jv' | 'mdm'
@@ -184,10 +184,10 @@ export function NcSyncSection() {
   return (
     <div>
       <div className="mb-6 border-b border-line-subtle pb-4">
-        <h2 className="text-lg font-semibold text-fg">NC Sync</h2>
-        <p className="mt-0.5 text-sm text-fg-muted">
+        <PageTitle>NC Sync</PageTitle>
+        <PageDescription>
           Import purchase orders, journal vouchers and master data from NC65 — on a schedule or on demand.
-        </p>
+        </PageDescription>
       </div>
 
       <Tabs className="mb-4" items={TABS.map((t) => ({ key: t.key, label: t.label }))} value={tab} onChange={setTab} />

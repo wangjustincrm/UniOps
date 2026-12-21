@@ -5,7 +5,7 @@ import {
   Upload, Search, AlertTriangle, CheckCircle2, Clock,
   X, FileText, ChevronDown, ChevronUp, ExternalLink, Plus, Trash2, UserPlus,
 } from 'lucide-react'
-import { Checkbox, Chip, ChipGroup, DropdownPortal, FileInput, Input, MenuItem, Modal, Radio, Select, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useAnchorRect, useSort, type BadgeTone, Card, ClampText, TableActions, TableScroll, Spinner } from '@uniops/shell'
+import { PageTitle, PageDescription, Checkbox, Chip, ChipGroup, DropdownPortal, FileInput, Input, MenuItem, Modal, Radio, Select, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useAnchorRect, useSort, type BadgeTone, Card, ClampText, TableActions, TableScroll, Spinner } from '@uniops/shell'
 import { parseInvoiceFile, type ParseFailureKind, type ParsedTotalCheck } from '@/lib/invoice-parser'
 import { EXPENSE_BASE } from '@/lib/api'
 import { Button } from '@/components/ui/button'
@@ -2067,13 +2067,13 @@ export default function InvoiceListPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Invoice Management</h1>
-          <p className="mt-1 text-sm text-fg-muted">
+          <PageTitle>Invoice Management</PageTitle>
+          <PageDescription>
             {unmatchedCount > 0
               ? `${unmatchedCount} invoice${unmatchedCount > 1 ? 's' : ''} awaiting PO match`
               : 'All invoices are matched'}
             {exceptionCount > 0 && ` · ${exceptionCount} exception${exceptionCount > 1 ? 's' : ''} require attention`}
-          </p>
+          </PageDescription>
         </div>
         {(canUpload || canCourier) && (
           <Button onClick={() => { setUploadForDirect(false); setShowUpload(true) }} className="gap-2">

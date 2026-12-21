@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Lock, Search, AlertCircle, CheckCircle2 } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Checkbox, Chip, Input, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useSortableRows, Card, LoadingState } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, Checkbox, Chip, Input, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useSortableRows, Card, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { epmsApi } from '@/lib/api'
 import { userResyncMessage } from '@/lib/routingResync'
@@ -145,10 +145,10 @@ export default function AccessControl() {
     <PortalPageLayout activeKey="portal:/admin/access-control">
       <div className="flex flex-col gap-5">
         <div>
-          <h1 className="text-lg font-semibold">Access Control</h1>
-          <p className="text-sm text-fg-muted">
+          <PageTitle>Access Control</PageTitle>
+          <PageDescription>
             Manage the role permission matrix and per-user role assignments across every module.
-          </p>
+          </PageDescription>
         </div>
 
         <Tabs items={[{ key: 'matrix', label: 'Permission Matrix' }, { key: 'users', label: 'User Roles' }]} value={tab} onChange={setTab} />
@@ -370,8 +370,10 @@ function FragmentGroup({ module, children }: { module: string; children: React.R
   return (
     <>
       <Tr>
-        <Td colSpan={999} className="sticky left-0 bg-surface-sunken text-xs font-semibold text-fg-muted">
-          {module.toUpperCase()}
+        {/* The cell is as wide as the table, so only the name inside it can stay
+            in view while the table scrolls sideways (ISS-0443). */}
+        <Td colSpan={999} className="bg-surface-sunken text-xs font-semibold text-fg-muted">
+          <span className="sticky left-3 inline-block">{module.toUpperCase()}</span>
         </Td>
       </Tr>
       {children}

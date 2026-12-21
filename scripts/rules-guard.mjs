@@ -74,6 +74,9 @@
  *   UI-HDR-001  A detail page (…Detail.tsx / …DetailPage.tsx) draws its header
  *               with DetailHeader / DocAction from @uniops/shell, not its own
  *               <h1>. (ISS-0340)
+ *   UI-TTL-001  A page title is <PageTitle> from @uniops/shell, so it has one
+ *               size in every module: no own <h1>, and no text size put on a
+ *               <PageTitle>. (ISS-0443, Cassie 21/12)
  *   UI-TAB-002  A create / edit form tab asks before it is closed with
  *               unsaved changes: every route in a module's src/app/routes.tsx
  *               whose path has a new / edit / create / book segment (or
@@ -113,6 +116,8 @@ export const EXCEPTIONS = {
   'finance-api/app/services/nc_sync.py:jv_number=JV-': 'NC import keeps the voucher number NC gave',
   'finance-api/app/crud/gl.py:source_doc_number=OPEN-': 'label of the opening entry (one per date), not a counter',
   'finance-api/app/crud/gl.py:source_doc_number=CLOSE-': 'label of the year-end close (one per year), not a counter',
+  // Page titles (21/12):
+  'portal/src/pages/ForcePasswordChangePage.tsx:<h1': 'heading of the small sign-in card, not a page title',
   // Table headers (08/12):
   'finance/src/pages/finance/BudgetActualBreakdown.tsx:Tr=border-b-2 bg-white/95 text-sm font-semibold text-fg backdrop-blur':
     'the totals row, kept in the sticky header on purpose (white, bold)',
@@ -440,7 +445,8 @@ export const RULES = {
   // prose such as "a Teams alert (for …)".
   'UI-DLG-001': /(?<![\w.$])(?:window\.)?(?:confirm|alert|prompt)\(/g,
   'UI-BTN-002': new RegExp(String.raw`<(?:Button|button)\b${TAG}>`, 'g'),
-  'UI-HDR-001': /<h1\b/g,
+  'UI-HDR-001': /<(?:h1|PageTitle)\b/g,
+  'UI-TTL-001': /<h1\b|<PageTitle\b[^>]*\btext-(?:xs|sm|base|lg|\d?xl)\b/g,
   // def _next_number / next_jv_number / _next_batch_number / _next_run_no …
   'NUM-001': /^([ \t]*)(?:async[ \t]+)?def[ \t]+(_?(?:next|new|gen|generate|make|alloc|allocate)_\w*?(?:number|_no))[ \t]*\(/gm,
 }
@@ -646,7 +652,12 @@ export function frontendHits(src, file, components = new Map()) {
   for (const h of headHits(src)) out.push({ rule: 'UI-TBL-003', ...h })
   if (/Detail(?:Page)?\.tsx$/.test(name)) {
     for (const m of src.matchAll(RULES['UI-HDR-001'])) {
-      out.push({ rule: 'UI-HDR-001', line: lineOf(src, m.index), text: '<h1>' })
+      out.push({ rule: 'UI-HDR-001', line: lineOf(src, m.index), text: m[0] })
+    }
+  } else if (!/packages[\\/]shell[\\/]/.test(file)) {
+    for (const m of src.matchAll(RULES['UI-TTL-001'])) {
+      const text = m[0].replace(/\s+/g, ' ')
+      out.push({ rule: 'UI-TTL-001', line: lineOf(src, m.index), text, fn: text })
     }
   }
   return out
@@ -766,7 +777,7 @@ export function check() {
 function main() {
   const hits = check()
   if (!hits.length) {
-    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-DLG-003, UI-DLG-004, UI-SHL-001, UI-BTN-002, UI-BTN-003, UI-BTN-004, UI-LDG-001, UI-PAG-001, UI-ERR-001, UI-ERR-002, UI-MSG-001, UI-TBL-003, UI-HDR-001, UI-TAB-002, NUM-001)')
+    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-DLG-003, UI-DLG-004, UI-SHL-001, UI-BTN-002, UI-BTN-003, UI-BTN-004, UI-LDG-001, UI-PAG-001, UI-ERR-001, UI-ERR-002, UI-MSG-001, UI-TBL-003, UI-HDR-001, UI-TTL-001, UI-TAB-002, NUM-001)')
     return 0
   }
   console.error('rules-guard: shared rules broken (see the header of scripts/rules-guard.mjs):\n')

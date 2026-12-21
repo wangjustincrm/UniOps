@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateActio
 import { createPortal } from 'react-dom'
 import { AlertCircle, ChevronDown } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Badge, Button, FormField, Input, MenuItem, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Card, ClampText, TableActions, TableScroll, LoadingState } from '@uniops/shell'
+import { PageTitle, PageDescription, Badge, Button, FormField, Input, MenuItem, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Card, ClampText, TableActions, TableScroll, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { epmsApi } from '@/lib/api'
 import { adminApi, type DelegationCreate, type DelegationOut, type DelegationUpdate } from '@/services/adminApi'
@@ -203,11 +203,11 @@ export default function ApprovalDelegation() {
     <PortalPageLayout activeKey="portal:/admin/approval-delegation">
       <div className="flex flex-col gap-5">
         <div>
-          <h1 className="text-lg font-semibold">Approval Delegation</h1>
-          <p className="text-sm text-fg-muted">
+          <PageTitle>Approval Delegation</PageTitle>
+          <PageDescription>
             Name a dated stand-in who can approve on someone's behalf. The delegate can act on the
             delegator's approval tasks for the selected date range; both retain the right to approve.
-          </p>
+          </PageDescription>
         </div>
 
         <ApprovalDelegationBody />

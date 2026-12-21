@@ -7,7 +7,7 @@ import { api } from '@/lib/api'
 import { ACTION, STATUS } from '@/lib/status'
 import { Pagination } from '@/components/ui/Pagination'
 import { StatusBadge } from '@/components/ui/badge'
-import { Button, ConfirmDialog, DropdownPortal, MenuItem, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useAnchorRect, useSort, Badge, type BadgeTone, Card, ClampText, TableScroll, errorText } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, ConfirmDialog, DropdownPortal, MenuItem, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useAnchorRect, useSort, Badge, type BadgeTone, Card, ClampText, TableScroll, errorText } from '@uniops/shell'
 
 type ExpenseSortKey = 'claim_number' | 'claim_type' | 'employee_name' | 'net_amount' | 'status' | 'date'
 
@@ -121,8 +121,8 @@ export default function ExpenseListPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Expense Claims</h1>
-          <p className="mt-0.5 text-sm text-fg-muted">Expense, mileage, travel and custom-form reimbursements</p>
+          <PageTitle>Expense Claims</PageTitle>
+          <PageDescription>Expense, mileage, travel and custom-form reimbursements</PageDescription>
         </div>
 
         {/* New claim dropdown */}

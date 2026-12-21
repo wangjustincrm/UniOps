@@ -10,6 +10,7 @@ import type { DocumentStatus } from '@/types'
 import { prService } from '@/services/pr'
 import { poService } from '@/services/po'
 import { paService } from '@/services/pa'
+import { PageTitle } from '@uniops/shell'
 
 function mapApprovals(
   items: NonNullable<ReturnType<typeof useDashboard>['data']>['pending_approvals'],
@@ -99,7 +100,7 @@ export default function ApproverDashboard() {
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold text-fg">Dashboard</h1>
+      <PageTitle>Dashboard</PageTitle>
 
       {/* Stats bar */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

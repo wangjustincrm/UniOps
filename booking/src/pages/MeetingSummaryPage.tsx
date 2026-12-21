@@ -5,7 +5,7 @@ import { cn, displayTimeZone, formatDate, todayISO } from '@/lib/utils'
 import { useDaySummary } from '@/services/api'
 import type { DaySummaryRoom, DaySummaryBooking } from '@/lib/types'
 
-import { Input, Button, Badge } from '@uniops/shell'
+import { PageTitle, Input, Button, Badge } from '@uniops/shell'
 // ── Date helpers ──────────────────────────────────────────────────────────────
 
 function addDays(iso: string, n: number): string {
@@ -225,7 +225,7 @@ export default function MeetingSummaryPage() {
       {/* ── Header bar ─────────────────────────────────────────────────────── */}
       <div className="no-print flex shrink-0 items-center gap-3 border-b border-line bg-surface px-4 py-3">
         <CalendarDays className="h-5 w-5 text-primary-700" />
-        <h1 className="text-base font-semibold text-fg">Meeting Summary</h1>
+        <PageTitle>Meeting Summary</PageTitle>
 
         <div className="mx-2 h-5 w-px bg-surface-strong" />
 

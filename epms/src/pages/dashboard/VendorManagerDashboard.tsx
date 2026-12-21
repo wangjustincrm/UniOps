@@ -3,7 +3,7 @@ import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
 import { formatDate } from '@/lib/utils'
 import { formatPaymentTerms } from '@/lib/paymentTerms'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, Badge, ClampText } from '@uniops/shell'
+import { PageTitle, SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, Badge, ClampText } from '@uniops/shell'
 
 export default function VendorManagerDashboard() {
   const { data } = useDashboard()
@@ -22,7 +22,7 @@ export default function VendorManagerDashboard() {
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold text-fg">Vendor Manager Dashboard</h1>
+      <PageTitle>Vendor Manager Dashboard</PageTitle>
 
       {/* Stats bar */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

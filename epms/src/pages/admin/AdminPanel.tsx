@@ -33,7 +33,7 @@ import { TEMPLATE_VARIABLE_DOCS } from '@/lib/email-template'
 import type { UserRole, Currency, CurrencyDef } from '@/types'
 import { CURRENCIES } from '@/types'
 
-import { LoadingState, ActionMessage, Checkbox, ChoiceCard, DropdownPortal, FileInput, MenuItem, Modal, Radio, Select, Switch, TBody, THead, Table, Td, Textarea, Th, Tr, useAnchorRect, Badge, Card, cardClass, useNoticeDialog, roleLabel, errorText } from '@uniops/shell'
+import { PageTitle, PageDescription, LoadingState, ActionMessage, Checkbox, ChoiceCard, DropdownPortal, FileInput, MenuItem, Modal, Radio, Select, Switch, TBody, THead, Table, Td, Textarea, Th, Tr, useAnchorRect, Badge, Card, cardClass, useNoticeDialog, roleLabel, errorText } from '@uniops/shell'
 // Roles that may only ever be held as ADDITIONAL roles (granted per-user via
 // identity's user_roles), never as a user's primary/base login role. Keep in
 // step with ApiUserRole in services/users.ts, which deliberately excludes them.
@@ -2213,8 +2213,8 @@ function AdminPanelContent() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold text-fg">Admin Panel</h1>
-        <p className="mt-1 text-sm text-fg-muted">System configuration and user management</p>
+        <PageTitle>Admin Panel</PageTitle>
+        <PageDescription>System configuration and user management</PageDescription>
       </div>
       <div className="flex gap-6 items-start">
         <nav className="w-56 shrink-0 rounded-xl bg-surface shadow-sm overflow-hidden">

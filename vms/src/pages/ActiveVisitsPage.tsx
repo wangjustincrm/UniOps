@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { UserCheck, Users } from 'lucide-react'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Button, Badge, Card, ClampText, TableScroll, useConfirmDialog } from '@uniops/shell'
+import { PageTitle, SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Button, Badge, Card, ClampText, TableScroll, useConfirmDialog } from '@uniops/shell'
 import { useActiveVisits, useAreaRules, useBatchCheckOut } from '@/services/api'
 import { AccessAreaBadge, OverdueBadge, accessAreaLabel, isVisitOverdue } from '@/components/StatusBadge'
 import { formatDateTime, timeAgo } from '@/lib/utils'
@@ -58,7 +58,7 @@ export default function ActiveVisitsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <UserCheck className="h-6 w-6 text-primary-600" />
-          <h1 className="text-2xl font-semibold text-fg">On-Site Now</h1>
+          <PageTitle>On-Site Now</PageTitle>
           {!isLoading && (
             <Badge variant="success">
               {items.length}

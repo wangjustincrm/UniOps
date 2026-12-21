@@ -17,7 +17,7 @@
 import { useState, type FormEvent } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Save, CheckCircle2, HelpCircle } from 'lucide-react'
-import { Button, Input, FormField, Badge, Pagination, SortTh, sortParams, useSort, type Sort, TBody, THead, Table, TableScroll, Td, Tr, cardClass, Spinner, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { PageTitle, Button, Input, FormField, Badge, Pagination, SortTh, sortParams, useSort, type Sort, TBody, THead, Table, TableScroll, Td, Tr, cardClass, Spinner, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
 import { isApiError } from '@/lib/api'
 import { cn, formatDate, todayISO, toLocalDate } from '@/lib/utils'
 import { MaterialPicker } from './MaterialPicker'
@@ -222,7 +222,7 @@ export default function ConsignmentStockPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-lg font-semibold text-fg">Consignment Stock</h1>
+      <PageTitle>Consignment Stock</PageTitle>
 
       {/* ── Entry form ─────────────────────────────────────────────────── */}
       {canWrite && (

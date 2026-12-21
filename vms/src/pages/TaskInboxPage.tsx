@@ -14,7 +14,7 @@ import { timeAgo } from '@/lib/utils'
 import { groupTasks } from '@/lib/groupTasks'
 import { vmsRoleLabel } from '@/lib/vmsRoles'
 
-import { Badge, Button, Card, cardClass } from '@uniops/shell'
+import { PageTitle, PageDescription, Badge, Button, Card, cardClass } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 function taskHref(docType: string, docId: string): string {
   if (docType === 'vms_train' || docType === 'vms_ppe') {
@@ -65,11 +65,11 @@ export default function TaskInboxPage() {
     <div>
       <div className="flex items-start justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Task Inbox</h1>
-          <p className="mt-1 text-sm text-fg-muted">
+          <PageTitle>Task Inbox</PageTitle>
+          <PageDescription>
             Visit approvals + training / PPE confirmations waiting on you.
             Same list as the Portal task inbox.
-          </p>
+          </PageDescription>
         </div>
       </div>
 

@@ -11,7 +11,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { RefreshCw, Sparkles, AlertTriangle, Download, PackageCheck } from 'lucide-react'
-import { Button, ConfirmDialog, FormField, Input, Select, MenuItem, Modal, Badge, Card, LoadingState, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { PageTitle, Button, ConfirmDialog, FormField, Input, Select, MenuItem, Modal, Badge, Card, LoadingState, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
 import { isApiError } from '@/lib/api'
 import { StatusBadge } from '@/components/StatusBadge'
 import { RunPicker, SetActiveButton } from './RunPicker'
@@ -535,7 +535,7 @@ export default function ProductionPlanPage() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-lg font-semibold text-fg">Production Plan</h1>
+        <PageTitle>Production Plan</PageTitle>
         {run && (
           <div className="flex items-center gap-2 text-sm text-fg-secondary">
             <span className="font-mono text-xs text-fg-muted">{run.run_no}</span>

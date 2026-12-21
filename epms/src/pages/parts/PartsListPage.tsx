@@ -16,7 +16,7 @@ import { importSummary, type ImportSummary } from '@/lib/partsImport'
 import { useUomCodes } from '@/hooks/useUoms'
 import { useAuthStore } from '@/stores/auth.store'
 import { useRolePermissions } from '@/hooks/useConfig'
-import { ActionMessage, Alert, errorText, FileInput, Radio, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Badge, ClampText, Pagination } from '@uniops/shell'
+import { PageTitle, PageDescription, ActionMessage, Alert, errorText, FileInput, Radio, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Badge, ClampText, Pagination } from '@uniops/shell'
 
 type PartSortKey =
   | 'code' | 'category' | 'name' | 'supplier' | 'supplier_part_no'
@@ -517,10 +517,10 @@ export default function PartsListPage() {
       {/* Page header */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Parts Catalog</h1>
-          <p className="mt-0.5 text-sm text-fg-muted">
+          <PageTitle>Parts Catalog</PageTitle>
+          <PageDescription>
             {totalAll} total parts
-          </p>
+          </PageDescription>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <Button variant="secondary" size="sm" onClick={handleExport}>

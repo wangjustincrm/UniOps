@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Download, PackageSearch, Search } from 'lucide-react'
-import { ChipGroup, Input, Select, SortTh, TBody, THead, Table, Td, Tr, sortParams, useSort, Card } from '@uniops/shell'
+import { PageTitle, PageDescription, ChipGroup, Input, Select, SortTh, TBody, THead, Table, Td, Tr, sortParams, useSort, Card } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Pagination } from '@/components/ui/Pagination'
 import { cn, formatDate, todayISO, toLocalDate } from '@/lib/utils'
@@ -137,11 +137,11 @@ export default function ReceivingReportPage() {
       {/* Page header */}
       <div className="flex flex-wrap items-start justify-between gap-3 shrink-0">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Receiving Report</h1>
-          <p className="mt-1 text-sm text-fg-muted">
+          <PageTitle>Receiving Report</PageTitle>
+          <PageDescription>
             Every physical line received, with the days each order took to arrive.
             Service confirmations and ERP-imported orders are excluded.
-          </p>
+          </PageDescription>
         </div>
         <Button onClick={handleExport} disabled={exporting || total === 0} loading={exporting}
           icon={<Download className="h-4 w-4" />} className="gap-2">

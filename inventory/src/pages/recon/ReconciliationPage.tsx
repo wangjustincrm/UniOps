@@ -10,7 +10,7 @@ import { useEffect, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { Download, Search, X } from 'lucide-react'
-import { Button, Checkbox, Chip, ChoiceCard, Input, Select, SortTh, TBody, THead, Table, Th, Tr, nextSort, type Sort, Card, SkeletonRow, Pagination } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, Checkbox, Chip, ChoiceCard, Input, Select, SortTh, TBody, THead, Table, Th, Tr, nextSort, type Sort, Card, SkeletonRow, Pagination } from '@uniops/shell'
 import { cn, formatDate } from '@/lib/utils'
 import { formatMoney, formatQty } from '@/lib/number'
 import { previousMonthEnd, todayToronto } from '@/lib/time'
@@ -192,10 +192,10 @@ export default function ReconciliationPage() {
     <div className="flex flex-col gap-4">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-fg">Reconciliation</h1>
-          <p className="text-xs text-fg-muted">
+          <PageTitle>Reconciliation</PageTitle>
+          <PageDescription>
             WMS vs NC stock (IC) vs NC cost (IA) vs NC general ledger (GL), with each difference attributed to a cause
-          </p>
+          </PageDescription>
         </div>
         <Button variant="secondary" size="md" type="button" onClick={onExport} disabled={exporting || !data} loading={exporting} icon={<Download aria-hidden className="h-4 w-4" />}
          >

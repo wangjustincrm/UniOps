@@ -11,7 +11,7 @@ import type { TaskType } from '@/lib/taskTypes'
 import type { ApiTask } from '@/services/tasks'
 import { groupTasks } from '@/lib/groupTasks'
 
-import { Segmented, Select, Badge, Card, EmptyState } from '@uniops/shell'
+import { PageTitle, PageDescription, Segmented, Select, Badge, Card, EmptyState } from '@uniops/shell'
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 type TabValue = 'all' | 'urgent' | 'normal' | 'completed'
@@ -307,8 +307,8 @@ export default function TaskInboxPage() {
       {/* ── Header ── */}
       <div className="mb-6 flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Task Inbox</h1>
-          <p className="mt-1 text-sm text-fg-muted">Your pending actions</p>
+          <PageTitle>Task Inbox</PageTitle>
+          <PageDescription>Your pending actions</PageDescription>
         </div>
         <Button
           variant="ghost"

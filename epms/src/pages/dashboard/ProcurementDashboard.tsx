@@ -4,7 +4,7 @@ import { useDashboard } from '@/hooks/useDashboard'
 import { useRolePermissions } from '@/hooks/useConfig'
 import { useAuthStore } from '@/stores/auth.store'
 import { formatAmount } from '@/lib/utils'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, cardClass, ClampText } from '@uniops/shell'
+import { PageTitle, SortTh, useSortableRows, TBody, THead, Table, Td, Tr, cardClass, ClampText } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 // Same status words and colours as the Purchase Orders list (ISS-0307: this
 // table showed the raw lowercase status).
@@ -29,7 +29,7 @@ export default function ProcurementDashboard() {
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold text-fg">Procurement Dashboard</h1>
+      <PageTitle>Procurement Dashboard</PageTitle>
 
       {/* Stats bar */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

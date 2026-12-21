@@ -3,7 +3,7 @@ import { StatCard } from '@/components/dashboard/StatCard'
 import { BudgetOverview } from '@/components/dashboard/BudgetOverview'
 import { useDashboard } from '@/hooks/useDashboard'
 import { formatAmount, formatDate } from '@/lib/utils'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, ClampText } from '@uniops/shell'
+import { PageTitle, SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, ClampText } from '@uniops/shell'
 // Same status words and colours as the Payment Applications list (ISS-0307:
 // this table showed the raw status, "in review").
 import { StatusBadge, statusLabel } from '@/components/ui/badge'
@@ -25,7 +25,7 @@ export default function FinanceManagerDashboard() {
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold text-fg">Finance Manager Dashboard</h1>
+      <PageTitle>Finance Manager Dashboard</PageTitle>
 
       {/* Stats bar */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

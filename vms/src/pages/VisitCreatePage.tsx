@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useReplaceTab, FormField, Input, Section, Select, Textarea, Button, Card, cardClass } from '@uniops/shell'
+import { PageTitle, PageDescription, useReplaceTab, FormField, Input, Section, Select, Textarea, Button, Card, cardClass } from '@uniops/shell'
 import { vmsRoutes } from '@/app/routes'
 import { AlertCircle } from 'lucide-react'
 import { VisitorSearch } from '@/components/VisitorSearch'
@@ -203,10 +203,10 @@ export default function VisitCreatePage() {
 
   return (
     <div className="max-w-3xl">
-      <h1 className="text-2xl font-semibold text-fg">New Visit</h1>
-      <p className="mt-1 text-sm text-fg-muted">
+      <PageTitle>New Visit</PageTitle>
+      <PageDescription>
         Pre-register a visitor — you'll print the badge (and check them in) when they arrive.
-      </p>
+      </PageDescription>
 
       <form onSubmit={submit} className={cn(cardClass({ inset: true }), 'mt-6 space-y-6 p-5')}>
         {/* Visitor — primary + companions (each gets their own badge at print time) */}

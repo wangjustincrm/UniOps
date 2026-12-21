@@ -5,7 +5,7 @@ import { useRolePermissions } from '@/hooks/useConfig'
 import { mayReceiveGoods } from '@/lib/documentActions'
 import { useAuthStore } from '@/stores/auth.store'
 import { displayTimeZone, formatDate } from '@/lib/utils'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, ClampText } from '@uniops/shell'
+import { PageTitle, SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, ClampText } from '@uniops/shell'
 
 const GR_STATUS_TONE: Record<string, BadgeTone> = {
   pending_ack:        'warning',
@@ -55,7 +55,7 @@ export default function WarehouseDashboard() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold text-fg">Warehouse Dashboard</h1>
+        <PageTitle>Warehouse Dashboard</PageTitle>
         {canReceive && (
           <Link to="/gr/new" className="rounded-lg bg-accent-fill px-4 py-2 text-sm font-semibold text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors">
             + New GR

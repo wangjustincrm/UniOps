@@ -12,7 +12,7 @@ import { useConfig, useRolePermissions } from '@/hooks/useConfig'
 import { useAuthStore } from '@/stores/auth.store'
 import { dateRangeParams, visibleReports, type ReportKey } from '@/lib/reportCentre'
 
-import { Checkbox, Input, Select, Card } from '@uniops/shell'
+import { PageTitle, PageDescription, Checkbox, Input, Select, Card } from '@uniops/shell'
 // ─── Shared filter state types ────────────────────────────────────────────────
 
 interface DateRange { date_from: string; date_to: string }
@@ -435,8 +435,8 @@ export default function ReportCentrePage() {
   return (
     <div className="flex flex-col gap-6 max-w-5xl">
       <div>
-        <h1 className="text-xl font-semibold text-fg">Report Centre</h1>
-        <p className="text-sm text-fg-muted mt-1">Export data as CSV for each module. Apply filters to narrow the export scope. Each file contains the records you can open in EPMS.</p>
+        <PageTitle>Report Centre</PageTitle>
+        <PageDescription>Export data as CSV for each module. Apply filters to narrow the export scope. Each file contains the records you can open in EPMS.</PageDescription>
       </div>
 
       <div className={cn('grid gap-5', 'grid-cols-1 lg:grid-cols-2')}>

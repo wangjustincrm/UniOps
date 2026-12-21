@@ -24,7 +24,7 @@ import { AlertTriangle, RefreshCw, Warehouse } from 'lucide-react'
 import { mrpApi } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
 
-import { Input, Button, Card } from '@uniops/shell'
+import { PageTitle, PageDescription, Input, Button, Card } from '@uniops/shell'
 
 const INTERVAL_KEY = 'wms_sync_interval_minutes'
 const MAX_INTERVAL_MINUTES = 1440
@@ -46,8 +46,8 @@ export interface WmsSyncStatus {
 function SectionHeader({ title, description }: { title: string; description: string }) {
   return (
     <div className="mb-6 border-b border-line-subtle pb-4">
-      <h2 className="text-lg font-semibold text-fg">{title}</h2>
-      <p className="mt-0.5 text-sm text-fg-muted">{description}</p>
+      <PageTitle>{title}</PageTitle>
+      <PageDescription>{description}</PageDescription>
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
-import { useReplaceTab, FileInput, Input, Radio, TBody, THead, Table, Td, Textarea, Th, Tr, MenuItem, Card, FormField } from '@uniops/shell'
+import { PageTitle, PageDescription, useReplaceTab, FileInput, Input, Radio, TBody, THead, Table, Td, Textarea, Th, Tr, MenuItem, Card, FormField } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, AlertTriangle, CheckCircle2, Package, Paperclip, X, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -303,16 +303,16 @@ export default function GrCreatePage() {
           <ArrowLeft className="h-5 w-5" />
         </Link>
         <div>
-          <h1 className="text-2xl font-semibold text-fg">
+          <PageTitle>
             {selectedPo?.type === 4 ? 'Service Confirmation' : selectedPo?.type === 6 ? 'Project Completion' : 'New Goods Receipt'}
-          </h1>
-          <p className="mt-1 text-sm text-fg-muted">
+          </PageTitle>
+          <PageDescription>
             {selectedPo?.type === 4
               ? 'Confirm service completion against an approved Purchase Order'
               : selectedPo?.type === 6
                 ? 'Confirm project completion against an approved Purchase Order'
                 : 'Record received goods against an issued Purchase Order'}
-          </p>
+          </PageDescription>
         </div>
       </div>
 

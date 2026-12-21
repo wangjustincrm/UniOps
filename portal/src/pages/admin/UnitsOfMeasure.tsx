@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Pencil, Trash2 } from 'lucide-react'
-import { Button, Input, Modal as ShellModal, Select, SortTh, Switch, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, Input, Modal as ShellModal, Select, SortTh, Switch, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { mdmApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useConfirmDialog } from '@uniops/shell'
@@ -20,8 +20,8 @@ interface ApiUom {
 function SectionHeader({ title, description }: { title: string; description: string }) {
   return (
     <div className="mb-6 border-b border-line-subtle pb-4">
-      <h2 className="text-lg font-semibold text-fg">{title}</h2>
-      <p className="mt-0.5 text-sm text-fg-muted">{description}</p>
+      <PageTitle>{title}</PageTitle>
+      <PageDescription>{description}</PageDescription>
     </div>
   )
 }

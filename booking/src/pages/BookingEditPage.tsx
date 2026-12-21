@@ -40,7 +40,7 @@ import { AttendeePicker } from '@/components/AttendeePicker'
 import { SuggestionPanel } from '@/components/SuggestionPanel'
 import { useBookingAuth } from '@/store/auth'
 
-import { Button, FormField, Input, LoadingState, Section, Select, Spinner, Textarea, cardClass, useTabSaved } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, FormField, Input, LoadingState, Section, Select, Spinner, Textarea, cardClass, useTabSaved } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 // ── Time helpers ──────────────────────────────────────────────────────────────
 
@@ -408,12 +408,12 @@ export default function BookingEditPage() {
 
         {/* Page title */}
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Edit Booking</h1>
-          <p className="mt-1 text-sm text-fg-muted">
+          <PageTitle>Edit Booking</PageTitle>
+          <PageDescription>
             {isSeries
               ? 'Update details for your recurring series.'
               : 'Update details, time, or room. Attendees will receive an updated invite.'}
-          </p>
+          </PageDescription>
         </div>
 
         {/* Series mode banner */}

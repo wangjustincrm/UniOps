@@ -3,7 +3,7 @@ import { Truck } from 'lucide-react'
 import { useFreightAccess } from '@/hooks/useFreight'
 import { ShipmentsTab } from './ShipmentsTab'
 import { CarriersTab } from './CarriersTab'
-import { Tabs, LoadingState } from '@uniops/shell'
+import { PageTitle, PageDescription, Tabs, LoadingState } from '@uniops/shell'
 
 type TabKey = 'shipments' | 'carriers'
 
@@ -47,10 +47,10 @@ export default function FreightPage() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold text-fg">Freight</h1>
-        <p className="text-sm text-fg-muted mt-0.5">
+        <PageTitle>Freight</PageTitle>
+        <PageDescription>
           Register courier shipments and maintain carriers — courier invoices are uploaded and matched on the Invoices page, and paid from the PA page
-        </p>
+        </PageDescription>
       </div>
 
       {tabs.length > 1 && (

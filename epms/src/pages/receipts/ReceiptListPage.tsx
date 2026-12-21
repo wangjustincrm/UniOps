@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Search, Receipt, Plus, CheckCircle2, XCircle, Trash2, Paperclip, AlertTriangle, ExternalLink } from 'lucide-react'
-import { ChipGroup, Input, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, type Sort, useSort, Badge, Card, buttonVariants, ClampText, errorText } from '@uniops/shell'
+import { PageTitle, PageDescription, ChipGroup, Input, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, type Sort, useSort, Badge, Card, buttonVariants, ClampText, errorText } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { StatusBadge, statusLabel } from '@/components/ui/badge'
 import { Pagination } from '@/components/ui/Pagination'
@@ -140,10 +140,10 @@ export default function ReceiptListPage() {
       {/* Page header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Agreement Receipts</h1>
-          <p className="mt-1 text-sm text-fg-muted">
+          <PageTitle>Agreement Receipts</PageTitle>
+          <PageDescription>
             Counter slips, delivery notes, and service sign-offs recorded against house-account agreements
-          </p>
+          </PageDescription>
         </div>
         {canRecordReceipt && (
           <Link to="/receipts/new">

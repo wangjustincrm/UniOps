@@ -9,7 +9,7 @@
  * Banner warns that resend duplicates emails for already-sent logs.
  */
 import { useState } from 'react'
-import { SortTh, useSort, sortParams, Input, LoadingState, Pagination, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
+import { PageTitle, SortTh, useSort, sortParams, Input, LoadingState, Pagination, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
 import {
   AlertCircle,
   X as XIcon,
@@ -150,7 +150,7 @@ export default function NotificationsPage() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-4">
         {/* Header */}
-        <h1 className="text-2xl font-semibold text-fg">Notification Log</h1>
+        <PageTitle>Notification Log</PageTitle>
 
         {/* Resend warning banner */}
         {showWarning && (

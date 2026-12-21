@@ -4,7 +4,7 @@ import { Check } from 'lucide-react'
 import { api } from '@/lib/api'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 
-import { ActionMessage, Input, Button, LoadingState, FormField } from '@uniops/shell'
+import { PageTitle, PageDescription, ActionMessage, Input, Button, LoadingState, FormField } from '@uniops/shell'
 interface Policy {
   id: string
   hst_rate: number
@@ -92,10 +92,10 @@ export default function ExpenseConfigPage() {
   return (
     <form onSubmit={handleSave} className="flex flex-col gap-8 max-w-lg">
       <div>
-        <h1 className="text-2xl font-semibold text-fg">Expense Configuration</h1>
-        <p className="mt-0.5 text-sm text-fg-muted">
+        <PageTitle>Expense Configuration</PageTitle>
+        <PageDescription>
           Rates and limits applied to all expense claims. Changes take effect immediately on new submissions.
-        </p>
+        </PageDescription>
       </div>
 
       {/* Tax */}

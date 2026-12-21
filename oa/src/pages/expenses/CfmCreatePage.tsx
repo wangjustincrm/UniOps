@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { BackLink } from '@/components/BackLink'
-import { useReplaceTab, Button, Input, Select, Textarea, Card, LoadingState } from '@uniops/shell'
+import { PageTitle, PageDescription, useReplaceTab, Button, Input, Select, Textarea, Card, LoadingState } from '@uniops/shell'
 import { oaRoutes } from '@/app/routes'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft } from 'lucide-react'
@@ -159,10 +159,10 @@ export default function CfmCreatePage({ editClaimId }: EditableFormProps = {}) {
         <BackLink to="/expenses" className="inline-flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg-secondary mb-4">
           <ArrowLeft className="h-4 w-4" />Back to Expenses
         </BackLink>
-        <h1 className="text-2xl font-semibold text-fg">
+        <PageTitle>
           {editing ? `Edit ${editing.claim_number}` : form.name}
-        </h1>
-        <p className="mt-0.5 text-sm text-fg-muted font-mono">CFM_{form.code}</p>
+        </PageTitle>
+        <PageDescription className="font-mono">CFM_{form.code}</PageDescription>
         {form.description && (
           <p className="mt-2 whitespace-pre-line text-sm text-fg-secondary">{form.description}</p>
         )}

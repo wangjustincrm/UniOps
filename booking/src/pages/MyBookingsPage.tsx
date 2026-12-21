@@ -22,7 +22,7 @@ import {
   Pencil,
   X as XIcon,
 } from 'lucide-react'
-import { Button, LoadingState, Modal, Pagination, SortTh, TableMessage, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, type Sort, useSort, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { PageTitle, Button, LoadingState, Modal, Pagination, SortTh, TableMessage, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, type Sort, useSort, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { formatDate, formatTime } from '@/lib/utils'
 import { useMyBookingsPaged, useCancelBooking } from '@/services/api'
 import type { BookingOut } from '@/lib/types'
@@ -295,7 +295,7 @@ export default function MyBookingsPage() {
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
       <div className="max-w-5xl space-y-4">
         {/* Header */}
-        <h1 className="text-2xl font-semibold text-fg">My Bookings</h1>
+        <PageTitle>My Bookings</PageTitle>
 
         {/* Success note */}
         {successNote && (

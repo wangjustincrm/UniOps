@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Segmented, Select, Badge, type BadgeTone, EmptyState } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, Segmented, Select, Badge, type BadgeTone, EmptyState } from '@uniops/shell'
 import {
   CheckCircle2, Clock, AlertTriangle, ArrowRight,
   Inbox, Receipt, RotateCcw, Banknote, RefreshCw, ChevronDown, ChevronRight,
@@ -268,8 +268,8 @@ export default function TaskListPage() {
       {/* Header */}
       <div className="mb-6 flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Task Inbox</h1>
-          <p className="mt-1 text-sm text-fg-muted">All pending OA actions</p>
+          <PageTitle>Task Inbox</PageTitle>
+          <PageDescription>All pending OA actions</PageDescription>
         </div>
         <Button
           variant="ghost"

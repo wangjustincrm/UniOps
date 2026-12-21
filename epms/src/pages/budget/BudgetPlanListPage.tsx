@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Plus, Save, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge, statusLabel } from '@/components/ui/badge'
-import { Checkbox, Modal, Select, SortTh, TBody, THead, Table, TableMessage, TableScroll, Td, Textarea, Th, Tr, useSortableRows, Badge, Card } from '@uniops/shell'
+import { PageTitle, PageDescription, Checkbox, Modal, Select, SortTh, TBody, THead, Table, TableMessage, TableScroll, Td, Textarea, Th, Tr, useSortableRows, Badge, Card } from '@uniops/shell'
 import { cn, formatDate, todayISO } from '@/lib/utils'
 import { usePlans, useCreatePlan, useDeletePlan, useAvailableFiscalYears } from '@/hooks/useBudget'
 import { useCostCenters } from '@/hooks/useCostCenters'
@@ -100,10 +100,10 @@ export default function BudgetPlanListPage() {
       {/* Header */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Budget Plans</h1>
-          <p className="text-sm text-fg-muted mt-0.5">
+          <PageTitle>Budget Plans</PageTitle>
+          <PageDescription>
             Annual budget plans per Cost Center · Fiscal Year
-          </p>
+          </PageDescription>
         </div>
         {canCreate && (
           <Button onClick={() => setShowCreate(true)}>

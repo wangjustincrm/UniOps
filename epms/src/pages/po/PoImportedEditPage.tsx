@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { useReplaceTab, Checkbox, Select, Textarea } from '@uniops/shell'
+import { PageTitle, PageDescription, useReplaceTab, Checkbox, Select, Textarea } from '@uniops/shell'
 import { ArrowLeft } from 'lucide-react'
 import { epmsRoutes } from '@/app/routes'
 import { Button } from '@/components/ui/button'
@@ -317,12 +317,12 @@ export default function PoImportedEditPage() {
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to PO
         </BackLink>
-        <h1 className="mt-2 text-xl font-semibold text-fg">
+        <PageTitle className="mt-2">
           Edit Details — {po.number}
-        </h1>
-        <p className="text-sm text-fg-muted">
+        </PageTitle>
+        <PageDescription>
           Imported from NC. Vendor, currency and line quantities/prices are read-only.
-        </p>
+        </PageDescription>
       </div>
 
       {error && (

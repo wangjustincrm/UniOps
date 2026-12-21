@@ -24,7 +24,7 @@ import { useCostCenters } from '@/hooks/useCostCenters'
 import type { ApiAccountSummary, ApiMonthlyAccountSummary } from '@/services/budget'
 import { downloadFinanceFile } from '@/lib/api'
 
-import { Button, Checkbox, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Badge } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, Checkbox, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Badge } from '@uniops/shell'
 /** The plant's calendar year (company time zone), read when used. */
 const currentYear = () => Number(todayISO().slice(0, 4))
 
@@ -215,8 +215,8 @@ export default function BudgetDashboard() {
       {/* Header */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Budget Dashboard</h1>
-          <p className="text-sm text-fg-muted mt-0.5">
+          <PageTitle>Budget Dashboard</PageTitle>
+          <PageDescription>
             Plan vs Actual · FY {fiscalYear}
             {scopeLabel && (
               <Badge variant="accent" className="ml-2">
@@ -224,7 +224,7 @@ export default function BudgetDashboard() {
                 {scopeLabel}
               </Badge>
             )}
-          </p>
+          </PageDescription>
           {!scopeLoading && !scopeError && scope && !scope.full_access && scope.cost_centers.length === 0 && (
             <p className="text-sm text-warning-fg mt-1">
               No budget is visible for your account. Contact your administrator if this is unexpected.

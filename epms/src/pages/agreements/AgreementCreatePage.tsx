@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useReplaceTab, FileInput, Select, Textarea, MenuItem, Badge, errorText } from '@uniops/shell'
+import { PageTitle, useReplaceTab, FileInput, Select, Textarea, MenuItem, Badge, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, Search, Upload, X, Paperclip, Check } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
@@ -291,7 +291,7 @@ export default function AgreementCreatePage() {
             <ArrowLeft className="h-4 w-4" />
           </Button>
         </Link>
-        <h1 className="text-2xl font-semibold text-fg">New Agreement</h1>
+        <PageTitle>New Agreement</PageTitle>
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

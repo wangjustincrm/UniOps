@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { BackLink } from '@/components/BackLink'
-import { Button, DisclosureButton, FileInput, Input, Segmented, Select, Textarea, useReplaceTab, Badge, Card } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, DisclosureButton, FileInput, Input, Segmented, Select, Textarea, useReplaceTab, Badge, Card } from '@uniops/shell'
 import { oaRoutes } from '@/app/routes'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { Plus, Trash2, AlertTriangle, ArrowLeft, Paperclip, Upload, X } from 'lucide-react'
@@ -770,10 +770,10 @@ export default function TrvCreatePage({ editClaimId }: EditableFormProps = {}) {
         <BackLink to="/expenses" className="inline-flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg-secondary mb-4">
           <ArrowLeft className="h-4 w-4" />Back to Expenses
         </BackLink>
-        <h1 className="text-2xl font-semibold text-fg">
+        <PageTitle>
           {editing ? `Edit ${editing.claim_number}` : 'Travel Expense Claim'}
-        </h1>
-        <p className="mt-0.5 text-sm text-fg-muted">TRV — reimbursement for business travel</p>
+        </PageTitle>
+        <PageDescription>TRV — reimbursement for business travel</PageDescription>
       </div>
 
       {/* Over-limit warning banner */}

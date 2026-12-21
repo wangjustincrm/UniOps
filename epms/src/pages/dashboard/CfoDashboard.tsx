@@ -4,7 +4,7 @@ import { useDashboard } from '@/hooks/useDashboard'
 import { formatAmount } from '@/lib/utils'
 import { useConfig } from '@/hooks/useConfig'
 import { cn } from '@/lib/utils'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr } from '@uniops/shell'
+import { PageTitle, SortTh, useSortableRows, TBody, THead, Table, Td, Tr } from '@uniops/shell'
 
 export default function CfoDashboard() {
   const { data } = useDashboard()
@@ -26,7 +26,7 @@ export default function CfoDashboard() {
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold text-fg">CFO Dashboard</h1>
+      <PageTitle>CFO Dashboard</PageTitle>
 
       {/* Stats bar */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

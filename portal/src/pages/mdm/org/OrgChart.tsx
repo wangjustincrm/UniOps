@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 import { useStaffPerm } from '@/pages/mdm/staff/shared'
 import { Combobox, type ComboOption } from './Combobox'
 
-import { Button, ChoiceCard, Input, MenuItem, Segmented, Select, Card, Badge, cardClass } from '@uniops/shell'
+import { PageTitle, Button, ChoiceCard, Input, MenuItem, Segmented, Select, Card, Badge, cardClass } from '@uniops/shell'
 type Relation = 'child' | 'assistant'
 type Drop = 'before' | 'after' | 'inside'
 interface Box { id: string; parent_id: string | null; relation: Relation; tone: string | null }
@@ -328,7 +328,7 @@ export default function OrgChart() {
       {/* No own padding: PortalPageLayout's <main> already pads (ISS-0306, 30/11). */}
       <div>
         <div className="mb-4 flex flex-wrap items-center gap-2">
-          <h1 className="mr-2 text-lg font-semibold text-fg">Org Chart</h1>
+          <PageTitle className="mr-2">Org Chart</PageTitle>
           <Segmented size="md" items={[{ key: 'units' as const, label: 'Departments' }, { key: 'people' as const, label: 'Reporting Lines' }]}
             value={view} onChange={(v) => { setView(v); setPicked(null) }} />
           {view === 'people' && (

@@ -1,6 +1,6 @@
 /** VMS home dashboard (PRD §6.5.5 / §2.5.2 VMS-AU-016). */
 import { Link } from 'react-router-dom'
-import { SortTh, useSort, sortParams, TBody, THead, Table, Td, Tr, Card as ShellCard, ClampText, TableScroll, buttonVariants, Stat } from '@uniops/shell'
+import { PageTitle, PageDescription, SortTh, useSort, sortParams, TBody, THead, Table, Td, Tr, Card as ShellCard, ClampText, TableScroll, buttonVariants, Stat } from '@uniops/shell'
 import {
   UserCheck, CalendarCheck, CalendarRange, AlertTriangle, ArrowRight,
   ShieldCheck, FileWarning, MoonStar, Inbox, Plus,
@@ -42,10 +42,10 @@ export default function DashboardPage() {
     <div>
       <div className="flex items-start justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Dashboard</h1>
-          <p className="mt-1 text-sm text-fg-muted">
+          <PageTitle>Dashboard</PageTitle>
+          <PageDescription>
             {new Date().toLocaleDateString('en-CA', { weekday: 'long', timeZone: displayTimeZone() })}, {formatDate(new Date())}
-          </p>
+          </PageDescription>
         </div>
         {/* Shared primary-button look (filled accent, ISS-0302); still a Link,
             so middle-click opens a new browser tab. */}

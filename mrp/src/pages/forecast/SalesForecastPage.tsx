@@ -21,7 +21,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, Check, Lightbulb, Link2, Lock, Sparkles, Trash2, X } from 'lucide-react'
-import { Badge, Button, ConfirmDialog, Spinner, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { PageTitle, PageDescription, Badge, Button, ConfirmDialog, Spinner, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
 import { isApiError } from '@/lib/api'
 import { MatrixGrid, type GridRow as MatrixRow, type GridCol as MatrixCol } from '@/components/MatrixGrid'
 import { cellKey, parseCellKey } from '@/components/matrixGrid/pasteLogic'
@@ -942,10 +942,10 @@ export default function SalesForecastPage() {
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-lg font-semibold text-fg">Sales Forecast</h1>
-          <p className="text-xs text-fg-muted">
+          <PageTitle>Sales Forecast</PageTitle>
+          <PageDescription>
             A continuous, always-current forecast — edits save automatically. Months before {currentMonth} are locked.
-          </p>
+          </PageDescription>
         </div>
         <div className="flex items-center gap-3">
           <SaveIndicator state={saveState} />

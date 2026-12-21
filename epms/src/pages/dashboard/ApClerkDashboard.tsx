@@ -4,7 +4,7 @@ import { useDashboard } from '@/hooks/useDashboard'
 import { useRolePermissions } from '@/hooks/useConfig'
 import { useAuthStore } from '@/stores/auth.store'
 import { displayTimeZone, formatAmount, formatDate } from '@/lib/utils'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Badge, type BadgeTone, cardClass, ClampText } from '@uniops/shell'
+import { PageTitle, SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Badge, type BadgeTone, cardClass, ClampText } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 
 // Same status words and colours as the Invoices list (InvoiceListPage
@@ -49,7 +49,7 @@ export default function ApClerkDashboard() {
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold text-fg">AP Clerk Dashboard</h1>
+      <PageTitle>AP Clerk Dashboard</PageTitle>
 
       {/* Stats bar */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

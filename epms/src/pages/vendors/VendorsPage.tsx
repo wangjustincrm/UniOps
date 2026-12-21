@@ -18,7 +18,7 @@ import {
   PRESET_PAYMENT_TERMS, MAX_NET_DAYS, customDaysToTerms, formatPaymentTerms, isPresetTerms, netDays,
 } from '@/lib/paymentTerms'
 import { ErpVendorImportDrawer } from './ErpVendorImportDrawer'
-import { FileInput, Modal, Radio, Segmented, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Badge, ClampText, Pagination, errorText } from '@uniops/shell'
+import { PageTitle, PageDescription, FileInput, Modal, Radio, Segmented, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Badge, ClampText, Pagination, errorText } from '@uniops/shell'
 
 type VendorSortKey =
   | 'code' | 'erp_id' | 'name' | 'category' | 'contact'
@@ -602,10 +602,10 @@ export default function VendorsPage() {
       {/* Page header */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Vendors</h1>
-          <p className="mt-0.5 text-sm text-fg-muted">
+          <PageTitle>Vendors</PageTitle>
+          <PageDescription>
             Manage your supplier and vendor directory
-          </p>
+          </PageDescription>
         </div>
         <div className="flex items-center gap-2">
           <Button variant="secondary" onClick={handleExport}>

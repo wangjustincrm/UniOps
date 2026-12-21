@@ -5,7 +5,7 @@
  * unauthorized users see a clean message instead of a stack of 403s.
  */
 import { useState } from 'react'
-import { Button, ClampText, FormField, Input, Pagination, Select, Spinner, SortTh, TBody, THead, Table, TableMessage, TableScroll, Td, Tr, sortParams, useSort, Badge, cardClass, ActionMessage, detailText } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, ClampText, FormField, Input, Pagination, Select, Spinner, SortTh, TBody, THead, Table, TableMessage, TableScroll, Td, Tr, sortParams, useSort, Badge, cardClass, ActionMessage, detailText } from '@uniops/shell'
 import {
   Download, FileSearch, Filter, AlertCircle,
 } from 'lucide-react'
@@ -119,15 +119,15 @@ export default function AuditLogPage() {
     <div>
       <div className="flex items-center gap-2.5">
         <FileSearch className="h-6 w-6 text-primary-600" />
-        <h1 className="text-2xl font-semibold text-fg">Audit Log</h1>
+        <PageTitle>Audit Log</PageTitle>
         <Badge>
           {total}
         </Badge>
       </div>
-      <p className="mt-1 text-sm text-fg-muted">
+      <PageDescription>
         Immutable record of every VMS change. Restricted to auditor / admin roles
         (PRD VMS-AU-003).
-      </p>
+      </PageDescription>
 
       {/* Filters */}
       <form role="search"

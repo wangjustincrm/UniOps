@@ -3,7 +3,7 @@ import { DropdownPortal, useAnchorRect } from '@/components/ui/DropdownPortal'
 import { useParams, Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { useReplaceTab, Checkbox, Select, Textarea, MenuItem, Badge, errorText } from '@uniops/shell'
+import { PageTitle, PageDescription, useReplaceTab, Checkbox, Select, Textarea, MenuItem, Badge, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, X, Calendar, Search, Receipt, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -239,8 +239,8 @@ export default function PoEditPage() {
           <Button aria-label="Back" variant="ghost" size="icon-sm"><ArrowLeft className="h-4 w-4" /></Button>
         </Link>
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Edit Purchase Order</h1>
-          <p className="text-sm text-fg-muted mt-0.5">{po.number}</p>
+          <PageTitle>Edit Purchase Order</PageTitle>
+          <PageDescription>{po.number}</PageDescription>
         </div>
       </div>
 

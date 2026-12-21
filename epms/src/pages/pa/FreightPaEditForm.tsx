@@ -1,6 +1,6 @@
 import { useState, type ChangeEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useReplaceTab, Textarea, Card } from '@uniops/shell'
+import { PageTitle, PageDescription, useReplaceTab, Textarea, Card } from '@uniops/shell'
 import { ArrowLeft, Info } from 'lucide-react'
 import { epmsRoutes } from '@/app/routes'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
@@ -70,10 +70,10 @@ export function FreightPaEditForm({ pa }: { pa: ApiPa }) {
           <ArrowLeft className="h-5 w-5" />
         </Button>
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Edit Freight PA</h1>
-          <p className="text-sm text-fg-muted mt-0.5">
+          <PageTitle>Edit Freight PA</PageTitle>
+          <PageDescription>
             {pa.pa_number} · {pa.status === 'returned' ? 'Returned — revise and resubmit' : 'Draft'} · {formatAmount(Number(pa.payment_amount), pa.currency)}
-          </p>
+          </PageDescription>
         </div>
       </div>
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { useReplaceTab, FileInput, Select, Textarea, MenuItem, errorText } from '@uniops/shell'
+import { PageTitle, PageDescription, useReplaceTab, FileInput, Select, Textarea, MenuItem, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, Search, Upload, X, Paperclip } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -434,8 +434,8 @@ export default function AgreementEditPage() {
           <Button aria-label="Back" variant="ghost" size="icon-sm"><ArrowLeft className="h-4 w-4" /></Button>
         </Link>
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Edit Agreement</h1>
-          <p className="text-sm text-fg-muted mt-0.5">{agreement.number}</p>
+          <PageTitle>Edit Agreement</PageTitle>
+          <PageDescription>{agreement.number}</PageDescription>
         </div>
       </div>
 

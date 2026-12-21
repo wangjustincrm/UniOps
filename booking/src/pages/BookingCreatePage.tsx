@@ -21,7 +21,7 @@ import { SuggestionPanel } from '@/components/SuggestionPanel'
 import type { RoomWithStatusOut } from '@/lib/types'
 import { useBookingAuth } from '@/store/auth'
 
-import { Button, Checkbox, FormField, Input, LoadingState, Section, Select, Spinner, Textarea, cardClass, useTabSaved } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, Checkbox, FormField, Input, LoadingState, Section, Select, Spinner, Textarea, cardClass, useTabSaved } from '@uniops/shell'
 // ── Time options (15-min steps, 06:00–23:00) ──────────────────────────────────
 
 function buildTimeOptions(startHour: number, endHour: number): string[] {
@@ -324,11 +324,11 @@ export default function BookingCreatePage() {
 
         {/* Page title */}
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Book {room.name}</h1>
-          <p className="mt-1 text-sm text-fg-muted">
+          <PageTitle>Book {room.name}</PageTitle>
+          <PageDescription>
             {[room.floor, room.area].filter(Boolean).join(' · ')}
             {room.capacity > 0 && ` · Capacity: ${room.capacity}`}
-          </p>
+          </PageDescription>
         </div>
 
         {/* Form */}

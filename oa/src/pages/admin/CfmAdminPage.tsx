@@ -7,7 +7,7 @@ import { ErrorBanner } from '@/components/ui/ErrorBanner'
 import { formProblems, isBlankForm, type FormProblem, type StoredForm } from '@/lib/customForms'
 import { useJumpToFirstInvalid } from '@/lib/lineValidation'
 
-import { ActionMessage, Button, DisclosureButton, Input, Select, Switch, Textarea, Card, LoadingState } from '@uniops/shell'
+import { PageTitle, PageDescription, ActionMessage, Button, DisclosureButton, Input, Select, Switch, Textarea, Card, LoadingState } from '@uniops/shell'
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface CfmField {
@@ -344,10 +344,10 @@ export default function CfmAdminPage() {
   return (
     <div className="flex flex-col gap-6 max-w-2xl">
       <div>
-        <h1 className="text-2xl font-semibold text-fg">Custom Forms (CFM)</h1>
-        <p className="mt-0.5 text-sm text-fg-muted">
+        <PageTitle>Custom Forms (CFM)</PageTitle>
+        <PageDescription>
           Define custom expense form types. Each form gets its own action key for approval workflow binding.
-        </p>
+        </PageDescription>
       </div>
 
       <div className="flex flex-col gap-3">

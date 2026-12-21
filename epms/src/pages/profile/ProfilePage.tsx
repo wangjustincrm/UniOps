@@ -15,7 +15,7 @@ import { SignaturePad, type SignaturePadHandle } from '@/components/shared/Signa
 
 // Role names from the one shared table (PORTAL.md §4.2), as in the header —
 // the local list here lacked CFO, Auditor, HR and others (ISS-0307).
-import { ActionMessage, ChoiceCard, FileInput, Input, Segmented, Switch, Card, roleLabel, LoadingState } from '@uniops/shell'
+import { PageTitle, PageDescription, ActionMessage, ChoiceCard, FileInput, Input, Segmented, Switch, Card, roleLabel, LoadingState } from '@uniops/shell'
 
 // ─── Section card wrapper ───────────────────────────────────────────────────
 
@@ -516,8 +516,8 @@ export default function ProfilePage() {
             {initials}
           </div>
           <div>
-            <h1 className="text-xl font-semibold text-fg">{profile.full_name}</h1>
-            <p className="text-sm text-fg-muted">{roleLabel(profile.role)} · {profile.email}</p>
+            <PageTitle>{profile.full_name}</PageTitle>
+            <PageDescription>{roleLabel(profile.role)} · {profile.email}</PageDescription>
           </div>
         </div>
       </Card>

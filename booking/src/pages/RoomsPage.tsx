@@ -11,7 +11,7 @@ import type { RoomWithStatusOut, RoomStatusNow, EquipmentOption } from '@/lib/ty
 import { EQUIPMENT_OPTIONS, EQUIPMENT_LABELS, ROOM_TYPES, ROOM_TYPE_LABELS } from '@/lib/types'
 import { ROOM_STATUS_TONE, ROOM_STATUS_LABEL } from '@/lib/roomStatus'
 
-import { Button, Checkbox, Input, Select, Badge, Card } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, Checkbox, Input, Select, Badge, Card } from '@uniops/shell'
 // ── Equipment icon map ────────────────────────────────────────────────────────
 
 const EQUIPMENT_ICONS: Record<EquipmentOption, LucideIcon> = {
@@ -211,12 +211,12 @@ export default function RoomsPage() {
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         {/* Page header */}
         <div className="mb-6">
-          <h1 className="text-2xl font-semibold text-fg">Rooms</h1>
-          <p className="mt-1 text-sm text-fg-muted">
+          <PageTitle>Rooms</PageTitle>
+          <PageDescription>
             {hasWindow
               ? 'Showing available rooms for the selected time window.'
               : 'Showing all rooms with live status. Select a date and time to filter by availability.'}
-          </p>
+          </PageDescription>
         </div>
 
         {/* Filter bar */}

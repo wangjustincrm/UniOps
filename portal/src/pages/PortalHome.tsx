@@ -16,7 +16,7 @@ import { PortalSidebar } from '@/components/layout/PortalSidebar'
 import { TopHeader } from '@/components/layout/TopHeader'
 import { FINANCE_ACCESS_PERMS, BOOKING_ACCESS_PERMS, MRP_URL } from '@/components/layout/navConfig'
 
-import { Button, Badge, Card, cardClass, formatMoney } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, Badge, Card, cardClass, formatMoney } from '@uniops/shell'
 // ── Config ────────────────────────────────────────────────────────────────────
 
 const EPMS_API = (import.meta.env.VITE_EPMS_API_URL as string | undefined) || 'http://localhost:8000'
@@ -837,16 +837,16 @@ export default function PortalHome() {
                 {/* Welcome + actions */}
                 <div className="flex items-start justify-between">
                   <div>
-                    <h1 className="text-2xl font-semibold text-fg">
+                    <PageTitle>
                       Welcome back, {firstName}
-                    </h1>
-                    <p className="mt-1 text-sm text-fg-muted">
+                    </PageTitle>
+                    <PageDescription>
                       {isLoading
                         ? 'Loading your tasks…'
                         : taskCount > 0
                           ? `You have ${taskCount} pending task${taskCount > 1 ? 's' : ''} across your modules.`
                           : 'All caught up — no pending tasks.'}
-                    </p>
+                    </PageDescription>
                   </div>
                 </div>
 

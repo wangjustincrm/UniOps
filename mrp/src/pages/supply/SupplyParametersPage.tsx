@@ -14,7 +14,7 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, ClipboardPaste, Pencil, Plus, Search, Star, Trash2, X } from 'lucide-react'
-import { Alert, Button, ClampText, ConfirmDialog, Modal, SortTh, useSortableRows, Input, TBody, THead, Table, TableActions, TableScroll, Td, Textarea, Th, Tr, Card, Spinner, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { PageTitle, PageDescription, Alert, Button, ClampText, ConfirmDialog, Modal, SortTh, useSortableRows, Input, TBody, THead, Table, TableActions, TableScroll, Td, Textarea, Th, Tr, Card, Spinner, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
 import { ApiError, isApiError } from '@/lib/api'
 import { usePermissions } from '@/hooks/usePermissions'
 import { canViewMrpReports } from '@/lib/mrpAccess'
@@ -188,11 +188,11 @@ function SupplyParametersContent() {
     <div className="flex flex-col gap-4 p-4">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-lg font-semibold text-fg">Supply Parameters</h1>
-          <p className="text-xs text-fg-muted">
+          <PageTitle>Supply Parameters</PageTitle>
+          <PageDescription>
             Lead time and order sizing per material and supplier. Purchase suggestions work
             backwards from the lead time and raise requirements to the minimum order quantity.
-          </p>
+          </PageDescription>
         </div>
         {canWrite && (
           <div className="flex items-center gap-2">

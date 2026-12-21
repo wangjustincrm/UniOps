@@ -12,7 +12,7 @@ import {
 } from '@/hooks/useFreight'
 import { cents, num } from '@/pages/freight/freightUi'
 
-import { Checkbox, Select, TBody, THead, Table, TableScroll, Td, Textarea, Th, Tr, Card, LoadingState, errorText } from '@uniops/shell'
+import { PageTitle, PageDescription, Checkbox, Select, TBody, THead, Table, TableScroll, Td, Textarea, Th, Tr, Card, LoadingState, errorText } from '@uniops/shell'
 /** New PA → Freight payment (/pa/new?source=freight[&invoice=<id>]): matched
  *  courier invoices of one carrier, split over cost centres, become one draft
  *  Freight PA. Gated like the API on epms.freight.manage. */
@@ -25,8 +25,8 @@ export function FreightPaCreate({ preselectInvoiceId }: { preselectInvoiceId: st
           <ArrowLeft className="h-5 w-5" />
         </BackLink>
         <div>
-          <h1 className="text-2xl font-semibold text-fg">New Freight PA</h1>
-          <p className="text-sm text-fg-muted mt-0.5">Pay matched courier invoices of one carrier, split over the cost centers they were matched to</p>
+          <PageTitle>New Freight PA</PageTitle>
+          <PageDescription>Pay matched courier invoices of one carrier, split over the cost centers they were matched to</PageDescription>
         </div>
       </div>
       {isLoading ? (

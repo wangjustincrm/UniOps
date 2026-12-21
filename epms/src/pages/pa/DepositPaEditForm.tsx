@@ -1,7 +1,7 @@
 import { useState, type ChangeEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Alert, Card, FormField, IconButton, Textarea, useReplaceTab } from '@uniops/shell'
+import { PageTitle, PageDescription, Alert, Card, FormField, IconButton, Textarea, useReplaceTab } from '@uniops/shell'
 import { ArrowLeft } from 'lucide-react'
 import { epmsRoutes } from '@/app/routes'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
@@ -83,10 +83,10 @@ export function DepositPaEditForm({ pa }: { pa: ApiPa }) {
         <IconButton label="Back to the PA" icon={<ArrowLeft className="h-5 w-5" />} size="icon" type="button"
           onClick={() => replaceTab(`/pa/${pa.id}`)} />
         <div>
-          <h1 className="text-2xl font-semibold text-fg">Edit Deposit PA</h1>
-          <p className="text-sm text-fg-muted mt-0.5">
+          <PageTitle>Edit Deposit PA</PageTitle>
+          <PageDescription>
             {pa.pa_number} · {pa.status === 'returned' ? 'Returned — revise and resubmit' : 'Draft'}
-          </p>
+          </PageDescription>
         </div>
       </div>
 

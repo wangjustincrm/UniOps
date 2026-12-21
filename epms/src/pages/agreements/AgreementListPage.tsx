@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Search, Plus, FileText } from 'lucide-react'
-import { SortTh, sortParams, useSort, Select, TBody, THead, Table, Td, Th, Tr, ClampText } from '@uniops/shell'
+import { PageTitle, SortTh, sortParams, useSort, Select, TBody, THead, Table, Td, Th, Tr, ClampText } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { StatusBadge } from '@/components/ui/badge'
@@ -118,7 +118,7 @@ export default function AgreementListPage() {
     <div className="flex flex-col gap-6">
       {/* Page header */}
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold text-fg">Agreements</h1>
+        <PageTitle>Agreements</PageTitle>
         {canCreate && (
           <Link to="/agreements/new">
             <Button>
