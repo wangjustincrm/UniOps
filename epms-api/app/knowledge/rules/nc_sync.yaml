@@ -37,10 +37,15 @@ rules:
       pending in NC and NC stopped listing it — the PO already mirrored is
       then cancelled and tagged [NC Pending Withdrawn]; (4) its number
       collided with an existing EPMS PO, so it was given a suffix such as -2
-      (see nc_number_suffix).
-    enforced_in: "epms-api app/services/nc_purchase_sync/transform.py (vendor_gaps), error_tasks.py VENDOR_TASK, service.py clamp_watermark_for_skipped, writer.py reconcile_pending _WITHDRAWN_TAG"
+      (see nc_number_suffix); (5) it was approved in NC and then deleted
+      there — the PO in EPMS is tagged [NC Deleted] and cancelled on the
+      next sync (if an invoice or a live payment application points at it,
+      it is tagged but not cancelled).
+    enforced_in: "epms-api app/services/nc_purchase_sync/transform.py (vendor_gaps), error_tasks.py VENDOR_TASK, service.py clamp_watermark_for_skipped, writer.py reconcile_pending _WITHDRAWN_TAG, writer.py reconcile_deleted _DELETED_TAG (reader.py _LIVE_PKS_SQL)"
     provenance: pinned
     test:
+      - "tests/test_nc_purchase_writer.py::test_a_po_nc_deleted_is_tagged_and_cancelled"
+      - "tests/test_nc_purchase_writer.py::test_a_deleted_po_with_an_invoice_is_tagged_but_not_cancelled"
       - "tests/test_nc_purchase_error_tasks.py::test_vendor_gap_raises_an_admin_task_naming_the_supplier"
       - "tests/test_nc_purchase_error_tasks.py::test_task_closes_once_the_order_reaches_epms"
       - "tests/test_rule_registry.py::test_withdrawn_pending_orders_are_tagged"
@@ -64,14 +69,28 @@ rules:
       - 有发票之后 NC 还会更新这张 PO 吗？
       - does NC still update a PO once it has an invoice
     answer: >
-      Once an invoice is recorded against a PO mirrored from NC, the
-      sync stops rewriting it — its header, lines and receipts stay as they
-      are, and changes made in NC after that do not come through.
-    enforced_in: "epms-api app/services/nc_purchase_sync/writer.py _po_consumed / upsert (skipped_consumed)"
+      Partly. Once an invoice is recorded against a PO mirrored from NC,
+      the sync stops rewriting its header, its lines' price and quantity
+      and the goods receipts already mirrored — changes NC makes to those
+      afterwards do not come through. A new arrival booked in NC after
+      the invoice still comes over as a new goods receipt on the next sync:
+      the received quantity on the PO lines is recounted from the receipts,
+      and the receipt is linked to the invoices already matched to the PO.
+      A receipt cannot be recorded by hand for an order mirrored from NC —
+      all its goods receipts come from NC. If such a PO still carries an
+      older hand-made receipt for the same order line, the NC arrival is
+      held (it may be the same delivery) and a Resolve NC Sync Error task
+      goes to the System Admins; it is mirrored once that receipt is
+      cancelled or deleted.
+    enforced_in: "epms-api app/services/nc_purchase_sync/writer.py _po_consumed / upsert (skipped_consumed, locked_po_by_ncpk) / _sync_locked_po_receipts / _hand_made_receipts_on; error_tasks.py held_arrival_key; service.py settle_refetch_requests (arrivals_synced); app/api/v1/gr.py _refuse_nc_mirror"
     provenance: pinned
     test:
       - "tests/test_nc_purchase_writer.py::test_upsert_skips_consumed_po"
       - "tests/test_nc_purchase_writer.py::test_full_reload_preserves_invoice_linked_po"
+      - "tests/test_nc_purchase_writer.py::test_new_arrival_reaches_an_invoiced_po"
+      - "tests/test_nc_purchase_writer.py::test_receipts_already_on_an_invoiced_po_are_left_alone"
+      - "tests/test_nc_purchase_writer.py::test_new_arrival_is_linked_to_the_matched_invoice"
+      - "tests/test_nc_purchase_writer.py::test_arrival_is_held_while_a_hand_made_receipt_covers_the_same_line"
   - id: who_raises_pas_for_nc_orders
     asked_as:
       - NC 导入的 PO 由谁来建付款申请？
@@ -89,9 +108,9 @@ rules:
       - Milk / NC 状态是什么意思？
       - what does nc_milk mean
     answer: >
-      nc_milk — {nc_milk}. nc_pending — {nc_pending}. A milk order cannot
-      take a goods receipt in EPMS (its receipts are booked in NC and
-      mirrored here as GRs), but it is offered for invoice matching and its
+      nc_milk — {nc_milk}. nc_pending — {nc_pending}. A milk order — like
+      every order mirrored from NC — cannot take a goods receipt in EPMS
+      (its receipts are booked in NC and mirrored here as GRs), but it is offered for invoice matching and its
       PO page offers Create PA, so milk invoices are matched and paid in
       UniOps like any open NC order; it can be signed off. An nc_pending
       order is not offered for matching until NC approves it.

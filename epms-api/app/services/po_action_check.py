@@ -51,7 +51,10 @@ async def _create_gr(db, user: dict, po) -> tuple[list[dict], list[str]]:
                await get_pr_owner_id(db, po.pr_id)}
         may_confirm = actor in {i for i in ids if i}
     kind = "a service or project PO" if service else "a goods PO"
+    from app.api.v1.gr import NC_PO_NO_MANUAL_GR
     checks = [
+        _check("not_mirrored_from_nc", getattr(po, "source", None) != "nc",
+               NC_PO_NO_MANUAL_GR.format(number=po.number)),
         _check("po_status_allows_a_receipt", po.status in allowed,
                f"This is {kind} in status '{po.status}'. A receipt can be created "
                f"on {kind} only while it is {' / '.join(allowed)}.",

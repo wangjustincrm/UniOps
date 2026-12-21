@@ -189,6 +189,33 @@ async def test_create_gr_requires_issued_po(admin_client):
 
 
 @pytest.mark.asyncio
+async def test_no_receipt_can_be_recorded_by_hand_for_a_po_mirrored_from_nc(
+        admin_client, test_engine):
+    """A PO mirrored from NC is received in NC; every GR on it is the mirror of
+    an NC arrival (user decision 2026-12-21). A hand-made one would be counted
+    again when the arrival comes over."""
+    from sqlalchemy import update
+    from app.models.po import PurchaseOrder
+    po, _ = await _make_issued_po(admin_client, test_engine, "VND-GR-NCMIRROR",
+                                  po_type=1, with_pr=False)
+    listed = await admin_client.get(f"{GR_URL}/receivable-pos")
+    assert po["id"] in {p["id"] for p in listed.json()}     # precondition: receivable
+    factory = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
+    async with factory() as db:
+        await db.execute(update(PurchaseOrder).where(
+            PurchaseOrder.id == _uuid.UUID(po["id"])).values(source="nc"))
+        await db.commit()
+
+    resp = await admin_client.post(GR_URL, json=_gr_payload(po["id"]))
+    assert resp.status_code == 409
+    assert "mirrored from NC" in resp.json()["detail"]
+    listed = await admin_client.get(f"{GR_URL}/receivable-pos")
+    assert po["id"] not in {p["id"] for p in listed.json()}
+    one = await admin_client.get(f"{GR_URL}/receivable-pos/{po['id']}")
+    assert one.status_code == 409 and "mirrored from NC" in one.json()["detail"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("po_type, with_pr", [(3, True), (3, False), (4, True), (4, False)])
 async def test_create_gr_needs_a_received_line(admin_client, test_engine, po_type, with_pr):
     """ISS-0181: POST /gr with the lines under a misspelt key ("lines") was saved
