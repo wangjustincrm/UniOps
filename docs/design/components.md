@@ -260,7 +260,8 @@ or the first thing they lack (the step's key, View, Edit, any rows). It reads th
 answer stays "Who can see this?" on the record.
 
 **Slice 3 (steps on many records):** `useStepActions(client)` gives a list its workflow's steps as selection actions: each
-with how many of the selection stand where it starts ("Archive (2 of 3)"), and none that fits nobody. The confirm step
+with how many of the selection stand where it starts, "Archive (up to 2)" (the page knows their states only; the server may
+leave out more), and none that fits nobody. The confirm step
 is the one every action has: the server's dry run says how many will move and names each one left out with why (another
 state, disabled, outside your criteria). Only those that apply are then sent, so a mixed selection never writes a refusal
 to the security log; one that someone else moves in between fails with the words that say so, and the rest are done.

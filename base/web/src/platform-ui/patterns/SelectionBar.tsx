@@ -8,7 +8,8 @@ import { fits, type ActionHost, type RecordAction } from './recordActions'
 const SHOWN_ACTIONS = 3  // the rest in More
 type Row = { id: number; version: number }
 
-/** "12 selected": the group actions with how many of the selection each fits (the server decides on Confirm). */
+/** "12 selected": the group actions, each with how many of them it can fit at most, "Archive (up to 4)": the page knows a
+ *  record's state only, and the server may leave out more (the confirm step says which). */
 export function SelectionBar<T extends Row>({ count, actions, rows, host, target, onClear, selectAll }: {
   count: number; actions: RecordAction<T>[]; rows: T[]; host: ActionHost<T>; target: ActionTarget<T>
   onClear: () => void; selectAll?: { total: number; run: () => void }
@@ -17,10 +18,10 @@ export function SelectionBar<T extends Row>({ count, actions, rows, host, target
   const counts = useMemo(() => new Map(actions.map((a) => [a.id, rows.filter((r) => fits(a, r) === true).length])), [actions, rows])
   const all = 'query' in target
   const shown = actions.filter((a) => all || a.whenNotFit !== 'hidden' || (counts.get(a.id) ?? 0) > 0)
-  const words = (a: RecordAction<T>) => `${a.label}${all ? '' : ` (${counts.get(a.id) ?? 0} of ${count})`}`
+  const n = (a: RecordAction<T>) => counts.get(a.id) ?? 0
+  const words = (a: RecordAction<T>) => `${a.label}${all ? '' : ` (${n(a) ? `up to ${n(a)}` : 0})`}`
   const button = (a: RecordAction<T>): ReactNode => {
-    const n = counts.get(a.id) ?? 0
-    const why = !all && n === 0 ? (rows.map((r) => fits(a, r)).find((x) => x !== true) as string | undefined) ?? 'It fits none of them' : undefined
+    const why = !all && n(a) === 0 ? (rows.map((r) => fits(a, r)).find((x) => x !== true) as string | undefined) ?? 'It fits none of them' : undefined
     return (
       <ActionButton key={a.id} size="sm" variant={a.tone === 'destructive' ? 'secondary' : undefined} permission={a.permission}
         disabled={!!why} disabledReason={why} refreshes={false} onAction={() => setRunning(a)}>

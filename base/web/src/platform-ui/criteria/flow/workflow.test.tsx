@@ -283,13 +283,22 @@ describe('stepActions on a selection', () => {
   }
   it('offers the steps open to at least one, with how many; one that fits nobody is not there', () => {
     bar([ADA, BOB, CY])
-    expect(screen.getByRole('button', { name: 'Activate (2 of 3)' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Archive (3 of 3)' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Activate (up to 2)' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Archive (up to 3)' })).toBeInTheDocument()
   })
   it('only an Active one chosen: Activate is not offered', () => {
     bar([BOB])
     expect(screen.queryByRole('button', { name: /^Activate/ })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Archive (1 of 1)' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Archive (up to 1)' })).toBeInTheDocument()
+  })
+  it('an action that fits none of them is greyed with 0, never "up to 0"; all matching: no number', () => {
+    const acts = [{ ...stepActions<Contact>(FLOW)[0], whenNotFit: 'greyed' as const }]
+    const show = (target: { rows: Contact[] } | { query: string; expected: number }) => wrap(<SelectionBar count={1} rows={[BOB]} target={target} onClear={() => {}} actions={acts} host={{ run: vi.fn(), name: (c: Contact) => c.name }} />)
+    const some = show({ rows: [BOB] })
+    expect(screen.getByRole('button', { name: 'Activate (0)' })).toHaveAttribute('aria-disabled', 'true')
+    some.unmount()
+    show({ query: 'x', expected: 1 })
+    expect(screen.getByRole('button', { name: 'Activate' })).toBeInTheDocument()
   })
   it('all matching: every step is offered, for the server to judge; it goes as the query', async () => {
     const run = bar([BOB], vi.fn(async () => ({ action: 'activate', dry_run: true, results: [], counts: { done: 0, skipped: 0, failed: 0 } })), { query: 'search=x', expected: 40 })
@@ -302,7 +311,7 @@ describe('stepActions on a selection', () => {
       const results = Object.keys(b.ids ?? {}).map((k) => (k === '8' ? { id: 8, status: 'skipped' as const, reason: why } : { id: Number(k), status: 'done' as const }))
       return { action: id, dry_run: !!b.dry_run, results, counts: { done: results.filter((r) => r.status === 'done').length, skipped: results.filter((r) => r.status === 'skipped').length, failed: 0 } }
     }))
-    fireEvent.click(screen.getByRole('button', { name: 'Archive (3 of 3)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Archive (up to 3)' }))
     const dialog = await screen.findByRole('dialog', { name: 'Archive: 3 contacts' })
     expect(await within(dialog).findByText('2 contacts will be Archived.')).toBeInTheDocument()
     expect(within(dialog).getByText('1 is left out:')).toBeInTheDocument()
