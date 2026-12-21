@@ -1,0 +1,80 @@
+// The contacts' workflow on the demo's pages (components.md §5), over a fetch stub: the Workflow page names the roles that
+// hold each step's key now (retired ones not, one holding a broader key too), and a contact's record shows its state and
+// steps while its form never carries the status.
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
+import { PermissionProvider } from '@uniops/base-ui'
+import type { ReactNode } from 'react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import ContactsPage from './ContactsPage'
+import ContactWorkflowPage from './ContactWorkflowPage'
+
+const parts = (verb: string, from: string[]) => ({ verb, one: 'contact', many: 'contacts', from, criteria: null, reason: 'none', then: [], system: false })
+const FLOW = { name: 'contact', field: 'status',
+  states: [{ key: 'lead', label: 'Lead', tone: 'info', help: '', final: false, flags: [] }, { key: 'active', label: 'Active', tone: 'success', help: '', final: false, flags: [] }],
+  transitions: [
+    { id: 'activate', label: 'Activate', from: ['lead'], to: 'active', key: 'contacts.status', reason: 'none', confirm: null, sends: null, system: false, condition: false, parts: parts('activate', ['Lead']) },
+    { id: 'undo', label: 'Undo', from: ['active'], to: 'lead', key: 'contacts.archive', reason: 'none', confirm: null, sends: null, system: false, condition: true, parts: parts('undo', ['Active']) }] }
+const META = { version: 1, searchable: true, default_sort: [], fields: [], views: [{ key: 'all', name: 'All', state: { version: 1 } }],
+  capabilities: { export: null, suggest: false, history: true, actions: [], workflow: FLOW } }
+const ADA = { id: 7, name: 'Ada L', email: 'ada@example.com', phone: null, company: null, city: null, status: 'lead', active: true,
+  owner_name: null, org_unit_name: null, version: 3, created_at: '2026-12-01T00:00:00Z', created_by_name: 'x', updated_at: null, updated_by_name: null }
+const node = (key: string, label: string, more: object = {}) => ({ key, label, parent: null, requires_feature: null, zones: null, held: true, children: [], ...more })
+const TREE = [{ name: 'contacts', label: 'Contacts', permissions: [node('contacts.read', 'View contacts', { children: [
+  node('contacts.status', 'Activate contacts', { included_in: [{ key: 'contacts.all', label: 'All of contacts' }] }), node('contacts.archive', 'Archive contacts')] })] }]
+const ROLES = [{ id: 1, label: 'Editor', active: true }, { id: 2, label: 'Old editor', active: false }, { id: 3, label: 'Boss', active: true }, { id: 4, label: 'Reader', active: true }]
+const KEYS: Record<number, string[]> = { 1: ['contacts.status', 'contacts.archive'], 2: ['contacts.status'], 3: ['contacts.all'], 4: ['contacts.read'] }
+let sent: { path: string; method: string; body: unknown }[]
+
+beforeEach(() => {
+  sent = []
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = new URL(String(input instanceof Request ? input.url : input), 'http://t')
+    const path = url.pathname.replace(/^\/api\/v1/, ''), method = (init?.method ?? 'GET').toUpperCase()
+    const json = (b: unknown) => new Response(JSON.stringify(b), { headers: { 'content-type': 'application/json' } })
+    if (method !== 'GET') sent.push({ path, method, body: init?.body ? JSON.parse(String(init.body)) : null })
+    if (path === '/contacts/meta') return json(META)
+    if (path === '/contacts/7/allowed') return json({ write: { allowed: true, code: null, reason: null }, remove: { allowed: true, code: null, reason: null },
+      transitions: [{ id: 'activate', label: 'Activate', to: 'active', reason: 'none', allowed: true, why_not: null }] })
+    if (path === '/contacts/7/audit') return json([{ id: 1, at: '2026-12-01T00:00:00Z', user_name: 'Dana', action: 'create', before: null, after: { status: 'lead' }, reason: null }])
+    if (path === '/contacts/7') return json({ ...ADA, version: 4 })
+    if (path === '/contacts') return json({ items: [ADA], total: 1 })
+    if (path === '/identity/permissions') return json(TREE)
+    if (path === '/identity/roles') return json({ items: ROLES, total: ROLES.length })
+    const role = /^\/identity\/roles\/(\d+)\/permissions$/.exec(path)
+    if (role) return json({ role_id: Number(role[1]), role_active: true, role_zone: null, keys: KEYS[Number(role[1])], history: [] })
+    return json([])
+  })
+})
+afterEach(() => vi.restoreAllMocks())
+
+const page = (el: ReactNode) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+  <PermissionProvider can={() => true}><MemoryRouter>{el}</MemoryRouter></PermissionProvider></QueryClientProvider>)
+
+it('the Workflow page names the live roles that hold each step’s key, and its words', async () => {
+  page(<ContactWorkflowPage />)
+  const list = await screen.findByRole('list', { name: 'Contacts workflow' })
+  const detail = document.querySelector('[data-workflow-detail]') as HTMLElement
+  fireEvent.click(within(list).getAllByRole('button', { name: /^Activate/ })[0])
+  expect(detail).toHaveTextContent('Editor or Boss can activate a contact while it is Lead.')  // Boss: a broader key; the retired role not
+  expect(detail).toHaveTextContent('Needs the permission “Activate contacts”')
+  fireEvent.click(within(list).getAllByRole('button', { name: /^Undo/ })[0])
+  expect(detail).toHaveTextContent('Editor can undo a contact while it is Active.')
+})
+
+it('a contact shows its state, its steps and their history; its form has Enabled and never the status', async () => {
+  page(<ContactsPage />)
+  fireEvent.click(await screen.findByText('Ada L'))
+  const sheet = await screen.findByRole('dialog')
+  const bar = await waitFor(() => { const e = sheet.querySelector('[data-record-status]'); expect(e).not.toBeNull(); return e as HTMLElement })
+  expect(within(bar).getByText('Lead')).toBeInTheDocument()
+  expect(await within(bar).findByRole('button', { name: 'Activate' })).toBeInTheDocument()
+  expect(within(sheet).getByLabelText('Enabled')).toBeChecked()
+  expect(within(sheet).queryByLabelText('Status')).toBeNull()
+  fireEvent.change(within(sheet).getByLabelText('City'), { target: { value: 'Regina' } })
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(sent).toEqual([{ path: '/contacts/7', method: 'PUT', body: { city: 'Regina' } }]))
+  fireEvent.mouseDown(within(sheet).getByRole('tab', { name: 'Status history' }), { button: 0 })
+  expect(await within(sheet).findByText('Created, by Dana')).toBeInTheDocument()
+})

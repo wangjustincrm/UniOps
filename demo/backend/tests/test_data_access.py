@@ -91,9 +91,9 @@ async def test_north_s_cell_and_the_seed_run_again_change_nothing(http, demo):
     assert await seed(URL) == 0
     async with demo.session_factory() as s:
         live = await s.scalar(sa.select(sa.func.count()).select_from(DataRule).where(DataRule.revoked_at.is_(None)))
-    assert live == 14  # Administrator All, the reader's View and Export (a cap), North's, the editor's
+    assert live == 15  # Administrator All, the reader's View and Export (a cap), North's, the editor's
     # View/Edit/Delete, the Ontario desk's two View blocks, Edit and Delete, the Team lead's and the Regional viewer's
-    # View, the Field delegate's All (P1.4) (the impersonator gives no contacts.read)
+    # View, the Field delegate's All (P1.4), the editor's Archive criteria (the impersonator gives no contacts.read)
     assert await total(http, "ray") == 40
 
 
@@ -158,11 +158,11 @@ async def test_a_contact_says_up_front_what_eve_may_do_to_it(http, demo):
     east = [c for c in (await http.get("/contacts?page_size=200", headers=as_("eve"))).json()["items"] if c["active"]]
     on, off = east[0], east[1]
     assert (await http.post(f"/contacts/{off['id']}/deactivate", headers=as_("ava"))).status_code == 200
-    # deny: the inactive one may not be changed (Edit While Active), and nothing may be removed (Delete None)
+    # deny: the inactive one may not be changed (Edit While Enabled), and nothing may be removed (Delete None)
     a = (await http.get(f"/contacts/{off['id']}/allowed", headers=as_("eve"))).json()
     assert a["write"]["allowed"] is False and a["write"]["code"] == "data_rule.write_denied", a
-    # UX round 3 H1: the person's words, not the admin's ("Edit rows", "While Active", "None")
-    assert a["write"]["reason"] == "You can only edit active contacts, and this one is not active.", a
+    # UX round 3 H1: the person's words, not the admin's ("Edit rows", "While Enabled", "None")
+    assert a["write"]["reason"] == "You can only edit enabled contacts, and this one is not enabled.", a
     assert a["remove"]["code"] == "data_rule.delete_denied", a
     assert a["remove"]["reason"] == "Your role does not let you remove contacts.", a
     # and the operation agrees
@@ -186,7 +186,8 @@ async def test_the_editor_s_cells_show_on_the_matrix_and_the_seed_run_again_keep
     contact = next(e for m in data["modules"] if m["name"] == "contacts" for e in m["entities"]
                    if e["record_type"] == T)
     actions = contact["scope"]["actions"]
-    assert {k: v["mode"] for k, v in actions.items()} == {"write": "conditions", "delete": "none", "export": "same"}
+    assert {k: v["mode"] for k, v in actions.items()} == {"write": "conditions", "delete": "none", "export": "same",
+                                                              "move:contact.archive": "conditions"}
     body = {"reason": "demo: delete while active", "base_version": data["version"],
             "scopes": [{"record_type": T, "action": "delete", "mode": "same"}]}
     r = await http.patch(f"/identity/roles/{editor}/access", json=body, headers=as_("ava"))
@@ -196,7 +197,7 @@ async def test_the_editor_s_cells_show_on_the_matrix_and_the_seed_run_again_keep
     async with demo.session_factory() as s:
         live = (await s.execute(sa.select(DataRule.action).where(DataRule.role_ref == editor,
                                                                    DataRule.revoked_at.is_(None)))).scalars().all()
-    assert sorted(live) == ["read", "write"]  # the None block stays revoked
+    assert sorted(live) == ["move:contact.archive", "read", "write"]  # the None block stays revoked
 
 
 # ── slice 3: Company › Region (one hop), a window, zones, the export cap ─────
@@ -328,7 +329,7 @@ async def test_why_cant_ray_see_a_toronto_contact(http, demo):
 
 async def test_set_city_on_many_contacts_applies_each_one_s_rules(http, demo):
     """UX round 4 M6: the demo's bulk action. Each contact is judged on its own: Eve's inactive one is refused by her
-    Edit While Active rule, her active one is done; Ray (no Edit key) may not run it at all."""
+    Edit While Enabled rule, her active one is done; Ray (no Edit key) may not run it at all."""
     east = [c for c in (await http.get("/contacts?page_size=200", headers=as_("eve"))).json()["items"] if c["active"]]
     on, off = east[0], east[1]
     assert (await http.post(f"/contacts/{off['id']}/deactivate", headers=as_("ava"))).status_code == 200

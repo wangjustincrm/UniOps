@@ -106,7 +106,8 @@ class Repository(Generic[T]):
     # Record types the record's own detail names beyond its list fields (an order's lines name items, its packing lots):
     # /meta says whether this person may read them, so the detail links them by the same one key.
     detail_refs: ClassVar[tuple[str, ...]] = ()
-    enums: ClassVar[Mapping[str, Sequence[str]]] = {}
+    # An enum field's values; as a mapping (value -> label), a client shows the labels (/meta `enum_labels`).
+    enums: ClassVar[Mapping[str, Sequence[str] | Mapping[str, str]]] = {}
     # Fields the list can be grouped by (sortable or filterable keys): the
     # values that repeat — a status, a partner, a flag — not free text.
     groupable: ClassVar[tuple[str, ...]] = ()
@@ -477,6 +478,7 @@ class Repository(Generic[T]):
                 "name": n, "label": cls.labels.get(n) or _humanise(n), "type": cls.field_kind(n),
                 "enum_values": list(cls.enums.get(n, ())), "filterable": n in cls.filterable,
                 "sortable": n in cls.sortable, "groupable": n in cls.groupable, "operators": list(cls.field_ops(n)),
+                **({"enum_labels": dict(e)} if isinstance(e := cls.enums.get(n), Mapping) else {}),
                 "in_row": n in in_row,  # else a key to filter or sort on only: never offered as a column
                 **({"suggestable": True} if n in cls.suggestable else {}),
                 **({"summable": True} if n in cls.summable else {}),

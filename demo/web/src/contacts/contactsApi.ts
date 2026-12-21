@@ -9,6 +9,9 @@ export interface ContactRead {
   phone: string | null
   company: string | null
   city: string | null
+  /** Lead, Active or Archived: changed by its workflow's steps only (ContactStatus). */
+  status: string
+  /** Whether the record is in use ("Enabled"): another fact than the status. */
   active: boolean
   /** Who owns it and the organization unit it is filed to (P1.2: what data access goes by). */
   owner_name: string | null

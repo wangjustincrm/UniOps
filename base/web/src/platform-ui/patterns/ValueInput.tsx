@@ -2,7 +2,7 @@ import { DateInput, DateTimeInput, NumberInput } from '../primitives/FieldInputs
 import { MultiSelect } from '../primitives/MultiSelect'
 import { Select } from '../primitives/Select'
 import { TagInput } from '../primitives/TagInput'
-import type { FieldMeta } from '../resource/listMeta'
+import { enumLabel, type FieldMeta } from '../resource/listMeta'
 import { RELATIVE_DATES } from '../resource/relativeDates'
 import { tagType, type Draft } from './searchDraft'
 import { TreeValues } from './TreeValues'
@@ -21,7 +21,7 @@ export function ValueInput({ field, draft, set, autoFocus, suggest }: {
   }
   if (field.type === 'tree') return <TreeValues field={field} draft={draft} set={set} />
   if (field.type === 'enum') {
-    return <MultiSelect label={label} options={field.enum_values.map((v) => ({ value: v, label: v }))}
+    return <MultiSelect label={label} options={field.enum_values.map((v) => ({ value: v, label: enumLabel(field, v) }))}
       values={draft.values} onChange={(values) => set({ values })} />
   }
   if (field.type === 'bool') {

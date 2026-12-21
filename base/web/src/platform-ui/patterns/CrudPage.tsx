@@ -85,6 +85,8 @@ export interface CrudPageProps<T extends Row, TCreate, TUpdate> {
   /** The word for deactivating a record (its menu item, confirm title and button): default "Deactivate"; roles say
    *  "Retire". */
   deactivateLabel?: string
+  /** The badge of a record that is off: default "Inactive"; where "active" means something else there, "Disabled". */
+  inactiveLabel?: string
 }
 
 /** List + create/edit form + deactivate + CSV import with a dry-run preview,
@@ -322,7 +324,7 @@ function RecordForm<T extends Row, TCreate, TUpdate>({ row, close, canWrite, pro
         title={props.recordTitle?.(row) ?? `${singular[0].toUpperCase()}${singular.slice(1)} #${row.id}`}
         subtitle={props.recordSubtitle?.(row)}
         badges={<>
-          {row.active === false && <Badge variant="neutral">Inactive</Badge>}
+          {row.active === false && <Badge variant="neutral">{props.inactiveLabel ?? 'Inactive'}</Badge>}
           {readOnly && <Badge variant="neutral">Read only</Badge>}
         </>}
         facts={props.recordFacts?.(row)}

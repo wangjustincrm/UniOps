@@ -3,7 +3,7 @@ sit in (Canada › Ontario › Toronto / Ottawa; Quebec › Montreal).
 
 Contact opts in to data access (P1.2, `DataRules`): who sees which contacts is the rules of their roles and units
 (Roles → a role → Data access). Its rule fields: the owner, the organization unit it is filed to, the city, whether it
-is active and when it was made — each indexed (the start refuses a rule field without one) — and, since slice 3,
+is enabled (`active`) and when it was made — each indexed (the start refuses a rule field without one) — and, since slice 3,
 Company › Region: a field of the related company (one hop, through `company_id`). Slice 4: an organization unit carries
 a Region (a unit attribute, N1), so a rule may say "Company › Region under my unit's region".
 
@@ -54,20 +54,24 @@ class Contact(Record, DataRules, FieldAccess, Audited, Versioned, Deactivatable,
                   "company.region_id": RuleField("Company › Region", kind="tree", tree="contacts.region",
                                                  through=Through("contacts.company", "company_id")),
                   "city": RuleField("City", kind="text"),
-                  "active": RuleField("Active", kind="bool", role="state"),  # judged by its value before a change
+                  "active": RuleField("Enabled", kind="bool", role="state"),  # judged by its value before a change
                   "created_at": RuleField("Created", kind="datetime"),
               },
               access_fields={"phone": AccessField("Phone"), "email": AccessField("Email"),
                              "company": AccessField("Company"), "city": AccessField("City")}):
     """A person the company deals with (synthetic in the demo)."""
     __tablename__ = "contacts"
-    __table_args__ = (Index("ix_contacts_active", "active"), Index("ix_contacts_created_at", "created_at"))
+    __table_args__ = (Index("ix_contacts_active", "active"), Index("ix_contacts_created_at", "created_at"),
+                      Index("ix_contacts_status", "status"))
 
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     email: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
     phone: Mapped[str | None] = mapped_column(String(50), nullable=True)
     company: Mapped[str | None] = mapped_column(String(255), nullable=True)
     city: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    # how far we are with them: Lead, Active, Archived; changed by its workflow only (workflow.py). `active` is another
+    # fact: whether the record is in use ("Enabled")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="lead")
     owner_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
     org_unit_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)  # identity's unit (no FK:
     # another MetaData)

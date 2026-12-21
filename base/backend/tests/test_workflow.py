@@ -133,6 +133,7 @@ def test_a_state_with_no_way_in_is_a_warning_and_a_flag_and_the_first_state_neve
     flags = {s["key"]: s["flags"] for s in wf.meta()["states"]}
     assert flags == {"a": [], "lost": [NO_WAY_IN], "z": []}
     ok = Workflow(Thing, name="fine", states=[OPEN, DONE], transitions=[Transition("t", "a", "z", key="k")])
+    assert list(ok.labels) == [s["key"] for s in ok.meta()["states"]]
     assert ok.warnings == [] and all(not s["flags"] for s in ok.meta()["states"])
 
 

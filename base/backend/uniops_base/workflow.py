@@ -195,6 +195,11 @@ class Workflow:
     def state(self, key: Any) -> State | None:
         return next((s for s in self.states if s.key == key), None)
 
+    @property
+    def labels(self) -> dict[str, str]:
+        """Each state's label, in order: a list's `enums` for the status field."""
+        return {s.key: s.label for s in self.states}
+
     def label_of(self, key: Any) -> str:
         s = self.state(key)
         return s.label if s is not None else str(key)
@@ -230,6 +235,7 @@ class Workflow:
                         "flags": flags.get(s.key, [])} for s in self.states],
             "transitions": [{"id": t.id, "label": t.label, "from": list(t.from_), "to": t.to, "key": t.key or None,
                              "reason": t.reason, "confirm": t.confirm, "sends": t.sends, "system": t.system,
+                             "condition": t.condition,
                              "parts": {"verb": t.verb, "one": one, "many": many,
                                        "from": [self.label_of(f) for f in t.from_], "criteria": None,
                                        "reason": t.reason, "then": list(t.then), "system": t.system}}

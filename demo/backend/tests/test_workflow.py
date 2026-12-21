@@ -1,0 +1,285 @@
+"""The workflow on the demo's contacts (components.md §5, slice 7): Lead → Active → Archived and Reopen; the status moves
+by its steps only; whom the contacts editor may archive (Data access); the seed's Leads and Archived; the migration.
+
+Eve (contacts editor, East) sees East's 24 contacts, owned by ray / tom / ava / nobody."""
+from __future__ import annotations
+
+import asyncio
+import os
+
+import pytest
+import sqlalchemy as sa
+
+from uniops_base.actors import SYSTEM_ACTOR
+from uniops_base.identity import DataRule, Role
+from uniops_base.migrations import runner
+from uniops_base.workflow import TransitionConflict
+
+from demo_app.contacts.models import Contact
+from demo_app.contacts.workflow import CONTACT_FLOW
+from demo_app.db import DemoSecurityLog
+from demo_app.migrations import DEMO
+from demo_app.seed import ARCHIVE_ACTION, ARCHIVED, LEADS, seed
+
+URL = os.environ.get("DEMO_DATABASE_URL", "")
+INTRANET = "10.10.1.5"  # placeholder (scripts/test.sh: NETWORK_ZONES=intranet=10.10.0.0/16)
+
+
+def as_(login: str) -> dict[str, str]:
+    return {"X-Demo-User": login, "X-Demo-Client-IP": INTRANET}
+
+
+async def get(http, cid: int, login: str = "ava") -> dict:
+    r = await http.get(f"/contacts/{cid}", headers=as_(login))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def rows(http, login: str = "ava", **params) -> list[dict]:
+    r = await http.get("/contacts", params={"page_size": 200, **params}, headers=as_(login))
+    assert r.status_code == 200, r.text
+    return r.json()["items"]
+
+
+async def step(http, c: dict, name: str, login: str = "ava", **body):
+    return await http.post(f"/contacts/actions/{name}", headers=as_(login),
+                           json={"ids": {str(c["id"]): c["version"]}, "input": {}, **body})
+
+
+def done(r) -> bool:
+    return r.status_code == 200 and [x["status"] for x in r.json()["results"]] == ["done"]
+
+
+async def new(http, email: str = "lea@example.com") -> dict:
+    r = await http.post("/contacts", json={"name": "Lea Lead", "email": email}, headers=as_("ava"))
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+async def test_a_new_contact_is_a_lead_and_goes_through_its_steps_with_a_history(http):
+    c = await new(http)
+    assert c["status"] == "lead" and c["active"] is True
+    assert done(await step(http, c, "activate"))
+    c = await get(http, c["id"])
+    assert c["status"] == "active"
+    r = await step(http, c, "archive")                                   # deny: no reason
+    assert r.status_code == 422, r.text
+    r = await step(http, c, "archive", reason="   ")                     # deny: an empty one
+    assert r.status_code == 422, r.text
+    assert (await get(http, c["id"]))["status"] == "active"
+    assert done(await step(http, c, "archive", reason="moved abroad"))   # admit: with a reason
+    c = await get(http, c["id"])
+    assert c["status"] == "archived" and c["active"] is True             # the other fact is as it was
+    assert done(await step(http, c, "reopen"))
+    c = await get(http, c["id"])
+    assert c["status"] == "active"
+    audit = (await http.get(f"/contacts/{c['id']}/audit", headers=as_("ava"))).json()
+    assert [(e["after"]["status"], e["reason"]) for e in audit] == [
+        ("active", "Reopen"), ("archived", "Archive: moved abroad"), ("active", "Activate"), ("lead", "create")]
+
+
+async def test_the_status_changes_by_a_step_only_never_by_a_form_a_bulk_edit_or_an_import(http):
+    c = await new(http)
+    base = f"/contacts/{c['id']}?version={c['version']}"
+    r = await http.put(base, json={"status": "active"}, headers=as_("ava"))
+    assert r.status_code == 422, r.text                                                      # deny: the form's request
+    r = await http.patch(base, json={"status": "active"}, headers=as_("ava"))
+    assert r.status_code in (405, 422), r.text                                               # deny: a direct PATCH
+    r = await http.post("/contacts", json={"name": "N", "email": "n@example.com", "status": "active"},
+                        headers=as_("ava"))
+    assert r.status_code == 422, r.text                                                      # deny: New
+    r = await http.post("/contacts/actions/set_city", headers=as_("ava"), json={
+        "ids": {str(c["id"]): c["version"]}, "input": {"city": "Moncton", "status": "active"}})
+    assert r.status_code == 422, r.text                                                      # deny: the bulk edit
+    now = await get(http, c["id"])
+    assert (now["status"], now["city"], now["version"]) == ("lead", None, c["version"])
+    # an import: the column is the export's, read-only; it is left out, for a contact there is and for a new one
+    body = b"Name,Email,City,Status\nLea Lead,lea@example.com,Halifax,active\nNew One,new.one@example.com,Halifax,archived\n"
+    r = await http.post("/contacts/import.csv?dry_run=false", files={"file": ("c.csv", body, "text/csv")}, headers=as_("ava"))
+    assert r.json()["ok"] is True, r.text
+    assert all("status" not in (p.get("after") or {}) for p in r.json()["rows"]), r.text
+    now = await get(http, c["id"])
+    assert (now["status"], now["city"]) == ("lead", "Halifax")                               # deny, beside its admit
+    assert [x["status"] for x in await rows(http, search="new.one@example.com")] == ["lead"]
+    # admit: the other fields change by each of those ways, the status by its step
+    r = await http.put(f"/contacts/{c['id']}?version={now['version']}", json={"city": "Regina"}, headers=as_("ava"))
+    assert r.status_code == 200 and r.json()["status"] == "lead", r.text
+    r = await http.post("/contacts/actions/set_city", headers=as_("ava"), json={
+        "ids": {str(c["id"]): r.json()["version"]}, "input": {"city": "Moncton"}})
+    assert done(r), r.text
+    assert done(await step(http, await get(http, c["id"]), "activate"))
+    assert (await get(http, c["id"]))["status"] == "active"
+
+
+async def test_a_step_of_the_system_goes_through_the_workflow_too(http, demo):
+    c = await new(http)
+    async with demo.uow_factory(SYSTEM_ACTOR, reason="test") as uow:
+        contact = await uow.session.get(Contact, c["id"], with_for_update=True)
+        with pytest.raises(TransitionConflict, match="It is now Lead: Reopen does not apply."):  # deny
+            await CONTACT_FLOW.move(uow, contact, "reopen")
+        await CONTACT_FLOW.move(uow, contact, "archive", reason="test")                          # admit
+        await uow.commit()
+    assert (await get(http, c["id"]))["status"] == "archived"
+
+
+async def test_a_disabled_contact_takes_no_step_until_it_is_enabled(http):
+    c = await new(http)
+    assert (await http.post(f"/contacts/{c['id']}/deactivate", headers=as_("ava"))).status_code == 200
+    c = await get(http, c["id"])
+    assert c["active"] is False and c["status"] == "lead"                # disabling moves nothing
+    said = (await http.get(f"/contacts/{c['id']}/allowed", headers=as_("ava"))).json()["transitions"]
+    assert {t["id"]: t["why_not"] for t in said} == dict.fromkeys(("activate", "archive"), "It is disabled: enable it first.")
+    r = await step(http, c, "activate")
+    assert r.status_code == 200 and r.json()["results"][0]["reason"] == "It is disabled: enable it first."   # deny
+    assert (await get(http, c["id"]))["status"] == "lead"
+    r = await http.put(f"/contacts/{c['id']}?version={c['version']}", json={"active": True}, headers=as_("ava"))
+    assert r.status_code == 200, r.text
+    assert done(await step(http, r.json(), "activate"))                                                      # admit
+
+
+async def test_who_may_take_a_step_is_the_roles_with_its_key(http):
+    active = next(c for c in await rows(http, "sam") if c["active"] and c["status"] == "active")
+    for login in ("ray", "sam"):  # deny: a reader; the Ontario desk changes contacts, not their status
+        r = await step(http, active, "archive", login, reason="a test")
+        assert r.status_code == 403 and r.json()["error"]["details"] == {"permission": "contacts.archive"}, r.text
+    assert (await http.get(f"/contacts/{active['id']}/allowed", headers=as_("sam"))).json()["transitions"] == [
+        {"id": "archive", "label": "Archive", "to": "archived", "reason": "required", "allowed": False,
+         "why_not": "Your role does not let you archive a contact."}]
+    assert done(await step(http, active, "archive", "ava", reason="a test"))                 # admit
+
+
+async def test_eve_archives_her_own_or_nobody_s_contacts_and_is_refused_outside(http, demo):
+    seen = [c for c in await rows(http, "eve") if c["active"] and c["status"] == "active"]
+    hers = next(c for c in seen if c["owner_name"] is None)
+    rays = next(c for c in seen if c["owner_name"] == "Ray Reader")
+    words = "You may not archive this contact: it is outside the contacts you may archive."
+    said = (await http.get(f"/contacts/{rays['id']}/allowed", headers=as_("eve"))).json()
+    assert said["write"]["allowed"] is True and said["transitions"][0]["why_not"] == words, said
+    r = await step(http, rays, "archive", "eve", reason="a test")
+    assert r.status_code == 403 and r.json()["error"]["message"] == words, r.text             # deny: a hand-built one
+    assert (await get(http, rays["id"]))["status"] == "active"
+    async with demo.engine.connect() as c:
+        log = (await c.execute(sa.select(DemoSecurityLog.user_name, DemoSecurityLog.detail)
+                               .where(DemoSecurityLog.action == "transition_refused"))).all()
+    assert [(who, d["transition"], d["id"]) for who, d in log] == [("Eve Editor", "archive", rays["id"])]
+    assert done(await step(http, hers, "archive", "eve", reason="a test"))                    # admit
+    # Reopen has no criteria of its own: Eve's Edit cell
+    assert done(await step(http, await get(http, hers["id"]), "reopen", "eve"))
+
+
+async def test_two_people_at_once_the_second_hears_it_moved(http):
+    c = await new(http)
+    first, second = await asyncio.gather(step(http, c, "activate"), step(http, c, "activate", "ivy"))
+    ok, late = (first, second) if done(first) else (second, first)
+    assert done(ok), ok.text                                                                  # admit: one of them
+    assert late.status_code == 409, late.text                                                 # deny: the other
+    assert late.json()["error"]["message"] == "Someone else changed this record: it is now Active."
+
+
+async def test_the_list_shows_filters_and_groups_by_the_status_in_words(http):
+    m = (await http.get("/contacts/meta", headers=as_("ray"))).json()
+    f = next(f for f in m["fields"] if f["name"] == "status")
+    assert (f["label"], f["type"], f["filterable"], f["groupable"], f["sortable"]) == ("Status", "enum", True, True, True)
+    assert f["enum_values"] == ["lead", "active", "archived"]
+    assert f["enum_labels"] == {"lead": "Lead", "active": "Active", "archived": "Archived"}
+    flow = m["capabilities"]["workflow"]
+    assert [(t["id"], t["condition"]) for t in flow["transitions"]] == [("activate", False), ("archive", True), ("reopen", False)]
+    leads = await rows(http, filter="status:eq:lead")
+    assert len(leads) == LEADS and {c["status"] for c in leads} == {"lead"}
+    assert next(x for x in m["fields"] if x["name"] == "active")["label"] == "Enabled"
+
+
+# ── the seed and the migration ───────────────────────────────────────────────────────────────────────────────────────
+async def counts(demo) -> dict[str, int]:
+    async with demo.engine.connect() as c:
+        return dict((await c.execute(sa.text("SELECT status, count(*) FROM contacts GROUP BY status"))).all())
+
+
+async def test_the_seed_shows_every_state_once_and_never_puts_one_back(http, demo):
+    assert await counts(demo) == {"lead": LEADS, "active": 120 - LEADS - ARCHIVED, "archived": ARCHIVED}
+    one = next(c for c in await rows(http, filter="status:eq:archived"))
+    audit = (await http.get(f"/contacts/{one['id']}/audit", headers=as_("ava"))).json()
+    assert audit[0]["reason"].startswith("Archive: ") and audit[0]["user_name"] == "SYSTEM"
+    assert done(await step(http, one, "reopen"))
+    async with demo.uow_factory(SYSTEM_ACTOR, reason="test") as uow:  # the criteria retired on the screen
+        await uow.session.execute(sa.update(DataRule).where(DataRule.action == ARCHIVE_ACTION)
+                                  .values(revoked_at=sa.func.now(), revoked_by_name="Ava Admin"))
+        await uow.commit()
+    before = await counts(demo)
+    assert await seed(URL) == 0
+    assert await counts(demo) == before
+    async with demo.session_factory() as s:
+        assert await s.scalar(sa.select(sa.func.count()).select_from(DataRule).where(
+            DataRule.action == ARCHIVE_ACTION, DataRule.revoked_at.is_(None))) == 0
+
+
+def psycopg(url: str) -> sa.Engine:
+    return sa.create_engine(runner.sync_url(url))
+
+
+async def test_a_demo_at_demo01_with_rows_goes_up_keeps_every_row_and_shows_the_states(http, demo):
+    """What `dev.sh up` does on a demo made before this slice: the revision, then the seed. Contacts changed or made on
+    a screen stay exactly as they were, and Active."""
+    edited = (await rows(http))[0]
+    last = max(c["id"] for c in await rows(http))
+    made = await new(http)
+    db = psycopg(URL)
+    try:
+        with db.begin() as c:  # back to demo01 as it was before the slice: no status, no key, no criteria, no history
+            c.execute(sa.text("DELETE FROM identity_data_rules WHERE action LIKE 'move:%'"))
+            c.execute(sa.text("DELETE FROM identity_role_permissions WHERE permission_key IN ('contacts.status', 'contacts.archive')"))
+            c.execute(sa.text("UPDATE contacts SET status = 'active', updated_at = NULL, version = 1"))
+            c.execute(sa.text("UPDATE contacts SET updated_at = now(), updated_by_name = 'Ava Admin', version = 2 "
+                              "WHERE id IN (:a, :b)"), {"a": last, "b": edited["id"]})
+        runner.downgrade(URL, DEMO, "demo01_tables")  # admit: every contact is Active
+        with db.connect() as c:
+            assert "status" not in {x["name"] for x in sa.inspect(c).get_columns("contacts")}
+            before = [tuple(r) for r in c.execute(sa.text("SELECT id, name, email, city, active, owner_id FROM contacts ORDER BY id"))]
+        assert len(before) == 121
+        assert await seed(URL) == 0
+        with db.connect() as c:
+            after = [tuple(r) for r in c.execute(sa.text("SELECT id, name, email, city, active, owner_id FROM contacts ORDER BY id"))]
+            assert after == before
+            kept = dict(c.execute(sa.text("SELECT id, status FROM contacts WHERE id IN (:a, :b, :c)"),
+                                  {"a": last, "b": edited["id"], "c": made["id"]}).tuples().all())
+            assert kept == dict.fromkeys((last, edited["id"], made["id"]), "active")
+            assert c.execute(sa.text("SELECT version_num FROM alembic_version_demo")).scalar() == runner.head(DEMO)
+            col = next(x for x in sa.inspect(c).get_columns("contacts") if x["name"] == "status")
+            assert col["nullable"] is False and col["default"] is None
+        assert await counts(demo) == {"lead": LEADS, "active": 121 - LEADS - ARCHIVED, "archived": ARCHIVED}
+        with pytest.raises(Exception, match=f"nothing was changed: {LEADS + ARCHIVED} contacts are not Active"):
+            runner.downgrade(URL, DEMO, "demo01_tables")                                       # deny
+        assert (await counts(demo))["lead"] == LEADS
+    finally:
+        db.dispose()
+    assert done(await step(http, await get(http, made["id"]), "archive", reason="a test"))     # and Ava has the key
+
+
+async def test_the_revisions_make_the_tables_the_models_say(demo):
+    from alembic.autogenerate import compare_metadata
+    from alembic.migration import MigrationContext
+    db = psycopg(URL)
+    try:
+        with db.connect() as c:
+            ctx = MigrationContext.configure(c, opts={"include_object": lambda o, name, kind, *_: kind != "table"
+                                                      or name in DEMO.metadata.tables, "compare_type": True})
+            assert compare_metadata(ctx, DEMO.metadata) == []
+    finally:
+        db.dispose()
+
+
+async def test_the_editor_s_roles_hold_the_new_keys_and_a_key_taken_away_stays_away(http, demo):
+    async with demo.session_factory() as s:
+        ids = dict((await s.execute(sa.select(Role.key, Role.id))).all())
+    keys = {"contacts.status", "contacts.archive"}
+    held = {}
+    for key, rid in ids.items():
+        held[key] = keys & set((await http.get(f"/identity/roles/{rid}/permissions", headers=as_("ava"))).json()["keys"])
+    assert {k for k, v in held.items() if v == keys} == {"admin", "contacts_editor", "field_delegate"}
+    assert all(not v for k, v in held.items() if k not in ("admin", "contacts_editor", "field_delegate"))
+    r = await http.patch(f"/identity/roles/{ids['contacts_editor']}/permissions", json={"remove": ["contacts.archive"]},
+                         headers=as_("ava"))
+    assert r.status_code == 200, r.text
+    await seed(URL)
+    now = (await http.get(f"/identity/roles/{ids['contacts_editor']}/permissions", headers=as_("ava"))).json()["keys"]
+    assert "contacts.archive" not in now and "contacts.status" in now

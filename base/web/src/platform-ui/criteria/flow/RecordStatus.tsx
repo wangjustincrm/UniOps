@@ -1,5 +1,6 @@
 import { Info } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useAfterAction } from '../../patterns/useAction'
 import type { BarItem } from '../../patterns/actionBar'
 import { RecordActionBar } from '../../patterns/RecordActionBar'
 import { RecordActionDialog } from '../../patterns/RecordActionDialog'
@@ -12,12 +13,18 @@ import { ruleSentence } from '../sentence'
 
 const VARIANT = { neutral: 'neutral', info: 'info', success: 'success', warning: 'warning', danger: 'danger' } as const
 
+/** A state's badge as its workflow says it (label, tone): on a record, in a list's cell. */
+export function StateBadge({ workflow, state }: { workflow: WorkflowMeta | undefined; state: string }) {
+  const st = workflow?.states.find((s) => s.key === state)
+  return <Badge variant={VARIANT[st?.tone ?? 'neutral']}>{st?.label ?? state}</Badge>
+}
+
 /** A record's state and its next steps (components.md §4): the state's badge (its help in a popover), then the
  *  transitions out of it as the record's actions (RecordActionBar: at most two buttons, the rest in "⋯", all in "⋯" on
  *  a phone). Each shows its sentence as the hint; one the person may not take is greyed with why (`why_not`, from the
  *  server's /allowed). Running one opens the confirm step: the server's dry run, the reason where it asks for one.
- *  `who`: each transition's holders (role labels) for its sentence. The server decides again when it runs. */
-export function RecordStatus<T extends { id: number; version: number }>({ workflow, state, transitions, record, host, who = {},
+ *  `who`: each transition's holders (role labels) for its sentence; not given, it says "You". The server decides again when it runs. */
+export function RecordStatus<T extends { id: number; version: number }>({ workflow, state, transitions, record, host, who,
   label = 'Status', onDone }: {
   workflow: WorkflowMeta
   state: string
@@ -27,14 +34,23 @@ export function RecordStatus<T extends { id: number; version: number }>({ workfl
   host: ActionHost<T>
   who?: Record<string, string[]>
   label?: string
-  /** After a transition ran (read the record, its history and its transitions again). */
+  /** After a transition ran: what is on screen (the record, its history, its transitions, the list) is read again; then this. */
   onDone?: () => void
 }) {
+  const afterAction = useAfterAction()
+  // The button that ran a step goes with it: the keyboard then stays here, not at the top of the page.
+  const box = useRef<HTMLDivElement>(null)
+  const from = useRef<string | null>(null)  // the state a step was run in, until the next one shows
+  useEffect(() => {
+    if (from.current === null || from.current === state) return
+    from.current = null
+    if (document.activeElement === document.body) box.current?.focus()
+  })
   const [running, setRunning] = useState<RecordAction<T> | null>(null)
   const st = workflow.states.find((s) => s.key === state)
   const labelOf = (key: string) => workflow.states.find((s) => s.key === key)?.label ?? key
   const declared = new Map(workflow.transitions.map((t) => [t.id, t]))
-  const sentenceOf = (t: WorkflowTransition) => ruleSentence({ ...t.parts, who: who[t.id] ?? [], criteria: null })
+  const sentenceOf = (t: WorkflowTransition) => ruleSentence({ ...t.parts, who: who?.[t.id] ?? ['You'], criteria: null })
   const items: BarItem[] = transitions.flatMap((o, n): BarItem[] => {
     const t = declared.get(o.id)
     if (!t) return []
@@ -45,10 +61,10 @@ export function RecordStatus<T extends { id: number; version: number }>({ workfl
     }]
   })
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-record-status>
+    <div ref={box} tabIndex={-1} className="flex flex-wrap items-center gap-x-3 gap-y-2 focus:outline-none" data-record-status>
       <div className="flex items-center gap-1">
         <span className="sr-only">{label}:</span>
-        <Badge variant={VARIANT[st?.tone ?? 'neutral']}>{st?.label ?? state}</Badge>
+        <StateBadge workflow={workflow} state={state} />
         {st?.help && (
           <Popover align="start" className="max-w-xs text-sm"
             trigger={<button type="button" aria-label={`About ${st.label}`}
@@ -62,7 +78,7 @@ export function RecordStatus<T extends { id: number; version: number }>({ workfl
       {items.length > 0 && <RecordActionBar items={items} label="Next steps" />}
       {running && (
         <RecordActionDialog action={running} target={{ rows: [record] }} host={host} open
-          onOpenChange={(v) => { if (!v) setRunning(null) }} onDone={onDone} />
+          onOpenChange={(v) => { if (!v) setRunning(null) }} onDone={() => { from.current = state; void afterAction(null, { after: onDone }) }} />
       )}
     </div>
   )

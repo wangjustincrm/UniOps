@@ -99,3 +99,26 @@ describe('a CrudPage with a bulk action (UX round 4 M6)', () => {
     expect(screen.queryByRole('checkbox', { name: /^Select/ })).toBeNull()
   })
 })
+
+describe('an open record that is not on the page of the list', () => {
+  it('is read by itself when what is on screen is read again, and only then', async () => {
+    let far: Rec = { id: 9, name: 'Zoe', version: 1 }
+    const get = vi.fn(async () => far)
+    const client = { basePath: '/rr-far', list: async () => ({ items: ROWS, total: 9 }), exportPath: () => '', meta: async () => meta, get,
+      allowed: async () => ({ write: { allowed: true, code: null, reason: null } }) } as unknown as ResourceClient<Rec, Rec, Rec>
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={qc}><ViewsProvider client={views}><PermissionProvider can={() => true}>
+      <MemoryRouter initialEntries={['/contacts/9']}><Routes><Route path="/contacts/:id?" element={
+        <RecordRouteProvider route={{ base: '/contacts', param: 'id' }}>
+          <CrudPage<Rec, Rec, Rec> title="Contacts" client={client} columns={columns} writePermission="w" createSchema={schema} updateSchema={schema}
+            fields={fields} emptyValues={{ name: '' }} toFormValues={(r) => ({ ...r })} recordTitle={(r) => r.name} />
+        </RecordRouteProvider>} /></Routes></MemoryRouter>
+    </PermissionProvider></ViewsProvider></QueryClientProvider>)
+    expect(await screen.findByRole('dialog', { name: /Zoe/ })).toBeInTheDocument()
+    expect(get).toHaveBeenCalledTimes(1)                                                     // opened: read once
+    far = { id: 9, name: 'Zoe Moved', version: 2 }
+    await qc.invalidateQueries()                                                             // an action ran
+    expect(await screen.findByRole('dialog', { name: /Zoe Moved/ })).toBeInTheDocument()
+    expect(get).toHaveBeenCalledTimes(2)
+  })
+})

@@ -13,7 +13,7 @@ async def test_the_seed_is_there_and_written_by_system(http, demo):
     r = await http.get("/contacts?page_size=5", headers=as_("ava"))
     assert r.status_code == 200 and r.json()["total"] == 120 and len(r.json()["items"]) == 5
     async with demo.engine.connect() as c:
-        who = (await c.execute(sa.select(AuditRecord.user_name, sa.func.count()).where(AuditRecord.entity == "contacts")
+        who = (await c.execute(sa.select(AuditRecord.user_name, sa.func.count()).where(AuditRecord.entity == "contacts", AuditRecord.action == "create")
                                .group_by(AuditRecord.user_name))).all()
     assert who == [("SYSTEM", 120)]
 
@@ -71,8 +71,8 @@ async def test_the_list_meta_and_the_csv(http):
     # UX round 3 M2: "All fields" in labels, as "Visible columns", and a superset of them (Owner, Unit…); the row
     # version last, so a re-import checks it
     head = lines[0].split(",")
-    assert head[:6] == ["Name", "Email", "Phone", "Company", "City", "Active"] and len(lines) == 121, head
-    assert {"Owner", "Unit"} <= set(head) and "Owner name" not in head and head[-1] == "Row version (do not edit)", head
+    assert head[:6] == ["Name", "Email", "Phone", "Company", "City", "Enabled"] and len(lines) == 121, head
+    assert {"Owner", "Unit", "Status"} <= set(head) and "Owner name" not in head and head[-1] == "Row version (do not edit)", head
     assert "Id" not in head and "Version" not in head
 
 

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { FieldValues } from 'react-hook-form'
-import type { LiveRule, TableSettingsDoc } from '../resource/listMeta'
+import { enumLabel, type LiveRule, type TableSettingsDoc } from '../resource/listMeta'
 import type { TableSettingsCandidate } from '../resource/tableSettingsApi'
 import type { FieldSpec } from './SchemaForm'
 
@@ -33,7 +33,7 @@ export function fieldsOf(candidates: TableSettingsCandidate[]): FieldSpec[] {
     for (const c of candidates.filter((x) => x.enum_values.length > 0)) {
       out.push({ name: valuesField(i, c), label: `Rule ${i + 1}: ${isFlag(c) ? 'value' : 'values'}`, section,
         ...(isFlag(c) ? { type: 'select' as const, options: FLAG }
-          : { type: 'multiselect' as const, options: c.enum_values.map((x) => ({ value: x, label: x })) }),
+          : { type: 'multiselect' as const, options: c.enum_values.map((x) => ({ value: x, label: enumLabel(c, x) })) }),
         showWhen: (v) => shown(v) && v[`rule${i}_field`] === c.name && takesValue(v[`rule${i}_op`]) })
     }
     out.push({ name: `rule${i}_text`, label: `Rule ${i + 1}: values`, type: 'text', section, hint: 'Several values: separate them with a comma.',

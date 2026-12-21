@@ -47,6 +47,7 @@ class ContactRead(MaskedRead):
     phone: str | None
     company: str | None
     city: str | None
+    status: str
     active: bool
     owner_name: str | None = None
     org_unit_name: str | None = None

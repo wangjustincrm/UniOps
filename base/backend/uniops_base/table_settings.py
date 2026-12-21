@@ -187,7 +187,9 @@ def candidates(svc: Any) -> list[dict[str, Any]]:
             kind = repo.field_kind(name)
             # a flag's values as the filter grammar keeps them (text): the form shows them as Yes / No
             values = ["true", "false"] if kind == "bool" else list(repo.enums.get(name, ()))
-            out.append({"name": name, "label": _label(repo, name), "type": kind, "ops": ops, "enum_values": values})
+            named = {"enum_labels": dict(e)} if isinstance(e := repo.enums.get(name), Mapping) else {}
+            out.append({"name": name, "label": _label(repo, name), "type": kind, "ops": ops, "enum_values": values,
+                        **named})
     return out
 
 

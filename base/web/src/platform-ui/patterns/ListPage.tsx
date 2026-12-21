@@ -271,7 +271,11 @@ export function ListPage<T extends { id: number }>(props: ListPageProps<T>) {
   }
   // The open record as the list now has it: an action, a re-check or another
   // user may have changed it since it was clicked.
-  const current = open ? (rows.find((r) => r.id === open.id) ?? open) : null
+  // One that is not on this page of the list (opened by its address, or an action took it out of the filter) is read
+  // by itself whenever what is on screen is read again; opening it asks nothing more.
+  const alone = useQuery<T>({ queryKey: [...queryKeys.detail(resource, open?.id ?? 0), 'open'], queryFn: () => resource.get!(open!.id),
+    enabled: open !== null && !!renderDetail && !!resource.get, initialData: open ?? undefined, staleTime: Infinity, gcTime: 0 })
+  const current = open ? (rows.find((r) => r.id === open.id) ?? (alone.data?.id === open.id ? alone.data : open)) : null
   const ctx: ListContext<T> = {
     spec, rows, refresh: () => qc.invalidateQueries({ queryKey: queryKeys.list(resource) }),
   }

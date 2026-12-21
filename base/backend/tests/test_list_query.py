@@ -136,6 +136,15 @@ def test_field_meta_comes_from_the_declaration():
     assert meta["version"]["label"] == "Version"
 
 
+def test_an_enum_declared_with_labels_gives_them_beside_its_values():
+    class Labelled(Widgets):
+        enums = {"code": {"A1": "First", "B2": "Second"}}
+    code = {f["name"]: f for f in Labelled.field_meta(WidgetRead)}["code"]
+    assert (code["type"], code["enum_values"]) == ("enum", ["A1", "B2"])
+    assert code["enum_labels"] == {"A1": "First", "B2": "Second"}                                             # admit
+    assert "enum_labels" not in {f["name"]: f for f in Widgets.field_meta(WidgetRead)}["code"]  # deny: only values
+
+
 
 # ── grouping (Stage B) ───────────────────────────────────────────────────────
 

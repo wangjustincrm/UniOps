@@ -11,6 +11,7 @@ export interface TableSettingsCandidate {
   type: string
   ops: LiveRule['op'][]
   enum_values: string[]
+  enum_labels?: Record<string, string>
 }
 
 export interface TableSettingsRead {

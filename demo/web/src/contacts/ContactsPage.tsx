@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { z } from 'zod'
-import { Badge, CrudPage, ExplainDialog, columnsOf, defineActions, type ColumnDef, type FieldSpec } from '@uniops/base-ui'
+import { BooleanCell, CrudPage, ExplainDialog, Stack, columnsOf, defineActions, type ColumnDef, type FieldSpec } from '@uniops/base-ui'
 import { identity } from '../api'
 import { contactsClient, type ContactCreate, type ContactRead, type ContactUpdate } from './contactsApi'
+import { ContactStatus, ContactStatusHistory, StatusCell } from './ContactStatus'
 
 const col = columnsOf<ContactRead>()
 const optional = (max: number) => z.string().trim().max(max).nullable().optional()
@@ -20,7 +21,7 @@ const fields: FieldSpec[] = [
   { name: 'phone', label: 'Phone' },
   { name: 'company', label: 'Company' },
   { name: 'city', label: 'City' },
-  { name: 'active', label: 'Active', type: 'checkbox' },
+  { name: 'active', label: 'Enabled', type: 'checkbox', hint: 'Off: the record is not used and its status cannot change.' },
 ]
 /** The contact fields a role may hide or lock (the backend's access_fields): offered in "why". */
 const ACCESS_FIELDS = fields.filter((f) => ['phone', 'email', 'company', 'city'].includes(f.name))
@@ -32,8 +33,8 @@ const columns: ColumnDef<ContactRead, unknown>[] = [
   { accessorKey: 'city', header: 'City', cell: ({ row }) => row.original.city ?? '—' },
   { id: 'owner_name', header: 'Owner', enableSorting: false, cell: ({ row }) => row.original.owner_name ?? '—' },
   { id: 'org_unit_name', header: 'Unit', enableSorting: false, cell: ({ row }) => row.original.org_unit_name ?? '—' },
-  { accessorKey: 'active', header: 'Status', meta: { card: 'badge' },
-    cell: ({ row }) => <Badge variant={row.original.active ? 'success' : 'neutral'}>{row.original.active ? 'Active' : 'Inactive'}</Badge> },
+  { accessorKey: 'status', header: 'Status', meta: { card: 'badge' }, cell: ({ row }) => <StatusCell row={row.original} /> },
+  { accessorKey: 'active', header: 'Enabled', cell: ({ row }) => <BooleanCell value={row.original.active} /> },
 ]
 // UX round 4 M6: one harmless action on selected contacts; the server judges each one (its rows and fields rules)
 const ACTIONS = defineActions<ContactRead>([{
@@ -60,6 +61,12 @@ export default function ContactsPage() {
       errorMessages={{ 'contact.email_taken': 'A contact with this email already exists.' }}
       recordTitle={(r) => r.name}
       recordSubtitle={(r) => r.email}
+      deactivateLabel="Disable" inactiveLabel="Disabled"
+      // the status and its steps above the form, its history on a tab of its own (the form never carries the status)
+      detailTabs={(r, details) => [
+        { ...details, render: () => <Stack gap={4}><ContactStatus row={r} />{details.render()}</Stack> },
+        { id: 'status', label: 'Status history', render: () => <ContactStatusHistory row={r} /> },
+      ]}
       recordMore={(r) => [{ label: 'Who can see this?…', permission: 'identity.data_rules.read', opensDialog: true,
         hint: "Why a person can or can't see, edit or export it", onSelect: () => setExplain(r) }]}
     />

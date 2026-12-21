@@ -48,7 +48,7 @@ export function WorkflowOverview({ workflow, who = {}, keyLabel = (k) => k, labe
             <div className="flex flex-col gap-1">
               <Text weight="medium">{t.label}: {t.from.map(labelOf).join(', ')} → {labelOf(t.to)}</Text>
               <RuleSentence parts={{ ...t.parts, who: who[t.id] ?? [], criteria: null }} />
-              {t.key && <Text size="sm" tone="secondary">Needs the permission “{keyLabel(t.key)}” (Roles); which records: the role’s Edit cell (Data access).</Text>}
+              {t.key && <Text size="sm" tone="secondary">Needs the permission “{keyLabel(t.key)}” (Roles); which records: {t.condition ? `the role’s ${t.label} line, inside its Edit cell` : 'the role’s Edit cell'} (Data access).</Text>}
               {(who[t.id]?.length ?? 0) > 2 && <Text size="sm" tone="secondary">Held by: {who[t.id].join(', ')}.</Text>}
               {t.confirm && <Text size="sm" tone="secondary">Asks to confirm: {t.confirm}</Text>}
               {t.sends && <Text size="sm" tone="secondary">Sends {t.sends}.</Text>}

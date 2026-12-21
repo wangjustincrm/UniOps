@@ -6,7 +6,7 @@ import { DataTable, type ColumnDef, type Grouping } from '../primitives/DataTabl
 import type { OwnRecord } from '../primitives/cellLink'
 import { groupKey } from '../primitives/groupKey'
 import { formatMoney } from '../primitives/format'
-import { columnMismatch, useListMeta, type FieldMeta, type ListMeta } from '../resource/listMeta'
+import { columnMismatch, enumLabel, useListMeta, type FieldMeta, type ListMeta } from '../resource/listMeta'
 import {
   MAX_GROUP_KEYS, clampPageSize, groupBy, removeGroup, removeSort, setFieldFilters, sortBy, type Filter, type GroupCount, type ListTotal, type QuerySpec,
 } from '../resource/querySpec'
@@ -112,7 +112,7 @@ function formatValue(field: FieldMeta, v: unknown, row?: Record<string, unknown>
   if (v === null || v === undefined || v === '') return ''
   // A field added from the chooser looks like the same kind of value in any list.
   if (field.money) return <MoneyCell amount={v as string | number} currency={field.currency_field && row ? row[field.currency_field] as string | null : undefined} />
-  if (field.type === 'enum') return <StatusCell value={String(v)} />
+  if (field.type === 'enum') return <StatusCell value={enumLabel(field, String(v))} />
   if (field.type === 'bool') return <BooleanCell value={Boolean(v)} />
   if (field.type === 'datetime') return <StackedDateTimeCell value={String(v)} />
   if (field.type === 'date') return <DateCell value={String(v)} />

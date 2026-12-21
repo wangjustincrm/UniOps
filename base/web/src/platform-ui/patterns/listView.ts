@@ -1,4 +1,4 @@
-import type { FieldMeta, FieldKind } from '../resource/listMeta'
+import { enumLabel, type FieldMeta, type FieldKind } from '../resource/listMeta'
 import type { Filter, FilterOp } from '../resource/querySpec'
 import { relativeDate } from '../resource/relativeDates'
 import { formatDate, formatDateTime } from '../primitives/format'
@@ -71,5 +71,5 @@ export function filterText(f: Filter, field: FieldMeta | undefined): string {
   // Under nodes of a tree: their names are in the filter's label (set where they were chosen); without it, their ids.
   if (f.op === 'under') return `${label} under ${values.map((v) => `#${v}`).join(' or ')}`
   const negative = f.op === 'ne' || f.op === 'not_contains' || f.op === 'not_in'
-  return `${label} ${op} ${values.map((v) => valueText(v, field?.type)).join(negative ? ' nor ' : ' or ')}`
+  return `${label} ${op} ${values.map((v) => (field?.type === 'enum' ? enumLabel(field, v) : valueText(v, field?.type))).join(negative ? ' nor ' : ' or ')}`
 }

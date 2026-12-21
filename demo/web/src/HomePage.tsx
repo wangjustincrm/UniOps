@@ -3,7 +3,7 @@ import { api, type Me } from './api'
 
 // Contacts per organization unit (the server's ContactsByUnit): only the contacts this person could open.
 const byUnit = createRollupClient(api, '/rollups/contacts-by-unit')
-const ACTIVE = [{ value: true, label: 'Active' }, { value: false, label: 'Not active' }]
+const ACTIVE = [{ value: true, label: 'Enabled' }, { value: false, label: 'Disabled' }]
 
 /** The demo's landing page: who is signed in (demo), what they may do, and the pages they may open (the menu's, as
  *  cards); the raw permission keys only behind "Details (for admins)" (UX round 4 M1). */

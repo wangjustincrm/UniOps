@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import {
-  Checkbox, CriteriaEditor, FlowList, FlowView, RecordStatus, RuleSentence, Stack, StatusHistory, Text, WorkflowOverview,
+  Checkbox, CriteriaEditor, FlowList, FlowView, RecordStatus, RuleSentence, Stack, StateBadge, StatusHistory, Text, WorkflowOverview,
   describeCriteria, ruleSentence, toGroup, toNode,
   type ActionOut, type ActionRunBody, type AuditEntry, type CriteriaGroup, type FlowItem, type FlowState, type FlowTransition,
   type OpenTransition, type RuleFieldInfo, type RuleParts, type WorkflowMeta,
@@ -149,7 +149,7 @@ export const rules: GallerySection = {
   intro: 'The one editor for criteria: data access, notification rules and workflow transitions all use it. Lines '
     + 'combine with All of / Any of / None of, each value is picked by the field\'s kind, and a short note under each '
     + 'choice says what it means. A record type\'s fields come from the server, never written in a page.',
-  shows: ['CriteriaEditor', 'RuleSentence', 'FlowView', 'FlowList', 'RecordStatus', 'StatusHistory', 'WorkflowOverview'],
+  shows: ['CriteriaEditor', 'RuleSentence', 'FlowView', 'FlowList', 'StateBadge', 'RecordStatus', 'StatusHistory', 'WorkflowOverview'],
   Demo: () => (
     <Stack gap={4}>
       <Sample name="CriteriaEditor" use="Edit criteria: one level of groups (as a transition or a notification rule uses it), money in its currency, Move up / Move down in a line's menu, what is missing in words, and how many records match">
@@ -164,6 +164,9 @@ export const rules: GallerySection = {
       <Sample name="FlowList" use="The same flow as plain words alone (a record's side panel, a narrow place). A state no move leads to, or one that is stuck though not final, is flagged in words">
         <FlowList label="A flow with problems" states={[{ key: 'new', label: 'New' }, { key: 'held', label: 'Held' }, { key: 'old', label: 'Old', final: true }]}
           transitions={[{ id: 'hold', label: 'Hold', from: ['new'], to: 'held', who: 'Desk staff' }]} />
+      </Sample>
+      <Sample name="StateBadge" use="A state in its workflow's words and tone: a list's Status column. A record's own page uses RecordStatus">
+        <div className="flex gap-2">{CONTACT_FLOW.states.map((s) => <StateBadge key={s.key} workflow={CONTACT_FLOW} state={s.key} />)}</div>
       </Sample>
       <Sample name="RecordStatus" use="A record's state and its next steps: the badge (its help behind the i), then the moves out of it as buttons, each with its sentence as the hint; one you may not take is greyed in ⋯ with why. A move asks to confirm, with a reason where it needs one. StatusHistory below says each move: who, when, from → to, why">
         <StatusSample />

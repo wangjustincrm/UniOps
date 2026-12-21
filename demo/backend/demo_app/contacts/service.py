@@ -13,6 +13,7 @@ from uniops_base.views import Preset
 from demo_app.contacts.models import Contact
 from demo_app.contacts.permissions import MANAGE, READ
 from demo_app.contacts.schemas import ContactCreate, ContactRead, ContactUpdate, Short
+from demo_app.contacts.workflow import CONTACT_FLOW
 
 
 class ContactRepository(Repository[Contact]):
@@ -22,11 +23,12 @@ class ContactRepository(Repository[Contact]):
     # the owner's name too, through the person the contact points at (UX round 4 H1)
     search_related = {"owner_name": SearchVia("owner_id", User.user_id, User.display_name)}
     # the list's own words for the names the rows carry: the search hint, the filter panel, the export (UX round 4 L7)
-    labels = {"owner_name": "Owner", "org_unit_name": "Unit"}
-    list_fields = ("name", "email", "phone", "company", "city", "active", "updated_at")
+    labels = {"owner_name": "Owner", "org_unit_name": "Unit", "active": "Enabled"}
+    enums = {"status": CONTACT_FLOW.labels}  # the filter and the groups say Lead, Active, Archived
+    list_fields = ("name", "email", "phone", "company", "city", "status", "active", "updated_at")
     default_sort = ("name",)
-    groupable = ("active", "company", "city")
-    presets = (Preset("active", "Active", {"filters": [{"field": "active", "op": "eq", "value": "true"}]}),
+    groupable = ("status", "active", "company", "city")
+    presets = (Preset("active", "Enabled", {"filters": [{"field": "active", "op": "eq", "value": "true"}]}),
                Preset("all", "All"))
 
 
@@ -56,7 +58,7 @@ class ContactService(CrudService[Contact, ContactRead, ContactCreate, ContactUpd
     # "All fields" is for people: labels, the row version last ("do not edit"); the import reads labels back
     # (UX round 3 M2)
     resource = Resource(path="/contacts", tags=("contacts",), history=True, export_headers="labels",
-                        actions=CONTACT_ACTIONS)
+                        actions=CONTACT_ACTIONS, workflow=CONTACT_FLOW)
     csv_key = ("email",)
     csv_columns = ("name", "email", "phone", "company", "city", "active")
     unique_constraints = {"contacts_email_key": ("contact.email_taken", "email")}

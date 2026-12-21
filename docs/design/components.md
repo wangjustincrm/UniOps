@@ -252,6 +252,29 @@ permission's words and every holder). The admin page is WorkflowOverview on a ro
 - Notification rules (gap 3) use the same CriteriaEditor for their conditions.
 - Visible on :5198 after co restarts the demo.
 
+**As built (slice 7, `demo_app/contacts/workflow.py`):**
+- **Two facts, two words.** `status` is how far we are with the contact (Lead, Active, Archived); the older `active` flag
+  is whether the record is in use at all, and is now called **Enabled** everywhere (column, filter, rule field "While
+  Enabled", Disable). Neither sets the other. A disabled contact takes no step ("It is disabled: enable it first.").
+  Deriving one from the other was rejected: contacts switched off today would become Archived though the migration says
+  Active, and Archive would become a removal, which the contacts editor may not do.
+- **Migration** `demo02_contact_status`: every contact there is becomes Active; the column has no default (the model
+  starts a new one as Lead). Its downgrade refuses while a contact is not Active.
+- **Only a step changes the status:** New, the form and the bulk edit refuse the field; an import leaves the column out,
+  as it does Owner and Unit. (Code of the module could still assign the attribute: the workflow does not police that.)
+- **Keys** `contacts.status` (Activate, Reopen) and `contacts.archive`: Administrator, Contacts editor, and the Field
+  delegate, who grants that role. The Ontario desk edits contacts but takes no step.
+- **Archive's criteria**, seeded once on the Contacts editor: "Own, or nobody's", inside its Edit cell.
+- **The seed**, that same once: 12 Leads and 6 Archived (by the workflow's own step, so their history says it) among
+  the made-up, enabled contacts nobody ever changed.
+- **Screens:** the status and its steps above the form, a Status history tab, the Status column (filter, group), and
+  Administration › Workflow, whose "who" is read from the roles that hold each key (a permission given to one person
+  on Users is not named).
+- **In the base for this:** `Repository.enums` may be a mapping value → label (`/meta` `enum_labels`: filter, chips,
+  groups, table settings); `StateBadge`; `CrudPage` `inactiveLabel`; RecordStatus reads the page again after a step, also
+  when someone else was first; an open record that is not on the list's page (an action took it out of the filter, or
+  it was opened by its address) is read again too. A CSV export still holds the value (`lead`), not its label.
+
 ## 6. Slices (one commit each, reviewed one by one)
 
 1. This spec.

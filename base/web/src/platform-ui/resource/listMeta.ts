@@ -13,6 +13,8 @@ export interface FieldMeta {
   label: string
   type: FieldKind
   enum_values: string[]
+  /** An enum's values in words (value → label), where the list declares them: `enumLabel`. */
+  enum_labels?: Record<string, string>
   filterable: boolean
   sortable: boolean
   groupable: boolean
@@ -36,6 +38,9 @@ export interface FieldMeta {
   editable?: boolean
   reason?: string | null
 }
+
+/** An enum value as the user reads it: its declared label, else the value itself. */
+export const enumLabel = (field: Pick<FieldMeta, 'enum_labels'> | undefined, v: string): string => field?.enum_labels?.[v] ?? v
 
 /** A field's level for this person (field access, P1.4), when below editable: hidden (left out everywhere), masked
  *  (its mask, never an input, only "is" / "is one of"), read-only (shown as text, with why). */
@@ -128,6 +133,8 @@ export interface WorkflowState { key: string; label: string; tone: StateTone; he
 export interface WorkflowTransition {
   id: string; label: string; from: string[]; to: string; key: string | null
   reason: 'none' | 'optional' | 'required'; confirm: string | null; sends: string | null; system: boolean
+  /** It has criteria of its own on Data access, inside the Edit cell. */
+  condition?: boolean
   parts: { verb: string; one: string; many: string; from: string[]; criteria: null; reason: 'none' | 'optional' | 'required'
     then: string[]; system: boolean }
 }

@@ -183,3 +183,19 @@ def test_a_flag_is_offered_and_kept_as_true_or_false_text():
     with pytest.raises(InvalidInput) as e:  # deny: no other value
         check_doc(live({"field": "active", "op": "eq", "value": "maybe"}), WidgetRepository)
     assert e.value.details["field"] == "doc.live.in_progress[0].value"
+
+
+def test_an_enum_s_labels_are_offered_and_its_values_kept():
+    class Labelled(ThingRepository):
+        enums = {"status": {"Queued": "Waiting", "Running": "At work", "Done": "Finished"}}
+        table_settings = None
+
+    class LabelledService(ThingService):
+        repo_cls = Labelled
+    [status] = [c for c in candidates(LabelledService) if c["name"] == "status"]
+    assert status["enum_values"] == ["Queued", "Running", "Done"]
+    assert status["enum_labels"] == {"Queued": "Waiting", "Running": "At work", "Done": "Finished"}
+    assert "enum_labels" not in next(c for c in candidates(ThingService) if c["name"] == "status")
+    assert check_doc(live(QUEUED), Labelled)["live"]["in_progress"][0]["value"] == ["Queued"]  # admit: a value
+    with pytest.raises(BusinessError):  # deny: a label is not a value
+        check_doc(live({"field": "status", "op": "in", "value": ["Waiting"]}), Labelled)

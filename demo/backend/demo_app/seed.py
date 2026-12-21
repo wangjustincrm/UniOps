@@ -8,7 +8,8 @@ only) and the contacts reader's export cap. Slice 4, once: North's and East's re
 (Toronto's manager, the Team lead role: View "My team") and Rita Regional (East, the Regional viewer role: View
 "Company in my unit's region"). Field access (P1.4), once: the contacts reader's Phone hidden, the contacts editor's
 Email read-only, and Fay Fields (the Field delegate role: may set levels, grant roles and log in as others; Phone
-hidden).
+hidden). The workflow on contacts (components.md §5), once: the contacts editor's Archive criteria, and a few made-up
+contacts nobody changed as Leads and Archived.
 
     python -m demo_app.seed   (DEMO_DATABASE_URL must name a database ending in _demo or _test)
 """
@@ -31,6 +32,7 @@ from uniops_base.identity.seed import ensure_org_unit, ensure_role, ensure_user
 from uniops_base.tree import add as add_node
 
 from demo_app.contacts.models import Company, Contact, Region
+from demo_app.contacts.workflow import CONTACT_FLOW
 
 FIRST = ["Ava", "Ben", "Chloe", "Dev", "Elif", "Farah", "Gus", "Hana", "Ivan", "Jules", "Kai", "Lena", "Milo", "Noor",
          "Omar", "Pia", "Quinn", "Rosa", "Sami", "Tara"]
@@ -73,7 +75,7 @@ async def create_tables(url: str) -> None:
 ADMIN_KEYS = ("identity.users.read", "identity.users.manage", "identity.users.roles", "identity.users.permissions",
               "identity.users.sign_in", "identity.users.sessions", "identity.roles.read", "identity.roles.manage",
               "identity.org_units.read", "identity.org_units.manage", "identity.org_units.members", "identity.data_rules.read", "identity.data_rules.manage",
-              "contacts.read", "contacts.manage", "audit.read", "identity.users.unlock", "identity.users.password_link",
+              "contacts.read", "contacts.manage", "contacts.status", "contacts.archive", "audit.read", "identity.users.unlock", "identity.users.password_link",
               "identity.provider.read", "identity.provider.rotate", "system.health.read")
 # Q9: the administrator does NOT hold Login-as; the Impersonator role carries it alone. Nobody can grant that role in
 # the screens (R2: granting a role needs every key of it, and no one else holds identity.users.impersonate), so the
@@ -82,7 +84,8 @@ ROLES = {  # key: (label, keys, system, default: given to every new user)
     "admin": ("Administrator", ADMIN_KEYS, True, False),
     "impersonator": ("Impersonator", ("identity.users.read", "identity.users.impersonate"), False, False),
     "contacts_reader": ("Contacts reader", ("contacts.read",), False, True),
-    "contacts_editor": ("Contacts editor", ("contacts.read", "contacts.manage"), False, False),
+    "contacts_editor": ("Contacts editor", ("contacts.read", "contacts.manage", "contacts.status", "contacts.archive"),
+                        False, False),
     "ontario_desk": ("Ontario desk", ("contacts.read", "contacts.manage"), False, False),
     "team_lead": ("Team lead", ("contacts.read",), False, False),
     "regional_viewer": ("Regional viewer", ("contacts.read",), False, False),
@@ -93,7 +96,9 @@ ROLES = {  # key: (label, keys, system, default: given to every new user)
     # Login-as story (logging in as Ava must never reach keys Ivy lacks)
     "auditor": ("Auditor", ("audit.read", "audit.read_all", "audit.export", "audit.requests.read",
                             "audit.security.read"), False, False),
-    "field_delegate": ("Field delegate", ("contacts.read", "contacts.manage", "identity.users.read",
+    "field_delegate": ("Field delegate", ("contacts.read", "contacts.manage", "contacts.status", "contacts.archive",  # the
+                                          # editor's keys: she grants that role
+                                          "identity.users.read",
                                           "identity.users.roles", "identity.users.impersonate", "identity.roles.read",
                                           "identity.data_rules.read", "identity.data_rules.manage"), False, False),
 }
@@ -131,12 +136,12 @@ OWN_OR_MY_UNITS = {"any": [{"field": "owner_id", "op": "eq", "value": {"var": "m
 UNDER_THE_GIVING_UNIT = {"field": "org_unit_id", "op": "under", "value": {"var": "source.org_unit"}}
 # who owns contact i (by id) and where it is filed: a fixed pattern, so the counts are the same on every seed
 OWNERS = ["ray", "tom", "ava", None, None, None]
-# The contacts editor (slice 2): View own-or-my-unit; Edit only while the contact is active (judged by the stored
-# row: a deactivated contact cannot be changed, but Edit itself never deactivates); Delete None (Deactivate is a
+# The contacts editor (slice 2): View own-or-my-unit; Edit only while the contact is enabled (judged by the stored
+# row: a disabled contact cannot be changed, but Edit itself never disables); Delete None (Deactivate is a
 # removal: refused); Export Same as View (no rule).
 WHILE_ACTIVE = {"field": "active", "op": "eq", "value": True}
 # Slice 3: the Ontario desk sees the contacts of Ontario's companies (a related field), plus Quebec's for one week
-# after the seed (a window); it edits active ones, from the intranet only (zones); deletes none. The contacts reader
+# after the seed (a window); it edits enabled ones, from the intranet only (zones); deletes none. The contacts reader
 # exports at most 50 rows (Ray's 40 export; Tom's 60 are refused: narrow the filter).
 DESK_WEEK = 7
 READER_EXPORT_CAP = 50
@@ -254,7 +259,7 @@ async def seed_editor_rules(app) -> bool:
             DataRule(role_ref=editor.id, record_type=t, action="read", mode="conditions", condition=OWN_OR_MY_UNITS,
                      label="Own rows, or my unit and below"),
             DataRule(role_ref=editor.id, record_type=t, action="write", mode="conditions", condition=WHILE_ACTIVE,
-                     label="While Active"),
+                     label="While Enabled"),
             DataRule(role_ref=editor.id, record_type=t, action="delete", mode="none"),
         ])
         await uow.commit()
@@ -287,7 +292,7 @@ async def seed_desk_rules(app) -> bool:
                      condition=company_region_under(regions["Quebec"]), label="Quebec cover",
                      valid_until=clock().at(today + timedelta(days=DESK_WEEK + 1), time(0))),
             DataRule(role_ref=desk.id, record_type=t, action="write", mode="conditions", condition=WHILE_ACTIVE,
-                     zones=["intranet"], label="While Active, from the intranet"),
+                     zones=["intranet"], label="While Enabled, from the intranet"),
             DataRule(role_ref=desk.id, record_type=t, action="delete", mode="none"),
         ])
         await uow.commit()
@@ -367,6 +372,39 @@ async def seed_field_access(app) -> bool:
     return True
 
 
+# The workflow on contacts, once: whom the contacts editor may archive (inside its Edit cell), and the made-up contacts
+# shown as Leads and as Archived
+ARCHIVE_ACTION = CONTACT_FLOW.action_of(CONTACT_FLOW.transition("archive"))
+OWN_OR_NOBODYS = {"any": [{"field": "owner_id", "op": "eq", "value": {"var": "me.user_id"}},
+                          {"field": "owner_id", "op": "is_empty"}]}
+LEADS, ARCHIVED = 12, 6
+
+
+async def seed_workflow(app) -> bool:
+    """The contacts editor's Archive criteria (own contacts, or nobody's), once: while the role never had a rule for
+    Archive. That same once, among the enabled contacts the seed made and nobody ever changed, the last ones become
+    Leads (they were made Active, as the migration makes those of an older demo) and the ones before them are archived
+    by the workflow's own step, so their history says it. Changed on a screen: never touched."""
+    async with app.uow_factory(SYSTEM_ACTOR, reason="seed") as uow:
+        s = uow.session
+        editor = await s.scalar(select(Role).where(Role.key == "contacts_editor"))
+        if editor is None or await s.scalar(select(func.count()).select_from(DataRule).where(
+                DataRule.role_ref == editor.id, DataRule.action == ARCHIVE_ACTION)):
+            return False
+        s.add(DataRule(role_ref=editor.id, record_type="contacts.contact", action=ARCHIVE_ACTION, mode="conditions",
+                       condition=OWN_OR_NOBODYS, label="Own, or nobody's"))
+        rows = (await s.execute(select(Contact).where(
+            Contact.created_by_name == SYSTEM_ACTOR.name, Contact.updated_at.is_(None), Contact.version == 1,
+            Contact.active, Contact.status == "active")
+            .order_by(Contact.id.desc()).limit(LEADS + ARCHIVED).with_for_update())).scalars().all()
+        for contact in rows[LEADS:]:
+            await CONTACT_FLOW.move(uow, contact, "archive", reason="a sample: no longer worked with")
+        await s.execute(update(Contact).where(Contact.id.in_([c.id for c in rows[:LEADS]])).values(status="lead")
+                        .execution_options(synchronize_session=False))  # there is no step back to Lead: set as seeded
+        await uow.commit()
+    return True
+
+
 async def seed(url: str, issuer: str | None = None, passwords: dict[str, str] | None = None) -> int:
     """Tables, the roles and people, then the contacts through the base's unit of work (audited, as SYSTEM): the
     contacts only into an empty table. With the provider's issuer, the people are bound to it (and given
@@ -380,7 +418,7 @@ async def seed(url: str, issuer: str | None = None, passwords: dict[str, str] | 
         async with app.uow_factory(SYSTEM_ACTOR) as uow:
             if (await uow.session.scalar(select(func.count()).select_from(Contact))) == 0:
                 rows = contacts()
-                uow.session.add_all(Contact(**r) for r in rows)
+                uow.session.add_all(Contact(**r, status="active") for r in rows)  # some Leads after (seed_workflow)
                 await uow.commit()
                 added = len(rows)
         await seed_companies(app)
@@ -390,6 +428,7 @@ async def seed(url: str, issuer: str | None = None, passwords: dict[str, str] | 
         await seed_reader_export_cap(app)
         await seed_team_rules(app)
         await seed_field_access(app)
+        await seed_workflow(app)
         if issuer:
             await seed_sign_in(app, issuer, passwords)
         return added

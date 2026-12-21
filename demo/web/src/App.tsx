@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { BrowserRouter, useNavigate } from 'react-router-dom'
 import { api, identity, identityPolls, session, type Me } from './api'
 import ContactsPage from './contacts/ContactsPage'
+import ContactWorkflowPage from './contacts/ContactWorkflowPage'
 import HomePage from './HomePage'
 import { Gallery } from './gallery/Gallery'
 import { currentNetwork, NETWORKS, pickNetwork, type DemoNetwork } from './devNetwork'
@@ -74,6 +75,8 @@ const PAGES: ShellPage[] = [
   { path: '/users', label: 'Users', icon: 'UserCog', permission: 'identity.users.read', element: <UsersScreen />, section: 'Administration', record: 'id' },
   { path: '/roles', label: 'Roles', icon: 'ShieldCheck', permission: 'identity.roles.read', element: <RolesPage client={identity} />, section: 'Administration' },
   { path: '/org-units', label: 'Organization units', icon: 'Building2', permission: 'identity.org_units.read', element: <OrgUnitsPage client={identity} />, section: 'Administration' },
+  // The contacts' workflow (components.md §5): its states and steps, and the roles that may take each; read-only.
+  { path: '/workflow', label: 'Workflow', icon: 'Workflow', permission: 'identity.roles.read', element: <ContactWorkflowPage />, section: 'Administration' },
   // The sign-in provider (provider slice 5): its signing keys and modules, read-only; "Rotate now" with its own key.
   { path: '/sign-in-provider', label: 'Sign-in provider', icon: 'KeyRound', permission: 'identity.provider.read', element: <SignInProviderPage client={identity} />, section: 'Administration' },
   // The audit log (audit-log note slices 1–2): Changes for audit.read (the administrator: what they can read; Ada: all),

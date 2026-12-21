@@ -37,7 +37,7 @@ export function plainFields(text: string, labels?: Record<string, string>): stri
 }
 
 /** The record moved since the page read it (409): it is read again, and the person looks and presses again. */
-export const isStale = (err: unknown): boolean => businessErrorOf(err)?.code === 'entity.stale'
+export const isStale = (err: unknown): boolean => ['entity.stale', 'workflow.moved'].includes(businessErrorOf(err)?.code ?? '')
 
 /** The module's message for `be`, with each `{name}` filled from the refusal's details (a list joined with ", "), else
  *  the server's message: a message whose detail is missing falls back to the server's own words, never shows "{keys}". */

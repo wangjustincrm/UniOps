@@ -1,11 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { PermissionProvider } from '../../patterns/PermissionGate'
 import type { WorkflowMeta } from '../../resource/listMeta'
 import type { ActionOut, ActionRunBody, AuditEntry, OpenTransition } from '../../resource/ResourceClient'
-import { RecordStatus } from './RecordStatus'
+import { RecordStatus, StateBadge } from './RecordStatus'
 import { StatusHistory, statusSteps } from './StatusHistory'
 import { WorkflowOverview } from './WorkflowOverview'
 
@@ -86,6 +86,11 @@ describe('RecordStatus', () => {
     await waitFor(() => expect(onDone).toHaveBeenCalled())
   })
 
+  it('with no holders given a step says what you can do, never that no role can', () => {
+    wrap(<RecordStatus workflow={FLOW} state="lead" transitions={OPEN} record={ADA} host={host()} />)
+    expect(screen.getByRole('button', { name: 'Activate' })).toHaveAttribute('title', 'You can activate a contact while it is Lead.')
+  })
+
   it('an optional reason may be left empty, and then none is sent', async () => {
     const h = host()
     const flow: WorkflowMeta = { ...FLOW, transitions: FLOW.transitions.map((t) => (t.id === 'activate' ? { ...t, reason: 'optional' as const } : t)) }
@@ -98,6 +103,52 @@ describe('RecordStatus', () => {
     const [, body] = h.run.mock.calls[1]
     expect(body.ids).toEqual({ 7: 3 })
     expect('reason' in body).toBe(false)                                       // left empty: no reason sent
+  })
+})
+
+describe('RecordStatus reads the record again', () => {
+  // the page's own read of the record: its state and version as they are on the server now
+  let server: { state: string; version: number }
+  const refused = Object.assign(new Error('x'), { status: 409, body: { error: { code: 'workflow.moved',
+    message: 'Someone else changed this record: it is now Archived.' } } })
+  function Page({ run }: { run: (body: ActionRunBody) => Promise<ActionOut> }) {
+    const q = useQuery({ queryKey: ['rec'], queryFn: async () => ({ ...server }) })
+    if (!q.data) return null
+    const open = FLOW.transitions.filter((t) => t.from.includes(q.data.state) && t.id === 'activate')
+      .map((t) => ({ id: t.id, label: t.label, to: t.to, reason: t.reason, allowed: true, why_not: null }))
+    return <RecordStatus workflow={FLOW} state={q.data.state} transitions={open} record={{ ...ADA, version: q.data.version }}
+      host={{ name: (c: Contact) => c.name, run: (_id, body) => run(body) }} />
+  }
+  const ok = (body: ActionRunBody): ActionOut => ({ action: 'activate', dry_run: !!body.dry_run, results: [{ id: 7, status: 'done' }],
+    counts: { done: 1, skipped: 0, failed: 0 } })
+  const press = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Activate' }))
+    fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Activate (1)' }))
+  }
+  const badge = () => (document.querySelector('[data-record-status]') as HTMLElement).textContent
+
+  it('after a step it shows the new state', async () => {
+    server = { state: 'lead', version: 3 }
+    wrap(<Page run={async (b) => { if (!b.dry_run) server = { state: 'active', version: 4 }; return ok(b) }} />)
+    await press()
+    await waitFor(() => expect(badge()).toContain('Active'))
+    // its button is gone: the keyboard is at the status, not lost to the page
+    await waitFor(() => expect(document.activeElement).toBe(document.querySelector('[data-record-status]')))
+  })
+
+  it('someone else was first: said in words, and the state is theirs', async () => {
+    server = { state: 'lead', version: 3 }
+    wrap(<Page run={async (b) => { if (b.dry_run) return ok(b); server = { state: 'archived', version: 4 }; throw refused }} />)
+    await press()
+    expect(await screen.findByText('Someone else changed this record: it is now Archived.')).toBeInTheDocument()
+    await waitFor(() => expect(badge()).toContain('Archived'))
+  })
+})
+
+describe('StateBadge', () => {
+  it('a state in its words; one the workflow does not know, or before it is read, as it is', () => {
+    wrap(<><StateBadge workflow={FLOW} state="lead" /><StateBadge workflow={FLOW} state="gone" /><StateBadge workflow={undefined} state="active" /></>)
+    for (const t of ['Lead', 'gone', 'active']) expect(screen.getByText(t)).toBeInTheDocument()
   })
 })
 
@@ -145,11 +196,19 @@ describe('WorkflowOverview', () => {
     fireEvent.click(within(list).getAllByRole('button', { name: /^Archive/ })[0])
     expect(detail).toHaveTextContent('Contacts editor, Manager and 1 more can archive a contact while it is Lead or Active; a reason is required.')
     expect(detail).toHaveTextContent('Needs the permission “Manage contacts”')
+    expect(detail).toHaveTextContent('which records: the role’s Edit cell (Data access).')
     expect(detail).toHaveTextContent('Held by: Contacts editor, Manager, Clerk.')
     expect(detail).toHaveTextContent('Asks to confirm: It leaves the lists.')
     fireEvent.click(within(list).getByRole('button', { name: 'Lead' }))
     expect(detail).toHaveTextContent('Lead · where a record starts')
     expect(detail).toHaveTextContent('Not yet a customer.')
     expect(detail).toHaveTextContent('Ways out: Activate → Active, Archive → Archived.')
+  })
+
+  it('a transition with criteria of its own says where they are', () => {
+    const flow = { ...FLOW, transitions: FLOW.transitions.map((t) => ({ ...t, condition: t.id === 'archive' })) }
+    wrap(<WorkflowOverview workflow={flow} label="Contact workflow" />)
+    fireEvent.click(within(screen.getByRole('list', { name: 'Contact workflow' })).getAllByRole('button', { name: /^Archive/ })[0])
+    expect(document.querySelector('[data-workflow-detail]')).toHaveTextContent('which records: the role’s Archive line, inside its Edit cell (Data access).')
   })
 })

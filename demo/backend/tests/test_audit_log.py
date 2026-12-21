@@ -13,6 +13,7 @@ from uniops_base.identity.models import UserPermission
 
 from demo_app.contacts.models import Contact
 from demo_app.db import AuditRecord, DemoAuditLog
+from demo_app.seed import ARCHIVED
 
 INTRANET = "10.10.1.5"  # placeholder (scripts/test.sh: NETWORK_ZONES=intranet=10.10.0.0/16)
 
@@ -65,7 +66,7 @@ async def test_the_changes_tab_follows_the_readers_rows_and_fields(http, demo):
         r = await http.get("/audit-changes", params={"filter": "action:eq:update", "page_size": 100},
                            headers=as_(login))
         assert r.status_code == 200, r.text
-        return [i for i in r.json()["items"] if i["entity"] == "contacts"]
+        return [i for i in r.json()["items"] if i["entity"] == "contacts" and i["user_name"] != "SYSTEM"]
 
     rows = await updates("ray")  # deny: the contact outside his rows; admit: his own, linked, by its name
     assert [(i["entity_id"], i["record"], i["record_state"]) for i in rows] == [
@@ -92,7 +93,7 @@ async def test_the_changes_tab_follows_the_readers_rows_and_fields(http, demo):
     # the export (Q5): the Auditor's; the administrator may read the changes, not export them
     assert (await http.get("/audit-changes/export.csv", headers=as_("ava"))).status_code == 403
     r = await http.get("/audit-changes/export.csv", params={"filter": "action:eq:update"}, headers=as_("ada"))
-    assert r.status_code == 200 and r.text.count("Whitehorse") == 0 and r.text.count("Contact,") == 2
+    assert r.status_code == 200 and r.text.count("Whitehorse") == 0 and r.text.count("Contact,") == 2 + ARCHIVED  # the seed's too
     for login in ("nia", "tom"):  # deny: no audit.read (Tom reads contacts, nothing of the audit log)
         assert (await http.get("/audit-changes", headers=as_(login))).status_code == 403, login
 

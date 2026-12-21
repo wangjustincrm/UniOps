@@ -310,7 +310,7 @@ class Contact(Record, Audited, Versioned, Deactivatable, DemoBase, record_type="
                   "company.region_id": RuleField("Company › Region", kind="tree", tree="contacts.region",
                                                  through=Through("contacts.company", "company_id")),
                   "city": RuleField("City", kind="text"),
-                  "active": RuleField("Active", kind="bool", role="state"),
+                  "active": RuleField("Enabled", kind="bool", role="state"),
                   "created_at": RuleField("Created", kind="datetime"),
               },
               rule_templates=[Template("Toronto desk", {"field": "city", "op": "eq", "value": "Toronto"})]):
@@ -685,8 +685,8 @@ checks of §3.7 / §8.4 (deviation 4 of slice 1).
   the PATCH carries each action; a refusal marks its own cell.
 - **Demo**: Contact's `active` is a state field. A **Contacts editor** role (View, Add and change contacts) and **Eve
   Editor** (East, holds it) are seeded; the editor's rules are seeded once (while the role never had a non-read rule):
-  View own-or-my-unit, Edit "While Active", Delete None, Export Same. Eve sees East's 24 contacts, edits an active one,
-  cannot edit a deactivated one (`write_denied`) nor deactivate any (`delete_denied`), and exports her 24.
+  View own-or-my-unit, Edit "While Enabled", Delete None, Export Same. Eve sees East's 24 contacts, edits an active one,
+  cannot edit a disabled one (`write_denied`) nor deactivate any (`delete_denied`), and exports her 24.
 
 Deviations, for review:
 1. No `RecordType.delete`: Delete counts from the write key (a type's write key already covers create, edit, delete).
@@ -742,7 +742,7 @@ a cell, the limits in the no-escalation test (§8), and rows on a unit move (sli
   rows"); a block ending within 3 days or expired gives the chip the warning tone; "Temporary only" keeps the entities
   with a temporary block. One plain block is still sent as `condition`.
 - **Demo**: Contact gains "Company › Region" (through `company_id`). The **Ontario desk** role and **Sam Seasonal**
-  (holds it): View "Company in Ontario" plus a "Quebec cover" for one week after the seed, Edit "While Active, from the
+  (holds it): View "Company in Ontario" plus a "Quebec cover" for one week after the seed, Edit "While Enabled, from the
   intranet", Delete None. The **Contacts reader** exports at most 50 rows (Same as View): Ray's 40 export, Tom's 60
   are refused. Both seeded once.
 
