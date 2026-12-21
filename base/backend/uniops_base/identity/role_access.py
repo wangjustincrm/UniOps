@@ -34,13 +34,14 @@ from uniops_base.authorization import authorize, may, requires
 from uniops_base.clock import utc_now
 from uniops_base.commands import check_version, require_reason, touch
 from uniops_base.data_rules import moves_of, rule_types
+from uniops_base.entities import Audited
 from uniops_base.errors import BusinessError, NotFound
 from uniops_base.identity.access import counts_from, key_sources
-from uniops_base.identity.data_rules import DataRuleService, _block_out
+from uniops_base.identity.data_rules import DataRuleService, _block_out, limits_of
 from uniops_base.identity.field_access import owner_fields, person_fields, set_level
 from uniops_base.field_access import access_fields_of, access_types, masked_allowed
-from uniops_base.identity.models import (DataRule, OrgUnit, OrgUnitMember, OrgUnitRole, Role, RolePermission, User,
-                                         UserRole)
+from uniops_base.identity.models import (DataRule, OrgUnit, OrgUnitMember, OrgUnitRole, Revocable, Role, RolePermission,
+                                         User, UserRole)
 from uniops_base.identity.org_units import keys_of_roles
 from uniops_base.identity.permissions import (DATA_RULES_MANAGE, DATA_RULES_READ, ORG_UNITS_READ, ROLES_MANAGE,
                                               ROLES_READ, USERS_READ)
@@ -117,6 +118,16 @@ def _scope_mode(blocks: list[dict[str, Any]], action: str = "read") -> str:
     if any(b["mode"] == "all" for b in blocks):
         return "all"
     return "conditions" if blocks else "none"
+
+
+# What a data rule row is besides what it says: its owner, who made and retired it, when
+_NOT_CONTENT = {"role_ref", "org_unit_ref", *(c for m in (Audited, Revocable) for k in m.__mro__
+                                              for c in getattr(k, "__annotations__", {}))}
+
+
+def rule_content(b: DataRule) -> dict[str, Any]:
+    """Everything a rule says, for a copy of it: every other column of the table, so a limit added later is copied too."""
+    return {c.key: getattr(b, c.key) for c in DataRule.__mapper__.column_attrs if c.key not in _NOT_CONTENT}
 
 
 class RoleAccessService(Service):
@@ -604,7 +615,11 @@ class RoleAccessService(Service):
     @requires(ROLES_MANAGE)
     async def clone_role(self, role_id: int, data: Any) -> dict[str, Any]:
         """A new role with the source's keys, zone and data rules; never Default. Each key must be held (R3), the zone
-        needs them all (R14, the same), each rule must be one you could set (§8)."""
+        needs them all (R14, the same), each rule must be one you could set (§8), judged with its limits.
+
+        A rule is copied whole, its window, zones and cap with it: also one that has expired or not begun, so the copy
+        gives exactly what the source gives, now and later. An expired rule is not left out: it gives no rows but still
+        narrows its cell (Edit with only an expired rule gives none; with no rule it is Same as View)."""
         reason = require_reason(data.reason)
         src = await self._role(role_id)
         if await self.s.scalar(select(func.count()).select_from(Role).where(Role.key == data.key)):
@@ -621,7 +636,7 @@ class RoleAccessService(Service):
         for b in rules:
             if not manage_rules:
                 code, msg = "auth.forbidden", f"you may not do this (needs {DATA_RULES_MANAGE})"
-            elif not self.rules._admissible(b.record_type, b.mode, b.condition, b.action):
+            elif not self.rules._admissible(b.record_type, b.mode, b.condition, b.action, limits_of(b)):
                 code, msg = "data_rule.escalation", "you see only part of these rows: you cannot copy this rule"
             else:
                 continue
@@ -635,8 +650,7 @@ class RoleAccessService(Service):
         self.s.add(role)
         await self.s.flush()
         self.s.add_all(RolePermission(role_ref=role.id, permission_key=k) for k in keys)
-        self.s.add_all(DataRule(role_ref=role.id, record_type=b.record_type, action=b.action, mode=b.mode,
-                                condition=b.condition, label=b.label) for b in rules)
+        self.s.add_all(DataRule(role_ref=role.id, **rule_content(b)) for b in rules)
         await self.s.flush()
         for t, fields in (await owner_fields(self.s, "role", src.id)).items():  # P1.4: its field levels, each checked
             for n, lv in fields.items():

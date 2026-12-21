@@ -4,6 +4,8 @@ access in one read (modules → entities → verbs, More, Security & system, the
 and an admit. The app is test_data_rules' (one opted-in type, Ledger, with a child; the identity keys)."""
 from __future__ import annotations
 
+from datetime import timedelta
+
 from sqlalchemy import select
 
 from uniops_base.actors import SYSTEM_ACTOR
@@ -12,6 +14,9 @@ from uniops_base.identity.seed import ensure_role, ensure_user
 from tests.conftest import AuditRow
 from tests import test_data_rules as dr
 from tests import test_identity as ti
+from uniops_base.clock import utc_now
+from uniops_base.identity.data_rules import limits_of
+from uniops_base.identity.role_access import rule_content
 from tests.test_data_rules import OTTAWA, P, T, code, ids_of, role_id, set_cell, unit_id, who
 
 # test_data_rules' application and client, and the identity tables (fixtures, by name)
@@ -266,6 +271,78 @@ async def test_clone_copies_keys_zone_and_rules_never_default_and_is_checked_as_
         "role.permission_escalation"}
     async with app.session_factory() as s:
         assert await s.scalar(select(Role.id).where(Role.key == "admin_two")) is None  # nothing made
+
+
+def limited(**more):
+    now = utc_now()
+    return {"record_type": T, "action": "export", "mode": "conditions", "condition": OTTAWA, "label": "Cover",
+            "zones": ["intranet"], "valid_from": now - timedelta(days=1), "valid_until": now + timedelta(days=5),
+            "max_rows": 50, **more}
+
+
+async def rules_of(app, rid: int) -> list[dict]:
+    async with app.session_factory() as s:
+        return [rule_content(b) for b in (await s.execute(select(DataRule).where(
+            DataRule.role_ref == rid, DataRule.revoked_at.is_(None)).order_by(DataRule.id))).scalars()]
+
+
+async def add_rules(app, role: str, *rules: dict) -> int:
+    rid = await role_id(app, role)
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        uow.session.add_all(DataRule(role_ref=rid, **r) for r in rules)
+        await uow.commit()
+    return rid
+
+
+def test_a_new_column_of_a_rule_is_copied_and_judged_or_said_not_to_be():
+    # the table's own columns, sorted out by hand once: a column added later fails here until it is in one of them
+    owner = {"role_ref", "org_unit_ref"}
+    book = {"id", "created_at", "created_by", "created_by_name", "updated_at", "updated_by", "updated_by_name",
+            "revoked_at", "revoked_by", "revoked_by_name"}
+    says = {"record_type", "action", "mode", "condition", "label"}
+    limits = {"zones", "valid_from", "valid_until", "max_rows"}
+    assert {c.name for c in DataRule.__table__.columns} == owner | book | says | limits
+    assert set(rule_content(DataRule())) == says | limits
+    assert set(limits_of(DataRule())) | {"valid_from"} == limits  # a later start only narrows: nothing to judge
+
+
+async def test_a_clone_keeps_every_limit_of_a_rule_also_of_one_expired_or_not_begun(app, http):
+    now = utc_now()
+    rules = [limited(), limited(action="write", valid_from=None, valid_until=now - timedelta(days=2), max_rows=None),
+             limited(action="delete", valid_from=now + timedelta(days=3), max_rows=None, zones=None)]
+    assert all(rules[0][k] is not None for k in rule_content(DataRule()))  # every column of a rule is set in one
+    rid = await add_rules(app, "reader", *rules)
+    r = await http.post(f"{P}/identity/roles/{rid}/clone", headers=who("ava"),
+                        json={"key": "reader_two", "label": "Reader two", "reason": "a second desk"})
+    assert r.status_code == 200, r.text
+    assert await rules_of(app, r.json()["id"]) == await rules_of(app, rid)
+    new = ledger((await http.get(f"{P}/identity/roles/{r.json()['id']}/access", headers=who("ava"))).json())["scope"]
+    assert new["actions"]["write"]["mode"] == "conditions"  # never Same as View: the expired rule still narrows Edit
+    assert new["actions"]["write"]["blocks"][0]["status"] == "expired"
+    assert new["actions"]["delete"]["blocks"][0]["status"] == "pending"
+
+
+async def test_a_clone_is_judged_by_the_limits_of_each_rule(app, http):
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:  # Kay: reader's key and the rules, her own rows from a limited rule
+        await ensure_role(uow.session, app.permissions, "cloner", [
+            "identity.roles.read", "identity.roles.manage", "identity.data_rules.read", "identity.data_rules.manage",
+            "led.read"])
+        await ensure_role(uow.session, app.permissions, "lasting", ["led.read"])
+        await ensure_role(uow.session, app.permissions, "covering", ["led.read"])
+        await ensure_user(uow.session, "kay", "Kay Keys", roles=["cloner"])
+        await uow.commit()
+    now = utc_now()
+    mine = {"record_type": T, "action": "read", "mode": "conditions", "condition": OTTAWA,
+            "valid_until": now + timedelta(days=5)}
+    await add_rules(app, "cloner", mine)
+    lasting = await add_rules(app, "lasting", {**mine, "valid_until": None})
+    covering = await add_rules(app, "covering", {**mine, "valid_until": now + timedelta(days=2)})
+    body = {"key": "two", "label": "Two", "reason": "a second desk"}
+    r = await http.post(f"{P}/identity/roles/{lasting}/clone", json=body, headers=who("kay"))
+    assert r.status_code == 403  # deny: a lasting rule is more than Kay's own temporary one
+    assert r.json()["error"]["details"]["cells"][0]["code"] == "data_rule.escalation"
+    r = await http.post(f"{P}/identity/roles/{covering}/clone", json=body, headers=who("kay"))
+    assert r.status_code == 200, r.text  # admit: it ends before hers
 
 
 # ── who holds it, and the preview for one of them ──────────────────────────

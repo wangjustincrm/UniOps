@@ -160,7 +160,8 @@ A person's level for field F of type T is computed like this:
   - A hidden (or masked) **currency**: the amounts are not totalled, in the list or its groups ("Not totalled: you do
     not see the currency of these amounts"). Totals per currency would name it, one sum would add two currencies. (A
     roll-up never sums an amount with a currency, and is not split by a hidden one.) `/meta` does not name it
-    beside the amount, and an exported amount does not bring it along.
+    beside the amount, and an exported amount does not bring it along. This looks at field access only: a currency
+    behind a key (`Repository.gated`) is not considered, so an amount in it must be gated with the same key.
   - The list's own default sort skips it: the order of the rows would tell its values.
   - A saved or shared view naming it loses that column or filter for this person, as `views.py` already does for
     gated fields.

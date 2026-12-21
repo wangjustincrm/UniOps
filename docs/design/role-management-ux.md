@@ -196,7 +196,9 @@ These groups are called **Security & system**. The reference's "API & Security" 
 - **Copy from [role ▾]**: puts another role's keys and scopes **into the unsaved diff**, so you review them before
   Save. You choose "replace" or "add to". Keys you cannot give stay locked and are said so.
 - **Clone role** (⋯): a new role with the same keys, scopes, zone and Default off. It is a create (a name and a
-  reason), and it gets the escalation checks as one change.
+  reason), and it gets the escalation checks as one change. Each data rule is copied whole, with its dates, days,
+  hours, zones, label and row limit, also one that has ended or not begun (left out, an ended Edit rule would turn the
+  copy's cell into "Same as View": more than the source gives); it is checked with those limits.
 
 ### 3.5 The unsaved-changes bar, the diff, and one Save with a reason
 - **A sticky bar** at the bottom: "3 changes" + a sentence per change, in words:
