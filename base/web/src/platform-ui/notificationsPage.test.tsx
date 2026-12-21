@@ -71,6 +71,7 @@ describe('NotificationsPage', () => {
     const { post } = show()
     fireEvent.click(await screen.findByRole('button', { name: /^New/ }))
     const form = await screen.findByRole('dialog')
+    await waitFor(() => expect(within(form).getByLabelText(/^When/)).toHaveFocus())  // the first field, not Close
     expect(within(form).queryByText('From the record')).toBeNull()
     expect(within(form).getByText('Choose an event…')).toBeInTheDocument()
     fireEvent.click(within(form).getByRole('button', { name: /^(Create|Save)/ }))

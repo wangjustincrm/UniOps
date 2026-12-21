@@ -16,6 +16,8 @@ export type { SheetSize } from './sheetSizes'
 export interface SheetProps {
   /** The scope its forms report to (a RecordSheet nests its tab's inside); default: one of its own. */
   unsaved?: UnsavedScope
+  /** A form to fill (New): the focus starts on its first field, not on Close. */
+  focusFirstField?: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
   title: string
@@ -59,9 +61,11 @@ function keepTabInside(e: ReactKeyboardEvent<HTMLDivElement>) {
 /** Side panel for forms and details; a Radix dialog anchored right. In an app tab (SheetLayerContext) it is drawn in
  *  that tab's layer: under the tab bar, never over it, hidden with its tab and back as it was (user 2026-11-27); the
  *  tab bar stays usable while it is open. Elsewhere, and on a phone, over the window (modal), as before. */
+const FIRST_FIELD = 'form :is(input:not([type=hidden]), textarea, select, button[role="combobox"]):not([disabled])'
+
 export function Sheet({
   open, onOpenChange, title, description, children, footer, className, size = 'md', header, bodyClassName, onKeyDown, statusBar,
-  unsaved: given,
+  unsaved: given, focusFirstField,
 }: SheetProps) {
   const own = useUnsavedScope()  // closing asks only about the forms in this sheet
   const unsaved = given ?? own
@@ -90,6 +94,11 @@ export function Sheet({
         <RD.Content
           onKeyDown={(e) => { if (inTab) keepTabInside(e); onKeyDown?.(e) }}
           {...returnFocus}
+          onOpenAutoFocus={(e: Event) => {
+            returnFocus.onOpenAutoFocus()
+            const field = focusFirstField ? content.current?.querySelector<HTMLElement>(FIRST_FIELD) : null
+            if (field) { e.preventDefault(); field.focus() }
+          }}
           // In a tab: the tab bar, another tab, a menu or a dialog opened from the sheet is not "outside" it.
           {...(inTab ? { onInteractOutside: (e: Event) => e.preventDefault() } : {})}
           ref={content}

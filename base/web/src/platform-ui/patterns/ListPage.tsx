@@ -377,7 +377,7 @@ export function ListPage<T extends { id: number }>(props: ListPageProps<T>) {
         </RecordSheetHostContext.Provider>
       )}
       {create && (
-        <Sheet open={creating} onOpenChange={setCreating} title={create.title ?? create.label} className={create.className}>
+        <Sheet open={creating} onOpenChange={setCreating} title={create.title ?? create.label} className={create.className} focusFirstField>
           {creating && create.render(created, () => setCreating(false))}
         </Sheet>
       )}
