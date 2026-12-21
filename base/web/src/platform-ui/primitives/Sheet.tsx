@@ -99,7 +99,8 @@ export function Sheet({
             innerEscape(e)
           }}
           className={cn(
-            inTab ? 'pointer-events-auto absolute inset-y-0 right-0 flex w-full flex-col border-l border-neutral-200 bg-white shadow-2xl focus:outline-none'
+            // isolate: a sticky bar in this sheet never shows over a sheet opened from it (both are in the one layer)
+            inTab ? 'pointer-events-auto isolate absolute inset-y-0 right-0 flex w-full flex-col border-l border-neutral-200 bg-white shadow-2xl focus:outline-none'
               : 'fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-neutral-200 bg-white shadow-2xl focus:outline-none',
             SHEET_SIZES[size],
             className,
