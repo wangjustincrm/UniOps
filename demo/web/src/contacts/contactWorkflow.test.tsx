@@ -121,7 +121,7 @@ it('a contact someone else moved: only why, the drawer shows the new state, and 
   expect(screen.queryByRole('alertdialog')).toBeNull()                       // closing it asks nothing about the form's edits
   expect(within(sheet).getByLabelText('City')).toHaveValue('Regina')
   // the step changed none of the form's fields: the form took the new version around what was typed, nothing to decide
-  await waitFor(() => expect(within(sheet).queryByText('Someone else saved this record meanwhile')).toBeNull())
+  await waitFor(() => expect(within(sheet).queryByText('This record changed meanwhile')).toBeNull())
 })
 
 it('selected contacts: the steps open to at least one of them are offered beside Set city; the server is asked before anything moves', async () => {

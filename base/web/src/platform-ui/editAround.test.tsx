@@ -10,7 +10,7 @@ import type { AuditEntry, ResourceClient } from './resource/ResourceClient'
 // was typed; any other, and any that may hide a change from the person, is said and theirs to take. The server still refuses
 // a save on a version that is not the record's (the fake below does, as the real one).
 interface Rec { id: number; name: string; city: string; email: string; phone?: string; status: string; version: number; updated_at: string | null; created_at: string }
-const NOTICE = 'Someone else saved this record meanwhile'
+const NOTICE = 'This record changed meanwhile'
 const T = (n: number) => `2026-12-21T10:00:0${n}.000100Z`
 const entry = (n: number, user_name: string, after: Record<string, unknown>, more: Partial<AuditEntry> = {}): AuditEntry =>
   ({ id: n, at: `2026-12-21T10:00:0${n}.000400Z`, user_name, action: 'update', before: {}, after, reason: null, ...more })

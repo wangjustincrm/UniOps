@@ -16,7 +16,7 @@ describe('SchemaForm with a version', () => {
     const { rerender } = render(form(1, 'Old'))
     rerender(form(2, 'New'))
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('New'))
-    expect(screen.queryByText('Someone else saved this record meanwhile')).toBeNull()
+    expect(screen.queryByText('This record changed meanwhile')).toBeNull()
   })
 
   it('typed: the input stays, it says so, the save sends the version it started from, Reload takes theirs', async () => {
@@ -25,13 +25,13 @@ describe('SchemaForm with a version', () => {
     const { rerender } = render(form(1, 'Old', onSubmit))
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Mine' } })
     rerender(form(2, 'Theirs', onSubmit))
-    expect(await screen.findByText('Someone else saved this record meanwhile')).toBeInTheDocument()
+    expect(await screen.findByText('This record changed meanwhile')).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Mine')
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ name: 'Mine' }, { version: 1 }))  // the server says stale
     fireEvent.click(screen.getByRole('button', { name: /Reload/ }))
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Theirs'))
-    expect(screen.queryByText('Someone else saved this record meanwhile')).toBeNull()
+    expect(screen.queryByText('This record changed meanwhile')).toBeNull()
   })
 
   it('after its own save the form stands on what was saved and the new version: no "changed elsewhere"', async () => {
@@ -41,7 +41,7 @@ describe('SchemaForm with a version', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ name: 'Mine' }, { version: 1 }))
     rerender(form(2, 'Mine', onSubmit))  // the record as the list now has it
-    expect(screen.queryByText('Someone else saved this record meanwhile')).toBeNull()
+    expect(screen.queryByText('This record changed meanwhile')).toBeNull()
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Again' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(onSubmit).toHaveBeenLastCalledWith({ name: 'Again' }, { version: 2 }))  // never the old version
@@ -68,10 +68,10 @@ describe('after its own save, before the page has read the record again', () => 
     }
     rerender(form(2, 'Mine', onSubmit))
     await new Promise((r) => setTimeout(r, 30))
-    expect(screen.queryByText('Someone else saved this record meanwhile')).toBeNull()
+    expect(screen.queryByText('This record changed meanwhile')).toBeNull()
     expect(name()).toHaveValue('More')
     rerender(form(3, 'Theirs', onSubmit))  // and now someone else
-    expect(await screen.findByText('Someone else saved this record meanwhile')).toBeInTheDocument()
+    expect(await screen.findByText('This record changed meanwhile')).toBeInTheDocument()
   })
 })
 
