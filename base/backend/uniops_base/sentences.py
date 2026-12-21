@@ -11,7 +11,7 @@ read the same shape.
 """
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
 OP_LABEL: Mapping[str, str] = {
@@ -209,8 +209,8 @@ def _has_check(node: Mapping[str, Any] | None) -> bool:
 
 
 def steps_words(node: Mapping[str, Any] | None, fields: Iterable[Mapping[str, Any]] = ()) -> str:
-    """Steps in words, every branch said: "if City is Toronto, e-mail Ann; otherwise, e-mail Bo". A node is
-    {criteria, then, otherwise} or {does: "e-mail Ann", next}. What is under Then stands in brackets when it holds a
+    """Steps in words, every branch said: "if City is Toronto, send e-mail to Ann; otherwise …". A node is
+    {criteria, then, otherwise} or {does: "send e-mail to Ann", next}. What is under Then stands in brackets when it holds a
     check of its own, so an "otherwise" is never read as another check's."""
     fields = list(fields)
     if node is None:
@@ -230,11 +230,43 @@ def notification_sentence(parts: Mapping[str, Any], fields: Iterable[Mapping[str
     return f"When {parts['happens']}{colon} {steps_words(steps, fields)}."
 
 
+def steps_summary(steps: Mapping[str, Any] | None, criteria: Callable[[Mapping[str, Any]], str],
+                  action: Callable[[Mapping[str, Any]], str]) -> list[tuple[int, str]]:
+    """"What this rule does", a line for every branch with how deep it stands (the web's stepSummary.ts). `criteria` and
+    `action` say a check's criteria and an action ("Send e-mail to the owner")."""
+    out: list[tuple[int, str]] = []
+
+    def inside(s: str) -> str:
+        return s[0].lower() + s[1:] if s[:1].isupper() and s[1:2].islower() else s
+
+    def say(first: Mapping[str, Any] | None, lead: str, level: int) -> None:
+        done, n = [], first
+        while n is not None and n["kind"] == "action":
+            done.append(inside(action(n)))
+            n = n["next"]
+        if first is None:
+            out.append((level, f"{lead}: nothing happens."))
+        elif done:
+            out.append((level, f"{lead}: {'; then '.join(done)}."))
+        if n is None:
+            return
+        chained, top = not done and lead == "Otherwise", lead == "Always"
+        if not done and not chained and not top:
+            out.append((level, f"{lead}:"))
+        under = level if chained or top else level + 1
+        say(n["then"], f"{'Otherwise, if' if chained else 'If'} {criteria(n)}", under)
+        say(n["otherwise"], "Otherwise", under)
+    if steps is None:
+        return [(0, "Nothing happens.")]
+    say(steps, "Always", 0)
+    return out
+
+
 def email_words(tell: Sequence[str]) -> str:
-    """What an e-mail action does; nobody named: "e-mail nobody"."""
-    return f"e-mail {_and(list(tell) or ['nobody'])}"
+    """What an e-mail action does; nobody named: "send e-mail to nobody"."""
+    return f"send e-mail to {_and(list(tell) or ['nobody'])}"
 
 
 __all__ = ["MODE_NOTE", "MORE_AFTER", "OP_LABEL", "condition_words", "email_words", "format_day", "holders",
-           "notification_sentence", "op_note", "op_words", "rule_sentence", "steps_words", "value_words",
-           "variable_note"]
+           "notification_sentence", "op_note", "op_words", "rule_sentence", "steps_summary", "steps_words",
+           "value_words", "variable_note"]

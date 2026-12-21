@@ -10,7 +10,7 @@ import pytest
 
 from uniops_base.sentences import (
     MODE_NOTE, condition_words, email_words, holders, notification_sentence, op_note, rule_sentence,
-    value_words, variable_note,
+    steps_summary, value_words, variable_note,
 )
 
 _HERE = Path(__file__).resolve()
@@ -39,9 +39,17 @@ def test_a_notification_rule_in_one_sentence(case):
     assert notification_sentence(case["parts"], fields) == case["sentence"]
 
 
+@pytest.mark.parametrize("case", CASES["steps"], ids=lambda c: c["name"])
+def test_what_the_steps_do_a_line_for_each_branch(case):
+    fields = CASES["fields"][case["fields"]]
+    said = steps_summary(case["steps"], lambda n: condition_words(n["criteria"], fields),
+                         lambda n: f"Send e-mail {n['config']['said']}")
+    assert [list(x) for x in said] == case["summary"]
+
+
 def test_who_an_e_mail_tells():
-    assert email_words(["Ann", "Bo", "2 external addresses"]) == "e-mail Ann, Bo and 2 external addresses"
-    assert email_words([]) == "e-mail nobody"
+    assert email_words(["Ann", "Bo", "2 external addresses"]) == "send e-mail to Ann, Bo and 2 external addresses"
+    assert email_words([]) == "send e-mail to nobody"
 
 
 @pytest.mark.parametrize("case", CASES["notes"], ids=lambda c: c["note"] or "none")

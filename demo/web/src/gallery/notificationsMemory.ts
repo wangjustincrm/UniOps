@@ -1,5 +1,5 @@
-import { emailStep, emailWords, notificationSentence, onlyEmail, whoOf } from '@uniops/base-ui'
-import type { EmailWho, NotificationClient, NotificationRecipient, NotificationRow, NotificationRule, NotificationRuleForm, SaidStep, StepNode } from '@uniops/base-ui'
+import { emailStep, emailWords, notificationSentence, whoOf } from '@uniops/base-ui'
+import type { NotificationClient, NotificationRecipient, NotificationRow, NotificationRule, NotificationRuleChange, NotificationRuleForm, NotificationTryStep, SaidStep, StepNode } from '@uniops/base-ui'
 
 // Notification rules and their history in memory (NotificationsPage), as uniops_base/notifications gives them.
 
@@ -23,7 +23,7 @@ const who = (v: Partial<NotificationRuleForm>): NotificationRecipient[] => [
   ...(v.roles ?? []).map((id) => ({ kind: 'role' as const, id: String(id), label: ROLES.find((r) => String(r.id) === String(id))?.label ?? String(id), active: true })),
   ...(v.record ?? []).flatMap((id) => RECORD.filter((r) => r.id === id)),
 ]
-type Bare = Omit<NotificationRule, 'sentence' | 'recipients'>
+type Bare = Omit<NotificationRule, 'sentence' | 'recipients' | 'fields'>
 /** A rule with its words, as the server makes them. */
 function said(r: Bare): NotificationRule {
   const all: NotificationRecipient[] = []
@@ -40,7 +40,7 @@ function said(r: Bare): NotificationRule {
   const steps = words(r.steps)
   const event = EVENTS.find((e) => e.key === r.event)
   const fields = event?.fields ?? []
-  return { ...r, recipients: all.filter((x, n) => all.findIndex((y) => y.kind === x.kind && y.id === x.id) === n),
+  return { ...r, fields, recipients: all.filter((x, n) => all.findIndex((y) => y.kind === x.kind && y.id === x.id) === n),
     sentence: notificationSentence({ happens: event?.happens ?? r.event, steps }, fields) }
 }
 
@@ -72,6 +72,32 @@ const change = async (id: number, next: (r: NotificationRule) => NotificationRul
   return rules.find((r) => r.id === id)!
 }
 
+/** The way a made-up contact goes: company names its record. */
+const RECORDS = [{ value: '7', label: 'Contact #7', hint: 'Maple Foods' }, { value: '8', label: 'Contact #8', hint: 'Harbour Dairy' }]
+function tried(r: NotificationRule, record: string) {
+  const found = RECORDS.find((x) => x.value === record)
+  if (!found) throw { body: { error: { code: 'not_found', message: `Contact ${record} not found`, details: {} } } }
+  const path: NotificationTryStep[] = []
+  const told = new Set<string>()
+  let n = r.steps
+  const base = { result: null, lines: [], action: null, people: [], external: 0, note: null }
+  for (let step = 1; n; step++) {
+    if (n.kind === 'check') {
+      const yes = 'value' in n.criteria && n.criteria.value === found.hint
+      path.push({ ...base, node: n.id, step, kind: 'check', result: yes, lines: [`Company is “${found.hint}”`] })
+      n = yes ? n.then : n.otherwise
+    } else {
+      const people = who(whoOf(n)).map((p) => (p.kind === 'record' ? 'Sam Patel' : p.label)).filter((p, i, a) => a.indexOf(p) === i && !told.has(p))
+      people.forEach((p) => told.add(p))
+      path.push({ ...base, node: n.id, step, kind: 'action', action: 'email', people })
+      n = n.next
+    }
+  }
+  return { record: found.label, told: told.size > 0, summary: `If this happened to it now, ${told.size || 'nobody'}${told.size ? told.size === 1 ? ' person' : ' people' : ''} would be told.`, path }
+}
+/** What "Try" offers as one types. */
+export const galleryRecords = { 'contacts.contact': async (q: string) => RECORDS.filter((r) => `${r.label} ${r.hint}`.toLowerCase().includes(q.toLowerCase())) }
+
 export const galleryNotifications = {
   rules: {
     basePath: '/gallery/notification-rules', meta: async () => META,
@@ -85,17 +111,15 @@ export const galleryNotifications = {
       rules = [...rules, made]
       return made
     },
-    update: (id: number, { name, active, ...v }: Partial<NotificationRuleForm>) => change(id, (r) => {
-      const step = onlyEmail(r.steps)
-      return said({ ...r, name: name ?? r.name, active: active ?? r.active, steps: step ? emailStep({ ...whoOf(step), ...(v as Partial<EmailWho>) }, step.id) : r.steps })
-    }),
+    update: (id: number, v: NotificationRuleChange) => change(id, (r) => said({ ...r, name: v.name ?? r.name, active: v.active ?? r.active, steps: v.steps === undefined ? r.steps : v.steps })),
     deactivate: (id: number) => change(id, (r) => ({ ...r, active: false })),
     history: async () => [], suggest: async () => [], exportPath: () => '', exportCsv: notHere, importCsv: notHere, action: notHere,
     reveal: async () => ({ value: 'partner@partner.example' }),
   },
   history: { basePath: '/gallery/notifications', meta: async () => META, list: async () => { await pause(); return { items: history, total: history.length } },
     count: async () => ({ total: history.length }) },
-  options: async () => ({ events: EVENTS, roles: ROLES, actions: [{ key: 'email', label: 'E-mail' }] }),
+  options: async () => ({ events: EVENTS, roles: ROLES, actions: [{ key: 'email', label: 'Send e-mail' }] }),
   people: async (q: string) => PEOPLE.filter((p) => p.name.toLowerCase().includes(q.toLowerCase())),
+  tryRule: async (id: number, record: string) => { await pause(); return tried(rules.find((r) => r.id === id)!, record) },
   test: (id: number) => change(id, (r) => ({ ...r, last_test_at: '2026-12-21T17:00:00Z', last_test_status: 'SENT' })).then(() => undefined),
 } as unknown as NotificationClient

@@ -3,7 +3,7 @@ import type { ListResource } from '../../patterns/ListPage'
 import { createResourceClient, type HttpClient, type ResourceClient } from '../../resource/ResourceClient'
 import type { RuleFieldInfo } from '../../identity/client'
 import type { StepNode } from '../flow/stepModel'
-import { emailStep, onlyEmail, whoOf, type EmailWho } from './emailStep'
+import { emailStep, type EmailWho } from './emailStep'
 
 /** Someone a rule names: a user, a role, or a person of the record ("Owner", "Owner's managers"). `active`: still counts. */
 export interface NotificationRecipient { kind: 'user' | 'role' | 'record'; id: string; label: string; active: boolean }
@@ -20,6 +20,8 @@ export interface NotificationRule {
   /** What it does (components.md §8). The external addresses in it are masked: shown whole by a reveal, for who may
    *  manage rules. */
   steps: StepNode | null
+  /** What its checks ask about, with the names of the values they use. */
+  fields: RuleFieldInfo[]
   /** Everyone its steps name, for their labels. */
   recipients: NotificationRecipient[]
   /** The rule in words, as the server says it. */
@@ -66,11 +68,12 @@ export interface NotificationTryStep {
 }
 export interface NotificationTry { record: string; told: boolean; summary: string; path: NotificationTryStep[] }
 
-/** What the short form holds (a rule with one e-mail step): every choice as text. */
-export interface NotificationRuleForm extends EmailWho { event: string; name: string; active?: boolean }
+/** What New holds: a rule starts with one e-mail step; the rest is the step builder's. Every choice as text. */
+export interface NotificationRuleForm extends EmailWho { event: string; name: string }
+export interface NotificationRuleChange { name?: string; active?: boolean; steps?: StepNode | null }
 
 export interface NotificationClient {
-  rules: ResourceClient<NotificationRule, NotificationRuleForm, NotificationRuleForm>
+  rules: ResourceClient<NotificationRule, NotificationRuleForm, NotificationRuleChange>
   history: ListResource<NotificationRow>
   options: () => Promise<NotificationOptions>
   /** The active people with an e-mail address whose name contains `q`, the first 50 (needs notifications.rules.manage). */
@@ -82,24 +85,13 @@ export interface NotificationClient {
   tryRule: (id: number, record: string) => Promise<NotificationTry>
 }
 
-/** The short form's values as the server takes them. `was`: the step they change (a form sends only its changes). */
-function payload({ users, roles, record, external, ...rest }: Partial<NotificationRuleForm>, was?: { id: string; who: EmailWho }): Record<string, unknown> {
-  const sent = Object.entries({ users, roles, record, external }).filter(([, v]) => v !== undefined)
-  if (was && !sent.length) return rest
-  return { ...rest, steps: emailStep({ ...was?.who, ...Object.fromEntries(sent) }, was?.id) }
-}
-
 export function createNotificationClient(http: HttpClient, rulesPath = '/notification-rules', historyPath = '/notifications'): NotificationClient {
   const raw = createResourceClient<NotificationRule, Record<string, unknown>>(http, rulesPath)
   const history = createResourceClient<NotificationRow, never>(http, historyPath)
   return {
     rules: {
       ...raw,
-      create: (data) => raw.create(payload(data)),
-      update: async (id, data, version) => {
-        const step = onlyEmail((await raw.get(id)).steps)  // someone else's edit since: `version` refuses it
-        return raw.update(id, step ? payload(data, { id: step.id, who: whoOf(step) }) : { name: data.name, active: data.active }, version)
-      },
+      create: ({ users, roles, record, external, ...rest }) => raw.create({ ...rest, steps: emailStep({ users, roles, record, external }) }),
       // "s1: a@x.ca", a line for each step: the addresses alone
       reveal: async (id, path) => {
         const r = await raw.reveal(id, path)

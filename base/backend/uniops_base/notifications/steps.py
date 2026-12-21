@@ -49,7 +49,7 @@ class ActionKind:
     config: type[BaseModel]
 
 
-ACTION_KINDS: Mapping[str, ActionKind] = {EMAIL_ACTION: ActionKind(EMAIL_ACTION, "E-mail", EmailConfig)}
+ACTION_KINDS: Mapping[str, ActionKind] = {EMAIL_ACTION: ActionKind(EMAIL_ACTION, "Send e-mail", EmailConfig)}
 
 
 def walk(steps: Any) -> Iterator[dict[str, Any]]:

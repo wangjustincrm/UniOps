@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Send } from 'lucide-react'
 import { z } from 'zod'
 import { CrudPage } from '../../patterns/CrudPage'
@@ -8,9 +8,11 @@ import { RefLink } from '../../patterns/RefLink'
 import { RowActions } from '../../patterns/RowActions'
 import type { FieldSpec } from '../../patterns/SchemaForm'
 import { SensitiveValue } from '../../patterns/SensitiveValue'
+import { useCan } from '../../patterns/permissions'
 import { useLookup } from '../../patterns/useRecord'
 import { Callout } from '../../primitives/Callout'
 import { columnsOf } from '../../primitives/columns'
+import type { ComboOption } from '../../primitives/Combobox'
 import type { ColumnDef } from '../../primitives/DataTable'
 import { DetailList, type DetailItem } from '../../primitives/DetailList'
 import { formatDateTime } from '../../primitives/format'
@@ -21,10 +23,11 @@ import { StatusBadge, type StatusStyle } from '../../primitives/StatusBadge'
 import { Tabs } from '../../primitives/Tabs'
 import { Text } from '../../primitives/Text'
 import { RuleSentence } from '../RuleSentence'
-import { emailWords } from '../sentence'
-import type { NotificationClient, NotificationOptions, NotificationOutcome, NotificationRow, NotificationRule, NotificationRuleForm } from './client'
-import { externalsOf, onlyEmail, whoOf } from './emailStep'
-import { tellWords } from './tell'
+import type { NotificationClient, NotificationOptions, NotificationOutcome, NotificationRow, NotificationRule, NotificationRuleChange, NotificationRuleForm } from './client'
+import { ANYONE, emailKind, type Choice, type EmailChoices } from './emailKind'
+import { externalsOf } from './emailStep'
+import { RuleSteps } from './RuleSteps'
+import { TryRule } from './TryRule'
 import './notifyHelp'
 
 const MANAGE = 'notifications.rules.manage'
@@ -34,6 +37,7 @@ const OUTCOME: Record<NotificationOutcome, StatusStyle> = {
   UNCONFIRMED: { variant: 'warning', label: 'Not confirmed' },
 }
 const ERRORS: Record<string, string> = {
+  'entity.stale': 'Someone else changed this rule while you were editing it. Close it and open it again to see their change.',
   'notification.no_address': 'There is no e-mail address to send to: {message}',
 }
 
@@ -41,7 +45,7 @@ const picks = z.array(z.string()).nullable().optional()
 const common = { name: z.string().trim().min(1, 'Required').max(200), users: picks, roles: picks, record: picks,
   external: z.string().trim().max(4000).nullable().optional() }
 const createSchema = z.object({ event: z.string({ error: 'Pick what happens' }).min(1, 'Pick what happens'), ...common })
-const updateSchema = z.object({ ...common, active: z.boolean() })
+const updateSchema = z.object({ name: common.name, active: z.boolean() })
 
 const col = columnsOf<NotificationRule>()
 const columns: ColumnDef<NotificationRule, unknown>[] = [
@@ -63,70 +67,80 @@ function LastTest({ rule }: { rule: NotificationRule }) {
   )
 }
 
-interface Choice { value: string; label: string }
-
 /** What a rule already names, so a person or role that is no longer offered still shows by name. */
-const chosen = (rule: NotificationRule | undefined, kind: string): Choice[] => (rule?.recipients ?? []).filter((r) => r.kind === kind)
+const chosen = (rule: NotificationRule, kind: string): Choice[] => rule.recipients.filter((r) => r.kind === kind)
   .map((r) => ({ value: r.id, label: r.active ? r.label : `${r.label} (inactive)` }))
 const withChosen = (offered: Choice[], own: Choice[]) => [...offered, ...own.filter((c) => !offered.some((o) => o.value === c.value))]
+const list = (v: unknown): string[] => (Array.isArray(v) ? v : [])
 
-/** The form's fields: of a new rule, or of `rule`, whose own people, roles and event keep their names. `names`: the
- *  people found by typing, for the sentence. */
-function fieldsOf(options: NotificationOptions | undefined, client: NotificationClient, names: Map<string, string>, rule?: NotificationRule): FieldSpec[] {
+/** Whom a rule of this event may name. */
+function choicesOf(options: NotificationOptions | undefined, event: unknown, find: EmailChoices['find'], names: Map<string, string>, rule?: NotificationRule): EmailChoices {
+  const own = (kind: string) => (rule ? chosen(rule, kind) : [])
+  return {
+    users: own('user'), find, nameOf: (id) => names.get(id),
+    roles: withChosen((options?.roles ?? []).map((r) => ({ value: String(r.id), label: r.label })), own('role')),
+    record: withChosen((options?.events.find((e) => e.key === event)?.record ?? []).map((r) => ({ value: r.id, label: r.label })), own('record')),
+  }
+}
+
+/** New: what happens and whom one e-mail tells; checks and further steps come in the step builder. */
+function newFields(options: NotificationOptions | undefined, find: EmailChoices['find'], names: Map<string, string>): FieldSpec[] {
   const events = options?.events ?? []
-  const roles = withChosen((options?.roles ?? []).map((r) => ({ value: String(r.id), label: r.label })), chosen(rule, 'role'))
-  const users = chosen(rule, 'user')
-  const recordOf = (event: unknown) => withChosen((events.find((e) => e.key === event)?.record ?? []).map((r) => ({ value: r.id, label: r.label })), chosen(rule, 'record'))
-  const list = (v: unknown): string[] => (Array.isArray(v) ? v : [])
-  const said = (from: Choice[], v: unknown) => list(v).map((x) => from.find((o) => o.value === x)?.label ?? names.get(x) ?? '…')
-  const find = async (q: string) => (await client.people(q)).map((p) => { names.set(p.user_id, p.name); return { value: p.user_id, label: p.name } })
-  const hidden = rule && externalsOf(rule.steps)?.split(',')[0].trim()
-  const several = !!rule && !onlyEmail(rule.steps)
-  const who: FieldSpec[] = several ? [] : [
-    { name: 'users', label: 'People', type: 'multiselect', options: users, loadOptions: find, placeholder: 'Type a name…', section: 'Who is told' },
-    { name: 'roles', label: 'Everyone with the role', type: 'multiselect', options: roles, section: 'Who is told' },
-    { name: 'record', label: 'From the record', type: 'multiselect', section: 'Who is told', optionsFor: (v) => recordOf(v.event),
-      showWhen: (v) => recordOf(v.event).length > 0 },
-    { name: 'external', label: 'External addresses', type: 'textarea', section: 'Who is told',
-      hint: hidden ? `Hidden addresses (${hidden}) stay as they are unless you change them.` : 'E-mail addresses, separated by commas. They get a mail of their own.' },
-  ]
+  const of = (event: unknown) => choicesOf(options, event, find, names)
   return [
-    { name: 'event', label: 'When', type: 'select', required: true,
-      options: withChosen(events.map((e) => ({ value: e.key, label: e.label })), rule ? [{ value: rule.event, label: rule.event_label }] : []) },
-    { name: 'name', label: 'Rule name', required: true, hint: 'Each mail names the rule that sent it.' },
-    ...who,
+    { name: 'event', label: 'When', type: 'select', required: true, options: events.map((e) => ({ value: e.key, label: e.label })) },
+    NAME,
+    { name: 'anyone', label: 'Who gets it', type: 'note', section: 'Who is told', note: () => ANYONE },
+    { name: 'users', label: 'People', type: 'multiselect', options: [], loadOptions: find, placeholder: 'Type a name…', section: 'Who is told' },
+    { name: 'roles', label: 'Everyone with the role', type: 'multiselect', options: of(null).roles, section: 'Who is told' },
+    { name: 'record', label: 'From the record', type: 'multiselect', section: 'Who is told', optionsFor: (v) => of(v.event).record,
+      showWhen: (v) => of(v.event).record.length > 0 },
+    { name: 'external', label: 'External addresses', type: 'textarea', section: 'Who is told', hint: 'E-mail addresses, separated by commas. Each gets a mail of its own.' },
     { name: 'sentence', label: 'In words', type: 'note', section: 'Who is told', note: (v) => {
-      if (several) return rule.sentence
       const e = events.find((x) => x.key === v.event)
-      return e ? <RuleSentence live as="span" parts={{ happens: e.happens, steps: { next: null, does: emailWords(tellWords({ users: said(users, v.users),
-        roles: said(roles, v.roles), record: said(recordOf(v.event), v.record), external: v.external })) } }} /> : null
+      const words = emailKind(of(v.event)).describe({ users: list(v.users), roles: list(v.roles), record: list(v.record), external: v.external })
+      return e ? <RuleSentence live as="span" parts={{ happens: e.happens, steps: { next: null, does: `send e-mail ${words}` } }} /> : null
     } },
   ]
 }
+const NAME: FieldSpec = { name: 'name', label: 'Rule name', required: true, hint: 'Each mail names the rule that sent it.' }
 
-function RulesList({ client }: { client: NotificationClient }) {
+/** The Steps tab: the names of whom the rule has, kept while it is open. */
+function StepsTab({ rule, client, options, find, names }: { rule: NotificationRule; client: NotificationClient; options: NotificationOptions | undefined; find: EmailChoices['find']; names: Map<string, string> }) {
+  const canWrite = useCan(MANAGE)
+  const choices = useMemo(() => choicesOf(options, rule.event, find, names, rule), [options, find, names, rule])
+  return <RuleSteps rule={rule} client={client} options={options} choices={choices} readOnly={!canWrite || !rule.offered} errorMessages={ERRORS} />
+}
+
+function RulesList({ client, records }: { client: NotificationClient; records?: NotificationsPageProps['records'] }) {
+  const canWrite = useCan(MANAGE)
   const options = useLookup(['notification-options', client.rules.basePath], client.options).data
   const [names] = useState(() => new Map<string, string>())
-  const fields = useMemo(() => fieldsOf(options, client, names), [options, client, names])
+  const find = useCallback(async (q: string) => (await client.people(q)).map((p) => { names.set(p.user_id, p.name); return { value: p.user_id, label: p.name } }), [client, names])
+  const fields = useMemo(() => newFields(options, find, names), [options, find, names])
   const test = (r: NotificationRule) => ({ key: 'test', label: 'Send me a test', icon: <Icon icon={Send} />, permission: MANAGE,
     disabled: !r.offered, disabledReason: 'What it waits for is no longer offered.', errorMessages: ERRORS,
     done: 'Test on its way to your own address; Last test says how it went', onAction: () => client.test(r.id) })
   return (
-    <CrudPage<NotificationRule, NotificationRuleForm, NotificationRuleForm>
+    <CrudPage<NotificationRule, NotificationRuleForm, NotificationRuleChange>
       title="Rules" singular="rule" client={client.rules} columns={columns} writePermission={MANAGE}
-      createSchema={createSchema} updateSchema={updateSchema} fields={fields} immutableOnEdit={['event']}
-      editFields={(r) => [...fieldsOf(options, client, names, r), { name: 'active', label: 'Active', type: 'checkbox' }]}
-      emptyValues={EMPTY}
-      toFormValues={(r) => {
-        const step = onlyEmail(r.steps)
-        const who = step ? whoOf(step) : EMPTY
-        return { ...who, external: who.external ?? '', event: r.event, name: r.name, active: r.active }
-      }}
+      createSchema={createSchema} updateSchema={updateSchema} fields={fields} openAfterCreate="steps" detailSize="xl"
+      editFields={[NAME, { name: 'active', label: 'Active', type: 'checkbox' }]}
+      emptyValues={EMPTY} toFormValues={(r) => ({ name: r.name, active: r.active })}
       errorMessages={ERRORS}
-      recordTitle={(r) => r.name} recordSubtitle={(r) => r.sentence}
-      recordFacts={(r) => [
-        { label: 'Last test', value: <LastTest rule={r} />, hint: r.last_test_detail ?? undefined },
-        ...(externalsOf(r.steps) ? [{ label: 'External', value: <SensitiveValue source={client.rules} id={r.id} path="external" label="the external addresses" value={externalsOf(r.steps)} /> }] : []),
+      recordTitle={(r) => r.name} recordSubtitle={(r) => r.event_label}
+      recordFacts={(r) => {
+        const external = externalsOf(r.steps)
+        return [
+          { label: 'Last test', value: <LastTest rule={r} />, hint: r.last_test_detail ?? undefined },
+          ...(external ? [{ label: 'External', value: <SensitiveValue source={client.rules} id={r.id} path="external" label="the external addresses" value={external} /> }] : []),
+        ]
+      }}
+      detailTabs={(r, details) => [
+        { id: 'steps', label: 'Steps', render: () => <StepsTab rule={r} client={client} options={options} find={find} names={names} /> },
+        ...(canWrite && r.offered ? [{ id: 'try', label: 'Try', render: () => <TryRule rule={r} client={client} errorMessages={ERRORS}
+          find={records?.[options?.events.find((e) => e.key === r.event)?.record_type ?? '']} /> }] : []),
+        details,
       ]}
       rowActions={(r) => <RowActions actions={[test(r)]} />}
     />
@@ -174,13 +188,21 @@ const WHY: Partial<Record<NotificationOutcome, string>> = {
   QUEUED: 'It is waiting to be sent, or for its next try.',
 }
 
-/** Notifications (uniops_base/notifications): the **Rules** tab — when this happens, e-mail these people, each rule in
- *  one sentence, with a test sent to oneself — and the **History** tab: what was made, and whether it was sent. The app
+export interface NotificationsPageProps {
+  client: NotificationClient
+  rules?: boolean
+  history?: boolean
+  /** By record type: finds the records that can be tried, as one types ("Try"). Without one the person types a number. */
+  records?: Record<string, (q: string) => Promise<ComboOption[]>>
+}
+
+/** Notifications (uniops_base/notifications): the **Rules** tab — when this happens, do these steps, each rule in
+ *  one sentence, with a test sent to oneself and Try on a real record — and the **History** tab: what was made, and whether it was sent. The app
  *  says which tabs this person has (`rules`: `notifications.rules.read`, `history`: `notifications.history.read`); the
  *  server still checks each read. */
-export function NotificationsPage({ client, rules = true, history = true }: { client: NotificationClient; rules?: boolean; history?: boolean }) {
+export function NotificationsPage({ client, rules = true, history = true, records }: NotificationsPageProps) {
   const items = [
-    ...(rules ? [{ value: 'rules', label: 'Rules', content: <RulesList client={client} /> }] : []),
+    ...(rules ? [{ value: 'rules', label: 'Rules', content: <RulesList client={client} records={records} /> }] : []),
     ...(history ? [{ value: 'history', label: 'History', content: (
       <ListPage<NotificationRow> resource={client.history} title="History" columns={historyColumns} help="notifications.history"
         emptyTitle="Nobody was told anything yet" renderDetail={(r) => <MessageSheet row={r} />} emptyText="A rule writes here each time what it waits for happens." />) }] : []),

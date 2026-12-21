@@ -89,6 +89,8 @@ class RuleRead(MaskedRead):
     steps: Any  # the external addresses in it are masked
     recipients: list[RecipientRead] = []  # everyone its actions name, for their labels
     sentence: str = ""
+    # what its checks ask about, named, with the names of the values they use (not of every person or unit)
+    fields: list[dict[str, Any]] = []
     active: bool
     version: int
     last_test_at: datetime | None = None
@@ -201,14 +203,14 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
         model = rule_model
         display_only = {"event_label": "the event's name (filter by the event)", "sentence": "the rule in words",
                         "offered": "whether its event is still declared", "recipients": "read in the rule",
-                        "steps": "read in the rule", "last_test_at": "the last test, from the history",
+                        "steps": "read in the rule", "fields": "read in the rule", "last_test_at": "the last test, from the history",
                         "last_test_status": "the last test, from the history",
                         "last_test_detail": "the last test, from the history"}
         search_fields = ("name", "event")
         list_fields = ("name", "event", "active", "created_at", "updated_at")
         labels = {"event_label": "Event", "event": "Event key", "sentence": "In words", "last_test_at": "Last test",
                   "last_test_status": "Last test result"}
-        meta_hidden = ("recipients", "steps", "last_test_detail")
+        meta_hidden = ("recipients", "steps", "fields", "last_test_detail")
         default_sort = ("event", "name")
         groupable = ("event", "active")
         presets = (Preset("active", "Active", {"filters": [{"field": "active", "op": "eq", "value": "true"}]}),
@@ -264,6 +266,8 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
                 words, fields = said(e.steps), named.get(e.event, [])
                 row.sentence = notification_sentence(
                     {"happens": ev.happens if ev else f"{e.event} happens (no longer offered)", "steps": words}, fields)
+                asked = {f for n in walk(e.steps) if n["kind"] == CHECK for f in fields_named(n["criteria"])}
+                row.fields = [f for f in fields if f["name"] in asked]
                 if (t := tests.get(e.id)) is not None:
                     row.last_test_at, row.last_test_status, row.last_test_detail = t.at, t.outcome, t.detail
 
@@ -292,8 +296,9 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
                     label = t.model.name if "name" in t.model.__table__.c else t.model.id
                     trees[(key, tree)] = [{"value": i, "label": str(x)} for i, x in (await self.s.execute(
                         select(t.model.id, label).where(t.model.id.in_(ids)))).all()]
-            return {key: [{"name": n, "label": rf.label, "kind": rf.kind, "currency": rf.currency,
-                           "variables": [{"name": "today", "label": "Today"}],
+            return {key: [{"name": n, "label": rf.label, "kind": rf.kind, "tree": rf.tree,
+                           "currency": rf.currency, "ops": sorted(rf.ops),
+                           "variables": [{"name": "today", "label": "Today", "many": False, "ops": []}],
                            "choices": names if rf.kind == "person" else trees.get((key, rf.tree), [])
                            if rf.kind == "tree" else [{"value": c, "label": x} for c, x in rf.choices]}
                           for n, rf in fields_of(events[key].record_type).items()]

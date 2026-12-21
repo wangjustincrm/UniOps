@@ -30,7 +30,7 @@ export interface NotificationParts {
   happens: string
   steps: SaidStep | null
 }
-/** A step as the words need it: a check, or what an action does ("e-mail Ann"). */
+/** A step as the words need it: a check, or what an action does ("send e-mail to Ann"). */
 export type SaidStep = { criteria: RuleNode; then: SaidStep | null; otherwise: SaidStep | null } | { does: string; next: SaidStep | null }
 
 /** At most this many holders are named, then "and N more" (the full list is in the detail panel). */
@@ -65,8 +65,8 @@ export function notificationSentence(p: NotificationParts, fields: RuleFieldInfo
   return `When ${p.happens}${p.steps && 'criteria' in p.steps ? ':' : ','} ${stepsWords(p.steps, fields)}.`
 }
 
-/** What an e-mail action does; nobody named: "e-mail nobody". */
-export const emailWords = (tell: string[]): string => `e-mail ${and(tell.length ? tell : ['nobody'])}`
+/** What an e-mail action does; nobody named: "send e-mail to nobody". */
+export const emailWords = (tell: string[]): string => `send e-mail to ${and(tell.length ? tell : ['nobody'])}`
 
 /** One sentence for a rule (the server's rule_sentence). */
 export function ruleSentence(p: RuleParts, fields: RuleFieldInfo[] = []): string {

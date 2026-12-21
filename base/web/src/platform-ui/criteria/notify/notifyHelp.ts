@@ -11,8 +11,9 @@ declare module '../../help/types' {
 export const NOTIFICATION_HELP: Record<string, HelpEntry> = {
   'notifications.rules': {
     title: 'Notification rules',
-    body: 'Each rule says: when this happens, e-mail these people. Several rules may name the same event; a person named by more than one is told once. The mail goes out after the change is saved, never before.',
-    tasks: ['Tell someone when something happens (New)', 'Check how a rule\'s mail looks (Send me a test: it goes only to you)',
+    body: 'Each rule says: when this happens, do these steps. A step checks the record (Then for what matches, Otherwise for the rest) or e-mails someone. Several rules may name the same event; a person named more than once is told once. The mail goes out after the change is saved, never before.',
+    tasks: ['Tell someone when something happens (New)', 'Tell different people about different records (open the rule, Steps: add a check)',
+      'See which way a real record would go, and who would be told (Try: nothing is sent)', 'Check how a rule\'s mail looks (Send me a test: it goes only to you)',
       'Stop a rule (Deactivate; it is kept, with its history)'],
     about: { title: 'Who is told', text: 'Named users, everyone who holds a role at that moment, a person of the record and their managers, and external addresses. A deactivated person is left out. The mail says the same to everyone, whether or not they may open the record. External addresses are shown masked; the eye shows them to who may change rules.' },
   },

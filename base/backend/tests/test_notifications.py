@@ -427,7 +427,7 @@ async def manage(app, login: str, unit: str) -> None:
 async def test_the_record_s_person_and_that_person_s_managers(app, http):
     await rule(http, app, name="Owner", record=["owner_id"])
     managers = await rule(http, app, name="Manager", record=["owner_id:managers"])
-    assert managers["sentence"] == "When a ledger is closed, e-mail the record's owner's managers."
+    assert managers["sentence"] == "When a ledger is closed, send e-mail to the record's owner's managers."
     await close(app)  # ray's; EAST, his unit, has no manager
     assert to(app) == [("ray@co.example",)]
     assert [h.status for h in await history(app)] == ["SENT", "NO_RECIPIENT"]
@@ -834,7 +834,7 @@ async def test_what_the_steps_may_be_each_problem_with_its_card(app, http):
             (check("c1", {"field": "owner_id", "op": "eq", "value": {"var": "me.user_id"}}, ray), "c1", "nobody is asking"),
             (check("c1", ok), "c1", "nothing is ever done"),
             (check("m", ok, ray), "m", "two steps have this id"),
-            ({**ray, "action": "sms"}, "m", "an action is one of: E-mail"), ({**ray, "action": ["x"]}, "m", "one of"),
+            ({**ray, "action": "sms"}, "m", "an action is one of: Send e-mail"), ({**ray, "action": ["x"]}, "m", "one of"),
             ({**ray, "loud": 1}, "m", "no loud"), ({**ray, "config": {"users": [], "cc": "x"}}, "m", "cc"),
             ({**ray, "next": {"id": "z", "kind": "wait"}}, "m", "a check or an action"),
             ({**ray, "id": "1 bad"}, None, "id is a letter"), ({**ray, "id": "s1: a"}, None, "id is a letter"),
@@ -858,8 +858,10 @@ async def test_a_record_goes_one_way_and_the_history_names_the_step(app, http):
         mail(app, "on", users=["ray"], next=mail(app, "too", users=["ray", "wes"], external="lab@out.example")),
         check("mine", eq("owner_id", str(app.users["dan"])), mail(app, "own", users=["tom"]))))
     assert r["sentence"] == (
-        "When a ledger is closed: if Account › Region is \"Ontario\", e-mail Ray Reader, then e-mail Ray Reader, Wes Writer "
-        "and 1 external address; otherwise, if Owner is Dan Direct, e-mail Tom Toronto.")
+        "When a ledger is closed: if Account › Region is \"Ontario\", send e-mail to Ray Reader, then send e-mail to Ray "
+        "Reader, Wes Writer and 1 external address; otherwise, if Owner is Dan Direct, send e-mail to Tom Toronto.")
+    assert [(f["name"], f["choices"]) for f in r["fields"]] == [
+        ("owner_id", [{"value": str(app.users["dan"]), "label": "Dan Direct"}]), ("account.region", [])]
     await close(app)  # Ontario: Then; Ray is told once
     assert to(app) == [("ray@co.example",), ("wes@co.example",), ("lab@out.example",)]
     assert [(h.step, h.step_id) for h in await history(app)] == [(2, "on"), (3, "too"), (3, "too")]
@@ -1045,7 +1047,7 @@ async def test_the_options_and_the_picker(app, http):
     closed = next(e for e in o["events"] if e["key"] == CLOSED.key)
     assert [(x["id"], x["label"]) for x in closed["record"]] == [("owner_id", "Owner"),
                                                                 ("owner_id:managers", "Owner's managers")]
-    assert o["actions"] == [{"key": "email", "label": "E-mail"}] and "Reader" in [r["label"] for r in o["roles"]]
+    assert o["actions"] == [{"key": "email", "label": "Send e-mail"}] and "Reader" in [r["label"] for r in o["roles"]]
     fields = {f["name"]: f for f in closed["fields"]}
     assert closed["record_type"] == dr.T and {"name", "due", "owner_id", "account.region"} <= set(fields)
     assert [v["name"] for v in fields["due"]["variables"]] == ["today"] and fields["owner_id"]["variables"] == []

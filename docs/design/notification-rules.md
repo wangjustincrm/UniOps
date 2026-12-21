@@ -32,6 +32,8 @@ VMS), and it does not copy a weakness.
 - **Try this rule** (`GET /{id}/try?record=`): the way a real record would go now, the lines that decided, and who would
   be told, by name. It sends and writes nothing, and only knows records the person asking may read. It does show a rule
   manager whether a record matches a check, so a check may only name fields that person may see.
+- **The page**: New makes a rule with one e-mail; the rule's Steps tab is the step builder (components.md §8), with what
+  the server refused on its step; Try is a tab beside it.
 - **A mail does not quote the rule's criteria**: they hold values of the record that its reader may be denied.
 
 ## 1. What Sales and VMS have (read from git only)

@@ -8,7 +8,7 @@ import {
 } from '@uniops/base-ui'
 import type { GallerySection } from '../types'
 import { Sample } from '../Sample'
-import { galleryNotifications } from '../notificationsMemory'
+import { galleryNotifications, galleryRecords } from '../notificationsMemory'
 import { CITIES, COMPANY_STATUSES, companiesClient, galleryAuditLog, galleryHealth, loadAuditLog, memoryViews, someCompanies, type Company, type CompanyInput } from '../memoryClient'
 
 // Everything here runs on companiesClient (memoryClient.ts): search, filters, views, edits, actions and history all
@@ -244,8 +244,8 @@ export const records: GallerySection = {
           <Sample name="HealthPage" use="Health: each check with its result in words (an outbox or scheduled jobs this app does not have are said and never counted), the background tasks with the error's type only, what the server runs with as on/off and the names of the secrets set (never a value), each logger's level. Made-up here; the real one is Administration → Health">
             <HealthPage client={galleryHealth} />
           </Sample>
-          <Sample name="NotificationsPage" use="Notification rules: when this happens, e-mail these people, each rule in one sentence that writes itself in the form; a test goes only to oneself. History: every message, and why one was not sent">
-            <NotificationsPage client={galleryNotifications} />
+          <Sample name="NotificationsPage" use="Notification rules: when this happens, do these steps, each rule in one sentence. New makes a rule with one e-mail; its Steps tab is the step builder, Try says which way a real record would go and who would be told; a test goes only to oneself. History: every message, and why one was not sent">
+            <NotificationsPage client={galleryNotifications} records={galleryRecords} />
           </Sample>
         </Stack>
       </ViewsProvider>

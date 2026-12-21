@@ -19,12 +19,15 @@ import { reachChanges } from './stepReach'
 import { StepOutline } from './StepOutline'
 import { ActionPanel, CheckPanel } from './StepPanel'
 import { ReviewSteps, StepSummary } from './StepReviewParts'
-import { stepProblems } from './stepReview'
+import { stepProblems, type StepProblem } from './stepReview'
 import { stepsSummary } from './stepSummary'
 import { hasCriteria, stepName, type StepActionKind, type StepStart } from './stepWords'
 
 // Loaded only where steps are shown: no other page carries React Flow.
 const StepCanvas = lazy(() => import('./StepCanvas'))
+
+/** The save was refused: what is wrong with which step (none: the page says why itself). The steps stay unsaved. */
+export interface Refused { refused: StepProblem[] }
 
 export interface StepBuilderProps {
   /** The rule's steps (`{steps}` as the server stores it: components.md §8). Another object is another value: undo starts
@@ -40,7 +43,7 @@ export interface StepBuilderProps {
   readOnly?: boolean
   /** Save as the builder's own button, under the steps: off while something is wrong or nothing is changed. Without it the
    *  page saves, and asks `stepProblems` first. */
-  onSave?: (steps: StepNode | null) => void | Promise<unknown>
+  onSave?: (steps: StepNode | null) => void | Refused | Promise<void | Refused>
   saveLabel?: string
   /** The builder's name for a screen reader. */
   label?: string
@@ -73,7 +76,10 @@ export function StepBuilder({ value, onChange, start, fields, actions, readOnly 
   const box = useRef<HTMLElement>(null)
 
   const steps = history.now
-  const problems = useMemo(() => (readOnly ? [] : stepProblems(steps, actions)), [readOnly, steps, actions])
+  /** What the server found, until the steps are changed. */
+  const [refused, setRefused] = useState<{ steps: StepNode | null; problems: StepProblem[] } | null>(null)
+  const problems = useMemo(() => (readOnly ? [] : [...stepProblems(steps, actions), ...(refused?.steps === steps ? refused.problems : [])]),
+    [readOnly, steps, actions, refused])
   const byStep = useMemo(() => {
     const m = new Map<string, string[]>()
     for (const p of problems) m.set(p.id, [...(m.get(p.id) ?? []), p.text])
@@ -132,7 +138,10 @@ export function StepBuilder({ value, onChange, start, fields, actions, readOnly 
   }
   const save = async () => {
     setSaving(true)
-    try { await onSave?.(steps); setStored(steps); setSaid('Saved.') } finally { setSaving(false) }
+    try {
+      const no = await onSave?.(steps)
+      if (no) { setRefused({ steps, problems: no.refused }); setSaid('Not saved.'); if (no.refused[0]) show(no.refused[0].id) } else { setStored(steps); setSaid('Saved.') }
+    } finally { setSaving(false) }
   }
   const edited = editing ? findStep(steps, editing)?.node : undefined
   const kind = edited?.kind === 'action' ? actions.find((k) => k.key === edited.action) : undefined
