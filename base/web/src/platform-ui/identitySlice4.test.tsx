@@ -5,7 +5,7 @@ import { ExplainDialog, NoticeScope, OrgUnitsPage, PermissionProvider, type Acce
 import { PersonAccess } from './identity/AccessScreen'
 import { templates } from './identity/accessModel'
 import type { TreeClient, TreeNode } from './resource/treeClient'
-import { chooseOption } from './testing'
+import { chooseOption, pickSuggestion } from './testing'
 
 // P1.2 slice 4 in the UI: the templates My team and My unit's region, a unit's Manager toggle and its attributes, the
 // explainer ("Who can see this?") and a person's Access with their Edit / Delete / Export rows per source. Each refusal
@@ -167,7 +167,7 @@ describe('ExplainDialog', () => {
     wrap(<ExplainDialog client={client} recordType="contacts.contact" recordId={7} recordName="Zoe" onOpenChange={() => {}} />)
     expect(await screen.findByRole('dialog', { name: 'Who can see Zoe?' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Explain/ })).toHaveAttribute('aria-disabled', 'true')
-    await chooseOption(screen.getByRole('combobox', { name: 'Person' }), 'Tom')
+    await pickSuggestion(screen.getByRole('combobox', { name: 'Person' }), 'Tom', /Tom/)
     await chooseOption(screen.getByRole('combobox', { name: 'Action' }), 'edit')
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Explain/ })) })
     expect(client.explainDataRule).toHaveBeenCalledWith(3, 'contacts.contact', 7, 'write', null, null)
@@ -178,13 +178,28 @@ describe('ExplainDialog', () => {
     expect(out).toHaveTextContent('This is the answer if Ray Reader connects from the intranet (your network now).')
   })
 
+  it('more people than the list shows: it says so, and typing asks the server, so everyone can be asked about', async () => {
+    const list = vi.fn(async (q: { search?: string }) => (q.search ? { items: [person(312, 'u-zoe', 'Zoe')], total: 1 } : { items: [person(1, 'u-abe', 'Abe')], total: 312 }))
+    const client = stub({ users: { list }, explainDataRule: vi.fn(async () => ANSWER) })
+    wrap(<ExplainDialog client={client} recordType="contacts.contact" recordId={7} onOpenChange={() => {}} />)
+    const pick = await screen.findByRole('combobox', { name: 'Person' })
+    fireEvent.click(pick)
+    expect(await screen.findByText('Showing the first 50: type to find others.')).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /Zoe/ })).toBeNull()
+    fireEvent.click(pick)
+    await pickSuggestion(pick, 'zoe', /Zoe/)
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'zoe', filters: [{ field: 'active', op: 'eq', value: 'true' }] }))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Explain/ })) })
+    expect(client.explainDataRule).toHaveBeenCalledWith(312, 'contacts.contact', 7, 'read', null, null)
+  })
+
   it('offers a transition with criteria of its own in its own words, of this record type only', async () => {
     const type = (k: string, verb: string) => ({ key: k, label: k, module: 'contacts', fields: [],
       actions: [{ action: 'write', key: 'k', key_label: 'K', live: true }, { action: `move:x.${verb}`, key: 'k', key_label: 'K', live: true, label: verb, verb }] })
     const client = stub({ dataRuleTypes: async () => [type('contacts.contact', 'approve'), type('contacts.company', 'close')],
       explainDataRule: vi.fn(async () => ANSWER) })
     wrap(<ExplainDialog client={client} recordType="contacts.contact" recordId={7} onOpenChange={() => {}} />)
-    await chooseOption(await screen.findByRole('combobox', { name: 'Person' }), 'Tom')
+    await pickSuggestion(await screen.findByRole('combobox', { name: 'Person' }), 'Tom', /Tom/)
     fireEvent.click(screen.getByRole('combobox', { name: 'Action' }))
     expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['see', 'edit', 'delete', 'export', 'approve'])
     fireEvent.click(screen.getByRole('option', { name: 'approve' }))
@@ -197,7 +212,7 @@ describe('ExplainDialog', () => {
       explainDataRule: vi.fn(async (...a: unknown[]) => (a[5] === undefined || a[5] === null ? { ...ANSWER, network_here: ['intranet'] }
         : { ...ANSWER, network: a[5] as string[], network_here: ['intranet'], sees: false, summary: 'Ray Reader does not see this contact. Reader counts only from intranet, not from here' })) })
     wrap(<ExplainDialog client={client} recordType="contacts.contact" recordId={7} onOpenChange={() => {}} />)
-    await chooseOption(await screen.findByRole('combobox', { name: 'Person' }), 'Tom')
+    await pickSuggestion(await screen.findByRole('combobox', { name: 'Person' }), 'Tom', /Tom/)
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Explain/ })) })
     let out = await screen.findByRole('status', { name: 'Explanation' })
     expect(out).toHaveTextContent('connects from the intranet (your network now).')               // admit: default = yours
@@ -214,7 +229,7 @@ describe('ExplainDialog', () => {
       throw Object.assign(new Error('refused'), { body: { error: { code: 'data_rule.explain_escalation', message: 'x', details: { keys: ['books.close'] } } } })
     }) })
     wrap(<ExplainDialog client={client} recordType="contacts.contact" recordId={7} onOpenChange={() => {}} />)
-    await chooseOption(await screen.findByRole('combobox', { name: 'Person' }), 'Max')
+    await pickSuggestion(await screen.findByRole('combobox', { name: 'Person' }), 'Max', /Max/)
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Explain/ })) })
     expect((await screen.findAllByText(/their access is not explained to you: books.close/)).length).toBeGreaterThan(0)
     expect(screen.queryByRole('status', { name: 'Explanation' })).toBeNull()
@@ -232,7 +247,7 @@ describe('ExplainDialog', () => {
     unmount()
     wrap(<ExplainDialog client={client} recordType="contacts.contact" recordId={7} onOpenChange={() => {}}
       fields={[{ name: 'phone', label: 'Phone' }, { name: 'city', label: 'City' }]} />)
-    await chooseOption(await screen.findByRole('combobox', { name: 'Person' }), 'Tom')
+    await pickSuggestion(await screen.findByRole('combobox', { name: 'Person' }), 'Tom', /Tom/)
     await chooseOption(screen.getByRole('combobox', { name: 'Field' }), 'Phone')               // admit
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Explain/ })) })
     expect(client.explainDataRule).toHaveBeenCalledWith(3, 'contacts.contact', 7, 'read', 'phone', null)

@@ -5,11 +5,11 @@ import { useLookup } from '../patterns/useRecord'
 import { Cluster, Stack } from '../primitives/Layout'
 import { Select } from '../primitives/Select'
 import { Text } from '../primitives/Text'
-import type { QuerySpec } from '../resource/querySpec'
+import type { ComboOption } from '../primitives/Combobox'
 import { IDENTITY_ERRORS, type DataExplanation, type IdentityClient, type ScopeAction } from './client'
 import { isMove } from './accessModel'
+import { PersonPicker } from './PersonPicker'
 
-const ACTIVE_PEOPLE: QuerySpec = { page: 1, pageSize: 200, sort: [{ field: 'display_name' }], filters: [{ field: 'active', op: 'eq', value: 'true' }] }
 const LEVEL_WORDS: Record<string, string> = { hidden: 'Hidden', masked: 'Masked', read_only: 'Read-only', editable: 'Editable' }
 /** "Connects from": outside every network zone (an empty list of zones). */
 const OUTSIDE = '__outside'
@@ -32,8 +32,7 @@ export function ExplainDialog({ client, recordType, recordId, recordName, fields
   fields?: { name: string; label: string }[]
   onOpenChange: (open: boolean) => void
 }) {
-  const people = useLookup(['identity', 'users', 'active'], () => client.users.list(ACTIVE_PEOPLE))
-  const [person, setPerson] = useState<string | null>(null)
+  const [person, setPerson] = useState<ComboOption | null>(null)
   const [action, setAction] = useState<string | null>('read')
   const [field, setField] = useState<string | null>(null)
   const [answer, setAnswer] = useState<DataExplanation | null>(null)
@@ -43,16 +42,14 @@ export function ExplainDialog({ client, recordType, recordId, recordName, fields
   // a transition with criteria of its own is an action to ask about too, in its own words
   const types = useLookup(['identity', 'data-rule-types'], client.dataRuleTypes, { retry: false, errors: 'inline' }).data
   const moves = types?.find((t) => t.key === recordType)?.actions.filter((a) => isMove(a.action)) ?? []
-  const ask = async (f: string | null) => setAnswer(await client.explainDataRule(Number(person), recordType, recordId,
+  const ask = async (f: string | null) => setAnswer(await client.explainDataRule(Number(person?.value), recordType, recordId,
     (action ?? 'read') as ScopeAction, field, f === null ? null : f === OUTSIDE ? [] : [f]))
   return (
     <FormDialog open onOpenChange={onOpenChange} title={`Who can see ${recordName ?? 'this record'}?`}
       description="Choose a person and an action to see whether they can, and why.">
       <Stack gap={3}>
+        <PersonPicker client={client} value={person} onChange={(p) => { setPerson(p); setAnswer(null) }} />
         <Cluster gap={2}>
-          <Select aria-label="Person" value={person} placeholder="Choose a person…" className="w-56"
-            options={(people.data?.items ?? []).map((p) => ({ value: String(p.id), label: p.display_name }))}
-            onChange={(v) => { setPerson(v); setAnswer(null) }} />
           <Select aria-label="Connects from" value={from} emptyLabel="Your network now" className="w-44"
             options={[...zones.map((z) => ({ value: z, label: `The ${z}` })), { value: OUTSIDE, label: 'Outside every zone' }]}
             onChange={(v) => { setFrom(v); if (answer && person !== null) void ask(v).catch(() => setAnswer(null)) }} />
