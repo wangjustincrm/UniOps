@@ -124,7 +124,8 @@ class PasswordLinks:
     async def _tell(self, to: str, text_: str, removed: bool) -> None:
         try:
             assert self.p.settings.mailer is not None
-            await self.p.settings.mailer.send(to, f"Your UniOps e-mail address was {'removed' if removed else 'changed'}",
+            await self.p.settings.mailer.send(to, "Your UniOps e-mail address was removed" if removed
+                                               else "Your UniOps e-mail address was changed",
                                               text_, kind=EMAIL_CHANGED)
         except Exception as e:  # noqa: BLE001 — never the address in the log
             _log.error("could not tell the old e-mail address of its change: %s", type(e).__name__)

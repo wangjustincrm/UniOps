@@ -242,7 +242,7 @@ class CaughtMailer:
 
 def test_no_provider_mail_subject_carries_a_code_or_a_link():
     """Every subject the provider mails is a fixed string: read from the source, each `mailer.send(` call's second
-    argument is a plain literal (no f-string, no variable)."""
+    argument is a plain literal (no f-string, no variable), or a choice between two."""
     root = pathlib.Path(__file__).resolve().parents[1] / "uniops_base" / "identity" / "provider"
     calls = []
     for path in root.rglob("*.py"):
@@ -252,5 +252,6 @@ def test_no_provider_mail_subject_carries_a_code_or_a_link():
                 calls.append((path.name, node.args[1]))
     assert len(calls) == 3  # the code, the password link, and the notice to an old address (EMAIL_CHANGED)
     for name, subject in calls:
-        assert isinstance(subject, ast.Constant) and isinstance(subject.value, str), name
-        assert not re.search(r"\d|https?:", subject.value), (name, subject.value)
+        for one in (subject.body, subject.orelse) if isinstance(subject, ast.IfExp) else (subject,):
+            assert isinstance(one, ast.Constant) and isinstance(one.value, str), name
+            assert not re.search(r"\d|https?:", one.value), (name, one.value)
