@@ -4,6 +4,7 @@ two people at once; /meta, /{id}/allowed and /transitions. Each refusal has its 
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 
 import pytest
 import pytest_asyncio
@@ -47,9 +48,13 @@ class FlowService(dr.LedgerService):
 def build(services=(FlowService,)) -> BaseApp:
     holder: dict[str, BaseApp] = {}
 
-    async def current_actor(x_login: str = dr.Header(default="")):
+    async def current_actor(x_login: str = dr.Header(default=""), x_real: str = dr.Header(default="")):
         async with holder["app"].session_factory() as s:
-            return await dr.identity.principal_by_login(s, x_login)
+            actor = await dr.identity.principal_by_login(s, x_login)
+            if not x_real:
+                return actor
+            real = await dr.identity.principal_by_login(s, x_real)
+            return replace(actor, impersonator_id=real.user_id, impersonator_name=real.name)
 
     app = BaseApp(name="flow", database_url=dr.ASYNC_URL, audit_model=dr.AuditRow, actor=current_actor,
                   grants=dr.identity.grants, network=dr.NETWORK, environ={},
@@ -250,6 +255,20 @@ async def test_criteria_are_checked_when_it_runs_a_hand_built_request_is_refused
     assert "transition_refused" in SECURITY_ACTIONS                        # the audit log's filter offers it
     ok = await move(http, app, "wes", "Ottawa")                            # admission: inside the cell
     assert ok.status_code == 200 and ok.json()["counts"]["done"] == 1
+
+
+async def test_a_step_refused_in_login_as_names_the_real_person(app, http, events):
+    await write_cell(http, app, dr.OTTAWA)
+    body = {"json": {"ids": {app.ids["Toronto rent"]: None}}}
+    for extra in ({"X-Real": "ava"}, {}):
+        r = await http.post(f"{P}/ledgers/actions/close", headers={**who("wes"), **extra}, **body)
+        assert r.status_code == 403, r.text
+    acting, own = events
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        ava = await uow.session.scalar(select(dr.User.user_id).where(dr.User.login == "ava"))
+    assert (acting.detail["login_as_by"], acting.detail["login_as_by_id"]) == ("Ava Admin", str(ava))
+    assert describe(acting).startswith("refused: Ava Admin acting as Wes Writer (wes) tried")
+    assert "login_as_by" not in own.detail and describe(own).startswith("refused: Wes Writer (wes) tried")
 
 
 async def test_a_system_transition_moves_only_from_its_states(app):

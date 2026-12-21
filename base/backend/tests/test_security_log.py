@@ -3,6 +3,7 @@ server starts with — each written in a session of its own; secrets by name onl
 from __future__ import annotations
 
 import json
+import uuid
 
 import pytest
 import pytest_asyncio
@@ -60,6 +61,21 @@ async def test_a_refusal_is_written_with_who_what_where_and_an_admission_is_not(
         "WARNING", "permission_denied", "Nia Nobody", "identity.users.read", INSIDE)
     assert row.route and row.route.endswith("/identity/users") and row.correlation_id
     assert row.text.startswith("refused: Nia Nobody") and "needs identity.users.read" in row.text
+
+
+async def test_a_refusal_in_login_as_names_the_real_person_too(app):
+    from types import SimpleNamespace
+    from uniops_base.actors import Actor
+    real, nia = uuid.uuid4(), uuid.uuid4()
+    for actor in (Actor(nia, "Nia Nobody", "nia", impersonator_id=real, impersonator_name="Ivy Impersonator"),
+                  Actor(nia, "Nia Nobody", "nia")):
+        await app.security_log._refused(SimpleNamespace(actor=actor), "led.write")
+        await app.security_log._filter_off(actor, "soft_deleted", "restore")
+    acting, off, own, _ = await rows(app)
+    assert acting.detail == {"login_as_by": "Ivy Impersonator", "login_as_by_id": str(real)}
+    assert acting.text.startswith("refused: Ivy Impersonator acting as Nia Nobody (nia) needs led.write")
+    assert off.detail["login_as_by"] == "Ivy Impersonator" and "Ivy Impersonator acting as Nia" in off.text
+    assert own.detail is None and own.text.startswith("refused: Nia Nobody (nia) needs")
 
 
 async def test_a_data_filter_turned_off_is_written_with_its_reason_and_without_a_log_it_is_refused(app):

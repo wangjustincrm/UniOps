@@ -21,6 +21,12 @@ class SecurityEvent:
     detail: dict[str, Any] = field(default_factory=dict)
 
 
+def login_as(actor: Any) -> dict[str, Any]:
+    """For an event's detail: the real person, where the actor is acting as another (Login-as). Nothing otherwise."""
+    real = getattr(actor, "impersonator_id", None)
+    return {} if real is None else {"login_as_by": actor.impersonator_name, "login_as_by_id": str(real)}
+
+
 class SecurityLogStore(Protocol):
     async def save(self, event: SecurityEvent, uow: Any) -> None: ...
 

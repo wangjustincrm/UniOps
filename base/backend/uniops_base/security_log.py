@@ -70,6 +70,8 @@ class SecurityLogRecordMixin:
 def describe(e: SecurityEvent) -> str:
     """The line a person reads."""
     who = f"{e.user_name or 'unknown'} ({e.role or 'no role'})"
+    if e.detail.get("login_as_by"):
+        who = f"{e.detail['login_as_by']} acting as {who}"
     if e.action == "data_filter_disabled":
         text = f"data filter off: {who} turned \"{e.detail.get('filter')}\" off — {e.detail.get('reason')}"
     elif e.action == "server_started":
@@ -245,7 +247,8 @@ class SecurityLog:
         assert self.store is not None
         await self.store.save(SecurityEvent(
             action="permission_denied", user_id=str(a.user_id) if a.user_id else None, user_name=a.name, role=a.role,
-            permission=key, route=current_route(), correlation_id=correlation.current(), client_ip=_ip(a)))
+            permission=key, route=current_route(), correlation_id=correlation.current(), client_ip=_ip(a),
+            detail=security.login_as(a)))
 
     async def _identity_event(self, event: SecurityEvent, level: str) -> None:
         assert self.store is not None
@@ -256,7 +259,8 @@ class SecurityLog:
         await self.store.save(SecurityEvent(
             action="data_filter_disabled", user_id=str(actor.user_id) if actor and actor.user_id else None,
             user_name=actor.name if actor else "no actor", role=actor.role if actor else None, route=current_route(),
-            correlation_id=correlation.current(), client_ip=_ip(actor), detail={"filter": name, "reason": reason}))
+            correlation_id=correlation.current(), client_ip=_ip(actor), 
+            detail={"filter": name, "reason": reason, **security.login_as(actor)}))
 
     def install(self, app: BaseApp) -> SecurityLog:
         """This app's log hears every refusal and bypass from now on (the previous one's no longer does), and writes

@@ -392,7 +392,8 @@ async def _refused(uow: Any, wf: Workflow, t: Transition, record: Any) -> None:
         permission=t.key, route=current_route(), correlation_id=current_correlation(),
         client_ip=str(ip) if ip is not None else None,
         detail={"workflow": wf.name, "transition": t.id, "label": t.label,
-                "record_type": rt.key if rt is not None else wf.model.__name__, "id": getattr(record, "id", None)}))
+                "record_type": rt.key if rt is not None else wf.model.__name__, "id": getattr(record, "id", None),
+                **security.login_as(a)}))
 
 
 def workflows() -> list[Workflow]:
