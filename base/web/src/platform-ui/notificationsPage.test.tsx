@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { AskHost, NotificationsPage, PermissionProvider, ViewsProvider, createNotificationClient } from './index'
 import type { HttpClient } from './resource/ResourceClient'
-import { chooseOption, openTab } from './testing'
+import { chooseOption, noticeIn, openTab } from './testing'
 import { tellWords } from './criteria/notify/tell'
 
 const MANAGE = 'notifications.rules.manage'
@@ -33,7 +33,8 @@ function show(granted: string[] = [MANAGE], props: { rules?: boolean; history?: 
     if (url.endsWith('try?record=12')) return TRIED
     if (url.includes('try?')) throw { body: { error: { code: 'not_found', message: 'Contact 13 not found', details: {} } } }
     if (url.startsWith('/notifications')) return { items: [row], total: 1 }
-    return { items: [rule], total: 1 }
+    const tested = post.mock.calls.some((c) => String(c[0]).endsWith('/test'))  // a test changes its Last test
+    return { items: [tested ? { ...(rule as object), version: 5, last_test_status: 'SENT' } : rule], total: 1 }
   })
   const post = vi.fn(async (..._: unknown[]) => RULE)
   const patch = vi.fn(async (..._: unknown[]) => RULE)
@@ -92,10 +93,16 @@ describe('NotificationsPage', () => {
       steps: { id: 's1', kind: 'action', action: 'email', config: { users: [], roles: [], record: [], external: 'a@x.example, A@x.example' }, next: null } }])
   })
 
-  it('the test goes to the rule\'s own route', async () => {
-    const { post } = show()
+  it('the test goes to the rule\'s own route, and what it says stays over the list\'s own refresh', async () => {
+    const { post, get } = show()
     fireEvent.click(await screen.findByRole('button', { name: 'Send me a test' }))
     await waitFor(() => expect(post.mock.calls.map((c) => c[0])).toEqual(['/notification-rules/1/test']))
+    const done = 'Test on its way to your own address; Last test says how it went'
+    await waitFor(() => expect(noticeIn()).toHaveTextContent(done))
+    const reads = get.mock.calls.length
+    await new Promise((ok) => setTimeout(ok, 700))
+    expect(get.mock.calls.length).toBe(reads)  // the list had read again before it was said
+    expect(noticeIn()).toHaveTextContent(done)
   })
 
   it('a reader has no New and no test; a manager\'s people are searched on the server as they type', async () => {

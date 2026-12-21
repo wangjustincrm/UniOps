@@ -31,8 +31,11 @@ export function useAfterAction() {
   const qc = useContext(QueryClientContext)  // none outside the app (a test, an embedded page): nothing to refresh
   return useCallback(async (result: unknown, opts: Pick<ActionOptions, 'done' | 'refreshes' | 'invalidates' | 'after'>) => {
     const { done, refreshes = true, invalidates, after } = opts
-    if (invalidates) for (const queryKey of invalidates) void qc?.invalidateQueries({ queryKey })
-    else if (refreshes) void qc?.invalidateQueries()  // what it changed shows at once, wherever it is on screen
+    // What it changed shows at once, wherever it is on screen; what it says comes once that has landed, so a list's
+    // "1 updated" does not take its place.
+    const read = invalidates ? Promise.all(invalidates.map((queryKey) => qc?.invalidateQueries({ queryKey })))
+      : refreshes ? qc?.invalidateQueries() : undefined
+    await read?.catch(() => undefined)
     const said = typeof done === 'function' ? done(result) : done
     if (said) notices.notify(typeof said === 'string' ? { tone: 'success', text: said } : said)
     await after?.(result)
