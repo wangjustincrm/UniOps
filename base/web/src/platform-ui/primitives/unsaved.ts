@@ -63,8 +63,12 @@ export async function confirmDiscard(scope: UnsavedScope = ROOT, saveLabel?: str
  *  form that can save itself has saved. */
 export function whenDiscarded(scope: UnsavedScope, leave: () => void, saveLabel?: string): void {
   if (scope.own.size === 0) { leave(); return }
-  void confirmDiscard(scope, saveLabel).then((ok) => { if (ok) leave() })
+  // Asked already (the focus coming back to the tab that was chosen asks again while its save runs): one question.
+  if (asking.has(scope)) return
+  asking.add(scope)
+  void confirmDiscard(scope, saveLabel).then((ok) => { if (ok) leave() }).finally(() => asking.delete(scope))
 }
+const asking = new WeakSet<UnsavedScope>()
 
 /** Whether anything inside `scope` is unsaved (a test, or a "Saved" indicator). */
 export const hasUnsaved = (scope: UnsavedScope = ROOT) => scope.own.size > 0

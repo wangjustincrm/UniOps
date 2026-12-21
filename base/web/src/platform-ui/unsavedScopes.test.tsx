@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AskHost, Dialog, RecordSheet } from './index'
-import { useReportUnsaved } from './primitives/unsaved'
+import { useReportUnsaved, useUnsavedScope, UnsavedBoundary, whenDiscarded, type UnsavedScope } from './primitives/unsaved'
 
 // Unsaved input per place (2026-11-10): a record sheet's tab and the sheet around it.
 describe('RecordSheet and unsaved input', () => {
@@ -25,6 +25,22 @@ describe('RecordSheet and unsaved input', () => {
     await new Promise((r) => setTimeout(r))  // a later click (one click asks once)
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Other' }))
     expect(await screen.findByText('other tab')).toBeInTheDocument()
+  })
+})
+
+describe('one question at a time', () => {
+  afterEach(() => vi.restoreAllMocks())
+  it('asked again while the first question (or its save) is open, it is not asked twice', async () => {
+    let scope: UnsavedScope | null = null
+    const Saving = () => { useReportUnsaved(true, () => new Promise((ok) => setTimeout(() => ok(true), 50))); return null }
+    const Holder = () => { const s = useUnsavedScope(); scope = s; return <UnsavedBoundary scope={s}><Saving /></UnsavedBoundary> }
+    render(<><AskHost /><Holder /></>)
+    const left = vi.fn()
+    whenDiscarded(scope!, left, 'Save and go')
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Save and go' }))
+    whenDiscarded(scope!, left, 'Save and go')  // the focus back on the tab chose it again, the save still running
+    await waitFor(() => expect(left).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
 
