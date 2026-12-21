@@ -46,8 +46,8 @@ export function RecordActionDialog<T extends { id: number; version: number }>({ 
   const n = 'rows' in target ? target.rows.length : target.expected
   const names = new Map(rows.map((r) => [r.id, host.name(r)]))
   const nameOf = (id: number) => names.get(id) ?? `#${id}`
-  const body = (): ActionRunBody => ('rows' in target
-    ? { ids: Object.fromEntries(target.rows.map((r) => [String(r.id), r.version])) }
+  const body = (chosen = rows): ActionRunBody => ('rows' in target
+    ? { ids: Object.fromEntries(chosen.map((r) => [String(r.id), r.version])) }
     : { query: target.query, expected: target.expected })
   useEffect(() => {
     if (!open) return  // mounted per run (its callers render it while it is open): no state to reset
@@ -75,7 +75,8 @@ export function RecordActionDialog<T extends { id: number; version: number }>({ 
   // input for one whose input names it (Undo settled): a reason-only form sends both, and each server action reads its own.
   const reasonOf = (v: Record<string, unknown>) => (input && 'reason' in input && (v.reason as string)?.trim() ? { reason: v.reason as string } : {})
   const run = async (v: Record<string, unknown>): Promise<ActionOut> => {
-    const sent = host.run(action.id, { ...body(), ...reasonOf(v), input: toInput(v) })
+    const fitting = new Set(preview?.results.filter((r) => r.status === 'done').map((r) => r.id))
+    const sent = host.run(action.id, { ...body(action.onlyFitting && !one ? rows.filter((r) => fitting.has(r.id)) : rows), ...reasonOf(v), input: toInput(v) })
     if (!one) return sent
     // Not done is an error here, never "0 done, 1 skipped". It no longer applies: only why. It may still (someone changed
     // another field): the form stays with what was typed, and the next press sends the version now on screen.
@@ -142,7 +143,12 @@ export function RecordActionDialog<T extends { id: number; version: number }>({ 
               const out = res as ActionOut
               return { key: `action:${action.id}`, tone: out.counts.failed || out.results.some((r) => r.problem) ? 'warning' : 'success', text: resultText(action, out, nameOf) }
             }}
-            after={() => { onOpenChange(false); onDone?.() }} />
+            after={() => {
+              onOpenChange(false)
+              // The form reads again only what an action names; one that names nothing changed what is on screen.
+              if (!action.invalidates) void afterAction(null, {})
+              onDone?.()
+            }} />
         )}
       </Stack>
     </FormDialog>

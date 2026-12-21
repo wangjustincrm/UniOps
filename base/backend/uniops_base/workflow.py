@@ -24,6 +24,8 @@ When a person runs a transition, in order, under the record's lock (run_action):
 - the record must still be in a from-state, else someone else moved it: 409, "Someone else changed this record: it is
   now Confirmed." (one record asked by id; among many, that record fails with the same words); then the version read
   (the base's Versioned) as for every action;
+  Among many, one that stands elsewhere and did not change since is only a mixed selection: skipped, "Not while it is
+  Active."
 - the module's guard (`guard(uow, record) -> None | str`): skipped with its words;
 - the transition's criteria, on the server: the role's Edit cell (P1.2; Q2's default) and, inside it, the transition's
   own when it has any (`condition=True`, below). A record outside them is
@@ -311,13 +313,16 @@ class Workflow:
         async def check(uow: Any, record: Any, ctx: ActionContext) -> str | None:
             state = getattr(record, self.field)
             if state not in t.from_:
+                # Chosen among others and not changed since: a mixed selection, nobody moved it.
+                if ctx.by_query or (ctx.many and ctx.seen is not None and ctx.seen == getattr(record, "version", None)):
+                    return f"Not while it is {self.label_of(state)}."
                 raise TransitionConflict("workflow.moved",
                                          f"Someone else changed this record: it is now {self.label_of(state)}.",
                                          {"transition": t.id, "state": state})
             if t.guard is not None and (why := await t.guard(uow, record)):
                 return why
             if words := self._outside(uow, record, t):
-                if ctx.dry_run:
+                if ctx.dry_run or ctx.by_query:  # "all matching": nobody asked for this one by name
                     return words
                 await _refused(uow, self, t, record)
                 raise TransitionRefused("workflow.outside_criteria", words,

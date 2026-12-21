@@ -1,6 +1,5 @@
 import { Info } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { useAfterAction } from '../../patterns/useAction'
 import type { BarItem } from '../../patterns/actionBar'
 import { RecordActionBar } from '../../patterns/RecordActionBar'
 import { RecordActionDialog } from '../../patterns/RecordActionDialog'
@@ -10,6 +9,7 @@ import { Badge } from '../../primitives/shell'
 import type { WorkflowMeta, WorkflowTransition } from '../../resource/listMeta'
 import type { OpenTransition } from '../../resource/ResourceClient'
 import { ruleSentence } from '../sentence'
+import { reasonInput } from './stepActions'
 
 const VARIANT = { neutral: 'neutral', info: 'info', success: 'success', warning: 'warning', danger: 'danger' } as const
 
@@ -37,7 +37,6 @@ export function RecordStatus<T extends { id: number; version: number }>({ workfl
   /** After a transition ran: what is on screen (the record, its history, its transitions, the list) is read again; then this. */
   onDone?: () => void
 }) {
-  const afterAction = useAfterAction()
   // The button that ran a step goes with it: the keyboard then stays here, not at the top of the page.
   const box = useRef<HTMLDivElement>(null)
   const from = useRef<string | null>(null)  // the state a step was opened or run in, until the next one shows
@@ -79,7 +78,7 @@ export function RecordStatus<T extends { id: number; version: number }>({ workfl
       {running && (
         <RecordActionDialog one action={running} target={{ rows: [record] }} host={host} open
           onOpenChange={(v) => { if (v) return; if (from.current === state) from.current = null; setRunning(null) }}
-          onDone={() => { from.current = state; void afterAction(null, { after: onDone }) }} />
+          onDone={() => { from.current = state; onDone?.() }} />
       )}
     </div>
   )
@@ -90,8 +89,7 @@ export function transitionAction<T>(t: WorkflowTransition, labelOf: (key: string
   const to = labelOf(t.to)
   return {
     id: t.id, label: t.label, permission: t.key ?? '', scope: 'single', placement: ['header'],
-    input: t.reason === 'none' ? undefined
-      : { reason: { label: t.reason === 'required' ? 'Reason (required)' : 'Reason (optional)', optional: t.reason === 'optional' } },
+    input: reasonInput(t),
     title: () => `${t.label}: ${host.name(record)}`,
     description: t.confirm ?? undefined,
     done: (n) => (n ? `${t.label}: it is now ${to}` : `${t.label}: nothing changed`),

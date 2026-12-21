@@ -200,7 +200,26 @@ describe('WorkflowAdmin: counts and a person', () => {
     show(c, { ui: admin(c, records) })
     await waitFor(() => expect(records.client.list).toHaveBeenCalled())
     expect(await screen.findByRole('list', { name: 'Flow' })).not.toHaveTextContent('No contacts')
-    expect(screen.queryByText(/The numbers count/)).toBeNull()
+    expect(screen.queryByText(/The numbers/)).toBeNull()
+  })
+  it('a read of the numbers that fails is said in one line; the workflow is still there', async () => {
+    const records = { page: '/contacts', client: { basePath: '/contacts', list: vi.fn(async () => { throw new Error('no') }) } }, c = client({ 1: access(1), 2: access(2) })
+    show(c, { ui: admin(c, records as never) })
+    expect(await screen.findByText('The numbers could not be read.')).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Flow' })).not.toHaveTextContent('contacts')
+  })
+  it('more people than the list shows: it says so, and typing asks the server', async () => {
+    const list = vi.fn(async (q: { search?: string }) => (q.search ? { items: [{ id: 9, login: 'nia', display_name: 'Nia' }], total: 1 }
+      : { items: [{ id: 1, login: 'abe', display_name: 'Abe' }], total: 312 }))
+    const c = client({ 1: access(1), 2: access(2), 9: person() }, { users: { list } })
+    show(c)
+    fireEvent.click(await screen.findByRole('combobox', { name: 'Person' }))
+    expect(await screen.findByText('Showing the first 50: type to find others.')).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /Nia/ })).toBeNull()
+    fireEvent.change(document.querySelector('input[placeholder], input')!, { target: { value: 'nia' } })
+    fireEvent.click(await screen.findByRole('option', { name: /Nia/ }))
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'nia', filters: [{ field: 'active', op: 'eq', value: 'true' }] }))
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Their steps' })).toHaveTextContent('Nia can archive a contact while it is Lead.'))
   })
   it('a person: what they may take in a sentence with its rows, what not with why; nobody who may not see people gets the question', async () => {
     const c = client({ 1: access(1), 2: access(2), 9: person({ key: ['crm.archive'], moveRows: [block(ACTIVE)] }) },
@@ -208,7 +227,7 @@ describe('WorkflowAdmin: counts and a person', () => {
     const { unmount } = show(c)
     const part = await screen.findByRole('region', { name: 'Who can take these steps?' })
     fireEvent.click(within(part).getByRole('combobox', { name: 'Person' }))
-    fireEvent.click(await screen.findByRole('option', { name: 'Nia' }))
+    fireEvent.click(await screen.findByRole('option', { name: /Nia/ }))
     const status = within(part).getByRole('status', { name: 'Their steps' })
     await waitFor(() => expect(status).toHaveTextContent('Nia can archive a contact while it is Lead.'))
     const archive = status.querySelector('[data-step-of=archive]')

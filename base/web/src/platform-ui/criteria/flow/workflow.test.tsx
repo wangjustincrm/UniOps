@@ -6,6 +6,8 @@ import { PermissionProvider } from '../../patterns/PermissionGate'
 import type { WorkflowMeta } from '../../resource/listMeta'
 import type { ActionOut, ActionRunBody, AuditEntry, OpenTransition } from '../../resource/ResourceClient'
 import { RecordStatus, StateBadge } from './RecordStatus'
+import { stepActions } from './stepActions'
+import { SelectionBar } from '../../patterns/SelectionBar'
 import { StatusHistory, statusSteps } from './StatusHistory'
 import { WorkflowOverview } from './WorkflowOverview'
 
@@ -263,5 +265,49 @@ describe('WorkflowOverview', () => {
     wrap(<WorkflowOverview workflow={flow} label="Contact workflow" />)
     fireEvent.click(within(screen.getByRole('list', { name: 'Contact workflow' })).getAllByRole('button', { name: /^Archive/ })[0])
     expect(document.querySelector('[data-workflow-detail]')).toHaveTextContent('which records: the role’s Archive line, inside its Edit cell (Data access).')
+  })
+})
+
+// Slice 3 (round 2): the steps on a list's selection.
+describe('stepActions on a selection', () => {
+  const BOB: Contact = { id: 8, version: 1, name: 'Bob', status: 'active' }, CY: Contact = { id: 9, version: 4, name: 'Cy', status: 'lead' }
+  const bar = (rows: Contact[], run = vi.fn(), target?: { query: string; expected: number }, can: (k: string) => boolean = () => true) => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={qc}><PermissionProvider can={can}>
+      <SelectionBar count={target?.expected ?? rows.length} rows={rows} target={target ?? { rows }} onClear={() => {}} actions={stepActions<Contact>(FLOW)}
+        host={{ run, name: (c: Contact) => c.name }} /></PermissionProvider></QueryClientProvider>)
+    return run
+  }
+  it('offers the steps open to at least one, with how many; one that fits nobody is not there', () => {
+    bar([ADA, BOB, CY])
+    expect(screen.getByRole('button', { name: 'Activate (2 of 3)' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Archive (3 of 3)' })).toBeInTheDocument()
+  })
+  it('only an Active one chosen: Activate is not offered', () => {
+    bar([BOB])
+    expect(screen.queryByRole('button', { name: /^Activate/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Archive (1 of 1)' })).toBeInTheDocument()
+  })
+  it('all matching: every step is offered, for the server to judge; it goes as the query', async () => {
+    const run = bar([BOB], vi.fn(async () => ({ action: 'activate', dry_run: true, results: [], counts: { done: 0, skipped: 0, failed: 0 } })), { query: 'search=x', expected: 40 })
+    fireEvent.click(screen.getByRole('button', { name: 'Activate' }))
+    await waitFor(() => expect(run).toHaveBeenCalledWith('activate', { query: 'search=x', expected: 40, dry_run: true }))
+  })
+  it('one outside the criteria is named with why, and only the others are sent, with the reason', async () => {
+    const why = 'You may not archive this contact: it is outside the contacts you may archive.'
+    const run = bar([ADA, BOB, CY], vi.fn(async (id: string, b: ActionRunBody): Promise<ActionOut> => {
+      const results = Object.keys(b.ids ?? {}).map((k) => (k === '8' ? { id: 8, status: 'skipped' as const, reason: why } : { id: Number(k), status: 'done' as const }))
+      return { action: id, dry_run: !!b.dry_run, results, counts: { done: results.filter((r) => r.status === 'done').length, skipped: results.filter((r) => r.status === 'skipped').length, failed: 0 } }
+    }))
+    fireEvent.click(screen.getByRole('button', { name: 'Archive (3 of 3)' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Archive: 3 contacts' })
+    expect(await within(dialog).findByText('2 contacts will be Archived.')).toBeInTheDocument()
+    expect(within(dialog).getByText('1 is left out:')).toBeInTheDocument()
+    expect(within(dialog).getByText(`Bob: ${why}`)).toBeInTheDocument()
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Reason/ }), { target: { value: 'gone away' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Archive (2)' }))
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(2))
+    expect(run.mock.calls[1]).toEqual(['archive', { ids: { 7: 3, 9: 4 }, reason: 'gone away', input: { reason: 'gone away' } }])
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 })

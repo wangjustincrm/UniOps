@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { z } from 'zod'
-import { BooleanCell, CrudPage, ExplainDialog, Stack, columnsOf, defineActions, type ColumnDef, type FieldSpec } from '@uniops/base-ui'
+import { BooleanCell, CrudPage, ExplainDialog, Stack, columnsOf, defineActions, useStepActions, type ColumnDef, type FieldSpec } from '@uniops/base-ui'
 import { identity } from '../api'
 import { contactsClient, type ContactCreate, type ContactRead, type ContactUpdate } from './contactsApi'
 import { ContactStatus, ContactStatusHistory, StatusCell } from './ContactStatus'
@@ -49,6 +49,7 @@ const blankToNull = (r: ContactRead) => ({ ...r, phone: r.phone ?? '', company: 
 /** Contacts: the demo's first module page, everything from the base's CrudPage; "Who can see this?" in a contact's
  *  ⋯ (the base's ExplainDialog). */
 export default function ContactsPage() {
+  const steps = useStepActions<ContactRead>(contactsClient)  // its workflow's steps, on selected contacts too
   const [explain, setExplain] = useState<ContactRead | null>(null)
   return (
     <>
@@ -57,7 +58,7 @@ export default function ContactsPage() {
       client={contactsClient} columns={columns}
       writePermission="contacts.manage" createSchema={schema} updateSchema={schema} fields={fields}
       emptyValues={empty} toFormValues={blankToNull}
-      csvImport actions={ACTIONS}
+      csvImport actions={[...steps, ...ACTIONS]}
       errorMessages={{ 'contact.email_taken': 'A contact with this email already exists.' }}
       recordTitle={(r) => r.name}
       recordSubtitle={(r) => r.email}

@@ -37,7 +37,7 @@ export function WorkflowAdmin({ client, workflow, recordType, label = 'Workflow'
   const [edit, setEdit] = useState<{ role: Role; draft: Draft; refusals: AccessRefusal[] } | null>(null)
   const [panel, setPanel] = useState<{ role: Role; t: WorkflowTransition } | null>(null)
   const held = useHeldPanel()
-  const counts = useStateCounts(records ?? null, workflow)
+  const { counts, failed } = useStateCounts(records ?? null, workflow)
   const canRules = useCan('identity.data_rules.read')
   const types = useLookup(canRules ? ['identity', 'data-rule-types'] : null, client.dataRuleTypes)
   const type = types.data?.find((t) => t.key === recordType)
@@ -82,7 +82,7 @@ export function WorkflowAdmin({ client, workflow, recordType, label = 'Workflow'
               zones={read.data.zones} value={scopeOf(entity, draftFor(panel.role), actionOf(panel.t))} onState={held.onState} onClose={() => { void close() }}
               onApply={(s) => { apply(s); held.clear(); setPanel(null) }} />
           )}>
-          <WorkflowOverview workflow={workflow} label={label} counts={counts} keyLabel={(k) => h.labels.get(k) ?? k}
+          <WorkflowOverview workflow={workflow} label={label} counts={counts} countsFailed={failed} keyLabel={(k) => h.labels.get(k) ?? k}
             who={Object.fromEntries(workflow.transitions.map((t) => [t.id, (t.key ? h.roles[t.key] ?? [] : []).map((r) => r.label)]))}
             below={canRules ? (t) => (t.system || !t.key ? null : (
               <WhichRecords t={t} roles={h.roles[t.key] ?? []} client={client} recordType={recordType} action={actionOf(t)} type={type} draftFor={draftFor} rolesPage={rolesPage}

@@ -176,6 +176,55 @@ async def test_two_people_at_once_the_second_hears_it_moved(http):
     assert late.json()["error"]["message"] == "Someone else changed this record: it is now Active."
 
 
+async def many(http, cs: list[dict], name: str, login: str = "eve", **body) -> dict[int, dict]:
+    r = await http.post(f"/contacts/actions/{name}", headers=as_(login),
+                        json={"ids": {str(c["id"]): c["version"] for c in cs}, "input": {}, **body})
+    assert r.status_code == 200, r.text
+    return {x["id"]: x for x in r.json()["results"]}
+
+
+async def refusals(demo) -> int:
+    async with demo.engine.connect() as c:
+        return (await c.execute(sa.select(sa.func.count()).select_from(DemoSecurityLog)
+                                .where(DemoSecurityLog.action == "transition_refused"))).scalar_one()
+
+
+async def test_a_step_on_a_mixed_selection_moves_those_it_fits_and_says_why_of_each_other(http, demo):
+    """The list's Archive as Eve: hers go; one outside her criteria, one already archived and one someone moves between
+    the preview and the run do not, each with its own words."""
+    seen = [c for c in await rows(http, "eve") if c["active"]]
+    hers, raced = [c for c in seen if c["status"] == "active" and c["owner_name"] is None][:2]
+    rays = next(c for c in seen if c["status"] == "active" and c["owner_name"] == "Ray Reader")
+    assert done(await step(http, await new(http, "old@example.com"), "archive", reason="a test"))
+    old = next(c for c in await rows(http) if c["email"] == "old@example.com")
+    dry = await many(http, [hers, raced, old], "archive", "ava", dry_run=True)
+    assert (dry[old["id"]]["status"], dry[old["id"]]["reason"]) == ("skipped", "Not while it is Archived.")  # nobody moved it
+    dry = await many(http, [hers, raced, rays], "archive", dry_run=True)
+    assert {i: x["status"] for i, x in dry.items()} == {hers["id"]: "done", raced["id"]: "done", rays["id"]: "skipped"}
+    assert dry[rays["id"]]["reason"] == "You may not archive this contact: it is outside the contacts you may archive."
+    assert done(await step(http, raced, "archive", "ava", reason="first"))                       # the race
+    run = await many(http, [hers, raced], "archive", reason="a test")                            # what the page sends
+    assert run[hers["id"]]["status"] == "done"
+    assert (run[raced["id"]]["status"], run[raced["id"]]["reason"]) == (
+        "failed", "Someone else changed this record: it is now Archived.")
+    assert await refusals(demo) == 0                                                             # nobody tried anything
+    built = await many(http, [rays, await get(http, hers["id"])], "archive", reason="a test")    # deny: a hand-built one
+    assert built[rays["id"]]["status"] == "failed" and await refusals(demo) == 1
+    assert (await get(http, rays["id"]))["status"] == "active"
+
+
+async def test_a_step_on_all_matching_leaves_out_what_it_does_not_fit_without_a_refusal(http, demo):
+    total = (await http.get("/contacts", params={"page_size": 1}, headers=as_("eve"))).json()["total"]
+    r = await http.post("/contacts/actions/archive", headers=as_("eve"),
+                        json={"query": "", "expected": total, "input": {}, "reason": "a test"})
+    assert r.status_code == 200, r.text
+    counts = r.json()["counts"]
+    assert counts["done"] > 0 and counts["skipped"] > 0 and counts["failed"] == 0 and sum(counts.values()) == total
+    assert await refusals(demo) == 0
+    now = await rows(http, "eve")
+    assert all(c["status"] != "archived" for c in now if c["owner_name"] == "Ray Reader" and c["active"])
+
+
 async def test_the_list_shows_filters_and_groups_by_the_status_in_words(http):
     m = (await http.get("/contacts/meta", headers=as_("ray"))).json()
     f = next(f for f in m["fields"] if f["name"] == "status")

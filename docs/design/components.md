@@ -259,6 +259,12 @@ steps?" (`identity.users.read`): choose a person; each step says that they can, 
 or the first thing they lack (the step's key, View, Edit, any rows). It reads the person's Access tab; one record's own
 answer stays "Who can see this?" on the record.
 
+**Slice 3 (steps on many records):** `useStepActions(client)` gives a list its workflow's steps as selection actions: each
+with how many of the selection stand where it starts ("Archive (2 of 3)"), and none that fits nobody. The confirm step
+is the one every action has: the server's dry run says how many will move and names each one left out with why (another
+state, disabled, outside your criteria). Only those that apply are then sent, so a mixed selection never writes a refusal
+to the security log; one that someone else moves in between fails with the words that say so, and the rest are done.
+
 ## 5. Demo
 
 - Contacts gets `status`: **Lead → Active → Archived** (Archive needs a reason; Reopen: Archived → Active). Its

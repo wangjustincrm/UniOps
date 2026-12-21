@@ -57,6 +57,10 @@ class ActionContext:
     prepared: Any = None
     note: str | None = None                # what to say of this record beside "done" (set by the run)
     problem: str | None = None             # done, and yet not what was asked for (a file that failed its checks): said as an error
+    # How this record was asked for: by the list's query, not by name; the version the person saw (None: not said).
+    by_query: bool = False
+    many: bool = False
+    seen: int | None = None
     dry_run: bool = False                  # the preview: a check says why not, and refuses nothing more (workflow.py)
 
 
@@ -201,12 +205,15 @@ async def run_action(uow: Any, registry: ActionRegistry, action_id: str, body: A
     model = registry.repo_cls.model
     out: list[ActionResult] = []
     targets = await _targets(uow, registry, body)
+    ctx.by_query = body.query is not None
+    ctx.many = len(targets) > 1
     # P1.4 §4.2: a field below editable for this person that the run changes refuses that record (field_access.denied)
     plan, reasons = plan_of(s, model), reasons_of(s, model)
     if action.prepare is not None and not body.dry_run:
         ctx.prepared = await action.prepare(uow, list(targets), ctx)
     for rid, version in targets.items():
         ctx.note = ctx.problem = None
+        ctx.seen = version
         sp = await Savepoint.begin(uow)  # a record's events go with its writes: dropped on every undo below
         try:
             if registry.lock_first is not None and action.lock:

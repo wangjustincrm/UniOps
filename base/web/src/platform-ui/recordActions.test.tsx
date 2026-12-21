@@ -22,13 +22,15 @@ const ACTIONS = defineActions<Thing>([{
   will: (n) => `${n} will be finished`, done: (n) => `${n} finished`,
 }])
 
+const lists = vi.fn(async () => ({ items: ROWS, total: 3 }))
 function page(keys: string[], action = vi.fn(async (_id: string, body: ActionRunBody): Promise<ActionOut> => {
   const ids = Object.keys(body.ids ?? {}).map(Number)
   const results = ids.map((id) => (id === 2 ? { id, status: 'skipped' as const, reason: 'already finished' } : { id, status: 'done' as const }))
   return { action: 'finish', dry_run: !!body.dry_run, results,
     counts: { done: results.filter((r) => r.status === 'done').length, skipped: results.filter((r) => r.status === 'skipped').length, failed: 0 } }
 })) {
-  const resource = { basePath: '/things', meta: async () => meta, list: vi.fn(async () => ({ items: ROWS, total: 3 })), action }
+  lists.mockClear()
+  const resource = { basePath: '/things', meta: async () => meta, list: lists, action }
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={qc}><PermissionProvider can={(k) => keys.includes(k)}>
     <ListPage<Thing> resource={resource} title="Things" columns={[{ accessorKey: 'name', header: 'Name' }]} actions={ACTIONS}
@@ -61,6 +63,7 @@ describe('record actions on a list', () => {
     await waitFor(() => expect(action).toHaveBeenLastCalledWith('finish', { ids: { 1: 4, 2: 1, 3: 2 }, reason: 'all done today', input: { reason: 'all done today' } }))
     expect(await screen.findByText('2 finished · 1 skipped')).toBeInTheDocument()  // the list's status row
     await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Selected records' })).toBeNull())  // cleared
+    await waitFor(() => expect(lists).toHaveBeenCalledTimes(2))                                          // and read again: once, after the run
   })
 
   it('a selection of one is still a selection: the count on the button, and what is left out by name', async () => {

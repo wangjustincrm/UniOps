@@ -16,13 +16,15 @@ export function SelectionBar<T extends Row>({ count, actions, rows, host, target
   const [running, setRunning] = useState<RecordAction<T> | null>(null)
   const counts = useMemo(() => new Map(actions.map((a) => [a.id, rows.filter((r) => fits(a, r) === true).length])), [actions, rows])
   const all = 'query' in target
+  const shown = actions.filter((a) => all || a.whenNotFit !== 'hidden' || (counts.get(a.id) ?? 0) > 0)
+  const words = (a: RecordAction<T>) => `${a.label}${all ? '' : ` (${counts.get(a.id) ?? 0} of ${count})`}`
   const button = (a: RecordAction<T>): ReactNode => {
     const n = counts.get(a.id) ?? 0
     const why = !all && n === 0 ? (rows.map((r) => fits(a, r)).find((x) => x !== true) as string | undefined) ?? 'It fits none of them' : undefined
     return (
       <ActionButton key={a.id} size="sm" variant={a.tone === 'destructive' ? 'secondary' : undefined} permission={a.permission}
-        disabled={!!why} disabledReason={why} onAction={() => setRunning(a)}>
-        {a.label}{all ? '' : ` (${n} of ${count})`}
+        disabled={!!why} disabledReason={why} refreshes={false} onAction={() => setRunning(a)}>
+        {words(a)}
       </ActionButton>
     )
   }
@@ -34,10 +36,10 @@ export function SelectionBar<T extends Row>({ count, actions, rows, host, target
       {selectAll && <Button size="sm" variant="ghost" onClick={selectAll.run}>Select all {selectAll.total} matching</Button>}
       <Button size="sm" variant="ghost" onClick={onClear}>Clear</Button>
       <span className="flex flex-wrap items-center gap-2 sm:ml-auto">
-        {actions.slice(0, SHOWN_ACTIONS).map(button)}
-        {actions.length > SHOWN_ACTIONS && (
+        {shown.slice(0, SHOWN_ACTIONS).map(button)}
+        {shown.length > SHOWN_ACTIONS && (
           <DropdownMenu label="More actions" align="end" trigger={<Button size="sm" variant="secondary">More</Button>}
-            items={actions.slice(SHOWN_ACTIONS).map((a) => ({ label: a.label, opensDialog: true, onSelect: () => setRunning(a) }))} />
+            items={shown.slice(SHOWN_ACTIONS).map((a) => ({ label: words(a), opensDialog: true, onSelect: () => setRunning(a) }))} />
         )}
       </span>
       {running && (

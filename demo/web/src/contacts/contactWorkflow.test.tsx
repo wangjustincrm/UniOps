@@ -121,3 +121,16 @@ it('a contact someone else moved: only why, the drawer shows the new state, and 
   expect(within(sheet).getByLabelText('City')).toHaveValue('Regina')
   expect(sheet).toHaveTextContent('Your changes are still here')
 })
+
+it('selected contacts: the steps open to at least one of them are offered beside Set city; the server is asked before anything moves', async () => {
+  page(<ContactsPage />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Ada L' }))
+  const bar = await screen.findByRole('toolbar', { name: 'Selected records' })
+  expect(within(bar).getByRole('button', { name: 'Set city (1 of 1)' })).toBeInTheDocument()
+  expect(within(bar).queryByRole('button', { name: /^Undo/ })).toBeNull()                       // Ada is a Lead: not open to her
+  fireEvent.click(within(bar).getByRole('button', { name: 'Activate (1 of 1)' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Activate: 1 contact' })
+  expect(await within(dialog).findByText('It applies to none of them.')).toBeInTheDocument()   // someone else was first
+  expect(within(dialog).getByText('Ada L: Someone else changed this record: it is now Active.')).toBeInTheDocument()
+  expect(sent).toEqual([{ path: '/contacts/actions/activate', method: 'POST', body: { ids: { 7: 3 }, dry_run: true } }])
+})

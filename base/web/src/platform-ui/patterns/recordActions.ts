@@ -35,6 +35,9 @@ export interface RecordAction<T> {
   /** Not fitting a record: greyed with why (default) where the person would expect it, or hidden (e.g. one of a pair
    *  like Mark settled / Undo settled: only the one for the record's state shows). */
   whenNotFit?: 'greyed' | 'hidden'
+  /** On a selection, send only the records the confirm step's check said it applies to (a workflow's steps: asking for
+   *  one outside your criteria is a refusal in the security log, and leaving it out was already said). */
+  onlyFitting?: boolean
   /** A button in the record's header when it fits: the lower, the more important (at most two show). None: in "⋯". */
   primary?: number
   /** Its place in the header's "⋯" (default: as declared). */

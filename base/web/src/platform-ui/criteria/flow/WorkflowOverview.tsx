@@ -10,12 +10,13 @@ import { FlowView } from './FlowView'
  *  (FlowView), and the detail of what is chosen in either: a state's help and where it leads; a transition's sentence,
  *  its key and what it asks for. Read-only: the module declares the states and transitions (Q5); who holds a key is set
  *  on Roles, which records on Data access. `who`: each transition's holders (role labels); `keyLabel`: a key's words. */
-export function WorkflowOverview({ workflow, who = {}, keyLabel = (k) => k, label = 'Workflow', below, counts }: {
+export function WorkflowOverview({ workflow, who = {}, keyLabel = (k) => k, label = 'Workflow', below, counts, countsFailed }: {
   workflow: WorkflowMeta; who?: Record<string, string[]>; keyLabel?: (key: string) => string; label?: string
   /** More under a chosen transition's words (WorkflowAdmin: which records each role may take it on). */
   below?: (t: WorkflowTransition) => ReactNode
   /** How many records stand in each state (useStateCounts), on its box and in the list. */
   counts?: Record<string, FlowState['count']>
+  countsFailed?: boolean
 }) {
   const [chosen, setChosen] = useState<FlowItem | null>(null)
   // What is chosen is read under the diagram: brought into view, or a click seems to do nothing.
@@ -32,6 +33,7 @@ export function WorkflowOverview({ workflow, who = {}, keyLabel = (k) => k, labe
     <div className="flex flex-col gap-4" data-workflow-overview>
       <FlowView states={states} transitions={transitions} onSelect={setChosen} label={label} />
       {counts && <Hint as="p">The numbers count the {workflow.transitions[0]?.parts.many ?? 'records'} you may see.</Hint>}
+      {countsFailed && <Hint as="p">The numbers could not be read.</Hint>}
       <section ref={detail} aria-label="Chosen" aria-live="polite" className="rounded-md border border-neutral-200 bg-white p-3" data-workflow-detail>
         {!chosen && <Hint as="p">Choose a state or a transition, in the diagram or in the list, to read it here.</Hint>}
         {chosen?.kind === 'state' && (() => {

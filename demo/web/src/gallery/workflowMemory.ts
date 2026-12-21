@@ -6,7 +6,7 @@ const TYPE = 'gallery.contact'
 const EDIT = 'gallery.contacts.edit', ARCHIVE = 'gallery.contacts.archive'
 const ROLES = [{ id: 1, label: 'Contacts editor', active: true }, { id: 2, label: 'Team lead', active: true }]
 
-const PEOPLE = [{ id: 11, display_name: 'Priya Shah' }, { id: 12, display_name: 'Sam Lee' }]
+const PEOPLE = [{ id: 11, login: 'priya', display_name: 'Priya Shah' }, { id: 12, login: 'sam', display_name: 'Sam Lee' }]
 
 type Cell = NonNullable<NonNullable<AccessRead['modules'][number]['entities'][number]['scope']>['actions']>['write']
 
@@ -48,7 +48,10 @@ export function workflowMemory(flow: WorkflowMeta, fields: RuleFieldInfo[]): { w
           actions: { write: { ...own.write, sources: lead ? [{ ...via, blocks: [] }] : [] }, [move]: { ...own.move, sources: lead ? [{ ...via, blocks: own.move!.blocks }] : [] } } } }] }] } as AccessRead
   }
   const client = {
-    users: { basePath: '/gallery/users', list: async () => ({ items: PEOPLE, total: PEOPLE.length }) },
+    users: { basePath: '/gallery/users', list: async (q: { search?: string }) => {
+      const items = PEOPLE.filter((p) => p.display_name.toLowerCase().includes((q.search ?? '').toLowerCase()))
+      return { items, total: items.length }
+    } },
     roles: { basePath: '/gallery/roles', list: async () => ({ items: ROLES, total: ROLES.length }) },
     permissionTree: async () => [{ name: 'contacts', label: 'Contacts', permissions: [
       { key: EDIT, label: 'Edit contacts', children: [] }, { key: ARCHIVE, label: 'Archive contacts', children: [] }] }] as unknown as PermissionGroup[],
