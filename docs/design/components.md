@@ -245,6 +245,13 @@ For the one record whose page or sheet it is (`RecordActionDialog one`: RecordSt
 step has no counts: "Activate", and a refusal is only its reason with Close. The page then reads the record again; a form
 with unsaved edits keeps them and says the record changed. A selection in a list, also of one, keeps the counts.
 
+**r3, round 2, slice 1 (the criteria on the Workflow page):** `WorkflowAdmin` is WorkflowOverview plus, under a chosen
+transition, one line per live role that may take it: the records it may take it on. With `condition=True` each line has
+"Edit criteria" (the Access tab's own panel, one group deep); the change is saved with a reason through
+`PATCH /identity/roles/{id}/access`, so the keys, the no-escalation check and the version check are the same, and both
+places read one answer. One role at a time. Without it: "Follows Edit", the rows of Edit, and the way to the role's Access
+tab. Who may not see data access gets the sentence only; who may not change roles gets the lines without the button.
+
 ## 5. Demo
 
 - Contacts gets `status`: **Lead → Active → Archived** (Archive needs a reason; Reopen: Archived → Active). Its

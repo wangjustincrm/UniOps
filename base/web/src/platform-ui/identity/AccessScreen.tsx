@@ -1,11 +1,10 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ChangeBar } from '../patterns/ChangeBar'
 import { useNotices } from '../patterns/notices'
 import { useCan } from '../patterns/permissions'
 import { QueryState } from '../patterns/QueryState'
 import { useLookup } from '../patterns/useRecord'
 import { businessErrorOf } from '../resource/businessError'
-import { ask } from '../primitives/ask'
 import { Callout } from '../primitives/Callout'
 import { Checkbox } from '../primitives/Checkbox'
 import { Cluster, Stack } from '../primitives/Layout'
@@ -15,7 +14,8 @@ import { Text } from '../primitives/Text'
 import { AccessMatrix, accessRows, type RowRef } from './AccessMatrix'
 import { IDENTITY_ERRORS, type AccessRead, type AccessRefusal, type DataRuleType, type IdentityClient, type ScopeAction } from './client'
 import { EMPTY_DRAFT, actionLabel, changeLines, hasScope, isGiven, isTemporary, keyIndex, movesOf, scopeOf, setScope, toPatch, type ColId, type Draft, type KeyInfo } from './accessModel'
-import { ScopePanel, type PanelState } from './ScopePanel'
+import { ScopePanel } from './ScopePanel'
+import { useHeldPanel } from './useHeldPanel'
 import { FieldsPanel, PersonFields, withFieldsButtons } from './FieldsPanel'
 import { fieldPatch } from './fieldsModel'
 
@@ -74,7 +74,7 @@ function Screen({ client, owner, read, types, slots }: {
   const [refusals, setRefusals] = useState<AccessRefusal[]>([])
   const [panel, setPanel] = useState<{ rt: string; action: ScopeAction } | null>(null)  // the cell the side panel holds
   const [fieldsOf, setFieldsOf] = useState<string | null>(null)  // or: the entity whose Fields it holds (P1.4)
-  const panelState = useRef<PanelState>({ value: null, dirty: false })
+  const held = useHeldPanel()
   const { notify } = useNotices()
   const idx = keyIndex(read)
   const setDraft = (d: Draft, skipped = 0) => {
@@ -94,19 +94,8 @@ function Screen({ client, owner, read, types, slots }: {
   const action = panel?.action ?? 'read'
   const verb = entity ? actionLabel(entity, action) : ''
   const changes = changeLines(read, idx, draft, types, refusals)
-  /** Closing the panel (Escape, ×, Close) never loses what it holds: a finished change goes into the unsaved changes,
-   *  an unfinished one is dropped only when the person says so. */
   const closePanel = async () => {
-    const { value, dirty } = panelState.current
-    if (dirty && entity && value) {
-      setDraft(setScope(entity, draft, value, action))
-      notify({ tone: 'info', text: `${entity.label} › ${verb} rows: kept in your unsaved changes.`, key: 'access-panel' })
-    } else if (dirty && !(await ask({ title: 'Drop this unfinished condition?', description: 'It is not complete, so it cannot be kept.',
-      confirmLabel: 'Drop it', cancelLabel: 'Keep editing', destructive: true }))) {
-      return
-    }
-    panelState.current = { value: null, dirty: false }
-    setPanel(null)
+    if (!entity || await held.leave((v) => setDraft(setScope(entity, draft, v, action)), `${entity.label} › ${verb} rows`)) setPanel(null)
   }
   const save = async (reason: string) => {
     try {
@@ -151,8 +140,8 @@ function Screen({ client, owner, read, types, slots }: {
               onChange={(fields) => setDraft({ ...draft, fields })} />
           ) : entity && (
             <ScopePanel key={`${entity.record_type}|${action}`} client={client} owner={owner} ownerId={read.owner_id} entity={entity} type={type}
-              action={action} zones={read.zones} value={scopeOf(entity, draft, action)} onClose={() => void closePanel()} onState={(st) => { panelState.current = st }}
-              onApply={(s) => { setDraft(setScope(entity, draft, s, action)); panelState.current = { value: null, dirty: false }; setPanel(null) }} />
+              action={action} zones={read.zones} value={scopeOf(entity, draft, action)} onClose={() => void closePanel()} onState={held.onState}
+              onApply={(s) => { setDraft(setScope(entity, draft, s, action)); held.clear(); setPanel(null) }} />
           )}>
           <AccessMatrix ariaLabel={`${read.owner_label}: access`} read={read} types={types} idx={idx} draft={draft}
             onDraft={read.owner_active ? setDraft : undefined} onOpenPanel={(rt, a) => { setFieldsOf(null); setPanel({ rt, action: a }) }} refusals={refusals} view={view}

@@ -25,6 +25,13 @@ const TREE = [{ name: 'contacts', label: 'Contacts', permissions: [node('contact
   node('contacts.status', 'Activate contacts', { included_in: [{ key: 'contacts.all', label: 'All of contacts' }] }), node('contacts.archive', 'Archive contacts')] })] }]
 const ROLES = [{ id: 1, label: 'Editor', active: true }, { id: 2, label: 'Old editor', active: false }, { id: 3, label: 'Boss', active: true }, { id: 4, label: 'Reader', active: true }]
 const KEYS: Record<number, string[]> = { 1: ['contacts.status', 'contacts.archive'], 2: ['contacts.status'], 3: ['contacts.all'], 4: ['contacts.read'] }
+const accessOf = (id: number) => {
+  const cell = { key: 'contacts.read', key_label: 'x', given: true, parent: null, lock: null }, same = { mode: 'same', blocks: [], yours: { all: true, conditions: [] } }
+  return { owner: 'role', owner_id: id, owner_label: 'x', owner_key: 'x', owner_active: true, version: 1, zone: null, is_default: false, zones: [], locks: {}, scopes_shown: true, unknown: [],
+    modules: [{ name: 'contacts', label: 'Contacts', system: false, more: [], entities: [{ record_type: 'contacts.contact', label: 'Contact', children: [],
+      cells: { view: cell, create: cell, edit: cell, delete: cell, export: cell },
+      scope: { mode: 'all', blocks: [], lock: null, actions: { write: same, 'move:contact.undo': same }, moves: [{ action: 'move:contact.undo', label: 'Undo', verb: 'undo', key: 'contacts.archive', key_label: 'x' }] } }] }] }
+}
 let moved: boolean  // someone else activated Ada in another tab
 let sent: { path: string; method: string; body: unknown }[]
 
@@ -48,6 +55,9 @@ beforeEach(() => {
     if (path === '/contacts/7') return json({ ...ADA, version: 4 })
     if (path === '/contacts') return json({ items: [moved ? { ...ADA, status: 'active', version: 4 } : ADA], total: 1 })
     if (path === '/identity/permissions') return json(TREE)
+    const access = /^\/identity\/roles\/(\d+)\/access$/.exec(path)
+    if (access) return json(accessOf(Number(access[1])))
+    if (path === '/identity/data-rules/types') return json([{ key: 'contacts.contact', label: 'Contact', module: 'contacts', actions: [], fields: [] }])
     if (path === '/identity/roles') return json({ items: ROLES, total: ROLES.length })
     const role = /^\/identity\/roles\/(\d+)\/permissions$/.exec(path)
     if (role) return json({ role_id: Number(role[1]), role_active: true, role_zone: null, keys: KEYS[Number(role[1])], history: [] })
@@ -68,6 +78,12 @@ it('the Workflow page names the live roles that hold each step’s key, and its 
   expect(detail).toHaveTextContent('Needs the permission “Activate contacts”')
   fireEvent.click(within(list).getAllByRole('button', { name: /^Undo/ })[0])
   expect(detail).toHaveTextContent('Editor can undo a contact while it is Active.')
+  // its criteria, on the record type the server names: edited here for the one role that holds its key
+  expect(await screen.findByRole('button', { name: 'Edit criteria: Editor, Undo' })).toBeInTheDocument()
+  expect(screen.getAllByRole('button', { name: /^Edit criteria/ })).toHaveLength(1)
+  fireEvent.click(within(list).getAllByRole('button', { name: /^Activate/ })[0])
+  expect(await screen.findByRole('button', { name: 'Open the Access tab of Boss' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /^Edit criteria/ })).toBeNull()
 })
 
 it('a contact shows its state, its steps and their history; its form has Enabled and never the status', async () => {

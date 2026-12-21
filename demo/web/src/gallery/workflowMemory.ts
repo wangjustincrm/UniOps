@@ -1,0 +1,56 @@
+// The back end of the gallery's WorkflowAdmin sample: two made-up roles and which contacts each may archive, with the
+// identity service's answers for exactly the routes that page uses. One change raises the role's version.
+import type { AccessRead, DataRuleType, IdentityClient, PermissionGroup, RoleAccessChange, RuleFieldInfo, WorkflowMeta } from '@uniops/base-ui'
+
+const TYPE = 'gallery.contact'
+const EDIT = 'gallery.contacts.edit', ARCHIVE = 'gallery.contacts.archive'
+const ROLES = [{ id: 1, label: 'Contacts editor', active: true }, { id: 2, label: 'Team lead', active: true }]
+
+type Cell = NonNullable<NonNullable<AccessRead['modules'][number]['entities'][number]['scope']>['actions']>['write']
+
+export function workflowMemory(flow: WorkflowMeta, fields: RuleFieldInfo[]): { workflow: WorkflowMeta; client: IdentityClient; recordType: string } {
+  // Archive has a key and criteria of its own; Activate goes with editing.
+  const workflow: WorkflowMeta = { ...flow, transitions: flow.transitions.map((t) => ({ ...t, key: t.id === 'archive' ? ARCHIVE : EDIT, condition: t.id === 'archive' })) }
+  const move = `move:${workflow.name}.archive` as const
+  const yours = { all: true, conditions: [] }
+  let n = 1
+  const block = (mode: 'all' | 'conditions' | 'none', condition: unknown) => ({ id: n++, mode, condition, label: null, created_at: '2026-12-01T14:00:00Z',
+    created_by_name: 'Dana Clarke', revoked_at: null, revoked_by_name: null })
+  const cells = new Map<number, { version: number; write: Cell; move: Cell }>([
+    [1, { version: 1, write: { mode: 'same', blocks: [], yours }, move: { mode: 'conditions', yours,
+      blocks: [block('conditions', { field: 'owner_id', op: 'eq', value: { var: 'me.user_id' } })] } as Cell }],
+    [2, { version: 1, write: { mode: 'same', blocks: [], yours }, move: { mode: 'same', blocks: [], yours } }],
+  ])
+  const read = (id: number): AccessRead => {
+    const cell = (key: string, key_label: string) => ({ key, key_label, given: true, parent: null, lock: null })
+    const own = cells.get(id)!, edit = cell(EDIT, 'Edit contacts')
+    return {
+      owner: 'role', owner_id: id, owner_label: ROLES.find((r) => r.id === id)!.label, owner_key: `gallery_${id}`, owner_active: true, version: own.version,
+      zone: null, is_default: false, zones: [], scopes_shown: true, unknown: [], locks: { keys: null, zone: null, default: null },
+      modules: [{ name: 'contacts', label: 'Contacts', system: false, more: [], entities: [{ record_type: TYPE, label: 'Contact', children: [],
+        cells: { view: cell('gallery.contacts.read', 'View contacts'), create: edit, edit, delete: null, export: null },
+        scope: { mode: 'all', blocks: [], lock: null, yours, actions: { write: own.write, [move]: own.move },
+          moves: [{ action: move, label: 'Archive', verb: 'archive', key: ARCHIVE, key_label: 'Archive contacts' }] } }] }],
+    } as AccessRead
+  }
+  const client = {
+    roles: { basePath: '/gallery/roles', list: async () => ({ items: ROLES, total: ROLES.length }) },
+    permissionTree: async () => [{ name: 'contacts', label: 'Contacts', permissions: [
+      { key: EDIT, label: 'Edit contacts', children: [] }, { key: ARCHIVE, label: 'Archive contacts', children: [] }] }] as unknown as PermissionGroup[],
+    rolePermissions: async () => ({ keys: [EDIT, ARCHIVE] }),
+    dataRuleTypes: async (): Promise<DataRuleType[]> => [{ key: TYPE, label: 'Contact', module: 'contacts', actions: [], fields }],
+    holders: async () => [],
+    previewDataCell: async (_o: string, _i: number, _t: string, mode: string, condition: unknown) =>
+      ({ rows: mode === 'none' ? 0 : condition ? JSON.stringify(condition).length % 23 : 40, of: 40 }),
+    access: async (_o: string, id: number) => read(id),
+    changeRoleAccess: async (id: number, b: RoleAccessChange) => {
+      const own = cells.get(id)!
+      for (const s of b.scopes ?? []) {
+        if (s.action === move) own.move = { mode: s.mode, yours, blocks: s.mode === 'same' ? [] : [block(s.mode, s.condition ?? null)] } as Cell
+      }
+      own.version += 1
+      return read(id)
+    },
+  } as unknown as IdentityClient
+  return { workflow, client, recordType: TYPE }
+}

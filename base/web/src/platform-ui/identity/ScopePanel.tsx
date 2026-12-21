@@ -145,7 +145,7 @@ export function ScopePanel({ client, owner, ownerId, entity, type, action = 'rea
         const expired = b.saved?.status === 'expired' && limitsText(b.saved.limits ?? {}) === limitsText(b.limits)
         return (
           <section key={i} aria-label={n} onFocusCapture={() => setActive(i)}
-            className={several || hasLimits(b.limits) ? `rounded border border-neutral-200 p-2 ${expired ? 'opacity-60' : ''}` : undefined}>
+            className={`flex flex-col gap-3 ${several || hasLimits(b.limits) ? `rounded border border-neutral-200 p-2 ${expired ? 'opacity-60' : ''}` : ''}`}>
             {(several || expired) && (
               <Cluster gap={2} justify="between" className="mb-1">
                 <Text size="sm" className="font-medium">{n}{b.label ? ` · ${b.label}` : ''}

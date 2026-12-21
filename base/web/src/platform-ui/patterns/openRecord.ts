@@ -22,10 +22,11 @@ function useLeave() {
   }, [go, host, scope])
 }
 
-/** `open('/orders', id, tab?)`: the record in its list's sheet. */
+/** `open('/orders', id, tab?)`: the record in its list's sheet. `resource`: the list's API path, where it is not the
+ *  page's own address (the Roles page at /roles lists /identity/roles). */
 export function useOpenRecord() {
   const leave = useLeave()
-  return useCallback((page: string, id: number, tab?: string) => leave(page, () => requestOpen(page, id, tab)), [leave])
+  return useCallback((page: string, id: number, tab?: string, resource?: string) => leave(page, () => requestOpen(resource ?? page, id, tab)), [leave])
 }
 
 /** `openView('/documents', 'documents', view)`: a list with a view (a saved one's key, or filters). */

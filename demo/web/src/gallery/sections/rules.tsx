@@ -1,6 +1,8 @@
 import { useState } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
-  Checkbox, CriteriaEditor, FlowList, FlowView, MultiChoice, RecordStatus, RuleSentence, Stack, StateBadge, StatusHistory, StepBuilder, Text, WorkflowOverview,
+  Checkbox, CriteriaEditor, FlowList, FlowView, MultiChoice, RecordStatus, RuleSentence, Stack, StateBadge, StatusHistory, StepBuilder, Text, WorkflowAdmin, WorkflowOverview,
+  NoticeScope, OpenRecordProvider, PermissionProvider,
   describeCriteria, ruleSentence, toGroup, toNode,
   type ActionOut, type ActionRunBody, type AuditEntry, type CriteriaGroup, type FlowItem, type FlowState, type FlowTransition,
   type OpenTransition, type StepActionKind, type StepNode, type RuleFieldInfo, type RuleParts, type WorkflowMeta,
@@ -8,6 +10,7 @@ import {
 import { Mail } from 'lucide-react'
 import type { GallerySection } from '../types'
 import { Sample } from '../Sample'
+import { workflowMemory } from '../workflowMemory'
 
 // The rule and workflow components (docs/design/components.md) on made-up fields: what a record type's /meta gives.
 
@@ -144,6 +147,16 @@ function StatusSample() {
   )
 }
 
+/** Its own query cache: the roles here are made up, and share no answer with the gallery's other samples. */
+function AdminSample() {
+  const [m] = useState(() => ({ ...workflowMemory(CONTACT_FLOW, FIELDS), queries: new QueryClient() }))
+  return (
+    <QueryClientProvider client={m.queries}><PermissionProvider can={() => true}><OpenRecordProvider navigate={() => {}}><NoticeScope>
+      <WorkflowAdmin client={m.client} workflow={m.workflow} recordType={m.recordType} label="Contact workflow, with its roles" />
+    </NoticeScope></OpenRecordProvider></PermissionProvider></QueryClientProvider>
+  )
+}
+
 // A made-up rule, built in memory: two checks one after the other, each with its Then, and three e-mails.
 const TELL = [{ value: 'owner', label: 'the owner' }, { value: 'manager', label: "the owner's manager" }, { value: 'finance', label: 'the finance desk' }]
 const told = (config: Record<string, unknown>) => (Array.isArray(config.to) ? config.to as string[] : [])
@@ -195,7 +208,7 @@ export const rules: GallerySection = {
   intro: 'The one editor for criteria: data access, notification rules and workflow transitions all use it. Lines '
     + 'combine with All of / Any of / None of, each value is picked by the field\'s kind, and a short note under each '
     + 'choice says what it means. A record type\'s fields come from the server, never written in a page.',
-  shows: ['CriteriaEditor', 'RuleSentence', 'FlowView', 'FlowList', 'StateBadge', 'RecordStatus', 'StatusHistory', 'WorkflowOverview', 'StepBuilder'],
+  shows: ['CriteriaEditor', 'RuleSentence', 'FlowView', 'FlowList', 'StateBadge', 'RecordStatus', 'StatusHistory', 'WorkflowOverview', 'WorkflowAdmin', 'StepBuilder'],
   Demo: () => (
     <Stack gap={4}>
       <Sample name="CriteriaEditor" use="Edit criteria: one level of groups (as a transition or a notification rule uses it), money in its currency, Move up / Move down in a line's menu, what is missing in words, and how many records match">
@@ -220,6 +233,9 @@ export const rules: GallerySection = {
       <Sample name="WorkflowOverview" use="A record type's workflow for its administrators: the diagram beside the list, and what is chosen in words: a state's help and its ways out; a move's sentence, its permission and what it asks for. Read-only: the module declares the states and moves">
         <WorkflowOverview workflow={CONTACT_FLOW} who={CONTACT_WHO} label="Contact workflow"
           keyLabel={(k) => (k === 'contacts.manage' ? 'Manage contacts' : k)} />
+      </Sample>
+      <Sample name="WorkflowAdmin" use="The same, on an administrator's page: under a chosen move, which records each role may take it on. A move with criteria of its own is edited there, one role at a time, and saved with a reason: it is the row on the role's Access tab, not a second setting. A move without says it follows Edit, with the way to that tab">
+        <AdminSample />
       </Sample>
       <Sample name="StepBuilder" use="Build the steps of a rule: checks that part the ways (Then / Otherwise) and actions, laid out by itself. The + adds a step where it stands; a card's Actions edit, duplicate, move or remove it; Undo takes any of it back. What the rule does is said above in words, and what is still missing below, each a link to its step. The outline holds the same steps and edits as a list, and is the only view on a phone. The kinds of action come from the page">
         <StepsSample />
