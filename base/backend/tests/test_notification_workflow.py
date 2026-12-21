@@ -91,6 +91,18 @@ async def test_a_step_tells_its_own_rules_with_who_when_from_and_to(app, http):
     assert "Paid" not in str((h.subject, h.detail))
 
 
+async def test_a_step_taken_in_login_as_names_both_people(app, http):
+    await tn.rule(http, app, event=CLOSE, users=["ray"])
+    for name, real in (("Toronto rent", "ava"), ("Ottawa", None)):
+        r = await http.post(f"{tn.P}/ledgers/actions/close", json={"ids": {app.ids[name]: None}},
+                            headers={**who("wes"), **({"X-Real": real} if real else {})})
+        assert r.status_code == 200, r.text
+        await tn.settle(app)
+    both, own = (m.body_text for m in app.mail.sent)
+    assert "\n\nAva Admin acting as Wes Writer did this on " in both
+    assert "\n\nWes Writer did this on " in own and "acting as" not in own
+
+
 async def test_the_system_s_step_tells_too_and_no_reason_reads_as_a_dash(app, http):
     await tn.rule(http, app, event=EXPIRE, users=["ray"])
     await tn.rule(http, app, event=CLOSE, users=["tom"])
@@ -99,6 +111,7 @@ async def test_the_system_s_step_tells_too_and_no_reason_reads_as_a_dash(app, ht
         await uow.commit()
     await tn.settle(app)
     assert tn.to(app) == [("ray@co.example",)] and "Reason" not in app.mail.sent[0].body_text
+    assert "\n\nThe system did this on " in app.mail.sent[0].body_text
     await step(http, app)
     assert "Reason: —" in app.mail.sent[1].body_text
 

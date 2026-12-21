@@ -20,6 +20,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from uniops_base.actors import Actor
 from uniops_base.clock import clock
 from uniops_base.field_access import access_fields_of
 from uniops_base.notifications.events import NotificationEvent, Variable
@@ -72,10 +73,17 @@ class StepValues:
         return self.read(record)
 
 
+def _who(actor: Actor) -> str:
+    """Both people of a Login-as, in the audit log's words: the mail never says a person did what another did as them."""
+    if actor.is_system:
+        return "The system"
+    return f"{actor.impersonator_name} acting as {actor.name}" if actor.impersonator_name else actor.name
+
+
 def step_values(ev: NotificationEvent, e: StepTaken) -> StepValues:
     # the states, the day and who: as the step was taken
     said = {"number": getattr(e.record, ev.record_type.key_field), "from": e.workflow.label_of(e.old),
-            "to": e.workflow.label_of(e.new), "who": e.actor.name, "date": clock().today(), "reason": e.reason}
+            "to": e.workflow.label_of(e.new), "who": _who(e.actor), "date": clock().today(), "reason": e.reason}
     names = {v.name for v in ev.variables}
     return StepValues(lambda record: {**{k: v for k, v in said.items() if k in names},
                                       **(ev.values(record) if ev.values else {})}, e.old)
