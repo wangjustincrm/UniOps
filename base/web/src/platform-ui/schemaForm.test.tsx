@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { SchemaForm, type FieldSpec } from './index'
@@ -21,6 +21,16 @@ const fields: FieldSpec[] = [
 ]
 
 describe('SchemaForm controls', () => {
+  it('two forms on one page: each label names its own form\'s field', () => {
+    const one = (name: string) => <section aria-label={name}><SchemaForm schema={z.object({ name: z.string() })} onSubmit={vi.fn()}
+      fields={[{ name: 'name', label: 'Name' }]} defaultValues={{ name }} /></section>
+    render(<>{one('First')}{one('Second')}</>)
+    for (const name of ['First', 'Second']) {
+      expect(within(screen.getByRole('region', { name })).getByLabelText('Name')).toHaveValue(name)
+    }
+    expect(new Set(screen.getAllByLabelText('Name').map((x) => x.id)).size).toBe(2)
+  })
+
   it('checkbox, select, date, reference, textarea and number submit their values', async () => {
     const onSubmit = vi.fn()
     render(<SchemaForm schema={schema} fields={fields} onSubmit={onSubmit}

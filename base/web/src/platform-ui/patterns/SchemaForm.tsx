@@ -2,7 +2,7 @@ import { useReportUnsaved } from '../primitives/unsaved'
 import { ChangedElsewhere, SaveAgain } from './ChangedElsewhere'
 import { useEditVersion, whatChanged } from './editVersion'
 import type { WithheldSince } from './withheldChange'
-import { useContext, useMemo, useState, type ReactNode } from 'react'
+import { useId, useContext, useMemo, useState, type ReactNode } from 'react'
 import { Controller, useForm, useWatch, type FieldValues, type Resolver, type UseFormReturn } from 'react-hook-form'
 import type { z } from 'zod'
 import { Autocomplete } from '../primitives/Autocomplete'
@@ -268,9 +268,10 @@ function ReadValue({ id, text, multiline }: { id: string; text: string; multilin
  *  a MasterDetailForm. Each FieldSpec type has its primitive (see FieldType);
  *  those with a `section` are grouped under its title, `advanced` ones collapsed,
  *  and one whose `showWhen` says no is left out. */
-export function SchemaFields({ form, fields, readOnly, idPrefix = 'sf' }: {
-  form: UseFormReturn<FieldValues>; fields: FieldSpec[]; readOnly?: boolean; idPrefix?: string
+export function SchemaFields({ form, fields, readOnly }: {
+  form: UseFormReturn<FieldValues>; fields: FieldSpec[]; readOnly?: boolean
 }) {
+  const own = useId()  // two forms on one page: a label names its own form's field
   const { errors } = form.formState
   const values = useWatch({ control: form.control })
   const hidden = notShown(fields, values)
@@ -280,7 +281,7 @@ export function SchemaFields({ form, fields, readOnly, idPrefix = 'sf' }: {
       {group.map((spec) => {
         const f = spec.optionsFor ? { ...spec, options: spec.optionsFor(values) } : spec
         if (f.type === 'note') return <p key={f.name} className="text-sm font-medium text-neutral-700">{f.note?.(values)}</p>
-        const id = `${idPrefix}-${f.name}`
+        const id = `${own}-${f.name}`
         const err = emptyOrInvalid(f, values[f.name], errorOf(errors[f.name]))
         const common = { id, disabled: readOnly || f.readOnly, 'aria-invalid': err ? true : undefined,
           // the visible "*" is not read out; the control says it (UX round 4 L4)

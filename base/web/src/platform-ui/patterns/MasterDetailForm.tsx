@@ -148,7 +148,7 @@ export function MasterDetailForm<L>({
       onChange={() => onChange?.({ values: form.getValues(), lines: latestLines.current })}>
       {edit.changedElsewhere && <ChangedElsewhere onReload={edit.takeTheirs} changed={theirs(fields)} />}
       {again && !edit.changedElsewhere && <SaveAgain />}
-      <SchemaFields form={form} fields={fields} readOnly={readOnly} idPrefix="md" />
+      <SchemaFields form={form} fields={fields} readOnly={readOnly} />
       {addresses.map((a) => <AddressFields key={a.name} form={form} name={a.name} legend={a.legend} readOnly={readOnly}
         phoneRequired={a.phoneRequired} />)}
       <EditableTable<L> ariaLabel={spec.label} rows={lines} onChange={changeLines} columns={spec.columns}
