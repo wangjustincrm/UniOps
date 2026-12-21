@@ -24,6 +24,18 @@ export interface RuleParts {
   then?: string[]
 }
 
+/** A notification rule's parts. */
+export interface NotificationParts {
+  /** What happens, in words: "a contact is deactivated". */
+  happens: string
+  /** The records, plural, lower case (with `criteria`). */
+  many?: string
+  /** Which records (none: every one). */
+  criteria?: RuleNode | null
+  /** Who is told, in words (none: "nobody"). */
+  tell: string[]
+}
+
 /** At most this many holders are named, then "and N more" (the full list is in the detail panel). */
 export const MORE_AFTER = 2
 
@@ -35,6 +47,14 @@ export function holders(who: string[] = [], system = false): string {
   if (who.length === 0) return 'No role'
   if (who.length <= MORE_AFTER) return who.join(' or ')
   return `${who.slice(0, MORE_AFTER).join(', ')} and ${who.length - MORE_AFTER} more`
+}
+
+const and = (items: string[]) => (items.length <= 2 ? items.join(' and ') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`)
+
+/** One sentence for a notification rule (the server's notification_sentence). */
+export function notificationSentence(p: NotificationParts, fields: RuleFieldInfo[] = []): string {
+  const which = p.criteria != null ? `, for ${p.many} where ${describe(p.criteria, fields)}` : ''
+  return `When ${p.happens}${which}, e-mail ${and(p.tell.length ? p.tell : ['nobody'])}.`
 }
 
 /** One sentence for a rule (the server's rule_sentence). */

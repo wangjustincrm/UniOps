@@ -46,6 +46,8 @@ export interface FieldSpec {
   label: string
   type?: FieldType
   options?: { value: string; label: string }[]
+  /** The options when they depend on the other values (instead of `options`). */
+  optionsFor?: (values: FieldValues) => { value: string; label: string }[]
   /** reference fields: the options for what was typed. */
   loadOptions?: (query: string) => Promise<ComboOption[]>
   required?: boolean
@@ -275,7 +277,8 @@ export function SchemaFields({ form, fields, readOnly, idPrefix = 'sf' }: {
   const shown = fields.filter((f) => !hidden.includes(f.name))
   const renderFields = (group: FieldSpec[]) => (
     <>
-      {group.map((f) => {
+      {group.map((spec) => {
+        const f = spec.optionsFor ? { ...spec, options: spec.optionsFor(values) } : spec
         if (f.type === 'note') return <p key={f.name} className="text-sm font-medium text-neutral-700">{f.note?.(values)}</p>
         const id = `${idPrefix}-${f.name}`
         const err = emptyOrInvalid(f, values[f.name], errorOf(errors[f.name]))

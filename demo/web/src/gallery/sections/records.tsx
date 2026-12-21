@@ -1,13 +1,14 @@
 import { useState, type ReactNode } from 'react'
 import { z } from 'zod'
 import {
-  AuditLogPage, AuditLogSheet, Badge, HealthPage, Button, CrudEditForm, CrudPage, CrudRecord, ListPage, PermissionProvider, QueryState, RecordActionBar,
+  AuditLogPage, AuditLogSheet, Badge, HealthPage, Button, CrudEditForm, CrudPage, CrudRecord, ListPage, NotificationsPage, PermissionProvider, QueryState, RecordActionBar,
   RecordActionDialog, RecordContainerContext, RecordHistory, RecordSheet, Stack, Text, ViewsProvider,
   columnsOf, defineActions, formatDateTime, formatMoney, useRecord, useRecordActionItems,
   type ActionHost, type BarItem, type ColumnDef, type CrudPageProps, type FieldSpec, type RecordFact,
 } from '@uniops/base-ui'
 import type { GallerySection } from '../types'
 import { Sample } from '../Sample'
+import { galleryNotifications } from '../notificationsMemory'
 import { CITIES, COMPANY_STATUSES, companiesClient, galleryAuditLog, galleryHealth, loadAuditLog, memoryViews, someCompanies, type Company, type CompanyInput } from '../memoryClient'
 
 // Everything here runs on companiesClient (memoryClient.ts): search, filters, views, edits, actions and history all
@@ -15,7 +16,7 @@ import { CITIES, COMPANY_STATUSES, companiesClient, galleryAuditLog, galleryHeal
 
 const MANAGE = 'companies.manage'
 const HOLD = 'companies.hold'
-const GRANTED = new Set([MANAGE, HOLD])
+const GRANTED = new Set([MANAGE, HOLD, 'notifications.rules.manage'])
 
 const statusTone = (v: string) => (v === 'Active' ? 'success' : v === 'On hold' ? 'warning' : 'info')
 const col = columnsOf<Company>()
@@ -204,7 +205,7 @@ export const records: GallerySection = {
     + 'its history. Here they run on 60 companies in memory; search, filter, open a row, edit and save.',
   // RowActionMenu: the ⋯ menu in the ListPage sample's last column (it only draws inside a list, which hosts its actions).
   shows: ['ListPage', 'RowActionMenu', 'CrudPage', 'CrudRecord', 'CrudEditForm', 'RecordSheet', 'RecordActionBar', 'RecordActionDialog', 'RecordHistory',
-    'AuditLogSheet', 'AuditLogPage', 'HealthPage'],
+    'AuditLogSheet', 'AuditLogPage', 'HealthPage', 'NotificationsPage'],
   Demo: () => (
     <PermissionProvider can={(k) => GRANTED.has(k)}>
       <ViewsProvider client={memoryViews}>
@@ -242,6 +243,9 @@ export const records: GallerySection = {
           </Sample>
           <Sample name="HealthPage" use="Health: each check with its result in words (an outbox or scheduled jobs this app does not have are said and never counted), the background tasks with the error's type only, what the server runs with as on/off and the names of the secrets set (never a value), each logger's level. Made-up here; the real one is Administration → Health">
             <HealthPage client={galleryHealth} />
+          </Sample>
+          <Sample name="NotificationsPage" use="Notification rules: when this happens, e-mail these people, each rule in one sentence that writes itself in the form; a test goes only to oneself. History: every message, and why one was not sent">
+            <NotificationsPage client={galleryNotifications} />
           </Sample>
         </Stack>
       </ViewsProvider>

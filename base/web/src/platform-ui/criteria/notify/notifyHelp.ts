@@ -1,0 +1,24 @@
+import type { HelpEntry } from '../../help'
+
+// The Notifications page's own help, written with the page; an app gives it to its HelpProvider beside PLATFORM_HELP.
+
+declare module '../../help/types' {
+  interface HelpRegistry {
+    [page: `notifications.${string}`]: true
+  }
+}
+
+export const NOTIFICATION_HELP: Record<string, HelpEntry> = {
+  'notifications.rules': {
+    title: 'Notification rules',
+    body: 'Each rule says: when this happens, e-mail these people. Several rules may name the same event; a person named by more than one is told once. The mail goes out after the change is saved, never before.',
+    tasks: ['Tell someone when something happens (New)', 'Check how a rule\'s mail looks (Send me a test: it goes only to you)',
+      'Stop a rule (Deactivate; it is kept, with its history)'],
+    about: { title: 'Who is told', text: 'Named users, everyone who holds a role at that moment, a person of the record and their managers, and external addresses. A deactivated person is left out. The mail says the same to everyone, whether or not they may open the record. External addresses are shown masked; the eye shows them to who may change rules.' },
+  },
+  'notifications.history': {
+    title: 'Notification history',
+    body: 'Every message a rule made, and every time a rule had nobody to tell. The outcome says whether the mail server took it, not whether it was read. The text of a message is not kept.',
+    tasks: ['Find what was not sent, and why (the Not sent view)', 'See who was told about a record'],
+  },
+}
