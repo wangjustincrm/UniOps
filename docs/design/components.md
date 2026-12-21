@@ -1,6 +1,6 @@
 # Rule and workflow components (spec for review)
 
-Status: **r2, approved by co with the additions marked "(review)"** (2026-12-18). Branch `feat/base-demo`. Asked by the user: "create a
+Status: **r3 (§8, the step builder) on r2, approved by co with the additions marked "(review)"** (2026-12-18). Branch `feat/base-demo`. Asked by the user: "create a
 full components for this parts and goals"; the parts are the three samples of 2026-12-14 (workflow.md §1.4).
 
 Every component here:
@@ -301,3 +301,49 @@ Then gap 3 (notification rules, with condition-scoped rules from notification-ru
 - No editable diagram (Q5).
 - Money as a new field kind with a currency attribute; no other new kind.
 - The fixture file lives in `base/shared/` so neither side owns it.
+
+## 8. StepBuilder ("Build the steps of a rule") (r3)
+
+The user's samples show an **editable step builder**, not the read-only state map of §3 (we read them wrong the first
+time). `StepBuilder` is that editor, domain-free, in `criteria/flow`. §3 stays for a record type's workflow, which the
+module declares. First use: notification rules (the server side is theirs, on the same data).
+
+**Data** (`stepModel.ts`; the server stores the same): a tree, so no loops can exist.
+```
+steps: Node | null
+Node = {id, kind: "check", criteria: RuleNode, then: Node|null, otherwise: Node|null}
+     | {id, kind: "action", action: string, config: object, next: Node|null}
+```
+At most 30 steps, at most 6 checks one after the other. A check without criteria yet is `{all: []}`; it cannot be saved.
+What the actions are comes from the page: `{key, label, icon, help, describe(config), editor}`, so a new kind of action
+changes nothing in the builder.
+
+**Every edit is a pure function** on the tree, used by the canvas and the outline alike:
+- *Add* at a way out (Then, Otherwise; what was there comes after the new step: under Then of a check).
+- *Edit*: a check's criteria, an action's config.
+- *Duplicate*: an action once more, next. A check with its Then steps, tried when the first does not match.
+- *Move earlier / later*: trades places with the step before or after. Two checks in an Otherwise chain are tried in the
+  other order, each with its own Then. An action moved before its check is always done; a check moved before an action
+  takes it under Then.
+- *Remove*: after an action comes what was next. A check with steps on both sides asks which side stays.
+- *Undo / redo*: 100 steps back.
+
+**Canvas.** Left to right on a dotted ground: a start card ("When a contact is archived"), "Check if…" cards with their
+criteria in words (AND / OR between, "+1 more", Show all) and "Edit criteria", and action cards with what they do. Ways
+out are labelled Then / Otherwise, each with a +; an unused one reads "Nothing happens". Layout is ours and automatic (Then level with its card,
+Otherwise below), from the cards' real heights. A card has Expand / Collapse, Help and Actions. Text never below 12 px at fit; zoom and
+fit are buttons. The cards are real buttons in reading order; focus brings a card into view.
+
+**Outline.** The same steps as a nested list with every edit; the only view on a phone, a choice on a desktop
+("Canvas | Outline"). Only one of the two is on the page at a time, so nothing is read twice.
+
+**Edit criteria.** `CriteriaEditor layout="blocks"`: the same model and JSON, a roomier layout. Each condition is a block
+headed by its joining word, the operators are radio options with their note, Help, and duplicate / up / down / remove;
+the footer has Add criteria and Save criteria. Data access keeps the compact layout.
+
+**What this rule does**, above: one line per branch, in the shared words of §2. **Review steps**, below: problems in words
+(an empty check, an action with nobody, a branch that can never be reached), each a link to its card; Save waits for
+them. **Read-only** is the same component without the edits.
+
+**Slices:** (a) this section and the model; (b) canvas and outline; (c) the criteria panel; (d) summary, review, undo,
+read-only, gallery, browser check. Then workflow round 2 goes on.
