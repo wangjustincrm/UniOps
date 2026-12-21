@@ -136,6 +136,14 @@ returns why not, in words, and the button shows that reason. It runs at three po
 
 A guard reads; it never writes or calls out.
 
+Limits, accepted:
+- The key and the data rules are judged when the request starts. A right taken away while the step waits for the
+  record's lock does not stop that one step; the next request is refused.
+- Whether a step takes the record out of sight (`leaves_sight`) is computed from the person's own View rule, so it
+  may tell something of a field that rule names even if the field is hidden from them, as taking the step would.
+- A child record's step asks its parent's Edit rule (as the save does); its own Edit/Remove flags in the record's
+  meta do not yet.
+
 ### 3.5 History
 
 Every transition writes one row a person can read: who, when, from, to, the transition's label, the reason, and
