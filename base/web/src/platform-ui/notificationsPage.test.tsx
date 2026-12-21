@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { NotificationsPage, PermissionProvider, ViewsProvider, createNotificationClient } from './index'
+import { AskHost, NotificationsPage, PermissionProvider, ViewsProvider, createNotificationClient } from './index'
 import type { HttpClient } from './resource/ResourceClient'
 import { chooseOption, openTab } from './testing'
 import { tellWords } from './criteria/notify/tell'
@@ -40,7 +40,7 @@ function show(granted: string[] = [MANAGE], props: { rules?: boolean; history?: 
   const http = { get, post, patch, put: patch } as unknown as HttpClient
   const views = { list: async () => [], create: vi.fn(), update: vi.fn(), remove: vi.fn(), setDefault: vi.fn() }
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ViewsProvider client={views}>
-    <PermissionProvider can={(k) => granted.includes(k)}><NotificationsPage client={createNotificationClient(http)} {...props} /></PermissionProvider>
+    <AskHost /><PermissionProvider can={(k) => granted.includes(k)}><NotificationsPage client={createNotificationClient(http)} {...props} /></PermissionProvider>
   </ViewsProvider></QueryClientProvider>)
   return { get, post, patch }
 }
@@ -133,6 +133,23 @@ describe('NotificationsPage', () => {
     await waitFor(() => expect(patch).toHaveBeenCalled())
     expect(String(patch.mock.calls[0][0])).toContain('version=4')
     expect(patch.mock.calls[0][1]).toEqual({ steps: { ...RULE.steps, config: { ...RULE.steps.config, users: [] } } })
+  })
+
+  it('leaving unsaved steps for Try may save them first', async () => {
+    const { patch } = show()
+    const sheet = await openRule()
+    fireEvent.keyDown(await within(sheet).findByRole('button', { name: /^Actions: Send e-mail/ }), { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Edit/ }))
+    const panel = await screen.findByRole('dialog', { name: 'Send e-mail' })
+    fireEvent.click(within(panel).getByRole('button', { name: 'Remove Dana' }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'Save' }))
+    const tryTab = within(sheet).getByRole('tab', { name: /^Try/ })
+    fireEvent.mouseDown(tryTab, { button: 0 })
+    const asked = await screen.findByRole('dialog', { name: 'Discard your changes?' })
+    expect(within(asked).getByRole('button', { name: 'Discard' })).toBeInTheDocument()  // still offered
+    fireEvent.click(within(asked).getByRole('button', { name: 'Save and try' }))
+    await waitFor(() => expect(patch).toHaveBeenCalled())
+    await waitFor(() => expect(tryTab).toHaveAttribute('aria-selected', 'true'))  // then on the Try tab
   })
 
   it('what the server refuses stands on its step, and the edit is kept', async () => {

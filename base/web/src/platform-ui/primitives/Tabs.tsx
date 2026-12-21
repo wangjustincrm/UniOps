@@ -37,7 +37,7 @@ export function Tabs({
   /** Before the shown tab is left (e.g. unsaved input in it): call `leave` to go on, or don't to
    *  stay (it may ask first). Once per click: Radix changes the tab on mouse-down and again on the
    *  focus that follows. */
-  beforeLeave?: (leave: () => void) => void
+  beforeLeave?: (leave: () => void, to: string) => void
 }) {
   const stop = useTourStop({ help: listTour?.help ?? '', slot: listTour?.slot ?? '' })
   const asked = useRef<string | null>(null)
@@ -56,7 +56,7 @@ export function Tabs({
       if (asked.current === v) return
       asked.current = v
       setTimeout(() => { asked.current = null })
-      beforeLeave(() => onValueChange?.(v))
+      beforeLeave(() => onValueChange?.(v), v)
       return
     }
     onValueChange?.(v)

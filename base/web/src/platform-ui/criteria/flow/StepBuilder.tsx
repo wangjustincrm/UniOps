@@ -87,7 +87,7 @@ export function StepBuilder({ value, onChange, start, fields, actions, readOnly 
   }, [problems])
   const summary = useMemo(() => stepsSummary(steps, { criteria: (n) => (hasCriteria(n.criteria) ? describe(n.criteria, fields) : '(no criteria yet)'), action: (n) => stepName(n, fields, actions) }), [steps, fields, actions])
   const dirty = !!onSave && !readOnly && steps !== stored
-  useReportUnsaved(dirty)
+  useReportUnsaved(dirty, problems.length ? undefined : () => save())
   const go = (h: StepHistory) => { setKept(h); setChanged(null); onChange?.(h.now) }
   const show = (id: string | null) => setFocus((f) => ({ id: id ?? START_ID, n: (f?.n ?? 0) + 1 }))
   /** Does an edit: keeps it for undo, says it, and brings its step to the person. */
@@ -136,11 +136,13 @@ export function StepBuilder({ value, onChange, start, fields, actions, readOnly 
       if (!at || at === document.body || (at as HTMLButtonElement).disabled) box.current?.querySelector<HTMLElement>('[data-step-history] button:not([disabled])')?.focus()
     })
   }
-  const save = async () => {
+  /** True once saved. */
+  const save = async (): Promise<boolean> => {
     setSaving(true)
     try {
       const no = await onSave?.(steps)
       if (no) { setRefused({ steps, problems: no.refused }); setSaid('Not saved.'); if (no.refused[0]) show(no.refused[0].id) } else { setStored(steps); setSaid('Saved.') }
+      return !no
     } finally { setSaving(false) }
   }
   const edited = editing ? findStep(steps, editing)?.node : undefined

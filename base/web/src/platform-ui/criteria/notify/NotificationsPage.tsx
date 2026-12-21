@@ -138,7 +138,7 @@ function RulesList({ client }: { client: NotificationClient }) {
       }}
       detailTabs={(r, details) => [
         { id: 'steps', label: 'Steps', render: () => <StepsTab rule={r} client={client} options={options} find={find} names={names} /> },
-        ...(canWrite && r.offered ? [{ id: 'try', label: 'Try', render: () => <TryRule rule={r} client={client} errorMessages={ERRORS} /> }] : []),
+        ...(canWrite && r.offered ? [{ id: 'try', label: 'Try', saveFirst: 'Save and try', render: () => <TryRule rule={r} client={client} errorMessages={ERRORS} /> }] : []),
         details,
       ]}
       rowActions={(r) => <RowActions actions={[test(r)]} />}

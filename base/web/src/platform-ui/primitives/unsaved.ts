@@ -1,5 +1,5 @@
-import { createContext, createElement, useContext, useEffect, useState, type ReactNode } from 'react'
-import { ask } from './ask'
+import { createContext, createElement, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { askOr } from './ask'
 
 /** Forms with changes not saved yet, per place that can drop them (2026-11-10). A sheet, a dialog,
  *  a record sheet's tab and a list's open record each own a scope: leaving one asks only about the
@@ -28,32 +28,42 @@ export function UnsavedBoundary({ scope, children }: { scope: UnsavedScope; chil
   return createElement(Scope.Provider, { value: scope }, children)
 }
 
-export function useReportUnsaved(isDirty: boolean): void {
+/** Each unsaved form's own save, when it has one: true once saved. */
+const saves = new Map<symbol, { current: (() => Promise<boolean>) | undefined }>()
+
+/** `save`: the form can save itself, so leaving may offer "Save and …" (when it is the only unsaved form there). */
+export function useReportUnsaved(isDirty: boolean, save?: () => Promise<boolean>): void {
   const scope = useContext(Scope)
+  const latest = useRef(save)
+  useEffect(() => { latest.current = save })
   useEffect(() => {
     if (!isDirty) return undefined
     const id = Symbol('unsaved')
     const chain: UnsavedScope[] = []
     for (let s: UnsavedScope | null = scope; s; s = s.parent) chain.push(s)
     chain.forEach((s) => s.own.add(id))
-    return () => { chain.forEach((s) => s.own.delete(id)) }
+    saves.set(id, latest)
+    return () => { chain.forEach((s) => s.own.delete(id)); saves.delete(id) }
   }, [isDirty, scope])
 }
 
 /** True when nothing inside `scope` is lost by leaving it: nothing unsaved, or the person agreed to
  *  drop it (in the app's dialog). Leaving then unmounts those forms, which removes them. Without a
  *  scope: the whole app. */
-export async function confirmDiscard(scope: UnsavedScope = ROOT): Promise<boolean> {
+export async function confirmDiscard(scope: UnsavedScope = ROOT, saveLabel?: string): Promise<boolean> {
   if (scope.own.size === 0) return true
-  return ask({ title: 'Discard your changes?', description: 'You have changes that are not saved.',
-    confirmLabel: 'Discard', cancelLabel: 'Keep editing', destructive: true })
+  const save = scope.own.size === 1 && saveLabel ? saves.get([...scope.own][0])?.current : undefined
+  const a = await askOr({ title: 'Discard your changes?', description: 'You have changes that are not saved.',
+    confirmLabel: 'Discard', cancelLabel: 'Keep editing', destructive: true, alsoLabel: save && saveLabel })
+  return a === 'also' ? save!() : a
 }
 
 /** Runs `leave` once nothing inside `scope` would be lost: at once when nothing is unsaved (no
- *  flicker, same tick), else after the person agrees. */
-export function whenDiscarded(scope: UnsavedScope, leave: () => void): void {
+ *  flicker, same tick), else after the person agrees — or, with `saveLabel` ("Save and try"), once the one unsaved
+ *  form that can save itself has saved. */
+export function whenDiscarded(scope: UnsavedScope, leave: () => void, saveLabel?: string): void {
   if (scope.own.size === 0) { leave(); return }
-  void confirmDiscard(scope).then((ok) => { if (ok) leave() })
+  void confirmDiscard(scope, saveLabel).then((ok) => { if (ok) leave() })
 }
 
 /** Whether anything inside `scope` is unsaved (a test, or a "Saved" indicator). */

@@ -53,6 +53,8 @@ export interface RecordTab {
   hidden?: boolean
   /** Shown instead of `render` (the tab has nothing yet). */
   empty?: string | false
+  /** Leaving unsaved steps for this tab may save them first: the button's words ("Save and try"). */
+  saveFirst?: string
   render: () => ReactNode
 }
 
@@ -288,7 +290,7 @@ export function RecordSheet(props: RecordSheetProps) {
         )}
         {props.panel}
         {visible.length > 0 && (
-          <Tabs ariaLabel="Sections" listTour={{ help: 'record.tabs', slot: 'record.tabs' }} value={tab} onValueChange={choose} beforeLeave={(leave) => whenDiscarded(tabScope, leave)}
+          <Tabs ariaLabel="Sections" listTour={{ help: 'record.tabs', slot: 'record.tabs' }} value={tab} onValueChange={choose} beforeLeave={(leave, to) => whenDiscarded(tabScope, leave, visible.find((t) => t.id === to)?.saveFirst)}
             // -top-4: a sticky box stops at the scroller's padding, so at top-0 the body's pt-4 band showed the text
             // scrolling past above the tabs; minus that padding they stick flush to the sheet's top.
             listClassName={cn('z-10 -mx-4 bg-white px-4 sm:-mx-6 sm:px-6', !inTab && 'sticky -top-4')}
