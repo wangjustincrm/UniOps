@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from typing import Any, ClassVar, Generic, Literal, TypeVar, Union, get_args, get_origin
 
 from pydantic import BaseModel
-from sqlalchemy import Select, and_, func, not_, or_, select, true
+from sqlalchemy import Select, and_, false, func, not_, or_, select, true
 
 from uniops_base.record_types import Ref
 from uniops_base.authorization import may
@@ -407,11 +407,13 @@ class Repository(Generic[T]):
             gone, whole = hidden(plan), whole_value_only(self.model, plan)
             # a hidden field is not searched; a sensitive or masked one only by its whole value (P1.4 §4.3)
             q = q.where(or_(
+                false(),  # every field hidden: nothing to look in, nothing found
                 *(getattr(self.model, f).ilike(pattern, escape="\\") for f in self.search_fields
                   if f not in gone and f not in whole),
                 *(func.lower(getattr(self.model, f)) == text.lower() for f in self.search_fields
                   if f in whole and f not in gone),
-                *(getattr(self.model, f) == number for f in self.search_numbers if number is not None),
+                *(getattr(self.model, f) == number for f in self.search_numbers
+                  if number is not None and f not in gone),
                 *(getattr(self.model, v.local).in_(select(v.key).where(v.label.ilike(pattern, escape="\\")))
                   for f, v in self.search_related.items() if f not in gone and v.local not in gone),
             ))

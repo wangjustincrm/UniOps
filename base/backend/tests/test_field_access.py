@@ -307,6 +307,15 @@ async def test_a_hidden_field_cannot_be_filtered_sorted_grouped_or_searched(app,
     assert (await http.get(f"{P}/cards/suggest", params={"field": "note"}, headers=who("pia"))).status_code == 200
 
 
+async def test_a_hidden_number_is_not_searched(app, http, monkeypatch):
+    monkeypatch.setattr(CardRepository, "search_numbers", ("credit",))
+    found = lambda login: http.get(f"{P}/cards", params={"search": "1200"}, headers=who(login))
+    assert (await found("cal")).json()["total"] == 0                                         # deny: credit hidden
+    assert (await found("pia")).json()["total"] == 1                                         # admit
+    monkeypatch.setattr(CardRepository, "search_fields", ("note",))
+    assert (await http.get(f"{P}/cards", params={"search": "secret"}, headers=who("ray"))).json()["total"] == 0  # none left
+
+
 async def test_a_sensitive_field_is_matched_only_by_its_whole_value_for_everyone(app, http):
     # Q8: phone is sensitive (masked in answers) — Pia (nothing set) and Ava (all keys) alike
     for login in ("pia", "ava"):
