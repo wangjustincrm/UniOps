@@ -3,9 +3,10 @@ import React from 'react'
 import { cn } from '../lib/cn'
 
 /** The title of a page: one size in every module (ISS-0443). `className` is for
- *  layout only (a margin, flex), never the text size. */
-export function PageTitle({ className, children, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
-  return <h1 className={cn('text-2xl font-semibold text-fg', className)} {...props}>{children}</h1>
+ *  layout only (a margin, flex), never the text size. `toolbar` is the smaller
+ *  title of a page that has it inside its toolbar row, next to the controls. */
+export function PageTitle({ toolbar, className, children, ...props }: React.HTMLAttributes<HTMLHeadingElement> & { toolbar?: boolean }) {
+  return <h1 className={cn(toolbar ? 'text-xl' : 'text-2xl', 'font-semibold text-fg', className)} {...props}>{children}</h1>
 }
 
 /** The line of context under a PageTitle. */

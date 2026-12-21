@@ -225,7 +225,7 @@ export default function MeetingSummaryPage() {
       {/* ── Header bar ─────────────────────────────────────────────────────── */}
       <div className="no-print flex shrink-0 items-center gap-3 border-b border-line bg-surface px-4 py-3">
         <CalendarDays className="h-5 w-5 text-primary-700" />
-        <PageTitle>Meeting Summary</PageTitle>
+        <PageTitle toolbar>Meeting Summary</PageTitle>
 
         <div className="mx-2 h-5 w-px bg-surface-strong" />
 
