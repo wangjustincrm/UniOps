@@ -8,8 +8,8 @@ or the system's), in the same transaction: a refused or rolled-back step tells n
 
 What its mail says: the record's number and name, the state it left and the one it is in, who did it, the day, and the
 reason where the step takes one. The reason and the names are typed by people, so they are in the body only, escaped as
-every value; the subject has the number and the state. A record type whose state a role may be denied is refused: a
-mail does not know field access.
+every value; the subject has the number and the state. No role is ever denied the state (workflow.py
+refuses that), so a mail may tell it.
 
 A check may ask for the state before the step ("State before is Lead"), where the step can leave more than one; the
 state after is what the event itself says. Only for a workflow's state: a write's event names the fields it changed,
@@ -22,7 +22,6 @@ from typing import Any
 
 from uniops_base.actors import Actor
 from uniops_base.clock import clock
-from uniops_base.field_access import access_fields_of
 from uniops_base.notifications.events import NotificationEvent, Variable
 from uniops_base.records import record_type_of
 from uniops_base.workflow import StepTaken, Workflow
@@ -35,8 +34,6 @@ def workflow_events(flow: Workflow, *, name: Callable[[Any], Any] | None = None,
     rt = record_type_of(flow.model)
     if rt is None:
         raise ValueError(f"workflow {flow.name}: {flow.model.__name__} is not a record type")
-    if "fields" in rt.capabilities and flow.field in access_fields_of(rt):
-        raise ValueError(f"workflow {flow.name}: a role may be denied {flow.field}, so no mail may tell it")
     happens = dict(happens or {})
     if stray := set(happens) - {t.id for t in flow.transitions}:
         raise ValueError(f"workflow {flow.name}: words for steps it does not have: {sorted(stray)}")

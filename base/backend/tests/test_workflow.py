@@ -9,7 +9,8 @@ from dataclasses import replace
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
+from sqlalchemy import String, select
+from sqlalchemy.orm import Mapped, mapped_column
 
 from uniops_base import security
 from uniops_base.actors import SYSTEM_ACTOR
@@ -140,6 +141,24 @@ def test_a_state_with_no_way_in_is_a_warning_and_a_flag_and_the_first_state_neve
     ok = Workflow(Thing, name="fine", states=[OPEN, DONE], transitions=[Transition("t", "a", "z", key="k")])
     assert list(ok.labels) == [s["key"] for s in ok.meta()["states"]]
     assert ok.warnings == [] and all(not s["flags"] for s in ok.meta()["states"])
+
+
+def test_the_state_is_never_an_access_field():
+    """Hidden from a role, it would still be read in the steps offered and in "it is now Done"."""
+    class Locked(dr.R, dr.FieldAccess, dr.LBase, record_type="led.locked", label="Locked", read="led.read",
+                 write="led.write", access_fields={"status": dr.AccessField("Status"), "note": dr.AccessField("Note")}):
+        __tablename__ = "we_locked"
+        id: Mapped[int] = mapped_column(primary_key=True)
+        status: Mapped[str] = mapped_column(String(10))
+        note: Mapped[str] = mapped_column(String(10))
+        phase: Mapped[str] = mapped_column(String(10))
+
+    def flow(field: str) -> Workflow:
+        return Workflow(Locked, name=f"locked_{field}", field=field, states=[OPEN, DONE],
+                        transitions=[Transition("go", "a", "z", key="led.write")])
+    with pytest.raises(ValueError, match="status is an access field"):
+        flow("status")
+    assert flow("phase").field == "phase"  # admit: another field of the type is one
 
 
 def test_every_key_must_be_declared_when_the_app_is_built():

@@ -35,7 +35,7 @@ When a person runs a transition, in order, under the record's lock (run_action):
   "<label>: <reason>".
 
 The status may be a rule field too (`RuleField(kind="enum", choices=…, role="state")` on the model): which records a role
-sees or edits, by their state. Its choices are the workflow's states, checked here. A step that takes the record out of the
+sees or edits, by their state. It is never an access field (refused when declared). Its choices are the workflow's states, checked here. A step that takes the record out of the
 person's own View rows still runs; the dry run says so first (`leaves_sight`).
 
 `condition=True` gives a transition criteria of its own on Data access (components.md §4): one more data-rule action,
@@ -59,6 +59,7 @@ from uniops_base.data_filter import plural_of, row_with, spec_for
 from uniops_base.data_rules import MOVE, Move, declare_moves, fields_of
 from uniops_base.entities import Versioned
 from uniops_base.errors import BusinessError
+from uniops_base.field_access import access_fields_of
 from uniops_base.events import DomainEvent
 from uniops_base.records import record_type_of
 from uniops_base.request_log import current_route
@@ -205,6 +206,9 @@ class Workflow:
         rf = fields_of(rt).get(self.field) if rt is not None else None
         if rf is not None and (rf.kind, rf.role, dict(rf.choices)) != ("enum", "state", self.labels):
             raise fail(f"the rule field {self.field!r} must be an enum of the states with their labels, role=\"state\"")
+        if rt is not None and "fields" in rt.capabilities and self.field in access_fields_of(rt):
+            raise fail(f"{self.field} is an access field: a role it is hidden from would read it in the steps and their "
+                       "refusals")
         entered = {t.to for t in self.transitions}
         self.warnings = [f"{NO_WAY_IN}: {s.key}" for s in self.states[1:] if s.key not in entered]
 

@@ -160,15 +160,12 @@ async def test_a_step_is_raised_by_its_workflow_only(app, http):
     assert RULES_READ and all(e.on is None and e.step for e in EVENTS)
 
 
-def test_what_a_mail_may_not_tell_is_refused_when_declared(monkeypatch):
+def test_what_a_mail_may_not_tell_is_refused_when_declared():
     with pytest.raises(ValueError, match="does not have"):
         workflow_events(tw.FLOW, happens={"open": "x"})
     for e in (*EVENTS, *TICKET_EVENTS):
         safe = {v.name for v in e.variables if v.safe_for_subject}
         assert safe == {"number", "from", "to", "date"}  # never what a person typed
-    monkeypatch.setattr("uniops_base.notifications.flow_events.access_fields_of", lambda rt: {"status": 1})
-    with pytest.raises(ValueError, match="may be denied status"):
-        workflow_events(tw.FLOW)
 
 
 # ── the state before ─────────────────────────────────────────────────────────
