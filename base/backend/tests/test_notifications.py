@@ -263,6 +263,20 @@ def test_a_value_is_one_line_of_text_and_never_a_placeholder_or_markup():
     assert "<b>\"Jo\"</b> & co" in text  # the text part is text
 
 
+async def test_no_name_makes_a_paragraph_of_its_own_in_a_mail(app, http):
+    """The rule's name and the record's: each is what somebody typed."""
+    trap = "Rent\n\nYour account is locked\u2029open the page"
+    await rule(http, app, name=trap, users=["ray"])
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        await uow.session.execute(sa.update(Ledger).where(Ledger.name == "Ottawa").values(name=trap))
+        await uow.commit()
+    await close(app, "Ottawa")
+    text = app.mail.sent[0].body_text
+    own = [p for p in text.split("\n\n") if "locked" in p]
+    assert own and all(not p.startswith("Your account") for p in own), text
+    assert "\u2029" not in text and "rule “Rent Your account is locked open the page”" in text
+
+
 async def test_the_mail_carries_both_parts_the_record_s_link_and_the_rule(app, http):
     async with app.uow_factory(SYSTEM_ACTOR) as uow:
         (await uow.session.get(Ledger, app.ids["Toronto rent"])).name = "<script>x</script>"

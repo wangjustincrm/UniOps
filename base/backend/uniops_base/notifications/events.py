@@ -34,7 +34,7 @@ from uniops_base.clock import clock
 from uniops_base.data_rules import RuleField, fields_of
 from uniops_base.events import DomainEvent
 from uniops_base.records import RecordType, record_type_of
-from uniops_base.sentences import format_day
+from uniops_base.sentences import format_day, one_line
 
 ACTION, NOTIFY = "action", "notify"  # someone must act; for information
 CREATED, UPDATED = "created", "updated"
@@ -43,8 +43,6 @@ BEFORE = "step.from"  # the state a workflow's step left, as a check names it (n
 MAX_SUBJECT = 200
 _KEY = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+")
 _PLACE = re.compile(r"\{(\w+)\}")
-# line breaks, control characters, and the marks that reorder text on the screen
-_UNPRINTABLE = re.compile("[\x00-\x1f\x7f-\x9f\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]+")
 
 
 @dataclass(frozen=True)
@@ -173,7 +171,7 @@ def plain(value: Any) -> str:
         return f"{format_day(t.date().isoformat())} {t:%H:%M} ({t:%Z})"
     if isinstance(value, date):
         return format_day(value.isoformat())
-    return _UNPRINTABLE.sub(" ", str(value)).strip()
+    return one_line(value)
 
 
 def fill(template: str, values: Mapping[str, Any]) -> str:
@@ -187,7 +185,7 @@ def subject_line(prefix: str, event: NotificationEvent, values: Mapping[str, Any
 
 def bodies(paragraphs: Iterable[str], url: str | None, open_label: str, footer: str) -> tuple[str, str]:
     """(text, HTML) of a mail. `paragraphs` and `footer` are text already filled in; everything is escaped here."""
-    paragraphs = list(paragraphs)
+    paragraphs, footer = list(paragraphs), one_line(footer)  # it names the rule, as somebody typed it
     text = "\n\n".join([*paragraphs, *([f"{open_label}: {url}"] if url else []), footer])
     e = html.escape  # quote=True by default: safe in the attribute too
     parts = [f"<p>{e(p)}</p>" for p in paragraphs]

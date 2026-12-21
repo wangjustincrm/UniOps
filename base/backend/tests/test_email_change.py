@@ -124,6 +124,29 @@ async def test_a_person_changing_their_own_address_is_told_it_was_them(stack):
     assert m.to == "ava@demo.test" and ") was changed by you on " in m.text
 
 
+async def test_a_name_never_makes_a_paragraph_of_its_own_in_the_mail(stack):
+    await with_manager(stack)
+    trap = "Max.\n\nYour account is locked: open the page\u2029now " + "x" * 200
+    assert (await patch(stack, "max", "ava", display_name=trap)).status_code == 200
+    assert (await patch(stack, "uri", "ava", display_name="Uri\r\n\r\nU.")).status_code == 200
+    assert (await patch(stack, "uri", "max", email="uri-new@demo.test")).status_code == 200
+    await stack.provider.links.flush()
+    [m] = told(stack)
+    first, second = m.text.split("\n\n")  # the mail's own two paragraphs
+    assert first.startswith("The e-mail address of your UniOps account (Uri U., sign-in name uri) was changed by Max. Your")
+    assert "…" in first and len(first) < 300 and "\u2029" not in first and "\n" not in first + second
+
+
+async def test_an_address_taken_away_is_said_as_that(stack):
+    await with_manager(stack)
+    assert (await patch(stack, "uri", "max", email=None)).status_code == 200
+    await stack.provider.links.flush()
+    [m] = told(stack)
+    assert m.to == "uri@demo.test" and m.subject == "Your UniOps e-mail address was removed"
+    assert ") was removed by Max Manager on " in m.text and "no sign-in code or password link can be sent" in m.text
+    assert "new address" not in m.text
+
+
 async def test_a_refused_or_unchanged_address_tells_nobody(stack):
     await with_manager(stack)
     assert (await patch(stack, "ava", "max", email="max-owns@evil.test")).status_code == 403  # deny: escalation

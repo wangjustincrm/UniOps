@@ -11,8 +11,18 @@ read the same shape.
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
+
+# control characters, line and paragraph separators, and the marks that turn the direction of the text
+_UNPRINTABLE = re.compile("[\x00-\x1f\x7f-\x9f\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]+")
+
+
+def one_line(text: Any, limit: int | None = None) -> str:
+    """What somebody typed, in one line of printable text: in a mail it never makes a paragraph of its own."""
+    out = _UNPRINTABLE.sub(" ", str(text)).strip()
+    return out if limit is None or len(out) <= limit else out[:limit - 1].rstrip() + "…"
 
 OP_LABEL: Mapping[str, str] = {
     "eq": "is", "in": "is one of", "contains": "contains", "starts_with": "starts with", "under": "is under",

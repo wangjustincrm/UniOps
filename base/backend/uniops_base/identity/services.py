@@ -147,7 +147,7 @@ class UserService(CrudService[User, UserRead, UserCreate, UserUpdate]):
         # the OLD address is told (the provider's mail, once the change is committed): if it was not the person, they
         # hear of it where they still read
         await email_changed(self.s, entity.user_id, entity.email,
-                            None if entity.user_id == actor.user_id else actor.name)
+                            None if entity.user_id == actor.user_id else actor.name, removed=not new)
         if entity.user_id == actor.user_id:
             await _event("user_email_changed", user_id=actor.user_id, user_name=actor.name)
         else:
