@@ -2,18 +2,18 @@ import { ArrowDown, ArrowUp, MoreHorizontal, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useId, useState } from 'react'
 import { Segmented } from '../primitives/ChoiceControls'
 import { DropdownMenu } from '../primitives/DropdownMenu'
-import { DateInput, NumberInput } from '../primitives/FieldInputs'
 import { IconButton } from '../primitives/IconButton'
 import { Cluster, Stack } from '../primitives/Layout'
-import { MultiSelect } from '../primitives/MultiSelect'
 import { Select } from '../primitives/Select'
-import { Button, Input } from '../primitives/shell'
+import { Button } from '../primitives/shell'
 import type { RuleAtom, RuleFieldInfo, RuleNode } from '../identity/client'
 import { arity, blankValue, describe, incomplete, opWords, toNode, type Group, type GroupMode, type Item } from '../identity/dataRules'
+import { CriteriaBlocks } from './CriteriaBlocks'
+import { isVar, LITERAL, newLine } from './criteriaLine'
+import { DaysInput, ValueInput } from './CriteriaValue'
 import { MODE_NOTE, opNote, variableNote } from './criteriaNotes'
 
 const MODES = [{ value: 'all', label: 'All of' }, { value: 'any', label: 'Any of' }, { value: 'none', label: 'None of' }]
-const LITERAL = '__value__'
 
 export interface CriteriaEditorProps {
   value: Group
@@ -28,6 +28,11 @@ export interface CriteriaEditorProps {
   notes?: boolean
   /** Show what still keeps it from being saved, under the editor (off where the caller already says it). */
   showProblem?: boolean
+  /** `blocks`: a roomier page of its own (a rule's step): each condition a block headed by its joining word, the
+   *  operators as choices with their notes, duplicate / up / down. Same value, same result. Default: one line each. */
+  layout?: 'compact' | 'blocks'
+  /** `blocks` only: the caller has its own Add criteria (a sheet's footer): `newLine` makes what it adds. */
+  hideAdd?: boolean
   /** "Matches N records" under the editor, for a complete condition (none: no count). */
   count?: (node: RuleNode | null) => Promise<number>
 }
@@ -35,11 +40,14 @@ export interface CriteriaEditorProps {
 /** The base's one criteria editor (components.md §1; the P1.2 condition builder, promoted): groups "All of" / "Any of" /
  *  "None of" that nest up to `maxDepth`, and lines Field → Operator → Value, where a value is typed or picked by the
  *  field's kind, or is a variable that fits the field (Me, My units…). Under each choice, a short generated note. */
-export function CriteriaEditor({ value, onChange, fields, disabled, maxDepth = 3, notes = true, showProblem, count }: CriteriaEditorProps) {
+export function CriteriaEditor({ value, onChange, fields, disabled, maxDepth = 3, notes = true, showProblem, count, layout = 'compact', hideAdd }: CriteriaEditorProps) {
   const problem = incomplete(value)
   return (
     <Stack gap={2}>
-      <GroupBox group={value} onChange={onChange} fields={fields} disabled={disabled} depth={0} maxDepth={maxDepth} notes={notes} />
+      {layout === 'blocks'
+        ? <CriteriaBlocks group={value} onChange={onChange} fields={fields} disabled={disabled} notes={notes} groups={maxDepth > 0} hideAdd={hideAdd}
+            inner={(g, set) => <GroupBox group={g} onChange={set} fields={fields} disabled={disabled} depth={1} maxDepth={maxDepth} notes={notes} />} />
+        : <GroupBox group={value} onChange={onChange} fields={fields} disabled={disabled} depth={0} maxDepth={maxDepth} notes={notes} />}
       {showProblem && problem && <p className="text-sm text-danger-700" role="alert">{problem}</p>}
       {count && <MatchCount group={value} complete={problem === null} count={count} />}
     </Stack>
@@ -82,7 +90,7 @@ function GroupBox({ group, onChange, onRemove, fields, disabled, depth, maxDepth
     onChange({ ...group, items })
   }
   const first = fields[0]
-  const line = (): Item => ({ kind: 'line', atom: { field: first.name, op: first.ops.includes('eq') ? 'eq' : first.ops[0], value: '' } })
+  const line = (): Item => newLine(fields)
   const showMode = group.items.length >= 2 || group.mode === 'none'
   const mover = (i: number) => group.items.length < 2 ? undefined : { up: i > 0 ? () => move(i, -1) : undefined, down: i < group.items.length - 1 ? () => move(i, 1) : undefined }
   return (
@@ -121,8 +129,6 @@ function GroupBox({ group, onChange, onRemove, fields, disabled, depth, maxDepth
     </div>
   )
 }
-
-const isVar = (v: unknown): v is { var: string; days?: number } => typeof v === 'object' && v !== null && 'var' in v
 
 function AtomLine({ atom, onChange, onRemove, fields, disabled, notes, mover }: {
   atom: RuleAtom; onChange: (a: RuleAtom) => void; onRemove: () => void; fields: RuleFieldInfo[]; disabled?: boolean
@@ -194,78 +200,4 @@ function AtomLine({ atom, onChange, onRemove, fields, disabled, notes, mover }: 
     )}
     </div>
   )
-}
-
-/** Today ± N days (only for today). */
-function DaysInput({ atom, onChange, disabled }: { atom: RuleAtom; onChange: (a: RuleAtom) => void; disabled?: boolean }) {
-  const v = atom.value as { var: string; days?: number }
-  if (v.var !== 'today') return null
-  return (
-    <label className="flex items-center gap-1 text-sm text-neutral-600">
-      <span>± days</span>
-      <NumberInput aria-label="Days from today" className="w-24" disabled={disabled} value={v.days ?? ''}
-        onChange={(e) => {
-          const days = e.target.value === '' ? undefined : Math.trunc(Number(e.target.value))
-          onChange({ ...atom, value: days ? { var: 'today', days } : { var: 'today' } })
-        }} />
-    </label>
-  )
-}
-
-/** A choice's value as the field's kind: a tree's node ids are numbers. */
-const typed = (field: RuleFieldInfo, v: string): unknown => (field.kind === 'tree' ? Number(v) : field.kind === 'bool' ? v === 'true' : v)
-
-function ValueInput({ field, op, value, onChange, disabled }: {
-  field: RuleFieldInfo; op: string; value: unknown; onChange: (v: unknown) => void; disabled?: boolean
-}) {
-  const options = field.kind === 'bool'
-    ? [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }]
-    : field.choices.map((c) => ({ value: String(c.value), label: `${'  '.repeat(Math.max((c.depth ?? 1) - 1, 0))}${c.label}` }))
-  const a = arity(op)
-  if (a === 'two') {
-    const [lo, hi] = Array.isArray(value) ? value : [null, null]
-    const side = (v: unknown, i: number) => (
-      <One field={field} value={v ?? ''} disabled={disabled} label={i ? 'To' : 'From'}
-        onChange={(x) => onChange(i ? [lo, x === '' ? null : x] : [x === '' ? null : x, hi])} />
-    )
-    return <Cluster gap={1}>{side(lo, 0)}<span className="text-sm">and</span>{side(hi, 1)}</Cluster>
-  }
-  if (a === 'many') {
-    const values = Array.isArray(value) ? value.map(String) : []
-    if (options.length) {
-      return <MultiSelect label="Values" className="w-64" options={options} values={values} disabled={disabled}
-        onChange={(vs) => onChange(vs.map((v) => typed(field, v)))} />
-    }
-    return <Input aria-label="Values, separated by commas" className="w-64" disabled={disabled} value={values.join(', ')}
-      onChange={(e) => onChange(e.target.value.split(',').map((x) => x.trim()).filter(Boolean))} />
-  }
-  if (options.length) {
-    return <Select aria-label="Value" className="w-56" value={value === '' || value == null ? null : String(value)}
-      options={options} disabled={disabled} onChange={(v) => onChange(v === null ? '' : typed(field, v))} />
-  }
-  return <One field={field} value={value} onChange={onChange} disabled={disabled} label="Value" />
-}
-
-function One({ field, value, onChange, disabled, label }: {
-  field: RuleFieldInfo; value: unknown; onChange: (v: unknown) => void; disabled?: boolean; label: string
-}) {
-  const text = value == null ? '' : String(value)
-  if (field.kind === 'number' && field.currency) {
-    // money: a number in the field's currency, to the cent
-    return (
-      <label className="flex items-center gap-1 text-sm text-neutral-600">
-        <span>{field.currency}</span>
-        <NumberInput aria-label={`${label} (${field.currency})`} className="w-32" step="0.01" disabled={disabled} value={text}
-          onChange={(e) => onChange(e.target.value)} />
-      </label>
-    )
-  }
-  if (field.kind === 'number') return <NumberInput aria-label={label} className="w-32" disabled={disabled} value={text} onChange={(e) => onChange(e.target.value)} />
-  if (field.kind === 'date') return <DateInput aria-label={label} className="w-40" disabled={disabled} value={text} onChange={(e) => onChange(e.target.value)} />
-  if (field.kind === 'datetime') {
-    // a day, sent as its start in UTC (the server compares instants)
-    return <DateInput aria-label={label} className="w-40" disabled={disabled} value={text.slice(0, 10)}
-      onChange={(e) => onChange(e.target.value ? `${e.target.value}T00:00:00+00:00` : '')} />
-  }
-  return <Input aria-label={label} className="w-56" disabled={disabled} value={text} maxLength={255} onChange={(e) => onChange(e.target.value)} />
 }

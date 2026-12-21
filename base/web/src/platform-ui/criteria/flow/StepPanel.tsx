@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import type { RuleFieldInfo, RuleNode } from '../../identity/client'
-import { incomplete, toGroup, toNode } from '../../identity/dataRules'
+import { incomplete, toGroup, toNode, type Group } from '../../identity/dataRules'
 import { Sheet } from '../../primitives/Sheet'
 import { Button } from '../../primitives/shell'
 import { useReportUnsaved } from '../../primitives/unsaved'
 import { CriteriaEditor } from '../CriteriaEditor'
+import { newLine } from '../criteriaLine'
 import type { ActionNode, CheckNode } from './stepModel'
 import type { StepActionKind } from './stepWords'
 
@@ -14,14 +15,23 @@ const Unsaved = ({ dirty }: { dirty: boolean }) => { useReportUnsaved(dirty); re
 export function CheckPanel({ check, fields, onClose, onSave }: {
   check: CheckNode; fields: RuleFieldInfo[]; onClose: () => void; onSave: (criteria: RuleNode) => void
 }) {
-  const [draft, setDraft] = useState(() => toGroup(check.criteria))
+  // A check nobody filled in yet opens on its first criteria, not on an empty page.
+  const [first] = useState((): Group => {
+    const g = toGroup(check.criteria)
+    return g.items.length || !fields.length ? g : { ...g, items: [newLine(fields)] }
+  })
+  const [draft, setDraft] = useState(first)
   const problem = incomplete(draft)
-  const dirty = JSON.stringify(toNode(draft) ?? { all: [] }) !== JSON.stringify(check.criteria)
+  const save = () => { const n = toNode(draft); if (n && !problem) onSave(n) }
   return (
-    <Sheet open onOpenChange={(o) => { if (!o) onClose() }} title="Edit criteria" description="Which records take the Then steps; the others take Otherwise." size="lg"
-      footer={<Button type="button" disabled={!!problem} onClick={() => { const n = toNode(draft); if (n && !problem) onSave(n) }}>Save criteria</Button>}>
-      <Unsaved dirty={dirty} />
-      <CriteriaEditor value={draft} onChange={setDraft} fields={fields} maxDepth={1} showProblem={draft.items.length > 0} />
+    <Sheet open onOpenChange={(o) => { if (!o) onClose() }} title="Edit criteria" description="A record that matches takes the Then steps, any other the Otherwise steps." size="md"
+      footer={<>
+        {problem && <p className="mr-auto self-center text-sm text-neutral-600" role="status">{draft.items.length ? problem : 'Add at least one.'}</p>}
+        <Button type="button" variant="secondary" disabled={!fields.length} onClick={() => setDraft((g) => ({ ...g, items: [...g.items, newLine(fields)] }))}>Add criteria</Button>
+        <Button type="button" disabled={!!problem} onClick={save}>Save criteria</Button>
+      </>}>
+      <Unsaved dirty={JSON.stringify(draft) !== JSON.stringify(first)} />
+      <CriteriaEditor layout="blocks" hideAdd value={draft} onChange={setDraft} fields={fields} maxDepth={1} />
     </Sheet>
   )
 }
