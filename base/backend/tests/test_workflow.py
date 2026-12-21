@@ -117,7 +117,8 @@ OPEN, DONE = State("a", "A"), State("z", "Z", final=True)
     ([OPEN, DONE], [Transition("t", "a", "z", key="k", label="Go"), Transition("u", "a", "z", key="k", label="Go")],
      "same label"),
     ([OPEN, DONE], [Transition("t", "a", "z")], "has no key"),
-    ([OPEN, DONE], [Transition("t", "a", "z", key="k", condition=True)], "condition=True is not built yet"),
+    ([OPEN, DONE], [Transition("t", "a", "z", key="k", condition=True)], "criteria need a record type with data rules"),
+    ([OPEN, DONE], [Transition("t", "a", "z", system=True, condition=True)], "the system's transitions have no criteria"),
     ([OPEN, DONE], [Transition("t", "a", "z", key="k"), Transition("t", "a", "z", key="k", label="Other")], "used twice"),
 ])
 def test_a_declaration_that_cannot_work_is_refused_when_declared(states, moves, words):

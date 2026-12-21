@@ -33,7 +33,7 @@ from sqlalchemy import func, or_, select
 from uniops_base.authorization import authorize, may, requires
 from uniops_base.clock import utc_now
 from uniops_base.commands import check_version, require_reason, touch
-from uniops_base.data_rules import rule_types
+from uniops_base.data_rules import moves_of, rule_types
 from uniops_base.errors import BusinessError, NotFound
 from uniops_base.identity.access import counts_from, key_sources
 from uniops_base.identity.data_rules import DataRuleService, _block_out
@@ -247,9 +247,19 @@ class RoleAccessService(Service):
                 mine = [_block_out(b) for b in rows if b.record_type == e.key and b.action == action]
                 actions[action] = {"mode": _scope_mode(mine, action), "blocks": mine,
                                    "yours": self._yours(e.key, action)}
+            moves = self._moves(types[e.key])
+            for m in moves:
+                mine = [_block_out(b) for b in rows if b.record_type == e.key and b.action == m["action"]]
+                actions[m["action"]] = {"mode": _scope_mode(mine, m["action"]), "blocks": mine,
+                                        "yours": self._yours(e.key, m["action"])}
             return {"mode": _scope_mode(blocks), "blocks": blocks, "lock": lock, "yours": self._yours(e.key),
-                    "actions": actions}
+                    "actions": actions, **({"moves": moves} if moves else {})}
         return scope_of
+
+    def _moves(self, rt: RecordType) -> list[dict[str, Any]]:
+        """The type's transitions with criteria of their own (components.md §4), a row each under the entity."""
+        return [{"action": a, "label": m.label, "verb": m.verb, "key": m.key, "key_label": self._label(m.key)}
+                for a, m in moves_of(rt).items()]
 
     async def _owner_fields(self, kind: str, owner_id: int, show: bool) -> Callable[[Entity], Any] | None:
         """P1.4: per entity with access fields, each field's own level here (None: Default), its default, whether it may
@@ -391,15 +401,17 @@ class RoleAccessService(Service):
             # slice 4 (slice 2's deviation 6): Edit, Delete and Export too, per source of their key — a source with no
             # block of the action is Same as View (its own View rows)
             actions = {}
-            for verb, action in ACTION_OF.items():
-                if e.keys[verb] is None:
+            moves = self._moves(types[e.key])
+            for key, action in [*((e.keys[v], a) for v, a in ACTION_OF.items()), *((m["key"], m["action"]) for m in moves)]:
+                if key is None:
                     continue
-                srcs = sources_of(e, e.keys[verb], action)
+                srcs = sources_of(e, key, action)
                 theirs = [b for src in srcs if src["kind"] != "direct" for b in src["blocks"]]
                 actions[action] = {"mode": _scope_mode(theirs, action), "blocks": theirs, "sources": srcs,
                                    "yours": {"all": False, "conditions": []}}
             return {"mode": _scope_mode(all_blocks), "blocks": all_blocks, "sources": out, "lock": None,
-                    "direct_only": bool(out) and all(s["kind"] == "direct" for s in out), "actions": actions}
+                    "direct_only": bool(out) and all(s["kind"] == "direct" for s in out), "actions": actions,
+                    **({"moves": moves} if moves else {})}
 
         lock = _lock("person", "a person's access is read here: change their roles, units or own permissions")
         theirs = await person_fields(self.s, user.user_id, here) if show else {}
@@ -609,7 +621,7 @@ class RoleAccessService(Service):
         for b in rules:
             if not manage_rules:
                 code, msg = "auth.forbidden", f"you may not do this (needs {DATA_RULES_MANAGE})"
-            elif not self.rules._admissible(b.record_type, b.mode, b.condition):
+            elif not self.rules._admissible(b.record_type, b.mode, b.condition, b.action):
                 code, msg = "data_rule.escalation", "you see only part of these rows: you cannot copy this rule"
             else:
                 continue

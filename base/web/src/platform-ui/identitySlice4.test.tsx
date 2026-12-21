@@ -178,6 +178,20 @@ describe('ExplainDialog', () => {
     expect(out).toHaveTextContent('This is the answer if Ray Reader connects from the intranet (your network now).')
   })
 
+  it('offers a transition with criteria of its own in its own words, of this record type only', async () => {
+    const type = (k: string, verb: string) => ({ key: k, label: k, module: 'contacts', fields: [],
+      actions: [{ action: 'write', key: 'k', key_label: 'K', live: true }, { action: `move:x.${verb}`, key: 'k', key_label: 'K', live: true, label: verb, verb }] })
+    const client = stub({ dataRuleTypes: async () => [type('contacts.contact', 'approve'), type('contacts.company', 'close')],
+      explainDataRule: vi.fn(async () => ANSWER) })
+    wrap(<ExplainDialog client={client} recordType="contacts.contact" recordId={7} onOpenChange={() => {}} />)
+    await chooseOption(await screen.findByRole('combobox', { name: 'Person' }), 'Tom')
+    fireEvent.click(screen.getByRole('combobox', { name: 'Action' }))
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['see', 'edit', 'delete', 'export', 'approve'])
+    fireEvent.click(screen.getByRole('option', { name: 'approve' }))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Explain/ })) })
+    expect(client.explainDataRule).toHaveBeenCalledWith(3, 'contacts.contact', 7, 'move:x.approve', null, null)
+  })
+
   it('UX round 4 M6: "Connects from" asks again for the network chosen and says it; your own network says so', async () => {
     const client = stub({ network: async () => ({ zones: ['intranet'] }),
       explainDataRule: vi.fn(async (...a: unknown[]) => (a[5] === undefined || a[5] === null ? { ...ANSWER, network_here: ['intranet'] }

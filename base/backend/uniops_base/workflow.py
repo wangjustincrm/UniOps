@@ -25,14 +25,16 @@ When a person runs a transition, in order, under the record's lock (run_action):
   now Confirmed." (one record asked by id; among many, that record fails with the same words); then the version read
   (the base's Versioned) as for every action;
 - the module's guard (`guard(uow, record) -> None | str`): skipped with its words;
-- the transition's criteria, on the server: today the role's Edit cell (P1.2; Q2's default). A record outside them is
+- the transition's criteria, on the server: the role's Edit cell (P1.2; Q2's default) and, inside it, the transition's
+  own when it has any (`condition=True`, below). A record outside them is
   refused with words naming the transition (403) and a security log row (`transition_refused`); the dry run only says
   so. The data filter's own check at flush stays behind it.
 - then the move: the state machine's transition (its StatusChanged event and audit row), the audit reason
   "<label>: <reason>".
 
-Not yet: a transition's own criteria column on Data access (`condition=True`) needs identity's data rules to accept a
-per-transition action (a migration); it is refused when declared until then.
+`condition=True` gives a transition criteria of its own on Data access (components.md §4): one more data-rule action,
+`move:<workflow>.<transition>`, that a role or a unit narrows with the same conditions. Always inside the Edit cell;
+no rule for it: the Edit cell alone. It needs a record type with data rules, and a person's transition.
 """
 from __future__ import annotations
 
@@ -48,6 +50,7 @@ from uniops_base.authorization import may
 from uniops_base.bulk_actions import Action, ActionContext, ActionRegistry
 from uniops_base.correlation import current as current_correlation
 from uniops_base.data_filter import plural_of, spec_for
+from uniops_base.data_rules import MOVE, Move, declare_moves
 from uniops_base.entities import Versioned
 from uniops_base.errors import BusinessError
 from uniops_base.records import record_type_of
@@ -82,7 +85,7 @@ class Transition:
     sends: str | None = None             # what leaves the building
     then: tuple[str, ...] = ()           # what follows, for the sentence ("the host is told")
     guard: Guard | None = None
-    condition: bool = False              # its own Data access column: not yet (see the module)
+    condition: bool = False              # its own criteria on Data access, inside the Edit cell
     system: bool = False                 # the scheduler or an integration only, never a button
 
     def __init__(self, id: str, from_: str | Iterable[str], to: str, **kw: Any) -> None:  # noqa: A002
@@ -135,6 +138,9 @@ class Workflow:
                 table[f].add(t.to)
         self.machine = StateMachine(table, self.name, field=self.field, initial=[self.states[0].key], holds=self.holds)
         self.machine.bind(self.model)
+        rt = record_type_of(self.model)
+        if rt is not None:
+            declare_moves(rt, (Move(self.action_of(t), t.label, t.verb, t.key) for t in self.transitions if t.condition))
         self._registries: dict[Any, ActionRegistry] = {}
         for w in self.warnings:
             log.warning("workflow %s: %s", self.name, w)
@@ -165,9 +171,10 @@ class Workflow:
                 raise fail(f"transition {t.id} has no key: a person's transition needs one")
             if t.reason not in ("none", "optional", "required"):
                 raise fail(f"transition {t.id}: reason is none, optional or required, not {t.reason!r}")
-            if t.condition:
-                raise fail(f"transition {t.id}: condition=True is not built yet (its Data access column needs "
-                           "identity's data rules to accept a per-transition action); it uses the Edit cell")
+            if t.condition and t.system:
+                raise fail(f"transition {t.id}: the system's transitions have no criteria (condition=True)")
+            if t.condition and record_type_of(self.model) is None:
+                raise fail(f"transition {t.id}: criteria need a record type with data rules")
         for s in keys:
             labels = [t.label for t in self.transitions if s in t.from_]
             if len(set(labels)) != len(labels):
@@ -191,6 +198,10 @@ class Workflow:
     def label_of(self, key: Any) -> str:
         s = self.state(key)
         return s.label if s is not None else str(key)
+
+    def action_of(self, t: Transition) -> str:
+        """The data-rule action whose rows the transition may take: its own, or Edit."""
+        return f"{MOVE}{self.name}.{t.id}" if t.condition else "write"
 
     def transition(self, id: str) -> Transition:  # noqa: A002
         for t in self.transitions:
@@ -226,15 +237,18 @@ class Workflow:
         }
 
     # ── who may, which record ───────────────────────────────────────────────
-    def _admits(self, uow: Any, record: Any) -> bool:
-        """The transition's criteria: today the person's Edit cell (Q2's default)."""
+    def _outside(self, uow: Any, record: Any, t: Transition) -> str | None:
+        """Why the record is outside the transition's criteria, in words (None: inside): the person's Edit cell, then
+        the transition's own within it."""
         rt = record_type_of(self.model)
-        spec = spec_for(uow.session, self.model, "write") if rt is not None and rt.parent is None else None
-        return spec is None or spec.admits(record)
-
-    def _outside(self, t: Transition) -> str:
+        if rt is None or rt.parent is not None:
+            return None
         one, many = self._nouns()
-        return f"You may not {t.verb} this {one}: it is outside the {many} you may change."
+        for action, words in (("write", "may change"), (self.action_of(t), f"may {t.verb}")):
+            spec = spec_for(uow.session, self.model, action)
+            if spec is not None and not spec.admits(record):
+                return f"You may not {t.verb} this {one}: it is outside the {many} you {words}."
+        return None
 
     async def why_not(self, uow: Any, record: Any, t: Transition, *, holds_key: bool) -> str | None:
         """Why this person may not take `t` on `record` now, in words; None: they may. A question: nothing is logged."""
@@ -248,9 +262,7 @@ class Workflow:
             return f"Your role does not let you {t.verb} a {one}."
         if t.guard is not None and (why := await t.guard(uow, record)):
             return why
-        if not self._admits(uow, record):
-            return self._outside(t)
-        return None
+        return self._outside(uow, record, t)
 
     async def open_for(self, uow: Any, records: Iterable[Any]) -> dict[Any, list[dict[str, Any]]]:
         """Per record: the transitions out of its state a person could take, each {id, label, allowed, why_not}. The
@@ -298,8 +310,7 @@ class Workflow:
                                          {"transition": t.id, "state": state})
             if t.guard is not None and (why := await t.guard(uow, record)):
                 return why
-            if not self._admits(uow, record):
-                words = self._outside(t)
+            if words := self._outside(uow, record, t):
                 if ctx.dry_run:
                     return words
                 await _refused(uow, self, t, record)

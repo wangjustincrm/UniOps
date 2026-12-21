@@ -67,7 +67,8 @@ OPS: Mapping[str, frozenset[str]] = MappingProxyType({
 })
 COMPARISONS = frozenset({"gt", "gte", "lt", "lte"})
 ACTIONS = ("read", "write", "delete", "export")
-LIVE_ACTIONS = ACTIONS  # slice 2: every action has its cell (write / delete / export: "Same as read" unless set)
+MOVE = "move:"    # a workflow transition's own action: move:<workflow>.<transition> (Move)
+ACTION_MAX = 100  # the column's length (identity_data_rules.action)
 ROLES = ("scope", "state")
 MAX_NODES, MAX_DEPTH, MAX_LIST, MAX_DAYS = 50, 6, 200, 3660
 
@@ -382,9 +383,61 @@ def state_fields(rt: RecordType) -> frozenset[str]:
     return frozenset(n for n, rf in fields_of(rt).items() if rf.role == "state")
 
 
+# ── a transition's own criteria (components.md §4: `Transition(condition=True)`) ──
+@dataclass(frozen=True)
+class Move:
+    """A transition whose criteria a role or a unit may set on Data access: one more action of its record type, always
+    inside the Edit cell. Declared by the workflow (workflow.py), in the transition's own words."""
+    action: str
+    label: str
+    verb: str
+    key: str
+
+
+_MOVES: dict[str, dict[str, Move]] = {}  # record type key → action → the transition
+
+
+def is_move(action: str) -> bool:
+    return action.startswith(MOVE)
+
+
+def declare_moves(rt: RecordType, moves: Iterable[Move]) -> None:
+    """The record type's transitions with criteria of their own; refused: a type without data rules, a name that does
+    not fit the action, an action declared before."""
+    moves, known = list(moves), _MOVES.get(rt.key, {})
+    for m in moves:
+        if "rules" not in rt.capabilities:
+            raise ValueError(f"{m.label}: criteria need the data rules of {rt.key} (rule_fields)")
+        if not re.fullmatch(r"move:\w+\.\w+", m.action, re.ASCII) or len(m.action) > ACTION_MAX:
+            raise ValueError(f"{m.action!r}: a workflow's and a transition's name are letters, digits and _, at most "
+                             f"{ACTION_MAX - len(MOVE) - 1} characters together")
+        if m.action in known:
+            raise ValueError(f"{m.action!r} is declared twice on {rt.key}")
+    if moves:
+        _MOVES.setdefault(rt.key, {}).update({m.action: m for m in moves})
+
+
+def moves_of(rt: RecordType) -> Mapping[str, Move]:
+    return MappingProxyType(_MOVES.get(rt.key, {}))
+
+
+def actions_of(rt: RecordType) -> tuple[str, ...]:
+    """Every action the type's rules may be for: the four, then its transitions with criteria."""
+    return (*ACTIONS, *moves_of(rt))
+
+
+def action_words(rt: RecordType, action: str) -> str:
+    """An action in a sentence for an administrator: a transition by its label."""
+    m = moves_of(rt).get(action)
+    return m.label if m is not None else action
+
+
 def action_key(rt: RecordType, action: str) -> str | None:
     """The key an action of the type needs (§3.1): read and export the read key (the export route checks its own key
-    too); write and delete the write key (no type declares a delete key of its own yet)."""
+    too); write and delete the write key (no type declares a delete key of its own yet); a transition its own."""
+    if is_move(action):
+        m = moves_of(rt).get(action)
+        return m.key if m is not None else None
     return rt.read if action in ("read", "export") else rt.write
 
 

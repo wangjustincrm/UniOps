@@ -114,9 +114,10 @@ share one key (e.g. every desk move: `vms.visits.desk`).
 
 - **Default**: a transition is a write, so the role's **Edit** cell applies: a person moves only rows they may edit.
   This is P1.2 as built.
-- **Optional, per transition**: `condition=True` gives the transition its own column on a role's Data access tab
+- **Optional, per transition**: `condition=True` gives the transition its own row on a role's Data access tab
   ("Approve: visits in my zone", "Cancel: visits I host"). It is edited with the same ConditionBuilder and the same
   field kinds (tree, person, state, time) and words. It is always ⊆ the Edit cell, as every P1.2 action is ⊆ read.
+  Built in slice 5b (components.md §4: how it is stored, joined over roles, and shown).
 - The record's own state is never a data condition: the table already says from where a transition starts. A data
   condition is about *which* records (zone, unit, owner, amount), not *when*.
 

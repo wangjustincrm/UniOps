@@ -6,6 +6,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from uniops_base.data_rules import ACTION_MAX
+
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
 # the patterns are checked before `to_lower`: upper case is accepted and stored lower
 Login = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, pattern=r"^[A-Za-z][A-Za-z0-9._-]{1,99}$")]
@@ -321,6 +323,10 @@ class DataCell(BaseModel):
     reason: str = Field(min_length=1, max_length=1000)
 
 
+# One of the four, or a transition's `move:<workflow>.<transition>`: the service refuses any other, in words
+RuleAction = Annotated[str, Field(max_length=ACTION_MAX)]
+
+
 class DataPreview(BaseModel):
     model_config = ConfigDict(extra="forbid")
     owner: Literal["role", "org_unit"]
@@ -330,7 +336,7 @@ class DataPreview(BaseModel):
     condition: dict[str, Any] | None = None
     for_user: int | None = None  # a person's id: "for" them, not "as you"
     # Edit / Delete / Export: counted inside the View rows (the holder's, or this owner's for you): UX round 2 H2
-    action: Literal["read", "write", "delete", "export"] = "read"
+    action: RuleAction = "read"
 
 
 class DataExplain(BaseModel):
@@ -339,7 +345,7 @@ class DataExplain(BaseModel):
     user_id: int
     record_type: str = Field(max_length=100)
     record_id: int
-    action: Literal["read", "write", "delete", "export"] = "read"
+    action: RuleAction = "read"
     field: str | None = Field(default=None, max_length=100)  # P1.4: also why they see this field as they do
     # Where the person connects from (UX round 4 M6): these zones ([] = outside every zone); None = your network now
     zones: list[str] | None = Field(default=None, max_length=20)
@@ -350,7 +356,7 @@ class ScopeChange(BaseModel):
     """One scope cell's new state (P1.2): which rows the owner gives for the action."""
     model_config = ConfigDict(extra="forbid")
     record_type: str = Field(max_length=100)
-    action: Literal["read", "write", "delete", "export"] = "read"
+    action: RuleAction = "read"
     mode: Literal["all", "conditions", "none", "same"]
     condition: dict[str, Any] | None = None
     blocks: list[RuleBlockIn] | None = Field(default=None, max_length=20)

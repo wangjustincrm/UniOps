@@ -132,7 +132,7 @@ class ScopePolicy(Protocol):
     # Optional: `requires_context(record_type) -> bool` — a statement on that type with no scope context is refused
     # whatever MISSING.mode says (data rules: an opted-in type, P1.2 §7).
     # Optional: `action_spec(ctx, record_type, action) -> Specification | None` — the rows of an action other than
-    # read ("write", "delete", "export"); absent: the same as read. A policy that answers one must answer a subset of
+    # read ("write", "delete", "export", a transition's "move:…"); absent: the same as read. A policy that answers one must answer a subset of
     # read (P1.2 §3.3): an ORM UPDATE / DELETE is filtered by it alone.
     # Optional: `state_fields(record_type) -> Iterable[str]` — the fields the after-change check reads as they were
     # before the change (P1.2 §5.1).

@@ -203,8 +203,25 @@ run checks, under the record's lock: still in a from-state (else 409 "Someone el
 for one record by id; among many, that record fails with the same words), the guard (skipped with its words), the
 Edit cell (else 403 "You may not close this ledger: it is outside the ledgers you may change." plus a
 `transition_refused` security log row; the dry run only says so). `Workflow.move` is the system's way (no key, no
-criteria, still only from its states). Every key is checked when the app is built. `condition=True` is refused at
-declaration until slice 5b (the Data access column; an identity migration relaxing `ck_identity_data_rules_action`).
+criteria, still only from its states). Every key is checked when the app is built.
+
+**As built (slice 5b, criteria per transition):**
+- `Transition(condition=True)` declares one more data-rule action of the record type, `move:<workflow>.<transition>`
+  (at most 100 characters), stored in `identity_data_rules` like Edit's or Delete's: conditions, windows, zones,
+  history, no escalation. Base revision `base02_transition_rules` relaxes the action check to the four actions or
+  `move:%` and widens the column; its downgrade refuses while such a rule exists (retired ones too). An action no
+  transition declares is refused in words, with the ones the type has.
+- **The rows:** the person's Edit cell AND, over the sources that give the transition's key, each source's own rules
+  (none of its own: all of the Edit cell). A key given directly has no rules, so it gives the whole Edit cell. What a
+  person may give is judged the same way: conditions only, from their own.
+- **At run time**, under the record's lock: outside them is 403 "You may not approve this voucher: it is outside the
+  vouchers you may approve." and a `transition_refused` security log row. `/allowed` and the dry run say the same.
+- **Data access screen:** a line under the entity, named by the transition's label ("Approve", inside Edit), its rows
+  in the Edit column: Same as Edit, None, the templates, or Conditions… in the same side panel (`CriteriaEditor`,
+  `maxDepth=1`). Shown once the role gives the transition's key; else the cell says which permission it needs.
+  "Who can see …?" offers the transition as an action.
+- **Taking `condition=True` away** in a later release leaves its rules in the table, where they no longer count and no
+  screen shows them: Health lists them (the transition is open to the whole Edit cell). Retire them in that release.
 
 **Web:**
 - **RecordStatus** bar: the StatusBadge of the current state (its help in the popover), then the open transitions as

@@ -18,6 +18,9 @@ means no cap); a condition may name a field of a related record (one hop, §4: t
   given to the person: the role's blocks; a role given by unit U: the role's blocks and U's; a key given directly: no
   rows. The person's rows are the OR over those sources. The read key still has to count (the gate: parent chain,
   features); without it, no rows.
+- A transition with criteria of its own (`move:<workflow>.<transition>`, components.md §4) is one more action. Its rows
+  are the person's Edit rows AND, over the sources that give the transition's key, the OR of their blocks for it; a
+  source without one adds no limit, so with no rule at all it is the Edit cell alone.
 - `DataRuleService`: the types and their fields (the editor is built from them), a role's or a unit's cells, setting
   a Read cell (retire the live blocks, add the new one — one change, with a reason), and the preview.
 - Who may change a cell (§8): `identity.data_rules.manage`, every key of the role (on a unit: of the unit's roles),
@@ -46,17 +49,21 @@ from uniops_base.data_filter import CONTEXT, POLICY, Specification
 from uniops_base.data_rules import (
     ACTIONS,
     FALSE,
+    TRUE,
     ORG_UNIT_TREE,
-    LIVE_ACTIONS,
     Bindings,
     Cond,
     RuleField,
     action_key,
+    action_words,
+    actions_of,
     all_of,
     any_of,
     Broken,
     compile_block,
     fields_of,
+    is_move,
+    moves_of,
     OP_WORDS,
     _literal,
     _operand,
@@ -342,7 +349,7 @@ async def gather(session: Any, actor: Actor, gate: Callable[..., Any] | None) ->
     subtrees `under` needs and the related keys (§4)."""
     types = rule_types()
     zones = actor.network.zones if actor.network is not None else frozenset()
-    wanted = {action_key(rt, a) for rt in types.values() for a in ACTIONS} - {None}
+    wanted = {action_key(rt, a) for rt in types.values() for a in actions_of(rt)} - {None}
     all_rows = await key_sources(session, actor.user_id)
     rows = [r for r in all_rows if r.key in wanted and counts_from(r, zones)]
     held_keys: dict[str, bool] = {}
@@ -437,6 +444,25 @@ async def read_state(session: Any, actor: Actor, gate: Callable[..., Any] | None
             state.narrowing[(key, action)] = narrowing
             if action == "export":
                 state.caps[key] = None if not caps or unlimited in caps else max(caps)
+        for action, move in moves_of(rt).items():
+            edit = state.conds[(key, "write")]
+            conds, own, narrowing = [], [], []
+            for s in (r for r in rows if r.key == move.key and held_keys.get(move.key, False)):
+                acts = _source_blocks(s, by_role, by_unit, key, action)
+                if not acts:  # no criteria from this source: the Edit cell alone
+                    conds.append(TRUE)
+                    own += state.own(key, "write")
+                    continue
+                conds.append(any_of(compiled(acts, rt, base.for_source([s.org_unit_id] if s.kind == "org_unit" else []))))
+                narrowing += [{"mode": x.mode, "label": x.label, "condition": x.condition} for x in acts
+                              if x.id in counting]
+                if edit.const is True:
+                    own += out(acts)
+            state.conds[(key, action)] = all_of([edit, any_of(conds)])  # always inside Edit
+            state.own_blocks[(key, action)] = own
+            state.words[(key, action)] = list(dict.fromkeys(
+                "None" if x["mode"] == "none" else x["label"] or "a condition" for x in narrowing))
+            state.narrowing[(key, action)] = narrowing
     return state
 
 
@@ -471,6 +497,12 @@ async def opt_in(session: Any, record_type: str) -> bool:
 
 
 # ── no escalation (§8) ──────────────────────────────────────────────────────
+def _judged(key: str, action: str) -> str:
+    """The action a stored block is judged by: its own; a transition's that takes no criteria any more, as Edit."""
+    rt = rule_types().get(key)
+    return "write" if is_move(action) and (rt is None or action not in moves_of(rt)) else action
+
+
 def admissible(state: RuleState | None, key: str, mode: str, condition: Any, action: str = "read",
                limits: Mapping[str, Any] | None = None) -> bool:
     """§8 rows, per (type, action): your own cell is All from here (an All block of yours), or the block is (all: [one
@@ -478,6 +510,7 @@ def admissible(state: RuleState | None, key: str, mode: str, condition: Any, act
     an action other than read gives nothing (it only narrows read): always."""
     if state is None:
         return False
+    action = _judged(key, action)
     if mode == "none" and action != "read":
         return True
     limits = limits or {}
@@ -515,7 +548,7 @@ async def check_rows(session: Any, *, roles: Iterable[int] = (), units: Iterable
     bad = sorted({(b.record_type, b.action) for b in blocks
                   if not admissible(state, b.record_type, b.mode, b.condition, b.action, limits_of(b))})
     if bad:
-        labels = ", ".join(f"{rule_types()[t].label} ({a})" for t, a in bad)
+        labels = ", ".join(f"{rule_types()[t].label} ({action_words(rule_types()[t], a)})" for t, a in bad)
         raise BusinessError(code, f"{what} gives rows you do not see yourself: {labels}",
                             {"cells": [{"record_type": t, "action": a} for t, a in bad]}, status_code=403)
 
@@ -532,9 +565,9 @@ async def check_variable_rows(session: Any, variables: Iterable[str], code: str,
         DataRule.revoked_at.is_(None), DataRule.mode == "conditions",
         DataRule.record_type.in_(list(rule_types()))))).all()
     cells = sorted({(t, a) for t, a, c in blocks if variables_named(c) & names})
-    bad = [(t, a) for t, a in cells if state is None or not state.is_all(t, a)]
+    bad = [(t, a) for t, a in cells if state is None or not state.is_all(t, _judged(t, a))]
     if bad:
-        labels = ", ".join(f"{rule_types()[t].label} ({a})" for t, a in bad)
+        labels = ", ".join(f"{rule_types()[t].label} ({action_words(rule_types()[t], a)})" for t, a in bad)
         raise BusinessError(code, f"{what} gives rows through rules you do not see all of yourself: {labels}",
                             {"cells": [{"record_type": t, "action": a} for t, a in bad]}, status_code=403)
 
@@ -640,7 +673,9 @@ class DataRuleService(Service):
                                              for v in variables_for(rf)]})
             out.append({"key": key, "label": rt.label, "module": key.split(".")[0],
                         "actions": [{"action": a, "key": action_key(rt, a), "key_label": self._label(action_key(rt, a)),
-                                     "live": True} for a in ACTIONS],
+                                     "live": True} for a in ACTIONS]
+                        + [{"action": a, "key": m.key, "key_label": self._label(m.key), "live": True, "label": m.label,
+                            "verb": m.verb} for a, m in moves_of(rt).items()],
                         "fields": fields})
         return out
 
@@ -674,7 +709,7 @@ class DataRuleService(Service):
                                      .order_by(DataRule.created_at.desc(), DataRule.id.desc()))).scalars().all()
         out = []
         for key, rt in sorted(rule_types().items()):
-            for action in ACTIONS:
+            for action in actions_of(rt):
                 k = action_key(rt, action)
                 mine = [r for r in rows if r.record_type == key and r.action == action]
                 out.append({"record_type": key, "action": action, "key": k, "key_label": self._label(k),
@@ -709,17 +744,26 @@ class DataRuleService(Service):
             await check_holds(self, await self._gives(kind, owner), "data_rule.key_escalation",
                               "changing what this unit gives")
 
-    def _checked(self, record_type: str, action: str, mode: str) -> RecordType:
-        """Read: all / conditions / none (no block). Write, delete, export: same (no block: "Same as read") /
-        conditions (narrows read) / none (a block that gives nothing); never all — they are at most read (§3.3)."""
-        rt = self._type(record_type)
-        if action not in LIVE_ACTIONS:
+    def _known(self, rt: RecordType, action: str) -> None:
+        """One of the four actions, or one of the type's transitions with criteria of their own."""
+        if is_move(action) and action not in moves_of(rt):
+            raise BusinessError("data_rule.action_unknown", f"{rt.label} has no transition with criteria of its own "
+                                f"called {action!r}", {"action": action}, status_code=422)
+        if action not in actions_of(rt):
             raise BusinessError("data_rule.action_unknown", f"{action}: read, write, delete or export",
                                 status_code=422)
+
+    def _checked(self, record_type: str, action: str, mode: str) -> RecordType:
+        """Read: all / conditions / none (no block). Write, delete, export: same (no block: "Same as read") /
+        conditions (narrows read) / none (a block that gives nothing); never all — they are at most read (§3.3). A
+        transition: the same three, inside Edit (`same`: as Edit)."""
+        rt = self._type(record_type)
+        self._known(rt, action)
         modes = ("all", "conditions", "none") if action == "read" else ("same", "conditions", "none")
         if mode not in modes:
             raise BusinessError("data_rule.invalid", f"{action}: the mode is one of {', '.join(modes)}"
-                                + ("" if action == "read" else " (it is at most what read shows: Same as read)"),
+                                + ("" if action == "read" else " (it is at most what read shows: Same as read)" if not is_move(action) else
+                                   " (it is at most what Edit gives: Same as Edit)"),
                                 status_code=422)
         return rt
 
@@ -797,6 +841,11 @@ class DataRuleService(Service):
                         "label": (label or "").strip()[:255] or None})
         return out
 
+    async def _live(self, kind: str, owner_id: int, record_type: str, action: str) -> list[DataRule]:
+        return list((await self.s.execute(select(DataRule).where(
+            self._owned(kind, owner_id), DataRule.record_type == record_type, DataRule.action == action,
+            DataRule.revoked_at.is_(None)))).scalars().all())
+
     async def apply_cell(self, kind: str, owner: Any, record_type: str, action: str, mode: str,
                          condition: Any, blocks: list[Any] | None = None) -> None:
         """The cell change itself, every rule checked, on an owner the caller has locked; the caller holds
@@ -813,9 +862,9 @@ class DataRuleService(Service):
             DataRule.revoked_at.is_(None)).with_for_update())).scalars().all()
         wider = [b.id for b in live if not self._admissible(record_type, b.mode, b.condition, action, limits_of(b))]
         if mode == "same":  # back to read's rows: every read block of the owner must be one you may hand on
-            reads = (await self.s.execute(select(DataRule).where(
-                self._owned(kind, owner.id), DataRule.record_type == record_type, DataRule.action == "read",
-                DataRule.revoked_at.is_(None)))).scalars().all()
+            reads = await self._live(kind, owner.id, record_type, "read")
+            if is_move(action):  # back to Edit's rows: its own blocks, or read's when it is "Same as read"
+                reads = await self._live(kind, owner.id, record_type, "write") or reads
             cap = {"max_rows": new[0]["max_rows"]} if new else {}
             if (live or new) and not all(self._admissible(record_type, b.mode, b.condition, action,
                                                           {**limits_of(b), **cap}) for b in reads):
@@ -865,8 +914,10 @@ class DataRuleService(Service):
 
         Edit, Delete and Export (UX round 2 H2): the block counts inside the owner's View rows (an action only narrows
         View), and is counted against the rows the person sees — for a person, their own View (every source); as you,
-        yours: "Eve may edit 19 of the 24 rows she sees"."""
+        yours: "Eve may edit 19 of the 24 rows she sees". A transition's criteria count inside the Edit rows: the person's
+        (every source); as you, the owner's, as far as it gives any."""
         rt = self._type(record_type)
+        self._known(rt, action)
         owner = await self._owner(kind, owner_id)
         if mode == "conditions":
             problems = validate(condition, fields_of(rt))
@@ -902,24 +953,33 @@ class DataRuleService(Service):
                 named[attr.tree].update(v for v in base.unit_attrs.get(name, ()) if isinstance(v, int))
         b = replace(base, source_units=tuple(sources), subtrees=await read_subtrees(self.s, rt, named), related={})
         reads: list[DataRule] = []
+        edits: list[DataRule] = []
         if action != "read":
             zones = self.actor.network.zones if self.actor.network is not None else frozenset()
-            reads = [x for x in (await self.s.execute(select(DataRule).where(
-                self._owned(kind, owner.id), DataRule.record_type == record_type, DataRule.action == "read",
-                DataRule.revoked_at.is_(None)))).scalars().all() if counts_now(x, zones)]
-            for x in reads:
+            reads = await self._live(kind, owner.id, record_type, "read")
+            edits = await self._live(kind, owner.id, record_type, "write") if is_move(action) else []
+            any_reads, any_edits = bool(reads), bool(edits)
+            reads, edits = ([x for x in xs if counts_now(x, zones)] for xs in (reads, edits))
+            for x in (*reads, *edits):
                 for tree, ids in tree_ids_named(x.condition, fields_of(rt)).items():
                     named[tree].update(ids)
             b.subtrees = await read_subtrees(self.s, rt, named)
         await read_related(self.s, rt, ([condition] if mode == "conditions" else [])
-                           + [x.condition for x in reads if x.mode == "conditions"], b)
+                           + [x.condition for x in (*reads, *edits) if x.mode == "conditions"], b)
         cond = compile_block(mode, condition, rt, b)
         model = rt.model
         within: Cond | None = None
         if action != "read":  # an action narrows View: the owner's View rows AND the block
-            cond = all_of([any_of(compile_block(x.mode, x.condition, rt, b) for x in reads), cond])
-            if person_actor is not None:  # counted against what the person sees
-                within = (await read_state(self.s, person_actor, None)).conds.get((record_type, "read"), FALSE)
+            view = any_of(compile_block(x.mode, x.condition, rt, b) for x in reads)
+            theirs = await read_state(self.s, person_actor, None) if person_actor is not None else None
+            if is_move(action):  # inside Edit; a role may give the transition alone, and no rows
+                cond = all_of([cond, theirs.conds.get((record_type, "write"), FALSE)] if theirs is not None else
+                              [cond, view if any_reads else TRUE,
+                               any_of(compile_block(x.mode, x.condition, rt, b) for x in edits) if any_edits else TRUE])
+            else:
+                cond = all_of([view, cond])
+            if theirs is not None:  # counted against what the person sees
+                within = theirs.conds.get((record_type, "read"), FALSE)
         q = select(func.count()).select_from(model)
         total = await self.s.scalar(q.where(within.where(model)) if within is not None else q)
         both = all_of([within, cond]) if within is not None else cond
@@ -1075,8 +1135,8 @@ async def explain(svc: Any, user_id: int, record_type: str, record_id: int, acti
                   field: str | None = None, zones: list[str] | None = None) -> dict[str, Any]:
     """§10, see DataRuleService.explain."""
     rt = svc._type(record_type)
-    if action not in ACTIONS:
-        raise BusinessError("data_rule.action_unknown", f"{action}: read, write, delete or export", status_code=422)
+    svc._known(rt, action)
+    move = moves_of(rt).get(action)
     unknown = sorted(set(zones or ()) - svc.zone_names)
     if unknown:
         raise BusinessError("data_rule.zone_unknown", "connects from: one of the configured network zones, or none",
@@ -1098,8 +1158,9 @@ async def explain(svc: Any, user_id: int, record_type: str, record_id: int, acti
     actor = Actor(person.user_id, person.display_name, network=network)
     gate = svc.uow.permissions
     g = await gather(svc.s, actor, gate)
-    sees = (await read_state(svc.s, actor, gate)).conds.get((record_type, action), FALSE).admits(row)
-    label, verb = rt.label, VERB_WORDS[action]
+    state = await read_state(svc.s, actor, gate)
+    sees = state.conds.get((record_type, action), FALSE).admits(row)
+    label, verb = rt.label, move.verb if move is not None else VERB_WORDS[action]
     akey = action_key(rt, action)
     out = {"person": person.display_name, "user_id": person.id, "record_type": record_type, "record_label": label,
            "record_id": record_id, "action": action, "key": akey, "key_label": svc._label(akey), "sees": sees,
@@ -1112,6 +1173,11 @@ async def explain(svc: Any, user_id: int, record_type: str, record_id: int, acti
         out["summary"] = (f"{person.display_name} does not {verb} this {label.lower()}: the permission "
                           f"“{svc._label(missing[0])}” does not count for them here.")
         return out
+    if move is not None and not state.conds.get((record_type, "write"), FALSE).admits(row):  # outside Edit: why
+        edit = await explain(svc, user_id, record_type, record_id, "write", None, zones)
+        out["sources"] = edit["sources"]
+        out["summary"] = (f"{person.display_name} may {verb} only what they may edit. {edit['summary']}")
+        return out
     words = _Words(svc.s, rt, g.base)
     fields = fields_of(rt)
     reasons: list[str] = []
@@ -1122,11 +1188,11 @@ async def explain(svc: Any, user_id: int, record_type: str, record_id: int, acti
         where = "given directly" if s.kind == "direct" else s.role_label + (
             f" (through {s.org_unit_name})" if s.kind == "org_unit" else "")
         src["name"] = where
-        if s.kind == "direct":
+        if s.kind == "direct" and move is None:
             src["why"] = "a permission given directly gives no rows"
             continue
         if not src["counts_here"]:
-            src["why"] = f"{s.role_label} counts only from {s.role_zone}, not from here"
+            src["why"] = f"{s.role_label or 'it'} counts only from {s.role_zone}, not from here"
             continue
         b = g.base.for_source([s.org_unit_id] if s.kind == "org_unit" else [])
         words.b = b  # this source's values in the words too: "The unit that gives the role" is its unit (UX round 3 M5)
@@ -1138,7 +1204,7 @@ async def explain(svc: Any, user_id: int, record_type: str, record_id: int, acti
                 if why is None and x.mode == "all":
                     admits = True
                 elif why is None and x.mode == "none":  # said once (UX round 3 L3): "gives no rows to delete"
-                    admits, why = False, f"gives no rows to {CELL_VERB[cell]}"
+                    admits, why = False, f"gives no rows to {move.verb if move is not None else CELL_VERB[cell]}"
                 elif why is None:
                     misses = why_not(x.condition, model, fields, b, row)
                     admits = not misses
@@ -1149,6 +1215,13 @@ async def explain(svc: Any, user_id: int, record_type: str, record_id: int, acti
                                       "mode": x.mode, "admits": admits, "why": why})
                 ok = ok or admits
             return ok
+        if move is not None:  # inside Edit already: this source's criteria for the transition, or none
+            acts = _source_blocks(s, g.by_role, g.by_unit, record_type, action)
+            src["admits"] = await judge(acts, move.label.lower()) if acts else True
+            if not src["admits"]:
+                src["why"] = f"its criteria for {move.label} do not include it"
+                reasons += [f"{where}: {x['why']}" for x in src["blocks"] if x["why"]][:1] or [f"{where}: {src['why']}"]
+            continue
         reads = _source_blocks(s, g.by_role, g.by_unit, record_type, "read")
         read_ok = await judge(reads, "view")
         if not reads:

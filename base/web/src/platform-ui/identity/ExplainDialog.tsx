@@ -7,6 +7,7 @@ import { Select } from '../primitives/Select'
 import { Text } from '../primitives/Text'
 import type { QuerySpec } from '../resource/querySpec'
 import { IDENTITY_ERRORS, type DataExplanation, type IdentityClient, type ScopeAction } from './client'
+import { isMove } from './accessModel'
 
 const ACTIVE_PEOPLE: QuerySpec = { page: 1, pageSize: 200, sort: [{ field: 'display_name' }], filters: [{ field: 'active', op: 'eq', value: 'true' }] }
 const LEVEL_WORDS: Record<string, string> = { hidden: 'Hidden', masked: 'Masked', read_only: 'Read-only', editable: 'Editable' }
@@ -39,6 +40,9 @@ export function ExplainDialog({ client, recordType, recordId, recordName, fields
   // UX round 4 M6: where the person connects from; none chosen = your network now
   const zones = useLookup(['identity', 'network'], () => client.network()).data?.zones ?? []
   const [from, setFrom] = useState<string | null>(null)
+  // a transition with criteria of its own is an action to ask about too, in its own words
+  const types = useLookup(['identity', 'data-rule-types'], client.dataRuleTypes, { retry: false, errors: 'inline' }).data
+  const moves = types?.find((t) => t.key === recordType)?.actions.filter((a) => isMove(a.action)) ?? []
   const ask = async (f: string | null) => setAnswer(await client.explainDataRule(Number(person), recordType, recordId,
     (action ?? 'read') as ScopeAction, field, f === null ? null : f === OUTSIDE ? [] : [f]))
   return (
@@ -52,7 +56,8 @@ export function ExplainDialog({ client, recordType, recordId, recordName, fields
           <Select aria-label="Connects from" value={from} emptyLabel="Your network now" className="w-44"
             options={[...zones.map((z) => ({ value: z, label: `The ${z}` })), { value: OUTSIDE, label: 'Outside every zone' }]}
             onChange={(v) => { setFrom(v); if (answer && person !== null) void ask(v).catch(() => setAnswer(null)) }} />
-          <Select aria-label="Action" value={action} className="w-32" options={ACTIONS}
+          <Select aria-label="Action" value={action} className="w-32"
+            options={[...ACTIONS, ...moves.map((a) => ({ value: a.action, label: a.verb ?? a.label ?? a.action }))]}
             onChange={(v) => { setAction(v); setAnswer(null) }} />
           {fields && fields.length > 0 && (
             <Select aria-label="Field" value={field} emptyLabel="Whole record" className="w-40"

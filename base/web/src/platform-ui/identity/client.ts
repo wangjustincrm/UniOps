@@ -222,8 +222,11 @@ export interface RuleFieldInfo {
   /** The note under the field in the criteria editor. */
   help?: string | null
 }
-export type ScopeAction = 'read' | 'write' | 'delete' | 'export'
-export interface RuleAction { action: ScopeAction; key: string | null; key_label: string | null; live: boolean }
+/** A transition with criteria of its own (`Transition(condition=True)`): `move:<workflow>.<transition>`. */
+export type MoveAction = `move:${string}`
+export type ScopeAction = 'read' | 'write' | 'delete' | 'export' | MoveAction
+/** `label` and `verb`: a transition's own words ("Approve", "approve"). */
+export interface RuleAction { action: ScopeAction; key: string | null; key_label: string | null; live: boolean; label?: string; verb?: string }
 export interface DataRuleType { key: string; label: string; module: string; actions: RuleAction[]; fields: RuleFieldInfo[] }
 export type CellMode = 'all' | 'conditions' | 'none'
 /** A cell's mode on the matrix: Edit, Delete and Export may also be `same` (Same as View: no rule of their own). */
@@ -284,10 +287,15 @@ export interface AccessScope {
   /** Edit (write), Delete and Export rows, for the verbs the entity offers (p1-2-data-rules.md §3.3): each narrows
    *  View; `same` is no rule of its own. Empty on a person's matrix (View rows only). */
   actions?: Partial<Record<Exclude<ScopeAction, 'read'>, AccessActionScope>>
+  /** The workflow transitions with criteria of their own: each narrows Edit (`same`: Same as Edit), its rows in
+   *  `actions` under its action. */
+  moves?: AccessMove[]
   /** A person's matrix: each source that gives View, with its rows; direct_only: only a direct key (no rows). */
   sources?: (AccessSource & { blocks: DataRuleBlock[] })[]
   direct_only?: boolean
 }
+/** A transition's own row: its words, and the key that gives it. */
+export interface AccessMove { action: MoveAction; label: string; verb: string; key: string; key_label: string }
 export interface AccessActionScope {
   mode: ScopeMode; blocks: DataRuleBlock[]
   /** A person's matrix: each source that gives the action's key, with its rows of the action. */

@@ -200,7 +200,7 @@ async def test_a_broken_rule_and_an_old_expired_block_are_listed_and_live_ones_a
 
 def test_broken_reason_is_none_for_a_rule_that_names_what_exists():
     class R:
-        record_type, mode = T, "conditions"
+        record_type, action, mode = T, "read", "conditions"
         condition = {"any": [dr.OTTAWA, {"not": {"field": "name", "op": "eq", "value": "x"}}]}
     assert broken_reason(R, {T: dr.Ledger.__record_type__}) is None
     R.condition = {"any": [dr.OTTAWA, {"not": {"field": "nope", "op": "eq", "value": "x"}}]}

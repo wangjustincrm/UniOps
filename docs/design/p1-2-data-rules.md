@@ -161,6 +161,8 @@ Per source s:
 
 Since each `A_s ⊆ READ_s`, `A(a) ⊆ READ` holds by construction. No rule can widen an action past read.
 
+A workflow transition may add an action of its own (`move:<workflow>.<transition>`), ⊆ Edit: components.md §4.
+
 | Action | Checked where |
 |---|---|
 | write | `may_write` and ORM UPDATE (before the change), and the after-change check at flush (§5.1) |

@@ -14,7 +14,7 @@ import { SidePanel } from '../primitives/SidePanel'
 import { Text } from '../primitives/Text'
 import { AccessMatrix, accessRows, type RowRef } from './AccessMatrix'
 import { IDENTITY_ERRORS, type AccessRead, type AccessRefusal, type DataRuleType, type IdentityClient, type ScopeAction } from './client'
-import { ACTION_VERB, EMPTY_DRAFT, VERB_LABEL, changeLines, hasScope, isGiven, isTemporary, keyIndex, scopeOf, setScope, toPatch, type ColId, type Draft, type KeyInfo } from './accessModel'
+import { EMPTY_DRAFT, actionLabel, changeLines, hasScope, isGiven, isTemporary, keyIndex, movesOf, scopeOf, setScope, toPatch, type ColId, type Draft, type KeyInfo } from './accessModel'
 import { ScopePanel, type PanelState } from './ScopePanel'
 import { FieldsPanel, PersonFields, withFieldsButtons } from './FieldsPanel'
 import { fieldPatch } from './fieldsModel'
@@ -84,7 +84,7 @@ function Screen({ client, owner, read, types, slots }: {
   }
   const [temporaryOnly, setTemporaryOnly] = useState(false)  // §5.2: the entities with a temporary block
   const temporary = (ref: RowRef) => ref.kind === 'entity' && !!ref.e.scope
-    && (['read', 'write', 'delete', 'export'] as const).some((a) => hasScope(ref.e, a) && isTemporary(scopeOf(ref.e, draft, a)))
+    && [...(['read', 'write', 'delete', 'export'] as const), ...movesOf(ref.e).map((m) => m.action)].some((a) => hasScope(ref.e, a) && isTemporary(scopeOf(ref.e, draft, a)))
   const view = withFieldsButtons(
     accessRows(read, (ref) => (!slots.keep || slots.keep(ref, { draft, read })) && (!temporaryOnly || ref.kind !== 'entity' || temporary(ref))),
     read, draft.fields, (rt) => { setPanel(null); setFieldsOf(rt) })
@@ -92,7 +92,7 @@ function Screen({ client, owner, read, types, slots }: {
   const fieldsEntity = !panel && fieldsOf ? read.modules.flatMap((m) => m.entities).find((e) => e.record_type === fieldsOf) : undefined
   const type = types.find((t) => t.key === panel?.rt)
   const action = panel?.action ?? 'read'
-  const verb = VERB_LABEL[ACTION_VERB[action]]
+  const verb = entity ? actionLabel(entity, action) : ''
   const changes = changeLines(read, idx, draft, types, refusals)
   /** Closing the panel (Escape, ×, Close) never loses what it holds: a finished change goes into the unsaved changes,
    *  an unfinished one is dropped only when the person says so. */

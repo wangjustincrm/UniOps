@@ -265,13 +265,14 @@ class SignInSession(IdentityBase):
 
 class DataRule(Revocable, Audited, IdentityBase):
     """One block of a Data access cell (P1.2 §2): its owner (a role or a unit, exactly one), the record type and the
-    action, `all` / `conditions` / `none`, and the condition (JSON, uniops_base.data_rules). `zones`, the window and
+    action (or `move:<workflow>.<transition>`: a transition's own criteria, data_rules.Move), `all` / `conditions` / `none`, and the condition (JSON, uniops_base.data_rules). `zones`, the window and
     `max_rows` are kept for the later slices and unused until then."""
     __tablename__ = "identity_data_rules"
     __table_args__ = (
         CheckConstraint("(role_ref IS NULL) <> (org_unit_ref IS NULL)", name="ck_identity_data_rules_one_owner"),
         CheckConstraint("mode IN ('all', 'conditions', 'none')", name="ck_identity_data_rules_mode"),
-        CheckConstraint("action IN ('read', 'write', 'delete', 'export')", name="ck_identity_data_rules_action"),
+        CheckConstraint("action IN ('read', 'write', 'delete', 'export') OR action LIKE 'move:%'",
+                        name="ck_identity_data_rules_action"),
         CheckConstraint("(mode = 'conditions') = (condition IS NOT NULL)", name="ck_identity_data_rules_condition"),
         Index("ix_identity_data_rules_live_role", "role_ref", "record_type",
               postgresql_where=text("revoked_at IS NULL")),
@@ -282,7 +283,7 @@ class DataRule(Revocable, Audited, IdentityBase):
     role_ref: Mapped[int | None] = mapped_column(Integer, ForeignKey("identity_roles.id"), nullable=True)
     org_unit_ref: Mapped[int | None] = mapped_column(Integer, ForeignKey("identity_org_units.id"), nullable=True)
     record_type: Mapped[str] = mapped_column(String(100), nullable=False)
-    action: Mapped[str] = mapped_column(String(10), nullable=False)
+    action: Mapped[str] = mapped_column(String(100), nullable=False)
     mode: Mapped[str] = mapped_column(String(12), nullable=False)
     condition: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     zones: Mapped[list[str] | None] = mapped_column(ARRAY(String(50)), nullable=True)

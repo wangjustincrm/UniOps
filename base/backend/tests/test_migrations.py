@@ -63,11 +63,20 @@ def tables(url: str) -> set[str]:
         e.dispose()
 
 
-def create_all(url: str) -> None:
-    """A database as the base made it before the chains."""
+# what the base chain changed since its first revision, taken back: create_all makes today's tables
+BEFORE_BASE02 = ("ALTER TABLE identity_data_rules DROP CONSTRAINT ck_identity_data_rules_action",
+                 "ALTER TABLE identity_data_rules ALTER COLUMN action TYPE varchar(10)",
+                 "ALTER TABLE identity_data_rules ADD CONSTRAINT ck_identity_data_rules_action "
+                 "CHECK (action IN ('read', 'write', 'delete', 'export'))")
+
+
+def create_all(url: str, *, today: bool = False) -> None:
+    """A database as the base made it before the chains (`today`: as today's models make it)."""
     e = sa.create_engine(url)
     with e.begin() as c:
         IdentityBase.metadata.create_all(c)
+        for statement in () if today else BEFORE_BASE02:
+            c.execute(sa.text(statement))
     e.dispose()
 
 
@@ -299,3 +308,73 @@ async def test_the_app_checks_the_provider_s_tables_only_where_the_provider_s_ch
     finally:
         await plain.engine.dispose()
         await hosted.engine.dispose()
+
+
+# ---- base02: a data rule for a transition ---------------------------------------------------------------------------
+
+RULE = ("INSERT INTO identity_data_rules (role_ref, record_type, action, mode, condition, label, zones, max_rows, "
+        "created_by_name, revoked_at) VALUES (:role, 'x.y', :action, :mode, CAST(:condition AS jsonb), :label, "
+        "CAST(:zones AS varchar[]), :cap, 'SYSTEM', CAST(:revoked AS timestamptz))")
+
+
+def add_rule(url: str, action: str, *, mode: str = "all", condition: str | None = None, label: str | None = None,
+             zones: str | None = None, cap: int | None = None, revoked: str | None = None) -> None:
+    run(url, "INSERT INTO identity_roles (key, label, active, is_default, system, version, created_by_name) "
+             "SELECT 'r', 'R', true, false, false, 1, 'SYSTEM' WHERE NOT EXISTS (SELECT 1 FROM identity_roles)")
+    role = run(url, "SELECT id FROM identity_roles")[0][0]
+    run(url, RULE, role=role, action=action, mode=mode, condition=condition, label=label, zones=zones, cap=cap,
+        revoked=revoked)
+
+
+def test_the_migrated_tables_are_what_the_models_make():
+    """`alembic check` does not compare check constraints: the whole signature (columns, checks, indexes…) does."""
+    def signature(url: str) -> dict:
+        e = sa.create_engine(url)
+        try:
+            with e.connect() as c:
+                return {ch.name: runner._signature(c, "public", runner._owned(c, ch)) for ch in CHAINS}
+        finally:
+            e.dispose()
+    with scratch_db() as made, scratch_db() as migrated:
+        create_all(made, today=True)
+        runner.migrate(migrated, CHAINS)
+        assert signature(migrated) == signature(made)
+
+
+def test_base01_to_base02_keeps_every_row_and_admits_a_transition_s_rule():
+    rows = "SELECT * FROM identity_data_rules ORDER BY id"
+    with scratch_db() as url:
+        runner.migrate(url, CHAINS)
+        runner.downgrade(url, BASE, "base01_identity")
+        condition = '{"any": [{"op": "eq", "field": "a", "value": "x"}]}'
+        add_rule(url, "read")
+        add_rule(url, "write", mode="conditions", condition=condition, label="Mine", zones="{intranet}")
+        add_rule(url, "delete", mode="none", revoked="2026-12-01T00:00:00Z")
+        add_rule(url, "export", cap=50)
+        with pytest.raises(sa.exc.DBAPIError):  # deny: base01 takes the four actions only
+            add_rule(url, "move:a.b")
+        before = run(url, rows)
+        assert len(before) == 4
+        assert [(o.action, o.before, o.after) for o in runner.migrate(url, [BASE])] == [
+            ("upgraded", "base01_identity", "base02_transition_rules")]
+        assert run(url, rows) == before  # admit: every row, every column
+        add_rule(url, "move:contact.archive", mode="none")
+        for other in ("approve", "move", "xmove:a.b"):  # deny: nothing else
+            with pytest.raises(sa.exc.IntegrityError):
+                add_rule(url, other)
+
+
+def test_base02_goes_down_only_without_a_transition_s_rule():
+    with scratch_db() as url:
+        runner.migrate(url, [BASE])
+        add_rule(url, "write")
+        add_rule(url, "move:contact.archive", mode="none", revoked="2026-12-01T00:00:00Z")
+        with pytest.raises(DowngradeRefused, match="1 transition rules in identity_data_rules"):  # deny, retired too
+            runner.downgrade(url, BASE, "base01_identity")
+        assert run(url, "SELECT version_num FROM alembic_version_base") == [("base02_transition_rules",)]
+        assert run(url, "SELECT count(*) FROM identity_data_rules") == [(2,)]
+        run(url, "DELETE FROM identity_data_rules WHERE action LIKE 'move:%'")
+        runner.downgrade(url, BASE, "base01_identity")  # admit: the rows that fit are kept
+        assert run(url, "SELECT action FROM identity_data_rules") == [("write",)]
+        with pytest.raises(sa.exc.DBAPIError):
+            add_rule(url, "move:a.b")

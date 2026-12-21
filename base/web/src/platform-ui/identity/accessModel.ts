@@ -4,7 +4,7 @@
 // their own.
 import type { ChangeLine } from '../patterns/ChangeBar'
 import type {
-  AccessEntity, AccessKeyCell, AccessModule, AccessRead, AccessRefusal, DataRuleBlock, DataRuleType, FieldLevelKey, RuleNode, ScopeAction, ScopeChange, ScopeMode, Verb,
+  AccessEntity, AccessKeyCell, AccessModule, AccessMove, AccessRead, AccessRefusal, DataRuleBlock, DataRuleType, FieldLevelKey, MoveAction, RuleNode, ScopeAction, ScopeChange, ScopeMode, Verb,
 } from './client'
 import { describe } from './dataRules'
 import { fieldLines, fieldPatch } from './fieldsModel'
@@ -37,7 +37,14 @@ export const onlyCondition = (s: ScopeState): RuleNode | null =>
 export const hasLimits = (l?: BlockLimits) => !!l && (!!l.valid_from || !!l.valid_until || !!l.zones?.length || l.max_rows != null)
 /** The data action of a verb's rows (p1-2-data-rules.md §3.3): Create has none (a new row is judged by Edit). */
 export const VERB_ACTION: Partial<Record<Verb, ScopeAction>> = { view: 'read', edit: 'write', delete: 'delete', export: 'export' }
-export const ACTION_VERB: Record<ScopeAction, Verb> = { read: 'view', write: 'edit', delete: 'delete', export: 'export' }
+const ACTION_VERB: Record<Exclude<ScopeAction, MoveAction>, Verb> = { read: 'view', write: 'edit', delete: 'delete', export: 'export' }
+export const isMove = (action: ScopeAction): action is MoveAction => action.startsWith('move:')
+export const movesOf = (e: AccessEntity): AccessMove[] => e.scope?.moves ?? []
+/** What an action is called: Edit, Delete…; a transition by its own words ("Approve"). */
+export const actionLabel = (e: AccessEntity, action: ScopeAction): string => isMove(action)
+  ? movesOf(e).find((m) => m.action === action)?.label ?? action : VERB_LABEL[ACTION_VERB[action]]
+/** The cell an action narrows (with no rule of its own it is that cell): Edit for a transition, else View. */
+export const insideOf = (action: ScopeAction): 'Edit' | 'View' => (isMove(action) ? 'Edit' : 'View')
 /** A draft scope's key: the record type for View, `type|action` for the others. */
 export const scopeKey = (rt: string, action: ScopeAction = 'read') => (action === 'read' ? rt : `${rt}|${action}`)
 export function parseScopeKey(k: string): { rt: string; action: ScopeAction } {
@@ -170,7 +177,8 @@ function fromBlocks(blocks: DataRuleBlock[], action: ScopeAction): ScopeState {
   if (cs.length === 0) return { mode: 'none', blocks: [] }
   return { mode: 'conditions', blocks: cs.map(toBlock) }
 }
-/** The cell as saved: View from the scope's blocks; Edit, Delete and Export from their own (none: Same as View). */
+/** The cell as saved: View from the scope's blocks; the others from their own (none: Same as View; a transition's:
+ *  Same as Edit). */
 export function savedScope(e: AccessEntity, action: ScopeAction = 'read'): ScopeState {
   if (action === 'read') return fromBlocks(e.scope?.blocks ?? [], 'read')
   return fromBlocks(e.scope?.actions?.[action]?.blocks ?? [], action)
@@ -264,9 +272,10 @@ const withLimits = (words: string, b: ScopeBlock) => { const l = limitWords(b); 
 export const endsSoon = (s: ScopeState) => s.blocks.some((b) => b.status === 'expired' || (b.days_left != null && b.days_left <= 3))
 export const isTemporary = (s: ScopeState) => s.blocks.some((b) => !!b.limits?.valid_until || !!b.limits?.valid_from)
 
-export function scopeWords(s: ScopeState, type: DataRuleType | undefined, owner: AccessRead['owner'], ts: Template[] = templates(type)): string {
+export function scopeWords(s: ScopeState, type: DataRuleType | undefined, owner: AccessRead['owner'], ts: Template[] = templates(type),
+  inside: 'Edit' | 'View' = 'View'): string {
   if (s.mode === 'all') return withLimits('All', s.blocks[0] ?? { condition: null })
-  if (s.mode === 'same') return s.blocks[0] ? withLimits('Same as View', s.blocks[0]) : 'Same as View'
+  if (s.mode === 'same') return s.blocks[0] ? withLimits(`Same as ${inside}`, s.blocks[0]) : `Same as ${inside}`
   if (s.mode === 'none') return owner === 'org_unit' ? 'Adds nothing' : 'None'
   return s.blocks.map((b) => {
     const t = ts.find((x) => canon(x.condition) === canon(b.condition))
@@ -294,7 +303,7 @@ export function changeLines(read: AccessRead, idx: Map<string, KeyInfo>, draft: 
     const ts = templates(type, undefined, action)
     const id = `scope:${k}`
     lines.push({ id, kind: 'change', refused: refusedOf(id),
-      text: `${e.label} › ${VERB_LABEL[ACTION_VERB[action]]} rows: ${scopeWords(savedScope(e, action), type, read.owner, ts)} → ${scopeWords(s, type, read.owner, ts)}` })
+      text: `${e.label} › ${actionLabel(e, action)} rows: ${scopeWords(savedScope(e, action), type, read.owner, ts, insideOf(action))} → ${scopeWords(s, type, read.owner, ts, insideOf(action))}` })
   }
   const zone = (z: string | null | undefined) => (z ? `${z} only` : 'anywhere')
   for (const f of fieldLines(read, draft.fields)) lines.push({ ...f, kind: 'change', refused: refusedOf(f.id) })

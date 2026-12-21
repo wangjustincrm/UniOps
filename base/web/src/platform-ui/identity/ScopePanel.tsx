@@ -10,7 +10,7 @@ import { Text } from '../primitives/Text'
 import { ConditionBuilder } from './ConditionBuilder'
 import type { AccessEntity, DataPreview, DataRuleOwner, DataRuleType, IdentityClient, RuleNode, ScopeAction, ScopeMode } from './client'
 import {
-  ACTION_VERB, VERB_LABEL, dayWords, hasLimits, limitWords, sameScope, templates, yoursOf, type BlockLimits, type ScopeBlock, type ScopeState,
+  actionLabel, dayWords, hasLimits, insideOf, isMove, movesOf, limitWords, sameScope, templates, yoursOf, type BlockLimits, type ScopeBlock, type ScopeState,
 } from './accessModel'
 import { describe, incomplete, toGroup, toNode, type Group } from './dataRules'
 
@@ -55,11 +55,12 @@ function LimitsEditor({ limits, onChange, zones, cap, window = true, n }: {
 }
 
 /** The preview in words. View: of the rows you can see. Edit, Delete, Export: counted inside the holder's own View
- *  ("Eve may edit 19 of the 24 rows they see"), or, as you, inside this View among the rows you can see. */
-export function previewWords(p: DataPreview, read: boolean, shortDo: string): string {
+ *  ("Eve may edit 19 of the 24 rows they see"), or, as you, inside this View among the rows you can see. A
+ *  transition's ("approve"): inside Edit. */
+export function previewWords(p: DataPreview, read: boolean, shortDo: string, inside: 'Edit' | 'View' = 'View'): string {
   if (read) return `${p.for ? `For ${p.for}` : 'As you'}: this shows ${p.rows} of the ${p.of} rows you can see`
   if (p.within === 'theirs' && p.for) return `${p.for} may ${shortDo} ${p.rows} of the ${p.of} rows they see`
-  return `As you: of the ${p.of} rows you can see, holders may ${shortDo} ${p.rows} (inside this View)`
+  return `As you: of the ${p.of} rows you can see, holders may ${shortDo} ${p.rows} (inside this ${inside})`
 }
 
 export function ScopePanel({ client, owner, ownerId, entity, type, action = 'read', value, zones = [], onApply, onClose, onState }: {
@@ -102,9 +103,11 @@ export function ScopePanel({ client, owner, ownerId, entity, type, action = 'rea
     : nodes.length === 1 ? nodes[0] : { any: nodes as RuleNode[] }
   useEffect(() => { onState({ value: current, dirty }) })
   const read = action === 'read'
-  const verb = VERB_LABEL[ACTION_VERB[action]]
-  const doWords = action === 'write' ? 'edit (and create)' : action === 'delete' ? 'delete or deactivate' : 'export'
-  const shortDo = action === 'write' ? 'edit' : action === 'delete' ? 'delete' : action === 'export' ? 'export' : 'see'
+  const verb = actionLabel(entity, action)
+  const move = isMove(action) ? movesOf(entity).find((m) => m.action === action) : undefined
+  const inside = insideOf(action)
+  const shortDo = move ? move.verb : action === 'write' ? 'edit' : action === 'delete' ? 'delete' : action === 'export' ? 'export' : 'see'
+  const doWords = action === 'write' ? 'edit (and create)' : action === 'delete' ? 'delete or deactivate' : shortDo
   // View counts any mode; another action only its conditions (the rows of View that also match them)
   const counted = !missing && (read || mode === 'conditions') && mode !== 'same'
   const key = counted ? ['identity', 'data-preview', owner, ownerId, entity.record_type, action, mode, JSON.stringify(condition), forUser] : null
@@ -121,13 +124,13 @@ export function ScopePanel({ client, owner, ownerId, entity, type, action = 'rea
         <Text size="sm" tone="muted">Which {entity.label} rows this {owner === 'role' ? 'role gives its holders' : 'unit adds for its members'} to
           View.</Text>
       ) : (
-        <Text size="sm" tone="muted">{owner === 'role' ? 'Holders' : 'Members'} may {doWords} only rows they can view. Choose which.
+        <Text size="sm" tone="muted">{owner === 'role' ? 'Holders' : 'Members'} may {doWords} only rows they can {move ? 'edit' : 'view'}. Choose which.
           {action !== 'export' && states.length > 0 && ` ${states.join(', ')}: judged by the row as it stands before the change.`}</Text>
       )}
       <Segmented aria-label="Which rows" value={mode} onChange={(m) => setMode(m as ScopeMode)}
         options={read
           ? [{ value: 'none', label: noneLabel }, { value: 'all', label: 'All' }, { value: 'conditions', label: 'Conditions' }]
-          : [{ value: 'same', label: 'Same as View' }, { value: 'none', label: noneLabel }, { value: 'conditions', label: 'Conditions' }]} />
+          : [{ value: 'same', label: `Same as ${inside}` }, { value: 'none', label: noneLabel }, { value: 'conditions', label: 'Conditions' }]} />
       {ts.length > 0 && (
         <Cluster gap={1}>
           <Text size="xs" tone="muted">Start from:</Text>
@@ -152,7 +155,7 @@ export function ScopePanel({ client, owner, ownerId, entity, type, action = 'rea
                 }}>Remove {n}</Button>}
               </Cluster>
             )}
-            <ConditionBuilder value={b.root} onChange={(root) => put(i, { root })} fields={fields} />
+            <ConditionBuilder value={b.root} onChange={(root) => put(i, { root })} fields={fields} maxDepth={move ? 1 : undefined} />
             <LimitsEditor n={n} limits={b.limits} onChange={(limits) => put(i, { limits })} zones={zones} cap={action === 'export'} />
           </section>
         )
@@ -170,9 +173,9 @@ export function ScopePanel({ client, owner, ownerId, entity, type, action = 'rea
         <LimitsEditor n="Same as View" limits={plain} onChange={(l) => setPlain({ max_rows: l.max_rows ?? null })} zones={[]} cap window={false} />
       )}
       <Text size="sm">
-        {mode === 'all' ? `Every ${entity.label} row.` : mode === 'same' ? `${verb}: the rows of View.`
+        {mode === 'all' ? `Every ${entity.label} row.` : mode === 'same' ? `${verb}: the rows of ${inside}.`
           : mode === 'none' ? (owner === 'role' ? 'No rows.' : 'Nothing added.')
-          : condition === null ? 'No condition yet.' : `${read ? 'Rows' : 'Rows of View'} where ${describe(condition, fields)}.`}
+          : condition === null ? 'No condition yet.' : `${read ? 'Rows' : `Rows of ${inside}`} where ${describe(condition, fields)}.`}
         {current && current.blocks.some((b) => hasLimits(b.limits)) && ` ${current.blocks.filter((b) => hasLimits(b.limits))
           .map((b) => limitWords(b).join(', ')).join('; ')}.`}
       </Text>
@@ -184,7 +187,7 @@ export function ScopePanel({ client, owner, ownerId, entity, type, action = 'rea
       </Cluster>}
       {(counted || missing) && <Text size="sm" tone="muted">
         {missing ?? (preview.data
-          ? `${previewWords(preview.data, read, shortDo)}${current?.blocks.some((b) => hasLimits(b.limits)) ? ' (windows, zones and caps aside)' : ''}.`
+          ? `${previewWords(preview.data, read, shortDo, inside)}${current?.blocks.some((b) => hasLimits(b.limits)) ? ' (windows, zones and caps aside)' : ''}.`
           : preview.isError ? 'The preview is not available for this condition or person.' : 'Counting…')}
         {people.length === 0 && holders.isSuccess && ` Nobody ${owner === 'role' ? 'holds this role' : 'is in this unit'} yet.`}
       </Text>}

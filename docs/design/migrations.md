@@ -35,6 +35,9 @@ runners at once give one adopt (or upgrade), and the second waits, then finds th
   constraints, triggers. Equal: stamp the first revision, then `upgrade head`. Any difference: refused, each named, and
   nothing changed (one transaction, the catch-up statements included).
 
+So the first revision is frozen: a change of the tables is a revision after it (`base02_transition_rules` is the first).
+Tables a **later** `create_all` made (the models of today) are not what the first revision makes, and are refused.
+
 The demo: `dev.sh up` → `python -m demo_app.seed` → `seed.create_tables` → `runner.migrate(base, provider, demo)`. The
 seed's guard (a database ending in `_demo` or `_test`) stays the demo's, before the runner is called.
 

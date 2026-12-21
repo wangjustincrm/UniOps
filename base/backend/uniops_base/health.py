@@ -99,6 +99,13 @@ def _on(v: Any) -> str:
     return "on" if v is True else "off" if v is False else "set" if v not in (None, "") else "not set"
 
 
+def rule_action(rule: Any, types: Mapping[str, Any]) -> str:
+    """The rule's action as Health says it: a transition by its label."""
+    from uniops_base.data_rules import action_words
+    rt = types.get(rule.record_type)
+    return rule.action if rt is None else action_words(rt, rule.action)
+
+
 def broken_reason(rule: Any, types: Mapping[str, Any]) -> str | None:
     """Why a stored data rule names something no longer offered (it denies, P1.2 §6), or None. Structural: the record
     type, each field and its operator; never evaluated for a person."""
@@ -106,6 +113,8 @@ def broken_reason(rule: Any, types: Mapping[str, Any]) -> str | None:
     rt = types.get(rule.record_type)
     if rt is None:
         return "its record type no longer has data rules"
+    if unapplied(rule, rt):
+        return "its transition no longer has criteria of its own, so this rule is not applied"
     if rule.mode != "conditions":
         return None
     fields = fields_of(rt)
@@ -126,6 +135,12 @@ def broken_reason(rule: Any, types: Mapping[str, Any]) -> str | None:
             return f"{name!r} no longer offers {node.get('op')!r}"
         return None
     return walk(rule.condition)
+
+
+def unapplied(rule: Any, rt: Any) -> bool:
+    """A transition's criteria whose transition no longer takes any: nobody is held to them (the Edit cell alone)."""
+    from uniops_base.data_rules import is_move, moves_of
+    return is_move(rule.action) and rule.action not in moves_of(rt)
 
 
 class Health:
@@ -177,9 +192,10 @@ class Health:
                                           .order_by(DataRule.id))).scalars())
         types = rule_types()
         broken = [(r, why) for r in live if (why := broken_reason(r, types))]
+        denies = all((rt := types.get(r.record_type)) is None or not unapplied(r, rt) for r, _ in broken)
         self.add("broken_rules", "Broken data rules", WARNING if broken else PASSED,
-                 "; ".join(f"{r.record_type} · {r.action}: {why}" for r, why in broken[:3])
-                 + (f"; and {len(broken) - 3} more" if len(broken) > 3 else "") + " — they deny until fixed"
+                 "; ".join(f"{r.record_type} · {rule_action(r, types)}: {why}" for r, why in broken[:3])
+                 + (f"; and {len(broken) - 3} more" if len(broken) > 3 else "") + (" — they deny until fixed" if denies else "")
                  if broken else "every live rule names what exists", count=len(broken))
         old = now - timedelta(days=self.expired_days)
         expired = [r for r in live if r.valid_until is not None and r.valid_until <= old]

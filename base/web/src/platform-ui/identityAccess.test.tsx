@@ -593,3 +593,93 @@ describe('UX round 3 later rows', () => {
     expect(within(grid).getByRole('rowheader', { name: /^Log in as/ })).toHaveClass('min-w-[12rem]')
   })
 })
+
+// Slice 5b (components.md §4): a workflow transition with criteria of its own is a line under its entity, its rows in
+// the Edit column, named by the transition's own words and edited with the one criteria editor.
+const APPROVE = 'move:contact.approve' as const
+function withMove(given: boolean, over: object = {}): AccessRead {
+  const r = withManage()
+  const contact = r.modules[0].entities[1]
+  contact.scope = { ...contact.scope!, moves: [{ action: APPROVE, label: 'Approve', verb: 'approve', key: 'contacts.approve', key_label: 'Approve contacts' }],
+    actions: { ...contact.scope!.actions, [APPROVE]: { ...SAME, ...over } } }
+  r.modules[0].more = [{ ...key('contacts.approve', 'Approve contacts', given), depth: 1 }]
+  return r
+}
+
+describe('a transition with criteria of its own (slice 5b)', () => {
+  it('a line under its entity by its own words; an entity without one has none', async () => {
+    wrap(<AccessScreen client={client({}, withMove(true))} owner="role" ownerId={3} />)
+    await screen.findByRole('grid')
+    expect(cell(/^Contact › Approve, Edit: given\. rows: Same as Edit$/)).toHaveTextContent('Same as Edit')  // admit
+    expect(cell(/^Contact › Approve, View: nothing here$/)).toBeInTheDocument()
+    expect(screen.getByText('inside Contact’s Edit')).toBeInTheDocument()
+    expect(screen.queryByRole('gridcell', { name: /^Company › / })).toBeNull()  // deny
+    expect(screen.queryByText(/move:/)).toBeNull()  // never its key
+  })
+
+  it('without its permission: no rows to choose, and what it needs; ticking the permission offers them', async () => {
+    wrap(<AccessScreen client={client({}, withMove(false))} owner="role" ownerId={3} />)
+    await screen.findByRole('grid')
+    expect(cell(/^Contact › Approve, Edit: not given: it needs “Approve contacts”$/)).toBeInTheDocument()
+    press(cell(/^Contact › Approve, Edit/), 'Enter')
+    expect(screen.queryByRole('button', { name: /Approve rows/ })).toBeNull()  // deny
+    press(cell(/^Contacts, More/), ' ')
+    expect(screen.getByRole('button', { name: 'Contact, Approve rows: Same as Edit' })).toBeInTheDocument()  // admit
+  })
+
+  it('its panel is the one editor, one group deep, in the words of Edit; saved under its own action', async () => {
+    const c = client({}, withMove(true))
+    wrap(<AccessScreen client={c} owner="role" ownerId={3} />)
+    await screen.findByRole('grid')
+    fireEvent.click(screen.getByRole('button', { name: 'Contact, Approve rows: Same as Edit' }))
+    expect(screen.queryByRole('menuitemradio', { name: 'All' })).toBeNull()
+    expect(await screen.findByRole('menuitemradio', { name: 'Same as Edit' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Conditions…' }))
+    const panel = screen.getByRole('complementary', { name: 'Contact · Approve rows' })
+    expect(within(panel).getByText(/^Holders may approve only rows they can edit\./)).toBeInTheDocument()
+    expect(within(panel).getByText('Approve: the rows of Edit.')).toBeInTheDocument()
+    fireEvent.click(within(panel).getByRole('button', { name: 'Own' }))
+    expect(within(panel).getByText('Rows of Edit where Owner is Me.')).toBeInTheDocument()
+    expect(await within(panel).findByText(/Ray Reader may approve 19 of the 24 rows they see/)).toBeInTheDocument()
+    expect(c.previewDataCell).toHaveBeenLastCalledWith('role', 3, 'contacts.contact', 'conditions', expect.anything(), 7, APPROVE)
+    fireEvent.click(within(panel).getByRole('button', { name: 'Group' }))  // admit: one group
+    expect(within(panel).getAllByRole('button', { name: 'Group' })).toHaveLength(1)  // deny: none inside it
+    fireEvent.click(within(panel).getByRole('button', { name: 'Own' }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'Apply' }))
+    expect(bar()).toHaveTextContent('Contact › Approve rows: Same as Edit → Own')
+    expect(cell(/^Contact › Approve, Edit: given\. rows: Own\. changed, not saved$/)).toBeInTheDocument()
+    expect(cell(/^Contact, Edit: given/)).not.toHaveAccessibleName(/changed/)  // Edit itself is as it was
+    await saveWith('own ones only')
+    expect(c.changeRoleAccess).toHaveBeenCalledWith(3, { reason: 'own ones only', base_version: 3,
+      scopes: [{ record_type: 'contacts.contact', action: APPROVE, mode: 'conditions', condition: OWN }] })
+  })
+
+  it('a refused one is marked on its own line; Temporary only finds one with an end date', async () => {
+    const refused = Object.assign(new Error('refused'), { body: { error: { code: 'role_access.refused', message: 'nothing was saved',
+      details: { cells: [{ part: 'scope', record_type: 'contacts.contact', action: APPROVE, code: 'data_rule.escalation', message: 'you approve only part of these rows' }] } } } })
+    const r = withMove(true, { mode: 'conditions', blocks: [{ ...block('conditions', ACTIVE), valid_until_day: '2026-12-31', status: 'active', days_left: 10 }] })
+    wrap(<AccessScreen client={client({ changeRoleAccess: vi.fn(async () => { throw refused }) }, r)} owner="role" ownerId={3} />)
+    await screen.findByRole('grid')
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Temporary only' }))
+    expect(cell(/^Contact › Approve, Edit: given\. rows: While Active \(temporary, until Dec 31\)$/)).toBeInTheDocument()  // admit
+    expect(screen.queryByRole('rowheader', { name: /^Company/ })).toBeNull()  // deny
+    fireEvent.click(screen.getByRole('button', { name: /Contact, Approve rows/ }))
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'None' }))
+    await saveWith('try it')
+    expect(bar()).toHaveTextContent('refused: you approve only part of these rows')
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Temporary only' }))
+    expect(cell(/^Contact › Approve, Edit: given\. rows: None.*refused$/)).toBeInTheDocument()
+    expect(cell(/^Contact, Edit: given/)).not.toHaveAccessibleName(/refused/)
+  })
+
+  it("a person's: each source with its own rows, the rows of Edit where it has none", async () => {
+    const src = (label: string, blocks: object[]) => ({ kind: 'role' as const, role_label: label, role_zone: null, blocks })
+    const r = withMove(true, { mode: 'conditions', blocks: [block('conditions', ACTIVE)],
+      sources: [src('Approver', [block('conditions', ACTIVE)]), src('Lead', [])] })
+    wrap(<PersonAccess client={client({}, { ...r, owner: 'user', owner_label: 'Ray Reader' })} userId={7} />)
+    await screen.findByRole('grid')
+    fireEvent.click(screen.getByRole('button', { name: /Contact, Approve rows/ }))
+    expect((await screen.findByText('Approver')).closest('li')).toHaveTextContent('Approver: Active is Yes')
+    expect(screen.getByText('Lead').closest('li')).toHaveTextContent('Lead: Same as Edit (the rows of Edit)')
+  })
+})

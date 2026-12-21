@@ -417,6 +417,10 @@ async def test_the_dev_outbox_shows_only_codes_and_password_links_under_a_banner
         await off.engine.dispose()
 
 
+# the base chain's changes since its first revision, taken back (create_all makes today's tables)
+BEFORE_BASE02 = ("ALTER TABLE identity_data_rules DROP CONSTRAINT ck_identity_data_rules_action, "
+                 "ALTER COLUMN action TYPE varchar(10), ADD CONSTRAINT ck_identity_data_rules_action "
+                 "CHECK (action IN ('read', 'write', 'delete', 'export'))")
 LOCK_COLUMNS = ("ALTER TABLE identity_provider_locks ADD COLUMN unlocked_by uuid, "
                 "ADD COLUMN unlocked_by_name varchar(255), ADD COLUMN unlock_reason varchar(500)")
 
@@ -438,6 +442,7 @@ async def test_dev_sh_up_adopts_a_demo_database_made_before_the_chains_with_its_
     sync = sa.create_engine(runner.sync_url(URL))
     with sync.begin() as c:  # what dev.sh up made before the chains
         IdentityBase.metadata.create_all(c)
+        c.execute(sa.text(BEFORE_BASE02))
         DemoBase.metadata.create_all(c)
         for statement in BASE_UPGRADE + PROVIDER_UPGRADE + DEMO_UPGRADE:
             c.execute(sa.text(statement))
@@ -496,6 +501,7 @@ async def test_adopt_refuses_to_drop_an_old_lock_column_that_holds_a_value_and_c
         with sync.begin() as c:
             IdentityBase.metadata.create_all(c)
             DemoBase.metadata.create_all(c)
+            c.execute(sa.text(BEFORE_BASE02))
             c.execute(sa.text(LOCK_COLUMNS))
             for statement in append_only.statements("demo", APPEND_ONLY, "demo_audit_logs"):
                 c.execute(sa.text(statement))
