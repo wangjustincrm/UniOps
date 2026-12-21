@@ -12,10 +12,14 @@ import pytest_asyncio
 import sqlalchemy as sa
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
-from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from uniops_base.actors import SYSTEM_ACTOR, Actor
 from uniops_base.app import BaseApp, ModuleDef
+from uniops_base.audit_log import audit_log_module
+from uniops_base.auditing.sql_store import SqlAuditingStore
+from uniops_base.auditing.store import NullAuditingStore, use_store
+from uniops_base.auditing.models import AuditLogActionMixin, AuditLogMixin
 from uniops_base.events import DomainEvent
 from uniops_base.email import FakeEmail, guarded, internal_only
 from uniops_base.guard import GuardedGateway
@@ -40,6 +44,15 @@ class NBase(DeclarativeBase):
 
 class RuleRow(NotificationRuleMixin, NBase):
     __tablename__ = "nt_rules"
+
+
+class NtLog(AuditLogMixin, NBase):
+    __tablename__ = "nt_audit_logs"
+
+
+class NtAction(AuditLogActionMixin, NBase):
+    __tablename__ = "nt_audit_log_actions"
+    audit_log_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("nt_audit_logs.id"), nullable=False)
 
 
 class HistoryRow(NotificationMixin, NBase):
@@ -98,6 +111,7 @@ def build(email: FakeEmail, switches: Switches) -> BaseApp:
                   modules=[dr.identity.MODULE,
                            ModuleDef(name="led", permissions=dr.Keys(), services=(dr.LedgerService,),
                                      notification_events=(CLOSED, MADE, ASKED)),
+                           audit_log_module(log_model=NtLog, action_model=NtAction, change_model=dr.AuditRow),
                            notifications_module(rule_model=RuleRow, record_model=HistoryRow, email=gate,
                                                 internal_domains=lambda: switches.internal_email_domains,
                                                 public_url="https://app.example/", title="Demo", backoff=(0, 0))])
@@ -123,6 +137,7 @@ async def app(identity_tables, clean):  # noqa: F811
         a.roles = dict((await s.execute(select(Role.key, Role.id))).all())
     BOOM.clear()
     yield a
+    use_store(NullAuditingStore())
     await settle(a)
     await a.engine.dispose()
     dr.df.use_scope_policy(dr.df.Unrestricted())
@@ -511,22 +526,58 @@ async def test_a_rule_sends_twenty_mails_of_their_own_and_one_for_the_rest(app, 
     if more:
         last, row = app.mail.sent[-1], rows[-1]
         assert last.subject == f"Demo: Ledger made: {more} more" and last.to == ("ray@co.example",)
-        assert last.body_text.startswith(f"… and {more} more: a ledger is made.") and "“Closed”" in last.body_text
+        assert last.body_text.startswith(f"The same happened to {more} more record") and "“Closed”" in last.body_text
         assert (row.record_id, row.detail) == (None, f"Stands for {more} more record{'s' if more > 1 else ''}: a rule "
                                                      "sends at most 20 mails of their own for one change")
 
 
-async def test_the_closing_mail_opens_the_list_and_keeps_outsiders_apart(app, http):
-    engine_of(app).mails_per_commit = 1
-    await rule(http, app, users=["ray"], external="lab@out.example")
+async def make_two_closed(app) -> None:
     async with app.uow_factory(SYSTEM_ACTOR) as uow:
         for name in ("Toronto rent", "Ottawa"):
             (await uow.session.get(Ledger, app.ids[name])).status = "done"
         await uow.commit()
     await settle(app)
+
+
+async def test_the_closing_mail_opens_the_list_and_keeps_outsiders_apart(app, http):
+    engine_of(app).mails_per_commit = 1
+    await rule(http, app, users=["ray"], external="lab@out.example")
+    await make_two_closed(app)
     assert to(app) == [("ray@co.example",), ("lab@out.example",)] * 2
     assert "Open the list in Demo: https://app.example/ledgers\n" in app.mail.sent[2].body_text
     assert "ray" not in app.mail.sent[3].body_text.lower()
+
+
+async def test_each_outside_address_has_a_mail_and_a_row_of_its_own(app, http):
+    engine_of(app).mails_per_commit = 1
+    await rule(http, app, external="lab@out.example, buyer@other.example")
+    await make_two_closed(app)
+    assert to(app) == [("lab@out.example",), ("buyer@other.example",)] * 2  # its own record, then the closing one
+    for m in app.mail.sent:
+        whole = repr(m)  # to, cc, reply_to, subject and both bodies
+        assert ("lab@out" in whole) != ("buyer@other" in whole)
+    assert [h.external for h in await history(app)] == ["lab@out.example", "buyer@other.example"] * 2
+
+
+async def test_many_of_the_company_s_people_are_told_in_parts_and_one_part_may_fail(app, http):
+    engine_of(app).addresses_per_mail = 2
+    await rule(http, app, users=["ray", "wes", "tom", "zed", "ava"], external="lab@out.example")
+
+    def script(n: int) -> None:
+        if n == 2:
+            raise AcceptedThenFailed("x")
+    app.mail.script = script
+    await close(app)
+    rows = await history(app)
+    assert [h.status for h in rows] == ["SENT", "FAILED", "SENT", "SENT"]
+    assert [len(m.to) for m in app.mail.sent] == [2, 1, 1]
+    assert [h.detail.split(". ")[0] if h.detail else None for h in rows] == [
+        "Part 1 of 3 of one message", "Part 2 of 3 of one message", "Part 3 of 3 of one message", None]
+    assert "may have arrived" in rows[1].detail
+    engine_of(app).addresses_per_mail, app.mail.script = 5, None  # as many as fit: one mail, no parts
+    await close(app, status="open")
+    await close(app)
+    assert [h.detail for h in (await history(app))[4:]] == [None, None]
 
 
 async def test_two_rules_on_one_event_have_a_cap_each_and_a_person_is_told_once(app, http):
@@ -678,6 +729,34 @@ async def test_an_external_address_is_masked_until_revealed_everywhere(app, http
     bad = await http.post(RULES, json={"event": CLOSED.key, "name": "x", "external": "z•••@z•••.example"},
                           headers=who("ava"))
     assert bad.status_code == 422 and dr.code(bad) == "sensitive.masked_value"
+
+
+async def test_the_request_log_never_holds_an_external_address(app, http, caplog):
+    """Create, edit and every refusal: what was sent, and what was said about it, in every column of the log."""
+    use_store(SqlAuditingStore(app.session_factory, NtLog, NtAction))
+    r = await rule(http, app, users=["ray"], external="lab@out.example")
+    one = f"{RULES}/{r['id']}"
+    await put(http, one, {"external": "lab@out.example, second@out.example"})
+    for wrong in ("bad@out.example#x", "z•••@z•••.example, third@out.example"):
+        assert (await http.post(RULES, json={"event": CLOSED.key, "name": "x", "external": wrong},
+                                headers=who("ava"))).status_code == 422
+        assert (await put(http, one, {"external": wrong})).status_code == 422
+    await http.get(f"{one}/reveal", params={"field": "external"}, headers=who("ava"))
+    await close(app)
+    async with app.session_factory() as s:
+        logs = (await s.execute(sa.text("SELECT row_to_json(l)::text FROM nt_audit_logs l"))).scalars().all()
+        actions = (await s.execute(sa.text("SELECT row_to_json(a)::text FROM nt_audit_log_actions a"))).scalars().all()
+        changes = (await s.execute(sa.text(f"SELECT row_to_json(c)::text FROM {dr.AuditRow.__tablename__} c"))) \
+            .scalars().all()
+    assert len(logs) >= 6 and any("reveal" in a for a in actions)  # admit: the log is on
+    # a body is kept with an action that has one (none of these today): whichever does is masked by the rule's model
+    from uniops_base.sensitive import mask_parameters
+    assert mask_parameters("NotificationRuleService", {"name": "x", "external": "lab@out.example"}) == {
+        "name": "x", "external": "l•••@o•••.example"}
+    for name in ("lab@", "second@", "bad@", "third@"):
+        assert name not in "\n".join([*logs, *actions]), name
+        assert name not in caplog.text, name
+    assert changes  # the change log keeps the row as it was: masked when it is read (the audit route's test)
 
 
 async def test_what_a_rule_may_name(app, http):

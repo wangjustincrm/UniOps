@@ -3,9 +3,10 @@ together, event by event (so the number of queries does not grow with the record
 their people found and the messages written to the history as QUEUED. After the commit held
 (`uow.on_committed`; a rolled-back change tells nobody) one background task sends them and writes each one's outcome.
 
-- Two messages at most per rule: the company's own addresses together (`send_internal`), any other address in a mail of
-  its own (`send_external`), so an outsider never reads the staff's addresses and the external switch stops only that
-  one. A person several rules of one event name is told once, by the first of them.
+- The company's own addresses share a mail (`send_internal`), at most `addresses_per_mail` of them: many mail servers
+  refuse a whole message with hundreds. Every other address gets a mail of its own (`send_external`), so an outsider
+  reads neither the staff's addresses nor another company's, and the external switch stops only those. Each mail has
+  its own history row, and fails alone. A person several rules of one event name is told once, by the first of them.
 - One commit may touch thousands of records (an import). A rule sends mails of their own for the first `mails_per_commit`
   of them; the rest are told together in ONE closing mail ("and 480 more"), to everyone they concern. The history has
   one row for it, whose `detail` says how many records it stands for and why: one row a record would bury the history
@@ -48,6 +49,7 @@ from uniops_base.uow import Savepoint, on_committed
 log = logging.getLogger(__name__)
 BACKOFF_SECONDS = (60, 300)  # between the tries of a mail the server did not take
 MAILS_PER_COMMIT = 20  # a rule's own mails for one commit; the records past it share one
+ADDRESSES_PER_MAIL = 50  # the company's addresses in one mail
 _BATCH = 1000  # records read at once
 _UNIT = "_notifications"  # session.info: the transaction's _Unit
 
@@ -57,6 +59,7 @@ class _Message:
     row: Any  # its history row, while the transaction is open
     mail: ExternalEmail
     internal: bool
+    key: tuple[bool, Any]  # which mail of its message: a part of the company's, or one outside address
     note: str | None = None  # kept in the history beside how it ended
     tries: int = 0
     row_id: int = 0  # once flushed
@@ -73,7 +76,7 @@ class _Tally:
     records: int = 0
     more: int = 0  # past the cap
     to: dict[str, tuple[str | None, str]] = field(default_factory=dict)  # whom the closing mail tells
-    closing: dict[bool, _Message] = field(default_factory=dict)  # by "internal"
+    closing: dict[tuple[bool, Any], _Message] = field(default_factory=dict)  # by `key`
     nobody: Any = None  # the history row that says the closing mail had nobody to tell
 
 
@@ -92,10 +95,11 @@ class _Unit:
 class Notifications:
     def __init__(self, app: Any, *, rule_model: type, record_model: type, email: Any,
                  internal_domains: Callable[[], frozenset[str]], public_url: str, title: str,
-                 backoff: tuple[float, ...] = BACKOFF_SECONDS, mails_per_commit: int = MAILS_PER_COMMIT) -> None:
-        if mails_per_commit < 1:
-            raise ValueError("mails_per_commit is at least 1")
-        self.mails_per_commit = mails_per_commit
+                 backoff: tuple[float, ...] = BACKOFF_SECONDS, mails_per_commit: int = MAILS_PER_COMMIT,
+                 addresses_per_mail: int = ADDRESSES_PER_MAIL) -> None:
+        if mails_per_commit < 1 or addresses_per_mail < 1:
+            raise ValueError("mails_per_commit and addresses_per_mail are at least 1")
+        self.mails_per_commit, self.addresses_per_mail = mails_per_commit, addresses_per_mail
         self.app, self.rule_model, self.record_model = app, rule_model, record_model
         self.email, self.internal_domains = email, internal_domains
         self.public_url, self.title, self.backoff = public_url, title, backoff
@@ -260,8 +264,8 @@ class Notifications:
                            url=list_url(self.public_url, ev), link=f"Open the list in {self.title}", note=why)
         new = []
         for row, m in made:
-            if (old := tally.closing.get(m.internal)) is None:
-                tally.closing[m.internal] = m
+            if (old := tally.closing.get(m.key)) is None:
+                tally.closing[m.key] = m
                 new.append((row, m))
             else:  # the first one's row, with what is true now
                 s.expunge(row)
@@ -308,19 +312,22 @@ class Notifications:
                to: Mapping[str, tuple[str | None, str]], subject: str, paragraphs: list[str], footer: str, *,
                url: str | None = None, link: str | None = None, note: str | None = None,
                test: bool = False) -> list[tuple[Any, _Message]]:
-        """The history rows of one rule's mails, and the mails: the company's addresses in one, the others in one.
+        """The history rows of one rule's mails, and the mails (which address goes in which: the module's head).
         The caller flushes, then gives each mail its row's id."""
         text, html = bodies(paragraphs, url, link or f"Open in {self.title}", footer)
-        domains, out = self.internal_domains(), []
-        for internal in (True, False):
-            part = [v for v in to.values() if is_internal([v[1]], domains) is internal]
-            if not part:
-                continue
-            row = self._row(s, ev, rule, record_id, status=QUEUED, subject=subject, test=test, detail=note,
+        domains, size, out = self.internal_domains(), self.addresses_per_mail, []
+        ours = [v for v in to.values() if is_internal([v[1]], domains)]
+        parts = [ours[i:i + size] for i in range(0, len(ours), size)]
+        mails = [((True, n), part, f"Part {n} of {len(parts)} of one message" if len(parts) > 1 else None)
+                 for n, part in enumerate(parts, 1)]
+        mails += [((False, k), [v], None) for k, v in to.items() if not is_internal([v[1]], domains)]
+        for key, part, which in mails:
+            said = ". ".join(x for x in (note, which) if x) or None
+            row = self._row(s, ev, rule, record_id, status=QUEUED, subject=subject, test=test, detail=said,
                             people=", ".join(n for n, _ in part if n) or None,
                             external=", ".join(a for n, a in part if not n) or None)
             out.append((row, _Message(row, ExternalEmail(to=tuple(a for _, a in part), subject=subject, body_text=text,
-                                                         body_html=html), internal, note)))
+                                                         body_html=html), key[0], key, said)))
         return out
 
     def _row(self, s: Any, ev: NotificationEvent, rule: Any, record_id: str | None, **values: Any) -> Any:

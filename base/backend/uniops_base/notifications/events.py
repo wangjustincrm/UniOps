@@ -193,8 +193,9 @@ def more_subject(prefix: str, event: NotificationEvent, more: int) -> str:
 
 
 def more_line(event: NotificationEvent, more: int) -> str:
-    """For the records past a commit's own mails: how many, and of what."""
-    return f"… and {more} more: {event.happens}."
+    """For the records past a commit's own mails. Several owners read the same mail: it never says they are all theirs."""
+    return (f"The same happened to {more} more record{'s' if more > 1 else ''} in this change ({event.happens}). "
+            + ("Some of them may be yours." if more > 1 else "It may be yours."))
 
 
 def list_url(public_url: str, event: NotificationEvent) -> str | None:

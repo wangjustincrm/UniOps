@@ -89,8 +89,10 @@ def addresses(value: str | None) -> list[str]:
 def check_addresses(value: str | None) -> str | None:
     """The addresses as they are stored; refused: one that is not a plain mailbox, or too many."""
     found = addresses(value)
-    if bad := [a for a in found if plain_address(a) != a]:
-        raise InvalidInput("notification.bad_address", f"not an e-mail address: {', '.join(bad)}", {"field": "external"})
+    if bad := [n for n, a in enumerate(found, 1) if plain_address(a) != a]:
+        # which one, never the text itself: a refusal's words go to the server's log
+        raise InvalidInput("notification.bad_address", "not an e-mail address: number "
+                           f"{', '.join(map(str, bad))} of the external addresses", {"field": "external"})
     if len(found) > MAX_EXTERNAL:
         raise InvalidInput("notification.too_many_addresses", f"at most {MAX_EXTERNAL} external addresses",
                            {"field": "external"})
