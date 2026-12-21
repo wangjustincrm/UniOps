@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from uniops_base.sentences import (MODE_NOTE, condition_words, holders, op_note, rule_sentence, value_words,
-                                   variable_note)
+from uniops_base.sentences import (MODE_NOTE, condition_words, holders, notification_sentence, op_note, rule_sentence,
+                                   value_words, variable_note)
 
 _HERE = Path(__file__).resolve()
 _FILE = next(p for p in (Path("/shared/sentences.json"), _HERE.parents[2] / "shared" / "sentences.json") if p.exists())
@@ -18,6 +18,7 @@ CASES = json.loads(_FILE.read_text(encoding="utf-8"))
 
 def test_the_shared_file_has_cases_of_every_kind():
     assert len(CASES["conditions"]) >= 20 and len(CASES["rules"]) >= 6 and len(CASES["notes"]) >= 8
+    assert len(CASES["notifications"]) >= 4
 
 
 @pytest.mark.parametrize("case", CASES["conditions"], ids=lambda c: c["name"])
@@ -28,6 +29,11 @@ def test_a_condition_in_words(case):
 @pytest.mark.parametrize("case", CASES["rules"], ids=lambda c: c["name"])
 def test_a_rule_in_one_sentence(case):
     assert rule_sentence(case["parts"], CASES["fields"][case["fields"]]) == case["sentence"]
+
+
+@pytest.mark.parametrize("case", CASES["notifications"], ids=lambda c: c["name"])
+def test_a_notification_rule_in_one_sentence(case):
+    assert notification_sentence(case["parts"], CASES["fields"][case["fields"]]) == case["sentence"]
 
 
 @pytest.mark.parametrize("case", CASES["notes"], ids=lambda c: c["note"] or "none")

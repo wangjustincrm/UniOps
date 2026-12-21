@@ -199,5 +199,18 @@ def rule_sentence(parts: Mapping[str, Any], fields: Iterable[Mapping[str, Any]] 
     return s.rstrip(".") + "."
 
 
-__all__ = ["MODE_NOTE", "MORE_AFTER", "OP_LABEL", "condition_words", "format_day", "holders", "op_note", "op_words",
-           "rule_sentence", "value_words", "variable_note"]
+def _and(items: Sequence[str]) -> str:
+    return " and ".join(items) if len(items) <= 2 else f"{', '.join(items[:-1])} and {items[-1]}"
+
+
+def notification_sentence(parts: Mapping[str, Any], fields: Iterable[Mapping[str, Any]] = ()) -> str:
+    """One sentence for a notification rule. parts: happens ("a contact is deactivated"), many (the records, plural,
+    lower case), criteria (a condition or None), tell (who: "Ava Admin", "the owner's managers"; none: "nobody")."""
+    s = f"When {parts['happens']}"
+    if parts.get("criteria") is not None:
+        s += f", for {parts['many']} where {condition_words(parts['criteria'], fields)}"
+    return f"{s}, e-mail {_and(parts.get('tell') or ['nobody'])}."
+
+
+__all__ = ["MODE_NOTE", "MORE_AFTER", "OP_LABEL", "condition_words", "format_day", "holders",
+           "notification_sentence", "op_note", "op_words", "rule_sentence", "value_words", "variable_note"]

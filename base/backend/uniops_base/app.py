@@ -88,6 +88,10 @@ class ModuleDef:
     # its migration chains (uniops_base.migrations.Chain, phase-2 gap 1): at start-up, each chain's tables are checked
     # in place of `tables`, and a database whose chain is not at the code's head refuses to start
     chains: tuple[Any, ...] = ()
+    # what the module may tell people about (notifications.NotificationEvent); without notifications_module nobody is told
+    notification_events: tuple[Any, ...] = ()
+    # run once, when the application is built: event handlers, start-up and shutdown hooks
+    setup: Callable[[BaseApp], None] | None = None
 
 
 def _zones(actor: Actor) -> frozenset[str]:
@@ -164,6 +168,9 @@ class BaseApp:
         self.actor_here = actor_here
         self.get_uow = get_uow
         self._resolvers = [build(self) for m in modules for build in m.actor_resolvers]
+        for m in modules:
+            if m.setup is not None:
+                m.setup(self)
 
     def _check_workflows(self) -> None:
         """At start: every workflow transition's key is a declared permission (a typo would refuse everyone)."""

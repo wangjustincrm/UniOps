@@ -5,6 +5,17 @@ Notification rules with a scope" in the VMS queue. Builds on P1.2's conditions (
 outbound guard, and the org units' managers. Rule: the base is not weaker than the module it replaces (here Sales and
 VMS), and it does not copy a weakness.
 
+**As built, slice 1 (the base half, `uniops_base/notifications`), where it differs from the proposal below:**
+- No outbox table yet: a mail goes out after the commit (`uow.on_committed`) from a background task, 3 tries (1 and 5
+  minutes apart). Its outcome is on the history row. A mail waiting when the server stops is not sent later; after 30
+  minutes the history reads UNCONFIRMED.
+- E-mail only: `TASK` / `BOTH` wait for the base's task table (gap 4, Q2).
+- The last test is read from the history (`last_test_*`), not kept as `tested_at` / `test_result` on the rule.
+- A rule's company and outside addresses go in two mails, so an outsider never sees the staff's; Sales sends one.
+- The history keeps people by name and never an internal address; outside addresses are masked for everyone, and the
+  rule managers reveal them (the "eye", logged).
+- "That person's managers" are the managers of the units the person is in, not of units above, and never the person.
+
 ## 1. What Sales and VMS have (read from git only)
 
 **Sales** (dev/amir: `services/config/notifications.py`, `domain/notifications.py`):
