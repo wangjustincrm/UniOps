@@ -274,6 +274,12 @@ days"; "for at least 40 days" where the history starts later than the move; wher
 (`leaves_sight` on the dry run's rows): "After this you will no longer see Ada."; the sheet it ran from then closes, and
 the list says "You no longer see Ada. …".
 
+**Typed input when the record moves (a step, or any other save):** the form takes the new version by itself and keeps what was
+typed only when that version changed none of the fields the form edits and surely nothing kept from the person: with hidden,
+masked or sensitive fields it asks the record's history (`withheldSince`, given by CrudPage; a form not given it, or a history
+that cannot tell, never does). Otherwise the notice names the changed fields, as before. Save always sends the version the form
+stands on, and the server's check is unchanged.
+
 ## 5. Demo
 
 - Contacts gets `status`: **Lead → Active → Archived** (Archive needs a reason; Reopen: Archived → Active). Its

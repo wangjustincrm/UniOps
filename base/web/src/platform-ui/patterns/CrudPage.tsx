@@ -26,6 +26,7 @@ import { Badge, Button } from '../primitives/shell'
 import { Callout } from '../primitives/Callout'
 import { useLookup } from './useRecord'
 import { withFieldLevels } from './fieldAccess'
+import { useWithheldSince } from './withheldChange'
 import { DisabledReason } from '../help'
 
 interface Row {
@@ -246,11 +247,13 @@ export function CrudRecord<T extends Row, TCreate, TUpdate>({ row, close, props 
  *  the same fields, rules and save as the list's sheet; `done` after a save or Cancel. */
 export function CrudEditForm<T extends Row, TCreate, TUpdate>({ row, props, done }: { row: T; props: CrudPageProps<T, TCreate, TUpdate>; done: () => void }) {
   const { update } = useCrudResource(props.client)
-  const levels = useListMeta(props.client).data?.field_access
+  const meta = useListMeta(props.client).data
+  const levels = meta?.field_access
+  const withheldSince = useWithheldSince(props.client, row, levels, meta)
   const fields = withFieldLevels((props.editFields ?? props.fields).map((f) => (props.immutableOnEdit?.includes(f.name) ? { ...f, readOnly: true } : f)), levels)
   return (
     <SchemaForm schema={props.updateSchema} fields={fields} defaultValues={props.toFormValues(row)} version={row.version ?? undefined}
-      changesOnly errorMessages={props.errorMessages} fieldLabels={props.fieldLabels} onCancel={done} done="Saved"
+      withheldSince={withheldSince} changesOnly errorMessages={props.errorMessages} fieldLabels={props.fieldLabels} onCancel={done} done="Saved"
       onSubmit={async (values, edit) => {
         const saved = await update.mutateAsync({ id: row.id, data: values as Partial<TUpdate>, version: edit.version })
         done()
@@ -265,7 +268,7 @@ export function CrudEditForm<T extends Row, TCreate, TUpdate>({ row, props, done
 function SavingForm({ save, onCancel, form }: {
   save: (values: Record<string, unknown>, version: number | undefined) => Promise<unknown>
   onCancel?: () => void
-  form: Pick<SchemaFormProps, 'version' | 'schema' | 'fields' | 'defaultValues' | 'readOnly' | 'errorMessages' | 'fieldLabels'>
+  form: Pick<SchemaFormProps, 'version' | 'withheldSince' | 'schema' | 'fields' | 'defaultValues' | 'readOnly' | 'errorMessages' | 'fieldLabels'>
 }) {
   const notices = useNotices()
   return (
@@ -302,7 +305,9 @@ function RecordForm<T extends Row, TCreate, TUpdate>({ row, close, canWrite, pro
   const removeDenied = allowed.data?.remove?.allowed === false ? allowed.data.remove.reason ?? 'You may not remove this record.' : null
   const readOnly = !canWrite || !!writeDenied
   // Field access (P1.4): the record's own answer, else the list's (the levels are the person's, per type)
-  const fields = withFieldLevels(ownFields, allowed.data?.fields ?? meta?.field_access, !readOnly)
+  const levels = allowed.data?.fields ?? meta?.field_access
+  const fields = withFieldLevels(ownFields, levels, !readOnly)
+  const withheldSince = useWithheldSince(props.client, row, levels, meta)
   const details: RecordTab = {
     id: 'details', label: 'Details', render: () => (
       <>
@@ -310,7 +315,7 @@ function RecordForm<T extends Row, TCreate, TUpdate>({ row, close, canWrite, pro
           <Callout tone="info" title="Read only">{writeDenied ?? `Your role lets you view ${props.title.toLowerCase()}, not change them.`}</Callout>
         )}
         <SavingForm key={row.id} save={save} onCancel={inTab ? undefined : close}
-          form={{ version: row.version ?? undefined, schema: props.updateSchema, fields, defaultValues: props.toFormValues(row),
+          form={{ version: row.version ?? undefined, withheldSince, schema: props.updateSchema, fields, defaultValues: props.toFormValues(row),
             readOnly, errorMessages: props.errorMessages, fieldLabels: props.fieldLabels }} />
       </>
     ),

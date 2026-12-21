@@ -1,6 +1,7 @@
 import { useReportUnsaved } from '../primitives/unsaved'
-import { ChangedElsewhere } from './ChangedElsewhere'
+import { ChangedElsewhere, SaveAgain } from './ChangedElsewhere'
 import { useEditVersion, whatChanged } from './editVersion'
+import type { WithheldSince } from './withheldChange'
 import { useContext, useMemo, useState, type ReactNode } from 'react'
 import { Controller, useForm, useWatch, type FieldValues, type Resolver, type UseFormReturn } from 'react-hook-form'
 import type { z } from 'zod'
@@ -18,7 +19,8 @@ import { Button, FormField, Input } from '../primitives/shell'
 import { ErrorMessage } from './ErrorMessage'
 import { useAfterAction, useReadAgain, type ActionOptions } from './useAction'
 import { ReadOnlyContext } from './recordNav'
-import { applyServerError, emptyToNull, hiddenFields, notShown, prepare, toInputs, withDefaultsWhenHidden } from './formValues'
+import { isStale } from '../resource/businessError'
+import { applyServerError, editable, emptyToNull, hiddenFields, notShown, prepare, resetAround, toInputs, withDefaultsWhenHidden } from './formValues'
 import { Section } from './Section'
 import { zodResolver } from './zodResolver'
 import { ActionBar } from '../primitives/Layout'
@@ -105,6 +107,9 @@ export interface SchemaFormProps {
   /** A versioned record's version: kept from when the edit started and handed to onSubmit; a newer
    *  one arriving is taken when nothing is typed, else said (useEditVersion). */
   version?: number
+  /** Lets a newer version that changed none of the fields this form edits be taken around what is typed: says whether
+   *  something kept from this person may have changed (useWithheldSince; CrudPage gives it). */
+  withheldSince?: WithheldSince
   changesOnly?: boolean
   submitLabel?: string
   onCancel?: () => void
@@ -129,7 +134,7 @@ export interface SchemaFormProps {
  *  number is null, never 0; a blank optional select is accepted) and a number
  *  input's text becomes a number. */
 export function SchemaForm({
-  schema, fields, defaultValues, onSubmit, changesOnly, submitLabel = 'Save', onCancel, errorMessages, fieldLabels, readOnly: ownReadOnly, version, alsoSubmit,
+  schema, fields, defaultValues, onSubmit, changesOnly, submitLabel = 'Save', onCancel, errorMessages, fieldLabels, readOnly: ownReadOnly, version, withheldSince, alsoSubmit,
   done, invalidates, after,
 }: SchemaFormProps) {
   // The record is open in its own tab: this copy (a list's sheet) shows its form read-only (RecordSheet says where to change it).
@@ -149,10 +154,22 @@ export function SchemaForm({
   const [error, setError] = useState<unknown>(null)
   const { errors, isSubmitting, dirtyFields, isDirty } = form.formState
   useReportUnsaved(isDirty)
-  const edit = useEditVersion(version, isDirty, () => form.reset(toInputs(defaultValues, fields)))
+  const theirs = (of: FieldSpec[]) => {
+    const now = toInputs(defaultValues, fields)
+    return whatChanged(of.map((f) => ({ label: f.label, before: form.formState.defaultValues?.[f.name], now: now[f.name] })))
+  }
+  const [again, setAgain] = useState(false)  // a save was refused, and the form then took the new version by itself
+  const edit = useEditVersion(version, isDirty, {
+    editedChanged: () => theirs(editable(fields)), withheldSince,
+    reload: (keepTyped) => {
+      resetAround(form, toInputs(defaultValues, fields), keepTyped ? Object.keys(dirtyFields) : [])
+      if (isStale(error)) { setError(null); setAgain(keepTyped) }
+    },
+  })
 
   const submitWith = (send: SchemaFormProps['onSubmit']) => form.handleSubmit(async (values) => {
     setError(null)
+    setAgain(false)
     const off = notShown(fields, form.getValues())
     // A file of the wrong type or too large: said on its field, nothing sent.
     let refused = false
@@ -185,14 +202,11 @@ export function SchemaForm({
     }
   })
   const submit = submitWith(onSubmit)
-  const theirs = () => {
-    const now = toInputs(defaultValues, fields)
-    return fields.map((f) => ({ label: f.label, before: form.formState.defaultValues?.[f.name], now: now[f.name] }))
-  }
 
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-4">
-      {edit.changedElsewhere && <ChangedElsewhere onReload={edit.takeTheirs} changed={whatChanged(theirs())} />}
+      {edit.changedElsewhere && <ChangedElsewhere onReload={edit.takeTheirs} changed={theirs(fields)} />}
+      {again && !edit.changedElsewhere && <SaveAgain />}
       <SchemaFields form={form} fields={fields} readOnly={readOnly} />
       {typeof errors.root?.message === 'string' && (
         <p role="alert" className="text-sm text-danger-700">{errors.root.message}</p>

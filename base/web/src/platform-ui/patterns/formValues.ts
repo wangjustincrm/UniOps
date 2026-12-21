@@ -26,6 +26,16 @@ export function applyServerError(form: UseFormReturn<FieldValues>, fields: Field
 
 
 
+/** The record as it is now in a form with typed input: every value but the typed ones (which stay unsaved changes). */
+export function resetAround(form: UseFormReturn<FieldValues>, now: FieldValues, typed: string[]): void {
+  const mine = typed.map((n) => [n, form.getValues(n)] as const)
+  form.reset(now)
+  for (const [n, v] of mine) form.setValue(n, v, { shouldDirty: true })
+}
+
+/** The fields a person can change in the form: a read-only one and a line of text are only shown. */
+export const editable = (fields: FieldSpec[]): FieldSpec[] => fields.filter((f) => !f.readOnly && f.type !== 'note')
+
 /** The fields not shown for these values (`showWhen`). */
 export function notShown(fields: FieldSpec[], values: FieldValues): string[] {
   return fields.filter((f) => f.showWhen && !f.showWhen(values)).map((f) => f.name)

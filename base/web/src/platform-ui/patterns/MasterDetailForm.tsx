@@ -1,6 +1,8 @@
 import { useReportUnsaved } from '../primitives/unsaved'
-import { ChangedElsewhere } from './ChangedElsewhere'
+import { ChangedElsewhere, SaveAgain } from './ChangedElsewhere'
 import { useEditVersion, whatChanged } from './editVersion'
+import type { WithheldSince } from './withheldChange'
+import { isStale } from '../resource/businessError'
 import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useForm, useWatch, type FieldValues, type Resolver } from 'react-hook-form'
 import type { z } from 'zod'
@@ -11,7 +13,7 @@ import { useAfterAction, useReadAgain, type ActionOptions } from './useAction'
 import { AddressFields } from './AddressFields'
 import { ADDRESS_FIELDS } from './address'
 import { SchemaFields, type FieldSpec } from './SchemaForm'
-import { applyServerError, emptyToNull, hiddenFields, prepare, toInputs, withDefaultsWhenHidden } from './formValues'
+import { applyServerError, editable, emptyToNull, hiddenFields, prepare, resetAround, toInputs, withDefaultsWhenHidden } from './formValues'
 import { zodResolver } from './zodResolver'
 import { ActionBar } from '../primitives/Layout'
 
@@ -51,6 +53,8 @@ export interface MasterDetailFormProps<L> {
   onSubmit: (values: Record<string, unknown>, lines: L[], edit: { version: number | undefined }) => unknown | Promise<unknown>
   /** A versioned record's version, as SchemaForm's (useEditVersion). */
   version?: number
+  /** As SchemaForm's. */
+  withheldSince?: WithheldSince
   submitLabel?: string
   /** A second way to submit the same form (e.g. "Confirm and send"). */
   alsoSubmit?: { label: string; onSubmit: (values: Record<string, unknown>, lines: L[], edit: { version: number | undefined }) => unknown | Promise<unknown> }
@@ -73,7 +77,7 @@ export interface MasterDetailFormProps<L> {
  *  Always rendered in a Sheet or a Dialog — a page never carries a form. */
 export function MasterDetailForm<L>({
   schema, fields, defaultValues, lines: spec, preview, onChange, blocked, onSubmit, submitLabel = 'Save', alsoSubmit, onCancel,
-  errorMessages, readOnly, addresses = [], version, done, invalidates, after,
+  errorMessages, readOnly, addresses = [], version, withheldSince, done, invalidates, after,
 }: MasterDetailFormProps<L>) {
   const afterAction = useAfterAction()
   const readAgain = useReadAgain()
@@ -91,12 +95,23 @@ export function MasterDetailForm<L>({
   useReportUnsaved(dirty)
   // The lines as last changed: a header field's change event must not report older ones.
   const latestLines = useRef(lines)
-  const edit = useEditVersion(version, dirty, () => {
+  const theirs = (of: FieldSpec[]) => {
+    const now = toInputs(defaultValues, fields)
+    const was = form.formState.defaultValues
+    return whatChanged([...of.map((f) => ({ label: f.label, before: was?.[f.name], now: now[f.name] })),
+      ...addresses.map((a) => ({ label: a.legend, before: was?.[a.name], now: now[a.name] })),
+      { label: spec.label, before: startLines, now: spec.initial }])
+  }
+  const [error, setError] = useState<unknown>(null)
+  const [again, setAgain] = useState(false)
+  const { dirtyFields } = form.formState
+  const edit = useEditVersion(version, dirty, { editedChanged: () => theirs(editable(fields)), withheldSince, reload: (keepTyped) => {
     const start = toInputs(defaultValues, fields)
+    if (isStale(error)) { setError(null); setAgain(keepTyped) }
+    if (keepTyped) { resetAround(form, start, Object.keys(dirtyFields)); return }  // its lines are as they were: ours stay
     form.reset(start); latestLines.current = spec.initial; setLines(spec.initial); setStartLines(spec.initial)
     onChange?.({ values: start, lines: spec.initial })  // the parent follows: a preview of the lines before is no preview
-  })
-  const [error, setError] = useState<unknown>(null)
+  } })
   const inFlight = useRef(false)
   const values = useWatch({ control: form.control }) as FieldValues
   const state = { values, lines }
@@ -115,6 +130,7 @@ export function MasterDetailForm<L>({
     if (inFlight.current || lineProblems.some(Boolean) || tooFew || waiting) return
     inFlight.current = true
     setError(null)
+    setAgain(false)
     try {
       const saved = await handler(Object.fromEntries(Object.entries(v).map(([k, x]) => [k, emptyToNull(x)])), lines, { version: edit.seen })
       if (done || invalidates || after) await afterAction(saved, { done, invalidates, refreshes: false, after })
@@ -126,18 +142,12 @@ export function MasterDetailForm<L>({
     }
   })
   const submit = (e: FormEvent<HTMLFormElement>) => submitWith(onSubmit)(e)
-  const theirs = () => {
-    const now = toInputs(defaultValues, fields)
-    const was = form.formState.defaultValues
-    return [...fields.map((f) => ({ label: f.label, before: was?.[f.name], now: now[f.name] })),
-      ...addresses.map((a) => ({ label: a.legend, before: was?.[a.name], now: now[a.name] })),
-      { label: spec.label, before: startLines, now: spec.initial }]
-  }
 
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-4"
       onChange={() => onChange?.({ values: form.getValues(), lines: latestLines.current })}>
-      {edit.changedElsewhere && <ChangedElsewhere onReload={edit.takeTheirs} changed={whatChanged(theirs())} />}
+      {edit.changedElsewhere && <ChangedElsewhere onReload={edit.takeTheirs} changed={theirs(fields)} />}
+      {again && !edit.changedElsewhere && <SaveAgain />}
       <SchemaFields form={form} fields={fields} readOnly={readOnly} idPrefix="md" />
       {addresses.map((a) => <AddressFields key={a.name} form={form} name={a.name} legend={a.legend} readOnly={readOnly}
         phoneRequired={a.phoneRequired} />)}
