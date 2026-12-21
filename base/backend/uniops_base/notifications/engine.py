@@ -6,7 +6,10 @@ their people found and the messages written to the history as QUEUED. After the 
 - The company's own addresses share a mail (`send_internal`), at most `addresses_per_mail` of them: many mail servers
   refuse a whole message with hundreds. Every other address gets a mail of its own (`send_external`), so an outsider
   reads neither the staff's addresses nor another company's, and the external switch stops only those. Each mail has
-  its own history row, and fails alone. A person several rules of one event name is told once, by the first of them.
+  its own history row, and fails alone. A person several actions or rules name is told
+  once about a record, by the first of them.
+- Each record walks the rule's steps (steps.py) as it is at the commit; an action it reaches is a mail, and its history
+  row says which step made it. A check that names something gone tells nobody, and the history says so.
 - One commit may touch thousands of records (an import). A rule sends mails of their own for the first `mails_per_commit`
   of them; the rest are told together in ONE closing mail ("and 480 more"), to everyone they concern. The history has
   one row for it, whose `detail` says how many records it stands for and why: one row a record would bury the history
@@ -43,6 +46,7 @@ from uniops_base.notifications.events import (
 )
 from uniops_base.notifications.models import EMAIL, FAILED, NO_RECIPIENT, QUEUED, SENT, SUPPRESSED
 from uniops_base.notifications.recipients import Person, addresses, holders, managers_of, people
+from uniops_base.notifications.steps import ACTION, Flow, externals, flows, stuck
 from uniops_base.outbox import AcceptedThenFailed, NotAccepted
 from uniops_base.uow import Savepoint, on_committed
 
@@ -73,8 +77,8 @@ class _Settle(DomainEvent):
 @dataclass
 class _Tally:
     """What one rule did in this commit."""
-    records: int = 0
-    more: int = 0  # past the cap
+    mails: int = 0
+    more: int = 0  # records past the cap
     to: dict[str, tuple[str | None, str]] = field(default_factory=dict)  # whom the closing mail tells
     closing: dict[tuple[bool, Any], _Message] = field(default_factory=dict)  # by `key`
     nobody: Any = None  # the history row that says the closing mail had nobody to tell
@@ -85,7 +89,8 @@ class _Unit:
     """What one transaction has read and raised."""
     transaction: Any
     rules: dict[str, list[Any]] = field(default_factory=dict)
-    named: dict[int, set[uuid.UUID]] = field(default_factory=dict)  # a rule's users and role holders
+    flows: dict[str, dict[int, Flow]] = field(default_factory=dict)  # by event, then rule
+    named: dict[tuple[int, str], set[uuid.UUID]] = field(default_factory=dict)  # an action's users and role holders
     waiting: list[tuple[NotificationEvent, str, Any, Mapping[str, Any] | None]] = field(default_factory=list)
     settling: bool = False
     seen: set[tuple[str, str]] = field(default_factory=set)  # one record written twice is one event
@@ -194,47 +199,67 @@ class Notifications:
                        items: list[tuple[str, Any, Mapping[str, Any] | None]]) -> list[_Message]:
         """The history rows and the mails of these records: the first of each rule one by one, the rest together."""
         loaded = await self._load(s, ev, [i for i, record, _ in items if record is None])
-        live: list[tuple[str, Any, Mapping[str, Any] | None]] = []
+        ways = await self._flows(s, unit, ev, rules)
+        # (record id, its values, the rule, the actions it reached, whether they still have mails of their own)
+        hits: list[tuple[str, Any, Any, list[dict[str, Any]], bool]] = []
+        pairs: list[tuple[Any, Any, dict[str, Any]]] = []
         broken: list[tuple[str, Exception]] = []
+        lost: dict[int, list[str]] = {}
         for record_id, record, values in items:
             try:
                 if record is None:
                     record = loaded[record_id]
                     if ev.when is not None and not ev.when(record):
                         continue
-                    # the text is needed only while some rule still sends this record a mail of its own
-                    if any(unit.tallies[r.id].records < self.mails_per_commit for r in rules):
-                        values = ev.check_values(ev.values(record))
                     unit.seen.add((ev.key, record_id))
+                mine = []
+                for rule in rules:
+                    path = ways[rule.id].path(record)
+                    if stuck(path):
+                        lost.setdefault(rule.id, []).append(record_id)
+                    elif found := [n for n, _ in path if n["kind"] == ACTION]:
+                        mine.append((rule, found, unit.tallies[rule.id].mails < self.mails_per_commit))
+                # the text is needed only while some rule still sends this record a mail of its own
+                if values is None and any(own for _, _, own in mine):
+                    values = ev.check_values(ev.values(record))
             except Exception as err:  # noqa: BLE001 — this record's alone: the others are still told
                 broken.append((record_id, err))
                 unit.seen.add((ev.key, record_id))
                 continue
-            live.append((record_id, record, values))
-            for r in rules:
-                unit.tallies[r.id].records += 1
-        reached = await self._reached(s, unit, ev, rules, [record for _, record, _ in live])
+            for rule, found, own in mine:
+                unit.tallies[rule.id].mails += len(found)
+                unit.tallies[rule.id].more += not own
+                hits.append((record_id, values, rule, found, own))
+                pairs += [(record, rule, n) for n in found]
+        reached = iter(await self._reached(s, unit, ev, pairs))
         rows: list[tuple[Any, _Message]] = []
-        first = {r.id: unit.tallies[r.id].records - len(live) for r in rules}
-        for n, (record_id, _, values) in enumerate(live):
-            told: set[str] = set()
-            for rule in rules:
-                found = {p.email.lower(): (p.name, p.email) for p in reached[rule.id][n] if p.email}
-                found |= {a.lower(): (None, a) for a in addresses(rule.external) if a.lower() not in found}
-                new = {k: v for k, v in found.items() if k not in told}
+        told: set[str] = set()
+        last: Any = None
+        for record_id, values, rule, found, own in hits:
+            if last != (record_id, id(values)):  # another record: everyone may be told again
+                told, last = set(), (record_id, id(values))
+            for node in found:
+                who = {p.email.lower(): (p.name, p.email) for p in next(reached) if p.email}
+                outside = addresses(externals(rule.external).get(node["id"]))
+                who |= {a.lower(): (None, a) for a in outside if a.lower() not in who}
+                new = {k: v for k, v in who.items() if k not in told}
                 told |= set(new)
-                if first[rule.id] + n >= self.mails_per_commit:
-                    tally = unit.tallies[rule.id]
-                    tally.more += 1
-                    tally.to |= new
+                step = (ways[rule.id].order[node["id"]], node["id"])
+                if not own:
+                    unit.tallies[rule.id].to |= new
                 elif new:
                     rows += self._write(s, ev, rule, record_id, new, subject_line(f"{self.title}: ", ev, values),
                                         message(ev, values), f"You were told by the notification rule “{rule.name}”.",
-                                        url=record_url(self.public_url, ev, record_id))
+                                        url=record_url(self.public_url, ev, record_id), step=step)
                 else:
-                    self._row(s, ev, rule, record_id, status=NO_RECIPIENT,
-                              detail="Everyone was already told by another rule"
-                              if found else "Nobody to tell: no active person with an e-mail address")
+                    self._row(s, ev, rule, record_id, step=step, status=NO_RECIPIENT,
+                              detail="Everyone was already told, by an earlier step or another rule"
+                              if who else "Nobody to tell: no active person with an e-mail address")
+        for rule in rules:
+            if ids := lost.get(rule.id):
+                self._row(s, ev, rule, ids[0] if len(ids) == 1 else None, status=FAILED,
+                          detail=f"A check of this rule names something that is no longer there: {len(ids)} "
+                                 f"record{'s' if len(ids) > 1 else ''} could not be judged, and nobody was told")
         for rule in rules:
             if unit.tallies[rule.id].more:
                 rows += self._close(s, ev, rule, unit.tallies[rule.id])
@@ -283,35 +308,46 @@ class Notifications:
         rows = await s.execute(select(rt.model).where(column.in_([key(i) for i in record_ids])))
         return {str(getattr(r, rt.key_field)): r for r in rows.scalars()}
 
-    async def _reached(self, s: Any, unit: _Unit, ev: NotificationEvent, rules: list[Any],
-                       records: list[Any]) -> dict[int, list[list[Person]]]:
-        """For each rule, the active people it tells about each of these records, by name."""
-        offered = ev.people()
-        sources = {r.id: [x for x in (r.recipients or {}).get("record", []) if x in offered] for r in rules}
-        for r in rules:
-            if r.id not in unit.named:
-                who = r.recipients or {}
-                unit.named[r.id] = ({uuid.UUID(u) for u in who.get("users", [])}
-                                    | await holders(s, who.get("roles", [])))
-        of = {x: [getattr(record, x.removesuffix(MANAGERS)) for record in records]
-              for x in {x for found in sources.values() for x in found}}
-        managers = await managers_of(s, {i for x, ids in of.items() if x.endswith(MANAGERS) for i in ids if i})
+    async def _flows(self, s: Any, unit: _Unit, ev: NotificationEvent, rules: list[Any]) -> dict[int, Flow]:
+        if ev.key not in unit.flows:
+            made, _ = await flows(s, ev.record_type, [r.steps for r in rules])
+            unit.flows[ev.key] = dict(zip([r.id for r in rules], made, strict=True))
+        return unit.flows[ev.key]
 
-        def ids(rule: Any, n: int) -> set[uuid.UUID]:
-            out = set(unit.named[rule.id])
-            for x in sources[rule.id]:
-                if (who := of[x][n]) is not None:
-                    out |= managers.get(who, set()) if x.endswith(MANAGERS) else {who}
-            return out
-        found = {r.id: [ids(r, n) for n in range(len(records))] for r in rules}
-        known = await people(s, {i for each in found.values() for x in each for i in x})
-        return {k: [sorted((known[i] for i in x if i in known and known[i].active), key=lambda p: (p.name, p.user_id))
-                    for x in each] for k, each in found.items()}
+    async def reached(self, s: Any, ev: NotificationEvent, pairs: list[tuple[Any, Any, dict[str, Any]]]) \
+            -> list[list[Person]]:
+        """Whom these actions would tell, outside any commit ("Try this rule")."""
+        return await self._reached(s, _Unit(None), ev, pairs)
+
+    async def _reached(self, s: Any, unit: _Unit, ev: NotificationEvent,
+                       pairs: list[tuple[Any, Any, dict[str, Any]]]) -> list[list[Person]]:
+        """For each (record, rule, action): the active people it tells, by name. The same number of queries however
+        many there are."""
+        offered = ev.people()
+
+        def sources(node: dict[str, Any]) -> list[str]:
+            return [x for x in node["config"].get("record", []) if x in offered]
+        for _, rule, node in pairs:
+            if (key := (rule.id, node["id"])) not in unit.named:
+                unit.named[key] = ({uuid.UUID(u) for u in node["config"].get("users", [])}
+                                   | await holders(s, node["config"].get("roles", [])))
+        managers = await managers_of(s, {i for record, _, node in pairs for x in sources(node) if x.endswith(MANAGERS)
+                                         for i in [getattr(record, x.removesuffix(MANAGERS))] if i is not None})
+        found: list[set[uuid.UUID]] = []
+        for record, rule, node in pairs:
+            ids = set(unit.named[(rule.id, node["id"])])
+            for x in sources(node):
+                if (who := getattr(record, x.removesuffix(MANAGERS))) is not None:
+                    ids |= managers.get(who, set()) if x.endswith(MANAGERS) else {who}
+            found.append(ids)
+        known = await people(s, {i for ids in found for i in ids})
+        return [sorted((known[i] for i in ids if i in known and known[i].active), key=lambda p: (p.name, p.user_id))
+                for ids in found]
 
     def _write(self, s: Any, ev: NotificationEvent, rule: Any, record_id: str | None,
                to: Mapping[str, tuple[str | None, str]], subject: str, paragraphs: list[str], footer: str, *,
                url: str | None = None, link: str | None = None, note: str | None = None,
-               test: bool = False) -> list[tuple[Any, _Message]]:
+               step: tuple[int, str] | None = None, test: bool = False) -> list[tuple[Any, _Message]]:
         """The history rows of one rule's mails, and the mails (which address goes in which: the module's head).
         The caller flushes, then gives each mail its row's id."""
         text, html = bodies(paragraphs, url, link or f"Open in {self.title}", footer)
@@ -323,16 +359,18 @@ class Notifications:
         mails += [((False, k), [v], None) for k, v in to.items() if not is_internal([v[1]], domains)]
         for key, part, which in mails:
             said = ". ".join(x for x in (note, which) if x) or None
-            row = self._row(s, ev, rule, record_id, status=QUEUED, subject=subject, test=test, detail=said,
+            row = self._row(s, ev, rule, record_id, step=step, status=QUEUED, subject=subject, test=test, detail=said,
                             people=", ".join(n for n, _ in part if n) or None,
                             external=", ".join(a for n, a in part if not n) or None)
             out.append((row, _Message(row, ExternalEmail(to=tuple(a for _, a in part), subject=subject, body_text=text,
                                                          body_html=html), key[0], key, said)))
         return out
 
-    def _row(self, s: Any, ev: NotificationEvent, rule: Any, record_id: str | None, **values: Any) -> Any:
+    def _row(self, s: Any, ev: NotificationEvent, rule: Any, record_id: str | None, *, step: tuple[int, str] | None = None,
+             **values: Any) -> Any:
         row = self.record_model(event=ev.key, rule_id=rule.id if rule else None, rule_name=rule.name if rule else None,
-                                channel=EMAIL, record_type=ev.record_type.key, record_id=record_id, **values)
+                                channel=EMAIL, record_type=ev.record_type.key, record_id=record_id,
+                                step=step[0] if step else None, step_id=step[1] if step else None, **values)
         s.add(row)
         return row
 

@@ -20,6 +20,19 @@ VMS), and it does not copy a weakness.
   saying how many records it stands for and why; a row each would bury the history under the import and repeat one
   sentence. The queries do not grow with the records (read 1,000 at a time).
 - **A mail does not know field access**: an event's body names no field a role may be denied (events.py).
+- **Steps instead of a scope and one list of people** (`steps.py`; the shape is components.md §8's): checks with a Then
+  and an Otherwise, and actions one after the other; at most 30 steps and 6 checks deep. The criteria are P1.2's, on the
+  record as committed; of the variables only Today, since nobody is asking. A person two steps reach is told once, and
+  the limit of 20 mails is the rule's, whichever way its records go. Each history row says which step made it.
+- **External addresses are never in the steps' JSON**: they stay in the rule's own masked text column, a line for each
+  step. Every read puts them back masked. A mask sent back gives the address it stands for only when there is no doubt
+  which one (two can look the same); else the person types it again.
+- **A refused rule names each step and what is wrong with it** (`details.problems: [{node, problem, path?}]`), never an
+  address as typed: refusals are logged.
+- **Try this rule** (`GET /{id}/try?record=`): the way a real record would go now, the lines that decided, and who would
+  be told, by name. It sends and writes nothing, and only knows records the person asking may read. It does show a rule
+  manager whether a record matches a check, so a check may only name fields that person may see.
+- **A mail does not quote the rule's criteria**: they hold values of the record that its reader may be denied.
 
 ## 1. What Sales and VMS have (read from git only)
 

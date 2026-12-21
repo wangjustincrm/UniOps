@@ -1,8 +1,9 @@
 """Sensitive fields (personal data a page shows but should not hand out whole): masked in every answer, shown whole
 only by a reveal (the "eye") to whom holds the model's reveal permission, and never stored masked.
 
-A model declares them once (`declare(Model, {path: kind}, reveal=permission)`); a path is a column ("email") or a key
-inside a JSON column ("ship_to.phone"). From that one declaration:
+A model declares them once (`declare(Model, {path: kind}, reveal=permission)`); a path is a column ("email"), a key
+inside a JSON column ("ship_to.phone"), or that key at any depth of one ("steps.**.external": masked wherever it is
+sent or logged; it has no single value, so it is not itself revealed or restored). From that one declaration:
 - a read schema of the model (`MaskedRead`, `masks = Model`) answers every request with the paths masked: JSON
   serialization only, so server code (`model_dump()`, the ORM row) always has the real value;
 - an audit trail's before / after of the model's table is masked by the same paths (`mask_change`), old rows too;
@@ -56,7 +57,7 @@ _BY_TABLE: dict[str, type] = {}
 
 def declare(model: type, paths: Mapping[str, str], *, reveal: str) -> None:
     """The model's sensitive paths and the permission that reveals them (its readers may see the masks)."""
-    bad = {p: k for p, k in paths.items() if k not in KINDS or not p or p.count(".") > 1}
+    bad = {p: k for p, k in paths.items() if k not in KINDS or not p or p.replace(".**.", ".").count(".") > 1}
     if bad:
         raise TypeError(f"{model.__name__}: sensitive paths {bad}: a column or column.key, of kind {KINDS}")
     columns = set(model.__table__.columns.keys())
@@ -147,6 +148,13 @@ def _get(data: Any, path: str) -> Any:
     return top.get(key) if isinstance(top, Mapping) else None
 
 
+def _mask_deep(value: Any, key: str, kind: str) -> Any:
+    if isinstance(value, dict):
+        return {k: mask(kind, v) if k == key and not isinstance(v, (dict, list)) else _mask_deep(v, key, kind)
+                for k, v in value.items()}
+    return [_mask_deep(v, key, kind) for v in value] if isinstance(value, list) else value
+
+
 def mask_paths(data: dict[str, Any], paths: Mapping[str, str]) -> dict[str, Any]:
     """A copy of `data` (a row as JSON, or an audit side) with each path present masked."""
     if not paths or not isinstance(data, dict):
@@ -158,6 +166,8 @@ def mask_paths(data: dict[str, Any], paths: Mapping[str, str]) -> dict[str, Any]
             continue
         if not key:
             out[head] = mask(kind, out[head])
+        elif key.startswith("**."):
+            out[head] = _mask_deep(out[head], key[3:], kind)
         elif isinstance(out[head], dict) and key in out[head]:
             out[head] = {**out[head], key: mask(kind, out[head][key])}
     return out
@@ -206,7 +216,7 @@ def reveal_value(entity: Any, path: str) -> Any:
 
 
 def meta_of(model: type | None) -> list[dict[str, str]]:
-    return [{"path": p, "kind": k} for p, k in sensitive_of(model).items()]
+    return [{"path": p, "kind": k} for p, k in sensitive_of(model).items() if "**" not in p]
 
 
 # ── writes ───────────────────────────────────────────────────────────────────

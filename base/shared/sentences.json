@@ -80,16 +80,15 @@
      "sentence": "Finance can settle an invoice while it is Sent; the customer gets a receipt."}
   ],
   "notifications": [
-    {"name": "everyone, one person", "fields": "visit", "parts": {"happens": "a visit is confirmed", "tell": ["Dana Clarke"]},
-     "sentence": "When a visit is confirmed, e-mail Dana Clarke."},
-    {"name": "with criteria, two kinds of people", "fields": "visit",
-     "parts": {"happens": "a visit is confirmed", "many": "visits", "criteria": {"field": "zone_id", "op": "under", "value": 7},
-               "tell": ["everyone with the role Security", "the record's host's managers"]},
-     "sentence": "When a visit is confirmed, for visits where Zone is under North, e-mail everyone with the role Security and the record's host's managers."},
-    {"name": "three", "fields": "visit", "parts": {"happens": "a visit is confirmed", "tell": ["Ann", "Bo", "2 external addresses"]},
-     "sentence": "When a visit is confirmed, e-mail Ann, Bo and 2 external addresses."},
-    {"name": "nobody yet", "fields": "visit", "parts": {"happens": "a visit is confirmed", "tell": []},
-     "sentence": "When a visit is confirmed, e-mail nobody."}
+    {"name": "one action", "fields": "visit", "parts": {"happens": "a visit is confirmed", "steps": {"does": "e-mail Dana Clarke", "next": null}}, "sentence": "When a visit is confirmed, e-mail Dana Clarke."},
+    {"name": "two actions", "fields": "visit", "parts": {"happens": "a visit is confirmed", "steps": {"does": "e-mail Ann", "next": {"does": "e-mail Bo", "next": null}}}, "sentence": "When a visit is confirmed, e-mail Ann, then e-mail Bo."},
+    {"name": "no step yet", "fields": "visit", "parts": {"happens": "a visit is confirmed", "steps": null}, "sentence": "When a visit is confirmed, nothing happens."},
+    {"name": "a check", "fields": "visit", "parts": {"happens": "a visit is confirmed", "steps": {"criteria": {"field": "zone_id", "op": "under", "value": 7}, "then": {"does": "e-mail Ann", "next": null}, "otherwise": null}}, "sentence": "When a visit is confirmed: if Zone is under North, e-mail Ann."},
+    {"name": "both ways", "fields": "visit", "parts": {"happens": "a visit is confirmed", "steps": {"criteria": {"field": "zone_id", "op": "under", "value": 7}, "then": {"does": "e-mail Ann", "next": null}, "otherwise": {"does": "e-mail Bo", "next": null}}}, "sentence": "When a visit is confirmed: if Zone is under North, e-mail Ann; otherwise, e-mail Bo."},
+    {"name": "otherwise, a check", "fields": "visit", "parts": {"happens": "a visit is confirmed", "steps": {"criteria": {"field": "zone_id", "op": "under", "value": 7}, "then": {"does": "e-mail Ann", "next": null}, "otherwise": {"criteria": {"field": "zone_id", "op": "eq", "value": 7}, "then": {"does": "e-mail Bo", "next": null}, "otherwise": null}}}, "sentence": "When a visit is confirmed: if Zone is under North, e-mail Ann; otherwise, if Zone is North, e-mail Bo."},
+    {"name": "a check under Then stands in brackets", "fields": "visit", "parts": {"happens": "a visit is confirmed", "steps": {"criteria": {"field": "zone_id", "op": "under", "value": 7}, "then": {"criteria": {"field": "zone_id", "op": "eq", "value": 7}, "then": {"does": "e-mail Ann", "next": null}, "otherwise": {"does": "e-mail Bo", "next": null}}, "otherwise": {"does": "e-mail Cy", "next": null}}}, "sentence": "When a visit is confirmed: if Zone is under North, (if Zone is North, e-mail Ann; otherwise, e-mail Bo); otherwise, e-mail Cy."},
+    {"name": "an action, then a check, under Then", "fields": "visit", "parts": {"happens": "a visit is confirmed", "steps": {"criteria": {"field": "zone_id", "op": "under", "value": 7}, "then": {"does": "e-mail Ann", "next": {"criteria": {"field": "zone_id", "op": "eq", "value": 7}, "then": {"does": "e-mail Bo", "next": null}, "otherwise": null}}, "otherwise": null}}, "sentence": "When a visit is confirmed: if Zone is under North, (e-mail Ann, then if Zone is North, e-mail Bo)."},
+    {"name": "nothing under Then", "fields": "visit", "parts": {"happens": "a visit is confirmed", "steps": {"criteria": {"field": "zone_id", "op": "under", "value": 7}, "then": null, "otherwise": {"does": "e-mail Bo", "next": null}}}, "sentence": "When a visit is confirmed: if Zone is under North, nothing happens; otherwise, e-mail Bo."}
   ],
   "notes": [
     {"op": "gte", "kind": "date", "note": "The day itself counts."},

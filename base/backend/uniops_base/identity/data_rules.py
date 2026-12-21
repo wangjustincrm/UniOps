@@ -649,28 +649,35 @@ class DataRuleService(Service):
                                      .order_by(User.display_name).limit(MAX_CHOICES))).all()
         return [{"value": str(u), "label": n} for u, n in rows]
 
+    async def describe_fields(self, rt: RecordType, people: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The type's rule fields as the criteria editor reads them, but those hidden for this person (P1.4 §4.9).
+        `people`: the caller's list, read once however many types ask for it."""
+        fields = []
+        unseen = unseen_fields(self.s, rt)
+        for name, rf in fields_of(rt).items():
+            if name in unseen:
+                continue
+            choices: list[dict[str, Any]] = [{"value": c, "label": lbl} for c, lbl in rf.choices]
+            if rf.kind == "tree":
+                choices = await self._tree_choices(rt, rf)
+            elif rf.kind == "person":
+                if not people:
+                    people += await self._people()
+                choices = list(people)
+            fields.append({"name": name, "label": rf.label, "kind": rf.kind, "tree": rf.tree, "role": rf.role,
+                           "through": rf.through.target if rf.through else None,
+                           "currency": rf.currency, "help": rf.help,
+                           "ops": sorted(rf.ops), "choices": choices,
+                           "variables": [{"name": v.name, "label": v.label, "many": v.many, "ops": sorted(v.ops)}
+                                         for v in variables_for(rf)]})
+        return fields
+
     @requires(DATA_RULES_READ)
     async def types(self) -> list[dict[str, Any]]:
         out = []
-        people: list[dict[str, Any]] | None = None
+        people: list[dict[str, Any]] = []
         for key, rt in sorted(rule_types().items()):
-            fields = []
-            unseen = unseen_fields(self.s, rt)  # P1.4 §4.9: the builder does not offer a field hidden for you
-            for name, rf in fields_of(rt).items():
-                if name in unseen:
-                    continue
-                choices: list[dict[str, Any]] = [{"value": c, "label": lbl} for c, lbl in rf.choices]
-                if rf.kind == "tree":
-                    choices = await self._tree_choices(rt, rf)
-                elif rf.kind == "person":
-                    people = people if people is not None else await self._people()
-                    choices = people
-                fields.append({"name": name, "label": rf.label, "kind": rf.kind, "tree": rf.tree, "role": rf.role,
-                               "through": rf.through.target if rf.through else None,
-                               "currency": rf.currency, "help": rf.help,
-                               "ops": sorted(rf.ops), "choices": choices,
-                               "variables": [{"name": v.name, "label": v.label, "many": v.many, "ops": sorted(v.ops)}
-                                             for v in variables_for(rf)]})
+            fields = await self.describe_fields(rt, people)
             out.append({"key": key, "label": rt.label, "module": key.split(".")[0],
                         "actions": [{"action": a, "key": action_key(rt, a), "key_label": self._label(action_key(rt, a)),
                                      "live": True} for a in ACTIONS]

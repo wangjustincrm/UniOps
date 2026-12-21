@@ -28,13 +28,10 @@ export interface RuleParts {
 export interface NotificationParts {
   /** What happens, in words: "a contact is deactivated". */
   happens: string
-  /** The records, plural, lower case (with `criteria`). */
-  many?: string
-  /** Which records (none: every one). */
-  criteria?: RuleNode | null
-  /** Who is told, in words (none: "nobody"). */
-  tell: string[]
+  steps: SaidStep | null
 }
+/** A step as the words need it: a check, or what an action does ("e-mail Ann"). */
+export type SaidStep = { criteria: RuleNode; then: SaidStep | null; otherwise: SaidStep | null } | { does: string; next: SaidStep | null }
 
 /** At most this many holders are named, then "and N more" (the full list is in the detail panel). */
 export const MORE_AFTER = 2
@@ -51,11 +48,25 @@ export function holders(who: string[] = [], system = false): string {
 
 const and = (items: string[]) => (items.length <= 2 ? items.join(' and ') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`)
 
+const hasCheck = (n: SaidStep | null): boolean => n !== null && ('criteria' in n || hasCheck(n.next))
+
+/** Steps in words, every branch said (the server's steps_words). What is under Then stands in brackets when it holds a
+ *  check of its own, so an "otherwise" is never read as another check's. */
+export function stepsWords(n: SaidStep | null, fields: RuleFieldInfo[] = []): string {
+  if (!n) return 'nothing happens'
+  if (!('criteria' in n)) return n.does + (n.next ? `, then ${stepsWords(n.next, fields)}` : '')
+  const then = stepsWords(n.then, fields)
+  return `if ${describe(n.criteria, fields)}, ${hasCheck(n.then) ? `(${then})` : then}`
+    + (n.otherwise ? `; otherwise, ${stepsWords(n.otherwise, fields)}` : '')
+}
+
 /** One sentence for a notification rule (the server's notification_sentence). */
 export function notificationSentence(p: NotificationParts, fields: RuleFieldInfo[] = []): string {
-  const which = p.criteria != null ? `, for ${p.many} where ${describe(p.criteria, fields)}` : ''
-  return `When ${p.happens}${which}, e-mail ${and(p.tell.length ? p.tell : ['nobody'])}.`
+  return `When ${p.happens}${p.steps && 'criteria' in p.steps ? ':' : ','} ${stepsWords(p.steps, fields)}.`
 }
+
+/** What an e-mail action does; nobody named: "e-mail nobody". */
+export const emailWords = (tell: string[]): string => `e-mail ${and(tell.length ? tell : ['nobody'])}`
 
 /** One sentence for a rule (the server's rule_sentence). */
 export function ruleSentence(p: RuleParts, fields: RuleFieldInfo[] = []): string {

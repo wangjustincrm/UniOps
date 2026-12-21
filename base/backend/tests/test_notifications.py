@@ -81,6 +81,10 @@ ASKED = NotificationEvent(
     key="led.ledger.asked", label="Question asked", happens="someone asks about a ledger", model=Ledger, kind="action",
     variables=(Variable("question", "Question"),), subject="A question", body="{question}")
 
+OPENED = NotificationEvent(  # about a record type no data rule covers: its read key alone decides who sees one
+    key="led.account.opened", label="Account opened", happens="an account is opened", model=dr.LedgerAccount,
+    variables=(), subject="An account", body="Opened")
+
 
 @dataclass(frozen=True, kw_only=True)
 class Later(DomainEvent):
@@ -110,7 +114,7 @@ def build(email: FakeEmail, switches: Switches) -> BaseApp:
                   grants=dr.identity.grants, network=dr.NETWORK, environ={},
                   modules=[dr.identity.MODULE,
                            ModuleDef(name="led", permissions=dr.Keys(), services=(dr.LedgerService,),
-                                     notification_events=(CLOSED, MADE, ASKED)),
+                                     notification_events=(CLOSED, MADE, ASKED, OPENED)),
                            audit_log_module(log_model=NtLog, action_model=NtAction, change_model=dr.AuditRow),
                            notifications_module(rule_model=RuleRow, record_model=HistoryRow, email=gate,
                                                 internal_domains=lambda: switches.internal_email_domains,
@@ -164,11 +168,24 @@ async def settle(a) -> None:
         await asyncio.sleep(0)
 
 
-async def rule(http, app, **kw) -> dict:
-    body = {"event": CLOSED.key, "name": "Closed", **kw}
-    body["users"] = [str(app.users[u]) for u in kw.get("users", [])]
-    body["roles"] = [app.roles[r] for r in kw.get("roles", [])]
-    r = await http.post(RULES, json=body, headers=who("ava"))
+def mail(app, id: str = "s1", *, users=(), roles=(), record=(), external=None, next=None) -> dict:
+    """One e-mail step; people and roles by their login and key."""
+    return {"id": id, "kind": "action", "action": "email", "next": next, "config": {
+        "users": [str(app.users.get(u, u)) for u in users], "roles": [app.roles[r] for r in roles],
+        "record": list(record), "external": external}}
+
+
+def check(id: str, criteria, then=None, otherwise=None) -> dict:
+    return {"id": id, "kind": "check", "criteria": criteria, "then": then, "otherwise": otherwise}
+
+
+def eq(field: str, value) -> dict:
+    return {"field": field, "op": "eq", "value": value}
+
+
+async def rule(http, app, *, event: str = CLOSED.key, name: str = "Closed", steps: dict | None = None, **kw) -> dict:
+    r = await http.post(RULES, json={"event": event, "name": name, "steps": steps or mail(app, **kw)},
+                        headers=who("ava"))
     assert r.status_code == 201, r.text
     return r.json()
 
@@ -179,7 +196,7 @@ async def put(http, url: str, body: dict, login: str = "ava"):
     return await http.put(url, params={"version": version}, json=body, headers=who(login))
 
 
-async def close(app, name: str = "Toronto rent", *, status: str = "done", commit: bool = True, by: str = "ava") -> None:
+async def close(app, name: str | None = "Toronto rent", *, status: str = "done", commit: bool = True, by: str = "ava") -> None:
     async with app.uow_factory(Actor(app.users[by], by)) as uow:
         with dr.df.integrity(uow.session, "the test writes any row"):
             row = await uow.session.get(Ledger, app.ids[name])
@@ -429,7 +446,7 @@ async def test_one_person_in_two_rules_is_told_once(app, http):
     assert to(app) == [("ray@co.example", "wes@co.example"), ("tom@co.example",)]
     last = (await history(app))[-1]
     assert (last.rule_name, last.status, last.detail) == ("Third", "NO_RECIPIENT",
-                                                          "Everyone was already told by another rule")
+                                                          "Everyone was already told, by an earlier step or another rule")
 
 
 async def test_a_retired_rule_tells_nobody(app, http):
@@ -691,6 +708,7 @@ async def test_each_key_opens_its_own_part_only(app, http):
     one = f"{RULES}/{r['id']}"
     calls = {RULES_READ: [("GET", RULES), ("GET", one), ("GET", f"{RULES}/options"), ("GET", f"{one}/audit")],
              RULES_MANAGE: [("GET", f"{RULES}/people?q=ray"), ("POST", f"{one}/test"),
+                            ("GET", f"{one}/try?record={app.ids['Ottawa']}"),
                             ("GET", f"{one}/reveal?field=external"), ("PUT", one), ("POST", f"{one}/deactivate")],
              HISTORY_READ: [("GET", f"{P}/notifications")]}
     await give(app, "ray", RULES_READ)
@@ -718,17 +736,17 @@ async def test_an_external_address_is_masked_until_revealed_everywhere(app, http
     assert "lab@out" not in str(seen) and "l•••@o•••.example" in str(seen[1]) and "l•••@o•••.example" in str(seen[4])
     assert "1 external address" in r["sentence"]
     got = await http.get(f"{one}/reveal", params={"field": "external"}, headers=who("ava"))
-    assert got.json()["value"] == "lab@out.example"
+    assert got.json()["value"] == "s1: lab@out.example"
     # sent back as it was read, it stays; a mask that is not its own is refused
-    kept = await put(http, one, {"external": "l•••@o•••.example, new@out.example"})
+    kept = await put(http, one, {"steps": mail(app, external="l•••@o•••.example, new@out.example")})
     assert kept.status_code == 200, kept.text
     assert (await http.get(f"{one}/reveal", params={"field": "external"}, headers=who("ava"))).json()["value"] \
-        == "lab@out.example, new@out.example"
-    bad = await put(http, one, {"external": "z•••@z•••.example"})
-    assert bad.status_code == 422 and dr.code(bad) == "sensitive.masked_value"
-    bad = await http.post(RULES, json={"event": CLOSED.key, "name": "x", "external": "z•••@z•••.example"},
-                          headers=who("ava"))
-    assert bad.status_code == 422 and dr.code(bad) == "sensitive.masked_value"
+        == "s1: lab@out.example, new@out.example"
+    unknown = mail(app, external="z•••@z•••.example")
+    said = [{"node": "s1", "problem": "number 1 of the external addresses is hidden: type it again"}]
+    for bad in (await put(http, one, {"steps": unknown}),
+                await http.post(RULES, json={"event": CLOSED.key, "name": "x", "steps": unknown}, headers=who("ava"))):
+        assert (bad.status_code, problems(bad)) == (422, said)
 
 
 async def test_the_request_log_never_holds_an_external_address(app, http, caplog):
@@ -736,11 +754,12 @@ async def test_the_request_log_never_holds_an_external_address(app, http, caplog
     use_store(SqlAuditingStore(app.session_factory, NtLog, NtAction))
     r = await rule(http, app, users=["ray"], external="lab@out.example")
     one = f"{RULES}/{r['id']}"
-    await put(http, one, {"external": "lab@out.example, second@out.example"})
+    await put(http, one, {"steps": mail(app, external="lab@out.example, second@out.example")})
     for wrong in ("bad@out.example#x", "z•••@z•••.example, third@out.example"):
-        assert (await http.post(RULES, json={"event": CLOSED.key, "name": "x", "external": wrong},
+        steps = mail(app, external=wrong)
+        assert (await http.post(RULES, json={"event": CLOSED.key, "name": "x", "steps": steps},
                                 headers=who("ava"))).status_code == 422
-        assert (await put(http, one, {"external": wrong})).status_code == 422
+        assert (await put(http, one, {"steps": steps})).status_code == 422
     await http.get(f"{one}/reveal", params={"field": "external"}, headers=who("ava"))
     await close(app)
     async with app.session_factory() as s:
@@ -751,8 +770,9 @@ async def test_the_request_log_never_holds_an_external_address(app, http, caplog
     assert len(logs) >= 6 and any("reveal" in a for a in actions)  # admit: the log is on
     # a body is kept with an action that has one (none of these today): whichever does is masked by the rule's model
     from uniops_base.sensitive import mask_parameters
-    assert mask_parameters("NotificationRuleService", {"name": "x", "external": "lab@out.example"}) == {
-        "name": "x", "external": "l•••@o•••.example"}
+    sent = {"name": "x", "steps": check("c", eq("name", "x"), None, mail(app, external="lab@out.example"))}
+    got = mask_parameters("NotificationRuleService", sent)
+    assert got == {"name": "x", "steps": check("c", eq("name", "x"), None, mail(app, external="l•••@o•••.example"))}
     for name in ("lab@", "second@", "bad@", "third@"):
         assert name not in "\n".join([*logs, *actions]), name
         assert name not in caplog.text, name
@@ -765,24 +785,259 @@ async def test_what_a_rule_may_name(app, http):
         await uow.session.execute(sa.update(Role).where(Role.key == "unrelated").values(active=False))
         await uow.commit()
     base = {"event": CLOSED.key, "name": "x"}
-    for body, code in (({}, "no_recipients"), ({"event": "led.none", "external": "a@b.ca"}, "unknown_event"),
-                       ({"channel": "TASK", "external": "a@b.ca"}, "channel"),
-                       ({"users": [str(app.users["tom"])]}, "unknown_user"), ({"users": [str(uuid.uuid4())]}, "unknown_user"),
-                       ({"users": [str(app.users["nia"])]}, "no_address"),
-                       ({"roles": [app.roles["unrelated"]]}, "unknown_role"), ({"record": ["name"]}, "unknown_person"),
-                       ({"external": "a@b.ca, x@evil.example#@co.example"}, "bad_address"),
-                       ({"external": " ".join(f"a{i}@b.ca" for i in range(21))}, "too_many_addresses")):
-        r = await http.post(RULES, json={**base, **body}, headers=who("ava"))
-        assert (r.status_code, dr.code(r)) == (422, f"notification.{code}"), (body, r.text)
-    ok = await http.post(RULES, json={**base, "external": "a@b.ca", "record": ["owner_id"]}, headers=who("ava"))
-    assert ok.status_code == 201, ok.text
-    one = f"{RULES}/{ok.json()['id']}"
-    r = await put(http, one, {"external": None, "record": []})  # nobody left
-    assert (r.status_code, dr.code(r)) == (422, "notification.no_recipients")
-    r = await put(http, one, {"external": None, "users": [str(app.users["ray"])]})
+    r = await http.post(RULES, json={**base, "event": "led.none", "steps": mail(app, external="a@b.ca")},
+                        headers=who("ava"))
+    assert (r.status_code, dr.code(r)) == (422, "notification.unknown_event")
+    for kw, why in (({}, "say who is told"), ({"users": ["tom"]}, "Tom Toronto is not an active user"),
+                    ({"users": [uuid.uuid4()]}, "one of the people is not an active user"),
+                    ({"users": ["nia"]}, "Nia Nobody has no e-mail address"), ({"users": ["not an id"]}, "users.0"),
+                    ({"roles": ["unrelated"]}, "retired"), ({"record": ["name"]}, "offers no name"),
+                    ({"external": "a@b.ca, x@evil.example#@co.example"}, "2"),
+                    ({"external": " ".join(f"a{i}@b.ca" for i in range(21))}, "20")):
+        r = await http.post(RULES, json={**base, "steps": mail(app, **kw)}, headers=who("ava"))
+        assert (r.status_code, dr.code(r)) == (422, "notification.steps"), (kw, r.text)
+        assert [x["node"] for x in problems(r)] == ["s1"] and why in problems(r)[0]["problem"], (kw, r.text)
+        assert "evil" not in r.text and "a1@b.ca" not in r.text
+    ok = await rule(http, app, external="a@b.ca", record=["owner_id"])  # admit
+    one = f"{RULES}/{ok['id']}"
+    assert dr.code(await put(http, one, {"steps": mail(app)})) == "notification.steps"  # nobody left
+    r = await put(http, one, {"steps": mail(app, users=["ray"], record=["owner_id"])})
     assert r.status_code == 200 and [x["label"] for x in r.json()["recipients"]] == ["Ray Reader", "Owner"]
     stale = await http.put(one, params={"version": 1}, json={"name": "y"}, headers=who("ava"))
     assert dr.code(stale) == "entity.stale"
+
+
+# ── steps ────────────────────────────────────────────────────────────────────
+def problems(r) -> list[dict]:
+    return r.json()["error"]["details"]["problems"]
+
+
+async def test_what_the_steps_may_be_each_problem_with_its_card(app, http):
+    """Every refusal names the step; the last loop admits the largest that fits."""
+    ray = mail(app, "m", users=["ray"])
+
+    def deep(n: int, last: dict) -> dict:
+        for i in range(n):
+            last = check(f"c{i}", eq("name", "x"), last)
+        return last
+
+    def chain(n: int) -> dict | None:
+        last = None
+        for i in range(n):
+            last = mail(app, f"a{i}", users=["ray"], next=last)
+        return last
+    ok = eq("name", "x")
+    for steps, node, why in (
+            (check("c1", {"all": []}, ray), "c1", "no criteria yet"), (check("c1", None, ray), "c1", "no criteria yet"),
+            (check("c1", {"any": [ok, {"all": []}]}, ray), "c1", ""),
+            (check("c1", eq("nope", 1), ray), "c1", "nope"), (check("c1", eq("status", "gone"), ray), "c1", ""),
+            (check("c1", {"field": "owner_id", "op": "eq", "value": {"var": "me.user_id"}}, ray), "c1", "nobody is asking"),
+            (check("c1", ok), "c1", "nothing is ever done"),
+            (check("m", ok, ray), "m", "two steps have this id"),
+            ({**ray, "action": "sms"}, "m", "an action is one of: E-mail"), ({**ray, "action": ["x"]}, "m", "one of"),
+            ({**ray, "loud": 1}, "m", "no loud"), ({**ray, "config": {"users": [], "cc": "x"}}, "m", "cc"),
+            ({**ray, "next": {"id": "z", "kind": "wait"}}, "m", "a check or an action"),
+            ({**ray, "id": "1 bad"}, None, "id is a letter"), ({**ray, "id": "s1: a"}, None, "id is a letter"),
+            (deep(7, ray), "c0", "at most 6 checks"), (chain(31), None, "at most 30 steps")):
+        r = await http.post(RULES, json={"event": CLOSED.key, "name": "x", "steps": steps}, headers=who("ava"))
+        assert (r.status_code, dr.code(r)) == (422, "notification.steps"), (why, r.text)
+        assert any(x["node"] == node and why in x["problem"] for x in problems(r)), (why, r.text)
+    for steps in (deep(6, ray), chain(30), check("c1", {"field": "due", "op": "lte", "value": {"var": "today"}}, ray)):
+        assert (await rule(http, app, steps=steps))["steps"]
+    # two cards at once, in words that number them
+    r = await http.post(RULES, json={"event": CLOSED.key, "name": "x",
+                                     "steps": check("c1", ok, mail(app, "a"), check("c2", {"all": []}, ray))},
+                        headers=who("ava"))
+    assert [x["node"] for x in problems(r)] == ["c2", "a"]
+    assert "step 3: say what to check" in r.json()["error"]["message"] and "step 2: say who" in r.json()["error"]["message"]
+
+
+async def test_a_record_goes_one_way_and_the_history_names_the_step(app, http):
+    r = await rule(http, app, steps=check(
+        "big", {"field": "account.region", "op": "eq", "value": "Ontario"},
+        mail(app, "on", users=["ray"], next=mail(app, "too", users=["ray", "wes"], external="lab@out.example")),
+        check("mine", eq("owner_id", str(app.users["dan"])), mail(app, "own", users=["tom"]))))
+    assert r["sentence"] == (
+        "When a ledger is closed: if Account › Region is \"Ontario\", e-mail Ray Reader, then e-mail Ray Reader, Wes Writer "
+        "and 1 external address; otherwise, if Owner is Dan Direct, e-mail Tom Toronto.")
+    await close(app)  # Ontario: Then; Ray is told once
+    assert to(app) == [("ray@co.example",), ("wes@co.example",), ("lab@out.example",)]
+    assert [(h.step, h.step_id) for h in await history(app)] == [(2, "on"), (3, "too"), (3, "too")]
+    await close(app, None)  # Dan's, in no region
+    await close(app, "East one")  # Quebec, nobody's: no way leads to an action
+    assert to(app)[3:] == [("tom@co.example",)]
+    assert [(h.step, h.people) for h in (await history(app))[3:]] == [(5, "Tom Toronto")]
+    shown = (await http.get(f"{P}/notifications", headers=who("ava"))).json()["items"]
+    assert sorted(x["step"] for x in shown) == [2, 3, 3, 5]
+
+
+async def test_the_check_is_made_on_the_record_as_committed(app, http):
+    await rule(http, app, steps=check("c", eq("name", "Now"), mail(app, "yes", users=["ray"]),
+                                      mail(app, "no", users=["tom"])))
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        row = await uow.session.get(Ledger, app.ids["Toronto rent"])
+        row.status = "done"
+        await uow.session.flush()
+        row.name = "Now"  # a later write of the same commit
+        await uow.commit()
+    await settle(app)
+    assert to(app) == [("ray@co.example",)]
+
+
+async def test_a_check_that_names_something_gone_tells_nobody_and_says_so(app, http):
+    good = await rule(http, app, name="Good", users=["wes"])
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        uow.session.add(RuleRow(event=CLOSED.key, name="Old", steps=check(
+            "c", eq("retired_field", 1), None, mail(app, "m", users=["ray"]))))
+        await uow.commit()
+    await close(app)
+    assert to(app) == [("wes@co.example",)] and good
+    [bad] = [h for h in await history(app) if h.rule_name == "Old"]
+    assert bad.status == "FAILED" and "no longer there" in bad.detail
+    old = next(x for x in (await http.get(RULES, headers=who("ava"))).json()["items"] if x["name"] == "Old")
+    r = (await http.get(f"{RULES}/{old['id']}/try", params={"record": app.ids["Ottawa"]}, headers=who("ava"))).json()
+    assert r["told"] is False and [x["result"] for x in r["path"]] == [None]
+    assert dr.code(await put(http, f"{RULES}/{old['id']}", {"active": True})) == "notification.steps"
+
+
+async def test_the_cap_is_the_rule_s_whatever_way_the_records_go(app, http):
+    engine_of(app).mails_per_commit = 2
+    await rule(http, app, event=MADE.key, steps=check(
+        "c", {"field": "name", "op": "in", "value": ["L000", "L001", "L003"]}, mail(app, "a", users=["ray"]),
+        mail(app, "b", users=["wes"])))
+    await make(app, 6)
+    subjects = [m.subject for m in app.mail.sent]
+    assert subjects[:2] == ["Demo: A ledger was made"] * 2 and all("more" in x for x in subjects[2:]), subjects
+    assert to(app) == [("ray@co.example",)] * 2 + [("ray@co.example", "wes@co.example")]  # the rest, told together
+
+
+async def test_masked_addresses_come_back_to_their_own_step_and_are_never_guessed(app, http):
+    """lab@ and leo@ look the same masked."""
+    hidden = "l•••@o•••.example"
+    r = await rule(http, app, steps=mail(app, "a", external="lab@out.example",
+                                         next=mail(app, "b", external="leo@out.example")))
+    one = f"{RULES}/{r['id']}"
+
+    async def value() -> str:
+        return (await http.get(f"{one}/reveal", params={"field": "external"}, headers=who("ava"))).json()["value"]
+    assert await value() == "a: lab@out.example\nb: leo@out.example"
+    got = await put(http, one, {"steps": r["steps"]})  # as it was read: each step keeps its own
+    assert got.status_code == 200 and await value() == "a: lab@out.example\nb: leo@out.example"
+    swapped = mail(app, "b", external=hidden, next=mail(app, "a", external=hidden))
+    assert (await put(http, one, {"steps": swapped})).status_code == 200
+    assert await value() == "b: leo@out.example\na: lab@out.example"
+    copied = mail(app, "c", external=hidden)  # a new step: either could be meant
+    bad = await put(http, one, {"steps": copied})
+    assert (bad.status_code, [x["node"] for x in problems(bad)]) == (422, ["c"])
+    assert (await put(http, one, {"steps": mail(app, "a", external="lab@out.example, leo@out.example")})).status_code == 200
+    both = f"{hidden}, {hidden}"
+    assert (await put(http, one, {"steps": mail(app, "a", external=both)})).status_code == 200
+    assert await value() == "a: lab@out.example, leo@out.example"
+    assert (await put(http, one, {"steps": mail(app, "a", external=hidden)})).status_code == 422  # which one stayed?
+    assert (await put(http, one, {"steps": mail(app, "a", external="leo@out.example")})).status_code == 200
+    assert (await put(http, one, {"steps": mail(app, "z", external=hidden)})).status_code == 200  # one left: no doubt
+    assert await value() == "z: leo@out.example"
+
+
+async def test_an_address_under_a_branch_is_masked_in_every_place(app, http):
+    """List, record, change log (before and after), history, reveal's own list and the answer of Try."""
+    steps = check("c", eq("name", "none"), None, mail(app, "deep", external="lab@out.example"))
+    r = await rule(http, app, steps=steps)
+    one = f"{RULES}/{r['id']}"
+    r2 = await put(http, one, {"steps": check("c", eq("name", "none"), None,
+                                              mail(app, "deep", external="lab@out.example, two@out.example"))})
+    await close(app)
+    tried = await http.get(f"{one}/try", params={"record": app.ids["Ottawa"]}, headers=who("ava"))
+    audit = (await http.get(f"{one}/audit", headers=who("ava"))).json()
+    seen = [r, r2.json(), tried.json(), audit,
+            *[(await http.get(u, headers=who("ava"))).json() for u in (RULES, one, f"{P}/notifications")]]
+    for x in seen:
+        assert "lab@" not in str(x) and "two@" not in str(x), x
+    assert r2.json()["steps"]["otherwise"]["config"]["external"] == "l•••@o•••.example, t•••@o•••.example"
+    assert str(audit).count("l•••@") >= 3  # admit: created, and changed from and to
+    got = await http.get(f"{one}/reveal", params={"field": "steps.**.external"}, headers=who("ava"))
+    assert got.status_code in (404, 422), got.text
+    async with app.session_factory() as s:
+        [row] = (await s.execute(sa.text("SELECT steps::text FROM nt_rules"))).scalars()
+    assert "@" not in row  # the tree never holds one
+
+
+# ── try this rule ────────────────────────────────────────────────────────────
+async def test_try_says_the_way_and_the_people_and_does_nothing(app, http):
+    r = await rule(http, app, steps=check(
+        "c1", {"all": [{"field": "account.region", "op": "eq", "value": "Ontario"}, eq("name", "Ottawa")]},
+        mail(app, "a", users=["ray"], external="lab@out.example", next=mail(app, "b", users=["ray", "wes"])),
+        mail(app, "c", record=["owner_id:managers"])))
+    before = await history(app)
+    got = await http.get(f"{RULES}/{r['id']}/try", params={"record": app.ids["Ottawa"]}, headers=who("ava"))
+    assert got.status_code == 200, got.text
+    x = got.json()
+    assert (x["record"], x["told"]) == (f"Ledger #{app.ids['Ottawa']}", True)
+    assert x["summary"] == "If this happened to it now, 3 people would be told."
+    assert [(p["step"], p["node"], p["kind"], p["result"], p["people"], p["external"]) for p in x["path"]] == [
+        (1, "c1", "check", True, [], 0), (2, "a", "action", None, ["Ray Reader"], 1),
+        (3, "b", "action", None, ["Wes Writer"], 0)]
+    assert "not told again" in x["path"][2]["note"] and "@" not in got.text
+    assert x["path"][0]["lines"] and all("Ontario" in t or "Ottawa" in t for t in x["path"][0]["lines"])
+    x = (await http.get(f"{RULES}/{r['id']}/try", params={"record": app.ids["Toronto rent"]},
+                        headers=who("ava"))).json()
+    assert [(p["node"], p["result"]) for p in x["path"]] == [("c1", False), ("c", None)]
+    [why] = x["path"][0]["lines"]  # only the line that decided
+    assert "Toronto rent" in why and "Ontario" not in why
+    assert x["told"] is False and x["summary"] == "If this happened to it now, nobody would be told."
+    await settle(app)
+    assert app.mail.sent == [] and await history(app) == before == []
+
+
+async def test_try_shows_only_a_record_the_person_may_read(app, http):
+    r = await rule(http, app, users=["ray"])
+    url = f"{RULES}/{r['id']}/try"
+    await give(app, "tom", RULES_READ, RULES_MANAGE)  # reads ledgers through NORTH
+    await give(app, "nia", RULES_READ, RULES_MANAGE)  # reads none
+    await give(app, "wes", RULES_READ)  # may not manage rules
+    q = {"params": {"record": app.ids["Ottawa"]}}
+    assert (await http.get(url, headers=who("tom"), **q)).status_code == 200  # admit
+    cut = await dr.set_cell(http, app, "ava", "conditions", eq("name", "Toronto rent"))
+    assert cut.status_code == 200, cut.text
+    refused = await http.get(url, headers=who("tom"), **q)  # out of reach by a data rule
+    unread = await http.get(url, headers=who("nia"), **q)  # no key of the record's
+    none = await http.get(url, params={"record": "999999"}, headers=who("ava"))
+    odd = await http.get(url, params={"record": "x"}, headers=who("ava"))
+    huge = await http.get(url, params={"record": "9" * 30}, headers=who("ava"))
+    assert [x.status_code for x in (refused, unread, none, odd, huge)] == [404] * 5
+    assert {dr.code(x) for x in (refused, unread, none, odd, huge)} == {dr.code(none)}
+    assert (await http.get(url, params={"record": app.ids["Toronto rent"]}, headers=who("tom"))).status_code == 200
+    assert (await http.get(url, headers=who("wes"), **q)).status_code == 403
+    plain = await rule(http, app, event=OPENED.key, users=["ray"])
+    url = f"{RULES}/{plain['id']}/try"
+    assert [(await http.get(url, params={"record": 1}, headers=who(x))).status_code for x in ("ava", "nia")] == [200, 404]
+
+
+async def test_try_does_not_answer_for_a_field_the_person_cannot_see(app, http):
+    r = await rule(http, app, steps=check("c", {"field": "amount", "op": "gt", "value": 60}, mail(app, users=["ray"])))
+    plain = await rule(http, app, users=["ray"])
+    await give(app, "tom", RULES_READ, RULES_MANAGE)
+    q = {"params": {"record": app.ids["Ottawa"]}, "headers": who("tom")}
+    assert (await http.get(f"{RULES}/{r['id']}/try", **q)).status_code == 200  # admit: Amount is not restricted yet
+    from uniops_base.identity.models import FieldAccessLevel
+    for level in ("hidden", "masked"):
+        async with app.uow_factory(SYSTEM_ACTOR) as uow:
+            await uow.session.execute(sa.delete(FieldAccessLevel))
+            for key in ("reader", "r_tom"):
+                uow.session.add(FieldAccessLevel(role_ref=await uow.session.scalar(
+                    select(Role.id).where(Role.key == key)), record_type=dr.T, field="amount", level=level))
+            await uow.commit()
+        no = await http.get(f"{RULES}/{r['id']}/try", **q)
+        assert dr.code(no) == "notification.unseen_field" and "Amount" in no.text and "result" not in no.text, level
+        assert (await http.get(f"{RULES}/{plain['id']}/try", **q)).status_code == 200  # a rule that does not ask it
+    assert (await http.get(f"{RULES}/{r['id']}/try", **{**q, "headers": who("ava")})).status_code == 200
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        await uow.session.execute(sa.update(FieldAccessLevel).values(level="hidden"))
+        await uow.commit()
+    hidden = await put(http, f"{RULES}/{r['id']}", {"steps": r["steps"]}, "tom")  # nor may they write such a check
+    assert dr.code(hidden) == "notification.steps" and [x["node"] for x in problems(hidden)] == ["c"]
+    offered = (await http.get(f"{RULES}/options", headers=who("tom"))).json()["events"]
+    assert "amount" not in [f["name"] for e in offered if e["key"] == CLOSED.key for f in e["fields"]]
 
 
 async def test_the_options_and_the_picker(app, http):
@@ -790,7 +1045,13 @@ async def test_the_options_and_the_picker(app, http):
     closed = next(e for e in o["events"] if e["key"] == CLOSED.key)
     assert [(x["id"], x["label"]) for x in closed["record"]] == [("owner_id", "Owner"),
                                                                 ("owner_id:managers", "Owner's managers")]
-    assert o["channels"] == ["EMAIL"] and "Reader" in [r["label"] for r in o["roles"]]
+    assert o["actions"] == [{"key": "email", "label": "E-mail"}] and "Reader" in [r["label"] for r in o["roles"]]
+    fields = {f["name"]: f for f in closed["fields"]}
+    assert closed["record_type"] == dr.T and {"name", "due", "owner_id", "account.region"} <= set(fields)
+    assert [v["name"] for v in fields["due"]["variables"]] == ["today"] and fields["owner_id"]["variables"] == []
+    await give(app, "ray", RULES_READ)  # may read rules, not write one: no lists of people and units
+    read = (await http.get(f"{RULES}/options", headers=who("ray"))).json()["events"]
+    assert read and all(e["fields"] == [] for e in read)
     got = (await http.get(f"{RULES}/people", params={"q": "r"}, headers=who("ava"))).json()
     assert "Ray Reader" in [p["name"] for p in got] and "@" not in str(got)
     assert (await http.get(f"{RULES}/people", params={"q": "Nia"}, headers=who("ava"))).json() == []  # no address
@@ -821,11 +1082,11 @@ async def test_a_test_goes_to_the_person_asking_only_and_says_so(app, http):
 
 async def test_a_rule_of_an_event_no_longer_declared_is_shown_and_can_only_be_retired(app, http):
     async with app.uow_factory(SYSTEM_ACTOR) as uow:
-        uow.session.add(RuleRow(event="led.gone", name="Old", recipients={"users": [str(app.users["ray"])]}))
+        uow.session.add(RuleRow(event="led.gone", name="Old", steps=mail(app, users=["ray"])))
         await uow.commit()
     [row] = (await http.get(RULES, headers=who("ava"))).json()["items"]
     assert row["offered"] is False and row["event_label"] == "led.gone (no longer offered)"
     one = f"{RULES}/{row['id']}"
-    assert dr.code(await put(http, one, {"users": []})) == "notification.event_gone"
+    assert dr.code(await put(http, one, {"steps": mail(app)})) == "notification.event_gone"
     assert dr.code(await http.post(f"{one}/test", headers=who("ava"))) == "notification.event_gone"
     assert (await http.post(f"{one}/deactivate", headers=who("ava"))).status_code == 200

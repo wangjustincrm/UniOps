@@ -1,6 +1,9 @@
 // The base's notification rules and history (uniops_base/notifications) over a module's HttpClient.
 import type { ListResource } from '../../patterns/ListPage'
 import { createResourceClient, type HttpClient, type ResourceClient } from '../../resource/ResourceClient'
+import type { RuleFieldInfo } from '../../identity/client'
+import type { StepNode } from '../flow/stepModel'
+import { emailStep, onlyEmail, whoOf, type EmailWho } from './emailStep'
 
 /** Someone a rule names: a user, a role, or a person of the record ("Owner", "Owner's managers"). `active`: still counts. */
 export interface NotificationRecipient { kind: 'user' | 'role' | 'record'; id: string; label: string; active: boolean }
@@ -14,9 +17,10 @@ export interface NotificationRule {
   /** Its event is still declared: a rule of one that is not does nothing. */
   offered: boolean
   name: string
-  channel: string
-  /** External addresses, masked: shown whole by a reveal, for who may manage rules. */
-  external: string | null
+  /** What it does (components.md §8). The external addresses in it are masked: shown whole by a reveal, for who may
+   *  manage rules. */
+  steps: StepNode | null
+  /** Everyone its steps name, for their labels. */
   recipients: NotificationRecipient[]
   /** The rule in words, as the server says it. */
   sentence: string
@@ -33,6 +37,8 @@ export interface NotificationRow {
   event: string
   event_label: string
   rule_name: string | null
+  /** The rule's step that made it: its number in reading order, as it was then. */
+  step: number | null
   record_type: string
   record_id: string | null
   subject: string | null
@@ -46,13 +52,22 @@ export interface NotificationRow {
   sent_at: string | null
 }
 
-export interface NotificationEventOption { key: string; label: string; kind: string; happens: string; record: NotificationRecipient[] }
-export interface NotificationOptions { events: NotificationEventOption[]; roles: { id: number; label: string }[]; channels: string[] }
+export interface NotificationEventOption { key: string; label: string; kind: string; happens: string; record: NotificationRecipient[]
+  record_type: string
+  /** What a check may ask about, for who may change rules. */
+  fields: RuleFieldInfo[] }
+export interface NotificationOptions { events: NotificationEventOption[]; roles: { id: number; label: string }[]; actions: { key: string; label: string }[] }
 
-/** What the form holds: every choice as text. */
-export interface NotificationRuleForm {
-  event: string; name: string; users: string[]; roles: string[]; record: string[]; external: string | null; active?: boolean
+/** One step a record passes: a check's answer (null: it names something gone) and the lines that decided, or whom an
+ *  action would tell. */
+export interface NotificationTryStep {
+  node: string; step: number; kind: 'check' | 'action'; result: boolean | null; lines: string[]
+  action: string | null; people: string[]; external: number; note: string | null
 }
+export interface NotificationTry { record: string; told: boolean; summary: string; path: NotificationTryStep[] }
+
+/** What the short form holds (a rule with one e-mail step): every choice as text. */
+export interface NotificationRuleForm extends EmailWho { event: string; name: string; active?: boolean }
 
 export interface NotificationClient {
   rules: ResourceClient<NotificationRule, NotificationRuleForm, NotificationRuleForm>
@@ -62,24 +77,39 @@ export interface NotificationClient {
   people: (q: string) => Promise<{ user_id: string; name: string }[]>
   /** The rule's mail with sample values, to the person asking only. */
   test: (id: number) => Promise<void>
+  /** Which way a real record would go now, and who would be told: nothing is sent or written. A record this person may
+   *  not read is not found. */
+  tryRule: (id: number, record: string) => Promise<NotificationTry>
 }
 
-/** The form's values as the server takes them: role ids as numbers, an emptied choice as an empty list. */
-function payload(v: Partial<NotificationRuleForm>): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...v }
-  for (const k of ['users', 'roles', 'record'] as const) if (k in out) out[k] = out[k] ?? []
-  if ('roles' in out) out.roles = (out.roles as string[]).map(Number)
-  return out
+/** The short form's values as the server takes them. `was`: the step they change (a form sends only its changes). */
+function payload({ users, roles, record, external, ...rest }: Partial<NotificationRuleForm>, was?: { id: string; who: EmailWho }): Record<string, unknown> {
+  const sent = Object.entries({ users, roles, record, external }).filter(([, v]) => v !== undefined)
+  if (was && !sent.length) return rest
+  return { ...rest, steps: emailStep({ ...was?.who, ...Object.fromEntries(sent) }, was?.id) }
 }
 
 export function createNotificationClient(http: HttpClient, rulesPath = '/notification-rules', historyPath = '/notifications'): NotificationClient {
   const raw = createResourceClient<NotificationRule, Record<string, unknown>>(http, rulesPath)
   const history = createResourceClient<NotificationRow, never>(http, historyPath)
   return {
-    rules: { ...raw, create: (data) => raw.create(payload(data)), update: (id, data, version) => raw.update(id, payload(data), version) },
+    rules: {
+      ...raw,
+      create: (data) => raw.create(payload(data)),
+      update: async (id, data, version) => {
+        const step = onlyEmail((await raw.get(id)).steps)  // someone else's edit since: `version` refuses it
+        return raw.update(id, step ? payload(data, { id: step.id, who: whoOf(step) }) : { name: data.name, active: data.active }, version)
+      },
+      // "s1: a@x.ca", a line for each step: the addresses alone
+      reveal: async (id, path) => {
+        const r = await raw.reveal(id, path)
+        return { ...r, value: String(r.value ?? '').split('\n').map((l) => l.replace(/^[\w-]+: /, '')).join(', ') }
+      },
+    },
     history: { basePath: history.basePath, meta: history.meta, list: history.list, count: history.count },
     options: () => http.get<NotificationOptions>(`${rulesPath}/options`),
     people: (q) => http.get<{ user_id: string; name: string }[]>(`${rulesPath}/people?q=${encodeURIComponent(q)}`),
     test: (id) => http.post<void>(`${rulesPath}/${id}/test`),
+    tryRule: (id, record) => http.get<NotificationTry>(`${rulesPath}/${id}/try?record=${encodeURIComponent(record)}`),
   }
 }

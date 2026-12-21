@@ -26,10 +26,10 @@ class NotificationRuleMixin(Audited, Versioned, Deactivatable):
     """One rule: when `event` happens, tell these people. Several rules may name the same event."""
     event: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
-    channel: Mapped[str] = mapped_column(String(10), nullable=False, default=EMAIL)
-    # {"users": [user_id], "roles": [role id], "record": ["owner_id", "owner_id:managers"]}
-    recipients: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
-    # addresses outside the user list, "a@x.ca, b@y.ca": text of its own, so it is masked wherever it is shown
+    # the tree of checks and actions (steps.py), without the external addresses
+    steps: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    # the actions' external addresses, a line each ("s2: a@x.ca, b@y.ca"): text of its own, so it is masked wherever
+    # it is shown
     external: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
@@ -39,6 +39,8 @@ class NotificationMixin(Entity):
     event: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     rule_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     rule_name: Mapped[str | None] = mapped_column(String(200), nullable=True)  # as it was called then
+    step_id: Mapped[str | None] = mapped_column(String(40), nullable=True)  # which action of the rule made it…
+    step: Mapped[int | None] = mapped_column(Integer, nullable=True)  # …and its number then, in reading order
     channel: Mapped[str] = mapped_column(String(10), nullable=False, default=EMAIL)
     record_type: Mapped[str] = mapped_column(String(100), nullable=False)
     record_id: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)

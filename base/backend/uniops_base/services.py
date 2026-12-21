@@ -388,7 +388,7 @@ class ReadOnlyService(Service, Generic[T, R]):
             raise BusinessError("field_access.denied", "you may see this field only masked",
                                 {"field": field, "level": "masked", "reason": "You may see this field only masked."},
                                 status_code=403)
-        if field not in paths or lv == "hidden":
+        if field not in paths or "**" in field or lv == "hidden":
             raise InvalidInput("sensitive.not_sensitive", f"{field!r} is not a field that can be revealed",
                                {"field": field, "allowed": sorted(set(paths) - hidden(self.field_plan()))})
         await self._authorize(reveal_permission_of(model) or "")

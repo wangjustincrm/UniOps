@@ -8,8 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from uniops_base.sentences import (MODE_NOTE, condition_words, holders, notification_sentence, op_note, rule_sentence,
-                                   value_words, variable_note)
+from uniops_base.sentences import (
+    MODE_NOTE, condition_words, email_words, holders, notification_sentence, op_note, rule_sentence,
+    value_words, variable_note,
+)
 
 _HERE = Path(__file__).resolve()
 _FILE = next(p for p in (Path("/shared/sentences.json"), _HERE.parents[2] / "shared" / "sentences.json") if p.exists())
@@ -33,7 +35,13 @@ def test_a_rule_in_one_sentence(case):
 
 @pytest.mark.parametrize("case", CASES["notifications"], ids=lambda c: c["name"])
 def test_a_notification_rule_in_one_sentence(case):
-    assert notification_sentence(case["parts"], CASES["fields"][case["fields"]]) == case["sentence"]
+    fields = CASES["fields"][case["fields"]]
+    assert notification_sentence(case["parts"], fields) == case["sentence"]
+
+
+def test_who_an_e_mail_tells():
+    assert email_words(["Ann", "Bo", "2 external addresses"]) == "e-mail Ann, Bo and 2 external addresses"
+    assert email_words([]) == "e-mail nobody"
 
 
 @pytest.mark.parametrize("case", CASES["notes"], ids=lambda c: c["note"] or "none")

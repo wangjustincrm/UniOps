@@ -203,14 +203,38 @@ def _and(items: Sequence[str]) -> str:
     return " and ".join(items) if len(items) <= 2 else f"{', '.join(items[:-1])} and {items[-1]}"
 
 
+# ── a rule's steps ──
+def _has_check(node: Mapping[str, Any] | None) -> bool:
+    return node is not None and ("criteria" in node or _has_check(node.get("next")))
+
+
+def steps_words(node: Mapping[str, Any] | None, fields: Iterable[Mapping[str, Any]] = ()) -> str:
+    """Steps in words, every branch said: "if City is Toronto, e-mail Ann; otherwise, e-mail Bo". A node is
+    {criteria, then, otherwise} or {does: "e-mail Ann", next}. What is under Then stands in brackets when it holds a
+    check of its own, so an "otherwise" is never read as another check's."""
+    fields = list(fields)
+    if node is None:
+        return "nothing happens"
+    if "criteria" not in node:
+        rest = node.get("next")
+        return node["does"] + (f", then {steps_words(rest, fields)}" if rest is not None else "")
+    then = steps_words(node.get("then"), fields)
+    s = f"if {condition_words(node['criteria'], fields)}, {f'({then})' if _has_check(node.get('then')) else then}"
+    return s + (f"; otherwise, {steps_words(node['otherwise'], fields)}" if node.get("otherwise") is not None else "")
+
+
 def notification_sentence(parts: Mapping[str, Any], fields: Iterable[Mapping[str, Any]] = ()) -> str:
-    """One sentence for a notification rule. parts: happens ("a contact is deactivated"), many (the records, plural,
-    lower case), criteria (a condition or None), tell (who: "Ava Admin", "the owner's managers"; none: "nobody")."""
-    s = f"When {parts['happens']}"
-    if parts.get("criteria") is not None:
-        s += f", for {parts['many']} where {condition_words(parts['criteria'], fields)}"
-    return f"{s}, e-mail {_and(parts.get('tell') or ['nobody'])}."
+    """One sentence for a notification rule. parts: happens ("a contact is deactivated"), steps (steps_words)."""
+    steps = parts.get("steps")
+    colon = ":" if steps is not None and "criteria" in steps else ","
+    return f"When {parts['happens']}{colon} {steps_words(steps, fields)}."
 
 
-__all__ = ["MODE_NOTE", "MORE_AFTER", "OP_LABEL", "condition_words", "format_day", "holders",
-           "notification_sentence", "op_note", "op_words", "rule_sentence", "value_words", "variable_note"]
+def email_words(tell: Sequence[str]) -> str:
+    """What an e-mail action does; nobody named: "e-mail nobody"."""
+    return f"e-mail {_and(list(tell) or ['nobody'])}"
+
+
+__all__ = ["MODE_NOTE", "MORE_AFTER", "OP_LABEL", "condition_words", "email_words", "format_day", "holders",
+           "notification_sentence", "op_note", "op_words", "rule_sentence", "steps_words", "value_words",
+           "variable_note"]

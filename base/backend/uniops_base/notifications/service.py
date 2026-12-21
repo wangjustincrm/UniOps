@@ -1,4 +1,4 @@
-"""Notification rules and their history over HTTP (design §3.2, §3.3, §3.5).
+"""Notification rules and their history over HTTP (design §3.2, §3.3, §3.5). A rule's steps are steps.py's.
 
 Keys: `notifications.rules.read`, `notifications.rules.manage` under it, `notifications.history.read`. An external
 address is shown masked everywhere (the list, the history, the audit log); only who may manage rules reveals it. The
@@ -6,29 +6,39 @@ history never holds an internal address (people by name) or a message's text."""
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable
+from dataclasses import replace
 from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import Depends, Query
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, StringConstraints
 from sqlalchemy import select
+from sqlalchemy.exc import DBAPIError
 
-from uniops_base.authorization import requires
+from uniops_base.authorization import may, requires
 from uniops_base.crud_router import resource_router
 from uniops_base.data_filter import integrity
-from uniops_base.errors import BusinessError, InvalidInput
+from uniops_base.data_rules import fields_of, tree_type, why_not
+from uniops_base.errors import BusinessError, InvalidInput, NotFound
+from uniops_base.identity.data_rules import DataRuleService, _Words, fields_named, unseen_fields
 from uniops_base.identity.models import Role, User
 from uniops_base.notifications.engine import Notifications
 from uniops_base.notifications.events import NotificationEvent
 from uniops_base.notifications.models import CHANNELS, EMAIL, STATUSES
-from uniops_base.notifications.recipients import addresses, check_addresses, people
+from uniops_base.notifications.recipients import addresses, check_addresses, people, unmasked
+from uniops_base.notifications.steps import (
+    ACTION, ACTION_KINDS, CHECK, VARIABLES, actions_of, check_steps, external_text, externals, flows, stuck,
+    walk, with_externals, without_externals,
+)
 from uniops_base.permissions import PermissionDefinitionProvider
 from uniops_base.query import FilterRule
 from uniops_base.repository import Repository
 from uniops_base.resource import Resource
 from uniops_base.routes import Router
-from uniops_base.sensitive import MaskedRead, declare, restore
-from uniops_base.sentences import notification_sentence
+from uniops_base.records import RecordType
+from uniops_base.sensitive import MaskedRead, declare
+from uniops_base.sentences import email_words, notification_sentence
 from uniops_base.services import CrudService, ReadOnlyService
 from uniops_base.views import Preset
 
@@ -38,10 +48,6 @@ HISTORY_READ = "notifications.history.read"
 MAX_PEOPLE = 50  # the picker's page: it asks again (?q=) as the person types
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
-External = Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)]
-Users = Annotated[list[uuid.UUID], Field(max_length=50)]
-Roles = Annotated[list[int], Field(max_length=20)]
-FromRecord = Annotated[list[str], Field(max_length=20)]
 
 
 class NotificationPermissions(PermissionDefinitionProvider):
@@ -56,21 +62,14 @@ class RuleCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     event: str
     name: Name
-    channel: str = EMAIL
-    users: Users = []
-    roles: Roles = []
-    record: FromRecord = []
-    external: External | None = None
+    steps: dict[str, Any]  # steps.py: a problem is said with its step's id, not as a field of the request
 
 
 class RuleUpdate(BaseModel):
     """The event is never changed: another event is another rule."""
     model_config = ConfigDict(extra="forbid")
     name: Name = None  # type: ignore[assignment]
-    users: Users = None  # type: ignore[assignment]
-    roles: Roles = None  # type: ignore[assignment]
-    record: FromRecord = None  # type: ignore[assignment]
-    external: External | None = None
+    steps: dict[str, Any] = None  # type: ignore[assignment]
     active: bool = None  # type: ignore[assignment]
 
 
@@ -87,9 +86,8 @@ class RuleRead(MaskedRead):
     event_label: str
     offered: bool  # the event is still declared: a rule of one that is not does nothing
     name: str
-    channel: str
-    external: str | None
-    recipients: list[RecipientRead] = []
+    steps: Any  # the external addresses in it are masked
+    recipients: list[RecipientRead] = []  # everyone its actions name, for their labels
     sentence: str = ""
     active: bool
     version: int
@@ -107,6 +105,7 @@ class NotificationRead(MaskedRead):
     event_label: str
     rule_id: int | None
     rule_name: str | None
+    step: int | None  # the action of the rule that made it: its number in reading order, as it was then
     channel: str
     record_type: str
     record_id: str | None
@@ -125,7 +124,9 @@ class EventOption(BaseModel):
     label: str
     kind: str
     happens: str
+    record_type: str
     record: list[RecipientRead]
+    fields: list[dict[str, Any]] = []  # what a check may name, as Data access sends them; for who may change rules
 
 
 class RoleOption(BaseModel):
@@ -133,10 +134,15 @@ class RoleOption(BaseModel):
     label: str
 
 
+class ActionOption(BaseModel):
+    key: str
+    label: str
+
+
 class RuleOptions(BaseModel):
     events: list[EventOption]
     roles: list[RoleOption]
-    channels: list[str]
+    actions: list[ActionOption]
 
 
 class PersonOption(BaseModel):
@@ -144,9 +150,42 @@ class PersonOption(BaseModel):
     name: str
 
 
+class TryStep(BaseModel):
+    """One step the record passes. A check: its answer (None: it can no longer be judged) and the lines that decided.
+    An action: who would be told, by name; of the external addresses, how many."""
+    node: str
+    step: int
+    kind: str
+    result: bool | None = None
+    lines: list[str] = []
+    action: str | None = None
+    people: list[str] = []
+    external: int = 0
+    note: str | None = None
+
+
+class TryResult(BaseModel):
+    record: str
+    told: bool
+    summary: str
+    path: list[TryStep]
+
+
+def _literals(criteria: Any) -> Iterable[tuple[str, list[Any]]]:
+    """Each line of the criteria: its field and the plain values it names."""
+    for key in ("all", "any"):
+        for c in criteria.get(key) or []:
+            yield from _literals(c)
+    if "not" in criteria:
+        yield from _literals(criteria["not"])
+    if "field" in criteria:
+        v = criteria.get("value")
+        yield criteria["field"], [x for x in (v if isinstance(v, list) else [v]) if isinstance(x, (str, int))]
+
+
 def routers(engine: Notifications, get_uow: Any) -> list[Any]:
     rule_model, record_model, events = engine.rule_model, engine.record_model, engine.events
-    declare(rule_model, {"external": "free_text"}, reveal=RULES_MANAGE)
+    declare(rule_model, {"external": "free_text", "steps.**.external": "free_text"}, reveal=RULES_MANAGE)
     declare(record_model, {"external": "free_text"}, reveal=RULES_MANAGE)
 
     class Rule(RuleRead):
@@ -162,15 +201,14 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
         model = rule_model
         display_only = {"event_label": "the event's name (filter by the event)", "sentence": "the rule in words",
                         "offered": "whether its event is still declared", "recipients": "read in the rule",
-                        "external": "personal data", "last_test_at": "the last test, from the history",
+                        "steps": "read in the rule", "last_test_at": "the last test, from the history",
                         "last_test_status": "the last test, from the history",
                         "last_test_detail": "the last test, from the history"}
         search_fields = ("name", "event")
-        list_fields = ("name", "event", "channel", "active", "created_at", "updated_at")
-        labels = {"event_label": "Event", "event": "Event key", "external": "External addresses",
-                  "sentence": "In words", "last_test_at": "Last test", "last_test_status": "Last test result"}
-        enums = {"channel": CHANNELS}
-        meta_hidden = ("recipients", "last_test_detail")
+        list_fields = ("name", "event", "active", "created_at", "updated_at")
+        labels = {"event_label": "Event", "event": "Event key", "sentence": "In words", "last_test_at": "Last test",
+                  "last_test_status": "Last test result"}
+        meta_hidden = ("recipients", "steps", "last_test_detail")
         default_sort = ("event", "name")
         groupable = ("event", "active")
         presets = (Preset("active", "Active", {"filters": [{"field": "active", "op": "eq", "value": "true"}]}),
@@ -185,37 +223,81 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
 
         def to_read(self, e: Any) -> Any:
             return Rule(id=e.id, event=e.event, event_label=event_label(e.event), offered=e.event in events,
-                        name=e.name, channel=e.channel, external=e.external, active=e.active, version=e.version,
+                        name=e.name, steps=with_externals(e.steps, e.external), active=e.active, version=e.version,
                         created_at=e.created_at, updated_at=e.updated_at)
 
         async def enrich(self, rows: list[Any], entities: list[Any]) -> None:
-            r = [e.recipients or {} for e in entities]
-            users = await people(self.s, (uuid.UUID(u) for x in r for u in x.get("users", [])))
-            ids = {i for x in r for i in x.get("roles", [])}
+            configs = [[n["config"] for n in actions_of(e.steps)] for e in entities]
+            users = await people(self.s, (uuid.UUID(u) for x in configs for c in x for u in c.get("users", [])))
+            ids = {i for x in configs for c in x for i in c.get("roles", [])}
             roles = {x.id: x for x in (await self.s.execute(select(Role).where(Role.id.in_(ids)))).scalars()} \
                 if ids else {}
+            named = await self._named_fields(entities)
+
+            def of(ev: NotificationEvent | None, c: dict[str, Any]) -> list[RecipientRead]:
+                offered = ev.people() if ev else {}
+                return [
+                    *(RecipientRead(kind="user", id=u, label=p.name if p else "Unknown user",
+                                    active=bool(p and p.active))
+                      for u in c.get("users", []) for p in [users.get(uuid.UUID(u))]),
+                    *(RecipientRead(kind="role", id=str(i), label=q.label if q else "Unknown role",
+                                    active=bool(q and q.active))
+                      for i in c.get("roles", []) for q in [roles.get(i)]),
+                    *(RecipientRead(kind="record", id=x, label=offered.get(x, f"{x} (no longer offered)"),
+                                    active=x in offered) for x in c.get("record", []))]
             h = record_model
             tests = {t.rule_id: t for t in (await self.s.execute(
                 select(h.rule_id, h.at, h.outcome, h.detail).distinct(h.rule_id)
                 .where(h.test.is_(True), h.rule_id.in_([e.id for e in entities]))
                 .order_by(h.rule_id, h.id.desc()))).all()}
-            for row, e, x in zip(rows, entities, r, strict=True):
-                ev = events.get(e.event)
-                offered = ev.people() if ev else {}
-                row.recipients = [
-                    *(RecipientRead(kind="user", id=u, label=p.name if p else "Unknown user",
-                                    active=bool(p and p.active))
-                      for u in x.get("users", []) for p in [users.get(uuid.UUID(u))]),
-                    *(RecipientRead(kind="role", id=str(i), label=q.label if q else "Unknown role",
-                                    active=bool(q and q.active))
-                      for i in x.get("roles", []) for q in [roles.get(i)]),
-                    *(RecipientRead(kind="record", id=c, label=offered.get(c, f"{c} (no longer offered)"),
-                                    active=c in offered) for c in x.get("record", []))]
-                row.sentence = notification_sentence({
-                    "happens": ev.happens if ev else f"{e.event} happens (no longer offered)",
-                    "tell": self._tell(row.recipients, len(addresses(e.external)))})
+            for row, e, x in zip(rows, entities, configs, strict=True):
+                ev, own = events.get(e.event), externals(e.external)
+                row.recipients = list({(q.kind, q.id): q for c in x for q in of(ev, c)}.values())
+
+                def said(n: Any, ev: Any = ev, own: Any = own) -> Any:
+                    if n is None:
+                        return None
+                    if n["kind"] == CHECK:
+                        return {"criteria": n["criteria"], "then": said(n["then"]), "otherwise": said(n["otherwise"])}
+                    return {"does": email_words(self._tell(of(ev, n["config"]), len(addresses(own.get(n["id"]))))),
+                            "next": said(n["next"])}
+                words, fields = said(e.steps), named.get(e.event, [])
+                row.sentence = notification_sentence(
+                    {"happens": ev.happens if ev else f"{e.event} happens (no longer offered)", "steps": words}, fields)
                 if (t := tests.get(e.id)) is not None:
                     row.last_test_at, row.last_test_status, row.last_test_detail = t.at, t.outcome, t.detail
+
+        async def _named_fields(self, entities: list[Any]) -> dict[str, list[dict[str, Any]]]:
+            """Per event, its rule fields with the names of the values these rules' checks use (never a whole tree or
+            everyone); a node this person may not see keeps its number."""
+            named: dict[str, dict[str, set[Any]]] = {}
+            for e in entities:
+                for n in walk(e.steps):
+                    if n["kind"] == CHECK:
+                        for name, values in _literals(n["criteria"]):
+                            named.setdefault(e.event, {}).setdefault(name, set()).update(values)
+            persons: set[uuid.UUID] = set()
+            nodes: dict[tuple[str, str], set[int]] = {}
+            for key, found in named.items():
+                rfs = fields_of(events[key].record_type) if key in events else {}
+                for name, values in found.items():
+                    if (rf := rfs.get(name)) is not None and rf.kind == "person":
+                        persons |= {uuid.UUID(v) for v in values if isinstance(v, str)}
+                    elif rf is not None and rf.kind == "tree":
+                        nodes.setdefault((key, rf.tree), set()).update(v for v in values if isinstance(v, int))
+            names = [{"value": str(p.user_id), "label": p.name} for p in (await people(self.s, persons)).values()]
+            trees: dict[tuple[str, str], list[dict[str, Any]]] = {}
+            for (key, tree), ids in nodes.items():
+                if (t := tree_type(events[key].record_type, tree)) is not None and ids:
+                    label = t.model.name if "name" in t.model.__table__.c else t.model.id
+                    trees[(key, tree)] = [{"value": i, "label": str(x)} for i, x in (await self.s.execute(
+                        select(t.model.id, label).where(t.model.id.in_(ids)))).all()]
+            return {key: [{"name": n, "label": rf.label, "kind": rf.kind, "currency": rf.currency,
+                           "variables": [{"name": "today", "label": "Today"}],
+                           "choices": names if rf.kind == "person" else trees.get((key, rf.tree), [])
+                           if rf.kind == "tree" else [{"value": c, "label": x} for c, x in rf.choices]}
+                          for n, rf in fields_of(events[key].record_type).items()]
+                    for key in {e.event for e in entities} if key in events}
 
         @staticmethod
         def _tell(found: list[RecipientRead], external: int) -> list[str]:
@@ -226,72 +308,80 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
             return out + ([f"{external} external address{'es' if external != 1 else ''}"] if external else [])
 
         def build(self, values: dict[str, Any]) -> Any:
-            return rule_model(event=values["event"], name=values["name"], channel=values["channel"],
-                              external=check_addresses(values["external"]),
-                              recipients={"users": [str(u) for u in dict.fromkeys(values["users"])],
-                                          "roles": list(dict.fromkeys(values["roles"])),
-                                          "record": list(dict.fromkeys(values["record"]))})
-
-        async def apply_changes(self, entity: Any, changes: dict[str, Any]) -> None:
-            who = {k: [str(v) if k == "users" else v for v in dict.fromkeys(changes.pop(k))]
-                   for k in ("users", "roles", "record") if k in changes}
-            if who:
-                entity.recipients = {**(entity.recipients or {}), **who}
-            await super().apply_changes(entity, changes)
+            return rule_model(event=values["event"], name=values["name"], **self._checked)
 
         async def validate_create(self, data: RuleCreate) -> None:
             if data.event not in events:
                 raise InvalidInput("notification.unknown_event", "pick one of the events offered", {"field": "event"})
-            if data.channel not in CHANNELS:
-                raise InvalidInput("notification.channel", f"the channel is one of {', '.join(CHANNELS)}",
-                                   {"field": "channel"})
-            restore(rule_model, {"external": data.external})  # a new rule has nothing masked to give back
-            await self._check(events[data.event], data.users, data.roles, data.record, data.external)
+            self._checked = await self._check(events[data.event], data.steps, None)
 
         async def before_update(self, entity: Any, changes: dict[str, Any]) -> None:
-            if "external" in changes:
-                changes["external"] = check_addresses(restore(rule_model, {"external": changes["external"]},
-                                                              entity)["external"])
-            if not {"users", "roles", "record", "external"} & set(changes) and not changes.get("active"):
+            if "steps" not in changes and not changes.get("active"):
                 return
             ev = events.get(entity.event)
             if ev is None:
                 raise BusinessError("notification.event_gone", "this event is no longer offered: retire the rule")
-            now = entity.recipients or {}
-            await self._check(ev, changes.get("users", [uuid.UUID(u) for u in now.get("users", [])]),
-                              changes.get("roles", now.get("roles", [])), changes.get("record", now.get("record", [])),
-                              changes.get("external", entity.external))
+            steps = changes.get("steps", with_externals(entity.steps, entity.external))
+            changes |= await self._check(ev, steps, entity.external)
 
-        async def _check(self, ev: NotificationEvent, users: list[uuid.UUID], roles: list[int], record: list[str],
-                         external: str | None) -> None:
-            """Refused when saved: nobody named, an inactive or unknown person or role, a person without an address, a
-            person from the record the event does not offer, an address that is not one."""
-            found = await people(self.s, users)
-            for u in users:
-                p = found.get(u)
-                if p is None or not p.active:
-                    raise InvalidInput("notification.unknown_user",
-                                       f"{p.name if p else 'one of the people'} is not an active user", {"field": "users"})
-                if not p.email:
-                    raise InvalidInput("notification.no_address", f"{p.name} has no e-mail address", {"field": "users"})
+        async def _check(self, ev: NotificationEvent, steps: Any, was_external: str | None) -> dict[str, Any]:
+            """The columns to store. Refused in words, each with its step's id: a check with no criteria or a field
+            this person is not offered, an action that tells nobody, an inactive person or role, a person without an
+            address, a person from the record the event does not offer, an address that is not one."""
+            unseen = unseen_fields(self.s, ev.record_type)
+            clean, p = check_steps(steps, {k: v for k, v in fields_of(ev.record_type).items() if k not in unseen})
+            acts = [n for n in actions_of(clean) if "action" in n]
+            stored = externals(was_external)
+            own: dict[str, str | None] = {}
+            found = await people(self.s, {uuid.UUID(u) for n in acts for u in n["config"].get("users", [])})
+            roles = {i for n in acts for i in n["config"].get("roles", [])}
             live = set((await self.s.execute(select(Role.id).where(Role.id.in_(roles), Role.active))).scalars()) \
                 if roles else set()
-            if set(roles) - live:
-                raise InvalidInput("notification.unknown_role", "one of the roles is retired or does not exist",
-                                   {"field": "roles"})
-            if bad := set(record) - set(ev.people()):
-                raise InvalidInput("notification.unknown_person", f"this event offers no {', '.join(sorted(bad))}",
-                                   {"field": "record"})
-            if not (users or roles or record or check_addresses(external)):
-                raise InvalidInput("notification.no_recipients", "say who is told: at least one person, role or address",
-                                   {"field": "users"})
+            for n in acts:
+                id, c = n["id"], n["config"]
+                for k in ("users", "roles", "record"):
+                    c[k] = list(dict.fromkeys(c.get(k, [])))
+                for u in c["users"]:
+                    q = found.get(uuid.UUID(u))
+                    if q is None or not q.active:
+                        p.add(id, f"{q.name if q else 'one of the people'} is not an active user")
+                    elif not q.email:
+                        p.add(id, f"{q.name} has no e-mail address")
+                if set(c["roles"]) - live:
+                    p.add(id, "one of the roles is retired or does not exist")
+                if bad := set(c["record"]) - set(ev.people()):
+                    p.add(id, f"this event offers no {', '.join(sorted(bad))}")
+                try:
+                    own[id] = check_addresses(unmasked(c.get("external"), stored.get(id), stored.values()))
+                except InvalidInput as e:
+                    p.add(id, e.message)
+                    continue
+                if any(x["node"] == id for x in p):
+                    continue
+                if not (c["users"] or c["roles"] or c["record"] or own[id]):
+                    p.add(id, "say who is told: at least one person, role or address")
+            if p:
+                number = {n["id"]: i for i, n in enumerate(walk(clean), 1)}
+                said = [f"step {number[x['node']]}: {x['problem']}" if x["node"] in number else x["problem"] for x in p]
+                raise InvalidInput("notification.steps", "; ".join(said[:3]) + ("; …" if len(said) > 3 else ""),
+                                   {"field": "steps", "problems": list(p)})
+            return {"steps": without_externals(clean), "external": external_text(own)}
 
         @requires(RULES_READ)
         async def options(self) -> RuleOptions:
             roles = (await self.s.execute(select(Role.id, Role.label).where(Role.active).order_by(Role.label))).all()
+            offered: dict[str, list[dict[str, Any]]] = {}
+            if await may(self.uow, RULES_MANAGE):  # the people and the units a check may name: for who writes one
+                every: list[dict[str, Any]] = []
+                for rt in {e.record_type.key: e.record_type for e in events.values()}.values():
+                    fields = await DataRuleService(self.uow, engine.app.permissions).describe_fields(rt, every)
+                    offered[rt.key] = [{**f, "variables": [v for v in f["variables"] if v["name"] in VARIABLES]}
+                                       for f in fields]
             return RuleOptions(
-                channels=list(CHANNELS), roles=[RoleOption(id=r.id, label=r.label) for r in roles],
+                actions=[ActionOption(key=k.key, label=k.label) for k in ACTION_KINDS.values()],
+                roles=[RoleOption(id=r.id, label=r.label) for r in roles],
                 events=[EventOption(key=e.key, label=e.label, kind=e.kind, happens=e.happens,
+                                    record_type=e.record_type.key, fields=offered.get(e.record_type.key, []),
                                     record=[RecipientRead(kind="record", id=k, label=v) for k, v in e.people().items()])
                         for e in sorted(events.values(), key=lambda e: e.label)])
 
@@ -320,6 +410,72 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
                 raise BusinessError("notification.no_address", "you have no e-mail address to send the test to")
             await engine.test(self.s, ev, rule, me)
 
+        @requires(RULES_MANAGE)
+        async def try_rule(self, id: int, record: str) -> TryResult:
+            """Which way a real record would go through the rule now, and who would be told. It sends nothing and
+            writes nothing. Only a record this person may read: any other is not found."""
+            rule = await self.repo.get(id)
+            ev = events.get(rule.event)
+            if ev is None:
+                raise BusinessError("notification.event_gone", "this event is no longer offered: retire the rule")
+            rt = ev.record_type
+            row = await self._record(rt, record)
+            unseen = unseen_fields(self.s, rt, whole=True)
+            for n in walk(rule.steps):  # its answer would tell the value (P1.4 §4.9)
+                if n["kind"] == CHECK and (names := fields_named(n["criteria"]) & unseen):
+                    what = ", ".join(sorted(fields_of(rt)[f].label for f in names))
+                    raise BusinessError("notification.unseen_field", f"this rule checks a field you cannot see: {what}")
+            [flow], b = await flows(self.s, rt, [rule.steps])
+            path, words, own = flow.path(row), _Words(self.s, rt, b), externals(rule.external)
+            hits = [(row, rule, n) for n, _ in path if n["kind"] == ACTION and not stuck(path)]
+            with integrity(self.s, "who a rule tells does not depend on who asks"):
+                reached = iter(await engine.reached(self.s, ev, hits))
+            out, told = [], set()
+            for n, yes in path:
+                step = TryStep(node=n["id"], step=flow.order[n["id"]], kind=n["kind"], result=yes)
+                out.append(step)
+                if n["kind"] == CHECK:
+                    if yes is None:
+                        step.lines = ["It names something that is no longer there: the rule stops here"]
+                        continue
+                    why = {"not": n["criteria"]} if yes else n["criteria"]
+                    step.lines = [await words.miss(replace(m, negated=False), row, rt.label)
+                                  for m in why_not(why, rt.model, fields_of(rt), b, row)]
+                    continue
+                step.action = n["action"]
+                if stuck(path):
+                    step.note = "Nobody is told: a later check can no longer be judged"
+                    continue
+                who = {p.email.lower(): p.name for p in next(reached) if p.email}
+                outside = {a.lower() for a in addresses(own.get(n["id"]))} - set(who)
+                step.people, step.external = [v for k, v in who.items() if k not in told], len(outside - told)
+                if (set(who) | outside) & told:
+                    step.note = "Whoever an earlier step told is not told again"
+                elif not who and not outside:
+                    step.note = "Nobody to tell: no active person with an e-mail address"
+                told |= set(who) | outside
+            n = len(told)
+            return TryResult(
+                record=f"{rt.label} #{record}", told=n > 0, path=out,
+                summary=f"If this happened to it now, {n or 'nobody'} "
+                        f"{'people' if n > 1 else 'person' if n else ''}".rstrip() + " would be told.")
+
+        async def _record(self, rt: RecordType, record: str) -> Any:
+            try:
+                key = {"int": int, "uuid": uuid.UUID, "str": str}[rt.id_type](record)
+            except ValueError:
+                raise NotFound(rt.label, record) from None
+            row = None
+            if await may(self.uow, rt.read):  # this person's rows only: the data rules are on this read
+                try:
+                    row = (await self.s.execute(select(rt.model).where(getattr(rt.model, rt.key_field) == key))) \
+                        .scalar_one_or_none()
+                except DBAPIError:  # a number no column holds
+                    raise NotFound(rt.label, record) from None
+            if row is None:
+                raise NotFound(rt.label, record)
+            return row
+
     class NotificationRepository(Repository):
         model = record_model
         display_only = {"event_label": "the event's name (filter by the event)", "people": "read in the row",
@@ -327,7 +483,7 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
         # the subject holds only values declared safe for it; never who was told
         search_fields = ("subject", "rule_name", "event", "record_id")
         list_fields = ("id", "at", "event", "rule_id", "rule_name", "channel", "record_id", "subject", "test",
-                       "attempts", "sent_at")
+                       "attempts", "sent_at", "step")
         labels = {"at": "When", "event_label": "Event", "event": "Event key", "rule_name": "Rule",
                   "record_id": "Record", "people": "Told", "external": "External addresses", "outcome": "Outcome",
                   "detail": "Why", "test": "Test"}
@@ -366,6 +522,11 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
     @custom.post("/{id}/test", status_code=204, response_model=None)
     async def send_test(id: int, u: Any = Depends(get_uow)) -> None:  # noqa: B008
         await NotificationRuleService(u).send_test(id)
+
+    @custom.get("/{id}/try", response_model=TryResult)
+    async def try_rule(id: int, record: Annotated[str, Query(max_length=100)],
+                       u: Any = Depends(get_uow)) -> TryResult:  # noqa: B008
+        return await NotificationRuleService(u).try_rule(id, record)
 
     return [resource_router(NotificationRuleService, uow=get_uow, custom=custom),
             resource_router(NotificationService, uow=get_uow)]

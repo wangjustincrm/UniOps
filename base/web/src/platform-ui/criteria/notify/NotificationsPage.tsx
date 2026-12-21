@@ -21,7 +21,9 @@ import { StatusBadge, type StatusStyle } from '../../primitives/StatusBadge'
 import { Tabs } from '../../primitives/Tabs'
 import { Text } from '../../primitives/Text'
 import { RuleSentence } from '../RuleSentence'
+import { emailWords } from '../sentence'
 import type { NotificationClient, NotificationOptions, NotificationOutcome, NotificationRow, NotificationRule, NotificationRuleForm } from './client'
+import { externalsOf, onlyEmail, whoOf } from './emailStep'
 import { tellWords } from './tell'
 import './notifyHelp'
 
@@ -32,7 +34,6 @@ const OUTCOME: Record<NotificationOutcome, StatusStyle> = {
   UNCONFIRMED: { variant: 'warning', label: 'Not confirmed' },
 }
 const ERRORS: Record<string, string> = {
-  'notification.no_recipients': 'Say who is told: at least one person, role or address.',
   'notification.no_address': 'There is no e-mail address to send to: {message}',
 }
 
@@ -79,21 +80,26 @@ function fieldsOf(options: NotificationOptions | undefined, client: Notification
   const list = (v: unknown): string[] => (Array.isArray(v) ? v : [])
   const said = (from: Choice[], v: unknown) => list(v).map((x) => from.find((o) => o.value === x)?.label ?? names.get(x) ?? '…')
   const find = async (q: string) => (await client.people(q)).map((p) => { names.set(p.user_id, p.name); return { value: p.user_id, label: p.name } })
-  const hidden = rule?.external?.split(',')[0].trim()
-  return [
-    { name: 'event', label: 'When', type: 'select', required: true,
-      options: withChosen(events.map((e) => ({ value: e.key, label: e.label })), rule ? [{ value: rule.event, label: rule.event_label }] : []) },
-    { name: 'name', label: 'Rule name', required: true, hint: 'Each mail names the rule that sent it.' },
+  const hidden = rule && externalsOf(rule.steps)?.split(',')[0].trim()
+  const several = !!rule && !onlyEmail(rule.steps)
+  const who: FieldSpec[] = several ? [] : [
     { name: 'users', label: 'People', type: 'multiselect', options: users, loadOptions: find, placeholder: 'Type a name…', section: 'Who is told' },
     { name: 'roles', label: 'Everyone with the role', type: 'multiselect', options: roles, section: 'Who is told' },
     { name: 'record', label: 'From the record', type: 'multiselect', section: 'Who is told', optionsFor: (v) => recordOf(v.event),
       showWhen: (v) => recordOf(v.event).length > 0 },
     { name: 'external', label: 'External addresses', type: 'textarea', section: 'Who is told',
       hint: hidden ? `Hidden addresses (${hidden}) stay as they are unless you change them.` : 'E-mail addresses, separated by commas. They get a mail of their own.' },
+  ]
+  return [
+    { name: 'event', label: 'When', type: 'select', required: true,
+      options: withChosen(events.map((e) => ({ value: e.key, label: e.label })), rule ? [{ value: rule.event, label: rule.event_label }] : []) },
+    { name: 'name', label: 'Rule name', required: true, hint: 'Each mail names the rule that sent it.' },
+    ...who,
     { name: 'sentence', label: 'In words', type: 'note', section: 'Who is told', note: (v) => {
+      if (several) return rule.sentence
       const e = events.find((x) => x.key === v.event)
-      return e ? <RuleSentence live as="span" parts={{ happens: e.happens, tell: tellWords({ users: said(users, v.users),
-        roles: said(roles, v.roles), record: said(recordOf(v.event), v.record), external: v.external }) }} /> : null
+      return e ? <RuleSentence live as="span" parts={{ happens: e.happens, steps: { next: null, does: emailWords(tellWords({ users: said(users, v.users),
+        roles: said(roles, v.roles), record: said(recordOf(v.event), v.record), external: v.external })) } }} /> : null
     } },
   ]
 }
@@ -111,13 +117,16 @@ function RulesList({ client }: { client: NotificationClient }) {
       createSchema={createSchema} updateSchema={updateSchema} fields={fields} immutableOnEdit={['event']}
       editFields={(r) => [...fieldsOf(options, client, names, r), { name: 'active', label: 'Active', type: 'checkbox' }]}
       emptyValues={EMPTY}
-      toFormValues={(r) => ({ event: r.event, name: r.name, external: r.external ?? '', active: r.active,
-        users: chosen(r, 'user').map((c) => c.value), roles: chosen(r, 'role').map((c) => c.value), record: chosen(r, 'record').map((c) => c.value) })}
+      toFormValues={(r) => {
+        const step = onlyEmail(r.steps)
+        const who = step ? whoOf(step) : EMPTY
+        return { ...who, external: who.external ?? '', event: r.event, name: r.name, active: r.active }
+      }}
       errorMessages={ERRORS}
       recordTitle={(r) => r.name} recordSubtitle={(r) => r.sentence}
       recordFacts={(r) => [
         { label: 'Last test', value: <LastTest rule={r} />, hint: r.last_test_detail ?? undefined },
-        ...(r.external ? [{ label: 'External', value: <SensitiveValue source={client.rules} id={r.id} path="external" label="the external addresses" value={r.external} /> }] : []),
+        ...(externalsOf(r.steps) ? [{ label: 'External', value: <SensitiveValue source={client.rules} id={r.id} path="external" label="the external addresses" value={externalsOf(r.steps)} /> }] : []),
       ]}
       rowActions={(r) => <RowActions actions={[test(r)]} />}
     />
@@ -146,7 +155,7 @@ const historyColumns: ColumnDef<NotificationRow, unknown>[] = [
 /** One message in full: a list shows two lines of why it was not sent, here is all of it. */
 function MessageSheet({ row: r }: { row: NotificationRow }) {
   const facts: DetailItem[] = [
-    ['Event', r.event_label], ['Rule', r.rule_name], ['Told', r.people], ...(r.external ? [['External addresses', r.external] satisfies DetailItem] : []),
+    ['Event', r.event_label], ['Rule', r.rule_name], ...(r.step ? [['Step of the rule', r.step] satisfies DetailItem] : []), ['Told', r.people], ...(r.external ? [['External addresses', r.external] satisfies DetailItem] : []),
     ['Tries', r.attempts], ['Sent', r.sent_at && formatDateTime(r.sent_at)],
   ]
   return (
