@@ -269,8 +269,8 @@ to the security log; one that someone else moves in between fails with the words
 kind="enum", choices=<the states>, role="state")`, checked against the workflow when declared; Contacts does it, so a role
 may see or edit "Status is one of Lead, Active". Being a state field, Edit is judged by where the record stood, so a step out
 of an allowed state runs. `RecordStatus entries` says how long the record is in its state, from its audit history: "for 12
-days"; "for at least 40 days" where the history starts later than the move; "since when is not recorded" where it does not
-tell. A step that takes the record out of the person's own View rows still runs, and the confirm step says it first
+days"; "for at least 40 days" where the history starts later than the move; where it does not tell, nothing beside the badge, only
+"Since when is not recorded." in the badge's help. A step that takes the record out of the person's own View rows still runs, and the confirm step says it first
 (`leaves_sight` on the dry run's rows): "After this you will no longer see Ada."; the sheet it ran from then closes, and
 the list says "You no longer see Ada. …".
 

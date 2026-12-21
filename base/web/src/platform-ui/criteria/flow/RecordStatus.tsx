@@ -35,7 +35,7 @@ export function RecordStatus<T extends { id: number; version: number }>({ workfl
   record: T
   host: ActionHost<T>
   who?: Record<string, string[]>
-  /** The record's audit history (newest first): how long it has been in this state is read from it. */
+  /** The record's audit history (newest first): how long it has been in this state is read from it ("Lead since today"). */
   entries?: AuditEntry[]
   label?: string
   /** After a transition ran: what is on screen (the record, its history, its transitions, the list) is read again; then this. */
@@ -52,6 +52,7 @@ export function RecordStatus<T extends { id: number; version: number }>({ workfl
   })
   const now = useNow()
   const since = entries ? timeInState(workflow, state, entries, now) : null
+  const unknown = !!entries && !since  // said in the badge's help only: beside most badges it would be noise
   const st = workflow.states.find((s) => s.key === state)
   const labelOf = (key: string) => workflow.states.find((s) => s.key === key)?.label ?? key
   const declared = new Map(workflow.transitions.map((t) => [t.id, t]))
@@ -67,19 +68,20 @@ export function RecordStatus<T extends { id: number; version: number }>({ workfl
   })
   return (
     <div ref={box} tabIndex={-1} className="flex flex-wrap items-center gap-x-3 gap-y-2 focus:outline-none" data-record-status>
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1.5">
         <span className="sr-only">{label}:</span>
         <StateBadge workflow={workflow} state={state} />
-        {st?.help && (
+        {since && <span className="text-sm text-neutral-700" title={since.title} data-time-in-state>{since.words}</span>}
+        {(st?.help || unknown) && (
           <Popover align="start" className="max-w-xs text-sm"
-            trigger={<button type="button" aria-label={`About ${st.label}`}
+            trigger={<button type="button" aria-label={`About ${st?.label ?? state}`}
               className="inline-flex h-6 w-6 items-center justify-center rounded text-neutral-500 hover:text-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">
               <Info aria-hidden className="h-4 w-4" />
             </button>}>
-            <p>{st.help}</p>
+            {st?.help && <p>{st.help}</p>}
+            {unknown && <p className={st?.help ? 'mt-1 text-neutral-600' : undefined}>Since when is not recorded.</p>}
           </Popover>
         )}
-      {since && <span className="text-sm text-neutral-600" title={since.title} data-time-in-state>{since.words}</span>}
       </div>
       {items.length > 0 && <RecordActionBar items={items} label="Next steps" />}
       {running && (

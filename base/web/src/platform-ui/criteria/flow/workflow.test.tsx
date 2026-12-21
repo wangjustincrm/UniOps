@@ -323,23 +323,32 @@ describe('timeInState', () => {
   const moved = row(2, 9, { before: { status: 'lead' }, after: { status: 'active' }, reason: 'Activate' })
   const edit = row(3, 15, { before: { city: 'A' }, after: { city: 'B' } })
   it('from the last move into it, never from a later edit; whole days', () => {
-    expect(timeInState(FLOW, 'active', [edit, moved, made], now).words).toBe('for 12 days')
-    expect(timeInState(FLOW, 'lead', [made], now).words).toBe('for 20 days')
-    expect(timeInState(FLOW, 'active', [{ ...moved, at: at(20, 23) }, made], now).words).toBe('for 1 day')
-    expect(timeInState(FLOW, 'active', [{ ...moved, at: at(21) }, made], now).words).toBe('since today')
+    expect(timeInState(FLOW, 'active', [edit, moved, made], now)?.words).toBe('for 12 days')
+    expect(timeInState(FLOW, 'lead', [made], now)?.words).toBe('for 20 days')
+    expect(timeInState(FLOW, 'active', [{ ...moved, at: at(20, 23) }, made], now)?.words).toBe('for 1 day')
+    expect(timeInState(FLOW, 'active', [{ ...moved, at: at(21) }, made], now)?.words).toBe('since today')
   })
   it('a history that does not hold the move says only what is sure, or that it is not known', () => {
-    expect(timeInState(FLOW, 'active', [edit], now).words).toBe('for at least 6 days')
-    expect(timeInState(FLOW, 'active', [], now).words).toBe('since when is not recorded')
-    expect(timeInState(FLOW, 'archived', [moved, made], now).words).toBe('since when is not recorded')  // it ends elsewhere
-    expect(timeInState(FLOW, 'active', [{ ...edit, withheld: 1 }], now).words).toBe('since when is not recorded')  // the hidden change may be it
+    expect(timeInState(FLOW, 'active', [edit], now)?.words).toBe('for at least 6 days')
+    expect(timeInState(FLOW, 'active', [], now)).toBeNull()
+    expect(timeInState(FLOW, 'archived', [moved, made], now)).toBeNull()  // it ends elsewhere
+    expect(timeInState(FLOW, 'active', [{ ...edit, withheld: 1 }], now)).toBeNull()  // the hidden change may be it
   })
-  it('stands beside the badge; not given, nothing is said', () => {
-    const { rerender } = wrap(<RecordStatus workflow={FLOW} state="lead" transitions={[]} record={ADA} host={host()} entries={[]} />)
-    expect(document.querySelector('[data-record-status]')).toHaveTextContent('Lead')
-    expect(document.querySelector('[data-time-in-state]')).toHaveTextContent('since when is not recorded')
-    rerender(<QueryClientProvider client={new QueryClient()}><PermissionProvider can={() => true}><RecordStatus workflow={FLOW} state="lead" transitions={[]} record={ADA} host={host()} /></PermissionProvider></QueryClientProvider>)
+  it('reads as part of the status; not known, it is only in the help; not given, nothing is said', async () => {
+    const show = (entries?: AuditEntry[]) => wrap(<RecordStatus workflow={FLOW} state="lead" transitions={[]} record={ADA} host={host()} entries={entries} />)
+    const today = show([{ ...made, at: new Date().toISOString() }])
+    expect(document.querySelector('[data-record-status]')).toHaveTextContent('Leadsince today')  // the badge, then the time
+    today.unmount()
+    const unknown = show([])
     expect(document.querySelector('[data-time-in-state]')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'About Lead' }))
+    expect(await screen.findByText('Since when is not recorded.')).toBeInTheDocument()
+    unknown.unmount()
+    show()
+    expect(document.querySelector('[data-time-in-state]')).toBeNull()
+    const about = screen.queryByRole('button', { name: 'About Lead' })
+    if (about) fireEvent.click(about)
+    expect(screen.queryByText('Since when is not recorded.')).toBeNull()
   })
 })
 
