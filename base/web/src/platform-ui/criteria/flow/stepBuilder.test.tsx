@@ -191,6 +191,18 @@ describe.each([['canvas'], ['outline']])('StepBuilder, %s', (view) => {
     fireEvent.click(go)
     expect(ids(now())).toEqual(['c2', 'a2', 'a3'])
   })
+  it('the remove shortcut is grey and shows only on the card under the pointer or with the focus', async () => {
+    await show()
+    const shortcuts = [...document.querySelectorAll<HTMLElement>('[data-remove-shortcut]')]
+    if (view === 'outline') { expect(shortcuts).toHaveLength(0); return }
+    expect(shortcuts.length).toBeGreaterThan(0)
+    for (const b of shortcuts) {
+      expect(b.className).not.toMatch(/danger/)
+      expect(b.className).toMatch(/\bopacity-0\b/)
+      expect(b.className).toMatch(/group-hover\/card:opacity-100/)
+      expect(b.className).toMatch(/group-focus-within\/card:opacity-100/)
+    }
+  })
   it('read-only: the same steps, nothing to change; Expand, Help and Show all stay', async () => {
     await show({ readOnly: true })
     expect(screen.getByRole('group', { name: 'Check if Stage is Won' })).toBeInTheDocument()

@@ -33,7 +33,7 @@ type StepCardNode = Node<CardData, 'step' | 'stub'>
 const COMMON = { draggable: false, selectable: false, focusable: false, connectable: false, style: { pointerEvents: 'all' as const },
   domAttributes: { 'aria-roledescription': undefined } }
 
-const CARD = 'relative rounded-xl border border-neutral-200 bg-white text-left shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-600'
+const CARD = 'group/card relative rounded-xl border border-neutral-200 bg-white text-left shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-600'
 
 /** A way out at a card's foot: its word, and the + on the card's edge (read-only: a dot). */
 function OutletRow({ at, after }: { at: Outlet; after: string }) {
@@ -80,9 +80,10 @@ function Card({ id, data }: NodeProps<StepCardNode>) {
     <div role="group" aria-label={name} tabIndex={-1} ref={card} data-step={n.id} style={{ width: CARD_W, paddingBottom: CARD_FOOT }}
       className={cn(CARD, host.problems.has(n.id) && 'border-warning-500')}>
       {!host.readOnly && (
-        // A shortcut for the mouse; the keyboard has Remove in the card's Actions menu.
-        <button type="button" tabIndex={-1} aria-hidden title="Remove" onClick={() => host.remove(n.id)} style={{ top: INLET_Y - 12 }}
-          className="nopan absolute -left-3 flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-danger-700 text-white shadow hover:bg-danger-800">
+        // A shortcut for the mouse, shown on the card under the pointer or with the focus: grey, as nothing is wrong
+        // (a red one on every card looked like an error). The keyboard has Remove in the card's Actions menu.
+        <button type="button" tabIndex={-1} aria-hidden title="Remove" onClick={() => host.remove(n.id)} style={{ top: INLET_Y - 12 }} data-remove-shortcut
+          className="nopan absolute -left-3 flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-neutral-500 text-white opacity-0 shadow transition-opacity hover:bg-neutral-700 group-hover/card:opacity-100 group-focus-within/card:opacity-100">
           <Trash2 className="h-3 w-3" aria-hidden />
         </button>
       )}
