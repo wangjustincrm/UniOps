@@ -59,6 +59,7 @@ from uniops_base.data_filter import plural_of, row_with, spec_for
 from uniops_base.data_rules import MOVE, Move, declare_moves, fields_of
 from uniops_base.entities import Versioned
 from uniops_base.errors import BusinessError
+from uniops_base.events import DomainEvent
 from uniops_base.records import record_type_of
 from uniops_base.request_log import current_route
 from uniops_base.state import StateMachine
@@ -123,6 +124,18 @@ class TransitionRefused(BusinessError):
 
 
 _WORKFLOWS: list[Workflow] = []
+
+
+@dataclass(frozen=True, kw_only=True)
+class StepTaken(DomainEvent):
+    """A transition was taken, a person's or the system's: which one (StatusChanged has the states only, and two
+    transitions may join the same two)."""
+    workflow: Workflow
+    transition: Transition
+    record: Any
+    old: str
+    new: str
+    reason: str | None = None
 
 
 @dataclass
@@ -347,8 +360,14 @@ class Workflow:
     def _run(self, t: Transition) -> Callable[..., Awaitable[None]]:
         async def run(uow: Any, record: Any, data: Any, ctx: ActionContext) -> None:  # noqa: ARG001
             uow.set_reason(f"{t.label}: {ctx.reason}" if ctx.reason else t.label)
-            self.machine.transition(record, t.to, actor=uow.actor, events=uow.events, reason=ctx.reason)
+            self._take(uow, record, t, ctx.reason)
         return run
+
+    def _take(self, uow: Any, record: Any, t: Transition, reason: str | None) -> None:
+        old = getattr(record, self.field)
+        self.machine.transition(record, t.to, actor=uow.actor, events=uow.events, reason=reason)
+        uow.events.raise_(StepTaken(actor=uow.actor, workflow=self, transition=t, record=record, old=old, new=t.to,
+                                    reason=reason))
 
     async def move(self, uow: Any, record: Any, transition_id: str, *, reason: str | None = None) -> None:
         """A system transition (the scheduler, an integration): no key, no criteria; still only from its states.
@@ -360,7 +379,7 @@ class Workflow:
             raise TransitionConflict("workflow.moved", f"It is now {self.label_of(state)}: {t.label} does not apply.",
                                      {"transition": t.id, "state": state})
         uow.set_reason(f"{t.label}: {reason}" if reason else t.label)
-        self.machine.transition(record, t.to, actor=uow.actor, events=uow.events, reason=reason)
+        self._take(uow, record, t, reason)
 
 
 async def _refused(uow: Any, wf: Workflow, t: Transition, record: Any) -> None:
@@ -380,4 +399,4 @@ def workflows() -> list[Workflow]:
     return list(_WORKFLOWS)
 
 
-__all__ = ["NO_WAY_IN", "State", "Transition", "TransitionConflict", "TransitionRefused", "Workflow", "workflows"]
+__all__ = ["NO_WAY_IN", "State", "StepTaken", "Transition", "TransitionConflict", "TransitionRefused", "Workflow", "workflows"]

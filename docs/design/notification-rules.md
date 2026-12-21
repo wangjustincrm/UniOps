@@ -34,6 +34,14 @@ VMS), and it does not copy a weakness.
   manager whether a record matches a check, so a check may only name fields that person may see.
 - **The page**: New makes a rule with one e-mail; the rule's Steps tab is the step builder (components.md §8), with what
   the server refused on its step; Try is a tab beside it.
+- **A workflow's steps are events without writing each** (`flow_events.py`: `*workflow_events(CONTACT_FLOW, …)`): one
+  for each transition, a person's or the system's. The mail has the state before and now, who, the day and the typed
+  reason (body only, escaped). A refused, held, tried or rolled-back step tells nobody. A workflow whose state a role
+  may be denied is refused.
+- **"State before" is a check only on a step's event, and only where the step can leave more than one state.** Limit:
+  no other field has a from and to; a write's event names the fields it changed, never their old values. Try judges
+  the record as it would be after the step, and refuses one the step does not apply to.
+- **Two events about one record are two mails**: a step's event and a "record changed" event can both reach a person.
 - **A mail does not quote the rule's criteria**: they hold values of the record that its reader may be denied.
 
 ## 1. What Sales and VMS have (read from git only)

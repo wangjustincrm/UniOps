@@ -97,7 +97,7 @@ class Switches:
     internal_email_domains = frozenset({"co.example"})
 
 
-def build(email: FakeEmail, switches: Switches) -> BaseApp:
+def build(email: FakeEmail, switches: Switches, *, services=(dr.LedgerService,), events=()) -> BaseApp:
     holder: dict[str, BaseApp] = {}
 
     async def current_actor(x_login: str = dr.Header(default=""), x_real: str = dr.Header(default="")):
@@ -113,8 +113,8 @@ def build(email: FakeEmail, switches: Switches) -> BaseApp:
     app = BaseApp(name="ntf", database_url=dr.ASYNC_URL, audit_model=dr.AuditRow, actor=current_actor,
                   grants=dr.identity.grants, network=dr.NETWORK, environ={},
                   modules=[dr.identity.MODULE,
-                           ModuleDef(name="led", permissions=dr.Keys(), services=(dr.LedgerService,),
-                                     notification_events=(CLOSED, MADE, ASKED, OPENED)),
+                           ModuleDef(name="led", permissions=dr.Keys(), services=services,
+                                     notification_events=(CLOSED, MADE, ASKED, OPENED, *events)),
                            audit_log_module(log_model=NtLog, action_model=NtAction, change_model=dr.AuditRow),
                            notifications_module(rule_model=RuleRow, record_model=HistoryRow, email=gate,
                                                 internal_domains=lambda: switches.internal_email_domains,
@@ -126,7 +126,12 @@ def build(email: FakeEmail, switches: Switches) -> BaseApp:
 
 @pytest_asyncio.fixture
 async def app(identity_tables, clean):  # noqa: F811
-    a = build(FakeEmail(), Switches())
+    async for a in running(build(FakeEmail(), Switches())):
+        yield a
+
+
+async def running(a: BaseApp):
+    """The app on seeded tables, until the test is over."""
     async with a.engine.begin() as c:
         await c.run_sync(lambda sc: NBase.metadata.drop_all(sc))
         await c.run_sync(lambda sc: NBase.metadata.create_all(sc))

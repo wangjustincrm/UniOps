@@ -15,6 +15,7 @@ from fastapi import Depends, Query
 from pydantic import BaseModel, ConfigDict, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm.attributes import set_committed_value
 
 from uniops_base.authorization import may, requires
 from uniops_base.crud_router import resource_router
@@ -24,11 +25,11 @@ from uniops_base.errors import BusinessError, InvalidInput, NotFound
 from uniops_base.identity.data_rules import DataRuleService, _Words, fields_named, unseen_fields
 from uniops_base.identity.models import Role, User
 from uniops_base.notifications.engine import Notifications
-from uniops_base.notifications.events import NotificationEvent
+from uniops_base.notifications.events import BEFORE, NotificationEvent
 from uniops_base.notifications.models import CHANNELS, EMAIL, STATUSES
 from uniops_base.notifications.recipients import addresses, check_addresses, people, unmasked
 from uniops_base.notifications.steps import (
-    ACTION, ACTION_KINDS, CHECK, VARIABLES, actions_of, check_steps, external_text, externals, flows, stuck,
+    ACTION, ACTION_KINDS, CHECK, VARIABLES, actions_of, check_steps, external_text, externals, flows, given, stuck,
     walk, with_externals, without_externals,
 )
 from uniops_base.permissions import PermissionDefinitionProvider
@@ -41,6 +42,7 @@ from uniops_base.sensitive import MaskedRead, declare
 from uniops_base.sentences import email_words, notification_sentence
 from uniops_base.services import CrudService, ReadOnlyService
 from uniops_base.views import Preset
+from uniops_base.workflow import workflows
 
 RULES_READ = "notifications.rules.read"
 RULES_MANAGE = "notifications.rules.manage"
@@ -173,6 +175,15 @@ class TryResult(BaseModel):
     path: list[TryStep]
 
 
+def _before_field(ev: NotificationEvent) -> list[dict[str, Any]]:
+    """"State before", as DataRuleService.describe_fields would send it."""
+    rf = ev.rule_fields().get(BEFORE)
+    return [] if rf is None else [{
+        "name": BEFORE, "label": rf.label, "kind": rf.kind, "tree": None, "role": rf.role, "through": None,
+        "currency": None, "help": rf.help, "ops": ["eq", "in"], "variables": [],
+        "choices": [{"value": k, "label": lbl} for k, lbl in rf.choices]}]
+
+
 def _literals(criteria: Any) -> Iterable[tuple[str, list[Any]]]:
     """Each line of the criteria: its field and the plain values it names."""
     for key in ("all", "any"):
@@ -283,7 +294,7 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
             persons: set[uuid.UUID] = set()
             nodes: dict[tuple[str, str], set[int]] = {}
             for key, found in named.items():
-                rfs = fields_of(events[key].record_type) if key in events else {}
+                rfs = events[key].rule_fields() if key in events else {}
                 for name, values in found.items():
                     if (rf := rfs.get(name)) is not None and rf.kind == "person":
                         persons |= {uuid.UUID(v) for v in values if isinstance(v, str)}
@@ -301,7 +312,7 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
                            "variables": [{"name": "today", "label": "Today", "many": False, "ops": []}],
                            "choices": names if rf.kind == "person" else trees.get((key, rf.tree), [])
                            if rf.kind == "tree" else [{"value": c, "label": x} for c, x in rf.choices]}
-                          for n, rf in fields_of(events[key].record_type).items()]
+                          for n, rf in events[key].rule_fields().items()]
                     for key in {e.event for e in entities} if key in events}
 
         @staticmethod
@@ -334,7 +345,7 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
             this person is not offered, an action that tells nobody, an inactive person or role, a person without an
             address, a person from the record the event does not offer, an address that is not one."""
             unseen = unseen_fields(self.s, ev.record_type)
-            clean, p = check_steps(steps, {k: v for k, v in fields_of(ev.record_type).items() if k not in unseen})
+            clean, p = check_steps(steps, {k: v for k, v in ev.rule_fields().items() if k not in unseen})
             acts = [n for n in actions_of(clean) if "action" in n]
             stored = externals(was_external)
             own: dict[str, str | None] = {}
@@ -386,7 +397,8 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
                 actions=[ActionOption(key=k.key, label=k.label) for k in ACTION_KINDS.values()],
                 roles=[RoleOption(id=r.id, label=r.label) for r in roles],
                 events=[EventOption(key=e.key, label=e.label, kind=e.kind, happens=e.happens,
-                                    record_type=e.record_type.key, fields=offered.get(e.record_type.key, []),
+                                    record_type=e.record_type.key, fields=[*offered[e.record_type.key], *_before_field(e)]
+                                    if e.record_type.key in offered else [],
                                     record=[RecipientRead(kind="record", id=k, label=v) for k, v in e.people().items()])
                         for e in sorted(events.values(), key=lambda e: e.label)])
 
@@ -425,13 +437,16 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
                 raise BusinessError("notification.event_gone", "this event is no longer offered: retire the rule")
             rt = ev.record_type
             row = await self._record(rt, record)
+            before = None
+            if ev.step is not None:
+                before = self._as_after(ev, row)
             unseen = unseen_fields(self.s, rt, whole=True)
             for n in walk(rule.steps):  # its answer would tell the value (P1.4 §4.9)
                 if n["kind"] == CHECK and (names := fields_named(n["criteria"]) & unseen):
                     what = ", ".join(sorted(fields_of(rt)[f].label for f in names))
                     raise BusinessError("notification.unseen_field", f"this rule checks a field you cannot see: {what}")
-            [flow], b = await flows(self.s, rt, [rule.steps])
-            path, words, own = flow.path(row), _Words(self.s, rt, b), externals(rule.external)
+            [flow], b = await flows(self.s, rt, [rule.steps], [k for k, _ in ev.before])
+            path, words, own = flow.path(row, before), _Words(self.s, rt, b), externals(rule.external)
             hits = [(row, rule, n) for n, _ in path if n["kind"] == ACTION and not stuck(path)]
             with integrity(self.s, "who a rule tells does not depend on who asks"):
                 reached = iter(await engine.reached(self.s, ev, hits))
@@ -443,9 +458,14 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
                     if yes is None:
                         step.lines = ["It names something that is no longer there: the rule stops here"]
                         continue
-                    why = {"not": n["criteria"]} if yes else n["criteria"]
-                    step.lines = [await words.miss(replace(m, negated=False), row, rt.label)
-                                  for m in why_not(why, rt.model, fields_of(rt), b, row)]
+                    asked = n["criteria"]
+                    if BEFORE in fields_named(asked):
+                        step.lines = [f"State before is {dict(ev.before)[before]}"]
+                        asked = given(asked, before)
+                    if not isinstance(asked, bool):
+                        why = {"not": asked} if yes else asked
+                        step.lines += [await words.miss(replace(m, negated=False), row, rt.label)
+                                       for m in why_not(why, rt.model, fields_of(rt), b, row)]
                     continue
                 step.action = n["action"]
                 if stuck(path):
@@ -464,6 +484,17 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
                 record=f"{rt.label} #{record}", told=n > 0, path=out,
                 summary=f"If this happened to it now, {n or 'nobody'} "
                         f"{'people' if n > 1 else 'person' if n else ''}".rstrip() + " would be told.")
+
+        def _as_after(self, ev: NotificationEvent, row: Any) -> str:
+            """The state this step would leave; `row` then stands as after the step, not as a change to it: nothing
+            is written."""
+            flow = next(w for w in workflows() if w.name == ev.step[0] and w.model is ev.model)
+            t, now = flow.transition(ev.step[1]), getattr(row, flow.field)
+            if now not in t.from_:
+                raise BusinessError("notification.step_not_open",
+                                    f"{t.label} does not apply to it: it is {flow.label_of(now)}")
+            set_committed_value(row, flow.field, t.to)
+            return now
 
         async def _record(self, rt: RecordType, record: str) -> Any:
             try:

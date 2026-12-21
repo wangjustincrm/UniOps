@@ -44,17 +44,20 @@ from uniops_base.notifications.events import (
     CREATED, MANAGERS, UPDATED, NotificationEvent, NotificationRaised, bodies, list_url, message, more_line, more_subject,
     record_url, subject_line,
 )
+from uniops_base.notifications.flow_events import StepValues, step_values
 from uniops_base.notifications.models import EMAIL, FAILED, NO_RECIPIENT, QUEUED, SENT, SUPPRESSED
 from uniops_base.notifications.recipients import Person, addresses, holders, managers_of, people
 from uniops_base.notifications.steps import ACTION, Flow, externals, flows, stuck
 from uniops_base.outbox import AcceptedThenFailed, NotAccepted
 from uniops_base.uow import Savepoint, on_committed
+from uniops_base.workflow import StepTaken
 
 log = logging.getLogger(__name__)
 BACKOFF_SECONDS = (60, 300)  # between the tries of a mail the server did not take
 MAILS_PER_COMMIT = 20  # a rule's own mails for one commit; the records past it share one
 ADDRESSES_PER_MAIL = 50  # the company's addresses in one mail
 _BATCH = 1000  # records read at once
+Values = Mapping[str, Any] | Callable[[Any], Mapping[str, Any]]  # an event's own, or how they are read when needed
 _UNIT = "_notifications"  # session.info: the transaction's _Unit
 
 
@@ -91,7 +94,7 @@ class _Unit:
     rules: dict[str, list[Any]] = field(default_factory=dict)
     flows: dict[str, dict[int, Flow]] = field(default_factory=dict)  # by event, then rule
     named: dict[tuple[int, str], set[uuid.UUID]] = field(default_factory=dict)  # an action's users and role holders
-    waiting: list[tuple[NotificationEvent, str, Any, Mapping[str, Any] | None]] = field(default_factory=list)
+    waiting: list[tuple[NotificationEvent, str, Any, Values | None]] = field(default_factory=list)
     settling: bool = False
     seen: set[tuple[str, str]] = field(default_factory=set)  # one record written twice is one event
     tallies: dict[int, _Tally] = field(default_factory=dict)
@@ -120,6 +123,7 @@ class Notifications:
         handlers.on(RecordCreated, self._written)
         handlers.on(RecordUpdated, self._written)
         handlers.on(NotificationRaised, self._raised)
+        handlers.on(StepTaken, self._stepped)
         handlers.on(_Settle, self._settle)
 
     # ── before the commit ────────────────────────────────────────────────────
@@ -143,8 +147,13 @@ class Notifications:
             raise ValueError(f"notification event {e.event.key!r} is declared by no module of this application")
         self._wait(uow, e.event, str(getattr(e.record, e.event.record_type.key_field)), e.record, e.values)
 
+    async def _stepped(self, e: StepTaken, uow: Any) -> None:
+        for ev in self.events.values():
+            if ev.step == (e.workflow.name, e.transition.id) and isinstance(e.record, ev.model):
+                self._wait(uow, ev, str(getattr(e.record, ev.record_type.key_field)), e.record, step_values(ev, e))
+
     def _wait(self, uow: Any, ev: NotificationEvent, record_id: str, record: Any,
-              values: Mapping[str, Any] | None) -> None:
+              values: Values | None) -> None:
         unit = self._unit(uow.session)
         unit.waiting.append((ev, record_id, record, values))
         if not unit.settling:  # dispatched in the next round: after every event of this one
@@ -165,7 +174,7 @@ class Notifications:
                     await self._apply(uow, unit, self.events[key], items[i:i + _BATCH])
 
     async def _apply(self, uow: Any, unit: _Unit, ev: NotificationEvent,
-                     items: list[tuple[str, Any, Mapping[str, Any] | None]]) -> None:
+                     items: list[tuple[str, Any, Values | None]]) -> None:
         s = uow.session
         if ev.key not in unit.rules:
             m = self.rule_model
@@ -196,7 +205,7 @@ class Notifications:
                   detail=f"The message could not be made{of} ({type(err).__name__})")
 
     async def _records(self, s: Any, unit: _Unit, ev: NotificationEvent, rules: list[Any],
-                       items: list[tuple[str, Any, Mapping[str, Any] | None]]) -> list[_Message]:
+                       items: list[tuple[str, Any, Values | None]]) -> list[_Message]:
         """The history rows and the mails of these records: the first of each rule one by one, the rest together."""
         loaded = await self._load(s, ev, [i for i, record, _ in items if record is None])
         ways = await self._flows(s, unit, ev, rules)
@@ -214,14 +223,15 @@ class Notifications:
                     unit.seen.add((ev.key, record_id))
                 mine = []
                 for rule in rules:
-                    path = ways[rule.id].path(record)
+                    path = ways[rule.id].path(record, values.before if isinstance(values, StepValues) else None)
                     if stuck(path):
                         lost.setdefault(rule.id, []).append(record_id)
                     elif found := [n for n, _ in path if n["kind"] == ACTION]:
                         mine.append((rule, found, unit.tallies[rule.id].mails < self.mails_per_commit))
                 # the text is needed only while some rule still sends this record a mail of its own
-                if values is None and any(own for _, _, own in mine):
-                    values = ev.check_values(ev.values(record))
+                read = ev.values if values is None else values if callable(values) else None
+                if read is not None and any(own for _, _, own in mine):
+                    values = ev.check_values(read(record))
             except Exception as err:  # noqa: BLE001 — this record's alone: the others are still told
                 broken.append((record_id, err))
                 unit.seen.add((ev.key, record_id))
@@ -310,7 +320,7 @@ class Notifications:
 
     async def _flows(self, s: Any, unit: _Unit, ev: NotificationEvent, rules: list[Any]) -> dict[int, Flow]:
         if ev.key not in unit.flows:
-            made, _ = await flows(s, ev.record_type, [r.steps for r in rules])
+            made, _ = await flows(s, ev.record_type, [r.steps for r in rules], [k for k, _ in ev.before])
             unit.flows[ev.key] = dict(zip([r.id for r in rules], made, strict=True))
         return unit.flows[ev.key]
 

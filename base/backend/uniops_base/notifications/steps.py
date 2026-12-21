@@ -24,6 +24,7 @@ from uniops_base.clock import clock
 from uniops_base.data_rules import (
     Bindings, Broken, Cond, RuleField, compile_condition, fields_of, tree_ids_named, validate, variable, variables_named,
 )
+from uniops_base.notifications.events import BEFORE
 from uniops_base.records import RecordType
 
 CHECK, ACTION, EMAIL_ACTION = "check", "action", "email"
@@ -177,16 +178,46 @@ def with_externals(steps: Any, text: str | None) -> Any:
 
 
 # ── which way a record goes ──────────────────────────────────────────────────
+@dataclass(frozen=True)
+class _Known:
+    """A check whose answer the state before the step already gives."""
+    yes: bool
+
+    def __bool__(self) -> bool:  # it is an answer, also when that is no
+        return True
+
+    def admits(self, _: Any) -> bool:
+        return self.yes
+
+
+def given(node: Any, before: str) -> Any:
+    """The criteria with "State before" answered: True, False, or what is left to ask of the record."""
+    if "not" in node:
+        x = given(node["not"], before)
+        return (not x) if isinstance(x, bool) else {"not": x}
+    for key, ends in (("all", False), ("any", True)):
+        if key in node:
+            left = [x for x in (given(c, before) for c in node[key]) if x is not (not ends)]
+            if any(x is ends for x in left):
+                return ends
+            return {key: left} if left else not ends
+    if node["field"] != BEFORE:
+        return node
+    v = node.get("value")
+    return before in v if isinstance(v, list) else before == v
+
+
 @dataclass
 class Flow:
     """One rule's steps, its criteria compiled once for all the records of a commit."""
     steps: Any
-    conds: dict[str, Cond | Broken] = field(default_factory=dict)
+    conds: dict[Any, Cond | Broken | _Known] = field(default_factory=dict)
     order: dict[str, int] = field(default_factory=dict)  # a step's number, in reading order
 
-    def path(self, record: Any) -> list[tuple[dict[str, Any], bool | None]]:
+    def path(self, record: Any, before: str | None = None) -> list[tuple[dict[str, Any], bool | None]]:
         """The steps this record passes, a check with its answer. A check that can no longer be judged (it names
-        something gone) is neither yes nor no: it comes last, with None, and the record goes no further."""
+        something gone) is neither yes nor no: it comes last, with None, and the record goes no further. `before`: the
+        state a workflow's step left, where a check asks for it."""
         out: list[tuple[dict[str, Any], bool | None]] = []
         n = self.steps
         while n:
@@ -194,7 +225,7 @@ class Flow:
                 out.append((n, None))
                 n = n.get("next")
                 continue
-            cond = self.conds[n["id"]]
+            cond = self.conds.get((n["id"], before)) or self.conds[n["id"]]
             if isinstance(cond, Broken):
                 return [*out, (n, None)]
             yes = cond.admits(record)
@@ -221,22 +252,29 @@ async def bind(session: Any, rt: RecordType, conditions: Iterable[Any]) -> Bindi
     return b
 
 
-async def flows(session: Any, rt: RecordType, trees: Iterable[Any]) -> tuple[list[Flow], Bindings]:
-    trees = list(trees)
+async def flows(session: Any, rt: RecordType, trees: Iterable[Any],
+                befores: Iterable[str] = ()) -> tuple[list[Flow], Bindings]:
+    """`befores`: the states the event's step may leave."""
+    from uniops_base.identity.data_rules import fields_named
+    trees, befores = list(trees), tuple(befores)
     checks = [[n for n in walk(t) if n["kind"] == CHECK] for t in trees]
     b = await bind(session, rt, [n["criteria"] for found in checks for n in found])
     out = []
     for tree, found in zip(trees, checks, strict=True):
         flow = Flow(tree, order={n["id"]: i for i, n in enumerate(walk(tree), 1)})
         for n in found:
-            try:
-                flow.conds[n["id"]] = compile_condition(n["criteria"], rt.model, fields_of(rt), b)
-            except Broken as e:
-                flow.conds[n["id"]] = e
+            asks = [((n["id"], x), given(n["criteria"], x)) for x in befores] \
+                if BEFORE in fields_named(n["criteria"]) else []
+            for key, criteria in [(n["id"], n["criteria"]), *asks]:
+                try:
+                    flow.conds[key] = _Known(criteria) if isinstance(criteria, bool) \
+                        else compile_condition(criteria, rt.model, fields_of(rt), b)
+                except Broken as e:
+                    flow.conds[key] = e
         out.append(flow)
     return out, b
 
 
 __all__ = ["ACTION", "ACTION_KINDS", "CHECK", "EMAIL_ACTION", "MAX_CHECKS_DEEP", "MAX_STEPS", "ActionKind", "EmailConfig",
-           "Flow", "Problems", "actions_of", "check_criteria", "check_steps", "external_text", "externals", "flows",
+           "Flow", "Problems", "actions_of", "check_criteria", "check_steps", "external_text", "externals", "flows", "given",
            "mapped", "stuck", "walk", "with_externals", "without_externals"]

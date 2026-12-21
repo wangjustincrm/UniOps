@@ -31,7 +31,7 @@ from typing import Any
 from urllib.parse import quote
 
 from uniops_base.clock import clock
-from uniops_base.data_rules import fields_of
+from uniops_base.data_rules import RuleField, fields_of
 from uniops_base.events import DomainEvent
 from uniops_base.records import RecordType, record_type_of
 from uniops_base.sentences import format_day
@@ -39,6 +39,7 @@ from uniops_base.sentences import format_day
 ACTION, NOTIFY = "action", "notify"  # someone must act; for information
 CREATED, UPDATED = "created", "updated"
 MANAGERS = ":managers"  # a person field's managers: "owner_id:managers"
+BEFORE = "step.from"  # the state a workflow's step left, as a check names it (never a column)
 MAX_SUBJECT = 200
 _KEY = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+")
 _PLACE = re.compile(r"\{(\w+)\}")
@@ -68,6 +69,8 @@ class NotificationEvent:
     when: Callable[[Any], bool] | None = None
     values: Callable[[Any], Mapping[str, Any]] | None = None
     link: str | None = None
+    step: tuple[str, str] | None = None  # a workflow's transition (flow_events.py): the workflow raises it
+    before: tuple[tuple[str, str], ...] = ()  # the states that step may leave (key, label), where there is a choice
 
     def __post_init__(self) -> None:
         def refuse(why: str) -> None:
@@ -89,9 +92,11 @@ class NotificationEvent:
                                       or places(self.link) - {"id"}):
             refuse("its link is a path of the application, with {id} at most")
         if self.on is None:
-            if self.fields or self.when or self.values:
+            if self.fields or self.when or (self.values and self.step is None):
                 refuse("fields, when and values belong to an event the base raises (on=)")
             return
+        if self.step is not None:
+            refuse("a workflow's step is raised by the workflow, not on a write (on=)")
         if self.on not in (CREATED, UPDATED):
             refuse(f"on is {CREATED!r} or {UPDATED!r}")
         if self.values is None:
@@ -104,6 +109,14 @@ class NotificationEvent:
     @property
     def record_type(self) -> RecordType:
         return record_type_of(self.model)
+
+    def rule_fields(self) -> dict[str, RuleField]:
+        """What a rule's checks may name: the record's rule fields, and the state before the step."""
+        out = dict(fields_of(self.record_type))
+        if self.before:
+            out[BEFORE] = RuleField("State before", kind="enum", choices=self.before, role="state",
+                                    help="The state the record was in just before this step.")
+        return out
 
     def people(self) -> dict[str, str]:
         """The people a rule may take from the record: each `person` rule field, and that person's managers."""
@@ -136,8 +149,8 @@ class NotificationRaised(DomainEvent):
 def notify(uow: Any, event: NotificationEvent, record: Any, **values: Any) -> None:
     """Raise `event` about `record` in this unit of work: its rules are applied before the commit and nothing is sent
     unless the commit holds."""
-    if event.on is not None:
-        raise ValueError(f"notification event {event.key!r} is raised by the base, on {event.on}")
+    if event.on is not None or event.step is not None:
+        raise ValueError(f"notification event {event.key!r} is raised by the base, on {event.on or event.step}")
     if not isinstance(record, event.model):
         raise TypeError(f"notification event {event.key!r} is about a {event.model.__name__}")
     uow.events.raise_(NotificationRaised(actor=uow.actor, event=event, record=record,
@@ -211,6 +224,6 @@ def record_url(public_url: str, event: NotificationEvent, record_id: Any) -> str
     return public_url.rstrip("/") + event.link.replace("{id}", quote(str(record_id), safe=""))
 
 
-__all__ = ["ACTION", "CREATED", "MANAGERS", "NOTIFY", "UPDATED", "NotificationEvent", "NotificationRaised", "Variable",
+__all__ = ["ACTION", "BEFORE", "CREATED", "MANAGERS", "NOTIFY", "UPDATED", "NotificationEvent", "NotificationRaised", "Variable",
            "bodies", "fill", "list_url", "message", "more_line", "more_subject", "notify", "places", "plain",
            "record_url", "subject_line"]

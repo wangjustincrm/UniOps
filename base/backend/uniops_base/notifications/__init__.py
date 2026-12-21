@@ -1,6 +1,7 @@
 """Notification rules (phase 2 gap 3, docs/design/notification-rules.md): "when this happens, tell these people".
 
     ModuleDef(name="contacts", …, notification_events=(CONTACT_DEACTIVATED,))          # events.py
+    # and a workflow's own steps, each an event: *workflow_events(CONTACT_FLOW, …) (flow_events.py)
     notifications_module(rule_model=NotificationRule, record_model=Notification,       # models.py: the two tables
                          email=GUARDED_EMAIL, internal_domains=lambda: settings.internal_email_domains,
                          public_url="https://app.example.com", title="Demo")
@@ -18,6 +19,7 @@ from uniops_base.notifications.events import ACTION, NOTIFY, NotificationEvent, 
 from uniops_base.notifications.models import (
     EMAIL, FAILED, NO_RECIPIENT, QUEUED, SENT, SUPPRESSED, UNCONFIRMED, NotificationMixin, NotificationRuleMixin,
 )
+from uniops_base.notifications.flow_events import workflow_events
 from uniops_base.notifications.service import HISTORY_READ, RULES_MANAGE, RULES_READ, NotificationPermissions, routers
 
 
@@ -50,4 +52,5 @@ def notifications_module(*, rule_model: type, record_model: type, email: Any,
 
 __all__ = ["ACTION", "EMAIL", "FAILED", "HISTORY_READ", "NOTIFY", "NO_RECIPIENT", "QUEUED", "RULES_MANAGE", "RULES_READ",
            "SENT", "SUPPRESSED", "UNCONFIRMED", "NotificationEvent", "NotificationMixin", "NotificationPermissions",
-           "NotificationRuleMixin", "Notifications", "Variable", "notifications_module", "notify"]
+           "NotificationRuleMixin", "Notifications", "Variable", "notifications_module", "notify",
+           "workflow_events"]
