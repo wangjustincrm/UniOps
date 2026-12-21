@@ -3,7 +3,9 @@
 
 /** A state: its key, label, the badge's tone, whether it is final, and its help text. The first state is where a
  *  record starts. */
-export interface FlowState { key: string; label: string; tone?: string; final?: boolean; help?: string }
+export interface FlowState { key: string; label: string; tone?: string; final?: boolean; help?: string
+  /** How many records stand here (those the reader may see), in words, and what a click on it does. */
+  count?: { words: string; onOpen?: () => void } }
 
 /** A transition: from one or several states to one. `who`: who may do it, in words; `sentence`: what it does
  *  (RuleSentence's words, from the server). */

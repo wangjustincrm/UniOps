@@ -283,3 +283,16 @@ async def test_the_editor_s_roles_hold_the_new_keys_and_a_key_taken_away_stays_a
     await seed(URL)
     now = (await http.get(f"/identity/roles/{ids['contacts_editor']}/permissions", headers=as_("ava"))).json()["keys"]
     assert "contacts.archive" not in now and "contacts.status" in now
+
+
+async def test_the_workflow_pages_counts_are_of_the_contacts_the_person_sees_and_match_the_filtered_list(http):
+    """The Workflow page's numbers: one list read grouped by status, under the person's own rows (Data access)."""
+    async def counts(login: str) -> dict[str, int]:
+        r = await http.get("/contacts", params={"page_size": 1, "group": "status"}, headers=as_(login))
+        assert r.status_code == 200, r.text
+        return {g["key"][0]: g["count"] for g in r.json()["groups"]}
+    ava, eve = await counts("ava"), await counts("eve")
+    assert sum(eve.values()) == 24 < sum(ava.values())                              # deny: East only; admit: everyone's
+    for state, n in eve.items():                                                    # a click opens exactly those
+        r = await http.get("/contacts", params={"page_size": 1, "filter": f"status:eq:{state}"}, headers=as_("eve"))
+        assert r.json()["total"] == n

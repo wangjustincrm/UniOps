@@ -1,5 +1,5 @@
 import { Pencil } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { AccessEntity, AccessRefusal, DataRuleType, IdentityClient, MoveAction, ScopeAction } from '../../identity/client'
 import { IDENTITY_ERRORS } from '../../identity/client'
 import { changeLines, draftSize, EMPTY_DRAFT, hasScope, keyIndex, scopeOf, scopeWords, setScope, templates, toPatch, yoursOf, type Draft, type ScopeState } from '../../identity/accessModel'
@@ -17,6 +17,8 @@ import { Text } from '../../primitives/Text'
 import { DisabledReason } from '../../help'
 import { businessErrorOf } from '../../resource/businessError'
 import type { WorkflowMeta, WorkflowTransition } from '../../resource/listMeta'
+import { PersonSteps } from './PersonSteps'
+import { useStateCounts, type RecordsOf } from './useStateCounts'
 import { WorkflowOverview } from './WorkflowOverview'
 
 type Role = { id: number; label: string }
@@ -24,8 +26,10 @@ type Role = { id: number; label: string }
 /** A record type's workflow for its administrators, with which records each role may take a step on (components.md §4,
  *  r3): what a role's Access tab holds for that step, read and changed through the same routes, so it is one setting in
  *  two places. `rolesPage`: where the app has its Roles page. */
-export function WorkflowAdmin({ client, workflow, recordType, label = 'Workflow', rolesPage = '/roles' }: {
+export function WorkflowAdmin({ client, workflow, recordType, label = 'Workflow', rolesPage = '/roles', records }: {
   client: IdentityClient; workflow: WorkflowMeta; recordType: string; label?: string; rolesPage?: string
+  /** The records' own list and its page: how many stand in each state, a click away from those. */
+  records?: RecordsOf
 }) {
   const keys = [...new Set(workflow.transitions.flatMap((t) => (t.key ? [t.key] : [])))]
   const holders = useKeyHolders(client, keys)
@@ -33,6 +37,7 @@ export function WorkflowAdmin({ client, workflow, recordType, label = 'Workflow'
   const [edit, setEdit] = useState<{ role: Role; draft: Draft; refusals: AccessRefusal[] } | null>(null)
   const [panel, setPanel] = useState<{ role: Role; t: WorkflowTransition } | null>(null)
   const held = useHeldPanel()
+  const counts = useStateCounts(records ?? null, workflow)
   const canRules = useCan('identity.data_rules.read')
   const types = useLookup(canRules ? ['identity', 'data-rule-types'] : null, client.dataRuleTypes)
   const type = types.data?.find((t) => t.key === recordType)
@@ -44,6 +49,19 @@ export function WorkflowAdmin({ client, workflow, recordType, label = 'Workflow'
   const entity = read.data?.modules.flatMap((m) => m.entities).find((e) => e.record_type === recordType)
   const apply = (s: ReturnType<typeof scopeOf>) => { if (entity && panel) setDraft(panel.role, setScope(entity, draftFor(panel.role), s, actionOf(panel.t))) }
   const close = async () => { if (panel && await held.leave(apply, `${panel.role.label} › ${panel.t.label}`)) setPanel(null) }
+  // The line just changed stays in view: the bar of unsaved changes comes up over the page's bottom.
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!edit || panel) return
+    const id = requestAnimationFrame(() => {
+      const row = root.current?.querySelector<HTMLElement>(`[data-role="${edit.role.id}"]`)
+      const bar = root.current?.querySelector<HTMLElement>('[aria-label="Unsaved changes"]')
+      if (!row) return
+      row.style.scrollMarginBottom = `${(bar?.offsetHeight ?? 0) + 8}px`
+      row.scrollIntoView?.({ block: 'nearest' })
+    })
+    return () => cancelAnimationFrame(id)
+  }, [edit, panel])
   const save = async (reason: string) => {
     if (!edit || !read.data) return
     try {
@@ -57,20 +75,21 @@ export function WorkflowAdmin({ client, workflow, recordType, label = 'Workflow'
   }
   return (
     <QueryState q={holders} skeleton="h-64">{(h) => (
-      <div className="flex flex-col gap-3">
+      <div ref={root} className="flex flex-col gap-3">
         <SidePanel open={!!panel && !!entity} title={panel ? `${panel.role.label} · ${panel.t.label}: which ${panel.t.parts.many}` : ''} onClose={() => { void close() }}
           panel={panel && entity && read.data && (
             <ScopePanel key={`${panel.role.id}|${panel.t.id}`} client={client} owner="role" ownerId={panel.role.id} entity={entity} type={type} action={actionOf(panel.t)}
               zones={read.data.zones} value={scopeOf(entity, draftFor(panel.role), actionOf(panel.t))} onState={held.onState} onClose={() => { void close() }}
               onApply={(s) => { apply(s); held.clear(); setPanel(null) }} />
           )}>
-          <WorkflowOverview workflow={workflow} label={label} keyLabel={(k) => h.labels.get(k) ?? k}
+          <WorkflowOverview workflow={workflow} label={label} counts={counts} keyLabel={(k) => h.labels.get(k) ?? k}
             who={Object.fromEntries(workflow.transitions.map((t) => [t.id, (t.key ? h.roles[t.key] ?? [] : []).map((r) => r.label)]))}
             below={canRules ? (t) => (t.system || !t.key ? null : (
               <WhichRecords t={t} roles={h.roles[t.key] ?? []} client={client} recordType={recordType} action={actionOf(t)} type={type} draftFor={draftFor} rolesPage={rolesPage}
                 busy={edit?.role ?? null} onEdit={(role) => { held.clear(); setPanel({ role, t }) }} open={panel} />
             )) : undefined} />
         </SidePanel>
+        <PersonSteps client={client} workflow={workflow} recordType={recordType} />
         {edit && read.data && (
           <ChangeBar changes={changeLines(read.data, keyIndex(read.data), edit.draft, types.data ?? [], edit.refusals).map((c) => ({ ...c, text: `${edit.role.label}: ${c.text}` }))}
             onDiscard={() => setEdit(null)} onSave={save} errorMessages={IDENTITY_ERRORS} />

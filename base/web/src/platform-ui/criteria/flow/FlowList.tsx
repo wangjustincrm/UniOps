@@ -24,6 +24,10 @@ export function FlowList({ states, transitions, current, onSelect, label = 'Work
               {i === 0 && <span className="text-xs text-neutral-500">Where a record starts</span>}
               {here && <span className="text-xs font-medium text-primary-700">Current</span>}
               {s.final && <span className="text-xs text-neutral-500">Final</span>}
+              {s.count && (s.count.onOpen
+                ? <button type="button" className="text-xs font-medium text-primary-700 hover:underline" onClick={s.count.onOpen}
+                    aria-label={`${s.count.words} in ${s.label}: open the list`}>{s.count.words}</button>
+                : <span className="text-xs text-neutral-500">{s.count.words}</span>)}
               {warn.map((w) => <span key={w} className="text-xs font-medium text-warning-700">{w}</span>)}
             </div>
             {out.length > 0 && (

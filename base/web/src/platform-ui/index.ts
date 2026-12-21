@@ -131,6 +131,7 @@ export { RecordStatus, StateBadge, transitionAction } from './criteria/flow/Reco
 export { StatusHistory, statusSteps, type StatusStep } from './criteria/flow/StatusHistory'
 export { WorkflowOverview } from './criteria/flow/WorkflowOverview'
 export { WorkflowAdmin } from './criteria/flow/WorkflowAdmin'
+export type { RecordsOf } from './criteria/flow/useStateCounts'
 export { StepBuilder, type StepBuilderProps } from './criteria/flow/StepBuilder'
 export { stepProblems, type StepProblem } from './criteria/flow/stepReview'
 export { stepsSummary, type SummaryLine } from './criteria/flow/stepSummary'

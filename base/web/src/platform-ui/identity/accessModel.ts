@@ -4,7 +4,7 @@
 // their own.
 import type { ChangeLine } from '../patterns/ChangeBar'
 import type {
-  AccessEntity, AccessKeyCell, AccessModule, AccessMove, AccessRead, AccessRefusal, DataRuleBlock, DataRuleType, FieldLevelKey, MoveAction, RuleNode, ScopeAction, ScopeChange, ScopeMode, Verb,
+  AccessEntity, AccessKeyCell, AccessModule, AccessMove, AccessRead, AccessRefusal, AccessSource, DataRuleBlock, DataRuleType, FieldLevelKey, MoveAction, RuleNode, ScopeAction, ScopeChange, ScopeMode, Verb,
 } from './client'
 import { describe } from './dataRules'
 import { fieldLines, fieldPatch } from './fieldsModel'
@@ -271,6 +271,10 @@ const withLimits = (words: string, b: ScopeBlock) => { const l = limitWords(b); 
 /** Whether any block of the cell ends soon (3 days or less) or has ended: the chip's warning tone. */
 export const endsSoon = (s: ScopeState) => s.blocks.some((b) => b.status === 'expired' || (b.days_left != null && b.days_left <= 3))
 export const isTemporary = (s: ScopeState) => s.blocks.some((b) => !!b.limits?.valid_until || !!b.limits?.valid_from)
+
+/** Where a person's or a unit's key comes from. */
+export const sourceWords = (s: AccessSource): string => s.kind === 'direct' ? 'given directly'
+  : s.kind === 'org_unit' ? `${s.role_label} via ${s.org_unit_name}` : `${s.role_label}`
 
 export function scopeWords(s: ScopeState, type: DataRuleType | undefined, owner: AccessRead['owner'], ts: Template[] = templates(type),
   inside: 'Edit' | 'View' = 'View'): string {

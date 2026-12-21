@@ -4,8 +4,9 @@ import { describe, expect, it, vi } from 'vitest'
 import type { AccessRead, DataRuleType, IdentityClient, RuleNode } from './identity/client'
 import { AccessScreen } from './identity/AccessScreen'
 import { NoticeScope, OpenRecordProvider, PermissionProvider } from './index'
-import { takeOpenRequest } from './resource/viewRequests'
+import { takeOpenRequest, takeViewRequest } from './resource/viewRequests'
 import type { WorkflowMeta } from './resource/listMeta'
+import { personSteps } from './criteria/flow/stepAccess'
 import { WorkflowAdmin } from './criteria/flow/WorkflowAdmin'
 
 // components.md §4 (r3): on the Workflow page, which records each role may take a step on, read and changed through the
@@ -39,7 +40,7 @@ function client(reads: Record<number, AccessRead>, over: object = {}) {
     permissionTree: async () => [{ name: 'crm', label: 'CRM', permissions: ['archive', 'activate'].map((k) => ({ key: `crm.${k}`, label: `${k} contacts`, children: [] })) }],
     roles: { basePath: '/identity/roles', list: async () => ({ items: [{ id: 1, label: 'Editor', active: true }, { id: 2, label: 'Boss', active: true }, { id: 3, label: 'Old', active: false }], total: 3 }) },
     rolePermissions: async () => ({ keys: ['crm.archive', 'crm.activate'] }),
-    dataRuleTypes: async () => TYPES, holders: async () => [], previewDataCell: async () => ({ rows: 1, of: 2 }),
+    users: { list: async () => ({ items: [], total: 0 }) }, dataRuleTypes: async () => TYPES, holders: async () => [], previewDataCell: async () => ({ rows: 1, of: 2 }),
     access: vi.fn(async (_: string, id: number) => reads[id]), changeRoleAccess: vi.fn(async (id: number) => reads[id]), ...over,
   } as unknown as IdentityClient & { changeRoleAccess: ReturnType<typeof vi.fn>; access: ReturnType<typeof vi.fn> }
 }
@@ -143,5 +144,81 @@ describe('WorkflowAdmin', () => {
     fireEvent.change(within(bar).getByRole('textbox'), { target: { value: 'one place' } })
     await act(async () => { fireEvent.click(within(bar).getByRole('button', { name: 'Save' })) })
     expect(await screen.findByRole('gridcell', { name: /^Contact › Archive, Edit: given\. rows: While Active/ })).toBeInTheDocument()
+  })
+})
+
+// Slice 2: how many records stand in each state, and which steps one person may take.
+const role = (label: string, over: object = {}) => ({ kind: 'role' as const, role_label: label, role_zone: null, counts_here: true, ...over })
+function person(over: { key?: string[]; edit?: ReturnType<typeof role>[]; view?: ReturnType<typeof role>[]; writeRows?: object[]; moveRows?: object[]; active?: boolean; broader?: boolean; shown?: boolean } = {}): AccessRead {
+  const base = access(1), m = base.modules[0], e = m.entities[0]
+  const cell = (key: string, key_label: string, sources: object[], included_in: object[] = []) => ({ key, key_label, given: sources.length > 0, parent: null, lock: null, sources, included_in })
+  const via = role('Editor'), held = over.key ?? ['crm.archive', 'crm.activate'], edit = over.edit ?? [via], view = over.view ?? [via]
+  return { ...base, owner: 'user', owner_id: 9, owner_label: 'Nia', owner_active: over.active ?? true, scopes_shown: over.shown ?? true, modules: [{ ...m,
+    more: [cell('crm.archive', 'Archive contacts', held.includes('crm.archive') ? [via] : [], over.broader ? [{ key: 'crm.all', label: 'All' }] : []),
+      cell('crm.activate', 'Activate contacts', held.includes('crm.activate') ? [via] : []), ...(over.broader ? [cell('crm.all', 'All', [role('Boss')])] : [])].map((c) => ({ ...c, depth: 0 })),
+    entities: [{ ...e, cells: { view: cell('crm.read', 'View contacts', view), create: null, edit: cell('crm.edit', 'Edit contacts', edit), delete: null, export: null },
+      scope: over.shown === false ? null : { ...e.scope!, sources: view.map((s) => ({ ...s, blocks: [{ ...block(ACTIVE), mode: 'all', condition: null }] })),
+        actions: { write: { mode: 'same', blocks: [], sources: edit.map((s) => ({ ...s, blocks: over.writeRows ?? [] })) },
+          [ARCHIVE]: { mode: 'same', blocks: [], sources: [{ ...via, blocks: over.moveRows ?? [] }] } } } }] }] } as unknown as AccessRead
+}
+const verdicts = (r: AccessRead) => Object.fromEntries(personSteps(r, FLOW, 'crm.contact').map((s) => [s.t.id, s.why ?? 'may']))
+const NONE = { ...block(ACTIVE), mode: 'none', condition: null }
+
+describe('personSteps', () => {
+  it('may: the step’s key, View and Edit, with rows; the first thing missing is why not', () => {
+    expect(verdicts(person())).toEqual({ archive: 'may', activate: 'may' })
+    expect(verdicts(person({ key: ['crm.activate'] }))).toEqual({ archive: 'they do not hold the permission “Archive contacts”', activate: 'may' })
+    expect(verdicts(person({ edit: [] })).activate).toBe('they do not hold the permission “Edit contacts”')
+    expect(verdicts(person({ key: [], broader: true }))).toEqual({ archive: 'may', activate: 'they do not hold the permission “Activate contacts”' })
+    expect(verdicts(person({ active: false })).archive).toBe('their account is turned off')
+  })
+  it('holding the keys is not enough where every source gives no rows', () => {
+    expect(verdicts(person({ writeRows: [NONE] }))).toEqual({ archive: 'nothing they hold gives them contacts to edit', activate: 'nothing they hold gives them contacts to edit' })
+    expect(verdicts(person({ moveRows: [NONE] }))).toEqual({ archive: 'nothing they hold gives them contacts to archive', activate: 'may' })
+    expect(verdicts(person({ edit: [role('x', { kind: 'direct' })] })).activate).toBe('nothing they hold gives them contacts to edit')
+    expect(verdicts(person({ writeRows: [NONE, block(ACTIVE)] })).activate).toBe('may')                 // one that gives some
+  })
+})
+
+describe('WorkflowAdmin: counts and a person', () => {
+  const page = (groups: unknown) => ({ page: '/contacts', client: { basePath: '/contacts', list: vi.fn(async () => ({ items: [], total: 0, groups })) } })
+  const admin = (c: IdentityClient, records: ReturnType<typeof page>) => <WorkflowAdmin client={c} workflow={FLOW} recordType="crm.contact" label="Flow" records={records as never} />
+  it('each state says how many, from one read; a click opens the list filtered on it', async () => {
+    const go = vi.fn(), records = page([{ key: ['lead'], count: 3 }]), c = client({ 1: access(1), 2: access(2) })
+    show(c, { go, ui: admin(c, records) })
+    fireEvent.click(await screen.findByRole('button', { name: '3 contacts in Lead: open the list' }))
+    expect(go).toHaveBeenCalledWith('/contacts')
+    expect(takeViewRequest('contacts')).toEqual({ name: 'Lead', state: { filters: [{ field: 'status', op: 'eq', value: 'lead' }] } })
+    expect(screen.getByRole('list', { name: 'Flow' })).toHaveTextContent('No contacts')               // Done: said, nowhere to go
+    expect(screen.queryByRole('button', { name: /in Done/ })).toBeNull()
+    expect(records.client.list).toHaveBeenCalledTimes(1)
+    expect(records.client.list).toHaveBeenCalledWith({ page: 1, pageSize: 1, group: [{ field: 'status' }] })
+    expect(screen.getByText('The numbers count the contacts you may see.')).toBeInTheDocument()
+  })
+  it('a list that does not group: no numbers, never a "No contacts"', async () => {
+    const records = page(undefined), c = client({ 1: access(1), 2: access(2) })
+    show(c, { ui: admin(c, records) })
+    await waitFor(() => expect(records.client.list).toHaveBeenCalled())
+    expect(await screen.findByRole('list', { name: 'Flow' })).not.toHaveTextContent('No contacts')
+    expect(screen.queryByText(/The numbers count/)).toBeNull()
+  })
+  it('a person: what they may take in a sentence with its rows, what not with why; nobody who may not see people gets the question', async () => {
+    const c = client({ 1: access(1), 2: access(2), 9: person({ key: ['crm.archive'], moveRows: [block(ACTIVE)] }) },
+      { users: { list: async () => ({ items: [{ id: 9, display_name: 'Nia' }], total: 1 }) } })
+    const { unmount } = show(c)
+    const part = await screen.findByRole('region', { name: 'Who can take these steps?' })
+    fireEvent.click(within(part).getByRole('combobox', { name: 'Person' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Nia' }))
+    const status = within(part).getByRole('status', { name: 'Their steps' })
+    await waitFor(() => expect(status).toHaveTextContent('Nia can archive a contact while it is Lead.'))
+    const archive = status.querySelector('[data-step-of=archive]')
+    expect(archive).toHaveTextContent('Through Editor.')
+    expect(archive).toHaveTextContent('only:Editor: Active is Yes')
+    expect(status.querySelector('[data-step-of=activate]')).toHaveTextContent('Nia cannot activate contacts: they do not hold the permission “Activate contacts”.')
+    expect(c.access).toHaveBeenCalledWith('user', 9)
+    unmount()
+    show(c, { can: (k) => k !== 'identity.users.read' })
+    await screen.findByRole('list', { name: 'Flow' })
+    expect(screen.queryByRole('region', { name: 'Who can take these steps?' })).toBeNull()
   })
 })

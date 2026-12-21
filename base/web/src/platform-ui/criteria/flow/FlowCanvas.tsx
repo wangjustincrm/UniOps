@@ -2,8 +2,9 @@ import { layout as dagreLayout, graphlib } from '@dagrejs/dagre'
 import { BaseEdge, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { Maximize, ZoomIn, ZoomOut } from 'lucide-react'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { IconButton } from '../../primitives/IconButton'
+import { useElementWidth } from '../../primitives/useResponsive'
 import { flagWords, flowFlags, type FlowItem, type FlowState, type FlowTransition } from './flowModel'
 
 // The diagram (components.md §3): the only file that imports React Flow (@xyflow/react, MIT) and dagre (@dagrejs/dagre,
@@ -13,6 +14,8 @@ import { flagWords, flowFlags, type FlowItem, type FlowState, type FlowTransitio
 
 const W = 152
 const H = 64
+// One more line in every box: how many records stand there.
+const COUNT_H = 20
 // fitView frames the boxes only: room around them for the arrows' labels outside a box's width. In React Flow 13 a
 // number is pixels (0.15 would floor to 0: what the first build did, a box touching each side).
 const FIT_PADDING = 16
@@ -23,17 +26,22 @@ const FIT = { padding: FIT_PADDING, minZoom: FIT_MIN_ZOOM }
 // A transition open from this many states or more (Cancel, say) is drawn quieter, so the main path reads first.
 export const QUIET_FROM = 3
 
-type StateData = { label: string; current: boolean; final: boolean; flags: string[]; start: boolean }
+type StateData = { label: string; current: boolean; final: boolean; flags: string[]; start: boolean; count?: FlowState['count']; height: number }
 
 function StateBox({ data }: NodeProps<Node<StateData>>) {
   return (
     <div className={`rounded-lg border bg-white px-3 py-2 text-center shadow-sm ${data.current ? 'border-2 border-primary-600' : data.flags.length ? 'border-warning-500' : 'border-neutral-300'}`}
-      style={{ width: W, minHeight: H }}>
+      style={{ width: W, minHeight: data.height }}>
       <Handle type="target" position={Position.Top} isConnectable={false} className="!opacity-0" />
       <div className="truncate text-[15px] font-semibold text-neutral-900" data-flow-title>{data.label}</div>
       <div className="text-sm leading-tight text-neutral-600" data-flow-sub>
         {[data.current ? 'Current' : null, data.start ? 'Start' : null, data.final ? 'Final' : null].filter(Boolean).join(' · ')}
       </div>
+      {/* tabIndex -1: the canvas is aria-hidden; the list beside it has the same count as a button */}
+      {data.count && (data.count.onOpen
+        ? <button type="button" tabIndex={-1} className="nodrag nopan text-sm font-medium leading-tight text-primary-700 hover:underline" data-flow-count
+            onClick={(e) => { e.stopPropagation(); data.count!.onOpen!() }}>{data.count.words}</button>
+        : <div className="text-sm leading-tight text-neutral-500" data-flow-count>{data.count.words}</div>)}
       {data.flags.map((f) => <div key={f} className="text-sm font-medium leading-tight text-warning-700">{f}</div>)}
       <Handle type="source" position={Position.Bottom} isConnectable={false} className="!opacity-0" />
     </div>
@@ -76,7 +84,8 @@ export function layoutFlow(states: FlowState[], transitions: FlowTransition[], c
   const g = new graphlib.Graph({ multigraph: true })
   g.setGraph({ rankdir: 'TB', nodesep: 28, ranksep: 56, edgesep: 12 })
   g.setDefaultEdgeLabel(() => ({}))
-  for (const s of states) g.setNode(s.key, { width: W, height: H })
+  const h = states.some((s) => s.count) ? H + COUNT_H : H
+  for (const s of states) g.setNode(s.key, { width: W, height: h })
   const edges: Edge<RouteData>[] = []
   for (const t of transitions) {
     for (const from of t.from) {
@@ -96,8 +105,8 @@ export function layoutFlow(states: FlowState[], transitions: FlowTransition[], c
   }
   const nodes = states.map((s, i): Node<StateData> => {
     const p = g.node(s.key)
-    return { id: s.key, type: 'state', position: { x: p.x - W / 2, y: p.y - H / 2 }, focusable: false, draggable: false, connectable: false,
-      data: { label: s.label, current: s.key === current, final: !!s.final, flags: flagWords(flags, s.key), start: i === 0 } }
+    return { id: s.key, type: 'state', position: { x: p.x - W / 2, y: p.y - h / 2 }, focusable: false, draggable: false, connectable: false,
+      data: { label: s.label, current: s.key === current, final: !!s.final, flags: flagWords(flags, s.key), start: i === 0, count: s.count, height: h } }
   })
   const { width = 0, height = 0 } = g.graph()
   return { nodes, edges, width, height }
@@ -114,6 +123,21 @@ function Controls() {
   )
 }
 
+/** The canvas got wider or narrower (a panel opened beside it): the whole flow is fitted again, so no box is cut. */
+function FitToWidth({ width }: { width: number | null }) {
+  const flow = useReactFlow()
+  const fitted = useRef<number | null>(null)
+  useEffect(() => {
+    if (width === null) return
+    const before = fitted.current
+    fitted.current = width
+    if (before === null || before === width) return   // the first fit is React Flow's own
+    const id = requestAnimationFrame(() => { void flow.fitView(FIT) })
+    return () => cancelAnimationFrame(id)
+  }, [width, flow])
+  return null
+}
+
 /** The legend line under the diagram: which arrows are drawn quieter, by name. */
 export function quietWords(transitions: FlowTransition[]): string | null {
   const names = [...new Set(transitions.filter((t) => t.from.length >= QUIET_FROM).map((t) => t.label))]
@@ -128,17 +152,21 @@ export default function FlowCanvas({ states, transitions, current, onSelect, hei
   // Tall enough for the whole flow at the smallest fit zoom, unless the page set a height.
   const canvasHeight = height ?? Math.max(280, Math.ceil(graphHeight * FIT_MIN_ZOOM + 2 * FIT_PADDING))
   const legend = quietWords(transitions)
+  const box = useRef<HTMLDivElement>(null)
+  const width = useElementWidth(box)
   return (
     <ReactFlowProvider>
       <div className="flex flex-col gap-2" data-flow-diagram>
         <Controls />
         {/* aria-hidden: the list beside it says the same; nothing in here takes the focus */}
-        <div aria-hidden="true" data-flow-canvas className="rounded-md border border-neutral-200 bg-neutral-50" style={{ height: canvasHeight }}>
+        <div ref={box} aria-hidden="true" data-flow-canvas className="rounded-md border border-neutral-200 bg-neutral-50" style={{ height: canvasHeight }}>
           <ReactFlow nodes={nodes} edges={edges} nodeTypes={NODE_TYPES} edgeTypes={EDGE_TYPES} fitView fitViewOptions={FIT}
             nodesDraggable={false} nodesConnectable={false} elementsSelectable={false} nodesFocusable={false} edgesFocusable={false}
             disableKeyboardA11y zoomOnDoubleClick={false} minZoom={0.3} maxZoom={2} proOptions={{ hideAttribution: true }}
             onNodeClick={(_, n) => onSelect?.({ kind: 'state', key: n.id })}
-            onEdgeClick={(_, e) => onSelect?.({ kind: 'transition', id: String((e.data as { transition: string }).transition) })} />
+            onEdgeClick={(_, e) => onSelect?.({ kind: 'transition', id: String((e.data as { transition: string }).transition) })}>
+            <FitToWidth width={width} />
+          </ReactFlow>
         </div>
         {legend && <p className="text-xs text-neutral-600" data-flow-legend>{legend}</p>}
       </div>

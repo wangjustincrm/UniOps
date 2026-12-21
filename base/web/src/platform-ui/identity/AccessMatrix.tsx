@@ -7,10 +7,11 @@ import { ChipPopover } from '../primitives/ChipPopover'
 import { MatrixGrid, rollUp, type MatrixCell, type MatrixRow } from '../primitives/MatrixGrid'
 import { Popover } from '../primitives/Popover'
 import { SheetWidenContext } from '../primitives/sheetLayer'
-import { includedWords, type AccessEntity, type AccessModule, type AccessMoreKey, type AccessMove, type AccessRead, type AccessRefusal, type AccessSource, type DataRuleBlock, type DataRuleType, type KeyRef, type ScopeAction, type ScopeMode, type Verb } from './client'
+import { includedWords, type AccessEntity, type AccessModule, type AccessMoreKey, type AccessMove, type AccessRead, type AccessRefusal, type DataRuleType, type KeyRef, type ScopeAction, type ScopeMode, type Verb } from './client'
+import { RowSources } from './RowSources'
 import {
-  COLUMNS, VERB_ACTION, actionLabel, endsSoon, entityKeys, hasScope, insideOf, isMove, movesOf, rowsOf, isGiven, moduleKeys, mayGive, refusalId, savedScope, scopeKey, scopeOf, scopeValue,
-  scopeWords, setScope, templates, toggleKeys, yoursOf, type ColId, type Draft, type KeyInfo,
+  COLUMNS, VERB_ACTION, actionLabel, endsSoon, entityKeys, hasScope, insideOf, movesOf, rowsOf, isGiven, moduleKeys, mayGive, refusalId, scopeKey, scopeOf, scopeValue,
+  scopeWords, setScope, sourceWords, templates, toggleKeys, yoursOf, type ColId, type Draft, type KeyInfo,
 } from './accessModel'
 
 /** A key included in broader ones, in words, and whether one of them is given here (the draft). */
@@ -106,9 +107,6 @@ function Mark({ state, from }: { state: boolean | 'mixed'; from: string | null }
   if (!state || !from) return mark
   return <IconHint title="From" text={from}>{mark}</IconHint>
 }
-
-const sourceWords = (s: AccessSource) => s.kind === 'direct' ? 'given directly'
-  : s.kind === 'org_unit' ? `${s.role_label} via ${s.org_unit_name}` : `${s.role_label}`
 
 export interface AccessMatrixProps {
   read: AccessRead
@@ -236,7 +234,7 @@ export function AccessMatrix({ read, types, idx, draft, onDraft, onOpenPanel, re
           onDraft(setScope(e, draft, t ? rowsOf('conditions', t.condition) : rowsOf(v as ScopeMode), action), 0)
         }}
         more={onDraft && onOpenPanel ? { label: 'Conditions…', onSelect: () => onOpenPanel(e.record_type, action) } : undefined}
-        extra={!onDraft ? <ReadOnlyScope e={e} type={type} owner={read.owner} action={action} /> : undefined}
+        extra={!onDraft ? <RowSources e={e} type={type} owner={read.owner} action={action} /> : undefined}
         tone={endsSoon(st) ? 'border-warning-200 bg-warning-50 text-warning-800'
           : st.mode === 'all' ? 'border-success-200 bg-success-50 text-success-800' : st.mode === 'conditions' ? 'border-primary-200 bg-primary-50 text-primary-800'
           : st.mode === 'same' ? 'border-neutral-200 bg-white text-neutral-600' : undefined}>
@@ -349,33 +347,5 @@ function More({ m, idx, draft, keysEditable, toggle, openChip, setOpenChip }: {
         ))}
       </ul>
     </Popover>
-  )
-}
-
-/** A read-only scope's detail: the rows in words, and for a person each source that gives them — View's, and Edit's,
- *  Delete's, Export's per source of their key (a source with no rows of the action: its View rows), a transition's per
- *  source of its key (none of its own: the rows of Edit). */
-function ReadOnlyScope({ e, type, owner, action }: { e: AccessEntity; type: DataRuleType | undefined; owner: AccessRead['owner']; action: ScopeAction }) {
-  const sources = action === 'read' ? e.scope?.sources : e.scope?.actions?.[action]?.sources
-  if (!sources) {
-    return <p className="p-2 text-xs text-neutral-600">Rows: {scopeWords(savedScope(e, action), type, owner, templates(type, undefined, action), insideOf(action))}</p>
-  }
-  const words = (blocks: DataRuleBlock[]) => action !== 'read' && blocks.length === 0
-    ? (isMove(action) ? 'Same as Edit (the rows of Edit)' : 'Same as View (its View rows)')
-    : scopeWords(action === 'read' ? savedScope({ ...e, scope: { ...e.scope!, blocks } })
-      : savedScope({ ...e, scope: { ...e.scope!, actions: { [action]: { mode: 'conditions' as const, blocks } } } }, action), type, 'role')
-  return (
-    <ul className="flex flex-col gap-1 p-2 text-xs text-neutral-700">
-      {sources.map((s, i) => (
-        <li key={i}>
-          <span className="font-medium">{sourceWords(s)}</span>
-          {s.role_zone && <span> · only from {s.role_zone}{s.counts_here === false ? ' (not from here)' : ''}</span>}
-          {': '}
-          {s.kind === 'direct' ? (isMove(action) ? words([]) : 'gives no rows') : words(s.blocks)}
-        </li>
-      ))}
-      {sources.length === 0 && <li>No source gives this permission.</li>}
-      {action === 'read' && e.scope?.direct_only && <li className="text-warning-700">Given directly only: this gives no rows.</li>}
-    </ul>
   )
 }

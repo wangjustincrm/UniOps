@@ -1,14 +1,16 @@
 // The back end of the gallery's WorkflowAdmin sample: two made-up roles and which contacts each may archive, with the
 // identity service's answers for exactly the routes that page uses. One change raises the role's version.
-import type { AccessRead, DataRuleType, IdentityClient, PermissionGroup, RoleAccessChange, RuleFieldInfo, WorkflowMeta } from '@uniops/base-ui'
+import type { AccessKeyCell, AccessRead, DataRuleType, IdentityClient, PermissionGroup, RecordsOf, RoleAccessChange, RuleFieldInfo, WorkflowMeta } from '@uniops/base-ui'
 
 const TYPE = 'gallery.contact'
 const EDIT = 'gallery.contacts.edit', ARCHIVE = 'gallery.contacts.archive'
 const ROLES = [{ id: 1, label: 'Contacts editor', active: true }, { id: 2, label: 'Team lead', active: true }]
 
+const PEOPLE = [{ id: 11, display_name: 'Priya Shah' }, { id: 12, display_name: 'Sam Lee' }]
+
 type Cell = NonNullable<NonNullable<AccessRead['modules'][number]['entities'][number]['scope']>['actions']>['write']
 
-export function workflowMemory(flow: WorkflowMeta, fields: RuleFieldInfo[]): { workflow: WorkflowMeta; client: IdentityClient; recordType: string } {
+export function workflowMemory(flow: WorkflowMeta, fields: RuleFieldInfo[]): { workflow: WorkflowMeta; client: IdentityClient; recordType: string; records: RecordsOf } {
   // Archive has a key and criteria of its own; Activate goes with editing.
   const workflow: WorkflowMeta = { ...flow, transitions: flow.transitions.map((t) => ({ ...t, key: t.id === 'archive' ? ARCHIVE : EDIT, condition: t.id === 'archive' })) }
   const move = `move:${workflow.name}.archive` as const
@@ -33,7 +35,20 @@ export function workflowMemory(flow: WorkflowMeta, fields: RuleFieldInfo[]): { w
           moves: [{ action: move, label: 'Archive', verb: 'archive', key: ARCHIVE, key_label: 'Archive contacts' }] } }] }],
     } as AccessRead
   }
+  // Two people: one holds Team lead, one may only see. What each holds, with where it comes from, as the service says it.
+  const person = (id: number): AccessRead => {
+    const lead = id === 12, base = read(2), m = base.modules[0], e = m.entities[0], own = cells.get(2)!
+    const via = { kind: 'role' as const, role_label: lead ? 'Team lead' : 'Contacts reader', role_zone: null, counts_here: true }
+    const cell = (c: AccessKeyCell, given: boolean) => ({ ...c, given, sources: given ? [via] : [] })
+    const view = cell(e.cells.view!, true), edit = cell(e.cells.edit!, lead)
+    return { ...base, owner: 'user', owner_id: id, owner_label: PEOPLE.find((p) => p.id === id)!.display_name, modules: [{ ...m,
+      more: [{ ...cell({ key: ARCHIVE, key_label: 'Archive contacts', given: lead, parent: null, lock: null }, lead), depth: 0 }],
+      entities: [{ ...e, cells: { view, create: edit, edit, delete: null, export: null },
+        scope: { ...e.scope!, blocks: [block('all', null)], sources: [{ ...via, blocks: [block('all', null)] }],
+          actions: { write: { ...own.write, sources: lead ? [{ ...via, blocks: [] }] : [] }, [move]: { ...own.move, sources: lead ? [{ ...via, blocks: own.move!.blocks }] : [] } } } }] }] } as AccessRead
+  }
   const client = {
+    users: { basePath: '/gallery/users', list: async () => ({ items: PEOPLE, total: PEOPLE.length }) },
     roles: { basePath: '/gallery/roles', list: async () => ({ items: ROLES, total: ROLES.length }) },
     permissionTree: async () => [{ name: 'contacts', label: 'Contacts', permissions: [
       { key: EDIT, label: 'Edit contacts', children: [] }, { key: ARCHIVE, label: 'Archive contacts', children: [] }] }] as unknown as PermissionGroup[],
@@ -42,7 +57,7 @@ export function workflowMemory(flow: WorkflowMeta, fields: RuleFieldInfo[]): { w
     holders: async () => [],
     previewDataCell: async (_o: string, _i: number, _t: string, mode: string, condition: unknown) =>
       ({ rows: mode === 'none' ? 0 : condition ? JSON.stringify(condition).length % 23 : 40, of: 40 }),
-    access: async (_o: string, id: number) => read(id),
+    access: async (o: string, id: number) => (o === 'user' ? person(id) : read(id)),
     changeRoleAccess: async (id: number, b: RoleAccessChange) => {
       const own = cells.get(id)!
       for (const s of b.scopes ?? []) {
@@ -52,5 +67,7 @@ export function workflowMemory(flow: WorkflowMeta, fields: RuleFieldInfo[]): { w
       return read(id)
     },
   } as unknown as IdentityClient
-  return { workflow, client, recordType: TYPE }
+  const records: RecordsOf = { page: '/gallery/contacts', client: { basePath: '/gallery/contacts', list: async () => ({ items: [], total: 40,
+    groups: [{ key: ['lead'], count: 12 }, { key: ['active'], count: 28 }] }) } }
+  return { workflow, client, recordType: TYPE, records }
 }

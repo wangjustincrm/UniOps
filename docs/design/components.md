@@ -252,6 +252,13 @@ transition, one line per live role that may take it: the records it may take it 
 places read one answer. One role at a time. Without it: "Follows Edit", the rows of Edit, and the way to the role's Access
 tab. Who may not see data access gets the sentence only; who may not change roles gets the lines without the button.
 
+**Slice 2 (how many, and who):** with `records` (the list's client and page) every state says how many records stand
+there, on its box and in the list: one read of the list grouped by the workflow's field, so it counts what this person
+may see; a click opens the list filtered on that state. A list that does not group shows no numbers. "Who can take these
+steps?" (`identity.users.read`): choose a person; each step says that they can, through which role and on which records,
+or the first thing they lack (the step's key, View, Edit, any rows). It reads the person's Access tab; one record's own
+answer stays "Who can see this?" on the record.
+
 ## 5. Demo
 
 - Contacts gets `status`: **Lead → Active → Archived** (Archive needs a reason; Reopen: Archived → Active). Its

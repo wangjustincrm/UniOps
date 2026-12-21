@@ -12,7 +12,8 @@ export default function ContactWorkflowPage() {
       <Hint as="p">A contact's status and the steps between them. Choose a step to see who may take it, and on which contacts. The permission
         itself is given on Roles (one given to one person on Users is not named here).</Hint>
       <QueryState q={meta} skeleton="h-64">{(m) => (m.capabilities?.workflow
-        ? <WorkflowAdmin client={identity} workflow={m.capabilities.workflow} recordType="contacts.contact" label="Contacts workflow" /> : null)}</QueryState>
+        ? <WorkflowAdmin client={identity} workflow={m.capabilities.workflow} recordType="contacts.contact" label="Contacts workflow"
+          records={{ client: contactsClient, page: '/contacts' }} /> : null)}</QueryState>
     </Stack>
   )
 }

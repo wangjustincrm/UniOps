@@ -152,7 +152,7 @@ function AdminSample() {
   const [m] = useState(() => ({ ...workflowMemory(CONTACT_FLOW, FIELDS), queries: new QueryClient() }))
   return (
     <QueryClientProvider client={m.queries}><PermissionProvider can={() => true}><OpenRecordProvider navigate={() => {}}><NoticeScope>
-      <WorkflowAdmin client={m.client} workflow={m.workflow} recordType={m.recordType} label="Contact workflow, with its roles" />
+      <WorkflowAdmin client={m.client} workflow={m.workflow} recordType={m.recordType} records={m.records} label="Contact workflow, with its roles" />
     </NoticeScope></OpenRecordProvider></PermissionProvider></QueryClientProvider>
   )
 }
@@ -234,7 +234,7 @@ export const rules: GallerySection = {
         <WorkflowOverview workflow={CONTACT_FLOW} who={CONTACT_WHO} label="Contact workflow"
           keyLabel={(k) => (k === 'contacts.manage' ? 'Manage contacts' : k)} />
       </Sample>
-      <Sample name="WorkflowAdmin" use="The same, on an administrator's page: under a chosen move, which records each role may take it on. A move with criteria of its own is edited there, one role at a time, and saved with a reason: it is the row on the role's Access tab, not a second setting. A move without says it follows Edit, with the way to that tab">
+      <Sample name="WorkflowAdmin" use="The same, on an administrator's page: under a chosen move, which records each role may take it on. A move with criteria of its own is edited there, one role at a time, and saved with a reason: it is the row on the role's Access tab, not a second setting. A move without says it follows Edit, with the way to that tab. Each state says how many records stand there, a click from the list; and a person can be chosen, to read which steps they may take and why not">
         <AdminSample />
       </Sample>
       <Sample name="StepBuilder" use="Build the steps of a rule: checks that part the ways (Then / Otherwise) and actions, laid out by itself. The + adds a step where it stands; a card's Actions edit, duplicate, move or remove it; Undo takes any of it back. What the rule does is said above in words, and what is still missing below, each a link to its step. The outline holds the same steps and edits as a list, and is the only view on a phone. The kinds of action come from the page">
