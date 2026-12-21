@@ -6,6 +6,8 @@ Background: `docs/prd/ORDER-BRIDGE.md` §11.1, `DEPLOYMENT.md` "Sales Module Rel
 **The one rule:** dev2 is the live sender today (940, 943, 810, Shopify, invoice email). dev2 and production must never both
 run: they would read the same orders, give them the same numbers and send twice. dev2 stops before production starts.
 
+Zoho is no longer used (owner 2026-12-21): nothing to stop there.
+
 ## Checked before the move
 - Merge with main: one conflict (Portal home), resolved. One migration head in every service.
 - Backend 3022 passed / 8 skipped, frontend 810 passed, tsc clean (Sales, Portal), production images build and start.
@@ -17,10 +19,11 @@ run: they would read the same orders, give them the same numbers and send twice.
 2. Production `.env`: `SALES_URL`, `SALES_API_URL`, the Sales origin in `ALLOWED_ORIGINS`, `SALES_PUBLIC_URL`, `SALES_SFTP_ALLOWED_HOSTS`,
    `SALES_SFTP_WRITE_HOSTS`, `SALES_SMTP_*`, `SALES_INTERNAL_EMAIL_*`, and every `SALES_SECRET_*` in `docker-compose.prod.yml`
    (Radiant, TrueCommerce, Shopify, SMTP, Amazon x3, AUTHNET, PAYPAL). Copy server to server; never by chat, email or git.
+   The partner secrets go in only after dev2 is stopped (C1; owner 2026-12-21): until then production cannot reach a partner.
    Keep `SALES_SCHEDULER_ENABLED`, `SALES_EXTERNAL_EMAIL_ENABLED`, `SALES_PARTNER_WRITES_ENABLED` **false**.
 3. Merge to main, build all images from an LF export, push them (the normal release).
 4. Back up the production database. Deploy; `./migrate-prod.sh` (identity to `0031_sales_roles_trim`, sales to `sales40_amazon_channel`);
-   restart the edge (the Caddyfile changed). Sales opens, empty, and sends nothing.
+   restart the edge (the Caddyfile changed), only once both names resolve. Sales opens, empty, and sends nothing.
 5. Every user id in dev2's Sales data exists in production's `users`. Give people their Sales roles.
 
 ## B. The move (about an hour, a quiet moment)
@@ -35,8 +38,8 @@ run: they would read the same orders, give them the same numbers and send twice.
 5. Open Sales tasks live in EPMS's `tasks` table and are not in the dump: list dev2's open ones and handle them by hand.
 
 ## C. Switching on
-1. Start sales-api. Automatic runs still Off. Connections: Test connection on all seven; Radiant's folders are the production ones
-   (`/prod/out` to read, `/prod/in` to write; dev2 wrote to `/test/in`).
+1. Put the partner secrets in `.env` (A2) and start sales-api. Automatic runs still Off. Connections: Test connection on all seven.
+   The folders come with the data and are already the production ones (Radiant `/prod/out`, `/prod/in`; TrueCommerce Export, Import).
 2. `SALES_SCHEDULER_ENABLED=true`, Write still off: Automatic runs On for one cycle. Orders come in, nothing goes out.
    Compare a few orders, one transfer and the inventory with dev2.
 3. The owner says go: the two other switches true, Write on for Shopify, Radiant, TrueCommerce. Watch the first 940 until its 997,
