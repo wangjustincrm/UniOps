@@ -8,6 +8,8 @@
 #   --header  the dev header instead of the sign-in (see "Who signs in")
 #   sync      after a change in base/web: copies it into web/node_modules (npm installs a copy, as with the shell, and
 #             does not refresh it), then rebuilds and swaps the new build in at once (static), or restarts Vite (--dev)
+#   address   the one of this machine's default route, or DEMO_HOST. A stack with a sign-in never moves to another address
+#             by itself: up says so and stops, and DEMO_HOST=<address> decides (see keep_address)
 #   down      removes every container of the stack (static and dev web, api, database) and its network
 # Synthetic data only; never point it at a real database.
 # Network zones (P1.1b §10): PLACEHOLDERS, not the office's ranges — "intranet" is DEMO_NETWORK_ZONES (default
@@ -33,7 +35,13 @@ DEX=udemo-dev-dex  # a Dex container a stack before 12-17 started: removed by do
 TLS="$STATE/tls"; IDP="$STATE/idp"; MODE_FILE="$STATE/mode"   # mode: "header" or "oidc" (sync keeps it)
 rand() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
 SHOWN=""; API_PORT="${DEMO_API_PORT:-8799}"; WEB_PORT="${DEMO_WEB_PORT:-5198}"; DEV_PORT="${DEMO_DEV_PORT:-5199}"
-HOST="${DEMO_HOST:-$(hostname -I | awk '{print $1}')}"
+# This machine's address: the source address of its default route (`route get` only looks it up, nothing is sent). The
+# first of `hostname -I` may be a Docker bridge while networks come and go (12-21), so it is only the fallback.
+default_host() {
+  local a; a="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") {print $(i + 1); exit}}' || true)"
+  if [ -n "$a" ]; then echo "$a"; else hostname -I | awk '{print $1}'; fi
+}
+HOST="${DEMO_HOST:-$(default_host)}"
 DIST="$STATE/web"  # builds: dist-<time>/, and `current` -> the one served
 
 stop_web() {
@@ -129,6 +137,22 @@ mode() {
   cat "$MODE_FILE" 2>/dev/null || echo header
 }
 
+# A stack with a sign-in stays at the address its certificate names: another one means a new CA that everybody has to
+# trust again, so only DEMO_HOST moves it, never a guess. (Keeping the CA's key to sign a second certificate would be
+# worse: whoever reads that file could pass for any site, to every browser that trusts the CA.) Before anything stops.
+keep_address() {
+  local was up="$*"; [ "$up" != sync ] || up=up  # a move is an up: the api's own address changes too
+  [ -z "${DEMO_HOST:-}" ] && [ -f "$TLS/server.crt" ] || return 0
+  was="$(openssl x509 -in "$TLS/server.crt" -noout -ext subjectAltName 2>/dev/null | sed -n 's/.*IP Address:\([0-9a-fA-F.:]*\).*/\1/p' || true)"
+  [ -n "$was" ] && [ "$was" != "$HOST" ] || return 0
+  cat >&2 <<MSG
+[dev.sh] this demo is at $was, but this machine's address now looks like $HOST: nothing was stopped or changed.
+  keep it at $was:   DEMO_HOST=$was bash $0 $*
+  move it to $HOST:   DEMO_HOST=$HOST bash $0 $up   (a new CA: everybody must trust $TLS/ca.crt again)
+MSG
+  exit 1
+}
+
 # A CA and a server certificate for the host address (platform-core's make_tls): kept while valid for a week more and
 # for this address; else made again (the CA key is deleted once it has signed: nothing more is ever signed).
 make_tls() {
@@ -183,6 +207,7 @@ up() {
   local web="" m=oidc
   for a in "$@"; do case "$a" in --dev) web=--dev ;; --header) m=header ;; "") ;;
     *) echo "usage: $0 up [--dev] [--header]" >&2; exit 2 ;; esac; done
+  [ "$m" != oidc ] || keep_address up "$@"
   down >/dev/null
   if docker network inspect "$NET" >/dev/null 2>&1; then
     echo "[dev.sh] network $NET exists and is used by: $(on_network)— stop those first" >&2; exit 1
@@ -251,6 +276,8 @@ case "${1:-}" in
   down) down ;;
   status) status ;;
   sync)
+    # it starts a web again (Vite always, the static one when it is gone): at the stack's own address
+    if [ "$(mode)" = oidc ] && { [ "$(current_mode)" = "--dev" ] || ! docker inspect "$STATIC" >/dev/null 2>&1; }; then keep_address sync; fi
     sync_base
     if [ "$(current_mode)" = "--dev" ]; then start_dev_web; echo "[dev.sh] base UI synced, Vite restarted"
     else build_web; docker inspect "$STATIC" >/dev/null 2>&1 || start_static_web
