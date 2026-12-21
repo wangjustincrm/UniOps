@@ -15,6 +15,7 @@ from uniops_base.identity.provider.models import ProviderPasswordLink
 from uniops_base.identity.provider.mail import EMAIL_CHANGED
 from uniops_base.identity.sign_in import email_changed
 from uniops_base.identity.seed import ensure_role, ensure_user
+from uniops_base.uow import Savepoint
 from tests.test_forgot import ask, mails
 from tests.test_identity import identity_tables  # noqa: F401 — the fixture
 from tests.test_network_zones import P, user_id, who
@@ -153,3 +154,75 @@ async def test_only_a_committed_change_is_told_and_no_old_address_means_no_mail(
         await s.commit()
     await stack.provider.links.flush()
     assert [m.to for m in told(stack)] == ["uri@demo.test"]
+
+
+async def test_a_change_undone_in_a_savepoint_is_not_told_though_the_rest_commits(stack):
+    """A change undone alone (one record of many, uow.Savepoint) while the outer transaction commits: the address did
+    not change, so nobody is told. Kept, it is told once, at the outer commit."""
+    async def change(keep: bool) -> list[str]:
+        async with stack.app.uow_factory(SYSTEM_ACTOR) as uow:
+            uid = await uow.session.scalar(sa.select(User.user_id).where(User.login == "uri"))
+            sp = await Savepoint.begin(uow)
+            await email_changed(uow.session, uid, "uri@demo.test", "Someone")
+            await (sp.keep() if keep else sp.undo())
+            await stack.provider.links.flush()
+            assert told(stack) == []  # nothing before the outer commit
+            await uow.commit()
+        await stack.provider.links.flush()
+        return [m.to for m in told(stack)]
+    assert await change(keep=False) == []  # deny
+    assert await change(keep=True) == ["uri@demo.test"]  # admit
+
+
+async def test_a_savepoint_kept_in_a_transaction_that_is_never_committed_tells_nobody(stack):
+    """What a dry run does (an import checked, not saved): each record's savepoint kept, the whole undone."""
+    async with stack.app.uow_factory(SYSTEM_ACTOR) as uow:
+        uid = await uow.session.scalar(sa.select(User.user_id).where(User.login == "uri"))
+        async with Savepoint.of(uow):
+            await email_changed(uow.session, uid, "uri@demo.test", "Someone")
+    await stack.provider.links.flush()
+    assert told(stack) == []
+
+
+async def test_a_savepoint_undone_around_or_before_the_change_is_told_apart(stack):
+    async with stack.app.session_factory() as s:
+        uid = await s.scalar(sa.select(User.user_id).where(User.login == "uri"))
+        outer = await s.begin_nested()
+        inner = await s.begin_nested()
+        await email_changed(s, uid, "inner@demo.test", "Someone")
+        await inner.commit()  # kept in the inner one,
+        await outer.rollback()  # undone with the one around it: deny
+        await email_changed(s, uid, "after@demo.test", "Someone")
+        other = await s.begin_nested()
+        await other.rollback()  # a later savepoint undone is not this change's: admit
+        await s.commit()
+    await stack.provider.links.flush()
+    assert [m.to for m in told(stack)] == ["after@demo.test"]
+
+
+async def test_a_session_used_again_keeps_no_listener_of_the_changes_before(stack):
+    async with stack.app.session_factory() as s:
+        uid = await s.scalar(sa.select(User.user_id).where(User.login == "uri"))
+        names = ("after_commit", "after_rollback", "after_soft_rollback", "after_transaction_end")
+        count = lambda: sum(len(list(getattr(s.sync_session.dispatch, n))) for n in names)  # noqa: E731
+        await email_changed(s, uid, "closed@demo.test", "Someone")
+        await s.close()  # over without a commit: never told, though the session is used again
+        before = count()
+        for _ in range(3):
+            await email_changed(s, uid, "uri@demo.test", "Someone")
+            await s.commit()
+            await email_changed(s, uid, "never@demo.test", "Someone")
+            await s.rollback()
+        assert count() == before
+    await stack.provider.links.flush()
+    assert [m.to for m in told(stack)] == ["uri@demo.test"] * 3
+
+
+async def test_two_changes_in_one_transaction_are_both_told(stack):
+    async with stack.app.session_factory() as s:
+        uid = await s.scalar(sa.select(User.user_id).where(User.login == "uri"))
+        await email_changed(s, uid, "one@demo.test", "Someone")
+        await email_changed(s, uid, "two@demo.test", "Someone")
+        await s.commit()
+    await stack.provider.links.flush()
+    assert sorted(m.to for m in told(stack)) == ["one@demo.test", "two@demo.test"]

@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, Protocol
 
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from uniops_base.actors import Actor
@@ -163,6 +164,44 @@ class Savepoint:
         except BaseException:
             await self.undo()
             raise
+
+
+_ON_COMMITTED = "on_committed"  # session.info key: [(the transaction it was asked in, what to call)]
+
+
+def on_committed(session: AsyncSession, fn: Callable[[], None]) -> None:
+    """`fn()` once what this session did up to now is really committed: at the outermost COMMIT, and only if neither
+    the savepoint it was asked in, nor one around it, nor the whole transaction was undone. (SQLAlchemy's
+    `after_commit` alone does not say that: it is also sent when a savepoint is released.) The session gets one set of
+    listeners, however often it asks or is used again."""
+    s = session.sync_session
+    if _ON_COMMITTED not in s.info:
+        s.info[_ON_COMMITTED] = []
+        event.listen(s, "after_commit", _committed)
+        event.listen(s, "after_soft_rollback", _undone)
+        event.listen(s, "after_transaction_end", _ended)
+    s.info[_ON_COMMITTED].append((s.get_nested_transaction() or s.get_transaction() or s.begin(), fn))
+
+
+def _committed(s: Any) -> None:
+    if s.in_nested_transaction():  # a savepoint released: the outer transaction may still be undone
+        return
+    todo, s.info[_ON_COMMITTED] = s.info[_ON_COMMITTED], []
+    for _, fn in todo:
+        fn()
+
+
+def _undone(s: Any, previous: Any) -> None:
+    def inside(tx: Any) -> bool:
+        while tx is not None and tx is not previous:
+            tx = tx.parent
+        return tx is not None
+    s.info[_ON_COMMITTED] = [(tx, fn) for tx, fn in s.info[_ON_COMMITTED] if not inside(tx)]
+
+
+def _ended(s: Any, transaction: Any) -> None:
+    if transaction.parent is None:  # over: what a commit did not call (the session closed without one) never is
+        s.info[_ON_COMMITTED] = []
 
 
 class UnitOfWorkFactory:

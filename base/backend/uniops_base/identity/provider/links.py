@@ -33,6 +33,7 @@ from uniops_base.identity.provider.crypto import hash_password
 from uniops_base.identity.provider.mail import EMAIL_CHANGED, FORGOT_PASSWORD, PASSWORD_LINK
 from uniops_base.identity.provider.password import new_password_form, new_password_refused
 from uniops_base.identity.sign_in import _event, digest, new_token, revoke_sessions
+from uniops_base.uow import on_committed
 
 if TYPE_CHECKING:
     from uniops_base.identity.provider.endpoints import IdentityProvider
@@ -100,11 +101,11 @@ class PasswordLinks:
                                now: datetime) -> None:
         """The base's `on_email_changed` hook: the OLD address is told that the address changed, by whom and when (a
         mail of its own, EMAIL_CHANGED), so a person whose address someone else moved hears of it where they still
-        read. Never the new address. Sent only once the change is committed (a refused or rolled-back change sends
-        nothing); nothing without a mailer or without an old address."""
+        read. Never the new address. Sent only once the change is committed (refused, rolled back, or undone in
+        its savepoint: nothing is sent; uow.on_committed); nothing without a mailer or without an old address."""
         if not old or self.p.settings.mailer is None:
             return
-        from sqlalchemy import event, select
+        from sqlalchemy import select
         from uniops_base.identity.models import User
         login, name = (await session.execute(select(User.login, User.display_name)
                                              .where(User.user_id == user_id))).one()
@@ -113,18 +114,7 @@ class PasswordLinks:
                  f"{'by ' + by_name if by_name else 'by you'} on {when:%Y-%m-%d at %H:%M} ({when:%Z}).\n\n"
                  "Sign-in codes and password links now go to the new address; this one gets nothing more from "
                  "UniOps. If you did not expect this, tell your administrator at once.")
-        sync, state = session.sync_session, {"open": True}
-
-        def committed(_s: Any) -> None:
-            if state["open"]:
-                state["open"] = False
-                self._later(self._tell(old, text_), name="idp-email-changed-mail")
-
-        def rolled_back(_s: Any) -> None:
-            state["open"] = False
-
-        event.listen(sync, "after_commit", committed)
-        event.listen(sync, "after_rollback", rolled_back)
+        on_committed(session, lambda: self._later(self._tell(old, text_), name="idp-email-changed-mail"))
 
     async def _tell(self, to: str, text_: str) -> None:
         try:
