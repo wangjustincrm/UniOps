@@ -53,8 +53,11 @@ export interface FieldSpec {
   required?: boolean
   /** What one value is, in a message: "Enter an email address" (default: the label, in lower case). */
   noun?: string
+  /** A required field left empty says this instead ("Choose what the rule waits for"). */
+  emptyMessage?: string
   /** Under the field; a function when it depends on the values. */
   hint?: string | ((values: FieldValues) => string)
+  /** A select with one starts empty showing it, and offers no "—" to choose nothing again. */
   placeholder?: string
   /** Shown but not editable (e.g. a code that is immutable after creation). */
   readOnly?: boolean
@@ -336,7 +339,7 @@ export function SchemaFields({ form, fields, readOnly }: {
           control = (
             <Controller control={form.control} name={f.name} render={({ field }) => (
               <Select id={id} value={field.value || null} onChange={(v) => field.onChange(v ?? '')} onBlur={field.onBlur}
-                options={f.options ?? []} emptyLabel="—" placeholder="—" disabled={common.disabled}
+                options={f.options ?? []} emptyLabel={f.placeholder ? undefined : '—'} placeholder={f.placeholder ?? '—'} disabled={common.disabled}
                 aria-invalid={common['aria-invalid']} />
             )} />
           )
@@ -443,6 +446,7 @@ export function emptyOrInvalid(f: FieldSpec, value: unknown, message: string | u
   if (!message || !f.required) return message
   const empty = value === undefined || value === null || (typeof value === 'string' && !value.trim()) || (Array.isArray(value) && !value.length)
   if (!empty) return message
+  if (f.emptyMessage) return f.emptyMessage
   const noun = f.noun ?? f.label.toLowerCase()
   return `${CHOSEN.has(f.type ?? 'text') ? 'Choose' : 'Enter'} ${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun}`
 }

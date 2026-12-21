@@ -88,7 +88,7 @@ function newFields(options: NotificationOptions | undefined, find: EmailChoices[
   const events = options?.events ?? []
   const of = (event: unknown) => choicesOf(options, event, find, names)
   return [
-    { name: 'event', label: 'When', type: 'select', required: true, options: events.map((e) => ({ value: e.key, label: e.label })) },
+    { name: 'event', label: 'When', type: 'select', required: true, placeholder: 'Choose an event…', emptyMessage: 'Choose what the rule waits for', options: events.map((e) => ({ value: e.key, label: e.label })) },
     NAME,
     { name: 'anyone', label: 'Who gets it', type: 'note', section: 'Who is told', note: () => ANYONE },
     { name: 'users', label: 'People', type: 'multiselect', options: [], loadOptions: find, placeholder: 'Type a name…', section: 'Who is told' },
@@ -162,7 +162,7 @@ const historyColumns: ColumnDef<NotificationRow, unknown>[] = [
     : <RefLink record={{ type: r.record_type, key: r.record_id }}>#{r.record_id}</RefLink>) },
   { accessorKey: 'people', header: 'Told', enableSorting: false, cell: ({ row: { original: r } }) =>
     <Text wrap="clamp2">{[r.people, r.external].filter(Boolean).join(', ') || '—'}</Text> },
-  { accessorKey: 'detail', header: 'Why', enableSorting: false, cell: ({ row }) => <Text wrap="clamp2">{row.original.detail ?? ''}</Text> },
+  { accessorKey: 'detail', header: 'Why', enableSorting: false, cell: ({ row: { original: r } }) => <Text wrap="clamp2">{whyOf(r)}</Text> },
 ]
 
 /** One message in full: a list shows two lines of why it was not sent, here is all of it. */
@@ -176,7 +176,7 @@ function MessageSheet({ row: r }: { row: NotificationRow }) {
       badges={<StatusBadge status={r.outcome} map={OUTCOME} />}
       tabs={[{ id: 'message', label: 'Message', render: () => (
         <Stack gap={4}>
-          {(r.detail || WHY[r.outcome]) && <Callout tone={r.outcome === 'SENT' ? 'info' : 'warning'} title="Why">{r.detail ?? WHY[r.outcome]}</Callout>}
+          {whyOf(r) && <Callout tone={r.outcome === 'SENT' ? 'info' : 'warning'} title="Why">{whyOf(r)}</Callout>}
           <DetailList items={facts} />
         </Stack>
       ) }]} />
@@ -186,6 +186,9 @@ const WHY: Partial<Record<NotificationOutcome, string>> = {
   UNCONFIRMED: 'The server stopped, or could not write down how it ended: the mail may or may not have been sent.',
   QUEUED: 'It is waiting to be sent, or for its next try.',
 }
+/** What one can do about it: a mail not sent is not tried again. */
+const NEXT: Partial<Record<NotificationOutcome, string>> = { FAILED: 'It is not tried again; ask IT to check the mail server.' }
+const whyOf = (r: NotificationRow) => [r.detail ?? WHY[r.outcome], NEXT[r.outcome]].filter(Boolean).map((s) => (s!.endsWith('.') ? s : `${s}.`)).join(' ')
 
 export interface NotificationsPageProps {
   client: NotificationClient

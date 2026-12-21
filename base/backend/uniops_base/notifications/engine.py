@@ -286,7 +286,7 @@ class Notifications:
         """The one mail for the records past the cap. Records that come later in the same commit (another handler wrote
         them) join it: its row and its mail are written again, never a second one."""
         many = f"{tally.more} more record{'s' if tally.more > 1 else ''}"
-        why = f"Stands for {many}: a rule sends at most {self.mails_per_commit} mails of their own for one change"
+        why = f"One mail for {many} (a rule sends at most {self.mails_per_commit} separate mails per change)"
         if not tally.to:
             if tally.nobody is None:
                 tally.nobody = self._row(s, ev, rule, None, status=NO_RECIPIENT)

@@ -13,7 +13,7 @@ const RULE = { id: 1, event: 'c.off', event_label: 'Contact off', offered: true,
   recipients: [{ kind: 'user', id: 'u1', label: 'Dana', active: true }, { kind: 'role', id: '7', label: 'Old role', active: false }],
   sentence: 'When a contact is deactivated, send e-mail to Dana.', active: true, version: 4, last_test_at: null, last_test_status: null, last_test_detail: null }
 const ROW = { id: 9, at: '2026-12-18T15:20:00Z', event: 'c.off', event_label: 'Contact off', rule_name: 'Tell them', step: 2, record_type: 'c', record_id: null,
-  subject: 'Contact off: Maple', people: 'Dana', external: null, test: true, outcome: 'UNCONFIRMED', detail: 'Stands for 480 more records: a rule sends at most 20 mails of their own for one change', attempts: 0, sent_at: null }
+  subject: 'Contact off: Maple', people: 'Dana', external: null, test: true, outcome: 'UNCONFIRMED', detail: 'One mail for 480 more records (a rule sends at most 20 separate mails per change)', attempts: 0, sent_at: null }
 const OPTIONS = { actions: [{ key: 'email', label: 'Send e-mail' }], roles: [{ id: 3, label: 'Security' }], events: [
   { key: 'c.off', label: 'Contact off', kind: 'Contacts', happens: 'a contact is deactivated', record_type: 'c', fields: [], record: [{ kind: 'record', id: 'owner_id', label: 'Owner', active: true }] },
   { key: 'i.bad', label: 'Import failed', kind: 'Imports', happens: 'an import fails', record_type: 'i', fields: [], record: [] }] }
@@ -22,7 +22,7 @@ beforeAll(() => {  // no wide window: the outline
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
 })
 
-function show(granted: string[] = [MANAGE], props: { rules?: boolean; history?: boolean } = {}, rule: unknown = RULE, byName = true) {
+function show(granted: string[] = [MANAGE], props: { rules?: boolean; history?: boolean } = {}, rule: unknown = RULE, byName = true, row: unknown = ROW) {
   const get = vi.fn(async (url: string) => {
     if (url.includes('/meta')) return META
     if (url.endsWith('/options')) return OPTIONS
@@ -32,7 +32,7 @@ function show(granted: string[] = [MANAGE], props: { rules?: boolean; history?: 
       { id: '12', name: 'Ali Smith', hint: '#12 · Maple' }, { id: '13', name: 'Ali Smith', hint: '#13 · Harbour' }] } : { by_name: false, items: [] }
     if (url.endsWith('try?record=12')) return TRIED
     if (url.includes('try?')) throw { body: { error: { code: 'not_found', message: 'Contact 13 not found', details: {} } } }
-    if (url.startsWith('/notifications')) return { items: [ROW], total: 1 }
+    if (url.startsWith('/notifications')) return { items: [row], total: 1 }
     return { items: [rule], total: 1 }
   })
   const post = vi.fn(async (..._: unknown[]) => RULE)
@@ -71,6 +71,9 @@ describe('NotificationsPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^New/ }))
     const form = await screen.findByRole('dialog')
     expect(within(form).queryByText('From the record')).toBeNull()
+    expect(within(form).getByText('Choose an event…')).toBeInTheDocument()
+    fireEvent.click(within(form).getByRole('button', { name: /^(Create|Save)/ }))
+    expect(await within(form).findByText('Choose what the rule waits for')).toBeInTheDocument()
     await chooseOption(within(form).getByLabelText(/^When/), 'Import failed')
     expect(within(form).queryByText('From the record')).toBeNull()
     await chooseOption(within(form).getByLabelText(/^When/), 'Contact off')
@@ -192,8 +195,16 @@ describe('NotificationsPage', () => {
     show([], { rules: false })
     fireEvent.click(await screen.findByText('Contact off: Maple'))
     const sheet = await screen.findByRole('dialog')
-    expect(within(sheet).getByText(ROW.detail)).toBeInTheDocument()
+    expect(within(sheet).getByText(`${ROW.detail}.`)).toBeInTheDocument()
     expect(within(sheet).getByText('Not confirmed')).toBeInTheDocument()
+  })
+
+  it('a mail not sent says what to do next', async () => {
+    show([], { rules: false }, RULE, true, { ...ROW, outcome: 'FAILED', detail: 'The mail server did not take it (3 tries)' })
+    const next = 'The mail server did not take it (3 tries). It is not tried again; ask IT to check the mail server.'
+    expect(await screen.findByText(next)).toBeInTheDocument()  // in the list
+    fireEvent.click(screen.getByText('Contact off: Maple'))
+    expect(within(await screen.findByRole('dialog')).getByText(next)).toBeInTheDocument()
   })
 
   it('shows only the tabs it is given', async () => {

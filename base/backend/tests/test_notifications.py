@@ -563,8 +563,8 @@ async def test_a_rule_sends_twenty_mails_of_their_own_and_one_for_the_rest(app, 
         last, row = app.mail.sent[-1], rows[-1]
         assert last.subject == f"Demo: Ledger made: {more} more" and last.to == ("ray@co.example",)
         assert last.body_text.startswith(f"The same happened to {more} more record") and "“Closed”" in last.body_text
-        assert (row.record_id, row.detail) == (None, f"Stands for {more} more record{'s' if more > 1 else ''}: a rule "
-                                                     "sends at most 20 mails of their own for one change")
+        assert (row.record_id, row.detail) == (None, f"One mail for {more} more record{'s' if more > 1 else ''} (a rule "
+                                                     "sends at most 20 separate mails per change)")
 
 
 async def make_two_closed(app) -> None:
@@ -626,7 +626,7 @@ async def test_two_rules_on_one_event_have_a_cap_each_and_a_person_is_told_once(
     assert [m.subject for m in app.mail.sent[4:]] == ["Demo: Ledger made: 3 more"] * 2
     third = [h for h in await history(app) if h.rule_name == "Third"]
     assert [h.status for h in third] == ["NO_RECIPIENT"] * 3  # one a record of its own, one for the rest
-    assert third[-1].detail.startswith("Stands for 3 more records") and "already told" in third[-1].detail
+    assert third[-1].detail.startswith("One mail for 3 more records") and "already told" in third[-1].detail
 
 
 async def test_many_records_rolled_back_tell_nobody_and_the_next_commit_starts_again(app, http):
@@ -662,7 +662,7 @@ async def test_records_another_handler_writes_later_join_the_same_closing_mail(a
     await make(app, 4)
     assert [m.subject for m in app.mail.sent] == ["Demo: A ledger was made"] * 2 + ["Demo: Ledger made: 5 more"]
     rows = await history(app)
-    assert len(rows) == 3 and rows[-1].detail.startswith("Stands for 5 more records") and rows[-1].status == "SENT"
+    assert len(rows) == 3 and rows[-1].detail.startswith("One mail for 5 more records") and rows[-1].status == "SENT"
 
 
 async def test_the_queries_do_not_grow_with_the_records(app, http):
