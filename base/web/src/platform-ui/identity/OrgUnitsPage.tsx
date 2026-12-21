@@ -8,6 +8,7 @@ import { useLookup } from '../patterns/useRecord'
 import type { ColumnDef } from '../primitives/DataTable'
 import { Cluster, Stack } from '../primitives/Layout'
 import { LocalTable } from '../primitives/LocalTable'
+import type { ComboOption } from '../primitives/Combobox'
 import { Select } from '../primitives/Select'
 import { Tabs } from '../primitives/Tabs'
 import { Text } from '../primitives/Text'
@@ -16,6 +17,7 @@ import type { QuerySpec } from '../resource/querySpec'
 import type { TreeNode } from '../resource/treeClient'
 import { AccessScreen } from './AccessScreen'
 import { GrantHistory } from './GrantHistory'
+import { PersonPicker } from './PersonPicker'
 import {
   IDENTITY_ERRORS, type IdentityClient, type OrgUnitMemberGrant, type OrgUnitRoleGrant, type OrgUnitRoles, type UnitAttributeType,
   type UnitAttributeValueRead,
@@ -23,7 +25,6 @@ import {
 
 const KINDS = { unit: { label: 'Organization unit', icon: <Building2 aria-hidden className="h-4 w-4" /> } }
 const ACTIVE: QuerySpec = { page: 1, pageSize: 200, sort: [{ field: 'label' }], filters: [{ field: 'active', op: 'eq', value: 'true' }] }
-const ACTIVE_PEOPLE: QuerySpec = { page: 1, pageSize: 200, sort: [{ field: 'display_name' }], filters: [{ field: 'active', op: 'eq', value: 'true' }] }
 const OWN_UNITS_REASON = 'You cannot change your own organization units; another administrator has to.'
 
 /** Organization units (≈ ABP's): a tree of units, each with its members (a member may be its manager), its roles and
@@ -59,13 +60,15 @@ function OrgUnitDetail({ client, node }: { client: IdentityClient; node: TreeNod
 function Members({ client, unitId, live, history, active }: {
   client: IdentityClient; unitId: number; live: OrgUnitMemberGrant[]; history: OrgUnitMemberGrant[]; active: boolean
 }) {
-  const people = useLookup(['identity', 'users', 'active'], () => client.users.list(ACTIVE_PEOPLE))
   const me = useLookup(['identity', 'me'], client.me)
-  const [pick, setPick] = useState<string | null>(null)
-  const ownRow = (userId: number) => (people.data?.items ?? []).some((p) => p.id === userId && p.user_id === me.data?.user_id)
+  // Who I am among the people (their id): found by my name, so it holds however many people there are. Not found: the
+  // server still refuses one's own row, with the same words.
+  const mine = useLookup(me.data ? ['identity', 'users', 'me', me.data.user_id] : null, async () =>
+    (await client.users.list({ page: 1, pageSize: 50, search: me.data!.name })).items.find((p) => p.user_id === me.data!.user_id)?.id ?? null)
+  const [pick, setPick] = useState<ComboOption | null>(null)
+  const ownRow = (userId: number) => mine.data != null && userId === mine.data
   const inIt = new Set(live.map((g) => g.user_id))
-  const options = (people.data?.items ?? []).filter((p) => !inIt.has(p.id)).map((p) => ({ value: String(p.id), label: p.display_name }))
-  const own = pick !== null && ownRow(Number(pick))
+  const own = pick !== null && ownRow(Number(pick.value))
   const columns: ColumnDef<OrgUnitMemberGrant, unknown>[] = [
     { id: 'who', header: 'Member', cell: ({ row }) => `${row.original.user_name} (${row.original.user_login})${row.original.manager ? ' · Manager' : ''}` },
     { id: 'manager', header: '', meta: { card: 'badge' }, cell: ({ row }) => active || row.original.manager ? (
@@ -91,10 +94,10 @@ function Members({ client, unitId, live, history, active }: {
       )}
       {active && (
         <Cluster gap={2}>
-          <Select aria-label="Person to add" value={pick} placeholder="Add a person…" className="w-64" options={options} onChange={setPick} />
+          <PersonPicker client={client} label="Person to add" placeholder="Add a person…" value={pick} onChange={setPick} exclude={(id) => inIt.has(id)} />
           <ActionButton size="sm" permission="identity.org_units.members" disabled={pick === null || own}
             disabledReason={own ? OWN_UNITS_REASON : 'Pick a person first.'} errorMessages={IDENTITY_ERRORS} done="Added"
-            onAction={async () => { await client.addOrgUnitMember(unitId, Number(pick)); setPick(null) }}>Add</ActionButton>
+            onAction={async () => { await client.addOrgUnitMember(unitId, Number(pick!.value)); setPick(null) }}>Add</ActionButton>
         </Cluster>
       )}
       <GrantHistory<OrgUnitMemberGrant> label="Member history" rows={history}

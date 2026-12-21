@@ -6,7 +6,7 @@ import { TreePage } from './patterns/TreePage'
 import { UserOrgUnitsTab } from './identity/UserOrgUnitsTab'
 import { UserPermissionsTab } from './identity/UserPermissionsTab'
 import type { TreeClient, TreeNode } from './resource/treeClient'
-import { chooseOption } from './testing'
+import { chooseOption, pickSuggestion } from './testing'
 
 // Organization units (P1.1b slice 3) in the UI: the tree page with a unit's members and roles, a person's units, and
 // where a key comes from through a unit. Every refusal has its admission beside it.
@@ -76,9 +76,32 @@ describe('OrgUnitsPage', () => {
     wrap(<OrgUnitsPage client={client} />)
     fireEvent.click(await screen.findByRole('treeitem', { name: /North/ }))
     await screen.findByRole('table', { name: 'Members' })
-    await chooseOption(screen.getByRole('combobox', { name: 'Person to add' }), 'Nia')
+    await pickSuggestion(screen.getByRole('combobox', { name: 'Person to add' }), 'Nia', /Nia/)
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Add$/ })) })
     expect(client.addOrgUnitMember).toHaveBeenCalledWith(1, 2)
+  })
+
+  it('many people: anyone is found by the search, members are not offered, and your own row is known by your name', async () => {
+    const list = vi.fn(async (q: { search?: string }) => (q.search === 'Ava' ? { items: [person(1, 'me-uuid', 'Ava')], total: 1 }
+      : q.search ? { items: [person(3, 'u-tom', 'Tom'), person(400, 'u-zed', 'Zed')], total: 2 } : { items: [person(3, 'u-tom', 'Tom')], total: 400 }))
+    const client = stub({ users: { list } })
+    wrap(<OrgUnitsPage client={client} />)
+    fireEvent.click(await screen.findByRole('treeitem', { name: /North/ }))
+    const members = await screen.findByRole('table', { name: 'Members' })
+    const ava = within(members).getByText('Ava (ava)').closest('tr')!
+    await waitFor(() => expect(within(ava).getByRole('button', { name: /Remove/ })).toHaveAttribute('aria-disabled', 'true'))   // deny: me
+    expect(within(within(members).getByText('Tom (tom)').closest('tr')!).getByRole('button', { name: /Remove/ })).not.toHaveAttribute('aria-disabled')
+    const pick = screen.getByRole('combobox', { name: 'Person to add' })
+    fireEvent.click(pick)
+    expect(await screen.findByText('Showing the first 50: type to find others.')).toBeInTheDocument()
+    const search = screen.getAllByRole('textbox').find((el) => el.getAttribute('aria-controls') === pick.getAttribute('aria-controls'))!
+    fireEvent.change(search, { target: { value: 'z' } })
+    const zed = await screen.findByRole('option', { name: /Zed/ })
+    expect(screen.queryByRole('option', { name: /Tom/ })).toBeNull()                                                       // a member already
+    fireEvent.click(zed)
+    await waitFor(() => expect(pick).toHaveTextContent('Zed'))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Add$/ })) })
+    expect(client.addOrgUnitMember).toHaveBeenCalledWith(1, 400)
   })
 
   it("a unit's roles, with the ones from the units above; Give sends the role", async () => {
