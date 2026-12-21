@@ -59,8 +59,8 @@ from uniops_base.data_filter import parent_admits, plural_of, row_with, spec_for
 from uniops_base.data_rules import MOVE, Move, declare_moves, fields_of
 from uniops_base.entities import Versioned
 from uniops_base.errors import BusinessError
-from uniops_base.field_access import access_fields_of
 from uniops_base.events import DomainEvent
+from uniops_base.field_access import access_fields_of
 from uniops_base.records import record_type_of
 from uniops_base.request_log import current_route
 from uniops_base.state import StateMachine
