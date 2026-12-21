@@ -55,7 +55,8 @@ class R(Record):
     __record_registry__ = Registry("data rules test types")
 
 
-class LedgerAccount(R, LBase, record_type="led.account", label="Account", read="led.read", write="led.write"):
+class LedgerAccount(R, LBase, record_type="led.account", label="Account", read="led.read", write="led.write",
+                    title="region"):
     """The related record of slice 3's one hop (§4): a ledger's account, in a region. Not opted in itself."""
     __tablename__ = "pt_ledger_accounts"
     id: Mapped[int] = mapped_column(primary_key=True)

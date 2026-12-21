@@ -73,7 +73,9 @@ const change = async (id: number, next: (r: NotificationRule) => NotificationRul
 }
 
 /** The way a made-up contact goes: company names its record. */
-const RECORDS = [{ value: '7', label: 'Contact #7', hint: 'Maple Foods' }, { value: '8', label: 'Contact #8', hint: 'Harbour Dairy' }]
+const RECORDS = [
+  { value: '7', label: 'Contact #7', name: 'Ali Smith', hint: 'Maple Foods' }, { value: '8', label: 'Contact #8', name: 'Ali Smith', hint: 'Harbour Dairy' },
+  { value: '9', label: 'Contact #9', name: 'Mona Roy', hint: 'Maple Foods' }]
 function tried(r: NotificationRule, record: string) {
   const found = RECORDS.find((x) => x.value === record)
   if (!found) throw { body: { error: { code: 'not_found', message: `Contact ${record} not found`, details: {} } } }
@@ -96,8 +98,6 @@ function tried(r: NotificationRule, record: string) {
   return { record: found.label, told: told.size > 0, summary: `If this happened to it now, ${told.size || 'nobody'}${told.size ? told.size === 1 ? ' person' : ' people' : ''} would be told.`, path }
 }
 /** What "Try" offers as one types. */
-export const galleryRecords = { 'contacts.contact': async (q: string) => RECORDS.filter((r) => `${r.label} ${r.hint}`.toLowerCase().includes(q.toLowerCase())) }
-
 export const galleryNotifications = {
   rules: {
     basePath: '/gallery/notification-rules', meta: async () => META,
@@ -121,5 +121,7 @@ export const galleryNotifications = {
   options: async () => ({ events: EVENTS, roles: ROLES, actions: [{ key: 'email', label: 'Send e-mail' }] }),
   people: async (q: string) => PEOPLE.filter((p) => p.name.toLowerCase().includes(q.toLowerCase())),
   tryRule: async (id: number, record: string) => { await pause(); return tried(rules.find((r) => r.id === id)!, record) },
+  tryRecords: async (_: number, q: string) => ({ by_name: true, items: RECORDS
+    .filter((r) => r.name.toLowerCase().includes(q.toLowerCase()) || r.value === q).map((r) => ({ id: r.value, name: r.name, hint: `#${r.value} · ${r.hint}` })) }),
   test: (id: number) => change(id, (r) => ({ ...r, last_test_at: '2026-12-21T17:00:00Z', last_test_status: 'SENT' })).then(() => undefined),
 } as unknown as NotificationClient

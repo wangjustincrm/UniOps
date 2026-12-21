@@ -713,7 +713,7 @@ async def test_each_key_opens_its_own_part_only(app, http):
     one = f"{RULES}/{r['id']}"
     calls = {RULES_READ: [("GET", RULES), ("GET", one), ("GET", f"{RULES}/options"), ("GET", f"{one}/audit")],
              RULES_MANAGE: [("GET", f"{RULES}/people?q=ray"), ("POST", f"{one}/test"),
-                            ("GET", f"{one}/try?record={app.ids['Ottawa']}"),
+                            ("GET", f"{one}/try?record={app.ids['Ottawa']}"), ("GET", f"{one}/records?q=o"),
                             ("GET", f"{one}/reveal?field=external"), ("PUT", one), ("POST", f"{one}/deactivate")],
              HISTORY_READ: [("GET", f"{P}/notifications")]}
     await give(app, "ray", RULES_READ)

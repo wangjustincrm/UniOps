@@ -22,12 +22,14 @@ beforeAll(() => {  // no wide window: the outline
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
 })
 
-function show(granted: string[] = [MANAGE], props: { rules?: boolean; history?: boolean } = {}, rule: unknown = RULE) {
+function show(granted: string[] = [MANAGE], props: { rules?: boolean; history?: boolean } = {}, rule: unknown = RULE, byName = true) {
   const get = vi.fn(async (url: string) => {
     if (url.includes('/meta')) return META
     if (url.endsWith('/options')) return OPTIONS
     if (url.includes('/people?q=')) return [{ user_id: 'u9', name: 'Zoe' }]
     if (url.endsWith('/allowed')) return { write: { allowed: true }, remove: { allowed: true } }
+    if (url.includes('/records?q=')) return byName ? { by_name: true, items: [
+      { id: '12', name: 'Ali Smith', hint: '#12 · Maple' }, { id: '13', name: 'Ali Smith', hint: '#13 · Harbour' }] } : { by_name: false, items: [] }
     if (url.endsWith('try?record=12')) return TRIED
     if (url.includes('try?')) throw { body: { error: { code: 'not_found', message: 'Contact 13 not found', details: {} } } }
     if (url.startsWith('/notifications')) return { items: [ROW], total: 1 }
@@ -145,9 +147,23 @@ describe('NotificationsPage', () => {
     expect(within(review).queryByText('Zoe has no e-mail address.')).toBeNull()
   })
 
-  it('Try says the way a record goes and who would be told; a record not found is said', async () => {
+  it('Try finds a record by name, two of one name told apart', async () => {
     const { get } = show()
     const sheet = await openRule('Try')
+    const field = await within(sheet).findByRole('combobox', { name: 'Record' })
+    await waitFor(() => expect(field).toBeEnabled())
+    fireEvent.click(field)
+    fireEvent.change(await screen.findByLabelText('Record: search'), { target: { value: 'ali' } })
+    fireEvent.click(await screen.findByRole('option', { name: /Ali Smith.*#12 · Maple/ }))
+    expect(get.mock.calls.map(([u]) => u)).toContain('/notification-rules/1/records?q=ali')
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Try' }))
+    expect(await within(sheet).findByText(/Contact #12: If this happened/)).toBeInTheDocument()
+  })
+
+  it('of a kind with no name, by number: the way it goes, who would be told; a record not found is said', async () => {
+    const { get } = show([MANAGE], {}, RULE, false)
+    const sheet = await openRule('Try')
+    expect(await within(sheet).findByText(/^Its number: the Audit log shows it/)).toBeInTheDocument()
     fireEvent.change(within(sheet).getByLabelText('Record'), { target: { value: '12' } })
     fireEvent.click(within(sheet).getByRole('button', { name: 'Try' }))
     expect(await within(sheet).findByText(/Contact #12: If this happened to it now, 2 people would be told\./)).toBeInTheDocument()

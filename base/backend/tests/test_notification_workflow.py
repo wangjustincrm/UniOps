@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import String
+from sqlalchemy import String, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from uniops_base.actors import SYSTEM_ACTOR
@@ -13,6 +13,7 @@ from uniops_base.clock import clock
 from uniops_base.data_rules import RuleField
 from uniops_base.email import FakeEmail
 from uniops_base.notifications import RULES_READ, notify, workflow_events
+from uniops_base.identity.models import FieldAccessLevel, Role
 from uniops_base.notifications.events import BEFORE
 from uniops_base.notifications.steps import given
 from uniops_base.sentences import format_day
@@ -24,7 +25,8 @@ from tests.test_identity import identity_tables  # noqa: F401 — the fixture
 dr, who, Ledger = tn.dr, tn.who, tn.Ledger
 
 
-class Ticket(dr.R, dr.DataRules, dr.LBase, record_type="led.ticket", label="Ticket", read="led.read", write="led.write",
+class Ticket(dr.R, dr.DataRules, dr.FieldAccess, dr.LBase, record_type="led.ticket", label="Ticket", read="led.read",
+             write="led.write", title="name", access_fields={"name": dr.AccessField("Name")},
              rule_fields={"name": RuleField("Name"),
                           "status": RuleField("Status", kind="enum", role="state", choices=(
                               ("new", "New"), ("held", "Held"), ("shut", "Shut")))}):
@@ -238,3 +240,49 @@ async def test_try_takes_the_step_on_paper(app, http):
     await shut(app, held)
     no = await tried(held)
     assert dr.code(no) == "notification.step_not_open" and "it is Shut" in no.text
+
+
+# ── finding the record to try ────────────────────────────────────────────────
+async def test_a_record_is_found_by_name_or_number_among_those_one_may_read(app, http):
+    r = await tn.rule(http, app, event="led.ticket.shut", users=["ray"])
+    a, b, c = await ticket(app, "Ali 100%", "held"), await ticket(app, "Ali 100%", "new"), await ticket(app, "Mona", "new")
+    for login in ("tom", "nia"):
+        await tn.give(app, login, tn.RULES_READ, tn.RULES_MANAGE)
+
+    async def found(login: str, q: str, id: int = r["id"]) -> dict:
+        got = await http.get(f"{tn.RULES}/{id}/records", params={"q": q}, headers=who(login))
+        assert got.status_code == 200, got.text
+        return got.json()
+
+    def ids(x: dict) -> list[int]:
+        return [int(i["id"]) for i in x["items"]]
+    assert await found("ava", "ali") == {"by_name": True, "items": [  # one name, told apart
+        {"id": str(a), "name": "Ali 100%", "hint": f"#{a} · Held"}, {"id": str(b), "name": "Ali 100%", "hint": f"#{b} · New"}]}
+    assert ids(await found("ava", "")) == [a, b, c] and ids(await found("ava", f" {c} ")) == [c]
+    assert ids(await found("ava", "0%")) == [a, b] and ids(await found("ava", "A_i")) == []  # as typed, no wildcard
+    assert ids(await found("ava", "9" * 30)) == []
+    assert ids(await found("tom", "ali")) == [a, b]  # admit: through NORTH
+    assert await found("nia", "ali") == {"by_name": False, "items": []}  # no key of the record's
+    ledger = await tn.rule(http, app, event=CLOSE, users=["ray"])
+    assert await found("ava", "Ottawa", ledger["id"]) == {"by_name": False, "items": []}  # its type names no title
+    plain = await tn.rule(http, app, event=tn.OPENED.key, users=["ray"])  # a type with neither data nor field rules
+    assert [(await found(x, "Ontario", plain["id"]))["by_name"] for x in ("ava", "nia")] == [True, False]
+    cut = await http.put(f"{tn.P}/identity/roles/{app.roles['reader']}/data-rules/led.ticket/read", headers=who("ava"),
+                         json={"mode": "conditions", "condition": tn.eq("name", "Mona"), "reason": "test"})
+    assert cut.status_code == 200, cut.text
+    assert ids(await found("tom", "")) == [c]  # the data rules are on the search
+
+
+@pytest.mark.parametrize("level", ["hidden", "masked"])
+async def test_a_name_not_seen_whole_is_neither_shown_nor_searched(app, http, level):
+    r = await tn.rule(http, app, event="led.ticket.shut", users=["ray"])
+    await ticket(app, "Ali", "new")
+    await tn.give(app, "tom", tn.RULES_READ, tn.RULES_MANAGE)
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        for key in ("reader", "r_tom"):
+            uow.session.add(FieldAccessLevel(role_ref=await uow.session.scalar(
+                select(Role.id).where(Role.key == key)), record_type="led.ticket", field="name", level=level))
+        await uow.commit()
+    got = {x: (await http.get(f"{tn.RULES}/{r['id']}/records", params={"q": "Ali"}, headers=who(x))).json()
+           for x in ("tom", "ava")}
+    assert got["tom"] == {"by_name": False, "items": []} and len(got["ava"]["items"]) == 1

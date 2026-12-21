@@ -8,7 +8,7 @@ import {
 } from '@uniops/base-ui'
 import type { GallerySection } from '../types'
 import { Sample } from '../Sample'
-import { galleryNotifications, galleryRecords } from '../notificationsMemory'
+import { galleryNotifications } from '../notificationsMemory'
 import { CITIES, COMPANY_STATUSES, companiesClient, galleryAuditLog, galleryHealth, loadAuditLog, memoryViews, someCompanies, type Company, type CompanyInput } from '../memoryClient'
 
 // Everything here runs on companiesClient (memoryClient.ts): search, filters, views, edits, actions and history all
@@ -245,7 +245,7 @@ export const records: GallerySection = {
             <HealthPage client={galleryHealth} />
           </Sample>
           <Sample name="NotificationsPage" use="Notification rules: when this happens, do these steps, each rule in one sentence. New makes a rule with one e-mail; its Steps tab is the step builder, Try says which way a real record would go and who would be told; a test goes only to oneself. History: every message, and why one was not sent">
-            <NotificationsPage client={galleryNotifications} records={galleryRecords} />
+            <NotificationsPage client={galleryNotifications} />
           </Sample>
         </Stack>
       </ViewsProvider>

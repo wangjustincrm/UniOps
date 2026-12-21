@@ -68,6 +68,9 @@ export interface NotificationTryStep {
 }
 export interface NotificationTry { record: string; told: boolean; summary: string; path: NotificationTryStep[] }
 
+/** A record Try offers: its name, and what tells it from another of the same name. */
+export interface NotificationTryRecord { id: string; name: string; hint: string | null }
+
 /** What New holds: a rule starts with one e-mail step; the rest is the step builder's. Every choice as text. */
 export interface NotificationRuleForm extends EmailWho { event: string; name: string }
 export interface NotificationRuleChange { name?: string; active?: boolean; steps?: StepNode | null }
@@ -83,6 +86,9 @@ export interface NotificationClient {
   /** Which way a real record would go now, and who would be told: nothing is sent or written. A record this person may
    *  not read is not found. */
   tryRule: (id: number, record: string) => Promise<NotificationTry>
+  /** The records this person may read whose name contains `q` (or whose number it is), the first 20. `by_name` false:
+   *  this kind of record has no name to search, or it is hidden from this person. */
+  tryRecords: (id: number, q: string) => Promise<{ by_name: boolean; items: NotificationTryRecord[] }>
 }
 
 export function createNotificationClient(http: HttpClient, rulesPath = '/notification-rules', historyPath = '/notifications'): NotificationClient {
@@ -103,5 +109,6 @@ export function createNotificationClient(http: HttpClient, rulesPath = '/notific
     people: (q) => http.get<{ user_id: string; name: string }[]>(`${rulesPath}/people?q=${encodeURIComponent(q)}`),
     test: (id) => http.post<void>(`${rulesPath}/${id}/test`),
     tryRule: (id, record) => http.get<NotificationTry>(`${rulesPath}/${id}/try?record=${encodeURIComponent(record)}`),
+    tryRecords: (id, q) => http.get<{ by_name: boolean; items: NotificationTryRecord[] }>(`${rulesPath}/${id}/records?q=${encodeURIComponent(q)}`),
   }
 }

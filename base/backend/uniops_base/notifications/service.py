@@ -13,7 +13,7 @@ from typing import Annotated, Any
 
 from fastapi import Depends, Query
 from pydantic import BaseModel, ConfigDict, StringConstraints
-from sqlalchemy import select
+from sqlalchemy import String, cast, or_, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -22,6 +22,7 @@ from uniops_base.crud_router import resource_router
 from uniops_base.data_filter import integrity
 from uniops_base.data_rules import fields_of, tree_type, why_not
 from uniops_base.errors import BusinessError, InvalidInput, NotFound
+from uniops_base.field_access import hidden, plan_of, whole_value_only
 from uniops_base.identity.data_rules import DataRuleService, _Words, fields_named, unseen_fields
 from uniops_base.identity.models import Role, User
 from uniops_base.notifications.engine import Notifications
@@ -47,6 +48,7 @@ from uniops_base.workflow import workflows
 RULES_READ = "notifications.rules.read"
 RULES_MANAGE = "notifications.rules.manage"
 HISTORY_READ = "notifications.history.read"
+MAX_RECORDS = 20  # the records Try offers at a time
 MAX_PEOPLE = 50  # the picker's page: it asks again (?q=) as the person types
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
@@ -152,6 +154,18 @@ class RuleOptions(BaseModel):
 class PersonOption(BaseModel):
     user_id: uuid.UUID
     name: str
+
+
+class TryRecord(BaseModel):
+    id: str
+    name: str
+    hint: str | None  # what tells two of one name apart: the number, and its first fields
+
+
+class TryRecords(BaseModel):
+    """`by_name` False: records of this type have no name to search, or not for this person; they are tried by number."""
+    by_name: bool
+    items: list[TryRecord]
 
 
 class TryStep(BaseModel):
@@ -428,6 +442,31 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
             await engine.test(self.s, ev, rule, me)
 
         @requires(RULES_MANAGE)
+        async def records(self, id: int, q: str) -> TryRecords:
+            """The records to try the rule on: those this person may read whose name contains `q`, or whose number it
+            is. A name they do not see whole is neither shown nor searched."""
+            ev = events.get((await self.repo.get(id)).event)
+            if ev is None:
+                raise BusinessError("notification.event_gone", "this event is no longer offered: retire the rule")
+            rt, m = ev.record_type, ev.record_type.model
+            plan = plan_of(self.s, m)
+            shut = hidden(plan) | whole_value_only(m, plan) | unseen_fields(self.s, rt, whole=True)
+            if rt.title is None or rt.title in shut or not await may(self.uow, rt.read):
+                return TryRecords(by_name=False, items=[])
+            title, key, q = getattr(m, rt.title), getattr(m, rt.key_field), q.strip()
+            number = cast(key, String) == q
+            rows = await self.s.execute(select(m).where(or_(title.icontains(q, autoescape=True), number))
+                                        .order_by(number.desc(), title, key).limit(MAX_RECORDS))
+            tells = [(n, dict(rf.choices)) for n, rf in fields_of(rt).items()
+                     if rf.through is None and rf.kind in ("text", "enum") and n != rt.title and n not in shut]
+            out = []
+            for r in rows.scalars():
+                said = [words.get(v, v) for n, words in tells if (v := getattr(r, n))][:2]
+                k = getattr(r, rt.key_field)
+                out.append(TryRecord(id=str(k), name=getattr(r, rt.title) or f"#{k}", hint=" · ".join([f"#{k}", *said])))
+            return TryRecords(by_name=True, items=out)
+
+        @requires(RULES_MANAGE)
         async def try_rule(self, id: int, record: str) -> TryResult:
             """Which way a real record would go through the rule now, and who would be told. It sends nothing and
             writes nothing. Only a record this person may read: any other is not found."""
@@ -558,6 +597,11 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
     @custom.post("/{id}/test", status_code=204, response_model=None)
     async def send_test(id: int, u: Any = Depends(get_uow)) -> None:  # noqa: B008
         await NotificationRuleService(u).send_test(id)
+
+    @custom.get("/{id}/records", response_model=TryRecords)
+    async def records(id: int, q: Annotated[str, Query(max_length=100)] = "",
+                      u: Any = Depends(get_uow)) -> TryRecords:  # noqa: B008
+        return await NotificationRuleService(u).records(id, q)
 
     @custom.get("/{id}/try", response_model=TryResult)
     async def try_rule(id: int, record: Annotated[str, Query(max_length=100)],

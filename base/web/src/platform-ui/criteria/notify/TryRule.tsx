@@ -1,7 +1,7 @@
-import { useId, useState } from 'react'
+import { useCallback, useId, useState } from 'react'
 import { ErrorMessage } from '../../patterns/ErrorMessage'
+import { useLookup } from '../../patterns/useRecord'
 import { Autocomplete } from '../../primitives/Autocomplete'
-import type { ComboOption } from '../../primitives/Combobox'
 import { Stack } from '../../primitives/Layout'
 import { Button, FormField, Input } from '../../primitives/shell'
 import { Text } from '../../primitives/Text'
@@ -16,14 +16,18 @@ function said(s: NotificationTryStep): { title: string; lines: string[] } {
   return { title: `Send e-mail to ${told || 'nobody'}`, lines: s.note ? [`${s.note}.`] : [] }
 }
 
-/** "Try this rule": which way a real record would go now, and who would be told. Nothing is sent. `find`: the records
- *  offered as one types; without it the person types the record's number. */
-export function TryRule({ rule, client, find, errorMessages }: {
-  rule: NotificationRule; client: NotificationClient; find?: (q: string) => Promise<ComboOption[]>; errorMessages: Record<string, string>
+/** "Try this rule": which way a real record would go now, and who would be told. Nothing is sent. The
+ *  record is searched by name (or number); of a kind with no name to search, the person types its number. */
+export function TryRule({ rule, client, errorMessages }: {
+  rule: NotificationRule; client: NotificationClient; errorMessages: Record<string, string>
 }) {
   const id = useId()
   const [record, setRecord] = useState('')
   const [state, setState] = useState<{ busy: boolean; error: unknown; got: NotificationTry | null }>({ busy: false, error: null, got: null })
+  const first = useLookup(['notification-try-records', client.rules.basePath, rule.id], () => client.tryRecords(rule.id, ''))
+  const find = useCallback(async (q: string) => (await client.tryRecords(rule.id, q)).items
+    .map((r) => ({ value: r.id, label: r.name, hint: r.hint ?? undefined })), [client, rule.id])
+  const byNumber = first.isError || first.data?.by_name === false
   const go = async (key: string) => {
     if (!key.trim() || state.busy) return
     setState({ busy: true, error: null, got: null })
@@ -34,9 +38,11 @@ export function TryRule({ rule, client, find, errorMessages }: {
     <Stack gap={4}>
       <Text as="p" size="sm">See which way a real record would go through the rule as it is saved, and who would be told. Nothing is sent, nothing is written.</Text>
       <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void go(record) }}>
-        <FormField label="Record" htmlFor={id} className="min-w-0 flex-1 basis-56">
-          {find ? <Autocomplete id={id} value={record || null} onChange={(v) => choose(v ?? '')} loadOptions={find} />
-            : <Input id={id} value={record} placeholder="Its number" onChange={(e) => choose(e.target.value)} />}
+        <FormField label="Record" htmlFor={id} className="min-w-0 flex-1 basis-56"
+          hint={byNumber ? 'Its number: the Audit log shows it beside each change to the record.' : undefined}>
+          {byNumber ? <Input id={id} value={record} placeholder="Its number" onChange={(e) => choose(e.target.value)} />
+            : <Autocomplete id={id} aria-label="Record" value={record || null} onChange={(v) => choose(v ?? '')} loadOptions={find}
+                disabled={!first.data} placeholder="Search by name or number…" emptyText="No record you may read has this name or number" />}
         </FormField>
         <Button type="submit" disabled={!record.trim() || state.busy}>{state.busy ? 'Trying…' : 'Try'}</Button>
       </form>

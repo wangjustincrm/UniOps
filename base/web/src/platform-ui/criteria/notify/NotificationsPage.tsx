@@ -12,7 +12,6 @@ import { useCan } from '../../patterns/permissions'
 import { useLookup } from '../../patterns/useRecord'
 import { Callout } from '../../primitives/Callout'
 import { columnsOf } from '../../primitives/columns'
-import type { ComboOption } from '../../primitives/Combobox'
 import type { ColumnDef } from '../../primitives/DataTable'
 import { DetailList, type DetailItem } from '../../primitives/DetailList'
 import { formatDateTime } from '../../primitives/format'
@@ -112,7 +111,7 @@ function StepsTab({ rule, client, options, find, names }: { rule: NotificationRu
   return <RuleSteps rule={rule} client={client} options={options} choices={choices} readOnly={!canWrite || !rule.offered} errorMessages={ERRORS} />
 }
 
-function RulesList({ client, records }: { client: NotificationClient; records?: NotificationsPageProps['records'] }) {
+function RulesList({ client }: { client: NotificationClient }) {
   const canWrite = useCan(MANAGE)
   const options = useLookup(['notification-options', client.rules.basePath], client.options).data
   const [names] = useState(() => new Map<string, string>())
@@ -138,8 +137,7 @@ function RulesList({ client, records }: { client: NotificationClient; records?: 
       }}
       detailTabs={(r, details) => [
         { id: 'steps', label: 'Steps', render: () => <StepsTab rule={r} client={client} options={options} find={find} names={names} /> },
-        ...(canWrite && r.offered ? [{ id: 'try', label: 'Try', render: () => <TryRule rule={r} client={client} errorMessages={ERRORS}
-          find={records?.[options?.events.find((e) => e.key === r.event)?.record_type ?? '']} /> }] : []),
+        ...(canWrite && r.offered ? [{ id: 'try', label: 'Try', render: () => <TryRule rule={r} client={client} errorMessages={ERRORS} /> }] : []),
         details,
       ]}
       rowActions={(r) => <RowActions actions={[test(r)]} />}
@@ -192,17 +190,15 @@ export interface NotificationsPageProps {
   client: NotificationClient
   rules?: boolean
   history?: boolean
-  /** By record type: finds the records that can be tried, as one types ("Try"). Without one the person types a number. */
-  records?: Record<string, (q: string) => Promise<ComboOption[]>>
 }
 
 /** Notifications (uniops_base/notifications): the **Rules** tab — when this happens, do these steps, each rule in
  *  one sentence, with a test sent to oneself and Try on a real record — and the **History** tab: what was made, and whether it was sent. The app
  *  says which tabs this person has (`rules`: `notifications.rules.read`, `history`: `notifications.history.read`); the
  *  server still checks each read. */
-export function NotificationsPage({ client, rules = true, history = true, records }: NotificationsPageProps) {
+export function NotificationsPage({ client, rules = true, history = true }: NotificationsPageProps) {
   const items = [
-    ...(rules ? [{ value: 'rules', label: 'Rules', content: <RulesList client={client} records={records} /> }] : []),
+    ...(rules ? [{ value: 'rules', label: 'Rules', content: <RulesList client={client} /> }] : []),
     ...(history ? [{ value: 'history', label: 'History', content: (
       <ListPage<NotificationRow> resource={client.history} title="History" columns={historyColumns} help="notifications.history"
         emptyTitle="Nobody was told anything yet" renderDetail={(r) => <MessageSheet row={r} />} emptyText="A rule writes here each time what it waits for happens." />) }] : []),
