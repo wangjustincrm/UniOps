@@ -289,7 +289,7 @@ describe('stepActions on a selection', () => {
   it('only an Active one chosen: Activate is not offered', () => {
     bar([BOB])
     expect(screen.queryByRole('button', { name: /^Activate/ })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Archive (up to 1)' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Archive' })).toBeInTheDocument()
   })
   it('an action that fits none of them is greyed with 0, never "up to 0"; all matching: no number', () => {
     const acts = [{ ...stepActions<Contact>(FLOW)[0], whenNotFit: 'greyed' as const }]

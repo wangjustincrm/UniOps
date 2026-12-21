@@ -9,7 +9,8 @@ const SHOWN_ACTIONS = 3  // the rest in More
 type Row = { id: number; version: number }
 
 /** "12 selected": the group actions, each with how many of them it can fit at most, "Archive (up to 4)": the page knows a
- *  record's state only, and the server may leave out more (the confirm step says which). */
+ *  record's state only, and the server may leave out more (the confirm step says which). One selected: no number; one
+ *  that fits none: "(0)", greyed with why. */
 export function SelectionBar<T extends Row>({ count, actions, rows, host, target, onClear, selectAll }: {
   count: number; actions: RecordAction<T>[]; rows: T[]; host: ActionHost<T>; target: ActionTarget<T>
   onClear: () => void; selectAll?: { total: number; run: () => void }
@@ -19,7 +20,7 @@ export function SelectionBar<T extends Row>({ count, actions, rows, host, target
   const all = 'query' in target
   const shown = actions.filter((a) => all || a.whenNotFit !== 'hidden' || (counts.get(a.id) ?? 0) > 0)
   const n = (a: RecordAction<T>) => counts.get(a.id) ?? 0
-  const words = (a: RecordAction<T>) => `${a.label}${all ? '' : ` (${n(a) ? `up to ${n(a)}` : 0})`}`
+  const words = (a: RecordAction<T>) => `${a.label}${all || (count === 1 && n(a)) ? '' : ` (${n(a) ? `up to ${n(a)}` : 0})`}`
   const button = (a: RecordAction<T>): ReactNode => {
     const why = !all && n(a) === 0 ? (rows.map((r) => fits(a, r)).find((x) => x !== true) as string | undefined) ?? 'It fits none of them' : undefined
     return (

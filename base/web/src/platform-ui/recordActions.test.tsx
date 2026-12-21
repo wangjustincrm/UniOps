@@ -66,7 +66,7 @@ describe('record actions on a list', () => {
     await waitFor(() => expect(lists).toHaveBeenCalledTimes(2))                                          // and read again: once, after the run
   })
 
-  it('a selection of one is still a selection: the count on the button, and what is left out by name', async () => {
+  it('a selection of one is still a selection: no number on the button, and what is left out by name', async () => {
     const result = (dry: boolean, left: boolean): ActionOut => ({ action: 'finish', dry_run: dry,
       results: [left ? { id: 1, status: 'skipped', reason: 'already finished' } : { id: 1, status: 'done' }],
       counts: { done: left ? 0 : 1, skipped: left ? 1 : 0, failed: 0 } })
@@ -74,7 +74,7 @@ describe('record actions on a list', () => {
     page(['x.finish'], vi.fn(async (_id: string, b: ActionRunBody) => result(!!b.dry_run, left)))
     await screen.findByText('first')
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select first' }))
-    const start = () => fireEvent.click(screen.getByRole('button', { name: 'Finish (up to 1)' }))
+    const start = () => fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
     start()
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByRole('heading', { name: 'Finish: 1 record' })).toBeInTheDocument()

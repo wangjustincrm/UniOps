@@ -128,9 +128,9 @@ it('selected contacts: the steps open to at least one of them are offered beside
   page(<ContactsPage />)
   fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Ada L' }))
   const bar = await screen.findByRole('toolbar', { name: 'Selected records' })
-  expect(within(bar).getByRole('button', { name: 'Set city (up to 1)' })).toBeInTheDocument()
+  expect(within(bar).getByRole('button', { name: 'Set city' })).toBeInTheDocument()
   expect(within(bar).queryByRole('button', { name: /^Undo/ })).toBeNull()                       // Ada is a Lead: not open to her
-  fireEvent.click(within(bar).getByRole('button', { name: 'Activate (up to 1)' }))
+  fireEvent.click(within(bar).getByRole('button', { name: 'Activate' }))
   const dialog = await screen.findByRole('dialog', { name: 'Activate: 1 contact' })
   expect(await within(dialog).findByText('It applies to none of them.')).toBeInTheDocument()   // someone else was first
   expect(within(dialog).getByText('Ada L: Someone else changed this record: it is now Active.')).toBeInTheDocument()
