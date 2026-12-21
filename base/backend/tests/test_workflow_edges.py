@@ -183,3 +183,16 @@ async def test_a_deadlock_over_a_module_s_own_locks_is_said_and_keeps_nothing(ap
     async with app.uow_factory(SYSTEM_ACTOR) as uow:
         names = list((await uow.session.scalars(select(Memo.name).order_by(Memo.id))).all())
     assert sorted(n.endswith(", both") for n in names) == [False, False, True]
+
+
+# ── a step without the read key ──────────────────────────────────────────────
+async def test_an_action_needs_the_read_key_and_answers_as_reading_does(app, http):
+    """Sol may close memos and reads nothing: no word about a record, by id, by query, in a dry run or for a child."""
+    read = await http.get(f"{P}/plains/{app.plain}", headers=who("sol"))
+    assert read.status_code == 403
+    query = {"json": {"query": "", "dry_run": True}, "headers": who("sol")}
+    for r in (await act(http, "plains", [app.plain], login="sol"), await act(http, "plains", [app.plain], login="sol", dry_run=True),
+              await act(http, "plains", [9999], login="sol", dry_run=True), await http.post(f"{P}/plains/actions/close", **query),
+              await act(http, "memos", app.memos, login="sol", dry_run=True), await act(http, "parts", [app.part], login="sol")):
+        assert (r.status_code, r.json()) == (403, read.json()), r.text
+    assert said(await act(http, "plains", [app.plain])) == [(app.plain, "done")]  # admit: Wes holds both keys

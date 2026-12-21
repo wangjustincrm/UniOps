@@ -11,7 +11,8 @@ The service's resource declares the registry (Resource.actions): the route comes
 POST /<list>/actions/<id> (`action_router`) takes the records as {id: version} (what the person saw), or "all matching"
 as the list's own query string with the count the person saw (at most MAX_RECORDS). The server decides:
 
-- the permission once (403 for the whole request; hiding in the UI is not security);
+- the permission once (403 for the whole request; hiding in the UI is not security), and the record type's read key (a
+  child's: its parents' too): what an action answers tells of its records, so the answer is the one reading gives;
 - each record in a savepoint of its own: missing → failed; `check` gives a reason → skipped (the rule first, so a
   second run of a done action is skipped whatever the version, never a second write); a version that moved → failed
   ("changed since you selected it"); `run` raises a BusinessError → failed; else done;
@@ -43,6 +44,7 @@ from uniops_base.commands import Stale, check_version, require_reason
 from uniops_base.errors import BusinessError, InvalidInput, NotFound
 from uniops_base.field_access import check_changed, plan_of, reasons_of, snapshot
 from uniops_base.query import MAX_SCOPE, QuerySpec, parse_filter, query_spec
+from uniops_base.records import record_type_of
 from uniops_base.uow import Savepoint
 from uniops_base.routes import Router, own_commit
 
@@ -183,6 +185,10 @@ async def _targets(uow: Any, registry: ActionRegistry, body: ActionIn) -> dict[i
 async def run_action(uow: Any, registry: ActionRegistry, action_id: str, body: ActionIn, runtime: Any = None) -> ActionOut:
     action = registry[action_id]
     await authorize(uow, action.permission)
+    rt = record_type_of(registry.repo_cls.model)
+    while rt is not None:
+        await authorize(uow, rt.read)
+        rt = rt.model.__record_registry__.get(rt.parent) if rt.parent is not None else None
     from uniops_base.auditing.scope import current_scope
     scope = current_scope()
     if scope is not None:  # ≈ AuditLogAction: the record action that runs
