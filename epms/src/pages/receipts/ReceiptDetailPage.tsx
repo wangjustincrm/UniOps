@@ -25,7 +25,7 @@ import {
 } from '@/hooks/useAgreementReceipts'
 import { VOIDABLE_STATUSES } from '@/components/agreements/ReceiptTable'
 import { RejectReceiptDialog } from '@/components/agreements/RejectReceiptDialog'
-import { useConfirmDialog, errorText } from '@uniops/shell'
+import { useConfirmDialog, errorText, IconButton } from '@uniops/shell'
 import {
   ReceiptVendorPicker,
   type ReceiptVendorValue,
@@ -806,15 +806,12 @@ function ReceiptAttachmentsCard({
                 Download
               </Button>
               {canWrite && (
-                <Button variant="danger-ghost" size="icon-xs" aria-label="Delete this file"
+                <IconButton variant="danger-ghost" size="icon-xs" label="Delete this file"
                   type="button"
                   onClick={() => handleDelete(att.id, att.filename)}
                   disabled={busy}
-                  title="Delete this file">
-                  {pendingDeleteId === att.id
-                    ? <span className="text-xs text-fg-muted">Deleting…</span>
-                    : <X className="h-3.5 w-3.5" />}
-                </Button>
+                  loading={pendingDeleteId === att.id}
+                  icon={<X className="h-3.5 w-3.5" />} />
               )}
             </div>
           ))}

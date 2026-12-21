@@ -19,7 +19,7 @@ import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Download } from 'lucide-react'
-import { SortTh, sortParams, useSort, Input, TBody, THead, Table, Td, Th, Tr, Button, Badge, ClampText, TableScroll, LoadingState, Pagination } from '@uniops/shell'
+import { RowAction, SortTh, sortParams, useSort, Input, TBody, THead, Table, Td, Th, Tr, Button, Badge, ClampText, TableScroll, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn, formatAmount, todayISO } from '@/lib/utils'
@@ -315,7 +315,7 @@ export default function JvValidationPage() {
                     </Td>
                     <Td className="text-xs text-fg-secondary"><ClampText>{r.label}</ClampText></Td>
                     <Td align="right" pin="end" className={cn(i % 2 && 'bg-surface-subtle')}>
-                      <Button variant="link" size="xs" onClick={() => setJvId(r.jv_id)}>Voucher</Button>
+                      <RowAction action="view" onClick={() => setJvId(r.jv_id)}>Voucher</RowAction>
                     </Td>
                   </Tr>
                 ))}

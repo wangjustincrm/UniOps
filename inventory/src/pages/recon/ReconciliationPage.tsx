@@ -10,7 +10,7 @@ import { useEffect, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { Download, Search, X } from 'lucide-react'
-import { PageTitle, PageDescription, Button, Checkbox, Chip, ChoiceCard, Input, Select, SortTh, TBody, THead, Table, Th, Tr, nextSort, type Sort, Card, SkeletonRow, Pagination } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, IconButton, Checkbox, Chip, ChoiceCard, Input, Select, SortTh, TBody, THead, Table, Th, Tr, nextSort, type Sort, Card, SkeletonRow, Pagination } from '@uniops/shell'
 import { cn, formatDate } from '@/lib/utils'
 import { formatMoney, formatQty } from '@/lib/number'
 import { previousMonthEnd, todayToronto } from '@/lib/time'
@@ -227,10 +227,9 @@ export default function ReconciliationPage() {
               placeholder="Material or name…" aria-label="Search" maxLength={100}
               className="w-full" />
             {searchInput && (
-              <Button variant="subtle" size="icon-xs" type="button" onClick={() => setSearchInput('')} aria-label="Clear search"
-                className="shrink-0">
-                <X className="h-4 w-4" />
-              </Button>
+              <IconButton variant="subtle" size="icon-xs" type="button" onClick={() => setSearchInput('')} label="Clear search"
+                className="shrink-0"
+                icon={<X className="h-4 w-4" />} />
             )}
           </div>
           <label className="flex items-center gap-2 text-xs text-fg-secondary">

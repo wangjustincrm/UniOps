@@ -6,7 +6,7 @@ import { AiBadge } from '@/components/ui/AiBadge'
 import { DropdownPortal, useAnchorRect } from '@/components/ui/DropdownPortal'
 import type { ApiVendor } from '@/services/vendors'
 
-import { Input, MenuItem, Button, Badge, usePickerKeys } from '@uniops/shell'
+import { Input, MenuItem, IconButton, Badge, usePickerKeys } from '@uniops/shell'
 // The merchant on a receipt, as the two things it actually is: a row in the
 // vendor master (or not), and the text that gets stored either way.
 export interface ReceiptVendorValue {
@@ -271,14 +271,13 @@ export function ReceiptVendorPicker({
           className="pl-9 pr-9"
         />
         {value.vendorName !== '' && !disabled && (
-          <Button variant="subtle" size="icon-xs"
+          <IconButton variant="subtle" size="icon-xs"
             type="button"
             onClick={clear}
-            aria-label="Clear vendor"
+            label="Clear vendor"
             className="absolute right-3 top-1/2 -translate-y-1/2"
-          >
-            <X className="h-3.5 w-3.5" />
-          </Button>
+            icon={<X className="h-3.5 w-3.5" />}
+          />
         )}
       </div>
 

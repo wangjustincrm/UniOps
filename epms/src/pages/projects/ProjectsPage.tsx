@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import {
-  Search, Plus, Pencil, Ban, X, Check, Filter, FolderKanban,
+  Search, Plus, X, Check, Filter, FolderKanban,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -10,7 +10,7 @@ import { useProjects, useCreateProject, useUpdateProject } from '@/hooks/useProj
 import type { ApiProject, CreateProjectBody, UpdateProjectBody, ProjectStatus } from '@/services/projects'
 import { useAuthStore } from '@/stores/auth.store'
 import type { UserRole } from '@/types'
-import { PageTitle, PageDescription, Alert, errorText, Segmented, useConfirmDialog, Select, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, ClampText, type BadgeTone, currencyPrefix } from '@uniops/shell'
+import { RowAction, IconButton, PageTitle, PageDescription, Alert, errorText, Segmented, useConfirmDialog, Select, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, ClampText, type BadgeTone, currencyPrefix } from '@uniops/shell'
 
 const PROJECT_TH = 'py-3 text-left text-xs font-semibold text-fg-muted whitespace-nowrap'
 
@@ -147,9 +147,7 @@ function ProjectForm({ form, onChange, onSave, onCancel, title, errors, saveErro
     <div className="rounded-xl border border-primary-200 bg-primary-50/60 p-5 mb-4">
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-sm font-semibold text-fg">{title}</h3>
-        <Button type="button" aria-label="Close" variant="subtle" size="icon-xs" onClick={onCancel}>
-          <X className="h-4 w-4" />
-        </Button>
+        <IconButton type="button" label="Close" variant="subtle" size="icon-xs" onClick={onCancel} icon={<X className="h-4 w-4" />} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -604,7 +602,7 @@ export default function ProjectsPage() {
                   </Td>
 
                   {/* Manager */}
-                  <Td className="text-fg-secondary whitespace-nowrap">
+                  <Td className="text-fg-secondary">
                     {project.manager_name}
                   </Td>
 
@@ -634,14 +632,9 @@ export default function ProjectsPage() {
                   {canWrite && (
                     <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle', 'group-hover:bg-primary-50')}>
                       <div className="flex items-center justify-end gap-1">
-                        <Button aria-label="Edit project" variant="subtle" size="icon-xs"
-                          onClick={() => openEdit(project)}
-                          title="Edit project"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </Button>
+                        <RowAction action="edit" onClick={() => openEdit(project)}>Edit</RowAction>
                         {canCancel && project.status !== 'cancelled' && (
-                          <Button variant="danger-ghost" size="icon-xs" aria-label="Cancel project"
+                          <RowAction action="cancel"
                             onClick={() => {
                               setMode('none')
                               confirmDlg.ask({
@@ -654,11 +647,9 @@ export default function ProjectsPage() {
                                 onConfirm: () => updateProject.mutateAsync({ id: project.id, body: { status: 'cancelled' } }),
                                 failureFallback: 'The project could not be cancelled.',
                               })
-                            }}
-                            title="Cancel project"
-                          >
-                            <Ban className="h-3.5 w-3.5" />
-                          </Button>
+                            }}>
+                            Cancel
+                          </RowAction>
                         )}
                       </div>
                     </Td>

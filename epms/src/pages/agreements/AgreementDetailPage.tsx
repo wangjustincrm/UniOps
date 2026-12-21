@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import { CheckCircle2, ChevronDown, RotateCcw, XCircle, MessageSquare, X, FileText, AlertTriangle, ExternalLink, Upload, Paperclip, Info, Plus, SearchX } from 'lucide-react'
-import { Alert, FileInput, FormField, MenuItem, Modal, SortTh, TBody, THead, Table, Td, Textarea, Tr, useSortableRows, DetailHeader, DetailBackButton, DocAction, errorText } from '@uniops/shell'
+import { IconButton, Alert, FileInput, FormField, MenuItem, Modal, SortTh, TBody, THead, Table, Td, Textarea, Tr, useSortableRows, DetailHeader, DetailBackButton, DocAction, errorText } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Badge, StatusBadge } from '@/components/ui/badge'
 import { ApprovalTimeline } from '@/components/pr/ApprovalTimeline'
@@ -902,7 +902,7 @@ export default function AgreementDetailPage() {
                       Download
                     </Button>
                     {canWrite && !lockLastDepositAttachment && (
-                      <Button variant="danger-ghost" size="icon-xs" aria-label="Remove"
+                      <IconButton variant="danger-ghost" size="icon-xs" label="Remove"
                         type="button"
                         // A deposit agreement's attachments are the deposit's
                         // only evidence (AGR-090): Remove asks first there
@@ -923,10 +923,9 @@ export default function AgreementDetailPage() {
                           })
                         }}
                         disabled={deleteAttachment.isPending}
+                        icon={<X className="h-3.5 w-3.5" />}
                        
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </Button>
+                      />
                     )}
                   </div>
                 ))}

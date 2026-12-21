@@ -2,7 +2,7 @@ import { useEffect, useId, useState, useRef } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Building2, ShieldCheck, CreditCard, Bell, Plus, Pencil, Trash2, X, Check, Eye, EyeOff, Download, Upload, FileText, Workflow, ChevronDown, ChevronUp, Database, Ruler, Mail, DatabaseZap, Warehouse } from 'lucide-react'
-import { PageTitle, PageDescription, ActionMessage, Button, Checkbox, ChoiceCard, FileInput, FormField, Input, Modal as ShellModal, Pagination, SearchInput, Segmented, Select, Sidebar, SortTh, Spinner, Switch, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, type Sort, useSort, useSortableRows, Badge, Card, cardClass, THEMES, setSystemTheme, roleLabel, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { RowAction, PageTitle, PageDescription, ActionMessage, Button, IconButton, Checkbox, ChoiceCard, FileInput, FormField, Input, Modal as ShellModal, Pagination, SearchInput, Segmented, Select, Sidebar, SortTh, Spinner, Switch, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, type Sort, useSort, useSortableRows, Badge, Card, cardClass, THEMES, setSystemTheme, roleLabel, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { useRolePermissions } from '@/hooks/useRolePermissions'
 import { adminPageLinks } from '@/components/layout/navConfig'
@@ -517,8 +517,8 @@ export function DepartmentManagement() {
                   </Td>
                   <Td pin="end">
                     <TableActions align="end" className="gap-1">
-                      <Button aria-label="Edit" variant="subtle" size="icon-sm" onClick={() => openEdit(d)}><Pencil className="h-3.5 w-3.5" /></Button>
-                      <Button variant="danger-ghost" size="icon-sm" aria-label="Remove" onClick={() => handleDelete(d)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                      <IconButton label="Edit" variant="subtle" size="icon-sm" onClick={() => openEdit(d)} icon={<Pencil className="h-3.5 w-3.5" />} />
+                      <IconButton variant="danger-ghost" size="icon-sm" label="Delete" onClick={() => handleDelete(d)} icon={<Trash2 className="h-3.5 w-3.5" />} />
                     </TableActions>
                   </Td>
                 </Tr>
@@ -707,7 +707,7 @@ export function UserManagement() {
         <div className="relative min-w-[180px] max-w-xs flex-1">
           <SearchInput placeholder="Search name or email…" aria-label="Search name or email"
             value={search} onChange={(e) => handleSearch(e.target.value)} className="[&>input]:pr-9" />
-          {search && <Button aria-label="Clear search" variant="subtle" size="icon-xs" className="absolute right-1.5 top-1/2 -translate-y-1/2" onClick={() => handleSearch('')}><X className="h-3.5 w-3.5" /></Button>}
+          {search && <IconButton label="Clear search" variant="subtle" size="icon-xs" className="absolute right-1.5 top-1/2 -translate-y-1/2" onClick={() => handleSearch('')} icon={<X className="h-3.5 w-3.5" />} />}
         </div>
 
         {/* Role filter */}
@@ -771,7 +771,7 @@ export function UserManagement() {
               Import complete — {importResult.created} created, {importResult.updated} updated
               {importResult.errors.length > 0 && `, ${importResult.errors.length} error(s)`}
             </span>
-            <Button aria-label="Close" variant="subtle" size="icon-xs" onClick={() => setImportResult(null)}><X className="h-4 w-4" /></Button>
+            <IconButton label="Close" variant="subtle" size="icon-xs" onClick={() => setImportResult(null)} icon={<X className="h-4 w-4" />} />
           </div>
           {importResult.errors.length > 0 && (
             <ul className="mt-2 space-y-0.5 text-xs text-warning-fg">
@@ -821,8 +821,8 @@ export function UserManagement() {
                   </Td>
                   <Td pin="end">
                     <TableActions align="end" className="gap-1">
-                      <Button aria-label="Edit" variant="subtle" size="icon-sm" onClick={() => openEdit(u)}><Pencil className="h-3.5 w-3.5" /></Button>
-                      <Button variant="danger-ghost" size="icon-sm" aria-label="Remove" onClick={() => handleDelete(u)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                      <RowAction action="edit" onClick={() => openEdit(u)}>Edit</RowAction>
+                      <RowAction action="deactivate" onClick={() => handleDelete(u)}>Deactivate</RowAction>
                     </TableActions>
                   </Td>
                 </Tr>
@@ -881,10 +881,9 @@ export function UserManagement() {
                   <Input type={showPwd ? 'text' : 'password'} value={form.password}
                     onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))}
                     required={modal.mode === 'create'} />
-                  <Button variant="subtle" size="icon-xs" type="button" onClick={() => setShowPwd((v) => !v)}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2">
-                    {showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </Button>
+                  <IconButton variant="subtle" size="icon-xs" type="button" onClick={() => setShowPwd((v) => !v)}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2"
+                    label={showPwd ? 'Hide password' : 'Show password'} icon={showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />} />
                 </div>
               </FormField>
               <FormField label="Teams Account">
@@ -1127,10 +1126,9 @@ function NotificationSettings() {
             <div className="relative">
               <Input type={showPwd ? 'text' : 'password'} value={smtpVal.password}
                 onChange={(e) => setSmtp((p) => ({ ...p, password: e.target.value }))} />
-              <Button variant="subtle" size="icon-xs" type="button" onClick={() => setShowPwd((v) => !v)}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2">
-                {showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </Button>
+              <IconButton variant="subtle" size="icon-xs" type="button" onClick={() => setShowPwd((v) => !v)}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2"
+                label={showPwd ? 'Hide password' : 'Show password'} icon={showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />} />
             </div>
           </FormField>
           <FormField label="From Address">
@@ -1446,10 +1444,9 @@ function RemittanceSettings() {
             <div className="relative">
               <Input type={showPwd ? 'text' : 'password'} value={smtpPasswordVal}
                 onChange={(e) => setSmtpPassword(e.target.value)} />
-              <Button variant="subtle" size="icon-xs" type="button" onClick={() => setShowPwd((v) => !v)}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2">
-                {showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </Button>
+              <IconButton variant="subtle" size="icon-xs" type="button" onClick={() => setShowPwd((v) => !v)}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2"
+                label={showPwd ? 'Hide password' : 'Show password'} icon={showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />} />
             </div>
           </FormField>
         </div>
@@ -1860,18 +1857,12 @@ function ApprovalWorkflows() {
             )}
 
             <div className="flex items-center gap-0.5">
-              <Button aria-label="Move up" variant="subtle" size="icon-xs" onClick={() => moveUp(i)} disabled={i === 0}
-               >
-                <ChevronUp className="h-3.5 w-3.5" />
-              </Button>
-              <Button aria-label="Move down" variant="subtle" size="icon-xs" onClick={() => moveDown(i)} disabled={i === steps.length - 1}
-               >
-                <ChevronDown className="h-3.5 w-3.5" />
-              </Button>
-              <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" onClick={() => removeStep(i)} disabled={steps.length <= 1}
-               >
-                <X className="h-3.5 w-3.5" />
-              </Button>
+              <IconButton label="Move up" variant="subtle" size="icon-xs" onClick={() => moveUp(i)} disabled={i === 0} icon={<ChevronUp className="h-3.5 w-3.5" />}
+               />
+              <IconButton label="Move down" variant="subtle" size="icon-xs" onClick={() => moveDown(i)} disabled={i === steps.length - 1} icon={<ChevronDown className="h-3.5 w-3.5" />}
+               />
+              <IconButton variant="danger-ghost" size="icon-xs" label="Remove" onClick={() => removeStep(i)} disabled={steps.length <= 1} icon={<X className="h-3.5 w-3.5" />}
+               />
             </div>
           </div>
         ))}

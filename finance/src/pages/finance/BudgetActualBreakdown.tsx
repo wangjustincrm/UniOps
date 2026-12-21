@@ -16,7 +16,7 @@ import { financeApi } from '@/lib/api'
 import { cn, formatAmount } from '@/lib/utils'
 import type { Scope } from './BudgetActualRollup'
 
-import { TBody, THead, Table, Td, Th, Tr, Button, Badge, ClampText, LoadingState, Spinner } from '@uniops/shell'
+import { TBody, THead, Table, Td, Th, Tr, IconButton, Badge, ClampText, LoadingState, Spinner } from '@uniops/shell'
 interface Metrics {
   plan_period: string; actual_period: string
   variance_period: string; variance_period_pct: string | null
@@ -91,11 +91,10 @@ export function BudgetActualBreakdown({ fiscalYear, window: win, windowLabel, sc
 
       {/* A grab-handle shape, even though it is click-to-resize rather than
           drag — it reads as "this panel has a size" without a legend. */}
-      <Button variant="subtle" size="icon-xs" onClick={() => setTall((v) => !v)}
-              aria-label={tall ? 'Shrink panel' : 'Expand panel'}
-              className="mx-auto mt-2 mb-1">
-        <span className="h-1 w-10 rounded-full bg-line-strong transition-colors group-hover:bg-fg-faint" />
-      </Button>
+      <IconButton variant="subtle" size="icon-xs" onClick={() => setTall((v) => !v)}
+              label={tall ? 'Shrink panel' : 'Expand panel'}
+              className="mx-auto mt-2 mb-1"
+              icon={<span className="h-1 w-10 rounded-full bg-line-strong transition-colors group-hover:bg-fg-faint" />} />
 
       <header className="flex flex-wrap items-center gap-2 px-4 pb-2.5">
         <h2 className="text-sm font-semibold text-fg">Composition</h2>
@@ -107,14 +106,11 @@ export function BudgetActualBreakdown({ fiscalYear, window: win, windowLabel, sc
         </span>
         <span className="ml-auto flex items-center gap-1 text-xs text-fg-muted">
           {isFetching && <Spinner className="h-3.5 w-3.5" />}
-          <Button variant="subtle" size="xs" onClick={() => setTall((v) => !v)} aria-label={tall ? 'Shrink' : 'Expand'}
-                  className="ml-1">
-            {tall ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-          </Button>
-          <Button variant="subtle" size="icon-sm" onClick={onClose} aria-label="Close composition"
-                 >
-            <X className="h-4 w-4" />
-          </Button>
+          <IconButton variant="subtle" size="xs" onClick={() => setTall((v) => !v)} label={tall ? 'Shrink' : 'Expand'}
+                  className="ml-1"
+                  icon={tall ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />} />
+          <IconButton variant="subtle" size="icon-sm" onClick={onClose} label="Close composition" icon={<X className="h-4 w-4" />}
+                 />
         </span>
       </header>
 
@@ -176,11 +172,9 @@ export function BudgetActualBreakdown({ fiscalYear, window: win, windowLabel, sc
                         {/* One cost centre under an account is the same row
                             twice — no expander for it. */}
                         {expandable ? (
-                          <Button variant="subtle" size="icon-xs" onClick={() => toggle(a.budget_account_id)} aria-label="Expand cost centres"
-                                 >
-                            <ChevronRight className={cn('h-3.5 w-3.5 text-fg-muted motion-safe:transition-transform',
-                              isOpen && 'rotate-90')} />
-                          </Button>
+                          <IconButton variant="subtle" size="icon-xs" onClick={() => toggle(a.budget_account_id)} label="Expand cost centres" icon={<ChevronRight className={cn('h-3.5 w-3.5 text-fg-muted motion-safe:transition-transform',
+                              isOpen && 'rotate-90')} />}
+                                 />
                         ) : <span className="w-3.5" />}
                         <span className="whitespace-nowrap font-mono text-xs text-fg-muted">{a.code}</span>
                         <ClampText className="min-w-32 text-fg">{a.name}</ClampText>

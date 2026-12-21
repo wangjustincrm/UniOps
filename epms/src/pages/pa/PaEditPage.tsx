@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useParams } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { PageTitle, PageDescription, Checkbox, Input, MenuItem, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Badge, Card } from '@uniops/shell'
+import { IconButton, PageTitle, PageDescription, Checkbox, Input, MenuItem, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Badge, Card } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, AlertTriangle, CreditCard, Info, Package, FileText, CircleDot } from 'lucide-react'
@@ -482,9 +482,7 @@ function PoPaEditPage() {
     <div className="flex flex-col gap-6 max-w-4xl">
       {/* Header */}
       <div className="flex items-center gap-3">
-        <Button aria-label="Back" variant="subtle" size="icon-sm" onClick={() => replaceTab(`/pa/${id}`)}>
-          <ArrowLeft className="h-5 w-5" />
-        </Button>
+        <IconButton label="Back" variant="subtle" size="icon-sm" onClick={() => replaceTab(`/pa/${id}`)} icon={<ArrowLeft className="h-5 w-5" />} />
         <div>
           <PageTitle>Edit Payment Application</PageTitle>
           <PageDescription>

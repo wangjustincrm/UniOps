@@ -13,7 +13,7 @@ import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, CreditCard, Landmark, Pencil, Plus } from 'lucide-react'
-import { ActionMessage, SortTh, useSortableRows, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Modal as ShellModal, Badge, ClampText, TableScroll, LoadingState } from '@uniops/shell'
+import { ActionMessage, SortTh, useSortableRows, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, IconButton, Modal as ShellModal, Badge, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -147,9 +147,7 @@ export default function BankSettingsPage() {
                   </Td>
                   <Td align="right" pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
                     {canManage && (
-                      <Button aria-label="Edit" variant="subtle" size="icon-xs" onClick={() => setEditing(a)}>
-                        <Pencil className="h-4 w-4" />
-                      </Button>
+                      <IconButton label="Edit" variant="subtle" size="icon-xs" onClick={() => setEditing(a)} icon={<Pencil className="h-4 w-4" />} />
                     )}
                   </Td>
                 </Tr>

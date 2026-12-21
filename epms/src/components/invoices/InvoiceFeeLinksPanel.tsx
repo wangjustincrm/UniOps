@@ -26,7 +26,7 @@ import { useFeeLinkCandidates, useInvoiceFeeLinks, useSaveInvoiceFeeLinks } from
 import { FEE_TYPE_LABEL, type FeeType } from '@/services/poFee'
 import type { InvoiceLineItem } from '@/services/invoices'
 
-import { Checkbox, Select, Badge, Card, LoadingState } from '@uniops/shell'
+import { IconButton, Checkbox, Select, Badge, Card, LoadingState } from '@uniops/shell'
 interface DraftLink {
   fee_type: FeeType
   /** What an Other fee is; required for that type. */
@@ -210,14 +210,13 @@ export function InvoiceFeeLinksPanel({
                 <span className="text-xs text-fg-secondary">— {l.note}</span>
               ))}
               {editing && (
-                <Button variant="danger-ghost" size="icon-xs"
+                <IconButton variant="danger-ghost" size="icon-xs"
                   type="button"
                   className="ml-auto"
-                  aria-label="Remove link"
+                  label="Remove link"
                   onClick={() => setDraft((prev) => prev.filter((d) => keyOf(d) !== keyOf(l)))}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
+                  icon={<Trash2 className="h-3.5 w-3.5" />}
+                />
               )}
             </li>
           ))}

@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useParams, Link } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { PageTitle, PageDescription, useReplaceTab, Alert, Checkbox, Select, Textarea, MenuItem, Badge, Card, usePickerKeys, errorText } from '@uniops/shell'
+import { IconButton, PageTitle, PageDescription, useReplaceTab, Alert, Checkbox, Select, Textarea, MenuItem, Badge, Card, usePickerKeys, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, X, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -414,9 +414,7 @@ export default function PrEditPage() {
       {/* Header */}
       <div className="flex items-center gap-3">
         <Link to={`/pr/${id}`}>
-          <Button aria-label="Back" variant="ghost" size="icon-sm">
-            <ArrowLeft className="h-4 w-4" />
-          </Button>
+          <IconButton label="Back" variant="ghost" size="icon-sm" icon={<ArrowLeft className="h-4 w-4" />} />
         </Link>
         <div>
           <PageTitle>Edit PR</PageTitle>
@@ -459,13 +457,12 @@ export default function PrEditPage() {
                   className="w-full pl-9 pr-3"
                 />
                 {selectedVendor && (
-                  <Button variant="subtle" size="icon-xs" aria-label="Clear"
+                  <IconButton variant="subtle" size="icon-xs" label="Clear"
                     type="button"
                     onClick={() => { setSelectedVendor(null); setVendorQuery('') }}
                     className="absolute right-1.5 top-1/2 -translate-y-1/2"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </Button>
+                    icon={<X className="h-3.5 w-3.5" />}
+                  />
                 )}
                 {vendorOpen && !selectedVendor && vendorRect && (
                   <>

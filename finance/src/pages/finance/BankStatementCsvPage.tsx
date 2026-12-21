@@ -22,8 +22,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, Check, Landmark, Link2, Plus, RefreshCw, Undo2, Upload } from 'lucide-react'
-import { ActionMessage, SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll, LoadingState } from '@uniops/shell'
+import { Check, Landmark, Plus, RefreshCw, Upload } from 'lucide-react'
+import { RowAction, ActionMessage, SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button, Modal, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, financeUploadFields } from '@/lib/api'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
@@ -302,24 +302,22 @@ export default function BankStatementCsvPage() {
                           {canManage && (
                             <TableActions align="end" className="gap-1.5">
                               {t.status === 'matched' ? (
-                                <Button aria-label="Unmatch" variant="subtle" size="icon-xs" onClick={() => unmatch.mutate(t.id)} title="Unmatch"
-                                       >
-                                  <Undo2 className="h-4 w-4" /></Button>
+                                <RowAction action="undo" onClick={() => unmatch.mutate(t.id)}>Unmatch</RowAction>
                               ) : t.status === 'excluded' ? (
-                                <Button aria-label="Re-include" variant="subtle" size="icon-xs" onClick={() => exclude.mutate({ id: t.id, excluded: false })}
-                                        title="Re-include">
-                                  <Undo2 className="h-4 w-4" /></Button>
+                                <RowAction action="undo"
+                                  onClick={() => exclude.mutate({ id: t.id, excluded: false })}>
+                                  Re-include
+                                </RowAction>
                               ) : (
                                 <>
                                   {amt < 0 && (
-                                    <Button aria-label="Match to payment" variant="subtle" size="icon-xs" onClick={() => setMatchFor(t)} title="Match to payment"
-                                           >
-                                      <Link2 className="h-4 w-4" /></Button>
+                                    <RowAction action="match" onClick={() => setMatchFor(t)}>Match</RowAction>
                                   )}
-                                  <Button aria-label="Exclude (fee / interest / internal transfer)" variant="subtle" size="icon-xs" onClick={() => exclude.mutate({ id: t.id, excluded: true })}
-                                          title="Exclude (fee / interest / internal transfer)"
-                                         >
-                                    <Ban className="h-4 w-4" /></Button>
+                                  <RowAction action="exclude"
+                                    title="Exclude (fee / interest / internal transfer)"
+                                    onClick={() => exclude.mutate({ id: t.id, excluded: true })}>
+                                    Exclude
+                                  </RowAction>
                                 </>
                               )}
                             </TableActions>
@@ -634,10 +632,12 @@ function ManualMatchModal({ txn, candidates, onClose, onMatched, onError }: {
                       {exact && <Badge variant="success" className="ml-2">exact</Badge>}
                     </Td>
                     <Td align="right" pin="end">
-                      <Button variant="secondary" size="md" onClick={() => match(c.payment_record_id)} disabled={!!busy}
-                              className={cn('ml-auto')} loading={busy === c.payment_record_id} icon={<Link2 className="h-4 w-4" />}>
+                      <RowAction action="match"
+                        onClick={() => match(c.payment_record_id)}
+                        disabled={!!busy}
+                        loading={busy === c.payment_record_id}>
                         Match
-                      </Button>
+                      </RowAction>
                     </Td>
                   </Tr>
                 )

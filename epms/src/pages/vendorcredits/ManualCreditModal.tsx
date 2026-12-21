@@ -4,7 +4,7 @@ import { AlertTriangle, Mail, Paperclip, Search, X } from 'lucide-react'
 import { useCreateVendorCredit } from '@/hooks/useVendorCredits'
 import { useVendors } from '@/hooks/useVendors'
 import { cn, formatAmount, todayISO } from '@/lib/utils'
-import { Button, DropdownPortal, FileInput, Input, MenuItem, Modal, Select, Textarea, useAnchorRect, Badge } from '@uniops/shell'
+import { Button, IconButton, DropdownPortal, FileInput, Input, MenuItem, Modal, Select, Textarea, useAnchorRect, Badge } from '@uniops/shell'
 import {
   CREDIT_EVIDENCE_ACCEPT, creditAttachmentService, type VendorCredit,
 } from '@/services/vendorCredits'
@@ -186,11 +186,10 @@ export function ManualCreditModal({ onClose, onCreated }: Props) {
                       error={submitted && missing.vendor} className="pl-8 pr-8"
                     />
                     {vendor && (
-                      <Button variant="subtle" size="icon-xs" type="button" aria-label="Clear vendor"
+                      <IconButton variant="subtle" size="icon-xs" type="button" label="Clear vendor"
                               onClick={() => { setVendor(null); setVendorQuery('') }}
-                              className="absolute right-1.5 top-1/2 -translate-y-1/2">
-                        <X className="h-3.5 w-3.5" />
-                      </Button>
+                              className="absolute right-1.5 top-1/2 -translate-y-1/2"
+                              icon={<X className="h-3.5 w-3.5" />} />
                     )}
                   </div>
                   {submitted && missing.vendor && <p className="text-xs text-danger-fg">Select a vendor</p>}
@@ -302,11 +301,10 @@ export function ManualCreditModal({ onClose, onCreated }: Props) {
                     {files.map((f) => (
                       <li key={`${f.name}-${f.size}`} className="flex items-center justify-between rounded bg-surface-subtle px-2 py-1 text-xs">
                         <span className="truncate">{f.name}</span>
-                        <Button variant="danger-ghost" size="icon-xs" type="button" aria-label={`Remove ${f.name}`}
+                        <IconButton variant="danger-ghost" size="icon-xs" type="button" label={`Remove ${f.name}`}
                                 onClick={() => setFiles((prev) => prev.filter((p) => p !== f))}
-                               >
-                          <X className="h-3.5 w-3.5" />
-                        </Button>
+                                icon={<X className="h-3.5 w-3.5" />}
+                               />
                       </li>
                     ))}
                   </ul>

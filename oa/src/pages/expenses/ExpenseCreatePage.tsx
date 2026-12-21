@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { PageTitle, PageDescription, useReplaceTab, Button, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Card, TableScroll } from '@uniops/shell'
+import { PageTitle, PageDescription, useReplaceTab, Button, IconButton, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Card, TableScroll } from '@uniops/shell'
 import { oaRoutes } from '@/app/routes'
 import { useQuery } from '@tanstack/react-query'
 import { Plus, Trash2, AlertTriangle, Paperclip, X } from 'lucide-react'
@@ -331,14 +331,13 @@ export default function ExpenseCreatePage({ editClaimId }: EditableFormProps = {
             >
               <Paperclip className="h-3 w-3 shrink-0" />
               <span className="truncate max-w-[160px]">{line._file.name}</span>
-              <Button variant="danger-ghost" size="icon-xs"
+              <IconButton variant="danger-ghost" size="icon-xs"
                 type="button"
-                aria-label="Don't attach this receipt"
+                label="Don't attach this receipt"
                 onClick={() => updateLine(idx, { _file: null })}
+                icon={<X className="h-3 w-3" />}
                
-              >
-                <X className="h-3 w-3" />
-              </Button>
+              />
             </div>
           )}
         </div>
@@ -394,14 +393,13 @@ export default function ExpenseCreatePage({ editClaimId }: EditableFormProps = {
         </div>
       ),
       remove: lines.length > 1 ? (
-        <Button variant="danger-ghost" size="icon-xs"
+        <IconButton variant="danger-ghost" size="icon-xs"
           type="button"
-          aria-label={`Remove line ${idx + 1}`}
+          label={`Remove line ${idx + 1}`}
           onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx).map((l, i) => ({ ...l, line_number: i + 1 })))}
+          icon={<Trash2 className="h-3.5 w-3.5" />}
          
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </Button>
+        />
       ) : null,
     }
   }

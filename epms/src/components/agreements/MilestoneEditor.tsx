@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { cn, formatAmount } from '@/lib/utils'
 import type { MilestoneRowIn } from '@/services/agreement'
 
-import { Input, TBody, THead, Table, Td, Th, Tr } from '@uniops/shell'
+import { IconButton, Input, TBody, THead, Table, Td, Th, Tr } from '@uniops/shell'
 function newMilestoneRow(): MilestoneRowIn {
   return { milestone_name: '', expected_timing: '', expected_amount: '', amount_pct: '' }
 }
@@ -211,15 +211,14 @@ export function MilestoneEditor(props: {
                   />
                 </Td>
                 <Td>
-                  <Button variant="danger-ghost" size="icon-xs"
+                  <IconButton variant="danger-ghost" size="icon-xs"
                     type="button"
                     onClick={() => removeRow(i)}
                     disabled={disabled}
                    
-                    aria-label={`Remove stage ${i + 1}`}
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </Button>
+                    label={`Remove stage ${i + 1}`}
+                    icon={<X className="h-3.5 w-3.5" />}
+                  />
                 </Td>
               </Tr>
               )

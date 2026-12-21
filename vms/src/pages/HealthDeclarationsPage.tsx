@@ -5,8 +5,8 @@
  * declaration (answers + e-signature) in a read-only modal.
  */
 import { useState } from 'react'
-import { PageTitle, PageDescription, SortTh, useSort, sortParams, Input, Pagination, TBody, THead, Table, Td, Th, Tr, Button, Card, ClampText, TableScroll } from '@uniops/shell'
-import { Eye, Search, ShieldCheck, ShieldAlert } from 'lucide-react'
+import { RowAction, PageTitle, PageDescription, SortTh, useSort, sortParams, Input, Pagination, TBody, THead, Table, Td, Th, Tr, Card, ClampText, TableScroll } from '@uniops/shell'
+import { Search, ShieldCheck, ShieldAlert } from 'lucide-react'
 import {
   useAreaRules, useBrowseHealthDeclarations, type HealthDeclarationListItem,
 } from '@/services/api'
@@ -114,12 +114,7 @@ export default function HealthDeclarationsPage() {
                 </Td>
                 <Td className="text-fg-muted whitespace-nowrap">{formatDateTime(it.updated_at)}</Td>
                 <Td align="right" pin="end" className="group-hover:bg-surface-subtle">
-                  <Button variant="secondary" size="xs"
-                    onClick={() => setView(it)}
-                   
-                  >
-                    <Eye className="h-3.5 w-3.5" /> View
-                  </Button>
+                  <RowAction action="view" onClick={() => setView(it)}>View</RowAction>
                 </Td>
               </Tr>
             ))}

@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, XCircle, Trash2, Paperclip } from 'lucide-react'
-import { SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, errorText } from '@uniops/shell'
+import { AlertTriangle, Paperclip } from 'lucide-react'
+import { RowAction, SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, errorText } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { StatusBadge, statusLabel } from '@/components/ui/badge'
-import { formatAmount, formatDate, cn } from '@/lib/utils'
+import { formatAmount, formatDate } from '@/lib/utils'
 import { useVoidReceipt, useApReviewReceipt } from '@/hooks/useAgreementReceipts'
 import { agreementReceiptAttachmentService, receiptAttachmentsQueryKey } from '@/services/agreementReceiptAttachments'
 import { receiptTotal, type ApiReceipt } from '@/services/agreementReceipts'
@@ -244,37 +244,24 @@ export function ReceiptTable({ agreementId, receipts, users, currency, canWrite,
                         <div className="flex items-center gap-2">
                           {canReview && (
                             <>
-                              <Button
-                                size="sm"
-                                variant="success-outline"
+                              <RowAction action="approve"
                                 onClick={() => handleReview(receipt.id, 'approve')}
-                                disabled={apReview.isPending}
-                              >
-                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                disabled={apReview.isPending}>
                                 {rowApprovePending ? 'Working…' : 'Approve'}
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="secondary"
+                              </RowAction>
+                              <RowAction action="reject"
                                 onClick={() => setRejectTarget(receipt)}
-                                disabled={apReview.isPending}
-                              >
-                                <XCircle className="h-3.5 w-3.5" />
+                                disabled={apReview.isPending}>
                                 {rowRejectPending ? 'Working…' : 'Reject'}
-                              </Button>
+                              </RowAction>
                             </>
                           )}
                           {canVoid && (
-                            <Button
-                              size="sm"
-                              variant="secondary"
+                            <RowAction action="delete"
                               onClick={() => handleVoid(receipt.id, receipt.receipt_ref)}
-                              disabled={voidReceipt.isPending}
-                              className={cn('text-danger-fg hover:text-danger-800')}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              disabled={voidReceipt.isPending}>
                               {rowVoidPending ? 'Working…' : 'Remove'}
-                            </Button>
+                            </RowAction>
                           )}
                           {!canReview && !canVoid && <span className="text-fg-faint">—</span>}
                         </div>

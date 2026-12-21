@@ -15,7 +15,7 @@ import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { AccountVouchersModal } from './AccountVouchersModal'
 import { JvDetailModal } from './JvDetailModal'
 
-import { Checkbox, Input, TBody, TFoot, THead, Table, Td, Th, Tr, Button, Modal as ShellModal, Badge, ClampText, TableScroll, LoadingState } from '@uniops/shell'
+import { RowAction, Checkbox, Input, TBody, TFoot, THead, Table, Td, Th, Tr, Button, IconButton, Modal as ShellModal, Badge, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 
 interface AbRow {
   account_code: string; account_name: string; account_type: string | null
@@ -137,11 +137,10 @@ export default function AccountBalancePage() {
                   <Fragment key={r.account_code}>
                     <Tr className={cn('group border-t border-line-subtle hover:bg-primary-50/40', i % 2 && 'bg-surface-subtle/40')}>
                       <Td>
-                        <Button variant="subtle" size="xs" onClick={() => toggle(r.account_code)}
+                        <IconButton variant="subtle" size="xs" onClick={() => toggle(r.account_code)}
                                
-                                title="Expand by auxiliary dimensions">
-                          {expanded[r.account_code] ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                        </Button>
+                                title="Expand by auxiliary dimensions"
+                                label={expanded[r.account_code] ? 'Collapse' : 'Expand'} icon={expanded[r.account_code] ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />} />
                       </Td>
                       <Td className={cn('px-3 py-2 whitespace-nowrap font-mono text-xs', !r.is_postable && 'font-semibold')}>{r.account_code}</Td>
                       <Td className={cn('px-3 py-2', !r.is_postable && 'font-semibold')}
@@ -151,10 +150,10 @@ export default function AccountBalancePage() {
                       <Td align="right" className="font-mono">{money(r.period_credit)}</Td>
                       <Td align="right" className="font-mono font-semibold">{money(r.closing)}</Td>
                       <Td align="right" pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle', 'group-hover:bg-primary-50')}>
-                        <Button variant="link" size="xs"
-                                onClick={() => setDrill({ accountCode: r.account_code, title: `Vouchers — ${r.account_code} ${r.account_name} · ${period}` })}>
+                        <RowAction action="view"
+                          onClick={() => setDrill({ accountCode: r.account_code, title: `Vouchers — ${r.account_code} ${r.account_name} · ${period}` })}>
                           Vouchers
-                        </Button>
+                        </RowAction>
                       </Td>
                     </Tr>
                     {expanded[r.account_code] && (
@@ -289,13 +288,13 @@ function DimExpansion({ accountCode, accountName, period, dims, includeUnposted,
               {Number(row.closing) === 0 ? <span className="text-fg-muted">Balanced</span> : money(row.closing)}
             </Td>
             <Td align="right" pin="end" className="bg-surface-subtle">
-              <Button variant="link" size="xs"
-                      onClick={() => onDrill({
+              <RowAction action="view"
+                onClick={() => onDrill({
                         accountCode, dimsValues: dv,
                         title: `Vouchers — ${accountCode} ${accountName} · ${label} · ${period}`,
                       })}>
                 Vouchers
-              </Button>
+              </RowAction>
             </Td>
           </Tr>
         )

@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { FreightPaCreate } from './FreightPaCreate'
 import { DirectPaCreate } from './DirectPaCreate'
-import { PageTitle, PageDescription, Checkbox, ChoiceCard, FileInput, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Badge, Card, errorText } from '@uniops/shell'
+import { IconButton, PageTitle, PageDescription, Checkbox, ChoiceCard, FileInput, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Badge, Card, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, AlertTriangle, CreditCard, Info, Package, FileText, CircleDot, Upload, X } from 'lucide-react'
@@ -1024,9 +1024,7 @@ function PoPaCreate() {
     <div className="flex flex-col gap-6 max-w-4xl">
       {/* Header */}
       <div className="flex items-center gap-3">
-        <Button aria-label="Back" variant="subtle" size="icon-sm" onClick={() => replaceTab('/pa')}>
-          <ArrowLeft className="h-5 w-5" />
-        </Button>
+        <IconButton label="Back" variant="subtle" size="icon-sm" onClick={() => replaceTab('/pa')} icon={<ArrowLeft className="h-5 w-5" />} />
         <div>
           <PageTitle>New Payment Application</PageTitle>
           <PageDescription>
@@ -1904,10 +1902,9 @@ function PoPaCreate() {
                         {f.name}
                         <span className="text-fg-muted">({formatBytes(f.size)})</span>
                       </span>
-                      <Button variant="danger-ghost" size="icon-xs" aria-label={`Remove ${f.name}`} type="button"
-                        onClick={() => setAttachments((a) => a.filter((_, j) => j !== i))}>
-                        <X className="h-3.5 w-3.5" />
-                      </Button>
+                      <IconButton variant="danger-ghost" size="icon-xs" label={`Remove ${f.name}`} type="button"
+                        onClick={() => setAttachments((a) => a.filter((_, j) => j !== i))}
+                        icon={<X className="h-3.5 w-3.5" />} />
                     </Card>
                   ))}
                 </ul>

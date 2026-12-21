@@ -18,7 +18,7 @@ import {
   AlertTriangle, ChevronDown, ChevronUp, MapPin,
   Search, X,
 } from 'lucide-react'
-import { SortTh, sortParams, useSort, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, ClampText, type BadgeTone, Pagination, errorText } from '@uniops/shell'
+import { SortTh, sortParams, useSort, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, IconButton, Badge, ClampText, type BadgeTone, Pagination, errorText } from '@uniops/shell'
 import { isApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import {
@@ -227,10 +227,9 @@ export function BatchesTab({
             className="w-full"
           />
           {searchInput && (
-            <Button variant="subtle" size="icon-xs" type="button" onClick={() => setSearchInput('')} aria-label="Clear search"
-              className="shrink-0">
-              <X className="h-4 w-4" />
-            </Button>
+            <IconButton variant="subtle" size="icon-xs" type="button" onClick={() => setSearchInput('')} label="Clear search"
+              className="shrink-0"
+              icon={<X className="h-4 w-4" />} />
           )}
         </div>
 

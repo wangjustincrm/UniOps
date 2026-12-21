@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, Plane, Trash2 } from 'lucide-react'
+import { Plus, Plane } from 'lucide-react'
 import { cn, formatDate } from '@/lib/utils'
 import { api } from '@/lib/api'
 import { STATUS } from '@/lib/status'
 import { Pagination } from '@/components/ui/Pagination'
 import { StatusBadge } from '@/components/ui/badge'
-import { PageTitle, PageDescription, Button, ConfirmDialog, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useSort, Card, ClampText, TableScroll, errorText } from '@uniops/shell'
+import { RowAction, PageTitle, PageDescription, Button, ConfirmDialog, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useSort, Card, ClampText, TableScroll, errorText } from '@uniops/shell'
 
 type TravelSortKey = 'claim_number' | 'employee_name' | 'department_name' | 'travel_destination' | 'submission_date' | 'status'
 
@@ -136,14 +136,10 @@ export default function TravelApplicationsListPage() {
                   <Td><StatusBadge status={a.status} /></Td>
                   <Td align="right" pin="end">
                     {a.can_delete && (
-                      <Button variant="danger-ghost" size="icon-sm" aria-label="Remove"
-                        // The row itself navigates to the detail page.
-                        onClick={(e) => { e.stopPropagation(); setPendingDelete(a) }}
-                        title="Delete this travel application"
-                       
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                      <RowAction action="delete"
+                        onClick={(e) => { e.stopPropagation(); setPendingDelete(a) }}>
+                        Delete
+                      </RowAction>
                     )}
                   </Td>
                 </Tr>

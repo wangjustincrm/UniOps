@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { attachmentFailure } from '@/lib/attachmentRequest'
 import { DropdownPortal, useAnchorRect } from '@/components/ui/DropdownPortal'
 import { useSearchParams, useNavigate, Link } from 'react-router-dom'
-import { PageTitle, PageDescription, useReplaceTab, Checkbox, FileInput, Select, Textarea, MenuItem, Badge, Card, errorText } from '@uniops/shell'
+import { IconButton, PageTitle, PageDescription, useReplaceTab, Checkbox, FileInput, Select, Textarea, MenuItem, Badge, Card, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, Upload, X, Calendar, Search, Receipt, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -306,9 +306,7 @@ export default function PoCreatePage() {
       {/* Page header */}
       <div className="flex items-center gap-3">
         <Link to="/po">
-          <Button aria-label="Back" variant="ghost" size="icon-sm">
-            <ArrowLeft className="h-4 w-4" />
-          </Button>
+          <IconButton label="Back" variant="ghost" size="icon-sm" icon={<ArrowLeft className="h-4 w-4" />} />
         </Link>
         <div>
           <PageTitle>New Purchase Order</PageTitle>
@@ -378,13 +376,12 @@ export default function PoCreatePage() {
                     error={!!errors.vendor} className="pl-9 pr-3"
                   />
                   {selectedVendor && (
-                    <Button variant="subtle" size="icon-xs" aria-label="Clear"
+                    <IconButton variant="subtle" size="icon-xs" label="Clear"
                       type="button"
                       onClick={() => { setSelectedVendor(null); setVendorQuery('') }}
                       className="absolute right-1.5 top-1/2 -translate-y-1/2"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </Button>
+                      icon={<X className="h-3.5 w-3.5" />}
+                    />
                   )}
                   {vendorOpen && !selectedVendor && vendorRect && (
                     <>
@@ -622,12 +619,11 @@ export default function PoCreatePage() {
                         {f.name}
                         <span className="text-fg-muted">({formatBytes(f.size)})</span>
                       </span>
-                      <Button variant="danger-ghost" size="icon-xs" aria-label="Remove"
+                      <IconButton variant="danger-ghost" size="icon-xs" label="Remove"
                         type="button"
                         onClick={() => setAttachments((a) => a.filter((_, j) => j !== i))}
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </Button>
+                        icon={<X className="h-3.5 w-3.5" />}
+                      />
                     </Card>
                   ))}
                 </ul>

@@ -12,7 +12,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { Button, ClampText, Input, SortTh, TBody, THead, Table, TableScroll, Td, Tr, useSortableRows, LoadingState, Spinner } from '@uniops/shell'
+import { Button, IconButton, ClampText, Input, SortTh, TBody, THead, Table, TableScroll, Td, Tr, useSortableRows, LoadingState, Spinner } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -41,9 +41,7 @@ function Genealogy({ n, depth }: { n: BatchNode; depth: number }) {
       <div className={cn('flex flex-wrap items-center gap-2 rounded border px-2 py-1 text-xs',
                          off ? 'border-danger-line bg-danger-soft/60' : 'border-line bg-surface')}>
         {n.children.length > 0 ? (
-          <Button variant="subtle" size="xs" onClick={() => setOpen(!open)}>
-            {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-          </Button>
+          <IconButton variant="subtle" size="xs" onClick={() => setOpen(!open)} label={open ? 'Collapse' : 'Expand'} icon={open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />} />
         ) : <span className="inline-block w-3.5" />}
         <Link to={traceLink(n.material_code, n.period, n.period)} className="font-mono text-primary-700 underline">{n.material_code}</Link>
         <span className="font-mono text-fg-secondary">batch {n.batch}</span>

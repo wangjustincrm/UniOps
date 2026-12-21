@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
-import { PageTitle, useReplaceTab, Checkbox, FileInput, Select, Textarea, MenuItem, Badge, Card, usePickerKeys, errorText } from '@uniops/shell'
+import { IconButton, PageTitle, useReplaceTab, Checkbox, FileInput, Select, Textarea, MenuItem, Badge, Card, usePickerKeys, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -648,9 +648,7 @@ export default function PrCreatePage() {
       <div className="flex flex-col gap-3">
         <div className="flex items-center gap-3">
           <Link to="/pr">
-            <Button aria-label="Back" variant="ghost" size="icon-sm">
-              <ArrowLeft className="h-4 w-4" />
-            </Button>
+            <IconButton label="Back" variant="ghost" size="icon-sm" icon={<ArrowLeft className="h-4 w-4" />} />
           </Link>
           <PageTitle>
             {sourcePr ? `New Purchase Requisition — Copy of ${sourcePr.number}` : 'New Purchase Requisition'}
@@ -714,13 +712,12 @@ export default function PrCreatePage() {
                           className="pl-9 pr-3"
                         />
                         {selectedVendor && (
-                          <Button variant="subtle" size="icon-xs" aria-label="Clear"
+                          <IconButton variant="subtle" size="icon-xs" label="Clear"
                             type="button"
                             onClick={() => { setSelectedVendor(null); setVendorQuery(''); setCopyVendorId(null) }}
                             className="absolute right-1.5 top-1/2 -translate-y-1/2"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </Button>
+                            icon={<X className="h-3.5 w-3.5" />}
+                          />
                         )}
                       </div>
                       {vendorOpen && !selectedVendor && vendorRect && (
@@ -1087,13 +1084,12 @@ export default function PrCreatePage() {
                       <div key={i} className="flex items-center gap-2 rounded-md border border-line bg-surface-subtle px-3 py-2 text-sm">
                         <Paperclip aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-muted" /><span className="flex-1 truncate text-fg-secondary">{f.name}</span>
                         <span className="text-fg-muted text-xs">{formatBytes(f.size)}</span>
-                        <Button variant="danger-ghost" size="icon-xs"
+                        <IconButton variant="danger-ghost" size="icon-xs"
                           type="button"
                           onClick={() => setAttachments((prev) => prev.filter((_, j) => j !== i))}
-                          aria-label="Remove file"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </Button>
+                          label="Remove file"
+                          icon={<X className="h-3.5 w-3.5" />}
+                        />
                       </div>
                     ))}
                   </div>

@@ -13,7 +13,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Send } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { RenderedEmail } from '@/services/remittance'
 
-import { Select, Button, cardClass } from '@uniops/shell'
+import { Select, Button, IconButton, cardClass } from '@uniops/shell'
 /**
  * The email body in a sandboxed iframe: its styles cannot leak into the page
  * and vice versa, and with no `allow-scripts` nothing in it can run.
@@ -77,10 +77,9 @@ export function RemittanceEmailPreview({ emails, sending, onBack, onConfirm }: {
 
       {emails.length > 1 && (
         <div className="flex items-center gap-2">
-          <Button variant="secondary" size="md" type="button" aria-label="Previous email" disabled={index === 0}
-            onClick={() => setIndex((i) => i - 1)} >
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
+          <IconButton variant="secondary" size="md" type="button" label="Previous email" disabled={index === 0}
+            onClick={() => setIndex((i) => i - 1)}
+            icon={<ChevronLeft className="h-4 w-4" />} />
           <Select value={index} onChange={(e) => setIndex(Number(e.target.value))}
             className="min-w-0 flex-1">
             {emails.map((e, i) => (
@@ -89,10 +88,9 @@ export function RemittanceEmailPreview({ emails, sending, onBack, onConfirm }: {
               </option>
             ))}
           </Select>
-          <Button variant="secondary" size="md" type="button" aria-label="Next email" disabled={index >= emails.length - 1}
-            onClick={() => setIndex((i) => i + 1)} >
-            <ChevronRight className="h-4 w-4" />
-          </Button>
+          <IconButton variant="secondary" size="md" type="button" label="Next email" disabled={index >= emails.length - 1}
+            onClick={() => setIndex((i) => i + 1)}
+            icon={<ChevronRight className="h-4 w-4" />} />
         </div>
       )}
 

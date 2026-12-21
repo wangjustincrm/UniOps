@@ -69,6 +69,27 @@ describe('rules-guard', () => {
     expect(rules('<PageTitle>PRs</PageTitle>', 'pages/pr/PrListPage.tsx')).toEqual([])
   })
 
+  it('UI-BTN-005: an icon-only button is an IconButton (ISS-0441)', async () => {
+    const guard = await load()
+    const n = (src: string) => (guard.iconOnlyHits(src) as unknown[]).length
+    expect(n('<Button size="xs" onClick={() => go()}><X className="h-4 w-4" /></Button>')).toBe(1)
+    expect(n('<Button aria-label="x">{open ? <Eye className="a" /> : <EyeOff />}</Button>')).toBe(1)
+    expect(n('<Button icon={<X />} aria-label="Close" />')).toBe(1)
+    expect(n('<Button size="icon-xs">{x}</Button>')).toBe(1)
+    expect(n('<Button size="xs"><X /> Close</Button>')).toBe(0)
+    expect(n('<Button icon={<X />}>Close</Button>')).toBe(0)
+    expect(n('<IconButton label="Close" icon={<X />} />')).toBe(0)
+  })
+
+  it('UI-ROW-001: actions cells use RowAction or IconButton (ISS-0441)', async () => {
+    const guard = await load()
+    const n = (src: string) => (guard.rowActionHits(src) as unknown[]).length
+    expect(n('<Td pin="end"><Button size="xs">Edit</Button></Td>')).toBe(1)
+    expect(n('<Td align="right" pin="end" className={cn(a && "b")}><Link to="/x">View</Link></Td>')).toBe(1)
+    expect(n('<Td pin="end"><RowAction as={Link} action="view" to="/x">View</RowAction></Td><Td><Button>x</Button></Td>')).toBe(0)
+    expect(n('<Td pin="end" /><Td><Link to="/x">PR-1</Link></Td>')).toBe(0)
+  })
+
   it('UI-TTL-001: a page title is the Shell PageTitle, without its own size (ISS-0443)', async () => {
     const guard = await load()
     const rules = (src: string) => (guard.frontendHits(src, 'pages/pr/PrListPage.tsx') as Hit[]).map((h) => h.rule)

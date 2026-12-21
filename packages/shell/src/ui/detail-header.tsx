@@ -1,8 +1,8 @@
 import React from 'react'
 import {
   AlertTriangle, ArrowLeft, Ban, CalendarPlus, Check, CheckCheck, CheckCircle2, Copy, CornerUpLeft,
-  CreditCard, Download, ExternalLink, GitBranch, GitMerge, History, KeyRound, Landmark, Lock, LockOpen, LogIn,
-  LogOut, Mail, Pencil, Plus, Power, PowerOff, Printer, RefreshCw, RotateCcw, Save, Send, ShoppingCart,
+  CreditCard, Download, ExternalLink, Eye, GitBranch, GitMerge, HandCoins, History, KeyRound, Landmark, Lock, LockOpen, LogIn,
+  LogOut, Mail, Pencil, Plus, Power, PowerOff, Printer, RefreshCw, RotateCcw, Save, Send, ShieldAlert, ShoppingCart,
   Trash2, Truck, Undo2, Upload, UserPlus, Warehouse, Wrench, X, XCircle, type LucideIcon,
 } from 'lucide-react'
 import { cn } from '../lib/cn'
@@ -28,7 +28,8 @@ import { cardClass } from './card'
  * On a phone the actions move under the title and wrap.
  */
 
-/** Same action → same icon and colour everywhere. */
+/** Same action → same icon and colour everywhere: the detail header here, table
+ *  rows in <RowAction>. */
 const ACTIONS = {
   // change / move the document
   edit: { icon: Pencil, variant: 'secondary' },
@@ -38,6 +39,8 @@ const ACTIONS = {
   cancel: { icon: XCircle, variant: 'danger-outline' },
   delete: { icon: Trash2, variant: 'danger-outline' },
   reverse: { icon: Undo2, variant: 'danger-outline' },
+  void: { icon: Ban, variant: 'danger-outline' },
+  revoke: { icon: Ban, variant: 'danger-outline' },
   revise: { icon: GitBranch, variant: 'primary' },
   // decisions
   approve: { icon: Check, variant: 'success' },
@@ -52,6 +55,7 @@ const ACTIONS = {
   deactivate: { icon: PowerOff, variant: 'danger-outline' },
   // follow-on documents and links
   create: { icon: Plus, variant: 'primary' },
+  view: { icon: Eye, variant: 'secondary' },
   open: { icon: ExternalLink, variant: 'secondary' },
   history: { icon: History, variant: 'secondary' },
   copy: { icon: Copy, variant: 'secondary' },
@@ -61,6 +65,7 @@ const ACTIONS = {
   receive: { icon: Warehouse, variant: 'secondary' },
   collect: { icon: Truck, variant: 'secondary' },
   pay: { icon: CreditCard, variant: 'secondary' },
+  receipt: { icon: HandCoins, variant: 'secondary' },
   settle: { icon: Landmark, variant: 'secondary' },
   book: { icon: CalendarPlus, variant: 'primary' },
   // people / visits
@@ -75,13 +80,16 @@ const ACTIONS = {
   // other
   save: { icon: Save, variant: 'primary' },
   refresh: { icon: RefreshCw, variant: 'secondary' },
+  undo: { icon: Undo2, variant: 'secondary' },
+  exclude: { icon: Ban, variant: 'secondary' },
+  status: { icon: ShieldAlert, variant: 'secondary' },
   maintain: { icon: Wrench, variant: 'secondary' },
 } as const satisfies Record<string, { icon: LucideIcon; variant: NonNullable<ButtonProps['variant']> }>
 
 export type DocActionKind = keyof typeof ACTIONS
 
 /** Danger actions keep their red outline even when a page asks otherwise. */
-const ALWAYS_RED: ReadonlySet<DocActionKind> = new Set(['withdraw', 'cancel', 'delete', 'reverse', 'reject', 'deactivate'])
+const ALWAYS_RED: ReadonlySet<DocActionKind> = new Set(['withdraw', 'cancel', 'delete', 'reverse', 'reject', 'deactivate', 'void', 'revoke'])
 
 export function docActionIcon(action: DocActionKind): LucideIcon {
   return ACTIONS[action].icon

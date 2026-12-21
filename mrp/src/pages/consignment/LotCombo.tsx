@@ -20,7 +20,7 @@ import { ChevronDown, PackageSearch } from 'lucide-react'
 import { cn, formatDate } from '@/lib/utils'
 import { consignmentApi, type LotHistoryItem } from './consignmentApi'
 
-import { Button, Input, MenuItem, Spinner } from '@uniops/shell'
+import { IconButton, Input, MenuItem, Spinner } from '@uniops/shell'
 const MAX_RENDERED = 200
 
 export function LotCombo({
@@ -107,16 +107,15 @@ export function LotCombo({
           aria-invalid={hasError || undefined}
           error={!!hasError} className="min-w-0 pr-9"
         />
-        <Button variant="subtle" size="icon-xs"
+        <IconButton variant="subtle" size="icon-xs"
           type="button"
           tabIndex={-1}
           onClick={() => (open ? setOpen(false) : openPanel())}
           disabled={disabled || !materialCode}
-          aria-label="Show lot suggestions"
+          label="Show lot suggestions"
           className="absolute right-2"
-        >
-          <ChevronDown className={cn('h-4 w-4 transition-transform', open && 'rotate-180')} />
-        </Button>
+          icon={<ChevronDown className={cn('h-4 w-4 transition-transform', open && 'rotate-180')} />}
+        />
       </div>
 
       {open && rect && createPortal(

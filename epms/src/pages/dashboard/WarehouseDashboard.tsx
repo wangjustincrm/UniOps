@@ -1,3 +1,4 @@
+import { DashLink } from '@/components/dashboard/DashLink'
 import { Link } from 'react-router-dom'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
@@ -96,7 +97,7 @@ export default function WarehouseDashboard() {
       <div className="rounded-xl bg-surface shadow-sm p-5">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-base font-semibold text-fg">Open Goods Receipts</h2>
-          <Link to="/gr" className="text-xs text-primary-600 hover:underline">View all →</Link>
+          <DashLink to="/gr">View all</DashLink>
         </div>
 
         {recentGrs.length === 0 ? (
@@ -143,7 +144,7 @@ export default function WarehouseDashboard() {
                     <Td className="pr-3"><GrStatusBadge status={gr.status} /></Td>
                     <Td className="pr-3 text-fg-muted whitespace-nowrap">{formatDate(gr.created_at)}</Td>
                     <Td pin="end" className="group-hover:bg-surface-subtle">
-                      <Link to={`/gr/${gr.id}`} className="text-xs text-primary-600 hover:underline whitespace-nowrap">View →</Link>
+                      <DashLink to={`/gr/${gr.id}`}>View</DashLink>
                     </Td>
                   </Tr>
                 ))}

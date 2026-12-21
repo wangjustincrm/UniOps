@@ -15,7 +15,7 @@ import { AlertCircle, Eye, EyeOff } from 'lucide-react'
 import { useAdminConfig, useAdminUpdateConfig } from '@/services/api'
 import type { BookingRules, SmtpSettings } from '@/lib/types'
 
-import { PageTitle, ActionMessage, Checkbox, FormField, Input, LoadingState, Select, Button, Card } from '@uniops/shell'
+import { PageTitle, ActionMessage, Checkbox, FormField, Input, LoadingState, Select, Button, IconButton, Card } from '@uniops/shell'
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 // ── Rules card ────────────────────────────────────────────────────────────────
@@ -292,13 +292,12 @@ function SmtpCard({ smtp: initialSmtp, organizerMode: initialMode, onSave, savin
                 placeholder={form.password ? '••••••••' : 'Enter password'}
                 autoComplete="new-password"
               />
-              <Button variant="subtle" size="icon-xs"
+              <IconButton variant="subtle" size="icon-xs"
                 type="button"
                 onClick={() => setShowPw((s) => !s)}
                 className="absolute right-1.5 top-1/2 -translate-y-1/2"
-              >
-                {showPw ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-              </Button>
+                label={showPw ? 'Hide password' : 'Show password'} icon={showPw ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              />
             </div>
           </FormField>
           <FormField label="From Email">

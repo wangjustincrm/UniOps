@@ -5,7 +5,7 @@ import { Pencil } from 'lucide-react'
 import { epmsApi, mdmApi } from '@/lib/api'
 import { userResyncMessage } from '@/lib/routingResync'
 import { formatDate } from '@/lib/utils'
-import { useConfirmDialog } from '@uniops/shell'
+import { RowAction, useConfirmDialog } from '@uniops/shell'
 import { ActionMessage, Checkbox, FormField, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Button, Card, ClampText, TableScroll, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
 import {
   FIELD_LABEL, NcPill, PAY_TYPE_LABEL, SOURCE_LABEL, STATUS_LABEL, StaffShell, fieldValue, StatusPill, TODO_LABEL, targetText, useStaffPerm, type Department, type NcTodoRow, type StaffRow,
@@ -336,8 +336,11 @@ export default function StaffDetail() {
                           <Td><ClampText>{d.employee ?? '—'}</ClampText></Td>
                           <Td><ClampText>{d.user ?? '—'}</ClampText></Td>
                           <Td pin="end" align="right">
-                            {admin && <Button variant="link" className="text-xs" disabled={busy}
-                              onClick={() => applyDifference(d)}>Apply to user</Button>}
+                            {admin && <RowAction action="confirm"
+                              disabled={busy}
+                              onClick={() => applyDifference(d)}>
+                              Apply to user
+                            </RowAction>}
                           </Td>
                         </Tr>
                       ))}

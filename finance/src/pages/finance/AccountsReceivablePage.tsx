@@ -13,9 +13,9 @@ import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Check, FileText, HandCoins, Plus, Send, Trash2, X,
+  Check, FileText, Plus, X,
 } from 'lucide-react'
-import { ActionMessage, SortTh, sortParams, useSort, useSortableRows, Input, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal, createStatusBadge, ClampText, TableActions, TableScroll, LoadingState, Pagination } from '@uniops/shell'
+import { useConfirmDialog, RowAction, ActionMessage, SortTh, sortParams, useSort, useSortableRows, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, IconButton , Modal, createStatusBadge, ClampText, TableActions, TableScroll, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, mdmApi } from '@/lib/api'
 import { paymentMethodLabel } from '@/lib/codeLabels'
@@ -116,6 +116,15 @@ export default function AccountsReceivablePage() {
     onSuccess: () => { flash('ok', 'Invoice voided'); refresh() },
     onError: (e: Error) => flash('err', e.message),
   })
+  const confirmDlg = useConfirmDialog()
+  // A failure shows in the banner above the table, as before.
+  const askVoid = (inv: { id: string; invoice_number: string }) => confirmDlg.ask({
+    title: 'Void AR Invoice', tone: 'danger',
+    subtitle: inv.invoice_number,
+    message: `Void draft AR invoice ${inv.invoice_number}?`,
+    confirmLabel: 'Void',
+    onConfirm: () => voidInv.mutate(inv.id),
+  })
 
   if (!user) return <Navigate to="/login" replace />
 
@@ -195,18 +204,12 @@ export default function AccountsReceivablePage() {
                             <TableActions align="end" className="gap-1.5">
                               {inv.status === 'draft' && (
                                 <>
-                                  <Button aria-label="Post (recognize revenue)" variant="subtle" size="icon-xs" onClick={() => post.mutate(inv.id)} title="Post (recognize revenue)"
-                                         >
-                                    <Send className="h-4 w-4" /></Button>
-                                  <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" onClick={() => voidInv.mutate(inv.id)} title="Void"
-                                         >
-                                    <Trash2 className="h-4 w-4" /></Button>
+                                  <RowAction action="submit" title="Post (recognize revenue)" onClick={() => post.mutate(inv.id)}>Post</RowAction>
+                                  <RowAction action="void" onClick={() => askVoid(inv)}>Void</RowAction>
                                 </>
                               )}
                               {open && (
-                                <Button aria-label="Record receipt" variant="subtle" size="icon-xs" onClick={() => setReceiptFor(inv)} title="Record receipt"
-                                       >
-                                  <HandCoins className="h-4 w-4" /></Button>
+                                <RowAction action="receipt" onClick={() => setReceiptFor(inv)}>Record receipt</RowAction>
                               )}
                             </TableActions>
                           )}
@@ -261,6 +264,7 @@ export default function AccountsReceivablePage() {
           onSaved={() => { setNewInvoice(false); refresh(); flash('ok', 'Invoice created (draft)') }}
           onError={(m) => flash('err', m)} />
       )}
+      {confirmDlg.dialog}
       {receiptFor && (
         <ReceiptModal invoice={receiptFor} onClose={() => setReceiptFor(null)}
           onSaved={(st) => { setReceiptFor(null); refresh(); flash('ok', `Receipt recorded — invoice ${st}`) }}
@@ -407,8 +411,9 @@ function InvoiceModal({ onClose, onSaved, onError }: {
                   <Input type="number" step="0.01" value={t.tax_amount}
                          onChange={(e) => setLine(i, { tax_amount: e.target.value })} className="text-right font-mono" />
                 </label>
-                <Button variant="danger-ghost" size="icon-sm" aria-label="Remove" onClick={() => setTaxLines((p) => p.filter((_, idx) => idx !== i))}
-                        className="mb-1"><X className="h-4 w-4" /></Button>
+                <IconButton variant="danger-ghost" size="icon-sm" label="Remove" onClick={() => setTaxLines((p) => p.filter((_, idx) => idx !== i))}
+                        className="mb-1"
+                        icon={<X className="h-4 w-4" />} />
               </div>
             ))}
           </div>

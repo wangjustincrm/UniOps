@@ -15,7 +15,7 @@ import { ActionModal } from '@/components/ui/ActionModal'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 import { CANCEL_MESSAGE } from '@/pages/expenses/ExpenseListPage'
 
-import { ConfirmDialog, FileInput, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone, Card, ClampText, TableScroll, DetailHeader, DetailBackButton, DocAction, errorText } from '@uniops/shell'
+import { ConfirmDialog, FileInput, TBody, THead, Table, Td, Th, Tr, Button, IconButton, Badge, type BadgeTone, Card, ClampText, TableScroll, DetailHeader, DetailBackButton, DocAction, errorText } from '@uniops/shell'
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface ApprovalEvent {
@@ -324,10 +324,8 @@ function AttachmentsCard({ claimId, canUpload, canRegeneratePdf }: {
                   </Button>
                 )}
                 {canUpload && (
-                  <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" onClick={() => deleteMutation.mutate(att.id)}
-                   >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
+                  <IconButton variant="danger-ghost" size="icon-xs" label="Remove" onClick={() => deleteMutation.mutate(att.id)} icon={<Trash2 className="h-3.5 w-3.5" />}
+                   />
                 )}
               </div>
             </div>

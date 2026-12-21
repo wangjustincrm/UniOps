@@ -27,7 +27,7 @@ import {
 } from '@/services/remittance'
 import { RemittanceEmailPreview } from './RemittanceEmailPreview'
 
-import { Checkbox, Input, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone, ClampText, TableScroll, LoadingState } from '@uniops/shell'
+import { Checkbox, Input, TBody, THead, Table, Td, Th, Tr, Button, IconButton, Badge, type BadgeTone, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 type Recipient = { recipient_kind: string; party_id: string; resend: boolean }
 
 /** What the operator is looking at on the confirmation step, frozen at the
@@ -369,11 +369,10 @@ export function RemittancePanel({ scope, onSent }: {
                       </Td>
                       <Td>
                         <div className="flex items-start">
-                          <Button variant="subtle" size="xs" type="button" onClick={() => toggleExpanded(key)}
+                          <IconButton variant="subtle" size="xs" type="button" onClick={() => toggleExpanded(key)}
                             className="mr-1 shrink-0"
-                            aria-label={isExpanded ? 'Collapse lines' : 'Expand lines'}>
-                            {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-                          </Button>
+                            label={isExpanded ? 'Collapse lines' : 'Expand lines'}
+                            icon={isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />} />
                           <ClampText className="min-w-32"
                             title={`${g.party_name ?? ''} (${g.recipient_kind === 'vendor' ? 'Vendor' : 'Employee'})`}>
                             {g.party_name}

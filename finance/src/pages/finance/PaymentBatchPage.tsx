@@ -21,7 +21,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, Play, Undo2, Wallet } from 'lucide-react'
-import { ActionMessage, Button, Checkbox, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useOptionalTabStoreApi, useSort, useSortableRows, Badge, type BadgeTone, createStatusBadge, Alert, ClampText, TableScroll, Textarea, useConfirmDialog, LoadingState, Pagination } from '@uniops/shell'
+import { RowAction, ActionMessage, Button, Checkbox, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, useOptionalTabStoreApi, useSort, useSortableRows, Badge, type BadgeTone, createStatusBadge, Alert, ClampText, TableScroll, Textarea, useConfirmDialog, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, EPMS_URL, OA_URL, encodeSession, isForbidden } from '@/lib/api'
 import { paymentMethodLabel } from '@/lib/codeLabels'
@@ -564,7 +564,7 @@ export default function PaymentBatchPage() {
                     </>) : fmtMoney(b.total, b.currency)}
                   </Td>
                   <Td align="right" pin="end" className={cn(i % 2 && 'bg-surface-subtle')}>
-                    <Button variant="secondary" size="md" onClick={() => setOpenBatch(b.id)}>Open</Button>
+                    <RowAction action="view" onClick={() => setOpenBatch(b.id)}>View</RowAction>
                   </Td>
                 </Tr>
               ))}

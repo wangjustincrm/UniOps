@@ -2,7 +2,7 @@ import { Fragment, useId, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, Plus, Search, UserPlus, X } from 'lucide-react'
-import { Button, Checkbox, Input, Modal, Pagination, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Card, ClampText, TableScroll } from '@uniops/shell'
+import { Button, IconButton, Checkbox, Input, Modal, Pagination, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Card, ClampText, TableScroll } from '@uniops/shell'
 import { epmsApi, mdmApi, mdmDownload } from '@/lib/api'
 import { formatDate } from '@/lib/utils'
 import { useConfirmDialog } from '@uniops/shell'
@@ -188,7 +188,7 @@ export default function StaffList() {
         <div className="mb-4 rounded-lg border border-warning-line bg-warning-soft px-4 py-3 text-sm text-warning-fg">
           <div className="flex items-center justify-between font-medium">
             <span>{bulk.created.length} user(s) created, {bulk.errors.length} failed. Temporary passwords are shown only once.</span>
-            <Button variant="subtle" size="icon-xs" onClick={() => setBulk(null)} aria-label="Dismiss"><X className="h-4 w-4" /></Button>
+            <IconButton variant="subtle" size="icon-xs" onClick={() => setBulk(null)} label="Dismiss" icon={<X className="h-4 w-4" />} />
           </div>
           <ul className="mt-2 space-y-0.5 font-mono text-xs">
             {bulk.created.map((c) => <li key={c.email}>{c.email} — {c.temp_password}</li>)}

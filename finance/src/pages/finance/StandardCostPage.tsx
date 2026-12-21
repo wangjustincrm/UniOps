@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { AccessMessage, num, SyncBar, thisMonth, traceLink } from '@/lib/costAnalysis'
 
-import { Checkbox, Input, TBody, THead, Table, Td, Th, Tr, Button, ClampText, TableScroll, LoadingState, Spinner } from '@uniops/shell'
+import { Checkbox, Input, TBody, THead, Table, Td, Th, Tr, Button, IconButton, ClampText, TableScroll, LoadingState, Spinner } from '@uniops/shell'
 interface Line {
   material_code: string; material_name: string | null; std_usage: number; usage_samples: number
   outliers_dropped: number; usage_min: number | null; usage_max: number | null
@@ -68,9 +68,7 @@ function LineRow({ l, depth }: { l: Line; depth: number }) {
         <Td className="pr-2" style={{ paddingLeft: 8 + depth * 18 }}>
           <span className="inline-flex items-center gap-1">
             {l.child ? (
-              <Button variant="subtle" size="xs" onClick={() => setOpen(!open)}>
-                {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-              </Button>
+              <IconButton variant="subtle" size="xs" onClick={() => setOpen(!open)} label={open ? 'Collapse' : 'Expand'} icon={open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />} />
             ) : <span className="inline-block w-3.5" />}
             <Link to={traceLink(l.material_code, `${thisMonth().slice(0, 4)}-01`, thisMonth())} className="font-mono text-primary-700 underline">{l.material_code}</Link>
             <ClampText className="text-fg-muted">{l.material_name}</ClampText>

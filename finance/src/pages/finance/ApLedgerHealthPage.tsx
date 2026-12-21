@@ -26,7 +26,7 @@ import { useEffect, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, Download, EyeOff, Search, Undo2 } from 'lucide-react'
-import { Button, Checkbox, ChoiceCard, Input, Modal as ShellModal, Segmented, Select, SortTh, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, sortParams, type Sort, useSort, Badge, ClampText, TableScroll, LoadingState, Pagination } from '@uniops/shell'
+import { RowAction, Button, Checkbox, ChoiceCard, Input, Modal as ShellModal, Segmented, Select, SortTh, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, sortParams, type Sort, useSort, Badge, ClampText, TableScroll, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { invalidateApJudgement } from '@/lib/apJudgement'
@@ -476,12 +476,12 @@ function SupplierDetail({ code, name, currency, gap, onClose }: {
                                         linkedBill === b.bill_no && 'ring-2 ring-inset ring-primary-700')}>
                         <Td onClick={(e) => e.stopPropagation()}>
                           {gone ? (
-                            <Button variant="subtle" size="icon-xs" onClick={() => restore.mutate([b.bill_no])}
-                                    title="Put this bill back on the list"
-                                    aria-label={`Restore ${b.bill_no}`}
-                                   >
-                              <Undo2 className="h-3.5 w-3.5" />
-                            </Button>
+                            <RowAction action="undo"
+                              onClick={() => restore.mutate([b.bill_no])}
+                              title="Put this bill back on the list"
+                              aria-label={`Restore ${b.bill_no}`}>
+                              Restore
+                            </RowAction>
                           ) : (
                             <Checkbox aria-label={`Select ${b.bill_no}`}
                                    checked={picked.includes(b.bill_no)}
@@ -1006,12 +1006,12 @@ function BillsByDate({ currency }: { currency: string }) {
                                   gone && 'text-fg-muted')}>
                   <Td>
                     {gone ? (
-                      <Button variant="subtle" size="icon-xs" onClick={() => restore.mutate([b.bill_no])}
-                              title="Put this bill back on the list"
-                              aria-label={`Restore ${b.bill_no}`}
-                             >
-                        <Undo2 className="h-3.5 w-3.5" />
-                      </Button>
+                      <RowAction action="undo"
+                        onClick={() => restore.mutate([b.bill_no])}
+                        title="Put this bill back on the list"
+                        aria-label={`Restore ${b.bill_no}`}>
+                        Restore
+                      </RowAction>
                     ) : (
                       <Checkbox aria-label={`Select ${b.bill_no}`}
                              checked={b.bill_no in picked}
@@ -1420,10 +1420,10 @@ export default function ApLedgerHealthPage() {
                   </Td>
                   <Td pin="end" className="whitespace-nowrap group-hover:bg-surface-subtle">
                     {r.supplier_code && (
-                      <Button variant="link" onClick={() => setOpen({ code: r.supplier_code!, name: r.supplier_name, gap: r.gap })}
-                              className="text-xs">
+                      <RowAction action="view"
+                        onClick={() => setOpen({ code: r.supplier_code!, name: r.supplier_name, gap: r.gap })}>
                         Show documents
-                      </Button>
+                      </RowAction>
                     )}
                   </Td>
                 </Tr>

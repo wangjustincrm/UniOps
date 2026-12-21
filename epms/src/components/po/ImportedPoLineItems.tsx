@@ -2,7 +2,7 @@ import { Plus, Trash2 } from 'lucide-react'
 import { formatAmount, formatDate, formatUnitPrice } from '@/lib/utils'
 import { lineTotalOf } from '@/lib/importedPoEdit'
 
-import { Input, TBody, THead, Table, Td, Th, Tr, Button, Badge } from '@uniops/shell'
+import { Input, TBody, THead, Table, Td, Th, Tr, Button, IconButton, Badge } from '@uniops/shell'
 /** One line of an NC-imported PO as the buyer-detail form sees it.
  *
  *  Two kinds share this table. On an NC-sourced line everything except
@@ -186,14 +186,13 @@ export function ImportedPoLineItems({
                 </Td>
                 <Td align="right">
                   {!item.ncSourced && editable && (
-                    <Button variant="danger-ghost" size="icon-xs"
+                    <IconButton variant="danger-ghost" size="icon-xs"
                       type="button"
                       onClick={() => removeRow(i)}
-                      aria-label={`Remove added line ${i + 1}`}
+                      label={`Remove added line ${i + 1}`}
+                      icon={<Trash2 className="h-4 w-4" />}
                      
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+                    />
                   )}
                 </Td>
               </Tr>

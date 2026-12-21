@@ -5,7 +5,7 @@ import { cn, displayTimeZone, formatDate, todayISO } from '@/lib/utils'
 import { useDaySummary } from '@/services/api'
 import type { DaySummaryRoom, DaySummaryBooking } from '@/lib/types'
 
-import { PageTitle, Input, Button, Badge } from '@uniops/shell'
+import { PageTitle, Input, Button, IconButton, Badge } from '@uniops/shell'
 // ── Date helpers ──────────────────────────────────────────────────────────────
 
 function addDays(iso: string, n: number): string {
@@ -238,20 +238,18 @@ export default function MeetingSummaryPage() {
         </Button>
 
         {/* Arrows */}
-        <Button variant="subtle" size="icon-xs"
+        <IconButton variant="subtle" size="icon-xs"
           onClick={() => setSelectedDate(d => addDays(d, -1))}
          
-          aria-label="Previous day"
-        >
-          <ChevronLeft className="h-4 w-4" />
-        </Button>
-        <Button variant="subtle" size="icon-xs"
+          label="Previous day"
+          icon={<ChevronLeft className="h-4 w-4" />}
+        />
+        <IconButton variant="subtle" size="icon-xs"
           onClick={() => setSelectedDate(d => addDays(d, 1))}
          
-          aria-label="Next day"
-        >
-          <ChevronRight className="h-4 w-4" />
-        </Button>
+          label="Next day"
+          icon={<ChevronRight className="h-4 w-4" />}
+        />
 
         {/* Date input */}
         <Input inputSize="sm"

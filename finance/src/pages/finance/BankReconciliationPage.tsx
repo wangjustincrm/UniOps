@@ -36,7 +36,7 @@ import {
 import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
-import { ActionMessage, Button, Checkbox, ChoiceCard, FileInput, Input, Select, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, Card, ClampText, TableScroll, LoadingState, Spinner, Stat } from '@uniops/shell'
+import { RowAction, ActionMessage, Button, Checkbox, ChoiceCard, FileInput, Input, Select, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, Card, ClampText, TableScroll, LoadingState, Spinner, Stat } from '@uniops/shell'
 
 interface Account {
   id: string; name: string; bank_name: string; account_masked: string | null
@@ -900,10 +900,7 @@ export default function BankReconciliationPage() {
                           </Td>
                           <Td align="right" pin="end" className={cn('w-28 whitespace-nowrap', i % 2 === 1 && 'bg-surface-subtle')}>
                             {d.storage_key ? (
-                              <Button variant="link" className="text-xs"
-                                      onClick={() => downloadDoc(d)}>
-                                Download
-                              </Button>
+                              <RowAction action="download" onClick={() => downloadDoc(d)}>Download</RowAction>
                             ) : (
                               <span className="text-xs text-fg-muted" title="Imported before file retention was in place, or the file server rejected it">
                                 not stored

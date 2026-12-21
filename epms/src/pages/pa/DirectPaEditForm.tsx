@@ -1,6 +1,6 @@
 import { useState, type ChangeEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { PageTitle, PageDescription, useReplaceTab, Select, Textarea, Card } from '@uniops/shell'
+import { IconButton, PageTitle, PageDescription, useReplaceTab, Select, Textarea, Card } from '@uniops/shell'
 import { ArrowLeft, Info } from 'lucide-react'
 import { epmsRoutes } from '@/app/routes'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
@@ -78,9 +78,7 @@ export function DirectPaEditForm({ pa }: { pa: ApiPa }) {
   return (
     <div className="flex flex-col gap-6 max-w-3xl">
       <div className="flex items-center gap-3">
-        <Button aria-label="Back" variant="subtle" size="icon-sm" onClick={() => replaceTab(`/pa/${pa.id}`)}>
-          <ArrowLeft className="h-5 w-5" />
-        </Button>
+        <IconButton label="Back" variant="subtle" size="icon-sm" onClick={() => replaceTab(`/pa/${pa.id}`)} icon={<ArrowLeft className="h-5 w-5" />} />
         <div>
           <PageTitle>Edit Direct PA</PageTitle>
           <PageDescription>

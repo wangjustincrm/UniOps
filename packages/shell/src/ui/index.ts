@@ -18,6 +18,7 @@ export {
   type ActionMessageAction, type ActionMessageItem,
   type AskOptions, type ConfirmOptions, type NoticeOptions,
 } from './dialogs'
+export { RowAction, type RowActionProps } from './row-action'
 export { PageTitle, PageDescription, PageHeader, PageBody, Section, Toolbar, Eyebrow, type PageHeaderProps } from './page'
 export { Alert, EmptyState, Spinner, LoadingState, type AlertProps, type EmptyStateProps } from './feedback'
 export { Amount, formatAmount, DocNumber, Stat, DescriptionList, Tabs, tabRowClass, tabClass, Segmented, ChipGroup, Chip, type TabItem } from './data'

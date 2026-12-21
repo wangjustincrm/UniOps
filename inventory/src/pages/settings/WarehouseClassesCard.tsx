@@ -5,7 +5,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle } from 'lucide-react'
-import { ActionMessages, useActionMessages, Badge, Button, Card, CardContent, CardHeader, CardTitle, ClampText, Input, SortTh, useSortableRows, Select, TBody, THead, Table, TableScroll, Td, Th, Tr } from '@uniops/shell'
+import { RowAction, ActionMessages, useActionMessages, Badge, Card, CardContent, CardHeader, CardTitle, ClampText, Input, SortTh, useSortableRows, Select, TBody, THead, Table, TableScroll, Td, Th, Tr } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 import { formatNumber } from '@/lib/time'
 import { settingsApi, type WarehouseClass, type WarehouseClassRow } from './settingsApi'
@@ -82,14 +82,12 @@ function Row({ row, canAdmin, msgs }: {
       </Td>
       {canAdmin && (
         <Td align="right" pin="end" className={cn(unclassified && 'bg-warning-50')}>
-          <Button
-            size="sm" variant="secondary"
+          <RowAction action="save"
             disabled={!dirty || cls === 'unclassified' || save.isPending}
             onClick={() => { if (!save.isPending) save.mutate() }}
-            loading={save.isPending}
-          >
+            loading={save.isPending}>
             Save
-          </Button>
+          </RowAction>
         </Td>
       )}
     </Tr>

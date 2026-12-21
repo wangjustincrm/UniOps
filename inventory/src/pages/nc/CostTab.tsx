@@ -4,7 +4,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { Badge, SortTh, sortParams, useSort, TBody, THead, Table, TableScroll, Td, Th, Tr, Button, Card, ClampText, SkeletonRow, Pagination } from '@uniops/shell'
+import { Badge, SortTh, sortParams, useSort, TBody, THead, Table, TableScroll, Td, Th, Tr, IconButton, Card, ClampText, SkeletonRow, Pagination } from '@uniops/shell'
 import { cn, formatDate } from '@/lib/utils'
 import { formatMoney, formatQty, formatUnitPrice, isNegative } from '@/lib/number'
 import { ncApi, type CostRow, type CostSort } from './ncApi'
@@ -156,10 +156,9 @@ function CostRowView({ r, showAmt, open, onToggle, date, cols }: {
       >
         <Td className="w-8 text-fg-muted">
           {code && (
-            <Button variant="subtle" size="icon-xs" type="button" aria-expanded={open} aria-label={open ? 'Hide details' : 'Show details'}
-              onClick={(e) => { e.stopPropagation(); onToggle() }}>
-              {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-            </Button>
+            <IconButton variant="subtle" size="icon-xs" type="button" aria-expanded={open} label={open ? 'Hide details' : 'Show details'}
+              onClick={(e) => { e.stopPropagation(); onToggle() }}
+              icon={open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />} />
           )}
         </Td>
         <Td><MaterialCell code={code} name={r.material_name} /></Td>

@@ -171,7 +171,7 @@ export function Sidebar({ brand, sections, collapsed, onToggleCollapse, mobileOp
               : <div className="flex min-w-0 items-center gap-2.5">{inner}</div>
           })()}
           {!collapsed && onToggleCollapse && (
-            <button type="button" onClick={onToggleCollapse} aria-label="Collapse sidebar"
+            <button type="button" onClick={onToggleCollapse} aria-label="Collapse sidebar" title="Collapse sidebar"
               className="shrink-0 rounded p-1 text-nav-fg transition-colors hover:bg-nav-item-hover hover:text-nav-fg-active max-md:hidden">
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -224,7 +224,7 @@ export function Sidebar({ brand, sections, collapsed, onToggleCollapse, mobileOp
 
         {collapsed && onToggleCollapse && (
           <div className="border-t border-nav-line p-2 max-md:hidden">
-            <button type="button" onClick={onToggleCollapse} aria-label="Expand sidebar"
+            <button type="button" onClick={onToggleCollapse} aria-label="Expand sidebar" title="Expand sidebar"
               className="flex h-9 w-full items-center justify-center rounded-md text-nav-fg transition-colors hover:bg-nav-item-hover hover:text-nav-fg-active">
               <ChevronRight className="h-4 w-4" />
             </button>
@@ -341,7 +341,7 @@ export function Topbar({ start, end, onMobileMenu, className }: TopbarProps) {
   return (
     <header className={cn('flex h-15 shrink-0 items-center gap-3 border-b border-line-subtle bg-surface px-4 print:hidden', className)}>
       {onMobileMenu && (
-        <button type="button" onClick={onMobileMenu} aria-label="Open menu"
+        <button type="button" onClick={onMobileMenu} aria-label="Open menu" title="Open menu"
           className="rounded-md p-1.5 text-fg-muted transition-colors hover:bg-surface-sunken md:hidden">
           <Menu className="h-5 w-5" />
         </button>

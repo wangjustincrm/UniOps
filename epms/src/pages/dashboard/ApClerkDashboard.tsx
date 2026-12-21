@@ -1,3 +1,5 @@
+import { DashLink } from '@/components/dashboard/DashLink'
+import { ArrowRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
@@ -80,7 +82,7 @@ export default function ApClerkDashboard() {
           <div className="rounded-xl bg-surface shadow-sm p-5">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-base font-semibold text-fg">Recent Invoices</h2>
-              <Link to="/invoices" className="text-xs text-primary-600 hover:underline">View all →</Link>
+              <DashLink to="/invoices">View all</DashLink>
             </div>
             {recentInvoices.length === 0 ? (
               <p className="py-8 text-center text-sm text-fg-muted">No invoices yet.</p>
@@ -135,14 +137,14 @@ export default function ApClerkDashboard() {
               {/* DSH-017: only for those who may upload (invoice_upload, as the invoice list checks). */}
               {canUpload && (
                 <Link to="/invoices" className="flex items-center justify-between rounded-lg bg-accent-fill px-4 py-3 text-sm font-semibold text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors">
-                  <span>Upload Invoice</span><span>→</span>
+                  <span>Upload Invoice</span><ArrowRight aria-hidden className="h-4 w-4 shrink-0" />
                 </Link>
               )}
               <Link to="/invoices" className={cn(cardClass({ inset: true }), 'flex items-center justify-between px-4 py-3 text-sm font-medium text-fg-secondary hover:bg-surface-subtle transition-colors')}>
-                <span>View Invoices</span><span className="text-fg-muted">→</span>
+                <span>View Invoices</span><ArrowRight aria-hidden className="h-4 w-4 shrink-0 text-fg-muted" />
               </Link>
               <Link to="/pa" className={cn(cardClass({ inset: true }), 'flex items-center justify-between px-4 py-3 text-sm font-medium text-fg-secondary hover:bg-surface-subtle transition-colors')}>
-                <span>Payment Applications</span><span className="text-fg-muted">→</span>
+                <span>Payment Applications</span><ArrowRight aria-hidden className="h-4 w-4 shrink-0 text-fg-muted" />
               </Link>
             </div>
           </div>

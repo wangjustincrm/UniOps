@@ -8,7 +8,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, BookOpen, Coins, Package, Search, X } from 'lucide-react'
-import { PageTitle, PageDescription, Badge, Button, Input, Select, Tabs } from '@uniops/shell'
+import { PageTitle, PageDescription, Badge, IconButton, Input, Select, Tabs } from '@uniops/shell'
 import { displayTimeZone, formatDate } from '@/lib/utils'
 import { formatDateTimeToronto, relativeAge, todayToronto } from '@/lib/time'
 import { MATERIAL_CLASSES, WAREHOUSE_CLASSES, ncApi, type NcMeta } from './ncApi'
@@ -145,10 +145,9 @@ export default function NcInventoryPage() {
               className="w-full"
             />
             {searchInput && (
-              <Button variant="subtle" size="icon-xs" type="button" onClick={() => setSearchInput('')} aria-label="Clear search"
-                className="shrink-0">
-                <X className="h-4 w-4" />
-              </Button>
+              <IconButton variant="subtle" size="icon-xs" type="button" onClick={() => setSearchInput('')} label="Clear search"
+                className="shrink-0"
+                icon={<X className="h-4 w-4" />} />
             )}
           </div>
         </div>

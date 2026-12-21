@@ -14,7 +14,7 @@ import type { ApiAgreement, ApiScheduleRow } from '@/services/agreement'
 import type { DocumentStatus } from '@/types'
 import { InvoiceAllocationPanel } from './InvoiceAllocationPanel'
 
-import { Input, Radio, Tabs, Textarea, Card, cardClass } from '@uniops/shell'
+import { IconButton, Input, Radio, Tabs, Textarea, Card, cardClass } from '@uniops/shell'
 // 'direct' = no PO and no agreement: the invoice is paid by a Direct PA.
 type Route = 'po' | 'agreement' | 'direct'
 
@@ -438,9 +438,7 @@ export function MatchPanel({ inv, onClose }: { inv: ApiInvoice; onClose: () => v
     <div className="mt-2 rounded-xl border border-primary-200 bg-primary-50 p-4 flex flex-col gap-3">
       <div className="flex items-center justify-between">
         <p className="text-xs font-semibold text-primary-700">Match Invoice</p>
-        <Button variant="subtle" size="icon-xs" aria-label="Close" onClick={onClose}>
-          <X className="h-4 w-4" />
-        </Button>
+        <IconButton variant="subtle" size="icon-xs" label="Close" onClick={onClose} icon={<X className="h-4 w-4" />} />
       </div>
 
       {/* Route switch — Phase 1A does no auto-resolution, the operator always

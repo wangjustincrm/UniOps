@@ -13,7 +13,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus, Trash2, X as XIcon } from 'lucide-react'
-import { PageTitle, Button, ClampText, ConfirmDialog, SortTh, useSortableRows, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, Badge, LoadingState, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { PageTitle, Button, IconButton, ClampText, ConfirmDialog, SortTh, useSortableRows, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, Badge, LoadingState, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
 import { isApiError } from '@/lib/api'
 import { formatDate } from '@/lib/utils'
 import { usePermissions } from '@/hooks/usePermissions'
@@ -112,14 +112,13 @@ export default function CapacityRulesPage() {
             Capacity rules now read per week. Existing rules were deactivated by the weekly migration —
             please re-enter them.
           </span>
-          <Button variant="subtle" size="icon-xs"
+          <IconButton variant="subtle" size="icon-xs"
             type="button"
             onClick={dismissBanner}
-            aria-label="Dismiss this notice"
+            label="Dismiss this notice"
             className="shrink-0"
-          >
-            <XIcon className="h-4 w-4" />
-          </Button>
+            icon={<XIcon className="h-4 w-4" />}
+          />
         </div>
       )}
 
@@ -238,22 +237,20 @@ function RulesTable({
                   {/* Shell icon-xs buttons, as in every table (the 44px
                       touch size was dropped 09/12, Cassie: MRP is a desk tool). */}
                   <TableActions align="end" className="gap-0">
-                    <Button variant="subtle" size="icon-xs"
+                    <IconButton variant="subtle" size="icon-xs"
                       type="button"
                       onClick={() => onEdit(rule)}
-                      aria-label={`Edit ${scopeLabel(rule)} rule`}
+                      label={`Edit ${scopeLabel(rule)} rule`}
+                      icon={<Pencil className="h-3.5 w-3.5" />}
                      
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button variant="danger-ghost" size="icon-xs"
+                    />
+                    <IconButton variant="danger-ghost" size="icon-xs"
                       type="button"
                       onClick={() => onDelete(rule)}
-                      aria-label={`Delete ${scopeLabel(rule)} rule`}
+                      label={`Delete ${scopeLabel(rule)} rule`}
+                      icon={<Trash2 className="h-3.5 w-3.5" />}
                      
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
+                    />
                   </TableActions>
                 </Td>
               )}

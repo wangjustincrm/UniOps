@@ -19,7 +19,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Alert, Button, Checkbox, Input, MenuItem, Select, SortTh, TBody, THead, Table, Td, Th, Tr, deriveTabMeta, sortParams, useOptionalTabStoreApi, useSort, Badge, type BadgeTone, Card, ClampText, TableScroll, Pagination } from '@uniops/shell'
+import { Alert, Button, IconButton, Checkbox, Input, MenuItem, Select, SortTh, TBody, THead, Table, Td, Th, Tr, deriveTabMeta, sortParams, useOptionalTabStoreApi, useSort, Badge, type BadgeTone, Card, ClampText, TableScroll, Pagination } from '@uniops/shell'
 import { Download, Receipt, Send, X } from 'lucide-react'
 import { financeRoutes } from '@/app/routes'
 import { financeApi, financeDownload, isForbidden, mdmApi } from '@/lib/api'
@@ -265,11 +265,10 @@ function VendorFilter({ vendorId, vendorName, onChange }: {
           state sets its own translate, which dropped a -50% one and moved
           the X from under the pointer, so the click never landed. */}
       {vendorId && (
-        <Button aria-label="Clear vendor filter" variant="subtle" size="icon-xs" type="button" title="Clear vendor filter"
+        <IconButton label="Clear vendor filter" variant="subtle" size="icon-xs" type="button"
                 className="absolute right-1.5 top-1.5"
-                onClick={() => { onChange(null); setQuery(''); setOpen(false) }}>
-          <X className="h-3.5 w-3.5" />
-        </Button>
+                onClick={() => { onChange(null); setQuery(''); setOpen(false) }}
+                icon={<X className="h-3.5 w-3.5" />} />
       )}
       {open && createPortal(
         <div ref={overlayRef}

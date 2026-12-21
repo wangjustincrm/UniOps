@@ -1,3 +1,4 @@
+import { DashLink } from '@/components/dashboard/DashLink'
 import { Link } from 'react-router-dom'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
@@ -66,7 +67,7 @@ export default function FinanceBpDashboard() {
               </span>
             )}
           </h2>
-          <Link to="/pa" className="text-xs text-primary-600 hover:underline">View all PAs →</Link>
+          <DashLink to="/pa">View all PAs</DashLink>
         </div>
 
         {inReview.length === 0 ? (
@@ -114,9 +115,7 @@ export default function FinanceBpDashboard() {
                     </Td>
                     <Td className="pr-3 text-fg-muted whitespace-nowrap">{formatDate(pa.created_at)}</Td>
                     <Td pin="end" className="group-hover:bg-surface-subtle">
-                      <Link to={`/pa/${pa.id}`} className="text-xs text-primary-600 hover:underline whitespace-nowrap">
-                        Review →
-                      </Link>
+                      <DashLink to={`/pa/${pa.id}`}>Review</DashLink>
                     </Td>
                   </Tr>
                 ))}

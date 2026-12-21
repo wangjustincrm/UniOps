@@ -1,3 +1,5 @@
+import { DashLink } from '@/components/dashboard/DashLink'
+import { ArrowRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
@@ -48,7 +50,7 @@ export default function CfoDashboard() {
           <div className="rounded-xl bg-surface shadow-sm p-5">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-base font-semibold text-fg">Budget by Group</h2>
-              <Link to="/budget" className="text-xs text-primary-600 hover:underline">Full Dashboard →</Link>
+              <DashLink to="/budget">Full Dashboard</DashLink>
             </div>
             <div className="overflow-x-auto">
               <Table fit>
@@ -121,7 +123,7 @@ export default function CfoDashboard() {
                 </span>
               </div>
             </div>
-            <Link to="/pa" className="mt-4 block text-xs text-primary-600 hover:underline">View all PAs →</Link>
+            <DashLink to="/pa" className="mt-4">View all PAs</DashLink>
           </div>
 
           {/* Budget dashboard link */}
@@ -129,7 +131,7 @@ export default function CfoDashboard() {
             <h2 className="mb-3 text-base font-semibold text-fg">Budget Management</h2>
             <p className="text-sm text-fg-muted">View detailed budget breakdown, configure thresholds, and manage accounts.</p>
             <Link to="/budget" className="mt-4 flex items-center justify-between rounded-lg bg-accent-fill px-4 py-3 text-sm font-semibold text-fg-on-accent-fill hover:bg-accent-fill-hover transition-colors">
-              <span>Full Budget Dashboard</span><span>→</span>
+              <span>Full Budget Dashboard</span><ArrowRight aria-hidden className="h-4 w-4 shrink-0" />
             </Link>
           </div>
         </div>

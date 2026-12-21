@@ -74,6 +74,12 @@
  *   UI-HDR-001  A detail page (…Detail.tsx / …DetailPage.tsx) draws its header
  *               with DetailHeader / DocAction from @uniops/shell, not its own
  *               <h1>. (ISS-0340)
+ *   UI-BTN-005  An icon-only button is the Shell <IconButton label="…">, which
+ *               shows its label as hover text; no <Button> with only an icon in
+ *               it. (ISS-0441, Cassie 18/12)
+ *   UI-ROW-001  A button in the pinned actions cell of a list (<Td pin="end">)
+ *               is <RowAction> (icon + text) or <IconButton>, never a <Button>
+ *               or a text link of the page's own. (ISS-0441, Cassie 18/12)
  *   UI-TTL-001  A page title is <PageTitle> from @uniops/shell, so it has one
  *               size in every module: no own <h1>, and no text size put on a
  *               <PageTitle>. (ISS-0443, Cassie 21/12)
@@ -358,6 +364,32 @@ export function messageHits(src) {
   }
   for (const m of src.matchAll(AUTO_CLEAR)) {
     out.push({ line: lineOf(src, m.index), fn: m[1], text: `result cleared by a timer (${m[1]}): it stays until the user closes it` })
+  }
+  return out
+}
+
+/** UI-ROW-001 hits in one source: a page's own button in a pinned actions cell. */
+export function rowActionHits(src) {
+  const out = []
+  for (const cell of src.matchAll(new RegExp(String.raw`<Td\b(?=${TAG}\bpin="end")${TAG}(?<!/)>[\s\S]*?</Td>`, 'g'))) {
+    for (const b of cell[0].matchAll(/<(Button|Link)\b/g)) {
+      out.push({ line: lineOf(src, cell.index + b.index), text: `<${b[1]}> in an actions cell: use <RowAction action="…">` })
+    }
+  }
+  return out
+}
+
+/** UI-BTN-005 hits in one source: a <Button> that shows nothing but an icon. */
+export function iconOnlyHits(src) {
+  const out = []
+  const icon = String.raw`<(?!CompactAmount\b)[A-Z]\w*\b${TAG}/>`
+  const re = new RegExp(String.raw`<Button\b(${TAG})(?:/>|(?<!/)>\s*(?:${icon}|\{[^{}<>]*\?\s*${icon}\s*:\s*${icon}\s*\})\s*</Button>)`, 'g')
+  for (const m of src.matchAll(re)) {
+    if (/\bchildren=/.test(m[1])) continue
+    out.push({ line: lineOf(src, m.index), text: 'icon-only <Button>: use <IconButton label="…" icon={…}>' })
+  }
+  for (const m of src.matchAll(new RegExp(String.raw`<Button\b${TAG}>`, 'g'))) {
+    if (/\bsize="icon/.test(m[0])) out.push({ line: lineOf(src, m.index), text: '<Button size="icon…">: use <IconButton label="…" icon={…}>' })
   }
   return out
 }
@@ -732,6 +764,10 @@ export function check() {
         for (const h of spinnerHits(src)) hits.push({ rule: 'UI-BTN-003', file: rel(f), ...h })
         for (const h of footerHits(src)) hits.push({ rule: 'UI-DLG-004', file: rel(f), ...h })
         for (const h of loaderHits(src)) hits.push({ rule: 'UI-LDG-001', file: rel(f), ...h })
+        if (rel(f) !== 'epms/src/pages/admin/AdminPanel.tsx') { // no longer shown: its sections moved to Portal
+          for (const h of iconOnlyHits(src)) hits.push({ rule: 'UI-BTN-005', file: rel(f), ...h })
+          for (const h of rowActionHits(src)) hits.push({ rule: 'UI-ROW-001', file: rel(f), ...h })
+        }
         for (const h of heightHits(src)) hits.push({ rule: 'UI-BTN-004', file: rel(f), ...h })
       }
       for (const h of pagerHits(src)) hits.push({ rule: 'UI-PAG-001', file: rel(f), ...h })
@@ -777,7 +813,7 @@ export function check() {
 function main() {
   const hits = check()
   if (!hits.length) {
-    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-DLG-003, UI-DLG-004, UI-SHL-001, UI-BTN-002, UI-BTN-003, UI-BTN-004, UI-LDG-001, UI-PAG-001, UI-ERR-001, UI-ERR-002, UI-MSG-001, UI-TBL-003, UI-HDR-001, UI-TTL-001, UI-TAB-002, NUM-001)')
+    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-DLG-003, UI-DLG-004, UI-SHL-001, UI-BTN-002, UI-BTN-003, UI-BTN-004, UI-BTN-005, UI-ROW-001, UI-LDG-001, UI-PAG-001, UI-ERR-001, UI-ERR-002, UI-MSG-001, UI-TBL-003, UI-HDR-001, UI-TTL-001, UI-TAB-002, NUM-001)')
     return 0
   }
   console.error('rules-guard: shared rules broken (see the header of scripts/rules-guard.mjs):\n')

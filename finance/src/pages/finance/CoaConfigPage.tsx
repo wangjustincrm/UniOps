@@ -17,9 +17,9 @@ import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertCircle, BookOpenCheck, Check, Download, Pencil, Plus,
-  RefreshCw, Search, Trash2, Upload, X,
+  RefreshCw, Search, Trash2, Upload, 
 } from 'lucide-react'
-import { SortTh, useSortableRows, Checkbox, FileInput, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Modal as ShellModal, Badge, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { useConfirmDialog, RowAction, SortTh, useSortableRows, Checkbox, FileInput, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, IconButton, Modal as ShellModal, Badge, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, financeDownload, financeUpload } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -322,7 +322,7 @@ export default function CoaConfigPage() {
   const [typeFilter, setTypeFilter] = useState('')
   const [showInactive, setShowInactive] = useState(false)
   const [editing, setEditing] = useState<{ form: AccountForm; isNew: boolean } | null>(null)
-  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
+  const confirmDlg = useConfirmDialog()
   const fileInput = useRef<HTMLInputElement>(null)
   const [importBusy, setImportBusy] = useState(false)
   const [banner, setBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
@@ -352,6 +352,13 @@ export default function CoaConfigPage() {
     mutationFn: (code: string) => financeApi.delete(`/coa/${code}`),
     onSuccess: () => { setBanner(null); qc.invalidateQueries({ queryKey: ['coa'] }) },
     onError: (e: Error) => setBanner({ kind: 'err', text: e.message }),
+  })
+  // A failure shows in the banner above the table, as before.
+  const askDelete = (a: Account) => confirmDlg.ask({
+    title: 'Delete Account', tone: 'danger',
+    message: `Delete account ${a.code}? An account that is already used cannot be deleted.`,
+    confirmLabel: 'Delete',
+    onConfirm: () => deleteMut.mutate(a.code),
   })
 
   const onImportFile = async (file: File) => {
@@ -527,30 +534,14 @@ export default function CoaConfigPage() {
                         <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
                           {canManage && (
                             <TableActions align="end" className="gap-1">
-                              {deleteConfirm === a.code ? (
-                                <>
-                                  <Button aria-label="Confirm delete" variant="subtle" size="icon-xs" onClick={() => { deleteMut.mutate(a.code); setDeleteConfirm(null) }}
-                                          className="text-danger-fg hover:bg-danger-soft">
-                                    <Check className="h-3.5 w-3.5" />
-                                  </Button>
-                                  <Button aria-label="Cancel delete" variant="subtle" size="icon-xs" onClick={() => setDeleteConfirm(null)}
-                                         >
-                                    <X className="h-3.5 w-3.5" />
-                                  </Button>
-                                </>
-                              ) : (
-                                <>
-                                  <Button aria-label="Edit" variant="subtle" size="icon-xs" onClick={() => { setEditing({ form: { ...a }, isNew: false }); setDeleteConfirm(null) }}
-                                         >
-                                    <Pencil className="h-3.5 w-3.5" />
-                                  </Button>
-                                  <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" onClick={() => setDeleteConfirm(a.code)}
+                              
+                                  <IconButton label="Edit" variant="subtle" size="icon-xs" onClick={() => { setEditing({ form: { ...a }, isNew: false }) }} icon={<Pencil className="h-3.5 w-3.5" />}
+                                         />
+                                  <IconButton variant="danger-ghost" size="icon-xs" label="Delete" onClick={() => askDelete(a)}
                                           title="Delete (only if never referenced)"
-                                         >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </Button>
-                                </>
-                              )}
+                                          icon={<Trash2 className="h-3.5 w-3.5" />}
+                                         />
+                                
                             </TableActions>
                           )}
                         </Td>
@@ -568,6 +559,7 @@ export default function CoaConfigPage() {
         )}
       </div>
 
+      {confirmDlg.dialog}
       {editing && (
         <AccountModal initial={editing.form} isNew={editing.isNew} auxTypes={auxTypes}
                       onClose={() => setEditing(null)} />
@@ -652,10 +644,10 @@ function AuxTypesTab({ auxTypes, canManage }: { auxTypes: AuxType[]; canManage: 
               </Td>
               <Td align="right" pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
                 {canManage && !t.builtin && (
-                  <Button variant="subtle" size="xs" onClick={() => toggle.mutate(t)}
-                         >
+                  <RowAction action={t.is_active ? 'deactivate' : 'activate'}
+                    onClick={() => toggle.mutate(t)}>
                     {t.is_active ? 'Deactivate' : 'Activate'}
-                  </Button>
+                  </RowAction>
                 )}
               </Td>
             </Tr>

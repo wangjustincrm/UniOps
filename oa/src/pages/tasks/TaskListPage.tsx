@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { PageTitle, PageDescription, Button, Segmented, Select, Badge, type BadgeTone, EmptyState } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, IconButton, Segmented, Select, Badge, type BadgeTone, EmptyState } from '@uniops/shell'
 import {
   CheckCircle2, Clock, AlertTriangle, ArrowRight,
   Inbox, Receipt, RotateCcw, Banknote, RefreshCw, ChevronDown, ChevronRight,
@@ -179,13 +179,12 @@ function TaskCard({ task }: { task: OaTaskItem }) {
           </div>
         </div>
 
-        <Button variant="subtle" size="icon-sm"
+        <IconButton variant="subtle" size="icon-sm"
           className="shrink-0"
-          aria-label="Open document"
+          label="Open document"
           onClick={(e) => { e.stopPropagation(); navigate(href) }}
-        >
-          <ArrowRight className="h-4 w-4" />
-        </Button>
+          icon={<ArrowRight className="h-4 w-4" />}
+        />
       </div>
     </div>
   )

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Search, Receipt, Plus, CheckCircle2, XCircle, Trash2, Paperclip, AlertTriangle, ExternalLink } from 'lucide-react'
-import { PageTitle, PageDescription, ChipGroup, Input, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, type Sort, useSort, Badge, Card, buttonVariants, ClampText, errorText } from '@uniops/shell'
+import { Search, Receipt, Plus, Paperclip, AlertTriangle } from 'lucide-react'
+import { RowAction, PageTitle, PageDescription, ChipGroup, Input, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, type Sort, useSort, Badge, Card, ClampText, errorText } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { StatusBadge, statusLabel } from '@/components/ui/badge'
 import { Pagination } from '@/components/ui/Pagination'
@@ -463,34 +463,31 @@ function ReceiptRow({
               analysis holding up under future changes. */}
           {canReview && (
             <>
-              <Button size="sm" variant="success-outline" onClick={onApprove} disabled={anyReviewPending || anyVoidPending} className="justify-start">
-                <CheckCircle2 className="h-3.5 w-3.5" />
+              <RowAction action="approve"
+                onClick={onApprove}
+                disabled={anyReviewPending || anyVoidPending}
+                className="justify-start">
                 {approvePending ? 'Working…' : 'Approve'}
-              </Button>
-              <Button size="sm" variant="secondary" onClick={onReject} disabled={anyReviewPending || anyVoidPending} className="justify-start">
-                <XCircle className="h-3.5 w-3.5" />
+              </RowAction>
+              <RowAction action="reject"
+                onClick={onReject}
+                disabled={anyReviewPending || anyVoidPending}
+                className="justify-start">
                 {rejectPending ? 'Working…' : 'Reject'}
-              </Button>
+              </RowAction>
             </>
           )}
           {canVoid && (
-            <Button
-              size="sm"
-              variant="secondary"
+            <RowAction action="delete"
               onClick={onVoid}
               disabled={anyVoidPending || anyReviewPending}
-              className="justify-start text-danger-fg hover:text-danger-800"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
+              className="justify-start">
               {voidPending ? 'Working…' : 'Remove'}
-            </Button>
+            </RowAction>
           )}
           {/* Always present: a reader with neither write permission still needs
               a way in, and this cell is where every other row action lives. */}
-          <Link to={`/receipts/${receipt.id}`} className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'justify-start')}>
-            <ExternalLink className="h-3.5 w-3.5" />
-            Open
-          </Link>
+          <RowAction as={Link} action="view" to={`/receipts/${receipt.id}`} className="justify-start">View</RowAction>
         </div>
       </Td>
     </Tr>

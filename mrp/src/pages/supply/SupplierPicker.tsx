@@ -12,7 +12,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, Search, X } from 'lucide-react'
 import { mdmApi } from '@/lib/api'
 
-import { Button, DropdownPortal, Input, MenuItem, PickerTrigger, Spinner } from '@uniops/shell'
+import { IconButton, DropdownPortal, Input, MenuItem, PickerTrigger, Spinner } from '@uniops/shell'
 export interface PartnerOption {
   code: string
   name: string
@@ -72,10 +72,8 @@ export function SupplierPicker({
           <ChevronDown aria-hidden className="h-4 w-4 shrink-0 text-fg-muted" />
         </PickerTrigger>
         {value && !disabled && (
-          <Button variant="danger-ghost" size="icon-xs" type="button" onClick={onClear} aria-label="Clear supplier"
-           >
-            <X className="h-4 w-4" />
-          </Button>
+          <IconButton variant="danger-ghost" size="icon-xs" type="button" onClick={onClear} label="Clear supplier" icon={<X className="h-4 w-4" />}
+           />
         )}
       </div>
 

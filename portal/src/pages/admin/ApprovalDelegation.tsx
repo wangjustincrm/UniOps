@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateActio
 import { createPortal } from 'react-dom'
 import { AlertCircle, ChevronDown } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { PageTitle, PageDescription, Badge, Button, FormField, Input, MenuItem, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Card, ClampText, TableActions, TableScroll, LoadingState } from '@uniops/shell'
+import { RowAction, PageTitle, PageDescription, Badge, Button, FormField, Input, MenuItem, SortTh, TBody, THead, Table, Td, Th, Tr, useSortableRows, Card, ClampText, TableActions, TableScroll, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { epmsApi } from '@/lib/api'
 import { adminApi, type DelegationCreate, type DelegationOut, type DelegationUpdate } from '@/services/adminApi'
@@ -406,15 +406,12 @@ function ApprovalDelegationBody() {
                     <Td pin="end">
                       {!isRevoked && (
                         <TableActions className="gap-1">
-                          <Button variant="ghost" size="sm" onClick={() => openEdit(row)}>Edit</Button>
-                          <Button
-                            variant="ghost" size="sm"
-                            className="text-danger-fg hover:bg-danger-soft"
+                          <RowAction action="edit" onClick={() => openEdit(row)}>Edit</RowAction>
+                          <RowAction action="revoke"
                             onClick={() => handleRevoke(row)}
-                            disabled={revoke.isPending}
-                          >
+                            disabled={revoke.isPending}>
                             Revoke
-                          </Button>
+                          </RowAction>
                         </TableActions>
                       )}
                     </Td>

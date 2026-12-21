@@ -11,7 +11,7 @@ import type { TaskType } from '@/lib/taskTypes'
 import type { ApiTask } from '@/services/tasks'
 import { groupTasks } from '@/lib/groupTasks'
 
-import { PageTitle, PageDescription, Segmented, Select, Badge, Card, EmptyState } from '@uniops/shell'
+import { IconButton, PageTitle, PageDescription, Segmented, Select, Badge, Card, EmptyState } from '@uniops/shell'
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 type TabValue = 'all' | 'urgent' | 'normal' | 'completed'
@@ -211,14 +211,13 @@ function FullTaskCard({ task }: FullTaskCardProps) {
             the Approve button disappeared for everyone (incl. system_admin) and the
             document was stranded. Removed — only the deep-link remains. */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <Button
+          <IconButton
             variant="ghost"
             size="icon-sm"
             onClick={goToTask}
-            aria-label="Go to task"
-          >
-            <ArrowRight className="h-4 w-4" />
-          </Button>
+            label="Go to task"
+            icon={<ArrowRight className="h-4 w-4" />}
+          />
         </div>
       </div>
     </div>

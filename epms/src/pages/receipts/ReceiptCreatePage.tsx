@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
-import { PageTitle, PageDescription, ChoiceCard, Input, MenuItem, useReplaceTab, Card, Spinner } from '@uniops/shell'
-import { ArrowLeft } from 'lucide-react'
+import { PageTitle, PageDescription, ChoiceCard, IconButton, Input, MenuItem, useReplaceTab, Card, Spinner } from '@uniops/shell'
+import { ArrowLeft, X } from 'lucide-react'
 import { epmsRoutes } from '@/app/routes'
 import { Button } from '@/components/ui/button'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
@@ -119,13 +119,11 @@ export default function ReceiptCreatePage() {
                 className="w-full"
               />
               {selectedAgreement && (
-                <Button variant="subtle" size="icon-xs"
+                <IconButton variant="subtle" size="icon-xs" label="Clear" icon={<X className="h-3.5 w-3.5" />}
                   type="button"
                   className="absolute right-1.5 top-1/2 -translate-y-1/2"
                   onClick={() => { setSelectedAgreementId(''); setAgreementSearch(''); setShowAgreementDropdown(true) }}
-                >
-                  ×
-                </Button>
+                />
               )}
               {showAgreementDropdown && !selectedAgreement && (
                 <div className="absolute z-10 mt-1 w-full rounded-lg border border-line bg-surface shadow-lg max-h-64 overflow-y-auto">

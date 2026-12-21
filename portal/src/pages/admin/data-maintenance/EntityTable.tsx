@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { SortTh, useSort, Checkbox, Input, Pagination, TBody, THead, Table, Td, Th, Tr, Button, formatMoney, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { RowAction, SortTh, useSort, Checkbox, Input, Pagination, TBody, THead, Table, Td, Th, Tr, Button, formatMoney, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import type { EntitySchema } from '@/services/adminApi'
 import { adminApi } from '@/services/adminApi'
 import { useAdminList } from '@/hooks/useAdmin'
@@ -188,13 +188,12 @@ export function EntityTable({ schema, onEdit, onDelete }: Props) {
                       : <Td key={c} className="text-fg"><ClampText>{text}</ClampText></Td>
                   })}
                   <Td pin="end" align="right" className={cn('whitespace-nowrap', selected.has(id) && 'bg-primary-50')}>
-                    {/* gap: the two links used to run together as "EditDelete" (ISS-0306 point 7). */}
-                    <TableActions align="end" className="gap-3">
+                    <TableActions align="end" className="gap-1">
                       {schema.allow_edit !== false && (
-                        <Button variant="link" onClick={() => onEdit(row)} className="text-xs">Edit</Button>
+                        <RowAction action="edit" onClick={() => onEdit(row)}>Edit</RowAction>
                       )}
                       {canDelete && (
-                        <Button variant="link" onClick={() => onDelete(row)} className="text-xs text-danger-fg">Delete</Button>
+                        <RowAction action="delete" onClick={() => onDelete(row)}>Delete</RowAction>
                       )}
                     </TableActions>
                   </Td>

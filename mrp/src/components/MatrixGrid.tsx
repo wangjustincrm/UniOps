@@ -25,7 +25,7 @@ import {
   type ReactNode, type MouseEvent as ReactMouseEvent,
 } from 'react'
 import { Undo2, Redo2, Lock, AlertTriangle, History } from 'lucide-react'
-import { Button, Badge, ConfirmDialog, Input, TBody, TFoot, THead, Table, Td, Th, Tr } from '@uniops/shell'
+import { Button, IconButton, Badge, ConfirmDialog, Input, TBody, TFoot, THead, Table, Td, Th, Tr } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 import {
   initHistory, commitCells, commitCellsAndRows, undo as undoHistory, redo as redoHistory,
@@ -602,24 +602,22 @@ export function MatrixGrid({
     <div className="flex flex-col gap-2">
       {!readOnly && (
         <div className="flex items-center gap-2">
-          <Button
+          <IconButton
             type="button" size="icon-sm" variant="secondary"
             disabled={!canUndo || locked}
             onClick={() => setHistory((h) => undoHistory(h))}
             title="Undo (Ctrl+Z)"
-            aria-label="Undo"
-          >
-            <Undo2 className="h-3.5 w-3.5" />
-          </Button>
-          <Button
+            label="Undo"
+            icon={<Undo2 className="h-3.5 w-3.5" />}
+          />
+          <IconButton
             type="button" size="icon-sm" variant="secondary"
             disabled={!canRedo || locked}
             onClick={() => setHistory((h) => redoHistory(h))}
             title="Redo (Ctrl+Y)"
-            aria-label="Redo"
-          >
-            <Redo2 className="h-3.5 w-3.5" />
-          </Button>
+            label="Redo"
+            icon={<Redo2 className="h-3.5 w-3.5" />}
+          />
           <span className="text-xs text-fg-muted">
             Click a cell, Tab/arrows to move, Enter moves down · paste a block from Excel
             {resolveMaterial && ', or paste a full table (product code, optional name, month values) to add new product rows — even on an empty grid'}
@@ -953,15 +951,13 @@ function MatrixCell({
         {frozen && <span className="sr-only">Frozen — not editable.</span>}
         {hasEntry ? formatValue(value) : '—'}
         {onHistoryClick && (
-          <Button variant="subtle" size="icon-xs"
+          <IconButton variant="subtle" size="icon-xs"
             type="button"
             onClick={onHistoryClick}
-            aria-label="View change history"
-            title="View change history"
+            label="View change history"
             className="absolute bottom-0 right-0.5 h-4 w-4 rounded-sm"
-          >
-            <History aria-hidden className="h-2.5 w-2.5" />
-          </Button>
+            icon={<History aria-hidden className="h-2.5 w-2.5" />}
+          />
         )}
       </Td>
     )
@@ -1019,15 +1015,13 @@ function MatrixCell({
       />
       {invalidRaw && <span className="sr-only">{`"${invalidRaw}" was not a valid number and was not applied.`}</span>}
       {onHistoryClick && (
-        <Button variant="subtle" size="icon-xs"
+        <IconButton variant="subtle" size="icon-xs"
           type="button"
           onClick={onHistoryClick}
-          aria-label="View change history"
-          title="View change history"
+          label="View change history"
           className="absolute bottom-0 right-0.5 h-4 w-4 rounded-sm"
-        >
-          <History aria-hidden className="h-2.5 w-2.5" />
-        </Button>
+          icon={<History aria-hidden className="h-2.5 w-2.5" />}
+        />
       )}
     </Td>
   )

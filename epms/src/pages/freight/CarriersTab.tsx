@@ -1,5 +1,5 @@
 import { useState, type ChangeEvent } from 'react'
-import { Plus, Pencil } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useDepartments } from '@/hooks/useDepartments'
@@ -8,7 +8,7 @@ import { useVendors } from '@/hooks/useVendors'
 import { useFreightCarriersAll, useFreightSettings, useSaveCarrier, useSaveFreightSettings } from '@/hooks/useFreight'
 import type { FreightCarrier } from '@/services/freight'
 import { CostCenterSelect } from './freightUi'
-import { SortTh, useSortableRows, Checkbox, Modal, Select, TBody, THead, Table, Td, Th, Tr, Card, LoadingState, Spinner, errorText } from '@uniops/shell'
+import { RowAction, SortTh, useSortableRows, Checkbox, Modal, Select, TBody, THead, Table, Td, Th, Tr, Card, LoadingState, Spinner, errorText } from '@uniops/shell'
 
 /** Couriers paid through Freight. Doubles as the whitelist: only a vendor set
  *  up here can be paid by a Freight PA (design §1.1). epms.freight.admin only. */
@@ -75,9 +75,7 @@ export function CarriersTab() {
                     <span className={c.is_active ? 'text-success-fg' : 'text-fg-muted'}>{c.is_active ? 'Active' : 'Inactive'}</span>
                   </Td>
                   <Td align="right" pin="end">
-                    <Button variant="link" onClick={() => setEditing(c)} className="text-xs">
-                      <Pencil className="h-3.5 w-3.5" /> Edit
-                    </Button>
+                    <RowAction action="edit" onClick={() => setEditing(c)}>Edit</RowAction>
                   </Td>
                 </Tr>
               ))}

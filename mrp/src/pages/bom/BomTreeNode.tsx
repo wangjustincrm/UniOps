@@ -14,7 +14,7 @@ import { formatQty, formatNcBatchQty } from './bomQty'
 import type { ExplodeNode } from './bomApi'
 import { isMissingBom } from './bomFlags'
 
-import { Button } from '@uniops/shell'
+import { Button, IconButton } from '@uniops/shell'
 export function BomTreeRow({
   node, path, ancestorContinues, isLast, expandedPaths, onToggle, topLabel, basis,
 }: {
@@ -66,17 +66,16 @@ export function BomTreeRow({
           {!isRoot && (
             <span className="inline-block w-4 shrink-0 text-fg-faint">{isLast ? '└' : '├'}</span>
           )}
-          <Button
+          <IconButton
             variant="subtle"
             size="icon-xs"
             onClick={() => hasChildren && onToggle(path)}
             disabled={!hasChildren}
             aria-expanded={hasChildren ? expanded : undefined}
-            aria-label={hasChildren ? (expanded ? `Collapse ${node.material_code}` : `Expand ${node.material_code}`) : undefined}
+            label={hasChildren ? (expanded ? `Collapse ${node.material_code}` : `Expand ${node.material_code}`) : ''}
             className={cn('h-5 w-5 shrink-0 rounded disabled:opacity-100', !hasChildren && 'text-transparent')}
-          >
-            {hasChildren && (expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />)}
-          </Button>
+            icon={hasChildren && (expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />)}
+          />
           <span className="shrink-0 font-semibold text-primary-700">{node.material_code}</span>
           <span className="ml-1.5 truncate font-sans text-fg-secondary">{node.name ?? '—'}</span>
         </div>

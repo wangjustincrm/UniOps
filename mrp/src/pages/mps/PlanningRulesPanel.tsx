@@ -16,7 +16,7 @@ import { useEffect, useState } from 'react'
 import { ChevronRight, Info, X } from 'lucide-react'
 import type { MpsRunDetail } from './mpsApi'
 
-import { Button, Card } from '@uniops/shell'
+import { Button, IconButton, Card } from '@uniops/shell'
 const STORAGE_KEY = 'mrp.planningRules.open'
 
 /** 0 = Monday, so this plant's Saturday start is 5. */
@@ -78,14 +78,13 @@ export function PlanningRulesPanel({ run }: { run: MpsRunDetail }) {
           <Info aria-hidden className="h-3.5 w-3.5 text-fg-muted" />
           How this plan was built
         </h2>
-        <Button variant="subtle" size="icon-xs"
+        <IconButton variant="subtle" size="icon-xs"
           type="button"
           onClick={() => setOpen(false)}
-          aria-label="Hide the planning rules"
+          label="Hide the planning rules"
+          icon={<X className="h-3.5 w-3.5" />}
          
-        >
-          <X className="h-3.5 w-3.5" />
-        </Button>
+        />
       </div>
 
       <ul>

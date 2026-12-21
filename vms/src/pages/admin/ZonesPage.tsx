@@ -10,8 +10,8 @@
  * retired, not deleted.
  */
 import { useState } from 'react'
-import { Pencil, Plus, Search, Trash2, X } from 'lucide-react'
-import { Button, Checkbox, Input, MenuItem, Modal, TBody, THead, Table, Td, Th, Tr, Badge, Card, ClampText, TableActions, TableScroll, useConfirmDialog } from '@uniops/shell'
+import { Plus, Search, X } from 'lucide-react'
+import { RowAction, Button, IconButton, Checkbox, Input, MenuItem, Modal, TBody, THead, Table, Td, Th, Tr, Badge, Card, ClampText, TableActions, TableScroll, useConfirmDialog } from '@uniops/shell'
 import {
   useCreateZone, useDeleteZone, useUpdateZone, useUserDirectory, useZones,
   type UserBrief, type Zone,
@@ -100,18 +100,14 @@ export default function ZonesPage() {
                 <Td>{z.is_active ? 'Active' : 'Retired'}</Td>
                 <Td pin="end" className="w-44">
                   <TableActions className="gap-1 whitespace-nowrap">
-                    <Button variant="subtle" size="icon-xs" onClick={() => setEditing(z)} disabled={busy} title="Edit" aria-label="Edit"
-                     >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button variant="subtle" size="xs"
+                    <RowAction action="edit" onClick={() => setEditing(z)} disabled={busy}>Edit</RowAction>
+                    <RowAction action={z.is_active ? 'deactivate' : 'activate'}
                       disabled={busy}
-                      onClick={() => update.mutate({ id: z.id, is_active: !z.is_active })}
-                     >
+                      onClick={() => update.mutate({ id: z.id, is_active: !z.is_active })}>
                       {z.is_active ? 'Retire' : 'Reactivate'}
-                    </Button>
+                    </RowAction>
                     {z.visit_count === 0 && (
-                      <Button variant="subtle" size="icon-xs" aria-label="Delete zone"
+                      <RowAction action="delete"
                         disabled={busy}
                         title="Delete (only zones no visit has used)"
                         onClick={() => dlg.ask({
@@ -120,10 +116,9 @@ export default function ZonesPage() {
                           confirmLabel: 'Delete zone',
                           // A failure shows above the table, as before.
                           onConfirm: () => remove.mutate(z.id),
-                        })}
-                        className="text-danger-fg hover:bg-danger-soft">
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
+                        })}>
+                        Delete
+                      </RowAction>
                     )}
                   </TableActions>
                 </Td>
@@ -219,9 +214,7 @@ function ZoneModal({ zone, onClose }: { zone: Zone | null; onClose: () => void }
           {managers.map((m) => (
             <span data-chip key={m.id} title={m.email} className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-2 py-0.5 text-xs text-primary-700">
               {m.name}
-              <Button variant="subtle" size="icon-xs" onClick={() => setManagers(managers.filter((x) => x.id !== m.id))} aria-label={`Remove ${m.name}`}>
-                <X className="h-3 w-3" />
-              </Button>
+              <IconButton variant="subtle" size="icon-xs" onClick={() => setManagers(managers.filter((x) => x.id !== m.id))} label={`Remove ${m.name}`} icon={<X className="h-3 w-3" />} />
             </span>
           ))}
           {managers.length === 0 && <span className="text-xs text-fg-muted">None — no approval needed</span>}

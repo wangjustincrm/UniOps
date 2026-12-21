@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { DropdownPortal, useAnchorRect } from '@/components/ui/DropdownPortal'
 import { userService, type ApiUserBrief } from '@/services/users'
 
-import { Input, Button, MenuItem, usePickerKeys } from '@uniops/shell'
+import { Input, IconButton, MenuItem, usePickerKeys } from '@uniops/shell'
 /**
  * Type-to-search picker for a person, replacing a bare `<select>` of the whole
  * directory.
@@ -93,14 +93,13 @@ export function UserCombobox(props: {
           className="pl-9 pr-9"
         />
         {value !== '' && !disabled && (
-          <Button variant="subtle" size="icon-xs"
+          <IconButton variant="subtle" size="icon-xs"
             type="button"
-            aria-label="Clear selection"
+            label="Clear selection"
             onClick={() => { onChange(''); setQuery(''); setOpen(false) }}
             className="absolute right-1.5 top-1/2 -translate-y-1/2"
-          >
-            <X className="h-3.5 w-3.5" />
-          </Button>
+            icon={<X className="h-3.5 w-3.5" />}
+          />
         )}
       </div>
       {open && !selected && rect && (

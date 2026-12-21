@@ -241,7 +241,7 @@ function AssistantPanel({
               type="button"
               onClick={() => setOpen(false)}
               disabled={busy}
-              aria-label="Close"
+              aria-label="Close" title="Close"
               className="rounded p-1 text-fg-muted hover:bg-surface-sunken hover:text-fg-secondary disabled:opacity-40"
             >
               <X className="h-4 w-4" aria-hidden />
@@ -340,7 +340,7 @@ function AssistantPanel({
             <button
               type="submit"
               disabled={busy || !draft.trim()}
-              aria-label="Send"
+              aria-label="Send" title="Send"
               className="mb-0.5 rounded-lg bg-accent-fill p-2 text-fg-on-accent-fill transition-colors hover:bg-accent-fill-hover disabled:pointer-events-none disabled:opacity-40"
             >
               <Send className="h-4 w-4" aria-hidden />
@@ -361,7 +361,7 @@ function AssistantPanel({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        aria-label="Open assistant"
+        aria-label="Open assistant" title="Open assistant"
         className={cn(
           'fixed bottom-6 right-6 z-50 flex h-12 w-12 items-center justify-center rounded-full bg-accent-fill text-fg-on-accent-fill shadow-lg transition-colors hover:bg-accent-fill-hover focus-visible:outline-none focus-visible:shadow-[0_0_0_3px_rgba(10,124,124,0.25)]',
           open && 'hidden',

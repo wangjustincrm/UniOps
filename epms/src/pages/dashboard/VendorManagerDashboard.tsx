@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { DashLink } from '@/components/dashboard/DashLink'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
 import { formatDate } from '@/lib/utils'
@@ -41,7 +41,7 @@ export default function VendorManagerDashboard() {
       <div className="rounded-xl bg-surface shadow-sm p-5">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-base font-semibold text-fg">Recent Vendors</h2>
-          <Link to="/vendors" className="text-xs text-primary-600 hover:underline">Go to Vendors →</Link>
+          <DashLink to="/vendors">Go to Vendors</DashLink>
         </div>
 
         {recentVendors.length === 0 ? (
@@ -80,7 +80,7 @@ export default function VendorManagerDashboard() {
                       )}
                     </Td>
                     <Td pin="end" className="group-hover:bg-surface-subtle">
-                      <Link to="/vendors" className="text-xs text-primary-600 hover:underline whitespace-nowrap">View Details →</Link>
+                      <DashLink to="/vendors">View</DashLink>
                     </Td>
                   </Tr>
                 ))}
@@ -90,7 +90,7 @@ export default function VendorManagerDashboard() {
         )}
 
         <div className="mt-4 border-t border-line-subtle pt-3">
-          <Link to="/vendors" className="text-sm text-primary-600 hover:underline font-medium">Go to Vendors →</Link>
+          <DashLink to="/vendors">Go to Vendors</DashLink>
         </div>
       </div>
     </div>

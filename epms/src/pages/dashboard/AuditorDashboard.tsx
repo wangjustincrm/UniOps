@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { DashLink } from '@/components/dashboard/DashLink'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
 import { PageTitle, PageDescription } from '@uniops/shell'
@@ -48,22 +48,22 @@ export default function AuditorDashboard() {
         <div className="rounded-xl bg-surface shadow p-5">
           <h2 className="text-base font-semibold text-fg">Purchase Requisitions</h2>
           <StatusCountList counts={prCounts} />
-          <Link to="/pr" className="mt-4 block text-xs text-primary-600 hover:underline">View all PRs →</Link>
+          <DashLink to="/pr" className="mt-4">View all PRs</DashLink>
         </div>
         <div className="rounded-xl bg-surface shadow p-5">
           <h2 className="text-base font-semibold text-fg">Purchase Orders</h2>
           <StatusCountList counts={poCounts} />
-          <Link to="/po" className="mt-4 block text-xs text-primary-600 hover:underline">View all POs →</Link>
+          <DashLink to="/po" className="mt-4">View all POs</DashLink>
         </div>
         <div className="rounded-xl bg-surface shadow p-5">
           <h2 className="text-base font-semibold text-fg">Goods Receipts</h2>
           <StatusCountList counts={grCounts} />
-          <Link to="/gr" className="mt-4 block text-xs text-primary-600 hover:underline">View all GRs →</Link>
+          <DashLink to="/gr" className="mt-4">View all GRs</DashLink>
         </div>
         <div className="rounded-xl bg-surface shadow p-5">
           <h2 className="text-base font-semibold text-fg">Payment Applications</h2>
           <StatusCountList counts={paCounts} />
-          <Link to="/pa" className="mt-4 block text-xs text-primary-600 hover:underline">View all PAs →</Link>
+          <DashLink to="/pa" className="mt-4">View all PAs</DashLink>
         </div>
       </div>
     </div>

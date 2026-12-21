@@ -7,7 +7,7 @@ import type { VendorCredit } from '@/services/vendorCredits'
 import { useAuthStore } from '@/stores/auth.store'
 import { canApproveVendorCredit } from '@/lib/documentActions'
 import { formatAmount, formatDate } from '@/lib/utils'
-import { PageTitle, PageDescription, Alert, Button, Modal, Pagination, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useSort, Badge, ClampText, TableActions, TableScroll, errorText } from '@uniops/shell'
+import { RowAction, PageTitle, PageDescription, Alert, Button, Modal, Pagination, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useSort, Badge, ClampText, TableActions, TableScroll, errorText } from '@uniops/shell'
 
 type CreditSortKey =
   | 'credit_number' | 'vendor_name' | 'vendor_credit_number' | 'credit_date'
@@ -154,35 +154,29 @@ export function VendorCreditsPage() {
                   {/* A manual credit's evidence is the attached email, so it is
                       reviewed in the drawer where that file can be opened. */}
                   {canManage && c.status === 'pending_review' && c.source === 'manual' && (
-                    <Button variant="outline" size="xs"
-                     
-                      onClick={() => { review.reset(); setOpenId(c.id) }}>
-                      Review
-                    </Button>
+                    <RowAction action="view" onClick={() => { review.reset(); setOpenId(c.id) }}>Review</RowAction>
                   )}
                   {canManage && c.status === 'pending_review' && c.source !== 'manual' && (
                     <>
                       {/* ISS-0239: not offered to the person who recorded it. */}
                       {canApproveVendorCredit(c, user ?? {}, canManage) && (
-                        <Button variant="success" size="xs"
+                        <RowAction action="approve"
                           disabled={review.isPending}
                           onClick={() => review.mutate({ id: c.id, action: 'approve' })}>
                           Approve
-                        </Button>
+                        </RowAction>
                       )}
-                      <Button variant="danger-outline" size="xs"
-                       
+                      <RowAction action="reject"
                         onClick={() => { review.reset(); setNoteFor({ credit: c, action: 'reject' }); setNote('') }}>
                         Reject
-                      </Button>
+                      </RowAction>
                     </>
                   )}
                   {canManage && c.status === 'available' && Number(c.applied_amount) === 0 && (
-                    <Button variant="secondary" size="xs"
-                     
+                    <RowAction action="void"
                       onClick={() => { review.reset(); setNoteFor({ credit: c, action: 'void' }); setNote('') }}>
                       Void
-                    </Button>
+                    </RowAction>
                   )}
                   </TableActions>
                 </Td>

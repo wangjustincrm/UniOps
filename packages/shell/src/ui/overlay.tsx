@@ -115,7 +115,7 @@ export function Modal({
               type="button"
               onClick={safeClose}
               disabled={busy}
-              aria-label="Close"
+              aria-label="Close" title="Close"
               className="-mr-1 flex items-center justify-center rounded-md p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-fg-faint transition-colors hover:bg-surface-sunken hover:text-fg-secondary disabled:opacity-40"
             >
               <X className="h-4 w-4" />
@@ -168,7 +168,7 @@ export function Drawer({
               {description && <div className="mt-0.5 text-sm text-fg-muted">{description}</div>}
             </div>
           </div>
-          <button type="button" onClick={safeClose} disabled={busy} aria-label="Close"
+          <button type="button" onClick={safeClose} disabled={busy} aria-label="Close" title="Close"
             className="-mr-1 flex items-center justify-center rounded-md p-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-fg-faint transition-colors hover:bg-surface-sunken hover:text-fg-secondary disabled:opacity-40">
             <X className="h-4 w-4" />
           </button>

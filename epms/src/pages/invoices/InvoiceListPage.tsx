@@ -5,7 +5,7 @@ import {
   Upload, Search, AlertTriangle, CheckCircle2, Clock,
   X, FileText, ChevronDown, ChevronUp, ExternalLink, Plus, Trash2, UserPlus,
 } from 'lucide-react'
-import { PageTitle, PageDescription, Checkbox, Chip, ChipGroup, DropdownPortal, FileInput, Input, MenuItem, Modal, Radio, Select, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useAnchorRect, useSort, type BadgeTone, Card, ClampText, TableActions, TableScroll, Spinner } from '@uniops/shell'
+import { useConfirmDialog, RowAction, IconButton, PageTitle, PageDescription, Checkbox, Chip, ChipGroup, DropdownPortal, FileInput, Input, MenuItem, Modal, Radio, Select, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useAnchorRect, useSort, type BadgeTone, Card, ClampText, TableActions, TableScroll, Spinner } from '@uniops/shell'
 import { parseInvoiceFile, type ParseFailureKind, type ParsedTotalCheck } from '@/lib/invoice-parser'
 import { EXPENSE_BASE } from '@/lib/api'
 import { Button } from '@/components/ui/button'
@@ -910,11 +910,10 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
                     Parsing…
                   </span>
                 )}
-                <Button variant="danger-ghost" size="icon-xs" aria-label="Remove"
+                <IconButton variant="danger-ghost" size="icon-xs" label="Remove"
                   onClick={(e) => { e.stopPropagation(); setFile(null); setAiFields(new Set()); setVendorHint(null); setParseError(null) }}
-                >
-                  <X className="h-4 w-4" />
-                </Button>
+                  icon={<X className="h-4 w-4" />}
+                />
               </div>
             ) : (
               <>
@@ -1040,13 +1039,12 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
                     className="pl-8 pr-8"
                   />
                   {selectedVendor && (
-                    <Button variant="subtle" size="icon-xs" aria-label="Clear"
+                    <IconButton variant="subtle" size="icon-xs" label="Clear"
                       type="button"
                       onClick={() => { setSelectedVendor(null); setVendorQuery(''); setVendorHint(null) }}
                       className="absolute right-1.5 top-1/2 -translate-y-1/2"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </Button>
+                      icon={<X className="h-3.5 w-3.5" />}
+                    />
                   )}
                 </div>
                 {vendorHint && !selectedVendor && (
@@ -1370,12 +1368,11 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
                           />
                         </Td>
                         <Td align="center">
-                          <Button variant="danger-ghost" size="icon-xs" aria-label="Remove"
+                          <IconButton variant="danger-ghost" size="icon-xs" label="Remove"
                             type="button"
                             onClick={() => setLineItems((prev) => prev.filter((_, i) => i !== idx))}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
+                            icon={<Trash2 className="h-3.5 w-3.5" />}
+                          />
                         </Td>
                       </Tr>
                     ))}
@@ -1429,9 +1426,17 @@ function UnmatchedTab() {
   const [sort, onSort] = useSort<InvoiceSortKey>({ key: 'uploaded_at', dir: 'asc' }, () => setPage(1))
   const { data } = useInvoices({ status: 'unmatched', ...sortParams(sort), page, page_size: pageSize })
   const [expandedId, setExpandedId] = useState<string | null>(null)
-  const [deletingId, setDeletingId] = useState<string | null>(null)
   const [assigningInv, setAssigningInv] = useState<ApiInvoice | null>(null)
   const deleteInvoice = useDeleteInvoice()
+  const confirmDlg = useConfirmDialog()
+  const askDelete = (inv: ApiInvoice) => confirmDlg.ask({
+    title: 'Delete Invoice',
+    subtitle: inv.internal_ref,
+    message: `Delete invoice ${inv.internal_ref}${inv.vendor_name ? ` from ${inv.vendor_name}` : ''}? This cannot be undone.`,
+    confirmLabel: 'Delete',
+    failureFallback: 'Failed to delete the invoice',
+    onConfirm: () => deleteInvoice.mutateAsync(inv.id),
+  })
   const { user } = useAuthStore()
   const perms = useRolePermissions().data?.permissions
   const canDelete = user?.role === 'system_admin' || !!perms?.invoice_upload
@@ -1502,84 +1507,55 @@ function UnmatchedTab() {
                   <Td className="text-fg-muted text-xs whitespace-nowrap">{formatDate(inv.uploaded_at)}</Td>
                   <Td><SlaBadge uploadedAt={inv.uploaded_at} /></Td>
                   <Td pin="end" className="group-hover:bg-primary-50">
-                    {/* side by side at full width, stacked while the list scrolls sideways */}
+                    {/* who matches it on top, then the buttons: side by side at full width, stacked while the list scrolls sideways */}
+                    <div className="flex flex-col items-start gap-1">
+                    {inv.match_assignee_name && (
+                      <Badge variant="accent" size="sm">
+                        <UserPlus className="h-3 w-3" />
+                        {inv.match_assignee_name}
+                      </Badge>
+                    )}
                     <TableActions>
                       {inv.match_route === 'freight' ? (
                         // Courier invoices are matched to shipments on their own
                         // page (PO matching and delete here refuse them); AP can
                         // still assign the matching to someone, like any invoice.
                         <>
-                          {inv.match_assignee_name && (
-                            <Badge variant="accent" size="sm">
-                              <UserPlus className="h-3 w-3" />
-                              {inv.match_assignee_name}
-                            </Badge>
-                          )}
-                          <Link to={`/invoices/${inv.id}`}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-primary-300 bg-primary-50 px-2.5 py-1 text-xs font-medium text-primary-700 hover:bg-primary-100 transition-colors">
-                            Match shipments
-                          </Link>
+                          <RowAction as={Link} action="match" to={`/invoices/${inv.id}`}>Match shipments</RowAction>
                           {isAp && (
-                            <Button variant="secondary" size="xs"
-                              onClick={() => { setExpandedId(null); setDeletingId(null); setAssigningInv(inv) }}
-                              title="Assign to someone"
-                            >
-                              <UserPlus className="h-3.5 w-3.5" />
+                            <RowAction action="assign"
+                              onClick={() => { setExpandedId(null); setAssigningInv(inv) }}
+                              title="Assign to someone">
                               {inv.match_assignee_name ? 'Reassign' : 'Assign'}
-                            </Button>
+                            </RowAction>
                           )}
-                        </>
-                      ) : deletingId === inv.id ? (
-                        <>
-                          <span className="text-xs text-danger-fg font-medium">Delete?</span>
-                          <Button variant="danger-outline" size="xs"
-                            onClick={() => deleteInvoice.mutate(inv.id, { onSuccess: () => setDeletingId(null) })}
-                            disabled={deleteInvoice.isPending}
-                          >
-                            {deleteInvoice.isPending ? 'Deleting…' : 'Confirm'}
-                          </Button>
-                          <Button variant="subtle" size="xs"
-                            onClick={() => setDeletingId(null)}
-                          >
-                            Cancel
-                          </Button>
                         </>
                       ) : (
                         <>
-                          {inv.match_assignee_name && (
-                            <Badge variant="accent" size="sm">
-                              <UserPlus className="h-3 w-3" />
-                              {inv.match_assignee_name}
-                            </Badge>
-                          )}
                           {canMatchInvoice(inv) && (
-                            <Button variant="outline" size="xs"
-                              onClick={() => { setDeletingId(null); setExpandedId(expandedId === inv.id ? null : inv.id) }}
-                            >
+                            <RowAction action="match"
+                              onClick={() => { setExpandedId(expandedId === inv.id ? null : inv.id) }}>
                               Match Invoice
                               {expandedId === inv.id ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                            </Button>
+                            </RowAction>
                           )}
                           {isAp && (
-                            <Button variant="secondary" size="xs"
-                              onClick={() => { setExpandedId(null); setDeletingId(null); setAssigningInv(inv) }}
-                              title="Assign to someone"
-                            >
-                              <UserPlus className="h-3.5 w-3.5" />
+                            <RowAction action="assign"
+                              onClick={() => { setExpandedId(null); setAssigningInv(inv) }}
+                              title="Assign to someone">
                               {inv.match_assignee_name ? 'Reassign' : 'Assign'}
-                            </Button>
+                            </RowAction>
                           )}
                           {canDelete && (
-                            <Button variant="danger-ghost" size="icon-xs" aria-label="Remove"
-                              onClick={() => { setExpandedId(null); setDeletingId(inv.id) }}
-                              title="Delete invoice"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
+                            <RowAction action="delete"
+                              onClick={() => { setExpandedId(null); askDelete(inv) }}>
+                              Delete
+                            </RowAction>
                           )}
                         </>
                       )}
                     </TableActions>
+                    </div>
                   </Td>
                 </Tr>
                 {expandedId === inv.id && (
@@ -1605,6 +1581,7 @@ function UnmatchedTab() {
           onAssigned={() => setAssigningInv(null)}
         />
       )}
+      {confirmDlg.dialog}
     </div>
   )
 }
@@ -1692,12 +1669,11 @@ function ExceptionsTab() {
                   <Td pin="end" className="group-hover:bg-danger-50">
                     {/* Only for those the server lets resolve (E2). */}
                     {canResolve ? (
-                    <Button variant="warning-outline" size="xs"
-                      onClick={() => setExpandedId(expandedId === inv.id ? null : inv.id)}
-                    >
+                    <RowAction action="flag"
+                      onClick={() => setExpandedId(expandedId === inv.id ? null : inv.id)}>
                       Resolve
                       {expandedId === inv.id ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                    </Button>
+                    </RowAction>
                     ) : <span className="text-fg-muted">—</span>}
                   </Td>
                 </Tr>
@@ -1757,8 +1733,16 @@ function AllInvoicesTab() {
   const [pageSize, setPageSize] = useState(20)
   // null = the server's default order (newest uploaded first).
   const [sort, onSort] = useSort<InvoiceSortKey>(null, () => setPage(1))
-  const [deletingId, setDeletingId] = useState<string | null>(null)
   const deleteInvoice = useDeleteInvoice()
+  const confirmDlg = useConfirmDialog()
+  const askDelete = (inv: ApiInvoice) => confirmDlg.ask({
+    title: 'Delete Invoice',
+    subtitle: inv.internal_ref,
+    message: `Delete invoice ${inv.internal_ref}${inv.vendor_name ? ` from ${inv.vendor_name}` : ''}? This cannot be undone.`,
+    confirmLabel: 'Delete',
+    failureFallback: 'Failed to delete the invoice',
+    onConfirm: () => deleteInvoice.mutateAsync(inv.id),
+  })
   const { user } = useAuthStore()
   const perms = useRolePermissions().data?.permissions
   const canDelete = user?.role === 'system_admin' || !!perms?.invoice_upload
@@ -1869,28 +1853,7 @@ function AllInvoicesTab() {
                   </Td>
                   <Td align="right" pin="end" className="group-hover:bg-primary-50">
                     {canDelete && inv.match_route !== 'freight' && (inv.status === 'unmatched' || inv.status === 'exception') && (
-                      deletingId === inv.id ? (
-                        <div className="flex items-center justify-end gap-2">
-                          <span className="text-xs text-danger-fg font-medium">Delete?</span>
-                          <Button variant="link"
-                            onClick={() => deleteInvoice.mutate(inv.id, { onSuccess: () => setDeletingId(null) })}
-                            disabled={deleteInvoice.isPending}
-                            className="text-xs text-danger-fg"
-                          >
-                            {deleteInvoice.isPending ? 'Deleting…' : 'Confirm'}
-                          </Button>
-                          <Button variant="subtle" size="xs" onClick={() => setDeletingId(null)}>
-                            Cancel
-                          </Button>
-                        </div>
-                      ) : (
-                        <Button variant="danger-ghost" size="icon-xs" aria-label="Remove"
-                          onClick={() => setDeletingId(inv.id)}
-                          title="Delete invoice"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      )
+                      <RowAction action="delete" onClick={() => askDelete(inv)}>Delete</RowAction>
                     )}
                   </Td>
                 </Tr>
@@ -1905,6 +1868,7 @@ function AllInvoicesTab() {
       {chainInvoiceId && (
         <InvoiceChainDrawer invoiceId={chainInvoiceId} onClose={() => setChainInvoiceId(null)} />
       )}
+      {confirmDlg.dialog}
     </div>
   )
 }
@@ -1964,7 +1928,7 @@ function OaInvoicesTab() {
         <Input inputSize="sm" type="text" placeholder="Search vendor or invoice #…"
           value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }}
           className="w-full pl-9 pr-9" />
-        {search && <Button variant="subtle" size="icon-xs" aria-label="Clear search" type="button" className="absolute right-1.5 top-1/2 -translate-y-1/2" onClick={() => { setSearch(''); setPage(1) }}><X className="h-3.5 w-3.5" /></Button>}
+        {search && <IconButton variant="subtle" size="icon-xs" label="Clear search" type="button" className="absolute right-1.5 top-1/2 -translate-y-1/2" onClick={() => { setSearch(''); setPage(1) }} icon={<X className="h-3.5 w-3.5" />} />}
       </div>
 
       <Card className="overflow-hidden">

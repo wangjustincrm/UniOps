@@ -10,7 +10,7 @@ import {
   type ChargeType, type FreightCarrier, type FreightOcrResult,
 } from '@/services/freight'
 import { CHARGE_TYPE_LABEL, addDaysISO, cents, isDateOnly, num } from '@/pages/freight/freightUi'
-import { useNoticeDialog, Spinner, errorText } from '@uniops/shell'
+import { IconButton, useNoticeDialog, Spinner, errorText } from '@uniops/shell'
 
 import { Modal, Select, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
 interface LineDraft {
@@ -370,11 +370,10 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
                     <Input type="number" step="0.01" value={l.tax_amount} placeholder="Tax"
                       onChange={(e) => updateLine(l.key, { tax_amount: e.target.value })}
                       inputSize="sm" className="w-20 text-right font-mono" aria-label={`Line ${i + 1} tax`} />
-                    <Button variant="danger-ghost" size="icon-sm" type="button" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
+                    <IconButton variant="danger-ghost" size="icon-sm" type="button" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
                       disabled={lines.length === 1}
-                      aria-label="Remove line">
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
+                      label="Remove line"
+                      icon={<Trash2 className="h-3.5 w-3.5" />} />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2 pl-7">
@@ -429,11 +428,10 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
                     <Td><Input type="number" step="0.01" value={l.amount} onChange={(e) => updateLine(l.key, { amount: e.target.value })} inputSize="sm" className="w-24 text-right font-mono" /></Td>
                     <Td><Input type="number" step="0.01" value={l.tax_amount} onChange={(e) => updateLine(l.key, { tax_amount: e.target.value })} inputSize="sm" className="w-20 text-right font-mono" /></Td>
                     <Td>
-                      <Button variant="danger-ghost" size="icon-sm" type="button" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
+                      <IconButton variant="danger-ghost" size="icon-sm" type="button" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
                         disabled={lines.length === 1}
-                        aria-label="Remove line">
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
+                        label="Remove line"
+                        icon={<Trash2 className="h-3.5 w-3.5" />} />
                     </Td>
                   </Tr>
                 ))}

@@ -9,7 +9,7 @@
 import { useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { SortTh, useSortableRows, Input, TBody, TFoot, THead, Table, Td, Th, Tr, Button, Badge, cardClass, ClampText, TableScroll, LoadingState } from '@uniops/shell'
+import { RowAction, SortTh, useSortableRows, Input, TBody, TFoot, THead, Table, Td, Th, Tr, Badge, cardClass, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn, currentMonthISO, formatAmount } from '@/lib/utils'
@@ -222,7 +222,10 @@ export default function BudgetActualPage() {
                           <Td className={cn('px-3 py-2 text-right font-mono',
                             Number(r.variance) < 0 && 'text-danger-fg')}>{money(r.variance)}</Td>
                           <Td align="right" pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
-                            <Button variant="link" size="xs" onClick={() => openDetailDrill(cat.account_code, r)}>Vouchers</Button>
+                            <RowAction action="view"
+                              onClick={() => openDetailDrill(cat.account_code, r)}>
+                              Vouchers
+                            </RowAction>
                           </Td>
                         </Tr>
                       ))}
@@ -291,11 +294,13 @@ export default function BudgetActualPage() {
                         <Td align="right" className="font-mono">{money(u.actual)}</Td>
                         <Td align="right" className="font-mono text-fg-muted">{u.line_count}</Td>
                         <Td align="right" pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
-                          <Button variant="link" size="xs"
-                                  onClick={() => setDrill({
+                          <RowAction action="view"
+                            onClick={() => setDrill({
                                     accountCode: u.account_code, vouchersPath: exceptionVouchersPath(u, period),
                                     title: `Vouchers — ${u.account_code}${u.income_expense_code ? ` · ${u.income_expense_code}` : ''} · no ${(u.missing ?? ['cost_center']).map((m) => MISSING_LABEL[m]?.toLowerCase() ?? m).join(' / ')} · ${period}`,
-                                  })}>Vouchers</Button>
+                                  })}>
+                            Vouchers
+                          </RowAction>
                         </Td>
                       </Tr>
                     ))}

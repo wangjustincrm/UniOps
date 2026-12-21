@@ -3,7 +3,7 @@ import { DropdownPortal, useAnchorRect } from '@/components/ui/DropdownPortal'
 import { useParams, Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { PageTitle, PageDescription, useReplaceTab, Checkbox, Select, Textarea, MenuItem, Badge, errorText } from '@uniops/shell'
+import { IconButton, PageTitle, PageDescription, useReplaceTab, Checkbox, Select, Textarea, MenuItem, Badge, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, X, Calendar, Search, Receipt, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -236,7 +236,7 @@ export default function PoEditPage() {
       {/* Header */}
       <div className="flex items-center gap-3">
         <Link to={`/po/${id}`}>
-          <Button aria-label="Back" variant="ghost" size="icon-sm"><ArrowLeft className="h-4 w-4" /></Button>
+          <IconButton label="Back" variant="ghost" size="icon-sm" icon={<ArrowLeft className="h-4 w-4" />} />
         </Link>
         <div>
           <PageTitle>Edit Purchase Order</PageTitle>
@@ -277,10 +277,9 @@ export default function PoEditPage() {
                     error={!!errors.vendor} className="pl-9 pr-3"
                   />
                   {selectedVendor && (
-                    <Button variant="subtle" size="icon-xs" aria-label="Clear" type="button" onClick={() => { setSelectedVendor(null); setVendorQuery('') }}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2">
-                      <X className="h-3.5 w-3.5" />
-                    </Button>
+                    <IconButton variant="subtle" size="icon-xs" label="Clear" type="button" onClick={() => { setSelectedVendor(null); setVendorQuery('') }}
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2"
+                      icon={<X className="h-3.5 w-3.5" />} />
                   )}
                   {vendorOpen && !selectedVendor && vendorRect && (
                     <>

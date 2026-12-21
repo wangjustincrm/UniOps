@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
-import { PageTitle, PageDescription, useReplaceTab, FileInput, Input, Radio, TBody, THead, Table, Td, Textarea, Th, Tr, MenuItem, Card, FormField } from '@uniops/shell'
+import { IconButton, PageTitle, PageDescription, useReplaceTab, FileInput, Input, Radio, TBody, THead, Table, Td, Textarea, Th, Tr, MenuItem, Card, FormField } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, AlertTriangle, CheckCircle2, Package, Paperclip, X, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -354,12 +354,10 @@ export default function GrCreatePage() {
               error={!!(submitted && !shownPo)}
             />
             {shownPo && (
-              <Button variant="subtle" size="icon-xs" aria-label="Clear"
+              <IconButton variant="subtle" size="icon-xs" label="Clear" icon={<X className="h-3.5 w-3.5" />}
                 className="absolute right-1.5 top-1/2 -translate-y-1/2"
                 onClick={() => { setSelectedPoId(''); setPoSearch(''); setShowPoDropdown(true) }}
-              >
-                ×
-              </Button>
+              />
             )}
             {showPoDropdown && !shownPo && (
               <div className="absolute z-10 mt-1 w-full rounded-lg border border-line bg-surface shadow-lg max-h-64 overflow-y-auto">
@@ -555,14 +553,13 @@ export default function GrCreatePage() {
                     <Paperclip className="h-4 w-4 text-fg-muted shrink-0" />
                     <span className="flex-1 text-sm text-fg-secondary truncate">{file.name}</span>
                     <span className="text-xs text-fg-muted shrink-0">{(file.size / 1024).toFixed(0)} KB</span>
-                    <Button variant="danger-ghost" size="icon-xs"
+                    <IconButton variant="danger-ghost" size="icon-xs"
                       type="button"
                       onClick={(e) => { e.stopPropagation(); removeFile(idx) }}
                      
-                      aria-label="Remove file"
-                    >
-                      <X className="h-4 w-4" />
-                    </Button>
+                      label="Remove file"
+                      icon={<X className="h-4 w-4" />}
+                    />
                   </li>
                 ))}
               </ul>

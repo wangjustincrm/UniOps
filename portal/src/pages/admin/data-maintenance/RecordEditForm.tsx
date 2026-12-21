@@ -7,7 +7,8 @@ import { ReferenceListPicker, type RefListItem } from './ReferenceListPicker'
 import { LineItemsEditor, type LineRow } from './LineItemsEditor'
 import { ApprovalStatePanel } from './ApprovalStatePanel'
 import { useConfirmDialog } from '@uniops/shell'
-import { codeLabel, humanizeCode } from '@/lib/labels'
+import { codeLabel, fieldLabel, humanizeCode } from '@/lib/labels'
+import { cn, formatDate, formatDateTime } from '@/lib/utils'
 
 import { Checkbox, Input, Select, Button, Modal as ShellModal } from '@uniops/shell'
 interface Props { schema: EntitySchema; record: Record<string, unknown>; onClose: () => void }
@@ -16,6 +17,30 @@ interface Props { schema: EntitySchema; record: Record<string, unknown>; onClose
 function optionLabel(schema: EntitySchema, field: string, code: string): string {
   return codeLabel(field, code, `${schema.system}:${schema.key}`)
     ?? (/^[a-z][a-z0-9_]*$/.test(code) ? humanizeCode(code) : code)
+}
+
+/** A read-only value as the lists show it; dates are not the stored ISO text. */
+function readOnlyText(f: FieldSpec, value: string): string {
+  if (!value) return ''
+  if (f.type === 'datetime') return formatDateTime(value)
+  if (f.type === 'date') return formatDate(value)
+  return value
+}
+
+/** Line numbers without the database's padding zeros: a quantity "10.0000" → "10",
+ *  a price "12.5000" → "12.50". Same number; a real 4th decimal is kept. */
+function tidyLine(schema: EntitySchema, row: LineRow): LineRow {
+  const price = schema.child?.price_field ?? 'unit_price'
+  const out: LineRow = { ...row }
+  for (const f of schema.child?.fields ?? []) {
+    const v = row[f.name]
+    if (f.type !== 'decimal' || v == null || !/^-?\d+\.\d+$/.test(String(v))) continue
+    const [whole, frac] = String(v).split('.')
+    let kept = frac.replace(/0+$/, '')
+    if (f.name === price) kept = kept.padEnd(2, '0')
+    out[f.name] = kept ? `${whole}.${kept}` : whole
+  }
+  return out
 }
 
 export function RecordEditForm({ schema, record, onClose }: Props) {
@@ -51,7 +76,7 @@ export function RecordEditForm({ schema, record, onClose }: Props) {
     const refNames = (full._ref_labels ?? {}) as Record<string, string>
     setRefLabels(Object.fromEntries(schema.fields.filter((f) => f.type === 'reference')
       .map((f) => [f.name, f.ref_name_field ? String(full[f.ref_name_field] ?? '') : (refNames[f.name] ?? String(full[f.name] ?? ''))])))
-    setLines((full.line_items as LineRow[] | undefined) ?? [])
+    setLines(((full.line_items as LineRow[] | undefined) ?? []).map((r) => tidyLine(schema, r)))
     setLinesDirty(false)
     setAcceptLineTotal(false)
     // Labels are resolved server-side (service._ref_list_labels) — an id that
@@ -152,7 +177,7 @@ export function RecordEditForm({ schema, record, onClose }: Props) {
   return (
     <>
     {/* Closes only by Cancel / the close button (no Escape, no backdrop), as before. */}
-    <ShellModal open onClose={onClose} closeOnEscape={false} size="full" className="max-w-3xl"
+    <ShellModal open onClose={onClose} closeOnEscape={false} size="full" className={schema.child ? 'max-w-[78rem]' : 'max-w-3xl'}
       title={`Edit ${schema.label} · ${String(record[schema.number_field] ?? '')}`}
       footer={<>
         <Button variant="subtle" size="xs" onClick={onClose} className="text-sm">Cancel</Button>
@@ -161,11 +186,11 @@ export function RecordEditForm({ schema, record, onClose }: Props) {
         </Button>
       </>}>
 
-        <section className="mb-5 grid grid-cols-2 gap-3">
+        <section className={cn('mb-5 grid grid-cols-2 gap-3', schema.child && 'lg:grid-cols-3')}>
           {schema.fields.map((f) => (
             <div key={f.name}
               className={`flex flex-col gap-1${f.type === 'reference_list' ? ' col-span-2' : ''}`}>
-              <label className="text-xs font-medium text-fg-secondary">{f.label}{!f.editable && ' (read-only)'}</label>
+              <label className="text-xs font-medium text-fg-secondary">{fieldLabel(f)}{!f.editable && ' (read-only)'}</label>
               {isRef(f) && f.editable ? (
                 <ReferencePicker system={schema.system} source={f.ref_source ?? ''}
                   valueLabel={refLabels[f.name] ?? ''} onPick={(h) => pickRef(f, h)} />
@@ -188,7 +213,7 @@ export function RecordEditForm({ schema, record, onClose }: Props) {
                   onChange={(e) => setForm((p) => ({ ...p, [f.name]: String(e.target.checked) }))}
                   className="self-start" />
               ) : (
-                <Input inputSize="sm" value={form[f.name] ?? ''} disabled={!f.editable}
+                <Input inputSize="sm" value={f.editable ? (form[f.name] ?? '') : readOnlyText(f, form[f.name] ?? '')} disabled={!f.editable}
                   onChange={(e) => setForm((p) => ({ ...p, [f.name]: e.target.value }))}
                   />
               )}
@@ -205,7 +230,7 @@ export function RecordEditForm({ schema, record, onClose }: Props) {
 
         {schema.child && (
           <section className="mb-5">
-            <LineItemsEditor child={schema.child} rows={lines}
+            <LineItemsEditor child={schema.child} rows={lines} optionLabel={(field, code) => optionLabel(schema, field, code)}
               onChange={(rows) => { setLines(rows); setLinesDirty(true) }} />
           </section>
         )}

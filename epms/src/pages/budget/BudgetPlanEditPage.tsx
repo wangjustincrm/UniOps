@@ -27,7 +27,7 @@ import { budgetService, type ApiAccountPlanRow, type PlanImportResult } from '@/
 import type { DocumentStatus } from '@/types'
 import { BreakdownMatrixModal } from './BreakdownMatrixModal'
 import { planCsvFileName } from './planFiles'
-import { ActionMessage, DetailBackButton, DetailHeader, DocAction, useConfirmDialog } from '@uniops/shell'
+import { IconButton, ActionMessage, DetailBackButton, DetailHeader, DocAction, useConfirmDialog } from '@uniops/shell'
 
 import { Drawer, FileInput, Input, Modal, Textarea, Badge, Card } from '@uniops/shell'
 const MONTHS = [
@@ -812,9 +812,7 @@ function ImportResultBanner({
           </ul>
         )}
       </div>
-      <Button aria-label="Close" variant="subtle" size="icon-xs" onClick={onClose}>
-        <X className="h-4 w-4" />
-      </Button>
+      <IconButton label="Close" variant="subtle" size="icon-xs" onClick={onClose} icon={<X className="h-4 w-4" />} />
     </div>
   )
 }

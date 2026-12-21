@@ -16,7 +16,7 @@ import { useState } from 'react'
 import { Eye, EyeOff, KeyRound, CheckCircle2 } from 'lucide-react'
 import { epmsApi } from '@/lib/api'
 
-import { Input, Button } from '@uniops/shell'
+import { Input, Button, IconButton } from '@uniops/shell'
 export function PwdField({
   label, value, onChange, show, onToggle, error, placeholder, autoFocus = false,
 }: {
@@ -35,10 +35,9 @@ export function PwdField({
           placeholder={placeholder}
           autoFocus={autoFocus}
         />
-        <Button variant="subtle" size="icon-xs" type="button" onClick={onToggle}
-          className="absolute right-1.5 top-1/2 -translate-y-1/2">
-          {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-        </Button>
+        <IconButton variant="subtle" size="icon-xs" type="button" onClick={onToggle}
+          className="absolute right-1.5 top-1/2 -translate-y-1/2"
+          label={show ? 'Hide password' : 'Show password'} icon={show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />} />
       </div>
       {error && <p className="text-xs text-danger-fg">{error}</p>}
     </div>

@@ -31,7 +31,7 @@ import { useStaticTabNav } from '@/hooks/useStaticTabNav'
 import { ATTACHMENT_RULE, uploadProblem } from '@/lib/uploadLimits'
 import { invoiceStatusCfg } from '@/lib/invoiceStatus'
 
-import { Checkbox, FileInput, Input, Select, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, Card, DetailHeader, DetailBackButton, DocAction, useConfirmDialog, detailText } from '@uniops/shell'
+import { IconButton, Checkbox, FileInput, Input, Select, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, Card, DetailHeader, DetailBackButton, DocAction, useConfirmDialog, detailText } from '@uniops/shell'
 // ─── Status badge ─────────────────────────────────────────────────────────────
 
 function InvoiceStatusBadge({ status }: { status: InvoiceStatus }) {
@@ -1136,12 +1136,11 @@ export default function InvoiceDetailPage() {
                               {formatAmount(Number(item.quantity) * Number(item.unit_price), editCurrency)}
                             </Td>
                             <Td className="pl-1">
-                              <Button variant="danger-ghost" size="icon-xs" aria-label="Remove"
+                              <IconButton variant="danger-ghost" size="icon-xs" label="Remove"
                                 onClick={() => removeEditLineItem(idx)}
+                                icon={<X className="h-3.5 w-3.5" />}
                                
-                              >
-                                <X className="h-3.5 w-3.5" />
-                              </Button>
+                              />
                             </Td>
                           </Tr>
                         ))}

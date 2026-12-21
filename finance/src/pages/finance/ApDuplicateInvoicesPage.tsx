@@ -22,8 +22,8 @@
 import { Fragment, useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Download, Undo2 } from 'lucide-react'
-import { Button, ChoiceCard, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Badge, type BadgeTone, ClampText, TableScroll, LoadingState, Spinner, Pagination } from '@uniops/shell'
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Download } from 'lucide-react'
+import { RowAction, Button, ChoiceCard, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Badge, type BadgeTone, ClampText, TableScroll, LoadingState, Spinner, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
@@ -440,17 +440,17 @@ export default function ApDuplicateInvoicesPage() {
                                          title={[`${reasonLabel[f.review.reason] ?? f.review.reason} · ${f.review.reviewed_by_name ?? '—'} · ${day(f.review.reviewed_at)}`, f.review.note].filter(Boolean).join('\n')}>
                                 {reasonLabel[f.review.reason] ?? f.review.reason} · {f.review.reviewed_by_name ?? '—'} · {day(f.review.reviewed_at)}
                               </ClampText>
-                              <Button aria-label="Put back on the list" variant="subtle" size="icon-xs" onClick={() => unreview.mutate(f.key)} disabled={unreview.isPending}
-                                      title="Put back on the list"
-                                     >
-                                <Undo2 className="h-3.5 w-3.5" />
-                              </Button>
+                              <RowAction action="undo"
+                                onClick={() => unreview.mutate(f.key)}
+                                disabled={unreview.isPending}>
+                                Put back
+                              </RowAction>
                             </div>
                           ) : (
-                            <Button variant="secondary" size="xs" onClick={() => { setReviewError(null); setReviewing(f) }}
-                                   >
+                            <RowAction action="complete"
+                              onClick={() => { setReviewError(null); setReviewing(f) }}>
                               Mark reviewed
-                            </Button>
+                            </RowAction>
                           )}
                         </Td>
                       </Tr>

@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Download, Upload } from 'lucide-react'
+import { Upload } from 'lucide-react'
 import { mdmApi, mdmDownload, mdmUpload } from '@/lib/api'
 import { formatDate, todayISO } from '@/lib/utils'
 import { FIELD_LABEL, StaffShell, fieldValue } from './shared'
 
-import { Button, DisclosureButton, FileInput, Input, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { RowAction, Button, DisclosureButton, FileInput, Input, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 interface Change { field: string; old: string | null; new: string | null }
 interface Item {
   row?: number; employee_number?: string | null; display_name?: string; work_email?: string | null
@@ -254,9 +254,11 @@ export default function StaffImport() {
                   <Td>{h.unresolved_missing}</Td>
                   <Td pin="end" className="whitespace-nowrap text-right">
                     <TableActions align="end" className="gap-3">
-                      <Button variant="link" className="text-xs" onClick={() => { setResultId(null); setOpened(h.id) }}>View</Button>
-                      <Button variant="link" className="text-xs"
-                        onClick={() => mdmDownload(`/staff/imports/${h.id}/file`, h.file_name)}><Download className="h-3 w-3" />File</Button>
+                      <RowAction action="view" onClick={() => { setResultId(null); setOpened(h.id) }}>View</RowAction>
+                      <RowAction action="download"
+                        onClick={() => mdmDownload(`/staff/imports/${h.id}/file`, h.file_name)}>
+                        File
+                      </RowAction>
                     </TableActions>
                   </Td>
                 </Tr>

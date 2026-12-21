@@ -15,7 +15,7 @@ import { isApiError } from '@/lib/api'
 import { formatDate } from '@/lib/utils'
 import { seriesApi } from './seriesApi'
 
-import { Button, Spinner, errorText } from '@uniops/shell'
+import { IconButton, Spinner, errorText } from '@uniops/shell'
 /** old_qty/new_qty are Decimal-as-string, possibly null (e.g. a brand new cell's "old" value). */
 function formatQty(raw: string | null): string {
   if (raw === null) return '—'
@@ -78,14 +78,13 @@ export function CellHistoryPopover({
           <p className="truncate text-xs font-semibold text-fg">{materialLabel}</p>
           <p className="text-2xs text-fg-muted">{month}</p>
         </div>
-        <Button variant="subtle" size="icon-xs"
+        <IconButton variant="subtle" size="icon-xs"
           type="button"
           onClick={onClose}
-          aria-label="Close history"
+          label="Close history"
           className="shrink-0"
-        >
-          <XIcon className="h-3.5 w-3.5" />
-        </Button>
+          icon={<XIcon className="h-3.5 w-3.5" />}
+        />
       </div>
       <div className="overflow-y-auto px-3 py-2">
         {query.isLoading ? (

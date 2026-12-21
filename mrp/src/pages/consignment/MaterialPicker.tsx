@@ -20,7 +20,7 @@ import { Search, X as XIcon, Package } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isFinishedGood, materialsApi, type MaterialOption, isPurchased } from '@/lib/materials'
 
-import { Button, Input, MenuItem, PickerTrigger } from '@uniops/shell'
+import { IconButton, Input, MenuItem, PickerTrigger } from '@uniops/shell'
 // Render cap for the UNBOUNDED (component / all-materials) mode only: an
 // empty/broad query there spans the whole ~2600-row master, too many <button>s
 // to paint at once, so we show the first N and prompt to narrow. Finished-goods
@@ -151,14 +151,13 @@ export function MaterialPicker({
           </span>
         </PickerTrigger>
         {value && !disabled && (
-          <Button variant="danger-ghost" size="icon-xs"
+          <IconButton variant="danger-ghost" size="icon-xs"
             type="button"
             onClick={onClear}
-            aria-label="Clear selected product"
+            label="Clear selected product"
             className="shrink-0"
-          >
-            <XIcon className="h-4 w-4" />
-          </Button>
+            icon={<XIcon className="h-4 w-4" />}
+          />
         )}
       </div>
 

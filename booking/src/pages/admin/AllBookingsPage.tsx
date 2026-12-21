@@ -15,7 +15,7 @@ import {
   X as XIcon,
   Repeat,
 } from 'lucide-react'
-import { PageTitle, SortTh, useSort, sortParams, Input, LoadingState, Pagination, Select, TBody, THead, Table, Td, Th, Tr, Button, Modal, Badge, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
+import { RowAction, PageTitle, SortTh, useSort, sortParams, Input, LoadingState, Pagination, Select, TBody, THead, Table, Td, Th, Tr, Button, IconButton, Modal, Badge, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
 import { cn, formatDate, formatTime } from '@/lib/utils'
 import {
   useAdminRoomList,
@@ -245,21 +245,21 @@ export default function AllBookingsPage() {
         {successNote && (
           <div className="flex items-center justify-between rounded-md border border-success-line bg-success-soft px-4 py-2.5 text-sm text-success-fg">
             <span>{successNote}</span>
-            <Button variant="subtle" size="icon-xs" aria-label="Clear" type="button" onClick={() => setSuccessNote(null)}><XIcon className="h-4 w-4 text-success-fg" /></Button>
+            <IconButton variant="subtle" size="icon-xs" label="Clear" type="button" onClick={() => setSuccessNote(null)} icon={<XIcon className="h-4 w-4 text-success-fg" />} />
           </div>
         )}
         {cancelError && (
           <div className="flex items-center gap-2 rounded-md border border-danger-line bg-danger-soft px-4 py-2.5 text-sm text-danger-fg">
             <AlertCircle className="h-4 w-4 shrink-0" />
             {cancelError}
-            <Button aria-label="Dismiss" variant="subtle" size="icon-xs" type="button" onClick={() => setCancelError(null)} className="ml-auto"><XIcon className="h-4 w-4" /></Button>
+            <IconButton label="Dismiss" variant="subtle" size="icon-xs" type="button" onClick={() => setCancelError(null)} className="ml-auto" icon={<XIcon className="h-4 w-4" />} />
           </div>
         )}
         {exportError && (
           <div className="flex items-center gap-2 rounded-md border border-danger-line bg-danger-soft px-4 py-2.5 text-sm text-danger-fg">
             <AlertCircle className="h-4 w-4 shrink-0" />
             Export failed: {exportError}
-            <Button aria-label="Dismiss" variant="subtle" size="icon-xs" type="button" onClick={() => setExportError(null)} className="ml-auto"><XIcon className="h-4 w-4" /></Button>
+            <IconButton label="Dismiss" variant="subtle" size="icon-xs" type="button" onClick={() => setExportError(null)} className="ml-auto" icon={<XIcon className="h-4 w-4" />} />
           </div>
         )}
 
@@ -377,14 +377,7 @@ export default function AllBookingsPage() {
                         </Td>
                         <Td pin="end" className={cn(tdCls, 'group-hover:bg-surface-subtle')}>
                           {b.status === 'confirmed' && (
-                            <Button variant="danger-outline" size="xs"
-                              type="button"
-                              onClick={() => setCancelTarget(b)}
-                             
-                            >
-                              <XIcon className="h-3 w-3" />
-                              Cancel
-                            </Button>
+                            <RowAction action="cancel" type="button" onClick={() => setCancelTarget(b)}>Cancel</RowAction>
                           )}
                         </Td>
                       </Tr>

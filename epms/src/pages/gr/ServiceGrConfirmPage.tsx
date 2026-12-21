@@ -2,7 +2,7 @@ import { useState, useRef } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import { NotFoundState } from '@/components/shared/NotFoundState'
-import { PageTitle, PageDescription, ChoiceCard, FileInput, Input, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Card } from '@uniops/shell'
+import { IconButton, PageTitle, PageDescription, ChoiceCard, FileInput, Input, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Card } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, CheckCircle2, AlertTriangle, Upload, X, FileText } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -342,12 +342,11 @@ export default function ServiceGrConfirmPage() {
                     {f.uploaded && <span className="text-xs text-success-fg">Uploaded</span>}
                   </div>
                   {/* An uploaded file is the GR's now: removed on GR Detail. */}
-                  <Button type="button" variant="danger-ghost" size="icon-xs" aria-label="Remove"
+                  <IconButton type="button" variant="danger-ghost" size="icon-xs" label="Remove"
                     disabled={f.uploaded || uploading}
                     onClick={(e) => { e.stopPropagation(); setFiles((p) => p.filter((x) => x.key !== f.key)) }}
-                  >
-                    <X className="h-4 w-4" />
-                  </Button>
+                    icon={<X className="h-4 w-4" />}
+                  />
                 </div>
               ))}
             </div>

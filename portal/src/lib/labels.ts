@@ -17,6 +17,11 @@ export function acronymCase(label: string): string {
   return label.replace(/[A-Za-z]+/g, (w) => (ACRONYMS.has(w.toLowerCase()) ? w.toUpperCase() : w))
 }
 
+/** The name of a Data Maintenance field: its own label when the schema gives one, else the field name as words. */
+export function fieldLabel(f: { name: string; label?: string | null }): string {
+  return f.label && f.label !== f.name && f.label !== f.name.replace(/_/g, ' ') ? f.label : humanizeCode(f.name)
+}
+
 /** "vendor_name" -> "Vendor Name", "in_review" -> "In Review", "pa_number" -> "PA Number". */
 export function humanizeCode(code: string): string {
   const words = code.replace(/_/g, ' ').trim().replace(/\s+/g, ' ')

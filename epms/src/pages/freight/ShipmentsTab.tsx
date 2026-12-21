@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Plus, Search, Package, Pencil, Ban, ScanLine, Eye, Paperclip } from 'lucide-react'
+import { Plus, Search, Package, ScanLine, Paperclip } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Pagination } from '@/components/ui/Pagination'
@@ -17,7 +17,7 @@ import {
   type DefaultCostCenter, type Direction, type FreightShipment, type ShipmentStatus,
 } from '@/services/freight'
 import { CostCenterSelect, ProjectBadge, ShipmentStatusBadge, daysSince } from './freightUi'
-import { Checkbox, Chip, FileInput, Modal, Radio, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Card, ClampText, TableActions, LoadingState, errorText } from '@uniops/shell'
+import { RowAction, Checkbox, Chip, FileInput, Modal, Radio, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Card, ClampText, TableActions, LoadingState, errorText } from '@uniops/shell'
 import { ShipmentAttachmentsPanel, StagedShipmentAttachments } from './ShipmentAttachments'
 import { ShipmentInvoiceLinks } from './ShipmentInvoiceLinks'
 import { shipmentInvoices } from './shipmentInvoices'
@@ -179,27 +179,17 @@ export function ShipmentsTab({ canManage }: { canManage: boolean }) {
                       </Td>
                       <Td align="right" pin="end" className={cn('whitespace-nowrap', stale && 'bg-danger-50')}>
                         <TableActions align="end" className="gap-1">
-                          <Link
-                            to={`/freight/shipments/${s.id}`}
-                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-fg-secondary hover:bg-surface-sunken"
-                          >
-                            <Eye className="h-3.5 w-3.5" /> View
-                          </Link>
+                          <RowAction as={Link} action="view" to={`/freight/shipments/${s.id}`}>View</RowAction>
                           {s.status === 'pending' && (<>
-                            <Button variant="ghost" size="xs"
-                              onClick={() => setDialog({ mode: 'edit', shipment: s })}
-                             
-                            >
-                              <Pencil className="h-3.5 w-3.5" /> Edit
-                            </Button>
-                            <Button
-                              variant="danger-ghost"
-                              size="xs"
+                            <RowAction action="edit"
+                              onClick={() => setDialog({ mode: 'edit', shipment: s })}>
+                              Edit
+                            </RowAction>
+                            <RowAction action="void"
                               onClick={() => handleVoid(s)}
-                              disabled={voidShipment.isPending}
-                            >
-                              <Ban className="h-3.5 w-3.5" /> Void
-                            </Button>
+                              disabled={voidShipment.isPending}>
+                              Void
+                            </RowAction>
                           </>)}
                         </TableActions>
                       </Td>

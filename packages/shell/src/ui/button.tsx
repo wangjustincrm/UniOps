@@ -49,6 +49,8 @@ export const buttonVariants = cva(
         // fg-muted, not fg-faint: faint is for icons/placeholders only and made a
         // text label look disabled (THEMING §2.2, ISS-0307).
         'danger-ghost': 'text-fg-muted hover:bg-danger-soft hover:text-danger-fg',
+        // Reject in a table row: always red, no border (ISS-0441).
+        'danger-text': 'text-danger-fg hover:bg-danger-soft',
         'warning-outline': 'border border-warning-line bg-surface text-warning-fg hover:bg-warning-soft',
         // On dark surfaces (PDF viewer).
         inverse: 'bg-inverse-raised text-fg-on-inverse hover:bg-inverse-hover',

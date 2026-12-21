@@ -7,7 +7,7 @@ import {
   useDeleteShipmentAttachment, useShipmentAttachments, useUploadShipmentAttachment,
 } from '@/hooks/useFreight'
 import { shipmentAttachmentService, type ShipmentAttachment } from '@/services/freight'
-import { useConfirmDialog, errorText } from '@uniops/shell'
+import { IconButton, useConfirmDialog, errorText } from '@uniops/shell'
 
 import { FileInput, Badge } from '@uniops/shell'
 export function ShippingLabelBadge() {
@@ -118,10 +118,9 @@ export function ShipmentAttachmentsPanel({ shipmentId, editable }: { shipmentId:
             <Download className="h-3.5 w-3.5" /> Download
           </Button>
           {editable && (
-            <Button variant="danger-ghost" size="icon-xs" type="button" disabled={remove.isPending} onClick={() => handleDelete(a)}
-              aria-label={`Remove ${a.filename}`}>
-              <X className="h-3.5 w-3.5" />
-            </Button>
+            <IconButton variant="danger-ghost" size="icon-xs" type="button" disabled={remove.isPending} onClick={() => handleDelete(a)}
+              label={`Remove ${a.filename}`}
+              icon={<X className="h-3.5 w-3.5" />} />
           )}
         </div>
       ))}
@@ -166,10 +165,9 @@ export function StagedShipmentAttachments({ label, onRemoveLabel, files, onFiles
       <span className="min-w-0 flex-1 truncate text-fg-secondary">{name}</span>
       {isLabel && <ShippingLabelBadge />}
       <span className="text-xs text-fg-muted">{formatBytes(size)}</span>
-      <Button variant="danger-ghost" size="icon-xs" type="button" disabled={disabled} onClick={onRemove}
-        aria-label={`Remove ${name}`}>
-        <X className="h-3.5 w-3.5" />
-      </Button>
+      <IconButton variant="danger-ghost" size="icon-xs" type="button" disabled={disabled} onClick={onRemove}
+        label={`Remove ${name}`}
+        icon={<X className="h-3.5 w-3.5" />} />
     </div>
   )
 

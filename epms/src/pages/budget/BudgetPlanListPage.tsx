@@ -1,9 +1,9 @@
 import { useState, useMemo, useId } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Plus, Save, Trash2 } from 'lucide-react'
+import { Plus, Save } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge, statusLabel } from '@/components/ui/badge'
-import { PageTitle, PageDescription, Checkbox, Modal, Select, SortTh, TBody, THead, Table, TableMessage, TableScroll, Td, Textarea, Th, Tr, useSortableRows, Badge, Card } from '@uniops/shell'
+import { RowAction, PageTitle, PageDescription, Checkbox, Modal, Select, SortTh, TBody, THead, Table, TableMessage, TableScroll, Td, Textarea, Th, Tr, useSortableRows, Badge, Card } from '@uniops/shell'
 import { cn, formatDate, todayISO } from '@/lib/utils'
 import { usePlans, useCreatePlan, useDeletePlan, useAvailableFiscalYears } from '@/hooks/useBudget'
 import { useCostCenters } from '@/hooks/useCostCenters'
@@ -199,23 +199,17 @@ export default function BudgetPlanListPage() {
                     <Td pin="end" className={cn('text-right', isSuperseded && 'bg-surface-subtle group-hover:bg-surface-sunken')}>
                       <div className="flex items-center justify-end gap-3">
                         {p.status === 'draft' && canCreate && (
-                          <Button variant="danger-ghost" size="icon-xs"
+                          <RowAction action="delete"
                             type="button"
                             onClick={(e) => handleDelete(
                               e, p.id,
                               `${cc?.code ?? p.cost_center_id} · FY ${p.fiscal_year} · v${p.version}`,
                             )}
-                            disabled={deleteMut.isPending}
-                           
-                            title="Delete draft"
-                            aria-label="Delete draft plan"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
+                            disabled={deleteMut.isPending}>
+                            Delete
+                          </RowAction>
                         )}
-                        <Link to={`/budget/plans/${p.id}`} className="text-primary-600 hover:underline text-xs">
-                          Open →
-                        </Link>
+                        <RowAction as={Link} action="view" to={`/budget/plans/${p.id}`}>View</RowAction>
                       </div>
                     </Td>
                   </Tr>

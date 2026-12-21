@@ -19,10 +19,9 @@ import {
   Users,
   Repeat,
   AlertCircle,
-  Pencil,
   X as XIcon,
 } from 'lucide-react'
-import { PageTitle, Button, LoadingState, Modal, Pagination, SortTh, TableMessage, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, type Sort, useSort, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { RowAction, PageTitle, Button, IconButton, LoadingState, Modal, Pagination, SortTh, TableMessage, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, type Sort, useSort, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { formatDate, formatTime } from '@/lib/utils'
 import { useMyBookingsPaged, useCancelBooking } from '@/services/api'
 import type { BookingOut } from '@/lib/types'
@@ -188,24 +187,14 @@ function BookingRow({ booking, showActions, onEdit, onCancel }: RowProps) {
         {showActions && (
           <TableActions align="end" className="gap-1.5">
             {/* Edit — enabled for all bookings including series members (series mode handled in edit page) */}
-            <Button variant="outline" size="xs"
+            <RowAction action="edit"
               type="button"
               onClick={() => onEdit(booking)}
-              title={isSeries ? 'Edit entire series' : 'Edit booking'}
-             
-            >
-              <Pencil className="h-3 w-3" />
+              title={isSeries ? 'Edit entire series' : 'Edit booking'}>
               Edit
-            </Button>
+            </RowAction>
             {/* Cancel */}
-            <Button variant="danger-outline" size="xs"
-              type="button"
-              onClick={() => onCancel(booking)}
-             
-            >
-              <XIcon className="h-3 w-3" />
-              Cancel
-            </Button>
+            <RowAction action="cancel" type="button" onClick={() => onCancel(booking)}>Cancel</RowAction>
           </TableActions>
         )}
       </Td>
@@ -301,13 +290,12 @@ export default function MyBookingsPage() {
         {successNote && (
           <div className="flex items-center justify-between rounded-md border border-success-line bg-success-soft px-4 py-3 text-sm text-success-fg">
             <span>{successNote}</span>
-            <Button aria-label="Dismiss" variant="subtle" size="icon-xs"
+            <IconButton label="Dismiss" variant="subtle" size="icon-xs"
               type="button"
               onClick={() => setSuccessNote(null)}
               className="ml-3"
-            >
-              <XIcon className="h-4 w-4" />
-            </Button>
+              icon={<XIcon className="h-4 w-4" />}
+            />
           </div>
         )}
 
@@ -318,13 +306,12 @@ export default function MyBookingsPage() {
               <AlertCircle className="h-4 w-4 shrink-0" />
               <span>{cancelError}</span>
             </div>
-            <Button aria-label="Dismiss" variant="subtle" size="icon-xs"
+            <IconButton label="Dismiss" variant="subtle" size="icon-xs"
               type="button"
               onClick={() => setCancelError(null)}
               className="ml-3 text-danger-fg hover:bg-danger-soft"
-            >
-              <XIcon className="h-4 w-4" />
-            </Button>
+              icon={<XIcon className="h-4 w-4" />}
+            />
           </div>
         )}
 

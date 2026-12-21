@@ -17,12 +17,10 @@ import {
   AlertCircle,
   Plus,
   Upload,
-  Pencil,
-  ShieldAlert,
   X as XIcon,
   CheckCircle2,
 } from 'lucide-react'
-import { PageTitle, SortTh, useSortableRows, Input, LoadingState, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Button, Modal, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { RowAction, PageTitle, SortTh, useSortableRows, Input, LoadingState, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Button, IconButton, Modal, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 import {
   useAdminRoomList,
@@ -253,9 +251,7 @@ export default function RoomsAdminPage() {
               <CheckCircle2 className="h-4 w-4" />
               {successNote}
             </div>
-            <Button variant="subtle" size="icon-xs" aria-label="Clear" type="button" onClick={() => setSuccessNote(null)}>
-              <XIcon className="h-4 w-4 text-success-fg" />
-            </Button>
+            <IconButton variant="subtle" size="icon-xs" label="Clear" type="button" onClick={() => setSuccessNote(null)} icon={<XIcon className="h-4 w-4 text-success-fg" />} />
           </div>
         )}
 
@@ -348,22 +344,8 @@ export default function RoomsAdminPage() {
                       </Td>
                       <Td pin="end" className={cn(tdCls, 'group-hover:bg-surface-subtle')}>
                         <TableActions align="end" className="gap-1.5">
-                          <Button variant="outline" size="xs"
-                            type="button"
-                            onClick={() => setFormTarget(room)}
-                           
-                          >
-                            <Pencil className="h-3 w-3" />
-                            Edit
-                          </Button>
-                          <Button variant="warning-outline" size="xs"
-                            type="button"
-                            onClick={() => setStatusTarget(room)}
-                           
-                          >
-                            <ShieldAlert className="h-3 w-3" />
-                            Status
-                          </Button>
+                          <RowAction action="edit" type="button" onClick={() => setFormTarget(room)}>Edit</RowAction>
+                          <RowAction action="status" type="button" onClick={() => setStatusTarget(room)}>Status</RowAction>
                         </TableActions>
                       </Td>
                     </Tr>

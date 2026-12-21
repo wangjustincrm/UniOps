@@ -305,7 +305,7 @@ function PermissionMatrixTab() {
                       i === group.perms.length - 1 && 'border-b-0',
                     )}
                   >
-                    <Td className="sticky left-0 whitespace-nowrap bg-surface text-fg-secondary">
+                    <Td className="sticky left-0 z-[1] whitespace-nowrap bg-surface text-fg-secondary">
                       {/* permission_defs labels are worded from the key ("View Pr"); the
                           short forms are capitalised for display only, data unchanged (ISS-0307). */}
                       {acronymCase(perm.label)}

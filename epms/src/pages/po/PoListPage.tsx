@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Search, Plus, ExternalLink, RefreshCw, Package } from 'lucide-react'
-import { PageTitle, ActionMessage, SortTh, sortParams, useSort, Select, TBody, THead, Table, Td, Th, Tr, Badge } from '@uniops/shell'
+import { RowAction, PageTitle, ActionMessage, SortTh, sortParams, useSort, Select, TBody, THead, Table, Td, Th, Tr, Badge } from '@uniops/shell'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -298,9 +298,7 @@ export default function PoListPage() {
                   </Td>
                   <Td className="text-xs text-fg-muted whitespace-nowrap">{formatDate(po.expected_delivery ?? '')}</Td>
                   <Td pin="end" className="group-hover:bg-primary-50">
-                    <Link to={`/po/${po.id}`}>
-                      <Button variant="ghost" size="sm">View</Button>
-                    </Link>
+                    <RowAction as={Link} action="view" to={`/po/${po.id}`}>View</RowAction>
                   </Td>
                 </Tr>
               ))}

@@ -23,7 +23,7 @@ import { cn, currentMonthISO, formatAmount } from '@/lib/utils'
 import { UnallocatedLinesModal } from './UnallocatedLinesModal'
 import { JvDetailModal } from './JvDetailModal'
 
-import { Button, Checkbox, MenuItem, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Badge, Card, LoadingState, Spinner } from '@uniops/shell'
+import { Button, IconButton, Checkbox, MenuItem, Select, TBody, TFoot, THead, Table, Td, Th, Tr, Badge, Card, LoadingState, Spinner } from '@uniops/shell'
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
                 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -412,11 +412,10 @@ function Row({ node, isOpen, onToggle, tab, months, scope, onScopeChange }: {
             {/* The chevron expands in place; the label drives the composition
                 below. Two separate targets, because "show me the cost centres"
                 and "show me what this is made of" are different questions. */}
-            <Button variant="subtle" size="icon-xs" onClick={onToggle} aria-label="Expand rows"
-                    className="shrink-0">
-              <ChevronRight className={cn('h-3.5 w-3.5 text-fg-muted transition-transform',
-                isOpen && 'rotate-90')} />
-            </Button>
+            <IconButton variant="subtle" size="icon-xs" onClick={onToggle} label="Expand rows"
+                    className="shrink-0"
+                    icon={<ChevronRight className={cn('h-3.5 w-3.5 text-fg-muted transition-transform',
+                isOpen && 'rotate-90')} />} />
             <Button variant="link" size="xs" onClick={() => onScopeChange({ kind, key: node.code, label: node.label })}
                     className="h-auto text-left text-sm text-fg hover:text-accent-fg">
               <span className="font-medium text-fg">{node.label}</span>

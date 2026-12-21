@@ -10,7 +10,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, Percent, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn, formatAmount } from '@/lib/utils'
-import { Checkbox, Input, Select, Card, LoadingState } from '@uniops/shell'
+import { IconButton, Checkbox, Input, Select, Card, LoadingState } from '@uniops/shell'
 import {
   getTaxCodes, getTaxLines, saveTaxLines, type TaxLine,
 } from '@/services/invoiceTax'
@@ -171,10 +171,8 @@ export function InvoiceTaxSection({ invoiceId, currency, pretaxAmount, headerTax
                   ITC recoverable
                 </label>
                 {editable && (
-                  <Button variant="danger-ghost" size="icon-xs" onClick={() => removeRow(i)} aria-label="Remove tax line"
-                         >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+                  <IconButton variant="danger-ghost" size="icon-xs" onClick={() => removeRow(i)} label="Remove tax line" icon={<Trash2 className="h-4 w-4" />}
+                         />
                 )}
               </div>
             ))}

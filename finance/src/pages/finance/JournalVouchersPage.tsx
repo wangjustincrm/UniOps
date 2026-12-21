@@ -8,7 +8,7 @@ import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, DatabaseZap, Search, Send, SlidersHorizontal, X } from 'lucide-react'
-import { ActionMessage, SortTh, sortParams, useSort, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, ClampText, TableScroll, LoadingState, Pagination } from '@uniops/shell'
+import { ActionMessage, SortTh, sortParams, useSort, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, IconButton, Badge, ClampText, TableScroll, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn, currentMonthISO, formatAmount, formatDate } from '@/lib/utils'
@@ -227,7 +227,7 @@ export default function JournalVouchersPage() {
           <form role="search" className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); setQ(qInput.trim()); resetPage() }}>
             <Input value={qInput} onChange={(e) => setQInput(e.target.value)}
                    placeholder="Voucher no. / summary…" className="w-56" />
-            <Button variant="secondary" size="md" type="submit"><Search className="h-4 w-4" /></Button>
+            <IconButton variant="secondary" size="md" type="submit" label="Search" icon={<Search className="h-4 w-4" />} />
           </form>
           <Button variant="secondary" size="md" type="button" onClick={() => setShowAdvanced((v) => !v)}
                   className={cn(advCount > 0 && 'border-primary-600 text-primary-700')}>
