@@ -58,8 +58,8 @@ export interface NotificationClient {
   rules: ResourceClient<NotificationRule, NotificationRuleForm, NotificationRuleForm>
   history: ListResource<NotificationRow>
   options: () => Promise<NotificationOptions>
-  /** The active people with an e-mail address, by name (needs notifications.rules.manage). */
-  people: () => Promise<{ user_id: string; name: string }[]>
+  /** The active people with an e-mail address whose name contains `q`, the first 50 (needs notifications.rules.manage). */
+  people: (q: string) => Promise<{ user_id: string; name: string }[]>
   /** The rule's mail with sample values, to the person asking only. */
   test: (id: number) => Promise<void>
 }
@@ -79,7 +79,7 @@ export function createNotificationClient(http: HttpClient, rulesPath = '/notific
     rules: { ...raw, create: (data) => raw.create(payload(data)), update: (id, data, version) => raw.update(id, payload(data), version) },
     history: { basePath: history.basePath, meta: history.meta, list: history.list, count: history.count },
     options: () => http.get<NotificationOptions>(`${rulesPath}/options`),
-    people: () => http.get<{ user_id: string; name: string }[]>(`${rulesPath}/people`),
+    people: (q) => http.get<{ user_id: string; name: string }[]>(`${rulesPath}/people?q=${encodeURIComponent(q)}`),
     test: (id) => http.post<void>(`${rulesPath}/${id}/test`),
   }
 }

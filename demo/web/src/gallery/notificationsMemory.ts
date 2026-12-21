@@ -36,6 +36,9 @@ let rules: NotificationRule[] = [
     recipients: who({ users: ['u-dana'], roles: ['1'] }), active: true, version: 3, last_test_at: null, last_test_status: null, last_test_detail: null }),
 ]
 const history: NotificationRow[] = [
+  { id: 4, at: '2026-12-18T16:05:00Z', event: 'contact.deactivated', event_label: 'Contact deactivated', rule_name: 'Tell the owner', record_type: 'contacts.contact', record_id: null,
+    subject: 'Contact deactivated: 480 more', people: 'Dana Clarke', external: null, test: false, outcome: 'SENT',
+    detail: 'Stands for 480 more records: a rule sends at most 20 mails of their own for one change', attempts: 1, sent_at: '2026-12-18T16:05:02Z' },
   { id: 3, at: '2026-12-18T15:20:00Z', event: 'import.failed', event_label: 'Import failed', rule_name: 'Failed imports', record_type: 'imports.run', record_id: '12',
     subject: 'Import failed: contacts.csv', people: 'Dana Clarke, Lee Martin', external: 'p•••@partner.example', test: false, outcome: 'FAILED', detail: 'The mail server did not answer (3 tries)', attempts: 3, sent_at: null },
   { id: 2, at: '2026-12-18T15:02:00Z', event: 'contact.deactivated', event_label: 'Contact deactivated', rule_name: 'Tell the owner', record_type: 'contacts.contact', record_id: null,
@@ -76,6 +79,6 @@ export const galleryNotifications = {
   history: { basePath: '/gallery/notifications', meta: async () => META, list: async () => { await pause(); return { items: history, total: history.length } },
     count: async () => ({ total: history.length }) },
   options: async () => ({ events: EVENTS, roles: ROLES, channels: ['EMAIL'] }),
-  people: async () => PEOPLE,
+  people: async (q: string) => PEOPLE.filter((p) => p.name.toLowerCase().includes(q.toLowerCase())),
   test: (id: number) => change(id, (r) => ({ ...r, last_test_at: '2026-12-21T17:00:00Z', last_test_status: 'SENT' })).then(() => undefined),
 } as unknown as NotificationClient

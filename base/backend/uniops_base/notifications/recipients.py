@@ -58,17 +58,24 @@ async def holders(session: Any, roles: Iterable[int]) -> set[uuid.UUID]:
     return set((await session.execute(_HOLDERS, {"roles": roles})).scalars()) if roles else set()
 
 
-async def managers_of(session: Any, user_id: uuid.UUID) -> set[uuid.UUID]:
-    """The active managers of the active units this person is in; never the person."""
+async def managers_of(session: Any, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, set[uuid.UUID]]:
+    """Each person's managers: the active managers of the active units they are in; never the person."""
+    ids = sorted(set(ids))
+    if not ids:
+        return {}
     manager, person = User.__table__.alias("manager"), User.__table__.alias("person")
-    return set((await session.execute(
-        select(manager.c.user_id).select_from(OrgUnitMember.__table__)
+    rows = await session.execute(
+        select(person.c.user_id, manager.c.user_id).select_from(OrgUnitMember.__table__)
         .join(person, person.c.id == OrgUnitMember.user_ref)
         .join(OrgUnit, OrgUnit.id == OrgUnitMember.org_unit_ref)
         .join(OrgUnitManager, OrgUnitManager.org_unit_ref == OrgUnit.id)
         .join(manager, manager.c.id == OrgUnitManager.user_ref)
-        .where(person.c.user_id == user_id, OrgUnitMember.revoked_at.is_(None), OrgUnitManager.revoked_at.is_(None),
-               OrgUnit.active, manager.c.active, manager.c.user_id != user_id))).scalars())
+        .where(person.c.user_id.in_(ids), OrgUnitMember.revoked_at.is_(None), OrgUnitManager.revoked_at.is_(None),
+               OrgUnit.active, manager.c.active, manager.c.user_id != person.c.user_id))
+    out: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for who, boss in rows:
+        out.setdefault(who, set()).add(boss)
+    return out
 
 
 def addresses(value: str | None) -> list[str]:

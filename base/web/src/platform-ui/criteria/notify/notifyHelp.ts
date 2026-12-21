@@ -18,7 +18,7 @@ export const NOTIFICATION_HELP: Record<string, HelpEntry> = {
   },
   'notifications.history': {
     title: 'Notification history',
-    body: 'Every message a rule made, and every time a rule had nobody to tell. The outcome says whether the mail server took it, not whether it was read. The text of a message is not kept.',
-    tasks: ['Find what was not sent, and why (the Not sent view)', 'See who was told about a record'],
+    body: 'Every message a rule made, and every time a rule had nobody to tell. The outcome says whether the mail server took it, not whether it was read. One change to many records sends 20 mails for each rule, then one for the rest.',
+    tasks: ['Find what was not sent, and why (the Not sent view)', 'See who was told about a record', 'Read the whole reason (open the row)'],
   },
 }

@@ -45,8 +45,9 @@ export interface CrudPageProps<T extends Row, TCreate, TUpdate> {
   createSchema: z.ZodType<FieldValues, FieldValues>
   updateSchema: z.ZodType<FieldValues, FieldValues>
   fields: FieldSpec[]
-  /** The record's Details form, when it shows fewer fields than New (the rest are on tabs of their own). */
-  editFields?: FieldSpec[]
+  /** The record's Details form, when it shows fewer fields than New (the rest are on tabs of their own);
+   *  a function where a field depends on the record (the names of what it already holds). */
+  editFields?: FieldSpec[] | ((row: T) => FieldSpec[])
   /** Fields that may not change after creation are shown read-only on edit. */
   immutableOnEdit?: string[]
   emptyValues: Record<string, unknown>
@@ -89,6 +90,9 @@ export interface CrudPageProps<T extends Row, TCreate, TUpdate> {
   /** The badge of a record that is off: default "Inactive"; where "active" means something else there, "Disabled". */
   inactiveLabel?: string
 }
+
+const fieldsOfRecord = <T, >(props: { fields: FieldSpec[]; editFields?: FieldSpec[] | ((row: T) => FieldSpec[]) }, row: T): FieldSpec[] =>
+  (typeof props.editFields === 'function' ? props.editFields(row) : props.editFields) ?? props.fields
 
 /** List + create/edit form + deactivate + CSV import with a dry-run preview,
  *  for one config table served by the back end's resource_router — a ListPage
@@ -250,7 +254,7 @@ export function CrudEditForm<T extends Row, TCreate, TUpdate>({ row, props, done
   const meta = useListMeta(props.client).data
   const levels = meta?.field_access
   const withheldSince = useWithheldSince(props.client, row, levels, meta)
-  const fields = withFieldLevels((props.editFields ?? props.fields).map((f) => (props.immutableOnEdit?.includes(f.name) ? { ...f, readOnly: true } : f)), levels)
+  const fields = withFieldLevels(fieldsOfRecord(props, row).map((f) => (props.immutableOnEdit?.includes(f.name) ? { ...f, readOnly: true } : f)), levels)
   return (
     <SchemaForm schema={props.updateSchema} fields={fields} defaultValues={props.toFormValues(row)} version={row.version ?? undefined}
       withheldSince={withheldSince} changesOnly errorMessages={props.errorMessages} fieldLabels={props.fieldLabels} onCancel={done} done="Saved"
@@ -294,7 +298,7 @@ function RecordForm<T extends Row, TCreate, TUpdate>({ row, close, canWrite, pro
   const inTab = useContext(RecordContainerContext) !== null  // its own tab: no Cancel that would close it
   const meta = useListMeta(props.client).data
   const kept = meta?.capabilities?.history
-  const ownFields = (props.editFields ?? props.fields).map((f) => (props.immutableOnEdit?.includes(f.name) ? { ...f, readOnly: true } : f))
+  const ownFields = fieldsOfRecord(props, row).map((f) => (props.immutableOnEdit?.includes(f.name) ? { ...f, readOnly: true } : f))
   const singular = props.singular ?? props.title
   const deactivateLabel = props.deactivateLabel ?? 'Deactivate'
   // What the server says this person may do to this row (its data rules too): read-only with the reason, before any

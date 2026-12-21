@@ -15,6 +15,11 @@ VMS), and it does not copy a weakness.
 - The history keeps people by name and never an internal address; outside addresses are masked for everyone, and the
   rule managers reveal them (the "eye", logged).
 - "That person's managers" are the managers of the units the person is in, not of units above, and never the person.
+- **Many records in one commit** (an import): a rule sends a mail of their own for the first 20 records
+  (`mails_per_commit`), then one closing mail for the rest ("… and 480 more"). The history has **one row** for that mail,
+  saying how many records it stands for and why; a row each would bury the history under the import and repeat one
+  sentence. The queries do not grow with the records (read 1,000 at a time).
+- **A mail does not know field access**: an event's body names no field a role may be denied (events.py).
 
 ## 1. What Sales and VMS have (read from git only)
 

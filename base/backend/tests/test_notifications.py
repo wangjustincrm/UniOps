@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 import pytest
 import pytest_asyncio
@@ -16,6 +16,7 @@ from sqlalchemy.orm import DeclarativeBase
 
 from uniops_base.actors import SYSTEM_ACTOR, Actor
 from uniops_base.app import BaseApp, ModuleDef
+from uniops_base.events import DomainEvent
 from uniops_base.email import FakeEmail, guarded, internal_only
 from uniops_base.guard import GuardedGateway
 from uniops_base.identity.models import OrgUnit, OrgUnitManager, Role, User
@@ -66,6 +67,11 @@ MADE = NotificationEvent(
 ASKED = NotificationEvent(
     key="led.ledger.asked", label="Question asked", happens="someone asks about a ledger", model=Ledger, kind="action",
     variables=(Variable("question", "Question"),), subject="A question", body="{question}")
+
+
+@dataclass(frozen=True, kw_only=True)
+class Later(DomainEvent):
+    """Another handler's work, in a later round of the same commit."""
 
 
 class Switches:
@@ -481,6 +487,141 @@ async def test_a_stopping_server_settles_what_waits_and_an_old_queued_one_reads_
     assert {x["subject"]: x["outcome"] for x in rows if x["subject"] in ("1", "31")} == {"1": "QUEUED",
                                                                                           "31": "UNCONFIRMED"}
     assert r.status_code == 200, r.text
+
+
+# ── many records in one commit ───────────────────────────────────────────────
+async def make(app, n: int, *, owner: str | None = None, commit: bool = True) -> None:
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        uow.session.add_all([Ledger(name=f"L{i:03}", status="open", owner_id=app.users[owner] if owner else None)
+                             for i in range(n)])
+        await uow.session.flush()
+        if commit:
+            await uow.commit()
+    await settle(app)
+
+
+@pytest.mark.parametrize("n, own, more", [(19, 19, 0), (20, 20, 0), (21, 20, 1), (500, 20, 480)])
+async def test_a_rule_sends_twenty_mails_of_their_own_and_one_for_the_rest(app, http, n, own, more):
+    await rule(http, app, event=MADE.key, users=["ray"])
+    await make(app, n)
+    rows = await history(app)
+    assert [m.subject for m in app.mail.sent[:own]] == ["Demo: A ledger was made"] * own
+    assert len(app.mail.sent) == len(rows) == own + bool(more) and {h.status for h in rows} == {"SENT"}
+    assert all(h.record_id and h.detail is None for h in rows[:own])
+    if more:
+        last, row = app.mail.sent[-1], rows[-1]
+        assert last.subject == f"Demo: Ledger made: {more} more" and last.to == ("ray@co.example",)
+        assert last.body_text.startswith(f"… and {more} more: a ledger is made.") and "“Closed”" in last.body_text
+        assert (row.record_id, row.detail) == (None, f"Stands for {more} more record{'s' if more > 1 else ''}: a rule "
+                                                     "sends at most 20 mails of their own for one change")
+
+
+async def test_the_closing_mail_opens_the_list_and_keeps_outsiders_apart(app, http):
+    engine_of(app).mails_per_commit = 1
+    await rule(http, app, users=["ray"], external="lab@out.example")
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        for name in ("Toronto rent", "Ottawa"):
+            (await uow.session.get(Ledger, app.ids[name])).status = "done"
+        await uow.commit()
+    await settle(app)
+    assert to(app) == [("ray@co.example",), ("lab@out.example",)] * 2
+    assert "Open the list in Demo: https://app.example/ledgers\n" in app.mail.sent[2].body_text
+    assert "ray" not in app.mail.sent[3].body_text.lower()
+
+
+async def test_two_rules_on_one_event_have_a_cap_each_and_a_person_is_told_once(app, http):
+    engine_of(app).mails_per_commit = 2
+    await rule(http, app, name="First", event=MADE.key, users=["ray"])
+    await rule(http, app, name="Second", event=MADE.key, users=["ray", "wes"])
+    await rule(http, app, name="Third", event=MADE.key, users=["ray"])
+    await make(app, 5)
+    assert to(app) == [("ray@co.example",), ("wes@co.example",)] * 3
+    assert [m.subject for m in app.mail.sent[4:]] == ["Demo: Ledger made: 3 more"] * 2
+    third = [h for h in await history(app) if h.rule_name == "Third"]
+    assert [h.status for h in third] == ["NO_RECIPIENT"] * 3  # one a record of its own, one for the rest
+    assert third[-1].detail.startswith("Stands for 3 more records") and "already told" in third[-1].detail
+
+
+async def test_many_records_rolled_back_tell_nobody_and_the_next_commit_starts_again(app, http):
+    await rule(http, app, event=MADE.key, users=["ray"])
+    await make(app, 25, commit=False)
+    assert app.mail.sent == [] and await history(app) == []
+    await make(app, 20)
+    await make(app, 1)
+    assert len(app.mail.sent) == 21 and not any("more" in m.subject for m in app.mail.sent)
+
+
+async def test_records_another_handler_writes_later_join_the_same_closing_mail(app, http):
+    """A handler of the same commit makes 3 more: a later round, still one commit and one closing mail."""
+    from uniops_base.events import RecordCreated
+    engine_of(app).mails_per_commit = 2
+    await rule(http, app, event=MADE.key, users=["ray"])
+    done: list[int] = []
+
+    async def also(e, uow) -> None:
+        if e.record_type == "led.ledger" and not done:
+            done.append(1)
+            await asyncio.sleep(0)
+            uow.events.raise_(Later(actor=uow.actor))
+
+    async def later(e, uow) -> None:
+        if len(done) < 3:  # past the round the first ones settle in
+            done.append(1)
+            uow.events.raise_(Later(actor=uow.actor))
+            return
+        uow.session.add_all([Ledger(name=f"X{i}", status="open") for i in range(3)])
+    app.uow_factory.handlers.on(RecordCreated, also)
+    app.uow_factory.handlers.on(Later, later)
+    await make(app, 4)
+    assert [m.subject for m in app.mail.sent] == ["Demo: A ledger was made"] * 2 + ["Demo: Ledger made: 5 more"]
+    rows = await history(app)
+    assert len(rows) == 3 and rows[-1].detail.startswith("Stands for 5 more records") and rows[-1].status == "SENT"
+
+
+async def test_the_queries_do_not_grow_with_the_records(app, http):
+    await rule(http, app, name="Role", event=MADE.key, roles=["reader"])
+    await rule(http, app, name="Owner", event=MADE.key, record=["owner_id", "owner_id:managers"])
+    counted = []
+    for n in (30, 300):
+        seen: list[str] = []
+
+        def hook(conn, cursor, statement, *_):
+            seen.append(statement)
+        sa.event.listen(app.engine.sync_engine, "before_cursor_execute", hook)
+        try:
+            async with app.uow_factory(SYSTEM_ACTOR) as uow:
+                uow.session.add_all([Ledger(name=f"Q{i}", status="open", owner_id=app.users["wes"]) for i in range(n)])
+                await uow.session.flush()
+                seen.clear()
+                await uow.commit()
+                counted.append(len(seen))
+        finally:
+            sa.event.remove(app.engine.sync_engine, "before_cursor_execute", hook)
+        await settle(app)
+    assert counted[0] == counted[1] and 0 < counted[0] < 15, counted
+
+
+async def test_one_broken_record_leaves_the_others_told_and_many_are_counted(app, http):
+    engine_of(app).mails_per_commit = 2
+    await rule(http, app, users=["ray"])
+    names = ("Toronto rent", "Ottawa", "tor%_x")
+    BOOM.update(names[:1])
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        for name in names[:2]:
+            (await uow.session.get(Ledger, app.ids[name])).status = "done"
+        await uow.commit()
+    await settle(app)
+    assert len(app.mail.sent) == 1 and sorted(h.status for h in await history(app)) == ["FAILED", "SENT"]
+    engine_of(app).mails_per_commit = 1
+    BOOM.update(names)
+    for status in ("open", "done"):
+        async with app.uow_factory(SYSTEM_ACTOR) as uow:
+            for name in names:
+                (await uow.session.get(Ledger, app.ids[name])).status = status
+            await uow.commit()
+    await settle(app)
+    assert [h.detail for h in (await history(app))[2:]] == [
+        "The message could not be made (RuntimeError)", "The message could not be made for 2 records (RuntimeError)"]
 
 
 # ── the rules page ───────────────────────────────────────────────────────────

@@ -300,7 +300,7 @@ export function SchemaFields({ form, fields, readOnly, idPrefix = 'sf' }: {
           control = (
             <Controller control={form.control} name={f.name} render={({ field }) => (
               <MultiChoice label={f.label} options={f.options ?? []} values={Array.isArray(field.value) ? field.value : []}
-                onChange={field.onChange} disabled={common.disabled} />
+                onChange={field.onChange} loadOptions={f.loadOptions} placeholder={f.placeholder} disabled={common.disabled} />
             )} />
           )
         } else if (f.type === 'tags') {

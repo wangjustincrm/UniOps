@@ -14,6 +14,9 @@
   `safe_for_subject` (a code, a date, a record's number: never something a person typed); it is refused here, when the
   module loads. Every value loses its line breaks, control characters and text-direction marks; in the HTML part each
   is escaped, and the text part always goes beside it.
+- A mail does not know field access: everyone the rule names reads the same text, whatever their role may see of the
+  record. So a body names NO field a role may be denied or shown masked (a phone number, an e-mail address, an
+  amount): a number and a name, and the link, where the reader's own access decides.
 - `link` is the record's page in the application, `{id}` the record's key: built from the application's own address,
   never from a value.
 """
@@ -185,6 +188,22 @@ def message(event: NotificationEvent, values: Mapping[str, Any]) -> list[str]:
     return [fill(p.strip(), values) for p in re.split(r"\n\s*\n", event.body) if p.strip()]
 
 
+def more_subject(prefix: str, event: NotificationEvent, more: int) -> str:
+    return plain(f"{prefix}{event.label}: {more} more")[:MAX_SUBJECT]
+
+
+def more_line(event: NotificationEvent, more: int) -> str:
+    """For the records past a commit's own mails: how many, and of what."""
+    return f"… and {more} more: {event.happens}."
+
+
+def list_url(public_url: str, event: NotificationEvent) -> str | None:
+    """The list the records are in, where their page is `<list>/{id}`."""
+    if not public_url or event.link is None or not event.link.endswith("/{id}") or event.link == "/{id}":
+        return None
+    return public_url.rstrip("/") + event.link.removesuffix("/{id}")
+
+
 def record_url(public_url: str, event: NotificationEvent, record_id: Any) -> str | None:
     if not public_url or event.link is None:
         return None
@@ -192,4 +211,5 @@ def record_url(public_url: str, event: NotificationEvent, record_id: Any) -> str
 
 
 __all__ = ["ACTION", "CREATED", "MANAGERS", "NOTIFY", "UPDATED", "NotificationEvent", "NotificationRaised", "Variable",
-           "bodies", "fill", "message", "notify", "places", "plain", "record_url", "subject_line"]
+           "bodies", "fill", "list_url", "message", "more_line", "more_subject", "notify", "places", "plain",
+           "record_url", "subject_line"]

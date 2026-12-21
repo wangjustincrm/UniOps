@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
 import { NotificationsPage, PermissionProvider, ViewsProvider, createNotificationClient } from './index'
@@ -12,7 +12,7 @@ const RULE = { id: 1, event: 'c.off', event_label: 'Contact off', offered: true,
   recipients: [{ kind: 'user', id: 'u1', label: 'Dana', active: true }, { kind: 'role', id: '7', label: 'Old role', active: false }],
   sentence: 'When a contact is deactivated, e-mail Dana.', active: true, version: 4, last_test_at: null, last_test_status: null, last_test_detail: null }
 const ROW = { id: 9, at: '2026-12-18T15:20:00Z', event: 'c.off', event_label: 'Contact off', rule_name: 'Tell them', record_type: 'c', record_id: null,
-  subject: 'Contact off: Maple', people: 'Dana', external: null, test: true, outcome: 'UNCONFIRMED', detail: null, attempts: 0, sent_at: null }
+  subject: 'Contact off: Maple', people: 'Dana', external: null, test: true, outcome: 'UNCONFIRMED', detail: 'Stands for 480 more records: a rule sends at most 20 mails of their own for one change', attempts: 0, sent_at: null }
 const OPTIONS = { channels: ['EMAIL'], roles: [{ id: 3, label: 'Security' }], events: [
   { key: 'c.off', label: 'Contact off', kind: 'Contacts', happens: 'a contact is deactivated', record: [{ kind: 'record', id: 'owner_id', label: 'Owner', active: true }] },
   { key: 'i.bad', label: 'Import failed', kind: 'Imports', happens: 'an import fails', record: [] }] }
@@ -21,7 +21,8 @@ function show(granted: string[] = [MANAGE], props: { rules?: boolean; history?: 
   const get = vi.fn(async (url: string) => {
     if (url.includes('/meta')) return META
     if (url.endsWith('/options')) return OPTIONS
-    if (url.endsWith('/people')) return [{ user_id: 'u1', name: 'Dana' }]
+    if (url.includes('/people?q=')) return [{ user_id: 'u9', name: 'Zoe' }]
+    if (url.endsWith('/allowed')) return { write: { allowed: true }, remove: { allowed: true } }
     if (url.startsWith('/notifications')) return { items: [ROW], total: 1 }
     return { items: [RULE], total: 1 }
   })
@@ -70,14 +71,41 @@ describe('NotificationsPage', () => {
     await waitFor(() => expect(post.mock.calls.map((c) => c[0])).toEqual(['/notification-rules/1/test']))
   })
 
-  it('a reader has no New and no test, and does not ask for the people; a manager does', async () => {
+  it('a reader has no New and no test; a manager\'s people are searched on the server as they type', async () => {
     const reader = show([])
     await screen.findByText(RULE.sentence)
     expect(screen.queryByRole('button', { name: 'Send me a test' })).toBeNull()
     expect(screen.queryByRole('button', { name: /^New/ })).toBeNull()
-    expect(reader.get.mock.calls.some(([u]) => String(u).endsWith('/people'))).toBe(false)
-    const manager = show([MANAGE])
-    await waitFor(() => expect(manager.get.mock.calls.some(([u]) => String(u).endsWith('/people'))).toBe(true))
+    expect(reader.get.mock.calls.some(([u]) => String(u).includes('/people'))).toBe(false)
+    cleanup()
+    const { get } = show([MANAGE])
+    fireEvent.click(await screen.findByRole('button', { name: /^New/ }))
+    const form = await screen.findByRole('dialog')
+    await chooseOption(within(form).getByLabelText(/^When/), 'Import failed')
+    expect(within(form).queryByText(/Hidden addresses/)).toBeNull()
+    const people = within(form).getByRole('combobox', { name: 'People' })
+    fireEvent.change(people, { target: { value: 'zo & e' } })
+    fireEvent.click(await screen.findByRole('option', { name: 'Zoe' }))
+    expect(get.mock.calls.map(([u]) => u)).toContain('/notification-rules/people?q=zo%20%26%20e')
+    expect(within(form).getByText('When an import fails, e-mail Zoe.')).toBeInTheDocument()
+    expect(within(form).getByRole('button', { name: 'Remove Zoe' })).toBeInTheDocument()
+  })
+
+  it('a rule\'s own form names whom it already has, retired ones too, and says what a hidden address does', async () => {
+    show()
+    fireEvent.click(await screen.findByText('Tell them'))
+    const form = await screen.findByRole('dialog')
+    expect(await within(form).findByRole('button', { name: 'Remove Dana' })).toBeInTheDocument()
+    expect(within(form).getByRole('button', { name: 'Remove Old role (inactive)' })).toBeInTheDocument()
+    expect(within(form).getByText('Hidden addresses (p•••@x.example) stay as they are unless you change them.')).toBeInTheDocument()
+  })
+
+  it('a message opens in full: why it was not sent, whole', async () => {
+    show([], { rules: false })
+    fireEvent.click(await screen.findByText('Contact off: Maple'))
+    const sheet = await screen.findByRole('dialog')
+    expect(within(sheet).getByText(ROW.detail)).toBeInTheDocument()
+    expect(within(sheet).getByText('Not confirmed')).toBeInTheDocument()
   })
 
   it('shows only the tabs it is given', async () => {

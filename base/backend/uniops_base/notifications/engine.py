@@ -1,10 +1,15 @@
-"""From an event to its mails (design §3.1-§3.4). Inside the transaction, just before COMMIT: the event's active rules
-are read, their people found and the messages written to the history as QUEUED. After the commit held
+"""From an event to its mails (design §3.1-§3.4). Inside the transaction, just before COMMIT: what happened is taken
+together, event by event (so the number of queries does not grow with the records), the event's active rules are read,
+their people found and the messages written to the history as QUEUED. After the commit held
 (`uow.on_committed`; a rolled-back change tells nobody) one background task sends them and writes each one's outcome.
 
 - Two messages at most per rule: the company's own addresses together (`send_internal`), any other address in a mail of
   its own (`send_external`), so an outsider never reads the staff's addresses and the external switch stops only that
   one. A person several rules of one event name is told once, by the first of them.
+- One commit may touch thousands of records (an import). A rule sends mails of their own for the first `mails_per_commit`
+  of them; the rest are told together in ONE closing mail ("and 480 more"), to everyone they concern. The history has
+  one row for it, whose `detail` says how many records it stands for and why: one row a record would bury the history
+  under the import, and say the same sentence each time. What could not be made is counted the same way.
 - A mail the server did not take is tried again, 3 times in all; once it took it, never. The guard's refusal is
   SUPPRESSED. There is no outbox table behind this: a server that stops while a mail waits does not send it later,
   and the history then says UNCONFIRMED (models.py).
@@ -19,7 +24,7 @@ import asyncio
 import logging
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from sqlalchemy import select, update
@@ -28,28 +33,48 @@ from uniops_base.actors import SYSTEM_ACTOR
 from uniops_base.clock import clock
 from uniops_base.data_filter import integrity
 from uniops_base.email import ExternalEmail, is_internal
-from uniops_base.events import RecordCreated, RecordUpdated
+from uniops_base.events import DomainEvent, RecordCreated, RecordUpdated
 from uniops_base.guard import Suppressed
 from uniops_base.jobs import Background
 from uniops_base.notifications.events import (
-    CREATED, MANAGERS, UPDATED, NotificationEvent, NotificationRaised, bodies, message, record_url, subject_line,
+    CREATED, MANAGERS, UPDATED, NotificationEvent, NotificationRaised, bodies, list_url, message, more_line, more_subject,
+    record_url, subject_line,
 )
 from uniops_base.notifications.models import EMAIL, FAILED, NO_RECIPIENT, QUEUED, SENT, SUPPRESSED
-from uniops_base.notifications.recipients import addresses, holders, managers_of, people
+from uniops_base.notifications.recipients import Person, addresses, holders, managers_of, people
 from uniops_base.outbox import AcceptedThenFailed, NotAccepted
 from uniops_base.uow import Savepoint, on_committed
 
 log = logging.getLogger(__name__)
 BACKOFF_SECONDS = (60, 300)  # between the tries of a mail the server did not take
+MAILS_PER_COMMIT = 20  # a rule's own mails for one commit; the records past it share one
+_BATCH = 1000  # records read at once
 _UNIT = "_notifications"  # session.info: the transaction's _Unit
 
 
 @dataclass
 class _Message:
-    row_id: int
+    row: Any  # its history row, while the transaction is open
     mail: ExternalEmail
     internal: bool
+    note: str | None = None  # kept in the history beside how it ended
     tries: int = 0
+    row_id: int = 0  # once flushed
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Settle(DomainEvent):
+    """Everything raised in this round is collected: apply it together."""
+
+
+@dataclass
+class _Tally:
+    """What one rule did in this commit."""
+    records: int = 0
+    more: int = 0  # past the cap
+    to: dict[str, tuple[str | None, str]] = field(default_factory=dict)  # whom the closing mail tells
+    closing: dict[bool, _Message] = field(default_factory=dict)  # by "internal"
+    nobody: Any = None  # the history row that says the closing mail had nobody to tell
 
 
 @dataclass
@@ -57,13 +82,20 @@ class _Unit:
     """What one transaction has read and raised."""
     transaction: Any
     rules: dict[str, list[Any]] = field(default_factory=dict)
+    named: dict[int, set[uuid.UUID]] = field(default_factory=dict)  # a rule's users and role holders
+    waiting: list[tuple[NotificationEvent, str, Any, Mapping[str, Any] | None]] = field(default_factory=list)
+    settling: bool = False
     seen: set[tuple[str, str]] = field(default_factory=set)  # one record written twice is one event
+    tallies: dict[int, _Tally] = field(default_factory=dict)
 
 
 class Notifications:
     def __init__(self, app: Any, *, rule_model: type, record_model: type, email: Any,
                  internal_domains: Callable[[], frozenset[str]], public_url: str, title: str,
-                 backoff: tuple[float, ...] = BACKOFF_SECONDS) -> None:
+                 backoff: tuple[float, ...] = BACKOFF_SECONDS, mails_per_commit: int = MAILS_PER_COMMIT) -> None:
+        if mails_per_commit < 1:
+            raise ValueError("mails_per_commit is at least 1")
+        self.mails_per_commit = mails_per_commit
         self.app, self.rule_model, self.record_model = app, rule_model, record_model
         self.email, self.internal_domains = email, internal_domains
         self.public_url, self.title, self.backoff = public_url, title, backoff
@@ -79,6 +111,7 @@ class Notifications:
         handlers.on(RecordCreated, self._written)
         handlers.on(RecordUpdated, self._written)
         handlers.on(NotificationRaised, self._raised)
+        handlers.on(_Settle, self._settle)
 
     # ── before the commit ────────────────────────────────────────────────────
     def _unit(self, session: Any) -> _Unit:
@@ -94,97 +127,200 @@ class Notifications:
                 continue
             if on == UPDATED and ev.fields and not set(ev.fields) & set(e.fields):
                 continue
-            await self._apply(uow, ev, e.record_id, None, None)
+            self._wait(uow, ev, e.record_id, None, None)
 
     async def _raised(self, e: NotificationRaised, uow: Any) -> None:
         if self.events.get(e.event.key) is not e.event:
             raise ValueError(f"notification event {e.event.key!r} is declared by no module of this application")
-        await self._apply(uow, e.event, str(getattr(e.record, e.event.record_type.key_field)), e.record, e.values)
+        self._wait(uow, e.event, str(getattr(e.record, e.event.record_type.key_field)), e.record, e.values)
 
-    async def _apply(self, uow: Any, ev: NotificationEvent, record_id: str, record: Any,
-                     values: Mapping[str, Any] | None) -> None:
+    def _wait(self, uow: Any, ev: NotificationEvent, record_id: str, record: Any,
+              values: Mapping[str, Any] | None) -> None:
+        unit = self._unit(uow.session)
+        unit.waiting.append((ev, record_id, record, values))
+        if not unit.settling:  # dispatched in the next round: after every event of this one
+            unit.settling = True
+            uow.events.raise_(_Settle(actor=uow.actor))
+
+    async def _settle(self, _: _Settle, uow: Any) -> None:
+        unit = self._unit(uow.session)
+        waiting, unit.waiting, unit.settling = unit.waiting, [], False
+        by_event: dict[str, dict[Any, tuple[str, Any, Any]]] = {}
+        for n, (ev, record_id, record, values) in enumerate(waiting):
+            # one the base raised counts once a record; one a module raised, each time
+            by_event.setdefault(ev.key, {}).setdefault(record_id if values is None else n, (record_id, record, values))
+        with integrity(uow.session, "who is told of a record does not depend on what its writer may see"):
+            for key, found in by_event.items():
+                items = [x for x in found.values() if x[2] is not None or (key, x[0]) not in unit.seen]
+                for i in range(0, len(items), _BATCH):
+                    await self._apply(uow, unit, self.events[key], items[i:i + _BATCH])
+
+    async def _apply(self, uow: Any, unit: _Unit, ev: NotificationEvent,
+                     items: list[tuple[str, Any, Mapping[str, Any] | None]]) -> None:
         s = uow.session
-        with integrity(s, "who is told of a record does not depend on what its writer may see"):
-            unit = self._unit(s)
-            if ev.key not in unit.rules:
-                m = self.rule_model
-                unit.rules[ev.key] = list((await s.execute(select(m).where(m.event == ev.key, m.active.is_(True))
-                                                           .order_by(m.id))).scalars())
-            if not unit.rules[ev.key] or (values is None and (ev.key, record_id) in unit.seen):
-                return
-            made: list[_Message] = []
-            sp = await Savepoint.begin(uow)
+        if ev.key not in unit.rules:
+            m = self.rule_model
+            unit.rules[ev.key] = list((await s.execute(select(m).where(m.event == ev.key, m.active.is_(True))
+                                                       .order_by(m.id))).scalars())
+        rules = unit.rules[ev.key]
+        if not rules:
+            return
+        before = {r.id: replace(t, to=dict(t.to), closing=dict(t.closing))
+                  for r in rules for t in [unit.tallies.setdefault(r.id, _Tally())]}
+        sp = await Savepoint.begin(uow)
+        try:
+            made = await self._records(s, unit, ev, rules, items)
+            await sp.keep()
+        except Exception as err:  # noqa: BLE001 — a notification never stops the change it is about
+            await sp.undo()
+            unit.tallies.update(before)
+            self._failed(s, ev, items[0][0] if len(items) == 1 else None, len(items), err)
+            await s.flush()
+            return
+        if made:
+            on_committed(s, lambda: self._later(made))
+
+    def _failed(self, s: Any, ev: NotificationEvent, record_id: str | None, records: int, err: Exception) -> None:
+        log.error("notification event %s could not be made for %d record(s): %s", ev.key, records, type(err).__name__)
+        of = f" for {records} records" if records > 1 else ""
+        self._row(s, ev, None, record_id, status=FAILED,
+                  detail=f"The message could not be made{of} ({type(err).__name__})")
+
+    async def _records(self, s: Any, unit: _Unit, ev: NotificationEvent, rules: list[Any],
+                       items: list[tuple[str, Any, Mapping[str, Any] | None]]) -> list[_Message]:
+        """The history rows and the mails of these records: the first of each rule one by one, the rest together."""
+        loaded = await self._load(s, ev, [i for i, record, _ in items if record is None])
+        live: list[tuple[str, Any, Mapping[str, Any] | None]] = []
+        broken: list[tuple[str, Exception]] = []
+        for record_id, record, values in items:
             try:
                 if record is None:
-                    record = await self._load(s, ev, record_id)
+                    record = loaded[record_id]
                     if ev.when is not None and not ev.when(record):
-                        await sp.keep()
-                        return
-                    values = ev.check_values(ev.values(record))
-                told: set[str] = set()
-                for rule in unit.rules[ev.key]:
-                    made += await self._rule(s, ev, rule, record, record_id, values, told)
-                await sp.keep()
-            except Exception as err:  # noqa: BLE001 — a notification never stops the change it is about
-                await sp.undo()
-                made = []
-                log.error("notification event %s could not be made: %s", ev.key, type(err).__name__)
-                self._row(s, ev, None, record_id, status=FAILED,
-                          detail=f"The message could not be made ({type(err).__name__})")
-                await s.flush()
-            unit.seen.add((ev.key, record_id))
-            if made:
-                on_committed(s, lambda: self._later(made))
+                        continue
+                    # the text is needed only while some rule still sends this record a mail of its own
+                    if any(unit.tallies[r.id].records < self.mails_per_commit for r in rules):
+                        values = ev.check_values(ev.values(record))
+                    unit.seen.add((ev.key, record_id))
+            except Exception as err:  # noqa: BLE001 — this record's alone: the others are still told
+                broken.append((record_id, err))
+                unit.seen.add((ev.key, record_id))
+                continue
+            live.append((record_id, record, values))
+            for r in rules:
+                unit.tallies[r.id].records += 1
+        reached = await self._reached(s, unit, ev, rules, [record for _, record, _ in live])
+        rows: list[tuple[Any, _Message]] = []
+        first = {r.id: unit.tallies[r.id].records - len(live) for r in rules}
+        for n, (record_id, _, values) in enumerate(live):
+            told: set[str] = set()
+            for rule in rules:
+                found = {p.email.lower(): (p.name, p.email) for p in reached[rule.id][n] if p.email}
+                found |= {a.lower(): (None, a) for a in addresses(rule.external) if a.lower() not in found}
+                new = {k: v for k, v in found.items() if k not in told}
+                told |= set(new)
+                if first[rule.id] + n >= self.mails_per_commit:
+                    tally = unit.tallies[rule.id]
+                    tally.more += 1
+                    tally.to |= new
+                elif new:
+                    rows += self._write(s, ev, rule, record_id, new, subject_line(f"{self.title}: ", ev, values),
+                                        message(ev, values), f"You were told by the notification rule “{rule.name}”.",
+                                        url=record_url(self.public_url, ev, record_id))
+                else:
+                    self._row(s, ev, rule, record_id, status=NO_RECIPIENT,
+                              detail="Everyone was already told by another rule"
+                              if found else "Nobody to tell: no active person with an e-mail address")
+        for rule in rules:
+            if unit.tallies[rule.id].more:
+                rows += self._close(s, ev, rule, unit.tallies[rule.id])
+        for record_id, err in broken[:self.mails_per_commit]:
+            self._failed(s, ev, record_id, 1, err)
+        if rest := broken[self.mails_per_commit:]:
+            self._failed(s, ev, None, len(rest), rest[0][1])
+        await s.flush()
+        for row, m in rows:
+            m.row_id = row.id
+        return [m for _, m in rows]
+
+    def _close(self, s: Any, ev: NotificationEvent, rule: Any, tally: _Tally) -> list[tuple[Any, _Message]]:
+        """The one mail for the records past the cap. Records that come later in the same commit (another handler wrote
+        them) join it: its row and its mail are written again, never a second one."""
+        many = f"{tally.more} more record{'s' if tally.more > 1 else ''}"
+        why = f"Stands for {many}: a rule sends at most {self.mails_per_commit} mails of their own for one change"
+        if not tally.to:
+            if tally.nobody is None:
+                tally.nobody = self._row(s, ev, rule, None, status=NO_RECIPIENT)
+            tally.nobody.detail = f"{why}. Nobody to tell, or everyone was already told by another rule"
+            return []
+        made = self._write(s, ev, rule, None, tally.to, more_subject(f"{self.title}: ", ev, tally.more),
+                           [more_line(ev, tally.more), f"To keep your mailbox usable, one change sends at most "
+                            f"{self.mails_per_commit} mails of their own for each rule: these records share this one."],
+                           f"You were told by the notification rule “{rule.name}”.",
+                           url=list_url(self.public_url, ev), link=f"Open the list in {self.title}", note=why)
+        new = []
+        for row, m in made:
+            if (old := tally.closing.get(m.internal)) is None:
+                tally.closing[m.internal] = m
+                new.append((row, m))
+            else:  # the first one's row, with what is true now
+                s.expunge(row)
+                old.mail, old.note = m.mail, m.note
+                old.row.subject, old.row.people, old.row.external, old.row.detail = (row.subject, row.people,
+                                                                                    row.external, row.detail)
+        return new
 
     @staticmethod
-    async def _load(s: Any, ev: NotificationEvent, record_id: str) -> Any:
+    async def _load(s: Any, ev: NotificationEvent, record_ids: list[str]) -> dict[str, Any]:
+        if not record_ids:
+            return {}
         rt = ev.record_type
-        key = {"int": int, "uuid": uuid.UUID, "str": str}[rt.id_type](record_id)
-        return (await s.execute(select(rt.model).where(getattr(rt.model, rt.key_field) == key))).scalar_one()
+        key, column = {"int": int, "uuid": uuid.UUID, "str": str}[rt.id_type], getattr(rt.model, rt.key_field)
+        rows = await s.execute(select(rt.model).where(column.in_([key(i) for i in record_ids])))
+        return {str(getattr(r, rt.key_field)): r for r in rows.scalars()}
 
-    async def _rule(self, s: Any, ev: NotificationEvent, rule: Any, record: Any, record_id: str,
-                    values: Mapping[str, Any], told: set[str]) -> list[_Message]:
-        found = await self.reached(s, ev, rule, record)
-        outside = addresses(rule.external)
-        names = {p.email.lower(): (p.name, p.email) for p in found if p.email}
-        names |= {a.lower(): (None, a) for a in outside if a.lower() not in names}
-        new = {k: v for k, v in names.items() if k not in told}
-        if not new:
-            self._row(s, ev, rule, record_id, status=NO_RECIPIENT, detail="Everyone was already told by another rule"
-                      if names else "Nobody to tell: no active person with an e-mail address")
-            return []
-        told |= set(new)
-        return await self._write(s, ev, rule, record_id, new, subject_line(f"{self.title}: ", ev, values),
-                                 message(ev, values), f"You were told by the notification rule “{rule.name}”.")
-
-    async def reached(self, s: Any, ev: NotificationEvent, rule: Any, record: Any) -> list[Any]:
-        """The active people a rule tells about this record, by name."""
-        r = rule.recipients or {}
-        ids = {uuid.UUID(u) for u in r.get("users", [])} | await holders(s, r.get("roles", []))
+    async def _reached(self, s: Any, unit: _Unit, ev: NotificationEvent, rules: list[Any],
+                       records: list[Any]) -> dict[int, list[list[Person]]]:
+        """For each rule, the active people it tells about each of these records, by name."""
         offered = ev.people()
-        for source in r.get("record", []):
-            who = getattr(record, source.removesuffix(MANAGERS)) if source in offered else None
-            if who is not None:
-                ids |= await managers_of(s, who) if source.endswith(MANAGERS) else {who}
-        return sorted((p for p in (await people(s, ids)).values() if p.active), key=lambda p: (p.name, p.user_id))
+        sources = {r.id: [x for x in (r.recipients or {}).get("record", []) if x in offered] for r in rules}
+        for r in rules:
+            if r.id not in unit.named:
+                who = r.recipients or {}
+                unit.named[r.id] = ({uuid.UUID(u) for u in who.get("users", [])}
+                                    | await holders(s, who.get("roles", [])))
+        of = {x: [getattr(record, x.removesuffix(MANAGERS)) for record in records]
+              for x in {x for found in sources.values() for x in found}}
+        managers = await managers_of(s, {i for x, ids in of.items() if x.endswith(MANAGERS) for i in ids if i})
 
-    async def _write(self, s: Any, ev: NotificationEvent, rule: Any, record_id: str | None,
-                     to: Mapping[str, tuple[str | None, str]], subject: str, paragraphs: list[str], footer: str, *,
-                     test: bool = False) -> list[_Message]:
-        """The history rows of one rule's mails, and the mails: the company's addresses in one, the others in one."""
-        url = record_url(self.public_url, ev, record_id) if record_id is not None else None
-        text, html = bodies(paragraphs, url, f"Open in {self.title}", footer)
+        def ids(rule: Any, n: int) -> set[uuid.UUID]:
+            out = set(unit.named[rule.id])
+            for x in sources[rule.id]:
+                if (who := of[x][n]) is not None:
+                    out |= managers.get(who, set()) if x.endswith(MANAGERS) else {who}
+            return out
+        found = {r.id: [ids(r, n) for n in range(len(records))] for r in rules}
+        known = await people(s, {i for each in found.values() for x in each for i in x})
+        return {k: [sorted((known[i] for i in x if i in known and known[i].active), key=lambda p: (p.name, p.user_id))
+                    for x in each] for k, each in found.items()}
+
+    def _write(self, s: Any, ev: NotificationEvent, rule: Any, record_id: str | None,
+               to: Mapping[str, tuple[str | None, str]], subject: str, paragraphs: list[str], footer: str, *,
+               url: str | None = None, link: str | None = None, note: str | None = None,
+               test: bool = False) -> list[tuple[Any, _Message]]:
+        """The history rows of one rule's mails, and the mails: the company's addresses in one, the others in one.
+        The caller flushes, then gives each mail its row's id."""
+        text, html = bodies(paragraphs, url, link or f"Open in {self.title}", footer)
         domains, out = self.internal_domains(), []
         for internal in (True, False):
             part = [v for v in to.values() if is_internal([v[1]], domains) is internal]
             if not part:
                 continue
-            row = self._row(s, ev, rule, record_id, status=QUEUED, subject=subject, test=test,
+            row = self._row(s, ev, rule, record_id, status=QUEUED, subject=subject, test=test, detail=note,
                             people=", ".join(n for n, _ in part if n) or None,
                             external=", ".join(a for n, a in part if not n) or None)
-            await s.flush()
-            out.append(_Message(row.id, ExternalEmail(to=tuple(a for _, a in part), subject=subject, body_text=text,
-                                                      body_html=html), internal))
+            out.append((row, _Message(row, ExternalEmail(to=tuple(a for _, a in part), subject=subject, body_text=text,
+                                                         body_html=html), internal, note)))
         return out
 
     def _row(self, s: Any, ev: NotificationEvent, rule: Any, record_id: str | None, **values: Any) -> Any:
@@ -195,12 +331,15 @@ class Notifications:
 
     async def test(self, s: Any, ev: NotificationEvent, rule: Any, me: Any) -> None:
         """The rule's mail with sample values, to one person only: whoever asked for it."""
-        made = await self._write(
+        made = self._write(
             s, ev, rule, None, {me.email.lower(): (me.name, me.email)},
             subject_line(f"[Test] {self.title}: ", ev, ev.samples()), message(ev, ev.samples()),
             f"This is a test of the notification rule “{rule.name}”, sent only to you. Nothing happened to any record.",
             test=True)
-        on_committed(s, lambda: self._later(made))
+        await s.flush()
+        for row, m in made:
+            m.row_id = row.id
+        on_committed(s, lambda: self._later([m for _, m in made]))
 
     # ── after the commit ─────────────────────────────────────────────────────
     def _later(self, messages: list[_Message]) -> None:
@@ -249,6 +388,7 @@ class Notifications:
 
     async def _outcome(self, m: _Message, status: str, detail: str | None) -> None:
         r = self.record_model
+        detail = ". ".join(x for x in (m.note, detail) if x) or None
         try:
             async with self.app.uow_factory(SYSTEM_ACTOR) as uow:
                 await uow.session.execute(update(r).where(r.id == m.row_id).values(
@@ -259,4 +399,4 @@ class Notifications:
             log.error("a notification's outcome could not be written: %s", type(e).__name__)
 
 
-__all__ = ["BACKOFF_SECONDS", "Notifications"]
+__all__ = ["BACKOFF_SECONDS", "MAILS_PER_COMMIT", "Notifications"]

@@ -15,7 +15,8 @@ export interface MultiSelectProps {
   onChange: (values: string[]) => void
   /** The field's accessible name. */
   label: string
-  /** Options for what was typed, read as you type (`options` is then not used). */
+  /** Options for what was typed, read as you type (`options` then only name what is already
+   *  chosen). */
   loadOptions?: (query: string) => Promise<MultiOption[]>
   /** What was typed can be a value of its own: it is offered first, as it is. */
   freeText?: boolean
@@ -64,7 +65,12 @@ export function MultiSelect({
   const show = () => { if (!disabled) setOpen(true) }
   const type = (text: string) => { setQuery(text); onDraftChange?.(text) }
   const close = () => { setOpen(false); type(''); setActive(0) }
-  const add = (v: string) => { onChange([...values, v]); type(''); setActive(0) }
+  const [picked, setPicked] = useState<Record<string, string>>({})  // the names of what was chosen from `loadOptions`
+  const add = (v: string) => {
+    const label = pool.find((o) => o.value === v)?.label
+    if (loadOptions && label) setPicked((p) => ({ ...p, [v]: label }))
+    onChange([...values, v]); type(''); setActive(0)
+  }
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); if (open) setActive(Math.min(row + 1, shown.length - 1)); else show() }
     else if (e.key === 'ArrowUp') { e.preventDefault(); if (open) setActive(Math.max(row - 1, 0)); else show() }
@@ -75,7 +81,7 @@ export function MultiSelect({
     } else if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); close() }
     else if (e.key === 'Backspace' && !query && values.length) onChange(values.slice(0, -1))
   }
-  const name = (v: string) => options.find((o) => o.value === v)?.label ?? v
+  const name = (v: string) => options.find((o) => o.value === v)?.label ?? picked[v] ?? v
   return (
     <RP.Root open={open}>
       <RP.Anchor asChild>

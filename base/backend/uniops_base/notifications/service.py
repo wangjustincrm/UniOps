@@ -35,7 +35,7 @@ from uniops_base.views import Preset
 RULES_READ = "notifications.rules.read"
 RULES_MANAGE = "notifications.rules.manage"
 HISTORY_READ = "notifications.history.read"
-MAX_PEOPLE = 500  # the form's picker holds them all; past it, ?q= finds the rest
+MAX_PEOPLE = 50  # the picker's page: it asks again (?q=) as the person types
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 External = Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)]

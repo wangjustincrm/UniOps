@@ -1,18 +1,21 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Send } from 'lucide-react'
 import { z } from 'zod'
 import { CrudPage } from '../../patterns/CrudPage'
 import { ListPage } from '../../patterns/ListPage'
-import { useCan } from '../../patterns/permissions'
+import { RecordSheet } from '../../patterns/RecordSheet'
 import { RefLink } from '../../patterns/RefLink'
 import { RowActions } from '../../patterns/RowActions'
 import type { FieldSpec } from '../../patterns/SchemaForm'
 import { SensitiveValue } from '../../patterns/SensitiveValue'
 import { useLookup } from '../../patterns/useRecord'
+import { Callout } from '../../primitives/Callout'
 import { columnsOf } from '../../primitives/columns'
 import type { ColumnDef } from '../../primitives/DataTable'
+import { DetailList, type DetailItem } from '../../primitives/DetailList'
 import { formatDateTime } from '../../primitives/format'
 import { Icon } from '../../primitives/Icon'
+import { Stack } from '../../primitives/Layout'
 import { Badge } from '../../primitives/shell'
 import { StatusBadge, type StatusStyle } from '../../primitives/StatusBadge'
 import { Tabs } from '../../primitives/Tabs'
@@ -59,65 +62,54 @@ function LastTest({ rule }: { rule: NotificationRule }) {
   )
 }
 
-/** The choices a rule already has, so a person or role that is no longer offered still shows by name. */
-const chosen = (rule: NotificationRule | null, kind: string) => (rule?.recipients ?? []).filter((r) => r.kind === kind)
+interface Choice { value: string; label: string }
+
+/** What a rule already names, so a person or role that is no longer offered still shows by name. */
+const chosen = (rule: NotificationRule | undefined, kind: string): Choice[] => (rule?.recipients ?? []).filter((r) => r.kind === kind)
   .map((r) => ({ value: r.id, label: r.active ? r.label : `${r.label} (inactive)` }))
+const withChosen = (offered: Choice[], own: Choice[]) => [...offered, ...own.filter((c) => !offered.some((o) => o.value === c.value))]
 
-function withChosen(options: { value: string; label: string }[], rules: NotificationRule[], kind: string) {
-  const known = new Set(options.map((o) => o.value))
-  const out = [...options]
-  for (const c of rules.flatMap((r) => chosen(r, kind))) if (!known.has(c.value)) { known.add(c.value); out.push(c) }
-  return out
-}
-
-function useFields(options: NotificationOptions | undefined, people: { user_id: string; name: string }[], rules: NotificationRule[]) {
-  return useMemo(() => {
-    const events = options?.events ?? []
-    const users = withChosen(people.map((p) => ({ value: p.user_id, label: p.name })), rules, 'user')
-    const roles = withChosen((options?.roles ?? []).map((r) => ({ value: String(r.id), label: r.label })), rules, 'role')
-    const recordOf = (event: unknown) => (events.find((e) => e.key === event)?.record ?? []).map((r) => ({ value: r.id, label: r.label }))
-    const labels = (all: { value: string; label: string }[], v: unknown) =>
-      (Array.isArray(v) ? v : []).map((x) => all.find((o) => o.value === x)?.label).filter((x): x is string => !!x)
-    const fields: FieldSpec[] = [
-      { name: 'event', label: 'When', type: 'select', required: true, options: withGone(events, rules) },
-      { name: 'name', label: 'Rule name', required: true, hint: 'Each mail names the rule that sent it.' },
-      { name: 'users', label: 'People', type: 'multiselect', options: users, section: 'Who is told' },
-      { name: 'roles', label: 'Everyone with the role', type: 'multiselect', options: roles, section: 'Who is told' },
-      { name: 'record', label: 'From the record', type: 'multiselect', section: 'Who is told', optionsFor: (v) => recordOf(v.event),
-        showWhen: (v) => recordOf(v.event).length > 0 || (Array.isArray(v.record) && v.record.length > 0) },
-      { name: 'external', label: 'External addresses', type: 'textarea', section: 'Who is told',
-        hint: 'E-mail addresses, separated by commas. They get a mail of their own. A masked one left as it is stays.' },
-      { name: 'sentence', label: 'In words', type: 'note', section: 'Who is told', note: (v) => {
-        const e = events.find((x) => x.key === v.event)
-        return e ? <RuleSentence live as="span" parts={{ happens: e.happens, tell: tellWords({ users: labels(users, v.users),
-          roles: labels(roles, v.roles), record: labels(recordOf(v.event), v.record), external: v.external }) }} /> : null
-      } },
-    ]
-    return fields
-  }, [options, people, rules])
-}
-
-/** The events offered, and those of the rules here that are not any more. */
-function withGone(events: NotificationOptions['events'], rules: NotificationRule[]) {
-  const out = events.map((e) => ({ value: e.key, label: e.label }))
-  for (const r of rules) if (!out.some((o) => o.value === r.event)) out.push({ value: r.event, label: r.event_label })
-  return out
+/** The form's fields: of a new rule, or of `rule`, whose own people, roles and event keep their names. `names`: the
+ *  people found by typing, for the sentence. */
+function fieldsOf(options: NotificationOptions | undefined, client: NotificationClient, names: Map<string, string>, rule?: NotificationRule): FieldSpec[] {
+  const events = options?.events ?? []
+  const roles = withChosen((options?.roles ?? []).map((r) => ({ value: String(r.id), label: r.label })), chosen(rule, 'role'))
+  const users = chosen(rule, 'user')
+  const recordOf = (event: unknown) => withChosen((events.find((e) => e.key === event)?.record ?? []).map((r) => ({ value: r.id, label: r.label })), chosen(rule, 'record'))
+  const list = (v: unknown): string[] => (Array.isArray(v) ? v : [])
+  const said = (from: Choice[], v: unknown) => list(v).map((x) => from.find((o) => o.value === x)?.label ?? names.get(x) ?? '…')
+  const find = async (q: string) => (await client.people(q)).map((p) => { names.set(p.user_id, p.name); return { value: p.user_id, label: p.name } })
+  const hidden = rule?.external?.split(',')[0].trim()
+  return [
+    { name: 'event', label: 'When', type: 'select', required: true,
+      options: withChosen(events.map((e) => ({ value: e.key, label: e.label })), rule ? [{ value: rule.event, label: rule.event_label }] : []) },
+    { name: 'name', label: 'Rule name', required: true, hint: 'Each mail names the rule that sent it.' },
+    { name: 'users', label: 'People', type: 'multiselect', options: users, loadOptions: find, placeholder: 'Type a name…', section: 'Who is told' },
+    { name: 'roles', label: 'Everyone with the role', type: 'multiselect', options: roles, section: 'Who is told' },
+    { name: 'record', label: 'From the record', type: 'multiselect', section: 'Who is told', optionsFor: (v) => recordOf(v.event),
+      showWhen: (v) => recordOf(v.event).length > 0 },
+    { name: 'external', label: 'External addresses', type: 'textarea', section: 'Who is told',
+      hint: hidden ? `Hidden addresses (${hidden}) stay as they are unless you change them.` : 'E-mail addresses, separated by commas. They get a mail of their own.' },
+    { name: 'sentence', label: 'In words', type: 'note', section: 'Who is told', note: (v) => {
+      const e = events.find((x) => x.key === v.event)
+      return e ? <RuleSentence live as="span" parts={{ happens: e.happens, tell: tellWords({ users: said(users, v.users),
+        roles: said(roles, v.roles), record: said(recordOf(v.event), v.record), external: v.external }) }} /> : null
+    } },
+  ]
 }
 
 function RulesList({ client }: { client: NotificationClient }) {
-  const manage = useCan(MANAGE)
-  const options = useLookup(['notification-options', client.rules.basePath], client.options)
-  const people = useLookup(manage ? ['notification-people', client.rules.basePath] : null, client.people)
-  const saved = useLookup(['notification-rules-named', client.rules.basePath], () => client.rules.list(NAMED))
-  const fields = useFields(options.data, people.data ?? NONE, saved.data?.items ?? NO_RULES)
+  const options = useLookup(['notification-options', client.rules.basePath], client.options).data
+  const [names] = useState(() => new Map<string, string>())
+  const fields = useMemo(() => fieldsOf(options, client, names), [options, client, names])
   const test = (r: NotificationRule) => ({ key: 'test', label: 'Send me a test', icon: <Icon icon={Send} />, permission: MANAGE,
     disabled: !r.offered, disabledReason: 'What it waits for is no longer offered.', errorMessages: ERRORS,
     done: 'Test on its way to your own address; Last test says how it went', onAction: () => client.test(r.id) })
   return (
     <CrudPage<NotificationRule, NotificationRuleForm, NotificationRuleForm>
       title="Rules" singular="rule" client={client.rules} columns={columns} writePermission={MANAGE}
-      createSchema={createSchema} updateSchema={updateSchema} fields={fields}
-      editFields={[...fields, { name: 'active', label: 'Active', type: 'checkbox' }]} immutableOnEdit={['event']}
+      createSchema={createSchema} updateSchema={updateSchema} fields={fields} immutableOnEdit={['event']}
+      editFields={(r) => [...fieldsOf(options, client, names, r), { name: 'active', label: 'Active', type: 'checkbox' }]}
       emptyValues={EMPTY}
       toFormValues={(r) => ({ event: r.event, name: r.name, external: r.external ?? '', active: r.active,
         users: chosen(r, 'user').map((c) => c.value), roles: chosen(r, 'role').map((c) => c.value), record: chosen(r, 'record').map((c) => c.value) })}
@@ -131,9 +123,6 @@ function RulesList({ client }: { client: NotificationClient }) {
     />
   )
 }
-const NAMED = { page: 1, pageSize: 200 }
-const NONE: { user_id: string; name: string }[] = []
-const NO_RULES: NotificationRule[] = []
 const EMPTY = { event: '', name: '', users: [], roles: [], record: [], external: '' }
 
 const h = columnsOf<NotificationRow>()
@@ -154,6 +143,28 @@ const historyColumns: ColumnDef<NotificationRow, unknown>[] = [
   { accessorKey: 'detail', header: 'Why', enableSorting: false, cell: ({ row }) => <Text wrap="clamp2">{row.original.detail ?? ''}</Text> },
 ]
 
+/** One message in full: a list shows two lines of why it was not sent, here is all of it. */
+function MessageSheet({ row: r }: { row: NotificationRow }) {
+  const facts: DetailItem[] = [
+    ['Event', r.event_label], ['Rule', r.rule_name], ['Told', r.people], ...(r.external ? [['External addresses', r.external] satisfies DetailItem] : []),
+    ['Tries', r.attempts], ['Sent', r.sent_at && formatDateTime(r.sent_at)],
+  ]
+  return (
+    <RecordSheet title={r.subject ?? r.event_label} copyTitle={false} subtitle={formatDateTime(r.at)}
+      badges={<StatusBadge status={r.outcome} map={OUTCOME} />}
+      tabs={[{ id: 'message', label: 'Message', render: () => (
+        <Stack gap={4}>
+          {(r.detail || WHY[r.outcome]) && <Callout tone={r.outcome === 'SENT' ? 'info' : 'warning'} title="Why">{r.detail ?? WHY[r.outcome]}</Callout>}
+          <DetailList items={facts} />
+        </Stack>
+      ) }]} />
+  )
+}
+const WHY: Partial<Record<NotificationOutcome, string>> = {
+  UNCONFIRMED: 'The server stopped, or could not write down how it ended: the mail may or may not have been sent.',
+  QUEUED: 'It is waiting to be sent, or for its next try.',
+}
+
 /** Notifications (uniops_base/notifications): the **Rules** tab — when this happens, e-mail these people, each rule in
  *  one sentence, with a test sent to oneself — and the **History** tab: what was made, and whether it was sent. The app
  *  says which tabs this person has (`rules`: `notifications.rules.read`, `history`: `notifications.history.read`); the
@@ -163,7 +174,7 @@ export function NotificationsPage({ client, rules = true, history = true }: { cl
     ...(rules ? [{ value: 'rules', label: 'Rules', content: <RulesList client={client} /> }] : []),
     ...(history ? [{ value: 'history', label: 'History', content: (
       <ListPage<NotificationRow> resource={client.history} title="History" columns={historyColumns} help="notifications.history"
-        emptyTitle="Nobody was told anything yet" emptyText="A rule writes here each time what it waits for happens." />) }] : []),
+        emptyTitle="Nobody was told anything yet" renderDetail={(r) => <MessageSheet row={r} />} emptyText="A rule writes here each time what it waits for happens." />) }] : []),
   ]
   if (items.length === 0) return <Text tone="soft">You may not see the notifications.</Text>
   if (items.length === 1) return items[0].content
