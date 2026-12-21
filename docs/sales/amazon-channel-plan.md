@@ -278,6 +278,10 @@ until the migration has run, so steps 1–2 go together.
 9. **Old settlements**: download the flat files V2 from Seller Central (Payments → All statements) for the deposits
    older than 90 days; `… python -m app.scripts.import_amazon_settlements /path/to/files` (dry run: parsed and added
    up), then `--apply`. (The files must be inside the container, e.g. copied with `docker cp`.)
+   Without the files (user 2026-12-21: take the old orders as settled): `… python -m
+   app.scripts.settle_old_marketplace_orders AmazonCA --before <first day whose shipped orders are all in a settlement>
+   --settled-on <the payout before the first one in Sales>` (dry run), then `--apply`. It is the Mark settled mark
+   (reference "Assumed settled", no amount); Undo settled takes it off.
 10. Set the **Amazon settlements** connection's cursor to 89 days ago (what the Reports API still lists; a settlement
     also imported from a file is applied again with no change).
 11. **Automatic runs On**. Orders, Settlements, Payments and Home show Amazon on the next cycle.

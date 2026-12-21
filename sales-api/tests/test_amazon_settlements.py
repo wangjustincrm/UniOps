@@ -181,6 +181,42 @@ async def test_a_historical_amazon_order_is_settled_by_its_settlement_and_otherw
     assert (await stl.payment("702-0000000-0000003"))[0] == NOT_NEEDED
 
 
+async def test_old_orders_without_a_settlement_are_marked_settled_and_the_mark_can_be_undone(stl):
+    from app.scripts.settle_old_marketplace_orders import REFERENCE, run as settle_old
+    old3, old4, new5 = (f"702-0000000-000000{i}" for i in (3, 4, 5))
+    stl.add(amz_order(1), [amz_item(1, qty=2, price="79.98")])  # in the settlement
+    for i in (3, 4, 5):
+        stl.add(amz_order(i), [amz_item(i)])
+    await stl.pull()
+    async with stl.env.factory(SYSTEM_ACTOR) as u:
+        day = await u.session.scalar(sa.select(Order.order_date).where(Order.source_order_id == old3))
+        await u.session.execute(sa.update(Order).values(historical=True))
+        await u.session.execute(sa.update(Order).where(Order.source_order_id == old4).values(fulfillment_status="Cancelled"))
+        await u.session.execute(sa.update(Order).where(Order.source_order_id == new5).values(order_date=day + timedelta(days=1)))
+        await u.commit()
+    await stl.stl_run()
+    kw = {"partner": (await stl.order(O1))[0].partner_code, "before": day + timedelta(days=1), "settled_on": day}
+    dry = await settle_old(stl.env.factory, apply=False, **kw)
+    assert (dry["found"], dry["settled"]) == (1, 0) and (await stl.payment(old3))[0] == NOT_NEEDED
+    assert (await settle_old(stl.env.factory, apply=True, **kw))["settled"] == 1
+    o3 = (await stl.order(old3))[0]
+    assert (await stl.payment(old3))[0] == SETTLED and (o3.settled_on, o3.settled_reference, o3.settled_amount) == (day, REFERENCE, None)
+    # its settlement's order keeps the derived one; a cancelled order and one from --before on are left
+    assert (await stl.order(O1))[0].settled_on is None and (await stl.payment(O1))[1] == f"Amazon settlement {SID}"
+    assert [(await stl.payment(x))[0] for x in (old4, new5)] == [NOT_NEEDED, NOT_NEEDED]
+    assert (await settle_old(stl.env.factory, apply=True, **kw))["found"] == 0  # once
+    from app.schemas.orders import UnsettleIn
+    from app.services.orders.order_payment import unsettle_check, unsettle_run
+    async with stl.env.factory(SYSTEM_ACTOR) as u:
+        o = await u.session.get(Order, o3.id)
+        assert await unsettle_check(u, o) is None
+        await unsettle_run(u, o, UnsettleIn(reason="its settlement file came"))
+        await u.commit()
+    assert (await stl.payment(old3))[0] == NOT_NEEDED
+    with pytest.raises(SystemExit, match="not a marketplace partner"):
+        await settle_old(stl.env.factory, apply=False, **{**kw, "partner": "NOBODY"})
+
+
 async def test_seller_central_files_import_the_same_way_once(stl, tmp_path):
     from app.scripts.import_amazon_settlements import run as import_files
     stl.add(amz_order(1), [amz_item(1, qty=2, price="79.98")])
