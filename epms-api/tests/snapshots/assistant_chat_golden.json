@@ -5570,7 +5570,7 @@
          "id": "nc_sync_schedule"
         },
         {
-         "answer": "The usual reasons: (1) it was approved in NC after the last sync run (see nc_sync_schedule); (2) its supplier has no vendor in EPMS with that ERP code — the order is skipped and an Import ERP Vendor task goes to the System Admins naming the supplier (Vendors → From ERP); every run retries it and it comes over once the vendor exists; (3) it was pending in NC and NC stopped listing it — the PO already mirrored is then cancelled and tagged [NC Pending Withdrawn]; (4) its number collided with an existing EPMS PO, so it was given a suffix such as -2 (see nc_number_suffix).",
+         "answer": "The usual reasons: (1) it was approved in NC after the last sync run (see nc_sync_schedule); (2) its supplier has no vendor in EPMS with that ERP code — the order is skipped and an Import ERP Vendor task goes to the System Admins naming the supplier (Vendors → From ERP); every run retries it and it comes over once the vendor exists; (3) it was pending in NC and NC stopped listing it — the PO already mirrored is then cancelled and tagged [NC Pending Withdrawn]; (4) its number collided with an existing EPMS PO, so it was given a suffix such as -2 (see nc_number_suffix); (5) it was approved in NC and then deleted there — the PO in EPMS is tagged [NC Deleted] and cancelled on the next sync (if an invoice or a live payment application points at it, it is tagged but not cancelled).",
          "id": "why_an_nc_order_is_missing"
         },
         {
@@ -5578,7 +5578,7 @@
          "id": "nc_number_suffix"
         },
         {
-         "answer": "Once an invoice is recorded against a PO mirrored from NC, the sync stops rewriting it — its header, lines and receipts stay as they are, and changes made in NC after that do not come through.",
+         "answer": "Partly. Once an invoice is recorded against a PO mirrored from NC, the sync stops rewriting its header, its lines' price and quantity and the goods receipts already mirrored — changes NC makes to those afterwards do not come through. A new arrival booked in NC after the invoice still comes over as a new goods receipt on the next sync: the received quantity on the PO lines is recounted from the receipts, and the receipt is linked to the invoices already matched to the PO. A receipt cannot be recorded by hand for an order mirrored from NC — all its goods receipts come from NC. If such a PO still carries an older hand-made receipt for the same order line, the NC arrival is held (it may be the same delivery) and a Resolve NC Sync Error task goes to the System Admins; it is mirrored once that receipt is cancelled or deleted.",
          "id": "nc_stops_updating_an_invoiced_po"
         },
         {
@@ -5586,7 +5586,7 @@
          "id": "who_raises_pas_for_nc_orders"
         },
         {
-         "answer": "nc_milk — Milk / NC: Milk order (\"Milk type\") — an NC order of any trade type other than raw material/packaging; raw cow/goat milk, skim, evaporated milk. Received and stocked in NC by hand, so its received quantities here are not kept up to date. nc_pending — NC Pending Approval: Not yet approved in NC — of any trade type, milk included; a milk order only becomes nc_milk once NC approves it. A milk order cannot take a goods receipt in EPMS (its receipts are booked in NC and mirrored here as GRs), but it is offered for invoice matching and its PO page offers Create PA, so milk invoices are matched and paid in UniOps like any open NC order; it can be signed off. An nc_pending order is not offered for matching until NC approves it.",
+         "answer": "nc_milk — Milk / NC: Milk order (\"Milk type\") — an NC order of any trade type other than raw material/packaging; raw cow/goat milk, skim, evaporated milk. Received and stocked in NC by hand, so its received quantities here are not kept up to date. nc_pending — NC Pending Approval: Not yet approved in NC — of any trade type, milk included; a milk order only becomes nc_milk once NC approves it. A milk order — like every order mirrored from NC — cannot take a goods receipt in EPMS (its receipts are booked in NC and mirrored here as GRs), but it is offered for invoice matching and its PO page offers Create PA, so milk invoices are matched and paid in UniOps like any open NC order; it can be signed off. An nc_pending order is not offered for matching until NC approves it.",
          "id": "milk_and_nc_statuses"
         },
         {
@@ -5623,7 +5623,7 @@
          "id": "nc_sync_schedule"
         },
         {
-         "answer": "The usual reasons: (1) it was approved in NC after the last sync run (see nc_sync_schedule); (2) its supplier has no vendor in EPMS with that ERP code — the order is skipped and an Import ERP Vendor task goes to the System Admins naming the supplier (Vendors → From ERP); every run retries it and it comes over once the vendor exists; (3) it was pending in NC and NC stopped listing it — the PO already mirrored is then cancelled and tagged [NC Pending Withdrawn]; (4) its number collided with an existing EPMS PO, so it was given a suffix such as -2 (see nc_number_suffix).",
+         "answer": "The usual reasons: (1) it was approved in NC after the last sync run (see nc_sync_schedule); (2) its supplier has no vendor in EPMS with that ERP code — the order is skipped and an Import ERP Vendor task goes to the System Admins naming the supplier (Vendors → From ERP); every run retries it and it comes over once the vendor exists; (3) it was pending in NC and NC stopped listing it — the PO already mirrored is then cancelled and tagged [NC Pending Withdrawn]; (4) its number collided with an existing EPMS PO, so it was given a suffix such as -2 (see nc_number_suffix); (5) it was approved in NC and then deleted there — the PO in EPMS is tagged [NC Deleted] and cancelled on the next sync (if an invoice or a live payment application points at it, it is tagged but not cancelled).",
          "id": "why_an_nc_order_is_missing"
         },
         {
@@ -5631,7 +5631,7 @@
          "id": "nc_number_suffix"
         },
         {
-         "answer": "Once an invoice is recorded against a PO mirrored from NC, the sync stops rewriting it — its header, lines and receipts stay as they are, and changes made in NC after that do not come through.",
+         "answer": "Partly. Once an invoice is recorded against a PO mirrored from NC, the sync stops rewriting its header, its lines' price and quantity and the goods receipts already mirrored — changes NC makes to those afterwards do not come through. A new arrival booked in NC after the invoice still comes over as a new goods receipt on the next sync: the received quantity on the PO lines is recounted from the receipts, and the receipt is linked to the invoices already matched to the PO. A receipt cannot be recorded by hand for an order mirrored from NC — all its goods receipts come from NC. If such a PO still carries an older hand-made receipt for the same order line, the NC arrival is held (it may be the same delivery) and a Resolve NC Sync Error task goes to the System Admins; it is mirrored once that receipt is cancelled or deleted.",
          "id": "nc_stops_updating_an_invoiced_po"
         },
         {
@@ -5639,7 +5639,7 @@
          "id": "who_raises_pas_for_nc_orders"
         },
         {
-         "answer": "nc_milk — Milk / NC: Milk order (\"Milk type\") — an NC order of any trade type other than raw material/packaging; raw cow/goat milk, skim, evaporated milk. Received and stocked in NC by hand, so its received quantities here are not kept up to date. nc_pending — NC Pending Approval: Not yet approved in NC — of any trade type, milk included; a milk order only becomes nc_milk once NC approves it. A milk order cannot take a goods receipt in EPMS (its receipts are booked in NC and mirrored here as GRs), but it is offered for invoice matching and its PO page offers Create PA, so milk invoices are matched and paid in UniOps like any open NC order; it can be signed off. An nc_pending order is not offered for matching until NC approves it.",
+         "answer": "nc_milk — Milk / NC: Milk order (\"Milk type\") — an NC order of any trade type other than raw material/packaging; raw cow/goat milk, skim, evaporated milk. Received and stocked in NC by hand, so its received quantities here are not kept up to date. nc_pending — NC Pending Approval: Not yet approved in NC — of any trade type, milk included; a milk order only becomes nc_milk once NC approves it. A milk order — like every order mirrored from NC — cannot take a goods receipt in EPMS (its receipts are booked in NC and mirrored here as GRs), but it is offered for invoice matching and its PO page offers Create PA, so milk invoices are matched and paid in UniOps like any open NC order; it can be signed off. An nc_pending order is not offered for matching until NC approves it.",
          "id": "milk_and_nc_statuses"
         },
         {
@@ -39332,7 +39332,7 @@
          "id": "nc_sync_schedule"
         },
         {
-         "answer": "The usual reasons: (1) it was approved in NC after the last sync run (see nc_sync_schedule); (2) its supplier has no vendor in EPMS with that ERP code — the order is skipped and an Import ERP Vendor task goes to the System Admins naming the supplier (Vendors → From ERP); every run retries it and it comes over once the vendor exists; (3) it was pending in NC and NC stopped listing it — the PO already mirrored is then cancelled and tagged [NC Pending Withdrawn]; (4) its number collided with an existing EPMS PO, so it was given a suffix such as -2 (see nc_number_suffix).",
+         "answer": "The usual reasons: (1) it was approved in NC after the last sync run (see nc_sync_schedule); (2) its supplier has no vendor in EPMS with that ERP code — the order is skipped and an Import ERP Vendor task goes to the System Admins naming the supplier (Vendors → From ERP); every run retries it and it comes over once the vendor exists; (3) it was pending in NC and NC stopped listing it — the PO already mirrored is then cancelled and tagged [NC Pending Withdrawn]; (4) its number collided with an existing EPMS PO, so it was given a suffix such as -2 (see nc_number_suffix); (5) it was approved in NC and then deleted there — the PO in EPMS is tagged [NC Deleted] and cancelled on the next sync (if an invoice or a live payment application points at it, it is tagged but not cancelled).",
          "id": "why_an_nc_order_is_missing"
         },
         {
@@ -39340,7 +39340,7 @@
          "id": "nc_number_suffix"
         },
         {
-         "answer": "Once an invoice is recorded against a PO mirrored from NC, the sync stops rewriting it — its header, lines and receipts stay as they are, and changes made in NC after that do not come through.",
+         "answer": "Partly. Once an invoice is recorded against a PO mirrored from NC, the sync stops rewriting its header, its lines' price and quantity and the goods receipts already mirrored — changes NC makes to those afterwards do not come through. A new arrival booked in NC after the invoice still comes over as a new goods receipt on the next sync: the received quantity on the PO lines is recounted from the receipts, and the receipt is linked to the invoices already matched to the PO. A receipt cannot be recorded by hand for an order mirrored from NC — all its goods receipts come from NC. If such a PO still carries an older hand-made receipt for the same order line, the NC arrival is held (it may be the same delivery) and a Resolve NC Sync Error task goes to the System Admins; it is mirrored once that receipt is cancelled or deleted.",
          "id": "nc_stops_updating_an_invoiced_po"
         },
         {
@@ -39348,7 +39348,7 @@
          "id": "who_raises_pas_for_nc_orders"
         },
         {
-         "answer": "nc_milk — Milk / NC: Milk order (\"Milk type\") — an NC order of any trade type other than raw material/packaging; raw cow/goat milk, skim, evaporated milk. Received and stocked in NC by hand, so its received quantities here are not kept up to date. nc_pending — NC Pending Approval: Not yet approved in NC — of any trade type, milk included; a milk order only becomes nc_milk once NC approves it. A milk order cannot take a goods receipt in EPMS (its receipts are booked in NC and mirrored here as GRs), but it is offered for invoice matching and its PO page offers Create PA, so milk invoices are matched and paid in UniOps like any open NC order; it can be signed off. An nc_pending order is not offered for matching until NC approves it.",
+         "answer": "nc_milk — Milk / NC: Milk order (\"Milk type\") — an NC order of any trade type other than raw material/packaging; raw cow/goat milk, skim, evaporated milk. Received and stocked in NC by hand, so its received quantities here are not kept up to date. nc_pending — NC Pending Approval: Not yet approved in NC — of any trade type, milk included; a milk order only becomes nc_milk once NC approves it. A milk order — like every order mirrored from NC — cannot take a goods receipt in EPMS (its receipts are booked in NC and mirrored here as GRs), but it is offered for invoice matching and its PO page offers Create PA, so milk invoices are matched and paid in UniOps like any open NC order; it can be signed off. An nc_pending order is not offered for matching until NC approves it.",
          "id": "milk_and_nc_statuses"
         },
         {
@@ -39384,7 +39384,7 @@
          "id": "nc_sync_schedule"
         },
         {
-         "answer": "The usual reasons: (1) it was approved in NC after the last sync run (see nc_sync_schedule); (2) its supplier has no vendor in EPMS with that ERP code — the order is skipped and an Import ERP Vendor task goes to the System Admins naming the supplier (Vendors → From ERP); every run retries it and it comes over once the vendor exists; (3) it was pending in NC and NC stopped listing it — the PO already mirrored is then cancelled and tagged [NC Pending Withdrawn]; (4) its number collided with an existing EPMS PO, so it was given a suffix such as -2 (see nc_number_suffix).",
+         "answer": "The usual reasons: (1) it was approved in NC after the last sync run (see nc_sync_schedule); (2) its supplier has no vendor in EPMS with that ERP code — the order is skipped and an Import ERP Vendor task goes to the System Admins naming the supplier (Vendors → From ERP); every run retries it and it comes over once the vendor exists; (3) it was pending in NC and NC stopped listing it — the PO already mirrored is then cancelled and tagged [NC Pending Withdrawn]; (4) its number collided with an existing EPMS PO, so it was given a suffix such as -2 (see nc_number_suffix); (5) it was approved in NC and then deleted there — the PO in EPMS is tagged [NC Deleted] and cancelled on the next sync (if an invoice or a live payment application points at it, it is tagged but not cancelled).",
          "id": "why_an_nc_order_is_missing"
         },
         {
@@ -39392,7 +39392,7 @@
          "id": "nc_number_suffix"
         },
         {
-         "answer": "Once an invoice is recorded against a PO mirrored from NC, the sync stops rewriting it — its header, lines and receipts stay as they are, and changes made in NC after that do not come through.",
+         "answer": "Partly. Once an invoice is recorded against a PO mirrored from NC, the sync stops rewriting its header, its lines' price and quantity and the goods receipts already mirrored — changes NC makes to those afterwards do not come through. A new arrival booked in NC after the invoice still comes over as a new goods receipt on the next sync: the received quantity on the PO lines is recounted from the receipts, and the receipt is linked to the invoices already matched to the PO. A receipt cannot be recorded by hand for an order mirrored from NC — all its goods receipts come from NC. If such a PO still carries an older hand-made receipt for the same order line, the NC arrival is held (it may be the same delivery) and a Resolve NC Sync Error task goes to the System Admins; it is mirrored once that receipt is cancelled or deleted.",
          "id": "nc_stops_updating_an_invoiced_po"
         },
         {
@@ -39400,7 +39400,7 @@
          "id": "who_raises_pas_for_nc_orders"
         },
         {
-         "answer": "nc_milk — Milk / NC: Milk order (\"Milk type\") — an NC order of any trade type other than raw material/packaging; raw cow/goat milk, skim, evaporated milk. Received and stocked in NC by hand, so its received quantities here are not kept up to date. nc_pending — NC Pending Approval: Not yet approved in NC — of any trade type, milk included; a milk order only becomes nc_milk once NC approves it. A milk order cannot take a goods receipt in EPMS (its receipts are booked in NC and mirrored here as GRs), but it is offered for invoice matching and its PO page offers Create PA, so milk invoices are matched and paid in UniOps like any open NC order; it can be signed off. An nc_pending order is not offered for matching until NC approves it.",
+         "answer": "nc_milk — Milk / NC: Milk order (\"Milk type\") — an NC order of any trade type other than raw material/packaging; raw cow/goat milk, skim, evaporated milk. Received and stocked in NC by hand, so its received quantities here are not kept up to date. nc_pending — NC Pending Approval: Not yet approved in NC — of any trade type, milk included; a milk order only becomes nc_milk once NC approves it. A milk order — like every order mirrored from NC — cannot take a goods receipt in EPMS (its receipts are booked in NC and mirrored here as GRs), but it is offered for invoice matching and its PO page offers Create PA, so milk invoices are matched and paid in UniOps like any open NC order; it can be signed off. An nc_pending order is not offered for matching until NC approves it.",
          "id": "milk_and_nc_statuses"
         },
         {

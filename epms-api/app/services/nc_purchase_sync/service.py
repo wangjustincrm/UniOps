@@ -12,8 +12,9 @@ Mirrors finance-api/app/services/nc_sync.py's run harness:
   * a superseded-run guard so a run swept as abandoned mid-flight never commits.
 
 Full reload deletes the NC-sourced mirror first, but PRESERVES any NC PO that
-has already been consumed downstream (a matched invoice with a gr_id — the
-3-way gate condition) so a human's work is never destroyed.
+has already been consumed downstream (any invoice references it) so a human's
+work is never destroyed. Such a PO is locked, not abandoned: writer.upsert still
+mirrors the arrivals NC books on it afterwards.
 """
 import logging
 import threading
@@ -115,28 +116,65 @@ def pending_refetch_pks(cur) -> list:
     return [r[0] for r in cur.fetchall()]
 
 
-def settle_refetch_requests(cur, requested, upserted_pks, in_scope_pks) -> None:
+def settle_refetch_requests(cur, requested, upserted_pks, in_scope_pks,
+                            arrivals_synced_pks=frozenset()) -> None:
     """Close the standing requests this run answered.
 
     'mirrored' — the order was written back, so the delete has healed.
+    'arrivals_synced' — the order is invoiced, so the run wrote nothing on the
+    PO itself, but it read the order and its arrivals are now all mirrored;
+    that is everything a re-read of a locked PO can do. Without this outcome
+    such a request would stay pending and re-read the order on every run.
     'gone_from_nc' — NC no longer lists the order at all, so there is nothing
     left to re-read and retrying every run forever would be noise.
     Anything else (the order reached the batch but was skipped for a missing
-    vendor or a taken number) stays PENDING on purpose: the request is the only
-    thing that will bring it back once the cause is fixed.
+    vendor or a taken number, or an arrival on it is being held) stays PENDING
+    on purpose: the request is the only thing that will bring it back once the
+    cause is fixed.
     """
     if not requested:
         return
     upserted = [pk for pk in requested if pk in upserted_pks]
+    synced = [pk for pk in requested
+              if pk in arrivals_synced_pks and pk not in upserted_pks]
     gone = ([pk for pk in requested if pk not in in_scope_pks]
             if in_scope_pks is not None else [])
-    for pks, outcome in ((upserted, "mirrored"), (gone, "gone_from_nc")):
+    for pks, outcome in ((upserted, "mirrored"), (synced, "arrivals_synced"),
+                         (gone, "gone_from_nc")):
         if not pks:
             continue
         cur.execute("update nc_purchase_refetch_requests set fulfilled_at=now(), "
                     "outcome=%s, updated_at=now() "
                     "where nc_source_pk = any(%s) and fulfilled_at is null",
                     (outcome, list(pks)))
+
+
+def request_refetch_for_held_arrivals(cur, held_arrivals) -> None:
+    """Keep an order with a held arrival in front of the sync.
+
+    A held arrival is behind the watermark by the next run and its PO is
+    invoiced, so nothing in NC will change to bring it back. A standing request
+    re-reads that one order every run; it is settled ('arrivals_synced') by the
+    run that finally mirrors the arrival.
+    """
+    if not held_arrivals:
+        return
+    cur.execute("select to_regclass('nc_purchase_refetch_requests')")
+    if cur.fetchone()[0] is None:
+        return
+    seen: set = set()
+    for held in held_arrivals:
+        pk = held["po_nc_pk"]
+        if pk in seen:
+            continue
+        seen.add(pk)
+        cur.execute(
+            "insert into nc_purchase_refetch_requests "
+            "(id, nc_source_pk, po_number, reason, created_at, updated_at) "
+            "values (%s,%s,%s,%s,now(),now()) "
+            "on conflict (nc_source_pk) do update set po_number=excluded.po_number, "
+            "reason=excluded.reason, fulfilled_at=null, outcome=null, updated_at=now()",
+            (uuid.uuid4(), pk, held["po_number"], error_tasks.HELD_ARRIVAL_REASON))
 
 
 def latest_watermark(cur) -> str | None:
@@ -279,6 +317,13 @@ def _run_worker(run_id, mode: str, fetch, dsn: str) -> None:
                 logger.info("nc purchase sync %s: cancelled %d pending PO(s) NC "
                             "no longer lists", run_id, withdrawn)
 
+        # Orders NC has DELETED (not merely stopped listing): tag and cancel
+        # their mirrors. Same reason for skipping when the reader reported no
+        # set — an empty one would read as "NC holds nothing".
+        live_pks = raw.get("live_pks")
+        if live_pks is not None:
+            writer.reconcile_deleted(cur, live_pks)
+
         # Heartbeat the run row every ~500 rows so the initial full load (~1680
         # orders / 6011 arrival lines, row-by-row) refreshes updated_at and isn't
         # swept as stale (STALE_AFTER) mid-run.
@@ -294,7 +339,12 @@ def _run_worker(run_id, mode: str, fetch, dsn: str) -> None:
         # settled unless the rows that settle it committed with it.
         settle_refetch_requests(cur, refetch,
                                 set(counts.get("upserted_po_pks") or []),
-                                in_scope_pks)
+                                in_scope_pks,
+                                arrivals_synced_pks=set(
+                                    counts.get("arrivals_synced_po_pks") or []))
+        # After settling: a request filed for an arrival held in THIS run must
+        # be pending when the next one starts.
+        request_refetch_for_held_arrivals(cur, counts.get("held_arrivals"))
 
         cur.execute("savepoint nc_error_tasks")
         try:
@@ -303,7 +353,8 @@ def _run_worker(run_id, mode: str, fetch, dsn: str) -> None:
                 vendor_gaps=payload.get("vendor_gaps"),
                 collision_numbers=counts.get("collision_numbers"),
                 in_scope_numbers=raw.get("in_scope_numbers"),
-                created_by=system_user_id)
+                created_by=system_user_id,
+                held_arrivals=counts.get("held_arrivals"))
             error_tasks.clear_run_failure(cur)
         except Exception:  # noqa: BLE001 — reporting never breaks the mirror
             cur.execute("rollback to savepoint nc_error_tasks")

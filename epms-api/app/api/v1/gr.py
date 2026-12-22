@@ -78,6 +78,21 @@ async def _holds_receive(db, user: dict) -> bool:
         db, uuid.UUID(user["sub"]), user.get("role", ""), "epms.gr.receive")
 
 
+#: Why a PO mirrored from NC takes no receipt made here (user decision
+#: 2026-12-21): its goods are received in NC and every GR on it is the mirror
+#: of an NC arrival. A receipt recorded by hand would sit next to that arrival
+#: when it comes over and count the same goods twice.
+NC_PO_NO_MANUAL_GR = ("{number} is mirrored from NC: its goods are received in NC "
+                      "and its goods receipts come over with the NC sync. "
+                      "A receipt cannot be recorded for it here.")
+
+
+def _refuse_nc_mirror(po) -> None:
+    if getattr(po, "source", None) == "nc":
+        raise HTTPException(status_code=409,
+                            detail=NC_PO_NO_MANUAL_GR.format(number=po.number))
+
+
 def _receivable_statuses(po) -> tuple[str, ...]:
     return SERVICE_GR_PO_STATUSES if is_service(po.type) else PHYSICAL_GR_PO_STATUSES
 
@@ -98,6 +113,7 @@ async def create_gr(body: GrCreate, db: SessionDep, user: CurrentUserPayload, to
     if po is None:
         raise HTTPException(status_code=404, detail="Purchase order not found")
 
+    _refuse_nc_mirror(po)
     is_service_po = is_service(po.type)   # Service (4) and Project (6) follow service GR flow
     can_receive = await _holds_receive(db, user)
 
@@ -300,6 +316,7 @@ async def get_receivable_po(po_id: uuid.UUID, db: SessionDep, user: CurrentUserP
             raise HTTPException(
                 status_code=403,
                 detail=f"You cannot record a goods receipt for {po.number}.")
+    _refuse_nc_mirror(po)
     if po.status not in _receivable_statuses(po):
         raise HTTPException(
             status_code=409,

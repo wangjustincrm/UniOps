@@ -128,6 +128,23 @@ _IN_SCOPE = (
     f"and (o.forderstatus={_PENDING} or o.creationtime >= '{_FREE_STATE_FROM}') "
     f"and {_NO_SENIOR_SIBLING}))")
 
+#: Every PO_ORDER row NC has not deleted, whatever its status, version or date.
+#:
+#: Deleting an order in NC — approved or not — soft-deletes the row (``dr=1``;
+#: an approved one is first dropped back to free state, so it leaves
+#: ``_IN_SCOPE`` as well). The mirror of an order that was APPROVED before it
+#: was deleted would otherwise stay 'issued' for good: PO-034-2612-01 and
+#: PO-022-2612-02 did. ``writer.reconcile_deleted`` cancels a mirror whose pk is
+#: not in this set.
+#:
+#: Deliberately NOT ``_IN_SCOPE`` and NOT cutover-bound: an order older than a
+#: cutover somebody later raised, or a free-state draft below the floor, is out
+#: of scope but perfectly alive, and cancelling its mirror on that ground would
+#: be a mass false positive. And deliberately without ``_LATEST_VERSION``: this
+#: asks "does NC still hold this row", not "which version is in force" — a
+#: superseded version is not a deleted order. Nothing read here is mirrored.
+_LIVE_PKS_SQL = "select o.pk_order from NCSC.PO_ORDER o where nvl(o.dr,0)=0"
+
 #: When this order last changed, as NC actually records it.
 #:
 #: ``modifiedtime`` is NULL on the large majority of orders — NC simply does not
@@ -229,6 +246,9 @@ def fetch_nc(cutover: str, watermark: str | None, refetch_pks=None) -> dict:
         _in_scope_rows = cur.fetchall()
         in_scope_pks = {r[0] for r in _in_scope_rows}
         in_scope_numbers = {r[1] for r in _in_scope_rows}
+
+        cur.execute(_LIVE_PKS_SQL)
+        live_pks = {r[0] for r in cur.fetchall()}
 
         if watermark:
             # INCREMENTAL: union of (a) orders whose OWN change time advanced and
@@ -365,6 +385,7 @@ def fetch_nc(cutover: str, watermark: str | None, refetch_pks=None) -> dict:
             "suppliers": suppliers, "materials": materials, "uoms": uoms,
             "currencies": currencies, "max_modifiedtime": maxmt,
             "in_scope_pks": in_scope_pks, "in_scope_numbers": in_scope_numbers,
+            "live_pks": live_pks,
             "supplier_names": supplier_names,
         }
     finally:
