@@ -90,6 +90,8 @@ class ModuleDef:
     chains: tuple[Any, ...] = ()
     # what the module may tell people about (notifications.NotificationEvent); without notifications_module nobody is told
     notification_events: tuple[Any, ...] = ()
+    # what the module may ask people to do (tasks.TaskKind); its code opens and closes them (tasks_module writes them)
+    task_kinds: tuple[Any, ...] = ()
     # run once, when the application is built: event handlers, start-up and shutdown hooks
     setup: Callable[[BaseApp], None] | None = None
 
