@@ -34,6 +34,16 @@ def cycle_body(**kw):
     return body | kw
 
 
+async def assert_buckets_match_the_list(hr, cid):
+    """Each "By stage" button on the cycle page lists as many reviews as it counts."""
+    stages = (await hr.get(f"{P}/cycles/{cid}")).json()["dashboard"]["stages"]
+    assert stages
+    for key, n in stages.items():
+        items = (await hr.get(f"{P}/reviews?cycle_id={cid}&stage={key}&status=")).json()["items"]
+        assert len(items) == n, (key, n, len(items))
+    return stages
+
+
 async def make(hr, **kw):
     r = await hr.post(f"{P}/cycles", json=cycle_body(**kw))
     assert r.status_code == 201, r.text
@@ -125,10 +135,12 @@ async def test_force_close_and_not_acknowledged(as_user, people, world):
     r = await hr.post(f"{P}/reviews/{paper['id']}/rounds/1/not-acknowledged", json={"note": "Refused to sign"})
     assert r.status_code == 200, r.text
     assert (await hr.get(f"{P}/reviews/{paper['id']}")).json()["rounds"][0]["closed_how"] == "not_acknowledged"
+    assert await assert_buckets_match_the_list(hr, cid) == {"closed": 1, "assessment": 1}
     r = await hr.post(f"{P}/cycles/{cid}/close", json={})
     assert r.status_code == 409
     assert (await hr.post(f"{P}/cycles/{cid}/close", json={"force": True})).status_code == 422
     assert (await hr.post(f"{P}/cycles/{cid}/close", json={"force": True, "reason": "Year end"})).json() == {"closed_incomplete": 1}
+    assert await assert_buckets_match_the_list(hr, cid) == {"closed": 1, "closed_incomplete": 1}
     other = next(r for r in rows if r["employee_number"] == "000030")
     assert (await hr.get(f"{P}/reviews/{other['id']}")).json()["status"] == "closed_incomplete"
 

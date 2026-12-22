@@ -263,7 +263,9 @@ async def _list(db, *, cycle_id, type_, stage, department_id, form, reviewer, ov
         row["last_activity"] = review.updated_at
         row["reviewer_inactive"] = reviews.stuck_on_reviewer(
             review, rounds, review.reviewer_user_id in active_reviewers, employee_user)
-        if stage and row["stage"] != stage:
+        # The dashboard's buckets (services/cycles.py dashboard): an open review by
+        # its stage, any other by its status (closed, closed_incomplete, withdrawn…).
+        if stage and (row["stage"] if review.status == "open" else review.status) != stage:
             continue
         # Overdue (PR-TRK-03) also lists what is stuck on an inactive reviewer (PR-ORG-06).
         if overdue and not (row["overdue_days"] or row["reviewer_inactive"]):
