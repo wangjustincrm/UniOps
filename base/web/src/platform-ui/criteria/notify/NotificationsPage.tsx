@@ -154,6 +154,7 @@ const historyColumns: ColumnDef<NotificationRow, unknown>[] = [
   { accessorKey: 'subject', header: 'Subject', cell: ({ row: { original: r } }) => (
     <span className="inline-flex flex-wrap items-center gap-1">
       {r.test && <Badge variant="info">Test</Badge>}
+      {r.channel === 'TASK' && <Badge variant="neutral">Task</Badge>}
       <Text wrap="clamp2">{r.subject ?? r.event_label}</Text>
     </span>
   ) },

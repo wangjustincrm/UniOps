@@ -31,7 +31,7 @@ from typing import Any
 
 from uniops_base.events import DomainEvent
 from uniops_base.records import RecordType, record_type_of
-from uniops_base.tasks.models import NORMAL, PROBLEM_MAX, URGENT
+from uniops_base.tasks.models import KIND_MAX, NORMAL, PROBLEM_MAX, URGENT
 
 CODE, PERSON = "code", "person"
 _KEY = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+")
@@ -56,8 +56,8 @@ class TaskKind:
     def __post_init__(self) -> None:
         def refuse(why: str) -> None:
             raise ValueError(f"task kind {self.key!r}: {why}")
-        if not _KEY.fullmatch(self.key) or len(self.key) > 100:
-            refuse("its key is '<module>.<name>', at most 100 characters")
+        if not _KEY.fullmatch(self.key) or len(self.key) > KIND_MAX:
+            refuse(f"its key is '<module>.<name>', at most {KIND_MAX} characters")
         if record_type_of(self.model) is None:
             refuse(f"{self.model.__name__} is not a record type")
         if not self.title.strip() or len(self.title) > 255:
@@ -99,12 +99,29 @@ class TaskOpen(DomainEvent):
     role: int | None = None  # a role's id
     due_on: date | None = None
     rule: tuple[int, str] | None = None  # (rule id, step id): a notification rule's action
+    # a rule's task only: its title is the event's subject line (values declared safe for a subject: a number, a
+    # state), and its priority the action's
+    title: str | None = None
+    priority: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
 class TaskClose(DomainEvent):
     kinds: tuple[TaskKind, ...]
     record: Any
+
+
+NOTIFY = "notify."
+
+
+def _nobody(_record: Any) -> None:
+    return None
+
+
+def notify_kind(event: Any) -> TaskKind:
+    """The kind of the tasks a notification rule opens for `event`: who and when come from the rule's action."""
+    return TaskKind(key=f"{NOTIFY}{event.key}", label=event.label, model=event.model, title=event.label,
+                    done_by=PERSON, assign=_nobody)
 
 
 def record_id_of(kind: TaskKind, record: Any) -> str:
@@ -137,5 +154,5 @@ def close_tasks(uow: Any, kinds: Iterable[TaskKind], record: Any) -> None:
     uow.events.raise_(TaskClose(actor=uow.actor, kinds=kinds, record=record))
 
 
-__all__ = ["CODE", "PERSON", "TaskClose", "TaskKind", "TaskOpen", "close_task", "close_tasks", "open_task",
+__all__ = ["CODE", "NOTIFY", "PERSON", "notify_kind", "TaskClose", "TaskKind", "TaskOpen", "close_task", "close_tasks", "open_task",
            "record_id_of"]

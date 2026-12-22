@@ -30,7 +30,7 @@ from uniops_base.notifications.events import BEFORE, MANAGERS, NotificationEvent
 from uniops_base.notifications.models import CHANNELS, EMAIL, STATUSES
 from uniops_base.notifications.recipients import Person, addresses, check_addresses, managers_of, people, unmasked
 from uniops_base.notifications.steps import (
-    ACTION, ACTION_KINDS, CHECK, VARIABLES, actions_of, check_steps, external_text, externals, flows, given, stuck,
+    ACTION, ACTION_KINDS, CHECK, TASK_ACTION, VARIABLES, actions_of, check_steps, external_text, externals, flows, given, stuck,
     walk, with_externals, without_externals,
 )
 from uniops_base.permissions import PermissionDefinitionProvider
@@ -40,7 +40,7 @@ from uniops_base.resource import Resource
 from uniops_base.routes import Router
 from uniops_base.records import RecordType
 from uniops_base.sensitive import MaskedRead, declare
-from uniops_base.sentences import email_words, notification_sentence, one_line
+from uniops_base.sentences import email_words, notification_sentence, one_line, task_words
 from uniops_base.services import CrudService, ReadOnlyService
 from uniops_base.views import Preset
 from uniops_base.workflow import workflows
@@ -291,8 +291,10 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
                         return None
                     if n["kind"] == CHECK:
                         return {"criteria": n["criteria"], "then": said(n["then"]), "otherwise": said(n["otherwise"])}
-                    return {"does": email_words(self._tell(of(ev, n["config"]), len(addresses(own.get(n["id"]))))),
-                            "next": said(n["next"])}
+                    tell = self._tell(of(ev, n["config"]), len(addresses(own.get(n["id"]))))
+                    does = task_words(tell, n["config"].get("due_days")) if n.get("action") == TASK_ACTION \
+                        else email_words(tell)
+                    return {"does": does, "next": said(n["next"])}
                 words, fields = said(e.steps), named.get(e.event, [])
                 row.sentence = notification_sentence(
                     {"happens": ev.happens if ev else f"{e.event} happens (no longer offered)", "steps": words}, fields)
@@ -374,13 +376,16 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
                 if roles else set()
             for n in acts:
                 id, c = n["id"], n["config"]
+                task = n["action"] == TASK_ACTION
+                if task and not hasattr(engine.app, "tasks"):
+                    p.add(id, "this application has no task list: a rule cannot open a task")
                 for k in ("users", "roles", "record"):
                     c[k] = list(dict.fromkeys(c.get(k, [])))
                 for u in c["users"]:
                     q = found.get(uuid.UUID(u))
                     if q is None or not q.active:
                         p.add(id, f"{q.name if q else 'one of the people'} is not an active user")
-                    elif not q.email:
+                    elif not q.email and not task:  # a task is in the application: no address needed
                         p.add(id, f"{q.name} has no e-mail address")
                 if set(c["roles"]) - live:
                     p.add(id, "one of the roles is retired or does not exist")
@@ -413,7 +418,8 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
                     offered[rt.key] = [{**f, "variables": [v for v in f["variables"] if v["name"] in VARIABLES]}
                                        for f in fields]
             return RuleOptions(
-                actions=[ActionOption(key=k.key, label=k.label) for k in ACTION_KINDS.values()],
+                actions=[ActionOption(key=k.key, label=k.label) for k in ACTION_KINDS.values()
+                         if k.key != TASK_ACTION or hasattr(engine.app, "tasks")],
                 roles=[RoleOption(id=r.id, label=r.label) for r in roles],
                 events=[EventOption(key=e.key, label=e.label, kind=e.kind, happens=e.happens,
                                     record_type=e.record_type.key, fields=[*offered[e.record_type.key], *_before_field(e)]
@@ -518,6 +524,17 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
                 if stuck(path):
                     step.note = "Nobody is told: a later check can no longer be judged"
                     continue
+                if n["action"] == TASK_ACTION:  # one person or role; nobody is e-mailed
+                    found = next(reached)
+                    if roles := n["config"].get("roles"):
+                        label = (await self.s.execute(select(Role.label).where(Role.id == roles[0], Role.active))) \
+                            .scalar()
+                        step.people = [f"everyone with the role {label}"] if label else []
+                    else:
+                        step.people = [came_from(p, came.get(n["id"], {}).get(p.user_id, [])) for p in found[:1]]
+                    step.note = "Opens a task: nobody is e-mailed" if step.people else \
+                        "No task would be opened: nobody to give it to"
+                    continue
                 who = {p.email.lower(): came_from(p, came.get(n["id"], {}).get(p.user_id, [])) for p in next(reached) if p.email}
                 outside = {a.lower() for a in addresses(own.get(n["id"]))} - set(who)
                 step.people, step.external = [v for k, v in who.items() if k not in told], len(outside - told)
@@ -531,7 +548,10 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
             return TryResult(
                 record=f"{one_line(str(name))} (#{key})" if name else f"{rt.label} #{key}", told=n > 0, path=out,
                 summary=f"If this happened to it now, {n or 'nobody'} "
-                        f"{'people' if n > 1 else 'person' if n else ''}".rstrip() + " would be told. Nothing was sent.")
+                        f"{'people' if n > 1 else 'person' if n else ''}".rstrip() + " would be told"
+                        + (f" and {t} task{'s' if t > 1 else ''} opened" if (t := sum(
+                            1 for x in out if x.action == TASK_ACTION and x.people)) else "")
+                        + (". Nothing was sent or opened." if t else ". Nothing was sent."))
 
         async def _came_from(self, ev: NotificationEvent, row: Any, path: list[Any], shut: set[str]) \
                 -> dict[str, dict[uuid.UUID, list[str]]]:

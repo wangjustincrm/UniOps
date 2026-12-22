@@ -29,6 +29,7 @@ import logging
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
+from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import select, update
@@ -45,9 +46,10 @@ from uniops_base.notifications.events import (
     record_url, subject_line,
 )
 from uniops_base.notifications.flow_events import StepValues, step_values
-from uniops_base.notifications.models import EMAIL, FAILED, NO_RECIPIENT, QUEUED, SENT, SUPPRESSED
+from uniops_base.identity.models import Role
+from uniops_base.notifications.models import EMAIL, FAILED, NO_RECIPIENT, QUEUED, SENT, SUPPRESSED, TASK
 from uniops_base.notifications.recipients import Person, addresses, holders, managers_of, people
-from uniops_base.notifications.steps import ACTION, Flow, externals, flows, stuck
+from uniops_base.notifications.steps import ACTION, TASK_ACTION, Flow, externals, flows, stuck
 from uniops_base.outbox import AcceptedThenFailed, NotAccepted
 from uniops_base.uow import Savepoint, on_committed
 from uniops_base.workflow import StepTaken
@@ -98,6 +100,8 @@ class _Unit:
     settling: bool = False
     seen: set[tuple[str, str]] = field(default_factory=set)  # one record written twice is one event
     tallies: dict[int, _Tally] = field(default_factory=dict)
+    tasks: list[dict[str, Any]] = field(default_factory=list)  # a rule's "Open a task": raised once its rows are kept
+    roles: dict[int, str | None] = field(default_factory=dict)  # a role's label, by id
 
 
 class Notifications:
@@ -186,17 +190,24 @@ class Notifications:
         before = {r.id: replace(t, to=dict(t.to), closing=dict(t.closing))
                   for r in rules for t in [unit.tallies.setdefault(r.id, _Tally())]}
         sp = await Savepoint.begin(uow)
+        unit.tasks = []
         try:
             made = await self._records(s, unit, ev, rules, items)
             await sp.keep()
         except Exception as err:  # noqa: BLE001 — a notification never stops the change it is about
             await sp.undo()
             unit.tallies.update(before)
+            unit.tasks = []
             self._failed(s, ev, items[0][0] if len(items) == 1 else None, len(items), err)
             await s.flush()
             return
         if made:
             on_committed(s, lambda: self._later(made))
+        if unit.tasks:  # written by the tasks module before COMMIT, in its own SAVEPOINT (tasks/engine.py)
+            from uniops_base.tasks.kinds import TaskOpen  # here: the tasks module is optional
+            for t in unit.tasks:
+                uow.events.raise_(TaskOpen(actor=uow.actor, **t))
+            unit.tasks = []
 
     def _failed(self, s: Any, ev: NotificationEvent, record_id: str | None, records: int, err: Exception) -> None:
         log.error("notification event %s could not be made for %d record(s): %s", ev.key, records, type(err).__name__)
@@ -209,8 +220,8 @@ class Notifications:
         """The history rows and the mails of these records: the first of each rule one by one, the rest together."""
         loaded = await self._load(s, ev, [i for i, record, _ in items if record is None])
         ways = await self._flows(s, unit, ev, rules)
-        # (record id, its values, the rule, the actions it reached, whether they still have mails of their own)
-        hits: list[tuple[str, Any, Any, list[dict[str, Any]], bool]] = []
+        # (record id, the record, its values, the rule, the actions it reached, whether they still have mails of their own)
+        hits: list[tuple[str, Any, Any, Any, list[dict[str, Any]], bool]] = []
         pairs: list[tuple[Any, Any, dict[str, Any]]] = []
         broken: list[tuple[str, Exception]] = []
         lost: dict[int, list[str]] = {}
@@ -230,25 +241,30 @@ class Notifications:
                         mine.append((rule, found, unit.tallies[rule.id].mails < self.mails_per_commit))
                 # the text is needed only while some rule still sends this record a mail of its own
                 read = ev.values if values is None else values if callable(values) else None
-                if read is not None and any(own for _, _, own in mine):
+                if read is not None and any(own or _tasks(found) for _, found, own in mine):
                     values = ev.check_values(read(record))
             except Exception as err:  # noqa: BLE001 — this record's alone: the others are still told
                 broken.append((record_id, err))
                 unit.seen.add((ev.key, record_id))
                 continue
             for rule, found, own in mine:
-                unit.tallies[rule.id].mails += len(found)
-                unit.tallies[rule.id].more += not own
-                hits.append((record_id, values, rule, found, own))
+                mails = len(found) - len(_tasks(found))  # a task is not a mail: never capped, never in the closing one
+                unit.tallies[rule.id].mails += mails
+                unit.tallies[rule.id].more += not own and mails > 0
+                hits.append((record_id, record, values, rule, found, own))
                 pairs += [(record, rule, n) for n in found]
         reached = iter(await self._reached(s, unit, ev, pairs))
         rows: list[tuple[Any, _Message]] = []
         told: set[str] = set()
         last: Any = None
-        for record_id, values, rule, found, own in hits:
+        for record_id, record, values, rule, found, own in hits:
             if last != (record_id, id(values)):  # another record: everyone may be told again
                 told, last = set(), (record_id, id(values))
             for node in found:
+                if node.get("action") == TASK_ACTION:
+                    await self._task(s, unit, ev, rule, record, record_id, values, node, next(reached),
+                                     (ways[rule.id].order[node["id"]], node["id"]))
+                    continue
                 who = {p.email.lower(): (p.name, p.email) for p in next(reached) if p.email}
                 outside = addresses(externals(rule.external).get(node["id"]))
                 who |= {a.lower(): (None, a) for a in outside if a.lower() not in who}
@@ -281,6 +297,33 @@ class Notifications:
         for row, m in rows:
             m.row_id = row.id
         return [m for _, m in rows]
+
+    async def _task(self, s: Any, unit: _Unit, ev: NotificationEvent, rule: Any, record: Any, record_id: str,
+                    values: Any, node: dict[str, Any], reached: list[Person], step: tuple[int, str]) -> None:
+        """A rule's "Open a task": for its one person or role, raised once this event's rows are kept. Its history row
+        names who it is for; the title is the event's subject line, of values declared safe for one."""
+        from uniops_base.tasks.models import NORMAL, URGENT
+        c, tasks = node["config"], getattr(self.app, "tasks", None)
+        kind = tasks.kind(f"notify.{ev.key}") if tasks is not None else None
+        if kind is None:
+            self._row(s, ev, rule, record_id, step=step, channel=TASK, status=FAILED,
+                      detail="No task was opened: this application has no task list")
+            return
+        role = c["roles"][0] if c.get("roles") else None
+        person = reached[0] if role is None and reached else None
+        if role is not None and role not in unit.roles:
+            unit.roles[role] = (await s.execute(select(Role.label).where(Role.id == role, Role.active))).scalar()
+        if (person is None and role is None) or (role is not None and unit.roles[role] is None):
+            self._row(s, ev, rule, record_id, step=step, channel=TASK, status=NO_RECIPIENT,
+                      detail="No task was opened: nobody to give it to (no active person or role)")
+            return
+        title = subject_line("", ev, values) if isinstance(values, Mapping) else ev.label
+        days = c.get("due_days")
+        unit.tasks.append({"kind": kind, "record": record, "user": person.user_id if person else None, "role": role,
+                           "due_on": clock().today() + timedelta(days=days) if days is not None else None,
+                           "rule": (rule.id, step[1]), "title": title, "priority": URGENT if c.get("urgent") else NORMAL})
+        self._row(s, ev, rule, record_id, step=step, channel=TASK, status=SENT, subject=title,
+                  people=person.name if person else unit.roles[role], detail="A task was opened")
 
     def _close(self, s: Any, ev: NotificationEvent, rule: Any, tally: _Tally) -> list[tuple[Any, _Message]]:
         """The one mail for the records past the cap. Records that come later in the same commit (another handler wrote
@@ -379,7 +422,7 @@ class Notifications:
     def _row(self, s: Any, ev: NotificationEvent, rule: Any, record_id: str | None, *, step: tuple[int, str] | None = None,
              **values: Any) -> Any:
         row = self.record_model(event=ev.key, rule_id=rule.id if rule else None, rule_name=rule.name if rule else None,
-                                channel=EMAIL, record_type=ev.record_type.key, record_id=record_id,
+                                channel=values.pop("channel", EMAIL), record_type=ev.record_type.key, record_id=record_id,
                                 step=step[0] if step else None, step_id=step[1] if step else None, **values)
         s.add(row)
         return row
@@ -452,6 +495,10 @@ class Notifications:
                 await uow.commit()
         except Exception as e:  # noqa: BLE001 — the mail is what it is: the next one still goes
             log.error("a notification's outcome could not be written: %s", type(e).__name__)
+
+
+def _tasks(found: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [n for n in found if n.get("action") == TASK_ACTION]
 
 
 __all__ = ["BACKOFF_SECONDS", "MAILS_PER_COMMIT", "Notifications"]

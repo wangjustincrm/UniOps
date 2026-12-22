@@ -23,7 +23,7 @@ from sqlalchemy import func, select, update
 from uniops_base.clock import clock
 from uniops_base.data_filter import integrity
 from uniops_base.identity.models import Role, User
-from uniops_base.tasks.kinds import TaskClose, TaskKind, TaskOpen, record_id_of
+from uniops_base.tasks.kinds import TaskClose, TaskKind, TaskOpen, notify_kind, record_id_of
 from uniops_base.tasks.models import DONE, OPEN
 from uniops_base.uow import Savepoint
 
@@ -63,6 +63,11 @@ class Tasks:
             if k.key in self.kinds:
                 raise ValueError(f"task kind {k.key!r} is declared twice")
             self.kinds[k.key] = k
+        for ev in (e for m in app.modules for e in m.notification_events):  # a rule's "Open a task"
+            k = notify_kind(ev)
+            if k.key in self.kinds:
+                raise ValueError(f"task kind {k.key!r} is declared twice")
+            self.kinds[k.key] = k
         for prefix in self.sinks:
             if not prefix or not prefix.endswith("."):
                 raise ValueError(f"a sink's prefix is a module's keys, ending in '.': {prefix!r}")
@@ -98,8 +103,8 @@ class Tasks:
                 due = e.due_on if e.due_on is not None else \
                     clock().today() + timedelta(days=k.due_days) if k.due_days is not None else None
                 o = Opening(kind=k, record_type=k.record_type.key, record_id=record_id,
-                            problem=k.problem(record_id, e.rule), title=k.title, detail=k.detail, user=user,
-                            role=role, role_key=role_key, due_on=due, priority=k.priority)
+                            problem=k.problem(record_id, e.rule), title=(e.title or k.title)[:255], detail=k.detail,
+                            user=user, role=role, role_key=role_key, due_on=due, priority=e.priority or k.priority)
                 sink = self._sink(k.key)
                 if sink is None or sink.mirror:
                     await self._write(uow, o, e.rule)

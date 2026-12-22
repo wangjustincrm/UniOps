@@ -4,6 +4,7 @@ other. A tree, so nothing can loop; the web's twin is `criteria/flow/stepModel.t
     steps: Node | null
     Node = {id, kind: "check", criteria: RuleNode, then: Node | null, otherwise: Node | null}
          | {id, kind: "action", action: "email", config: {users, roles, record, external}, next: Node | null}
+         | {id, kind: "action", action: "task", config: {users, roles, record, due_days, urgent}, next: …}
 
 - What an action may be is a registry (`ACTION_KINDS`): another kind is another entry, the shape stays.
 - The criteria are the data rules' (data_rules.py), judged on the record as committed by their Python side. Nobody is
@@ -18,16 +19,16 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from uniops_base.clock import clock
 from uniops_base.data_rules import (
     Bindings, Broken, Cond, RuleField, compile_condition, fields_of, tree_ids_named, validate, variable, variables_named,
 )
-from uniops_base.notifications.events import BEFORE
+from uniops_base.notifications.events import BEFORE, MANAGERS
 from uniops_base.records import RecordType
 
-CHECK, ACTION, EMAIL_ACTION = "check", "action", "email"
+CHECK, ACTION, EMAIL_ACTION, TASK_ACTION = "check", "action", "email", "task"
 MAX_STEPS, MAX_CHECKS_DEEP = 30, 6
 VARIABLES = frozenset({"today"})
 _ID = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,39}")
@@ -50,7 +51,28 @@ class ActionKind:
     config: type[BaseModel]
 
 
-ACTION_KINDS: Mapping[str, ActionKind] = {EMAIL_ACTION: ActionKind(EMAIL_ACTION, "Send e-mail", EmailConfig)}
+class TaskConfig(BaseModel):
+    """"Open a task" (docs/design/tasks.md §5): for ONE person, role, or person the record names; the same lists as an
+    e-mail's, so whom it names is read the same way. No address: a task is in the application."""
+    model_config = ConfigDict(extra="forbid")
+    users: Annotated[list[uuid.UUID], Field(max_length=1)] = []
+    roles: Annotated[list[int], Field(max_length=1)] = []
+    record: Annotated[list[str], Field(max_length=1)] = []
+    external: None = None  # the column every action has (with_externals): never an address here
+    due_days: Annotated[int, Field(ge=0, le=365)] | None = None
+    urgent: bool = False
+
+    @model_validator(mode="after")
+    def _one(self) -> TaskConfig:
+        if len(self.users) + len(self.roles) + len(self.record) != 1:
+            raise ValueError("a task goes to one person, one role, or one person the record names")
+        if any(x.endswith(MANAGERS) for x in self.record):
+            raise ValueError("a task goes to one person: pick the record's person, not their managers")
+        return self
+
+
+ACTION_KINDS: Mapping[str, ActionKind] = {EMAIL_ACTION: ActionKind(EMAIL_ACTION, "Send e-mail", EmailConfig),
+                                          TASK_ACTION: ActionKind(TASK_ACTION, "Open a task", TaskConfig)}
 
 
 def walk(steps: Any) -> Iterator[dict[str, Any]]:
@@ -88,7 +110,8 @@ def _config(kind: ActionKind, config: Any, p: Problems, node: str) -> dict[str, 
         return kind.config.model_validate(config).model_dump(mode="json")
     except ValidationError as e:
         for x in e.errors(include_input=False, include_url=False):
-            p.add(node, f"{'.'.join(str(i) for i in x['loc']) or 'config'}: {x['msg']}")
+            said = str(x["ctx"]["error"]) if x["type"] == "value_error" and "error" in x.get("ctx", {}) else x["msg"]
+            p.add(node, f"{where}: {said}" if (where := ".".join(str(i) for i in x["loc"])) else said)
         return {}
 
 
@@ -275,6 +298,7 @@ async def flows(session: Any, rt: RecordType, trees: Iterable[Any],
     return out, b
 
 
-__all__ = ["ACTION", "ACTION_KINDS", "CHECK", "EMAIL_ACTION", "MAX_CHECKS_DEEP", "MAX_STEPS", "ActionKind", "EmailConfig",
+__all__ = ["ACTION", "ACTION_KINDS", "CHECK", "EMAIL_ACTION", "MAX_CHECKS_DEEP", "MAX_STEPS", "TASK_ACTION", "ActionKind",
+           "EmailConfig", "TaskConfig",
            "Flow", "Problems", "actions_of", "check_criteria", "check_steps", "external_text", "externals", "flows", "given",
            "mapped", "stuck", "walk", "with_externals", "without_externals"]

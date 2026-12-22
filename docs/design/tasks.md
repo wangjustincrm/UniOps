@@ -86,8 +86,9 @@ CONTACT_NO_OWNER = TaskKind("contacts.no_owner", label="Contact without an owner
 ## 5. The notification action "Open a task"
 
 - `ACTION_KINDS["task"] = ActionKind("task", "Open a task", TaskConfig)`; the step builder's action list grows with
-  no change to its shape. `TaskConfig`: **one** assignee (a person, a role, or a person from the record: "Owner",
-  "Owner's manager" as for e-mail), `due_days` (optional), `urgent`.
+  no change to its shape. `TaskConfig`: **one** assignee (a person, a role, or a person from the record: "Owner";
+  not "Owner's managers", which may be several people), `due_days` (optional), `urgent`. Offered only where the
+  application has the tasks module (the rule options say; saving one elsewhere is refused).
 - The task's kind is `notify.<event>` (declared by the base for each event); its title is the event's subject line
   (number and state only, already safe for a subject); its problem key includes the rule and step, so the same rule on the same record keeps one open task
   and two rules make two.

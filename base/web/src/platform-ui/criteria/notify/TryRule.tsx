@@ -13,7 +13,7 @@ const people = (s: NotificationTryStep) => [...s.people, ...(s.external ? [`${s.
 function said(s: NotificationTryStep): { title: string; lines: string[] } {
   if (s.kind === 'check') return { title: s.result === null ? 'The check cannot be made' : s.result ? 'It matches: Then' : 'It does not match: Otherwise', lines: s.lines }
   const told = people(s)
-  return { title: `Send e-mail to ${told || 'nobody'}`, lines: s.note ? [`${s.note}.`] : [] }
+  return { title: s.action === 'task' ? `Open a task for ${told || 'nobody'}` : `Send e-mail to ${told || 'nobody'}`, lines: s.note ? [`${s.note}.`] : [] }
 }
 
 /** "Try this rule": which way a real record would go now, and who would be told. Nothing is sent. The

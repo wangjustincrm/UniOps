@@ -277,6 +277,13 @@ def email_words(tell: Sequence[str]) -> str:
     return f"send e-mail to {_and(list(tell) or ['nobody'])}"
 
 
-__all__ = ["MODE_NOTE", "MORE_AFTER", "OP_LABEL", "condition_words", "email_words", "format_day", "holders",
+def task_words(tell: Sequence[str], due_days: int | None = None) -> str:
+    """What an "Open a task" action does: "open a task for the record's owner, due in 3 days"."""
+    due = "" if due_days is None else ", due today" if due_days == 0 else \
+        f", due in {due_days} day{'s' if due_days != 1 else ''}"
+    return f"open a task for {_and(list(tell) or ['nobody'])}{due}"
+
+
+__all__ = ["MODE_NOTE", "MORE_AFTER", "OP_LABEL", "condition_words", "email_words", "task_words", "format_day", "holders",
            "notification_sentence", "op_note", "op_words", "rule_sentence", "steps_summary", "steps_words",
            "value_words", "variable_note"]

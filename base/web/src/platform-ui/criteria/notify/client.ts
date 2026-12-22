@@ -39,6 +39,8 @@ export interface NotificationRow {
   event: string
   event_label: string
   rule_name: string | null
+  /** EMAIL: a mail; TASK: a task the rule opened (`people`: whom it is for). */
+  channel: 'EMAIL' | 'TASK'
   /** The rule's step that made it: its number in reading order, as it was then. */
   step: number | null
   record_type: string

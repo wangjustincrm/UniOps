@@ -14,8 +14,8 @@ from sqlalchemy.orm import Mapped, column_property, declared_attr, mapped_column
 
 from uniops_base.entities import Audited, Deactivatable, Entity, Versioned
 
-EMAIL = "EMAIL"
-CHANNELS = (EMAIL,)  # a task channel comes with the base's task table (phase-2 gap 4)
+EMAIL, TASK = "EMAIL", "TASK"
+CHANNELS = (EMAIL, TASK)  # TASK: a rule's "Open a task" (uniops_base/tasks)
 QUEUED, SENT, FAILED, SUPPRESSED, NO_RECIPIENT = "QUEUED", "SENT", "FAILED", "SUPPRESSED", "NO_RECIPIENT"
 UNCONFIRMED = "UNCONFIRMED"  # read, never stored: QUEUED for longer than any sending lasts (the server stopped)
 STATUSES = (QUEUED, SENT, FAILED, SUPPRESSED, NO_RECIPIENT, UNCONFIRMED)
@@ -59,5 +59,5 @@ class NotificationMixin(Entity):
         return column_property(case((and_(cls.status == QUEUED, cls.at < late), UNCONFIRMED), else_=cls.status))
 
 
-__all__ = ["CHANNELS", "EMAIL", "FAILED", "NO_RECIPIENT", "QUEUED", "SENT", "STATUSES", "SUPPRESSED", "UNCONFIRMED",
+__all__ = ["CHANNELS", "EMAIL", "TASK", "FAILED", "NO_RECIPIENT", "QUEUED", "SENT", "STATUSES", "SUPPRESSED", "UNCONFIRMED",
            "UNCONFIRMED_AFTER_MINUTES", "NotificationMixin", "NotificationRuleMixin"]

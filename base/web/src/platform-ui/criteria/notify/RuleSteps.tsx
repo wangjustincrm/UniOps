@@ -9,6 +9,7 @@ import type { StepNode } from '../flow/stepModel'
 import type { StepProblem } from '../flow/stepReview'
 import type { NotificationClient, NotificationOptions, NotificationRule } from './client'
 import { emailKind, type EmailChoices } from './emailKind'
+import { taskKind } from './taskKind'
 
 /** What the server refused, by step: `details.problems` of `notification.steps`. */
 function refusedSteps(e: unknown): StepProblem[] {
@@ -33,7 +34,9 @@ export function RuleSteps({ rule, client, options, choices, readOnly, errorMessa
     if (other) { setNow(rule.steps); setKept(rule.steps) }
   }
   const event = options?.events.find((e) => e.key === rule.event)
-  const actions = useMemo(() => [emailKind(choices)], [choices])
+  const offered = options?.actions.some((a) => a.key === 'task') ?? false
+  // "Open a task" only where the application has a task list (the server's options say)
+  const actions = useMemo(() => [emailKind(choices), ...(offered ? [taskKind(choices)] : [])], [choices, offered])
   const save = async (steps: StepNode | null): Promise<void | Refused> => {
     setError(null)
     try {

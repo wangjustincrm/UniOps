@@ -24,10 +24,11 @@ STATES = (OPEN, DONE, DISMISSED)
 NORMAL, URGENT = "normal", "urgent"
 PRIORITIES = (NORMAL, URGENT)
 PROBLEM_MAX = 250
+KIND_MAX = 120  # "notify." and a notification event's key (100)
 
 
 class TaskMixin(Audited, Versioned):
-    kind: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(KIND_MAX), nullable=False, index=True)
     record_type: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     record_id: Mapped[str] = mapped_column(String(100), nullable=False)
     # what makes it one problem: "<kind>:<record type>:<record id>" (and a rule's step, for a rule's task)
@@ -68,5 +69,5 @@ TASK_RULE_FIELDS = {
     "record_type": RuleField("Record type", kind="text"),
 }
 
-__all__ = ["DISMISSED", "DONE", "NORMAL", "OPEN", "PRIORITIES", "PROBLEM_MAX", "STATES", "TASK_RULE_FIELDS", "URGENT",
+__all__ = ["DISMISSED", "DONE", "KIND_MAX", "NORMAL", "OPEN", "PRIORITIES", "PROBLEM_MAX", "STATES", "TASK_RULE_FIELDS", "URGENT",
            "TaskMixin"]
