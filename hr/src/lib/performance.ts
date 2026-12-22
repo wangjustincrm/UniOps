@@ -142,6 +142,7 @@ export const EVENT_LABEL: Record<string, string> = {
   printed: 'Printed', file_downloaded: 'Signed copy downloaded',
   closed_not_acknowledged: 'Closed — not acknowledged', closed_incomplete: 'Closed — incomplete (cycle closed)',
   due_dates_changed: 'Due dates changed', exported: 'Exported',
+  history_viewed: 'Employee history viewed', reminder_sent: 'Reminder sent',
 }
 
 // ── Queries ──────────────────────────────────────────────────────────────────
