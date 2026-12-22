@@ -158,6 +158,7 @@ function ShellContent(props: AppShellProps) {
   }, [pages, granted, appName])
   // The entries that open: where "/" lands and the first tab (a disabled entry is only listed).
   const open = nav.filter((e) => !e.disabledReason)
+  const first = open.find((e) => e.landing !== false) ?? open[0]  // where "/" lands, the pinned tab
 
   if (access.status === 'blocked') return <BlockedScreen appName={appName} brandName={props.brand?.name} access={access} />
 
@@ -199,8 +200,8 @@ function ShellContent(props: AppShellProps) {
     )
   }
 
-  // "/" lands on the first page this person may see.
-  if (location.pathname === '/') return <Navigate to={open[0].href} replace />
+  // "/" lands on the first page this person may see (a page with `landing: false` only when it is the one).
+  if (location.pathname === '/') return <Navigate to={first.href} replace />
   const elsewhere = redirect?.(location.pathname)
   if (elsewhere) return <>{elsewhere}</>
 
@@ -209,7 +210,7 @@ function ShellContent(props: AppShellProps) {
       <ShellNavContext.Provider value={nav}>
         {(props.embedded ?? detectIframeEmbed())
           ? <Embedded routes={routes} />
-          : <Framed {...props} routes={routes} tabRoutes={tabRoutes} nav={nav} home={open[0]} />}
+          : <Framed {...props} routes={routes} tabRoutes={tabRoutes} nav={nav} home={first} />}
       </ShellNavContext.Provider>
     </Providers>
   )

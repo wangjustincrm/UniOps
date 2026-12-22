@@ -3,6 +3,7 @@
     ModuleDef(name="contacts", …, task_kinds=(CONTACT_NO_OWNER,))     # kinds.py: TaskKind
     open_task(uow, CONTACT_NO_OWNER, contact) / close_task(…)          # in the business transaction
     tasks_module(task_model=Task)                                      # models.py: the table, as a record type
+    ViewService.lists = {…, "tasks": task_list(Task)}                 # All tasks' saved views and presets
 
 `sinks`: per kind-key prefix ("orders."), another inbox the module's tasks also (mirror=True) or only go to
 (engine.py's TaskSink)."""
@@ -15,7 +16,7 @@ from uniops_base.app import ModuleDef
 from uniops_base.tasks.engine import Opening, Tasks, TaskSink
 from uniops_base.tasks.kinds import CODE, PERSON, TaskKind, close_task, close_tasks, open_task
 from uniops_base.tasks.models import DISMISSED, DONE, NORMAL, OPEN, TASK_RULE_FIELDS, URGENT, TaskMixin
-from uniops_base.tasks.service import TASKS_MANAGE, TASKS_READ, TaskPermissions, routers
+from uniops_base.tasks.service import TASKS_MANAGE, TASKS_READ, TaskPermissions, routers, task_list
 
 
 def tasks_module(*, task_model: type, sinks: Mapping[str, TaskSink] | None = None, name: str = "tasks",
@@ -39,4 +40,4 @@ def tasks_module(*, task_model: type, sinks: Mapping[str, TaskSink] | None = Non
 
 __all__ = ["CODE", "DISMISSED", "DONE", "NORMAL", "OPEN", "PERSON", "TASKS_MANAGE", "TASKS_READ", "TASK_RULE_FIELDS",
            "URGENT", "Opening", "TaskKind", "TaskMixin", "TaskPermissions", "TaskSink", "Tasks", "close_task",
-           "close_tasks", "open_task", "tasks_module"]
+           "close_tasks", "open_task", "task_list", "tasks_module"]

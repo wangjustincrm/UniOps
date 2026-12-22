@@ -72,6 +72,18 @@ describe('the menu', () => {
     expect(tabs()).toEqual(['Home'])
     expect(screen.getByRole('tab', { name: 'Home' })).not.toHaveAttribute('aria-keyshortcuts', 'Delete Shift+F10')  // pinned: no Delete
   })
+
+  it('a page for everyone with landing: false is listed first but lands only someone with nothing else', async () => {
+    const inbox: ShellPage = { path: '/inbox', label: 'Inbox', icon: 'Inbox', element: <h1>Inbox</h1>, section: 'Start', landing: false }
+    const pages = [inbox, ...PAGES]
+    const first = app(ready(READER), '/', { pages })
+    expect(menuLinks()).toEqual(['Inbox', 'Home', 'People'])
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/home'))  // deny: not where it lands
+    expect(tabs()).toEqual(['Home'])
+    first.unmount(); tabSession.reset()
+    app(ready(new Set()), '/', { pages })
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/inbox'))  // admit: the only page
+  })
 })
 
 describe('a page the person may not open', () => {

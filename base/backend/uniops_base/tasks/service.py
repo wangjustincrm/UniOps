@@ -234,18 +234,17 @@ class Describer:
         return out
 
 
-def routers(engine: Tasks, get_uow: Any) -> list[Any]:
-    model = engine.model
+_REPOSITORIES: dict[type, type] = {}
 
-    def read(e: Any) -> TaskRead:
-        return TaskRead.model_validate(e)
 
-    def mine_where(uid: uuid.UUID, roles: set[int]) -> Any:
-        return or_(model.assignee_user_id == uid, model.assignee_role_id.in_(roles)) if roles \
-            else model.assignee_user_id == uid
+def task_repository(task_model: type) -> type:
+    """The task list's repository over the application's table (one class per table): its fields, filters and
+    presets, for All tasks and for the application's saved views (`task_list`)."""
+    if task_model in _REPOSITORIES:
+        return _REPOSITORIES[task_model]
 
     class TaskRepository(Repository):
-        model = engine.model
+        model = task_model
         display_only = {"kind_label": "the kind's name (filter by the kind)", "ends": "the kind's words",
                         "done_by": "the kind's", "record": "named for each reader", "assignee": "read in the row",
                         "assignee_active": "read in the row", "can_done": "My tasks"}
@@ -277,6 +276,28 @@ def routers(engine: Tasks, get_uow: Any) -> list[Any]:
                           {"filters": [{"field": "assignee_inactive", "op": "eq", "value": True}]}),
                    Preset("closed", "Closed", {"filters": [{"field": "state", "op": "in", "value": [DONE, DISMISSED]}]}),
                    Preset("all", "All"))
+
+    _REPOSITORIES[task_model] = TaskRepository
+    return TaskRepository
+
+
+def task_list(task_model: type) -> type:
+    """All tasks as the application's saved views see it (views.ViewService.lists["tasks"]): its read key and
+    repository."""
+    return type("TaskList", (), {"read_permission": TASKS_READ, "repo_cls": task_repository(task_model)})
+
+
+def routers(engine: Tasks, get_uow: Any) -> list[Any]:
+    model = engine.model
+
+    def read(e: Any) -> TaskRead:
+        return TaskRead.model_validate(e)
+
+    def mine_where(uid: uuid.UUID, roles: set[int]) -> Any:
+        return or_(model.assignee_user_id == uid, model.assignee_role_id.in_(roles)) if roles \
+            else model.assignee_user_id == uid
+
+    TaskRepository = task_repository(model)
 
     class TaskService(ReadOnlyService):
         repo_cls = TaskRepository

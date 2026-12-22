@@ -32,6 +32,9 @@ export interface ShellPage {
    *  `countLabel` says what it counts, for a screen reader and the tooltip ("due or overdue"). */
   count?: number
   countLabel?: string
+  /** `landing: false`: "/" and the pinned first tab skip it while another page is open to the person (My tasks, for
+   *  everyone: who has other pages still starts on their first one). */
+  landing?: boolean
 }
 
 /** The route of a page: its path, and with `record` an optional record segment after it. */
@@ -39,7 +42,7 @@ export const routePath = (p: ShellPage) => (p.record ? `${p.path}/:${p.record}?`
 
 /** A menu entry: what the side nav lists. `disabledReason`: shown, not followed (a page the person holds elsewhere: a
  *  network zone), with why. */
-export interface NavEntry { label: string; href: string; icon?: string; section?: string; disabledReason?: string; count?: number; countLabel?: string }
+export interface NavEntry { label: string; href: string; icon?: string; section?: string; disabledReason?: string; count?: number; countLabel?: string; landing?: false }
 
 /** The pages as the shell's route table (one tab spec per page). */
 export function routesOf(pages: ShellPage[]): RouteDef[] {
@@ -61,7 +64,8 @@ export function routesOf(pages: ShellPage[]): RouteDef[] {
 export function navOf(pages: ShellPage[], can: Can, whyNot: WhyNot = () => null): NavEntry[] {
   return pages.flatMap((p) => {
     if (p.nav === false) return []
-    const entry = { label: p.label, href: p.path, icon: p.icon, section: p.section, ...(p.count ? { count: p.count, countLabel: p.countLabel } : {}) }
+    const entry: NavEntry = { label: p.label, href: p.path, icon: p.icon, section: p.section,
+      ...(p.count ? { count: p.count, countLabel: p.countLabel } : {}), ...(p.landing === false ? { landing: false as const } : {}) }
     if (!p.permission || can(p.permission)) return [entry]
     const reason = whyNot(p.permission)
     return reason ? [{ ...entry, disabledReason: reason }] : []
