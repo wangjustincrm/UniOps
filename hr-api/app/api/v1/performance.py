@@ -325,12 +325,13 @@ async def acknowledge(review_id: uuid.UUID, seq: int, body: Acknowledge, db: Db,
     return {"ok": True}
 
 
-_HEIF_BRANDS = (b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"mif1", b"msf1")
+_HEIF_BRANDS = (b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"mif1", b"msf1", b"MiHE", b"MiHB", b"MiAF")
 
 
 def _is_really(ctype: str, data: bytes) -> bool:
     """The file's first bytes match the type the browser declared (it only
-    goes by the file name)."""
+    goes by the file name). A type with no check here (one added to
+    UPLOAD_TYPES later) is not refused for that reason."""
     if ctype == "application/pdf":
         return b"%PDF-" in data[:1024]
     if ctype == "image/png":
@@ -341,7 +342,7 @@ def _is_really(ctype: str, data: bytes) -> bool:
         return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
     if ctype == "image/heic":
         return data[4:8] == b"ftyp" and data[8:12] in _HEIF_BRANDS
-    return False
+    return True
 
 
 @router.post("/reviews/{review_id}/rounds/{seq}/paper")
