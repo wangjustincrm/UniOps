@@ -135,12 +135,35 @@ class ConfigUpdate(BaseModel):
     delivery_address: str | None = None
     timezone: str | None = None
 
+    @field_validator("name", "delivery_address")
+    @classmethod
+    def _not_blank(cls, v: str | None, info) -> str | None:
+        # Both are needed: the company name everywhere, the delivery address as
+        # the default on POs (PORTAL.md §5.2, EPMS PO-007; ISS-0431). Leaving
+        # the field out (None) still means "unchanged".
+        if v is not None and not v.strip():
+            label = "Company name" if info.field_name == "name" else "Delivery address"
+            raise ValueError(f"{label} is required.")
+        return v
+
     @field_validator("timezone")
     @classmethod
     def _valid_timezone(cls, v: str | None) -> str | None:
         from app.core.plant_time import is_valid_timezone
         if v is not None and not is_valid_timezone(v):
             raise ValueError(f"Unknown time zone: {v!r} (use an IANA name such as America/Toronto)")
+        return v
+
+    default_theme: str | None = None
+
+    @field_validator("default_theme")
+    @classmethod
+    def _valid_theme_id(cls, v: str | None) -> str | None:
+        # The ids live in packages/shell (THEMES); the server only checks the
+        # shape. An id the web apps do not know falls back to the default there.
+        import re
+        if v is not None and not re.fullmatch(r"[a-z0-9-]{1,32}", v):
+            raise ValueError("Theme id must be 1-32 lowercase letters, digits or dashes")
         return v
 
     default_currency: str | None = None
@@ -238,6 +261,7 @@ class ConfigResponse(BaseModel):
     delivery_address: str
     timezone: str = "America/Toronto"
     timezone_choices: list[str] = []
+    default_theme: str = "uniops"
 
     default_currency: str
     enabled_currencies: list[str]
@@ -297,3 +321,6 @@ class ConfigResponse(BaseModel):
     # PATCH only: outcome of re-aligning in-flight over-budget PRs after a
     # Budget Config save ("ok: N …" / "failed: …"); None when not attempted.
     over_budget_resync: str | None = None
+    # PATCH only, when workflow_defs was saved: in-flight documents carried over
+    # to the saved chains — {"summary", "realigned": [...], "errors": [...]}.
+    workflow_realign: dict[str, Any] | None = None

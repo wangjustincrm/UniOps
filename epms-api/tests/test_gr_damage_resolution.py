@@ -79,6 +79,19 @@ async def test_cancelling_the_gr_closes_the_damage_task(admin_client, test_engin
     assert tasks[0].is_completed is True
 
 
+async def test_flag_discrepancy_keeps_the_damage_task_open(admin_client, test_engine):
+    # ISS-0092 (Cassie, 07/12/2026): flagging a collected GR as Discrepancy
+    # leaves the damage task open until the vendor outcome is recorded.
+    gr = await _damaged_gr(admin_client, test_engine, "VND-DMG-05")
+    r = await _ack_and_collect(admin_client, gr["id"])
+    assert r.status_code == 200, r.text
+    r = await admin_client.post(f"{GR_URL}/{gr['id']}/action", json={"action": "discrepancy"})
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "discrepancy"
+    tasks = await _damage_tasks(test_engine, gr["id"])
+    assert len(tasks) == 1 and tasks[0].is_completed is False
+
+
 async def test_resolve_damage_is_procurements_job(admin_client, requester_client, test_engine):
     gr = await _damaged_gr(admin_client, test_engine, "VND-DMG-03")
     payload = {"action": "resolve_damage", "damage_resolution": "return", "damage_resolution_ref": "RMA-9"}

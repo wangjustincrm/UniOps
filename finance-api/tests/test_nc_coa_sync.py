@@ -470,7 +470,7 @@ from app.db.base import get_db
 from app.main import app
 
 def _token(role="finance_manager", sub=None):
-    return jwt.encode({"sub": str(sub or uuid.uuid4()), "role": role,
+    return jwt.encode({"type": "access", "sub": str(sub or uuid.uuid4()), "role": role,
                        "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                       app_settings.jwt_secret_key, algorithm=app_settings.jwt_algorithm)
 

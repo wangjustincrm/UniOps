@@ -9,11 +9,9 @@
 //
 // The active tab is in the URL (`?tab=aging`) so a tab is linkable and the
 // multi-tab shell restores the right one instead of always reopening on Batches.
-import { Link, useSearchParams } from 'react-router-dom'
+// The filters of each tab are in the URL too (INV-004, ISS-0409).
+import { Link } from 'react-router-dom'
 import { Boxes, CalendarClock, Layers } from 'lucide-react'
-import { cn } from '@/lib/utils'
-import { ToastStack } from '@/components/Toast'
-import { useToasts } from '@/hooks/useToasts'
 import { MATERIAL_CLASSES } from './inventoryApi'
 import { BatchesTab } from './BatchesTab'
 import { AgingTab } from './AgingTab'
@@ -21,7 +19,9 @@ import { MaterialsTab } from './MaterialsTab'
 import { WmsFreshness } from './WmsFreshness'
 import { WmsHistoryNote } from '@/components/WmsHistoryNote'
 import { useWmsHistory } from '@/lib/wmsHistory'
+import { useUrlParams } from '@/hooks/useUrlFilters'
 
+import { Checkbox, Select, Tabs } from '@uniops/shell'
 const TABS = [
   { key: 'batches', label: 'Batches', icon: Layers,
     hint: 'Stock by supplier batch — search by material, name, supplier batch or NC QC batch' },
@@ -34,8 +34,7 @@ const TABS = [
 type TabKey = typeof TABS[number]['key']
 
 export default function InventoryPage() {
-  const [searchParams, setSearchParams] = useSearchParams()
-  const toasts = useToasts()
+  const [searchParams, setParams] = useUrlParams()
   const wmsHistory = useWmsHistory()
   const raw = searchParams.get('tab')
   const tab: TabKey = TABS.some((t) => t.key === raw) ? (raw as TabKey) : 'batches'
@@ -53,66 +52,57 @@ export default function InventoryPage() {
   // to bring them back is worse than no filter at all.
   const byproductsRelevant = erpClass === '05' || erpClass === ''
 
-  function setParam(key: string, value: string) {
-    const next = new URLSearchParams(searchParams)
-    if (value) next.set(key, value)
-    else next.delete(key)
-    // replace, not push: switching tabs should not fill the browser's back
-    // stack with states nobody wants to walk back through.
-    setSearchParams(next, { replace: true })
-  }
-
   return (
     <div className="flex flex-col gap-4">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h1 className="text-xl font-semibold text-neutral-900">WMS Inventory</h1>
+            <h1 className="text-xl font-semibold text-fg">WMS Inventory</h1>
             {/* The age of the warehouse snapshot every figure below is read
                 from — see WmsFreshness for why it is stated here and not per
                 tab. */}
-            <WmsFreshness toasts={toasts} />
+            <WmsFreshness />
           </div>
-          <p className="text-xs text-neutral-500">
+          <p className="text-xs text-fg-muted">
             {TABS.find((t) => t.key === tab)?.hint}
           </p>
-          <p className="text-[11px] text-neutral-400">
+          <p className="text-2xs text-fg-muted">
             WMS stock as synced by MRP's WMS sync. For WMS stock on a past date or NC comparison,
-            see <Link to="/reconciliation" className="underline hover:text-neutral-600">Reconciliation</Link>.
+            see <Link to="/reconciliation" className="underline hover:text-fg-secondary">Reconciliation</Link>.
           </p>
           <WmsHistoryNote info={wmsHistory.data} />
         </div>
 
         <div className="flex flex-wrap items-center gap-4">
         {byproductsRelevant && (
-          <label className="flex items-center gap-2 text-xs text-neutral-600">
-            <input
-              type="checkbox"
+          <label className="flex items-center gap-2 text-xs text-fg-secondary">
+            <Checkbox
+             
               checked={includeByproducts}
-              onChange={(e) => setParam('byproducts', e.target.checked ? '1' : '')}
-              className="mt-0.5 h-4 w-4 rounded border-neutral-300"
+              onChange={(e) => setParams({ byproducts: e.target.checked ? '1' : '' })}
+              className="mt-0.5"
             />
             <span>
               Animal Feed and Waste
-              <span className="block text-[11px] text-neutral-400">
+              <span className="block text-2xs text-fg-muted">
                 CF00AF, CF00WT — byproducts the ERP files as finished goods
               </span>
             </span>
           </label>
         )}
 
-        <label className="flex items-center gap-2 text-xs text-neutral-600">
+        <label className="flex items-center gap-2 text-xs text-fg-secondary">
           Material class
-          <select
+          <Select selectSize="sm"
             value={erpClass}
-            onChange={(e) => setParam('class', e.target.value)}
-            className="h-9 rounded-lg border border-neutral-300 bg-white px-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+            onChange={(e) => setParams({ class: e.target.value })}
+           
           >
             <option value="">All classes</option>
             {MATERIAL_CLASSES.map((c) => (
               <option key={c.code} value={c.code}>{c.code} · {c.label}</option>
             ))}
-          </select>
+          </Select>
         </label>
         </div>
       </header>
@@ -121,31 +111,19 @@ export default function InventoryPage() {
           once, here, rather than on each tab: a planner who knows the plant
           buys millions of kilos of milk and sees none of it would otherwise
           reasonably conclude the page is broken. */}
-      <p className="text-[11px] text-neutral-400">
+      <p className="text-2xs text-fg-muted">
         Raw milk (class 0101) is not counted as stock or as on order — it is
         delivered straight into production and its receipts are recorded in the ERP.
       </p>
 
-      <div role="tablist" aria-label="Inventory views" className="flex gap-1 border-b border-neutral-200">
-        {TABS.map(({ key, label, icon: Icon }) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={tab === key}
-            onClick={() => setParam('tab', key)}
-            className={cn(
-              'flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition-colors',
-              tab === key
-                ? 'border-primary-600 text-primary-700'
-                : 'border-transparent text-neutral-500 hover:border-neutral-300 hover:text-neutral-700',
-            )}
-          >
-            <Icon aria-hidden className="h-4 w-4" />
-            {label}
-          </button>
-        ))}
-      </div>
+      <Tabs<TabKey>
+        items={TABS.map(({ key, label, icon: Icon }) => ({
+          key, label: <span className="inline-flex items-center gap-1.5"><Icon aria-hidden className="h-4 w-4" />{label}</span>,
+        }))}
+        value={tab}
+        // Each tab has its own search and filters: they start empty on a switch.
+        onChange={(key) => setParams({ tab: key, q: '', status: '', expiring: '', band: '', stock: '' })}
+      />
 
       {tab === 'batches' && (
         <BatchesTab erpClassCode={erpClass} includeByproducts={includeByproducts} />
@@ -156,8 +134,6 @@ export default function InventoryPage() {
       {tab === 'materials' && (
         <MaterialsTab erpClassCode={erpClass} includeByproducts={includeByproducts} />
       )}
-
-      <ToastStack toasts={toasts.toasts} onDismiss={toasts.dismiss} />
     </div>
   )
 }

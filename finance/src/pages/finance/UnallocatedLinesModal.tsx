@@ -12,14 +12,11 @@
  * cost-centre complaint against a line that plainly has one concludes the
  * report is broken.
  */
-import { useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Loader2, X } from 'lucide-react'
-import { SortTh, sortParams, useSort } from '@uniops/shell'
-import { ListPager } from '@/components/ListPager'
+import { Button, Modal, SortTh, TBody, TFoot, THead, Table, Td, Tr, sortParams, useSort, Badge, ClampText, LoadingState, Spinner, Pagination } from '@uniops/shell'
 import { financeApi } from '@/lib/api'
-import { cn } from '@/lib/utils'
+import { cn, formatAmount } from '@/lib/utils'
 
 interface Line {
   jv_id: string; jv_number: string; voucher_date: string | null
@@ -61,12 +58,6 @@ export function UnallocatedLinesModal({ fiscalYear, window: win, windowLabel,
   onOpenJv: (jvId: string) => void
 }) {
   const [from, to] = win
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-
   // Paged and sorted by the API; the footer total is the API's sum over EVERY
   // matching line, not just the page on screen.
   const [page, setPage] = useState(1)
@@ -84,28 +75,19 @@ export function UnallocatedLinesModal({ fiscalYear, window: win, windowLabel,
   const lineCount = data?.total ?? 0
   const total = Number(data?.debit_total ?? 0)
 
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 p-6"
-         onClick={onClose}>
-      <div className="flex max-h-[85vh] w-full max-w-5xl flex-col rounded-xl bg-white shadow-2xl"
-           role="dialog" aria-label={`Lines behind ${label}`}
-           onClick={(e) => e.stopPropagation()}>
-        <header className="flex items-center gap-2 border-b border-neutral-100 px-4 py-3">
-          <h2 className="text-sm font-semibold text-neutral-900">{label}</h2>
-          <span className="text-xs text-neutral-500">{windowLabel} {fiscalYear}</span>
-          <span className="ml-auto flex items-center gap-2 text-xs text-neutral-400">
-            {data ? `${lineCount} lines` : <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            <button onClick={onClose} aria-label="Close"
-                    className="cursor-pointer rounded-md p-1.5 text-neutral-500 transition-colors hover:bg-neutral-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600">
-              <X className="h-4 w-4" />
-            </button>
-          </span>
-        </header>
-
+  // Backdrop click and Escape close, as before.
+  return (
+    <Modal open onClose={onClose} title={label} closeOnBackdrop size="full" className="max-w-5xl"
+      description={<span className="inline-flex items-center gap-2">
+        {windowLabel} {fiscalYear} ·{' '}
+        {data ? `${lineCount} lines` : <Spinner className="h-3.5 w-3.5" />}
+      </span>}
+      bodyClassName="flex min-h-0 flex-col overflow-hidden p-0">
+        {/* Own scroll box (both ways) filling the modal body; header and totals stay locked */}
         <div className="flex-1 overflow-auto">
-          <table className="w-full text-sm">
-            <thead className="sticky top-0 z-10">
-              <tr className="border-b border-neutral-200 bg-neutral-50/95 text-xs font-medium text-neutral-600 backdrop-blur">
+          <Table density="compact" fit>
+            <THead>
+              <Tr>
                 <SortTh label="Voucher" sortKey="voucher" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
                 <SortTh label="Account" sortKey="account" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
                 <SortTh label="Dept" sortKey="dept" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
@@ -113,68 +95,66 @@ export function UnallocatedLinesModal({ fiscalYear, window: win, windowLabel,
                 <SortTh label="Why" sortKey="why" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
                 <SortTh label="Debit" sortKey="debit" sort={sort} onSort={onSort} align="right" className="px-3 py-2" />
                 <SortTh label="Summary" sortKey="summary" sort={sort} onSort={onSort} className="px-3 py-2 text-left" />
-              </tr>
-            </thead>
-            <tbody>
+              </Tr>
+            </THead>
+            <TBody>
               {!data && (
-                <tr><td colSpan={7} className="px-3 py-8 text-center">
-                  <Loader2 className="mx-auto h-4 w-4 animate-spin text-neutral-400" /></td></tr>
+                <Tr><Td align="center" colSpan={7}>
+                  <LoadingState className="py-0" /></Td></Tr>
               )}
               {data && rows.length === 0 && (
-                <tr><td colSpan={7} className="px-3 py-8 text-center text-xs text-neutral-400">
-                  No lines in this window.</td></tr>
+                <Tr><Td align="center" colSpan={7} className="text-xs text-fg-muted">
+                  No lines in this window.</Td></Tr>
               )}
               {rows.map((r, i) => (
-                <tr key={`${r.jv_id}-${r.line_no}`}
-                    className={cn('border-t border-neutral-100', i % 2 && 'bg-neutral-50/40')}>
-                  <td className="px-3 py-1.5">
-                    <button onClick={() => onOpenJv(r.jv_id)}
-                            className="cursor-pointer font-mono text-xs text-[#085E5E] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600">
+                <Tr key={`${r.jv_id}-${r.line_no}`}
+                    className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
+                  <Td className="whitespace-nowrap">
+                    <Button variant="link" onClick={() => onOpenJv(r.jv_id)}
+                            className="font-mono text-xs">
                       {r.jv_number}
-                    </button>
-                    <span className="ml-1 text-xs text-neutral-400">#{r.line_no}</span>
+                    </Button>
+                    <span className="ml-1 text-xs text-fg-muted">#{r.line_no}</span>
                     {r.posted === false && (
-                      <span className="ml-1.5 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+                      <Badge variant="warning" size="sm" className="ml-1.5">
                         Unposted
-                      </span>
+                      </Badge>
                     )}
-                    <div className="text-xs text-neutral-400">{r.fiscal_period}</div>
-                  </td>
-                  <td className="px-3 py-1.5 font-mono text-xs">{r.account_code}</td>
-                  <td className="px-3 py-1.5 font-mono text-xs text-neutral-600">
+                    <div className="text-xs text-fg-muted">{r.fiscal_period}</div>
+                  </Td>
+                  <Td className="font-mono text-xs">{r.account_code}</Td>
+                  <Td className="font-mono text-xs text-fg-secondary">
                     {r.department_code ?? '—'}
-                  </td>
-                  <td className="px-3 py-1.5 font-mono text-xs text-neutral-600">
-                    {r.nc_income_expense ?? <span className="text-danger-600">(none)</span>}
-                  </td>
-                  <td className="px-3 py-1.5 text-xs text-neutral-600">{whyLabel(r)}</td>
-                  <td className="px-3 py-1.5 text-right font-mono tabular-nums">
-                    {Number(r.debit).toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                  </td>
-                  <td className="max-w-md truncate px-3 py-1.5 text-xs text-neutral-600"
-                      title={r.summary ?? undefined}>{r.summary}</td>
-                </tr>
+                  </Td>
+                  <Td className="font-mono text-xs text-fg-secondary">
+                    {r.nc_income_expense ?? <span className="text-danger-fg">(none)</span>}
+                  </Td>
+                  <Td className="text-xs text-fg-secondary"><ClampText>{whyLabel(r)}</ClampText></Td>
+                  <Td align="right" className="font-mono tabular-nums whitespace-nowrap">
+                    {formatAmount(Number(r.debit), 'CAD')}
+                  </Td>
+                  <Td className="max-w-md text-xs text-fg-secondary">
+                    <ClampText title={r.summary ?? undefined}>{r.summary}</ClampText></Td>
+                </Tr>
               ))}
-            </tbody>
+            </TBody>
             {rows.length > 0 && (
-              <tfoot className="sticky bottom-0">
-                <tr className="border-t-2 border-neutral-300 bg-neutral-50 font-semibold">
-                  <td colSpan={5} className="px-3 py-2 text-xs">
+              <TFoot className="sticky bottom-0">
+                <Tr className="border-t-2 bg-surface-subtle font-semibold">
+                  <Td colSpan={5} className="text-xs">
                     Total of all {lineCount} lines
-                  </td>
-                  <td className="px-3 py-2 text-right font-mono tabular-nums">
-                    {total.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                  </td>
-                  <td />
-                </tr>
-              </tfoot>
+                  </Td>
+                  <Td align="right" className="font-mono tabular-nums whitespace-nowrap">
+                    {formatAmount(total, 'CAD')}
+                  </Td>
+                  <Td />
+                </Tr>
+              </TFoot>
             )}
-          </table>
+          </Table>
         </div>
-        <ListPager page={page} pageSize={PAGE_SIZE} total={lineCount} noun="lines" onPage={setPage}
-                   className="flex items-center justify-between border-t border-neutral-100 px-4 py-2 text-sm text-neutral-500" />
-      </div>
-    </div>,
-    document.body,
+        <Pagination page={page} pageSize={PAGE_SIZE} total={lineCount} noun="lines" onPageChange={setPage}
+                    className="border-t border-line-subtle px-4 py-2" />
+    </Modal>
   )
 }

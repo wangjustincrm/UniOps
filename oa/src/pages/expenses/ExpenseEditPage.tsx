@@ -1,5 +1,6 @@
+import { LoadingState } from '@uniops/shell'
 import { useParams } from 'react-router-dom'
-import { Loader2 } from 'lucide-react'
+import { useDocTabTitle } from '@/components/BackLink'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 import { EDITABLE_STATUSES, useEditableClaim } from '@/lib/editableClaim'
 import ExpenseCreatePage from '@/pages/expenses/ExpenseCreatePage'
@@ -26,12 +27,12 @@ import TraCreatePage from '@/pages/travel/TraCreatePage'
 export default function ExpenseEditPage() {
   const { id } = useParams<{ id: string }>()
   const { claim, isLoading, error } = useEditableClaim(id)
+  // As on the EPMS edit pages; the route alone only knows the id (ISS-0404).
+  useDocTabTitle(claim?.claim_number && `Edit ${claim.claim_number}`)
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-16">
-        <Loader2 className="h-6 w-6 animate-spin text-neutral-400" />
-      </div>
+      <LoadingState />
     )
   }
   if (error) return <ErrorBanner message={error.message} />
@@ -42,7 +43,7 @@ export default function ExpenseEditPage() {
   // claim and meet a 409 at the end of it.
   if (!EDITABLE_STATUSES.includes(claim.status)) {
     return (
-      <div className="p-8 text-sm text-neutral-500">
+      <div className="p-8 text-sm text-fg-muted">
         {claim.claim_number} is {claim.status.replace('_', ' ')} and can no longer be edited.
         Only draft and returned documents can be changed.
       </div>

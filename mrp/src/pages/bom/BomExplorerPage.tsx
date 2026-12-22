@@ -6,12 +6,10 @@
 // displays, explodes, exports, and (permission-gated) triggers a refresh.
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronsDown, ChevronsUp, FileDown, Network, Search, Loader2 } from 'lucide-react'
-import { Button, Input, FormField } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { ChevronsDown, ChevronsUp, FileDown, Network, Search } from 'lucide-react'
+import { Button, FormField, Input, Segmented, Badge, Card, LoadingState, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { cn, todayISO } from '@/lib/utils'
-import { ToastStack } from '@/components/Toast'
-import { useToasts } from '@/hooks/useToasts'
 import { usePermissions } from '@/hooks/usePermissions'
 import { MaterialPicker } from '@/pages/consignment/MaterialPicker'
 import type { MaterialOption } from '@/lib/materials'
@@ -23,10 +21,6 @@ import { SyncSection } from './SyncSection'
 import { exportExplodeTree, exportWhereUsed } from './exportBom'
 
 type Mode = 'explode' | 'where-used'
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
 
 /** Today at the plant (company time zone), 'YYYY-MM-DD'. */
 function todayIso(): string {
@@ -46,7 +40,7 @@ const FLAG_TEXT: Record<FlaggedNode['reason'], string> = {
 }
 
 export default function BomExplorerPage() {
-  const toasts = useToasts()
+  const msgs = useActionMessages()
   const permsQuery = usePermissions()
   const canSync = !!(permsQuery.data?.permissions['mdm.bom.write'] || permsQuery.data?.permissions['data_maintenance'])
 
@@ -124,10 +118,10 @@ export default function BomExplorerPage() {
   async function handleExport() {
     if (mode === 'explode' && explodeQuery.data) {
       await exportExplodeTree(explodeQuery.data, asOfDate, basis)
-      toasts.success('Export downloaded.')
+      msgs.success('Export downloaded.')
     } else if (mode === 'where-used' && queriedComponent && whereUsedQuery.data) {
       await exportWhereUsed(queriedComponent, asOfDate, whereUsedQuery.data)
-      toasts.success('Export downloaded.')
+      msgs.success('Export downloaded.')
     }
   }
   const exportDisabled = mode === 'explode' ? !explodeQuery.data : !whereUsedQuery.data
@@ -136,38 +130,21 @@ export default function BomExplorerPage() {
     <div className="flex flex-col gap-4">
       {/* Header — title + always-visible sync freshness / Sync button */}
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <h1 className="flex items-center gap-2 text-lg font-semibold text-neutral-900">
+        <h1 className="flex items-center gap-2 text-lg font-semibold text-fg">
           <Network className="h-5 w-5 text-primary-600" /> BOM Explorer
         </h1>
-        <SyncSection canSync={canSync} toasts={toasts} />
+        <SyncSection canSync={canSync} />
       </div>
+
+      <ActionMessages {...msgs.props} />
 
       {/* Mode toggle */}
-      <div className="flex gap-1 rounded-lg bg-neutral-100 p-1 w-fit">
-        <button
-          type="button"
-          onClick={() => setMode('explode')}
-          className={cn(
-            'rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
-            mode === 'explode' ? 'bg-white text-primary-700 shadow-sm' : 'text-neutral-500 hover:text-neutral-700',
-          )}
-        >
-          Explode
-        </button>
-        <button
-          type="button"
-          onClick={() => setMode('where-used')}
-          className={cn(
-            'rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
-            mode === 'where-used' ? 'bg-white text-primary-700 shadow-sm' : 'text-neutral-500 hover:text-neutral-700',
-          )}
-        >
-          Where-used
-        </button>
-      </div>
+      <Segmented size="md" className="self-start"
+        items={[{ key: 'explode', label: 'Explode' }, { key: 'where-used', label: 'Where-used' }]}
+        value={mode} onChange={setMode} />
 
       {/* Toolbar */}
-      <div className="flex flex-wrap items-end justify-between gap-3 rounded-lg border border-neutral-200 bg-white p-3">
+      <Card inset className="flex flex-wrap items-end justify-between gap-3 p-3">
         <div className="flex flex-wrap items-end gap-3">
           {mode === 'explode' ? (
             <FormField label="Product" htmlFor="bom-product">
@@ -238,27 +215,25 @@ export default function BomExplorerPage() {
             <FileDown className="h-3.5 w-3.5" /> Export Excel
           </Button>
         </div>
-      </div>
+      </Card>
 
       {/* ── Explode mode body ──────────────────────────────────────────── */}
       {mode === 'explode' && (
         <>
           {!productCode && (
-            <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-neutral-300 py-16 text-center">
-              <p className="text-sm text-neutral-500">Select a product to explode its BOM.</p>
+            <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-line-strong py-16 text-center">
+              <p className="text-sm text-fg-muted">Select a product to explode its BOM.</p>
             </div>
           )}
 
           {explodeQuery.isError && (
-            <p role="alert" className="rounded-md border border-danger-200 bg-danger-50 px-3 py-2 text-sm text-danger-700">
-              {errMsg(explodeQuery.error, 'Could not load the BOM explosion.')}
+            <p role="alert" className="rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
+              {errorText(explodeQuery.error, 'Could not load the BOM explosion.', isApiError)}
             </p>
           )}
 
           {explodeQuery.isLoading && productCode && (
-            <p role="status" className="flex items-center justify-center gap-2 py-12 text-sm text-neutral-400">
-              <Loader2 className="h-4 w-4 animate-spin" /> Exploding BOM…
-            </p>
+            <LoadingState label="Exploding BOM…" className="py-12" />
           )}
 
           {explodeQuery.data && (
@@ -268,9 +243,9 @@ export default function BomExplorerPage() {
                   than the table scrolls the rows out from under a header
                   that stays put, and every column label points at the wrong
                   column. */}
-              <div className="overflow-x-auto rounded-lg border border-neutral-200">
+              <div className="overflow-x-auto rounded-lg border border-line">
                 <div className="min-w-[1080px]">
-                  <div className="flex items-center gap-3 border-b border-neutral-200 bg-neutral-50 px-2 py-2 text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
+                  <div className="flex items-center gap-3 border-b border-line bg-surface-subtle px-2 py-2 text-2xs font-semibold text-fg-muted">
                     <div className="min-w-[280px] flex-1">Component</div>
                     <div className="w-28">Type</div>
                     <div className="w-40">Version</div>
@@ -297,7 +272,7 @@ export default function BomExplorerPage() {
               </div>
 
               {flags.length > 0 && (
-                <div className="max-h-32 overflow-y-auto rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-xs text-warning-800">
+                <div className="max-h-32 overflow-y-auto rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-xs text-warning-fg">
                   {flags.map((f, i) => (
                     <p key={i}>! <span className="font-mono">{f.material_code}</span>: {FLAG_TEXT[f.reason]}</p>
                   ))}
@@ -312,21 +287,19 @@ export default function BomExplorerPage() {
       {mode === 'where-used' && (
         <>
           {!queriedComponent && (
-            <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-neutral-300 py-16 text-center">
-              <p className="text-sm text-neutral-500">Enter a component to see which finished goods use it.</p>
+            <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-line-strong py-16 text-center">
+              <p className="text-sm text-fg-muted">Enter a component to see which finished goods use it.</p>
             </div>
           )}
 
           {whereUsedQuery.isError && (
-            <p role="alert" className="rounded-md border border-danger-200 bg-danger-50 px-3 py-2 text-sm text-danger-700">
-              {errMsg(whereUsedQuery.error, 'Could not load where-used results.')}
+            <p role="alert" className="rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
+              {errorText(whereUsedQuery.error, 'Could not load where-used results.', isApiError)}
             </p>
           )}
 
           {whereUsedQuery.isLoading && (
-            <p role="status" className="flex items-center justify-center gap-2 py-12 text-sm text-neutral-400">
-              <Loader2 className="h-4 w-4 animate-spin" /> Searching…
-            </p>
+            <LoadingState label="Searching…" className="py-12" />
           )}
 
           {whereUsedQuery.data && (
@@ -335,7 +308,6 @@ export default function BomExplorerPage() {
         </>
       )}
 
-      <ToastStack toasts={toasts.toasts} onDismiss={toasts.dismiss} />
     </div>
   )
 }
@@ -343,31 +315,31 @@ export default function BomExplorerPage() {
 function WhereUsedResults({ results }: { results: WhereUsedResult[] }) {
   if (results.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-neutral-300 py-12 text-center">
-        <p className="text-sm text-neutral-500">No usage found for this component as of the selected date.</p>
+      <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-line-strong py-12 text-center">
+        <p className="text-sm text-fg-muted">No usage found for this component as of the selected date.</p>
       </div>
     )
   }
   return (
     <div className="flex flex-col gap-2">
       {results.map((r, i) => (
-        <div key={i} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm">
-          <div className="flex flex-wrap items-center gap-1 font-mono text-xs text-neutral-700">
+        <Card inset className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm" key={i}>
+          <div className="flex flex-wrap items-center gap-1 font-mono text-xs text-fg-secondary">
             {r.path.map((code, j) => (
               <span key={j} className="flex items-center gap-1">
-                {j > 0 && <span className="text-neutral-300">→</span>}
+                {j > 0 && <span className="text-fg-faint">→</span>}
                 <span className={cn(j === r.path.length - 1 && 'font-semibold text-primary-700')}>{code}</span>
               </span>
             ))}
           </div>
-          <div className="flex items-center gap-3 text-xs text-neutral-500">
+          <div className="flex items-center gap-3 text-xs text-fg-muted">
             <span>{r.levels} level{r.levels === 1 ? '' : 's'} up</span>
-            <span className="font-semibold text-neutral-900">{formatQty(r.qty_accumulated)} per 1 unit of {r.top_product}</span>
+            <span className="font-semibold text-fg">{formatQty(r.qty_accumulated)} per 1 unit of {r.top_product}</span>
             {r.cycle_detected && (
-              <span className="rounded-full bg-warning-100 px-2 py-0.5 font-medium text-warning-800">cycle detected</span>
+              <Badge variant="warning">cycle detected</Badge>
             )}
           </div>
-        </div>
+        </Card>
       ))}
     </div>
   )

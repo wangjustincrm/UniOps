@@ -15,12 +15,11 @@
 // SalesForecastPage also calls after generating an outlook.
 import { useEffect, useMemo, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ChevronLeft, ChevronRight, Eye, Search, Trash2, X } from 'lucide-react'
-import { Button, SortTh, sortParams, useSort } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { AlertTriangle, Download, Eye, Search, Trash2, X } from 'lucide-react'
+import { Button, ConfirmDialog, SortTh, sortParams, useSort, Input, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, Card, Pagination, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
-import { ConfirmDialog } from '@/components/ConfirmDialog'
-import { forecastApi, type ForecastVersion, type ListVersionsOptions } from './forecastApi'
+import { downloadOutlook, forecastApi, type ForecastVersion, type ListVersionsOptions } from './forecastApi'
 
 const PAGE_SIZE = 10
 
@@ -40,19 +39,14 @@ export async function invalidateOutlookLists(queryClient: QueryClient): Promise<
 // The "Created" column is a full local date+time (formatDateTime), since two
 // outlooks frozen the same day (a redo, say) are otherwise indistinguishable.
 
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
-
 export function OutlooksPanel({
-  canWrite, onView, notifySuccess, notifyError,
+  canWrite, onView, notifySuccess,
 }: {
   /** mrp.demand.write — the permission that freezes an outlook, and so the
    *  one that may discard it. */
   canWrite: boolean
   onView: (version: ForecastVersion) => void
   notifySuccess: (message: string) => void
-  notifyError: (message: string) => void
 }) {
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
@@ -100,52 +94,57 @@ export function OutlooksPanel({
       notifySuccess(`Outlook ${version.version_no} deleted.`)
       setDeleteTarget(null)
     },
-    // 409 = a production plan was generated from it, and the message names
-    // the plan. Passing it through beats "could not delete", which leaves
-    // the planner with nothing to act on.
-    onError: (err) => notifyError(errMsg(err, 'Could not delete this outlook.')),
   })
 
-  const from = (page - 1) * PAGE_SIZE + 1
-  const to = Math.min(page * PAGE_SIZE, total)
+  // Anyone who sees the list may export (FR-OUT-03); its result shows here,
+  // next to the button, not at the top of the page.
+  const msgs = useActionMessages()
+  const exportMutation = useMutation({
+    mutationFn: (version: ForecastVersion) => downloadOutlook(version),
+    onSuccess: (_result, version) => { msgs.success(`Outlook ${version.version_no} exported.`) },
+    onError: (err) => { msgs.error(errorText(err, 'Could not export this outlook — please retry.', isApiError)) },
+  })
 
   return (
-    <div className="rounded-lg border border-neutral-200 bg-white p-3">
+    <Card inset className="p-3">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-neutral-900">Outlooks</h2>
+        <h2 className="text-sm font-semibold text-fg">Outlooks</h2>
         <div className="flex items-center gap-2">
-          <div className="flex h-8 items-center gap-1.5 rounded-md border border-neutral-300 px-2">
-            <Search aria-hidden className="h-3.5 w-3.5 shrink-0 text-neutral-400" />
-            <input
+          {/* One frame: bare input, focus ring on the frame (ISS-0304). */}
+          <div className="flex h-8 items-center gap-1.5 rounded-md border border-line-strong px-2 transition-colors focus-within:border-accent focus-within:shadow-focus">
+            <Search aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
+            <Input bare
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Search version, anchor or note…"
               aria-label="Search outlooks"
-              className="w-48 text-xs focus:outline-none"
+              className="w-48 text-xs"
             />
             {searchInput && (
-              <button type="button" onClick={() => setSearchInput('')} aria-label="Clear search"
-                className="shrink-0 text-neutral-400 hover:text-neutral-700">
+              <Button variant="subtle" size="icon-xs" type="button" onClick={() => setSearchInput('')} aria-label="Clear search"
+                className="shrink-0">
                 <X className="h-3.5 w-3.5" />
-              </button>
+              </Button>
             )}
           </div>
           {!listQuery.isLoading && (
-            <span className="text-[11px] text-neutral-400">
+            <span className="text-2xs text-fg-muted">
               {search ? `${total} match` : `${total} confirmed`}
             </span>
           )}
         </div>
       </div>
 
+      <ActionMessages {...msgs.props} className="mb-2" />
+
       {listQuery.isLoading ? (
-        <p role="status" className="py-4 text-center text-xs text-neutral-400">Loading outlooks…</p>
+        <p role="status" className="py-4 text-center text-xs text-fg-muted">Loading outlooks…</p>
       ) : listQuery.isError ? (
-        <p role="alert" className="rounded-md border border-danger-200 bg-danger-50 px-3 py-2 text-xs text-danger-700">
-          {errMsg(listQuery.error, 'Could not load outlooks.')}
+        <p role="alert" className="rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg">
+          {errorText(listQuery.error, 'Could not load outlooks.', isApiError)}
         </p>
       ) : items.length === 0 ? (
-        <p className="py-4 text-center text-xs text-neutral-400">
+        <p className="py-4 text-center text-xs text-fg-muted">
           {search
             // An empty search result and an empty list look identical, and
             // reading the second as the first is how somebody concludes
@@ -155,105 +154,92 @@ export function OutlooksPanel({
         </p>
       ) : (
         <>
-          <div className="overflow-x-auto">
-            <table className="min-w-full text-xs">
-              <thead>
-                <tr className="border-b border-neutral-100 text-left text-[11px] font-semibold text-neutral-500">
+          <TableScroll scroll="x" bare>
+            <Table fit density="compact" className="min-w-full">
+              <THead>
+                <Tr>
                   <SortTh label="Version" sortKey="version_no" sort={sort} onSort={onSort} className="px-2 py-1.5" />
                   <SortTh label="Anchor" sortKey="source_anchor_month" sort={sort} onSort={onSort} className="px-2 py-1.5" />
                   <SortTh label="Horizon" sortKey="horizon_months" sort={sort} onSort={onSort} className="px-2 py-1.5" />
                   <SortTh label="Created" sortKey="created_at" sort={sort} onSort={onSort} className="px-2 py-1.5" />
-                  <th className="px-2 py-1.5" />
-                </tr>
-              </thead>
-              <tbody>
+                  <Th pin="end" />
+                </Tr>
+              </THead>
+              <TBody>
                 {items.map((v) => (
-                  <tr key={v.id} className="border-b border-neutral-50 last:border-0">
-                    <td className="px-2 py-1.5 font-medium text-neutral-800">{v.version_no}</td>
-                    <td className="px-2 py-1.5 text-neutral-600">{v.source_anchor_month ?? '—'}</td>
-                    <td className="px-2 py-1.5 text-neutral-600">{v.horizon_months} mo</td>
-                    <td className="px-2 py-1.5 text-neutral-500">{formatDateTime(v.created_at)}</td>
-                    <td className="px-2 py-1.5">
-                      <div className="flex items-center justify-end gap-1">
+                  <Tr key={v.id}>
+                    <Td className="font-medium text-fg">{v.version_no}</Td>
+                    <Td className="text-fg-secondary">{v.source_anchor_month ?? '—'}</Td>
+                    <Td className="whitespace-nowrap text-fg-secondary">{v.horizon_months} mo</Td>
+                    <Td className="whitespace-nowrap text-fg-muted">{formatDateTime(v.created_at)}</Td>
+                    <Td pin="end">
+                      <TableActions align="end" className="gap-1">
                         <Button type="button" size="sm" variant="secondary" onClick={() => onView(v)}>
                           <Eye className="h-3.5 w-3.5" /> View
                         </Button>
+                        <Button type="button" size="sm" variant="secondary"
+                          onClick={() => exportMutation.mutate(v)}
+                          disabled={exportMutation.isPending}
+                          loading={exportMutation.isPending && exportMutation.variables?.id === v.id}
+                          icon={<Download className="h-3.5 w-3.5" />}>
+                          Export
+                        </Button>
                         {canWrite && (
-                          <button
+                          <Button variant="danger-ghost" size="icon-sm"
                             type="button"
                             onClick={() => setDeleteTarget(v)}
                             aria-label={`Delete outlook ${v.version_no}`}
                             title="Delete"
-                            className="rounded p-1.5 text-neutral-400 hover:bg-danger-50 hover:text-danger-600"
+                           
                           >
                             <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          </Button>
                         )}
-                      </div>
-                    </td>
-                  </tr>
+                      </TableActions>
+                    </Td>
+                  </Tr>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </TBody>
+            </Table>
+          </TableScroll>
 
           {/* The pager stays visible on a single page too, because it also
               says WHICH rows these are: "1–10 of 17" is the only thing that
               distinguishes a short list from a first page. */}
-          <div className="mt-2 flex items-center justify-between gap-2 border-t border-neutral-100 pt-2">
-            <span className="text-[11px] text-neutral-500">
-              {from}–{to} of {total}
-            </span>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                disabled={page <= 1 || listQuery.isFetching}
-                aria-label="Previous page"
-                className="rounded p-1.5 text-neutral-500 hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <span className="text-[11px] text-neutral-500">Page {page} of {pageCount}</span>
-              <button
-                type="button"
-                onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
-                disabled={page >= pageCount || listQuery.isFetching}
-                aria-label="Next page"
-                className="rounded p-1.5 text-neutral-500 hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
+          <Pagination page={page} pageSize={PAGE_SIZE} total={total} busy={listQuery.isFetching} onPageChange={setPage}
+            className="mt-2 border-t border-line-subtle pt-2" />
         </>
       )}
 
       {deleteTarget && (
         <ConfirmDialog
+          stacked
           title="Delete this outlook?"
           confirmLabel="Delete"
-          danger
-          busy={deleteMutation.isPending}
-          onCancel={() => setDeleteTarget(null)}
-          onConfirm={() => deleteMutation.mutate(deleteTarget)}
-        >
-          <p>
-            <strong>{deleteTarget.version_no}</strong> (anchor{' '}
-            {deleteTarget.source_anchor_month ?? '—'}, frozen{' '}
-            {formatDateTime(deleteTarget.created_at)}) and its frozen quantities will be
-            removed. This cannot be undone.
-          </p>
-          <p className="flex items-start gap-1.5 text-xs text-neutral-500">
-            <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span>
-              The forecast itself is not affected — an outlook is a frozen copy of it. An
-              outlook a production plan was generated from cannot be deleted; you will be told
-              which plan.
-            </span>
-          </p>
-        </ConfirmDialog>
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={() => deleteMutation.mutateAsync(deleteTarget)}
+          // 409 = a production plan was generated from it, and the message names
+          // the plan: shown in the dialog as it is, so the planner can act on it.
+          failureFallback="Could not delete this outlook."
+          formatError={(e, fallback) => errorText(e, fallback, isApiError)}
+          message={<div className="space-y-2">
+            <p>
+              <strong>{deleteTarget.version_no}</strong> (anchor{' '}
+              {deleteTarget.source_anchor_month ?? '—'}, frozen{' '}
+              {formatDateTime(deleteTarget.created_at)}) and its frozen quantities will be
+              removed. This cannot be undone.
+            </p>
+            <p className="flex items-start gap-1.5 text-xs text-fg-muted">
+              <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>
+                The forecast itself is not affected — an outlook is a frozen copy of it. An
+                outlook a production plan was generated from cannot be deleted; you will be told
+                which plan.
+              </span>
+            </p>
+          </div>}
+        />
       )}
-    </div>
+    </Card>
   )
 }

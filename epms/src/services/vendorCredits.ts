@@ -240,9 +240,8 @@ export interface PlannedApplication {
  * (the payload is already in that order), each take capped at the remaining
  * base, stop once the base is exhausted.
  *
- * Kept byte-for-byte in step with finance/src/services/vendorCredits.ts — EPMS
- * and the Finance app are separate builds with no shared frontend package, and
- * both must agree with the server. Change one, change the other.
+ * One PA only. A payment batch shares its credits out over several PAs, and
+ * finance-api works that out itself (see finance/src/services/vendorCredits.ts).
  *
  * Money fields are Decimal-as-string — Number() before every arithmetic op.
  */

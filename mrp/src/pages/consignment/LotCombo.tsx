@@ -16,10 +16,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, Loader2, PackageSearch } from 'lucide-react'
+import { ChevronDown, PackageSearch } from 'lucide-react'
 import { cn, formatDate } from '@/lib/utils'
 import { consignmentApi, type LotHistoryItem } from './consignmentApi'
 
+import { Button, Input, MenuItem, Spinner } from '@uniops/shell'
 const MAX_RENDERED = 200
 
 export function LotCombo({
@@ -94,7 +95,7 @@ export function LotCombo({
   return (
     <div className="relative w-full">
       <div className="relative flex items-center">
-        <input
+        <Input
           ref={inputRef}
           type="text"
           value={value}
@@ -104,23 +105,18 @@ export function LotCombo({
           disabled={disabled}
           placeholder={materialCode ? 'Select or type a lot number…' : 'Select a product first'}
           aria-invalid={hasError || undefined}
-          className={cn(
-            'h-10 w-full min-w-0 rounded-lg border bg-white px-3 pr-9 text-sm transition-colors',
-            'focus:outline-none focus:border-primary-600',
-            'disabled:cursor-not-allowed disabled:bg-neutral-100 disabled:opacity-60',
-            hasError ? 'border-danger-600 bg-danger-50' : 'border-neutral-200',
-          )}
+          error={!!hasError} className="min-w-0 pr-9"
         />
-        <button
+        <Button variant="subtle" size="icon-xs"
           type="button"
           tabIndex={-1}
           onClick={() => (open ? setOpen(false) : openPanel())}
           disabled={disabled || !materialCode}
           aria-label="Show lot suggestions"
-          className="absolute right-2 text-neutral-300 hover:text-neutral-500 disabled:opacity-40"
+          className="absolute right-2"
         >
           <ChevronDown className={cn('h-4 w-4 transition-transform', open && 'rotate-180')} />
-        </button>
+        </Button>
       </div>
 
       {open && rect && createPortal(
@@ -129,15 +125,15 @@ export function LotCombo({
           role="listbox"
           aria-label="Lot numbers in WMS"
           style={{ position: 'fixed', top: rect.top, left: rect.left, width: rect.width }}
-          className="z-[80] flex max-h-72 flex-col overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-lg"
+          className="z-[80] flex max-h-72 flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-lg"
         >
           <div className="overflow-y-auto">
             {isLoading ? (
-              <div className="flex items-center gap-1.5 px-3 py-4 text-xs text-neutral-400">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading batches from WMS…
+              <div className="flex items-center gap-1.5 px-3 py-4 text-xs text-fg-muted">
+                <Spinner className="h-3.5 w-3.5" /> Loading batches from WMS…
               </div>
             ) : !shown.length ? (
-              <div className="flex flex-col items-center gap-1 py-6 text-neutral-400">
+              <div className="flex flex-col items-center gap-1 py-6 text-fg-muted">
                 <PackageSearch className="h-5 w-5" />
                 <span className="text-xs">
                   {data?.items.length ? 'No matching lot' : 'No WMS batches for this product — type one'}
@@ -145,29 +141,26 @@ export function LotCombo({
               </div>
             ) : (
               shown.map((item) => (
-                <button
+                <MenuItem
                   key={item.lot_no}
-                  type="button"
                   role="option"
                   aria-selected={item.lot_no === value}
                   // onMouseDown (not onClick) so the pick registers before the
                   // input's onBlur fires and would otherwise run a redundant
                   // lot-lookup / close the panel first.
                   onMouseDown={(e) => { e.preventDefault(); handlePick(item) }}
-                  className={cn(
-                    'flex w-full items-center justify-between gap-3 border-b border-neutral-50 px-3 py-2 text-left transition-colors last:border-0 hover:bg-primary-50',
-                    item.lot_no === value && 'bg-primary-50/60',
-                  )}
+                  active={item.lot_no === value}
+                  className="justify-between gap-3 border-b border-line-subtle last:border-0"
                 >
-                  <span className="truncate font-mono text-xs text-neutral-800">{item.lot_no}</span>
-                  <span className="shrink-0 text-[10px] text-neutral-400">
+                  <span className="truncate font-mono text-xs text-fg">{item.lot_no}</span>
+                  <span className="shrink-0 text-2xs text-fg-muted">
                     {item.expiry_date ? `exp ${formatDate(item.expiry_date)}` : 'no expiry'}
                   </span>
-                </button>
+                </MenuItem>
               ))
             )}
             {overflow > 0 && (
-              <div className="border-t border-neutral-100 px-3 py-2 text-center text-[10px] text-neutral-400">
+              <div className="border-t border-line-subtle px-3 py-2 text-center text-2xs text-fg-muted">
                 +{overflow} more — keep typing to narrow
               </div>
             )}

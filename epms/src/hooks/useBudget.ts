@@ -7,7 +7,8 @@ import type {
   CreateBudgetAccountBody, UpdateBudgetAccountBody,
   ApiActualsScope,
 } from '@/services/budget'
-import { todayISO } from '@/lib/utils'
+import { fiscalYearOptions } from './fiscalYears'
+import { refreshAfterPlanAction } from './budgetPlanActionRefresh'
 
 // ── Catalog ───────────────────────────────────────────────────────────────────
 
@@ -260,10 +261,7 @@ export function usePlanAction() {
   return useMutation({
     mutationFn: ({ planId, action, comment }: { planId: string; action: string; comment?: string }) =>
       budgetService.planAction(planId, action, comment),
-    onSuccess: (_, vars) => {
-      qc.invalidateQueries({ queryKey: ['budget', 'plans'] })
-      qc.invalidateQueries({ queryKey: ['budget', 'plan', vars.planId] })
-    },
+    onSuccess: (_, vars) => refreshAfterPlanAction(qc, vars.planId),
   })
 }
 
@@ -499,25 +497,14 @@ export function useBalance(params: {
 
 // ── Fiscal years ──────────────────────────────────────────────────────────────
 
-/** Fallback if CompanyConfig.budget_admin_config.available_fiscal_years is unset.
- *  Around the plant's current calendar year (company time zone). */
-function fallbackYearOptions(): number[] {
-  const currentYear = Number(todayISO().slice(0, 4))
-  return [currentYear + 1, currentYear, currentYear - 1, currentYear - 2]
-}
-
 /**
  * Fiscal years selectable in budget UIs (dashboard, plan list, …).
- * Reads CompanyConfig.budget_admin_config.available_fiscal_years, newest first.
+ * Reads CompanyConfig.budget_admin_config.available_fiscal_years, newest first;
+ * [] once loaded with none configured (BCFG-001, see fiscalYearOptions).
  */
 export function useAvailableFiscalYears(): number[] {
   const { data: config } = useConfig()
-  const stored = config?.budget_admin_config?.available_fiscal_years
-  if (Array.isArray(stored) && stored.length > 0) {
-    // Configured order is ascending; the dropdown / filter prefers newest first.
-    return [...stored].sort((a, b) => b - a)
-  }
-  return fallbackYearOptions()
+  return fiscalYearOptions(config)
 }
 
 // ── Settings ──────────────────────────────────────────────────────────────────

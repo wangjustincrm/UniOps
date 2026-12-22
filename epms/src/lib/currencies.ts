@@ -38,3 +38,13 @@ export function enabledCurrencyOptions(
       ?? { value: code, label: KNOWN_NAMES[code] ?? code, symbol: code },
   )
 }
+
+/** Same currency? Invoices store the yuan as RMB, POs as CNY. Same rule as
+ *  epms-api app/core/currency.py (PA-002, ISS-0376). */
+export function sameCurrency(a: string | null | undefined, b: string | null | undefined): boolean {
+  const key = (c: string | null | undefined) => {
+    const code = (c || 'CAD').trim().toUpperCase()
+    return code === 'RMB' ? 'CNY' : code
+  }
+  return key(a) === key(b)
+}

@@ -96,6 +96,12 @@ export const forecastApi = {
     api.getBlobWithFilename(`/forecast/versions/${versionId}/export`),
 }
 
+/** Download one outlook as Excel (FR-OUT-03) — the list and the view window. */
+export async function downloadOutlook(version: Pick<ForecastVersion, 'id' | 'version_no'>): Promise<void> {
+  const { blob, filename } = await forecastApi.exportGrid(version.id)
+  saveBlob(blob, filename, `forecast-export-${version.version_no}.xlsx`)
+}
+
 /** Trigger a browser download of a blob with the given filename (or a fallback). */
 export function saveBlob(blob: Blob, filename: string | null, fallback: string) {
   const url = URL.createObjectURL(blob)

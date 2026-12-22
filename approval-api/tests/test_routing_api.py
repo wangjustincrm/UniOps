@@ -16,7 +16,7 @@ BASE = "/approval/v1"
 
 def _token(role: str, sub: str | None = None) -> str:
     return jose_jwt.encode(
-        {"sub": sub or str(uuid.uuid4()), "role": role},
+        {"type": "access", "sub": sub or str(uuid.uuid4()), "role": role},
         settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
 
 

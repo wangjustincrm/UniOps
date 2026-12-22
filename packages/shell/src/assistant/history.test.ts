@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildHistory } from './history'
+import { MAX_TURN_TEXT, buildHistory } from './history'
 import type { AssistantMessage } from './types'
 
 const user = (id: string, text: string): AssistantMessage => ({ id, role: 'user', text })
@@ -44,5 +44,12 @@ describe('Assistant history (ISS-0071)', () => {
     const turns = buildHistory([user('1', 'q'), answer('2', 'a', { entity: 'invoice' })])
     expect(turns[1].query).toEqual({ entity: 'invoice' })
     expect(turns[0].query).toBeNull()
+  })
+
+  it('cuts a very long answer instead of sending it whole (ISS-0265)', () => {
+    const shown = answer('2', 'x'.repeat(MAX_TURN_TEXT + 5))
+    const turns = buildHistory([user('1', 'q'), shown])
+    expect(turns[1].text).toHaveLength(MAX_TURN_TEXT)
+    expect(shown.text).toHaveLength(MAX_TURN_TEXT + 5)
   })
 })

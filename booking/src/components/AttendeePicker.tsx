@@ -9,11 +9,11 @@
  */
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom'
-import { Search, X, Loader2 } from 'lucide-react'
+import { Search, X } from 'lucide-react'
 import { directoryService } from '@/services/api'
 import type { DirectoryUserOut } from '@/lib/types'
-import { cn } from '@/lib/utils'
 
+import { Button, Input, MenuItem, Spinner, usePickerKeys } from '@uniops/shell'
 interface Props {
   value: DirectoryUserOut[]
   onChange: (users: DirectoryUserOut[])  => void
@@ -131,10 +131,18 @@ export function AttendeePicker({ value, onChange, excludeUserId }: Props) {
     onChange(value.filter((u) => u.id !== id))
   }
 
+  // Enter picks the highlighted match, arrows move it (ISS-0336). Not while a
+  // search is still running: the list would still be the last query's.
+  const keys = usePickerKeys(results, select, {
+    open: open && !!dropPos && !loading && query === debouncedQuery,
+    onOpen: () => { if (debouncedQuery.length >= 2) { updatePos(); setOpen(true) } },
+    onClose: () => setOpen(false),
+  })
+
   const dropdown = open && dropPos ? createPortal(
     <div
-      ref={overlayRef}
-      className="z-[9999] overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-lg"
+      ref={(el) => { overlayRef.current = el; keys.listRef.current = el }}
+      className="z-[9999] overflow-hidden rounded-lg border border-line bg-surface shadow-lg"
       style={{
         position: 'fixed',
         top:   dropPos.top,
@@ -145,25 +153,25 @@ export function AttendeePicker({ value, onChange, excludeUserId }: Props) {
       }}
     >
       {loading && (
-        <div className="flex items-center gap-2 px-3 py-2 text-xs text-neutral-500">
-          <Loader2 className="h-3 w-3 animate-spin" />
+        <div className="flex items-center gap-2 px-3 py-2 text-xs text-fg-muted">
+          <Spinner className="h-3 w-3" />
           Searching…
         </div>
       )}
       {!loading && results.length === 0 && debouncedQuery.length >= 2 && (
-        <p className="px-3 py-2 text-xs text-neutral-500">No matches.</p>
+        <p className="px-3 py-2 text-xs text-fg-muted">No matches.</p>
       )}
-      {results.map((u) => (
-        <button
+      {results.map((u, i) => (
+        <MenuItem
           key={u.id}
-          type="button"
+          active={i === keys.active}
           onMouseDown={(e) => e.preventDefault()} // prevent blur before click
           onClick={() => select(u)}
-          className="block w-full border-b border-neutral-100 px-3 py-2 text-left hover:bg-[#085E5E]/5 transition-colors last:border-0"
+          className="block border-b border-line-subtle last:border-0"
         >
-          <p className="text-sm font-medium text-neutral-900">{u.full_name}</p>
-          <p className="text-xs text-neutral-500">{u.email}</p>
-        </button>
+          <p className="text-sm font-medium text-fg">{u.full_name}</p>
+          <p className="text-xs text-fg-muted">{u.email}</p>
+        </MenuItem>
       ))}
     </div>,
     document.body,
@@ -175,19 +183,19 @@ export function AttendeePicker({ value, onChange, excludeUserId }: Props) {
       {value.length > 0 && (
         <div className="mb-2 flex flex-wrap gap-1.5">
           {value.map((u) => (
-            <span
+            <span data-chip
               key={u.id}
-              className="inline-flex items-center gap-1 rounded-full bg-[#085E5E]/10 px-2.5 py-0.5 text-xs font-medium text-[#085E5E]"
+              className="inline-flex items-center gap-1 rounded-full bg-primary-700/10 px-2.5 py-0.5 text-xs font-medium text-primary-700"
             >
               {u.full_name}
-              <button
+              <Button variant="ghost" size="icon-xs"
                 type="button"
                 onClick={() => remove(u.id)}
-                className="ml-0.5 rounded-full text-[#085E5E]/60 hover:text-[#085E5E] transition-colors"
+                className="ml-0.5"
                 aria-label={`Remove ${u.full_name}`}
               >
                 <X className="h-3 w-3" />
-              </button>
+              </Button>
             </span>
           ))}
         </div>
@@ -195,18 +203,17 @@ export function AttendeePicker({ value, onChange, excludeUserId }: Props) {
 
       {/* Search input */}
       <div ref={triggerRef} className="relative">
-        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-neutral-400 pointer-events-none" />
-        <input
+        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-muted pointer-events-none" />
+        <Input
           ref={inputRef}
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={keys.onKeyDown}
+          onClick={keys.onClick}
           onFocus={() => { if (debouncedQuery.length >= 2) { updatePos(); setOpen(true) } }}
           placeholder={value.length > 0 ? 'Add more attendees…' : 'Search by name or email…'}
-          className={cn(
-            'w-full rounded-md border border-neutral-300 bg-white py-2 pl-8 pr-3 text-sm',
-            'outline-none focus:border-[#085E5E]/60 focus:ring-1 focus:ring-[#085E5E]/30',
-          )}
+          className="pl-8 pr-3"
         />
       </div>
 

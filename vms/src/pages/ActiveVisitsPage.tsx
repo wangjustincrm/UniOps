@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Loader2, UserCheck, Users } from 'lucide-react'
-import { SortTh, useSortableRows } from '@uniops/shell'
+import { UserCheck, Users } from 'lucide-react'
+import { SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Button, Badge, Card, ClampText, TableScroll, useConfirmDialog } from '@uniops/shell'
 import { useActiveVisits, useAreaRules, useBatchCheckOut } from '@/services/api'
 import { AccessAreaBadge, OverdueBadge, accessAreaLabel, isVisitOverdue } from '@/components/StatusBadge'
 import { formatDateTime, timeAgo } from '@/lib/utils'
@@ -28,109 +28,121 @@ export default function ActiveVisitsPage() {
     checked_in: (v) => v.actual_arrival,
     duration: (v) => (v.actual_arrival ? Date.now() - Date.parse(v.actual_arrival) : null),
   })
+  // Duration counts up while the page stays open (VMS-CO-012, ISS-0406). The
+  // 60 s refetch alone does not redraw it: unchanged data renders nothing new.
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    const id = setInterval(() => setTick((n) => n + 1), 60_000)
+    return () => clearInterval(id)
+  }, [])
   const isAdmin = getRole() === 'system_admin'
 
   const batch = useBatchCheckOut()
   const [confirming, setConfirming] = useState(false)
 
-  const onBatchClose = () => {
-    if (!confirm(`Close all ${items.length} on-site visitors now? They will all be marked checked out.`)) {
-      return
-    }
-    setConfirming(true)
-    batch.mutate(undefined, {
-      onSettled: () => setConfirming(false),
-    })
-  }
+  const dlg = useConfirmDialog()
+  // The result (closed count or error) shows on the page, as before.
+  const onBatchClose = () => dlg.ask({
+    title: 'Batch check-out',
+    message: `Close all ${items.length} on-site visitors now? They will all be marked checked out.`,
+    confirmLabel: 'Check out all', tone: 'primary',
+    onConfirm: () => {
+      setConfirming(true)
+      batch.mutate(undefined, { onSettled: () => setConfirming(false) })
+    },
+  })
 
   return (
     <div>
+      {dlg.dialog}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <UserCheck className="h-6 w-6 text-primary-600" />
-          <h1 className="text-2xl font-bold text-neutral-900">On-Site Now</h1>
+          <h1 className="text-2xl font-semibold text-fg">On-Site Now</h1>
           {!isLoading && (
-            <span className="rounded-full bg-success-50 px-2.5 py-0.5 text-xs font-semibold text-success-600 ring-1 ring-inset ring-emerald-200">
+            <Badge variant="success">
               {items.length}
-            </span>
+            </Badge>
           )}
         </div>
 
         {isAdmin && items.length > 0 && (
-          <button
+          <Button variant="secondary" size="sm"
             onClick={onBatchClose}
             disabled={confirming || batch.isPending}
-            className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm text-neutral-700 hover:bg-neutral-50 disabled:opacity-50"
+           
+            loading={(confirming || batch.isPending)} icon={<Users className="h-4 w-4" />}
           >
-            {(confirming || batch.isPending)
-              ? <Loader2 className="h-4 w-4 animate-spin" />
-              : <Users className="h-4 w-4" />}
             Batch check-out
-          </button>
+          </Button>
         )}
       </div>
 
       {batch.error && (
-        <p className="mt-3 rounded-md bg-danger-50 px-3 py-2 text-sm text-danger-600">
+        <p className="mt-3 rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-fg">
           {batch.error.message}
         </p>
       )}
       {batch.data && (
-        <p className="mt-3 rounded-md bg-success-50 px-3 py-2 text-sm text-success-600">
+        <p className="mt-3 rounded-md bg-success-soft px-3 py-2 text-sm text-success-fg">
           Closed {batch.data.closed} visit{batch.data.closed === 1 ? '' : 's'}.
         </p>
       )}
 
-      <div className="mt-6 overflow-hidden rounded-lg border border-neutral-200 bg-white">
-        <table className="min-w-full divide-y divide-neutral-200">
-          <thead className="bg-neutral-50 text-left text-xs font-semibold uppercase tracking-wider text-neutral-500">
-            <tr>
-              <SortTh label="Visit" sortKey="visit" sort={sorted.sort} onSort={sorted.onSort} className="px-4 py-2.5" />
-              <SortTh label="Area" sortKey="area" sort={sorted.sort} onSort={sorted.onSort} className="px-4 py-2.5" />
-              <SortTh label="Checked In" sortKey="checked_in" sort={sorted.sort} onSort={sorted.onSort} className="px-4 py-2.5 hidden md:table-cell" />
-              <SortTh label="Duration" sortKey="duration" sort={sorted.sort} onSort={sorted.onSort} className="px-4 py-2.5" />
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-neutral-100 bg-white text-sm">
+      <Card inset className="mt-6 overflow-hidden">
+        <TableScroll scroll="x" bare>
+        <Table density="compact" fit className="min-w-full divide-y divide-line">
+          <THead>
+            <Tr>
+              <SortTh label="Visit" sortKey="visit" sort={sorted.sort} onSort={sorted.onSort} className="py-2.5" />
+              <SortTh label="Area" sortKey="area" sort={sorted.sort} onSort={sorted.onSort} className="py-2.5" />
+              <SortTh label="Checked In" sortKey="checked_in" sort={sorted.sort} onSort={sorted.onSort} className="py-2.5 hidden md:table-cell" />
+              <SortTh label="Duration" sortKey="duration" sort={sorted.sort} onSort={sorted.onSort} className="py-2.5" />
+            </Tr>
+          </THead>
+          <TBody className="text-sm">
             {isLoading && (
-              <tr><td colSpan={4} className="px-4 py-6 text-center text-neutral-400">Loading…</td></tr>
+              <Tr><Td align="center" colSpan={4} className="text-fg-muted">Loading…</Td></Tr>
             )}
             {!isLoading && items.length === 0 && (
-              <tr>
-                <td colSpan={4} className="px-4 py-12 text-center text-neutral-400">
+              <Tr>
+                <Td align="center" colSpan={4} className="text-fg-muted">
                   No visitors are currently on-site.
-                </td>
-              </tr>
+                </Td>
+              </Tr>
             )}
             {sorted.rows.map(v => (
-              <tr key={v.id} className="hover:bg-primary-50/30">
-                <td className="px-4 py-2.5">
+              <Tr key={v.id} className="hover:bg-primary-50/30">
+                <Td>
                   <span className="inline-flex items-center gap-1.5">
                     <Link to={`/${v.id}`} className="text-primary-700 hover:underline">
-                      {v.visitor
-                        ? `${v.visitor.first_name} ${v.visitor.last_name}`
-                        : `Visit #${v.id.slice(0, 8)}`}
+                      <ClampText>
+                        {v.visitor
+                          ? `${v.visitor.first_name} ${v.visitor.last_name}`
+                          : `Visit #${v.id.slice(0, 8)}`}
+                      </ClampText>
                     </Link>
                     {isVisitOverdue(v) && <OverdueBadge />}
                   </span>
                   {v.visitor?.company_name && (
-                    <p className="text-xs text-neutral-500">{v.visitor.company_name}</p>
+                    <ClampText className="text-xs text-fg-muted">{v.visitor.company_name}</ClampText>
                   )}
-                </td>
-                <td className="px-4 py-2.5">
+                </Td>
+                <Td>
                   <AccessAreaBadge area={v.access_area} />
-                </td>
-                <td className="px-4 py-2.5 hidden md:table-cell text-neutral-600">
+                </Td>
+                <Td className="hidden md:table-cell text-fg-secondary whitespace-nowrap">
                   {formatDateTime(v.actual_arrival)}
-                </td>
-                <td className="px-4 py-2.5 text-neutral-600">
+                </Td>
+                <Td className="text-fg-secondary whitespace-nowrap">
                   {timeAgo(v.actual_arrival)}
-                </td>
-              </tr>
+                </Td>
+              </Tr>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </TBody>
+        </Table>
+        </TableScroll>
+      </Card>
     </div>
   )
 }

@@ -34,21 +34,16 @@
 // silently matches no real week (`resolve_limits_for_week` matches
 // `week_start` by exact equality) — the validation below exists to catch
 // that before save, not to replace the backend's own week math.
-import { useMemo, useState, type FormEvent } from 'react'
-import { createPortal } from 'react-dom'
+import { useId, useMemo, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Loader2, Plus, X as XIcon } from 'lucide-react'
-import { Button, Input, FormField, SortTh, useSortableRows } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { AlertTriangle, Plus } from 'lucide-react'
+import { Button, ClampText, Input, FormField, SortTh, useSortableRows, Select, TBody, THead, Table, TableScroll, Td, Textarea, Th, Tr, Drawer, Badge, Card, LoadingState, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { formatDate } from '@/lib/utils'
 import {
   capacityApi, WEEK_START_DOW_LABEL, type WeekStartDow, CONSTRAINT_TYPE_LABEL, findExistingException,
   type CapacityConstraintType, type CapacityException, type WeekCalendarMode,
 } from './capacityApi'
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
 
 function formatQty(n: number): string {
   return new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 }).format(n)
@@ -103,16 +98,14 @@ function initialForm(): FormState {
 }
 
 export function WeekExceptionsSection({
-  canWrite, notifySuccess, notifyError,
+  canWrite,
 }: {
   canWrite: boolean
-  /** Round-1 review finding #4: Add/Deactivate must never fail silently —
-   *  wired to the page's `useToasts()`, same `notifySuccess`/`notifyError`
-   *  contract every drawer in this app already uses (AdjustDrawer,
-   *  RuleDrawer, WeekDrawer). */
-  notifySuccess: (message: string) => void
-  notifyError: (message: string) => void
 }) {
+  /** Round-1 review finding #4: Add/Deactivate must never fail silently.
+   *  A success shows in this section and stays until closed (UI-MSG-001);
+   *  a failure shows in the inline alert next to the action. */
+  const msgs = useActionMessages()
   const queryClient = useQueryClient()
 
   const exceptionsQuery = useQuery({
@@ -143,6 +136,7 @@ export function WeekExceptionsSection({
     : 'iso_thursday'
 
   const [formOpen, setFormOpen] = useState(false)
+  const formId = useId()
   const [form, setForm] = useState<FormState>(initialForm)
   const [errors, setErrors] = useState<FormErrors>({})
   const [submitting, setSubmitting] = useState(false)
@@ -211,14 +205,13 @@ export function WeekExceptionsSection({
           reason: form.reason.trim(), is_active: true,
         })
       }
-      notifySuccess(`Saved week exception — ${formatDate(form.week_start)} · ${CONSTRAINT_TYPE_LABEL[form.constraint_type]}.`)
+      msgs.success(`Saved week exception — ${formatDate(form.week_start)} · ${CONSTRAINT_TYPE_LABEL[form.constraint_type]}.`)
       setFormOpen(false)
       setForm(initialForm())
       await invalidate()
     } catch (err) {
-      const msg = errMsg(err, 'Could not save this exception — please retry.')
+      const msg = errorText(err, 'Could not save this exception — please retry.', isApiError)
       setSubmitError(msg)
-      notifyError(msg)
     } finally {
       setSubmitting(false)
     }
@@ -231,137 +224,133 @@ export function WeekExceptionsSection({
   // no-op. This codebase has already been bitten by exactly this class of
   // silent failure once (attachment downloads failing with no signal — see
   // project memory) — surfaced here the same way every other write path in
-  // this file does: inline `role="alert"` plus a toast.
+  // this file does: an inline `role="alert"`.
   async function handleDeactivate(row: CapacityException) {
     setDeactivatingId(row.id)
     setDeactivateError(null)
     try {
       await capacityApi.updateException(row.id, { is_active: false })
-      notifySuccess(`Deactivated week exception — ${formatDate(row.week_start)} · ${CONSTRAINT_TYPE_LABEL[row.constraint_type]}.`)
+      msgs.success(`Deactivated week exception — ${formatDate(row.week_start)} · ${CONSTRAINT_TYPE_LABEL[row.constraint_type]}.`)
       await invalidate()
     } catch (err) {
-      const msg = errMsg(err, 'Could not deactivate this exception — please retry.')
+      const msg = errorText(err, 'Could not deactivate this exception — please retry.', isApiError)
       setDeactivateError(msg)
-      notifyError(msg)
     } finally {
       setDeactivatingId(null)
     }
   }
 
   return (
-    <section className="rounded-lg border border-neutral-200 bg-white p-4">
+    <Card inset as="section" className="p-4">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-sm font-semibold text-neutral-900">Week Exceptions</h2>
-          <p className="mt-1 text-xs text-neutral-500">
+          <h2 className="text-sm font-semibold text-fg">Week Exceptions</h2>
+          <p className="mt-1 text-xs text-fg-muted">
             A one-week override of a standing rule — e.g. a <code>Max output / week</code> of 0 for an
             annual maintenance shutdown.
           </p>
         </div>
         {canWrite && (
-          <Button type="button" size="sm" className="min-h-[44px]" onClick={() => { setForm(initialForm()); setErrors({}); setFormOpen(true) }}>
+          <Button type="button" size="sm" onClick={() => { setForm(initialForm()); setErrors({}); setFormOpen(true) }}>
             <Plus className="h-3.5 w-3.5" /> Add exception
           </Button>
         )}
       </div>
 
+      <ActionMessages {...msgs.props} className="mt-3" />
+
       {deactivateError && (
-        <p role="alert" className="mt-3 flex items-center gap-1.5 rounded-md border border-danger-200 bg-danger-50 px-3 py-2 text-sm text-danger-700">
+        <p role="alert" className="mt-3 flex items-center gap-1.5 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
           <AlertTriangle className="h-4 w-4 shrink-0" /> {deactivateError}
         </p>
       )}
 
       {exceptionsQuery.isError && (
-        <p role="alert" className="mt-3 rounded-md border border-danger-200 bg-danger-50 px-3 py-2 text-sm text-danger-700">
-          {errMsg(exceptionsQuery.error, 'Could not load week exceptions.')}
+        <p role="alert" className="mt-3 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
+          {errorText(exceptionsQuery.error, 'Could not load week exceptions.', isApiError)}
         </p>
       )}
 
       {exceptionsQuery.isLoading ? (
-        <p role="status" className="flex items-center justify-center gap-2 py-8 text-sm text-neutral-400">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading exceptions…
-        </p>
+        <LoadingState label="Loading exceptions…" className="py-8" />
       ) : exceptions.length === 0 ? (
-        <p className="mt-3 text-sm text-neutral-500">No week exceptions yet.</p>
+        <p className="mt-3 text-sm text-fg-muted">No week exceptions yet.</p>
       ) : (
-        <div className="mt-3 overflow-x-auto rounded-lg border border-neutral-200">
-          <table className="min-w-full text-sm">
-            <thead className="bg-neutral-50">
-              <tr>
-                <SortTh label="Week" sortKey="week" sort={sort} onSort={onSort} className="border-b border-neutral-200 px-3 py-2 text-left text-[11px] font-semibold text-neutral-600" />
-                <SortTh label="Constraint" sortKey="constraint" sort={sort} onSort={onSort} className="border-b border-neutral-200 px-3 py-2 text-left text-[11px] font-semibold text-neutral-600" />
+        <TableScroll scroll="x" bare className="mt-3 rounded-lg border border-line">
+          <Table fit density="compact" className="min-w-full">
+            <THead>
+              <Tr>
+                <SortTh label="Week" sortKey="week" sort={sort} onSort={onSort} className="border-b border-line py-2 text-left text-2xs font-semibold text-fg-secondary" />
+                <SortTh label="Constraint" sortKey="constraint" sort={sort} onSort={onSort} className="border-b border-line py-2 text-left text-2xs font-semibold text-fg-secondary" />
                 <SortTh label="Value" sortKey="value" sort={sort} onSort={onSort} align="right"
-                  className="border-b border-neutral-200 px-3 py-2 text-[11px] font-semibold text-neutral-600" />
-                <SortTh label="Reason" sortKey="reason" sort={sort} onSort={onSort} className="border-b border-neutral-200 px-3 py-2 text-left text-[11px] font-semibold text-neutral-600" />
-                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="border-b border-neutral-200 px-3 py-2 text-left text-[11px] font-semibold text-neutral-600" />
-                {canWrite && <th className="border-b border-neutral-200 px-3 py-2 text-right text-[11px] font-semibold text-neutral-600">Actions</th>}
-              </tr>
-            </thead>
-            <tbody>
+                  className="border-b border-line py-2 text-2xs font-semibold text-fg-secondary" />
+                <SortTh label="Reason" sortKey="reason" sort={sort} onSort={onSort} className="border-b border-line py-2 text-left text-2xs font-semibold text-fg-secondary" />
+                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="border-b border-line py-2 text-left text-2xs font-semibold text-fg-secondary" />
+                {canWrite && <Th align="right" pin="end" className="border-b border-line py-2 text-2xs font-semibold text-fg-secondary">Actions</Th>}
+              </Tr>
+            </THead>
+            <TBody>
               {sortedExceptions.map((row) => (
-                <tr key={row.id} className="border-b border-neutral-100 last:border-0 odd:bg-white even:bg-neutral-50/50">
-                  <td className="px-3 py-2 text-xs text-neutral-800">{formatDate(row.week_start)}</td>
-                  <td className="px-3 py-2 text-neutral-600">{CONSTRAINT_TYPE_LABEL[row.constraint_type]}</td>
-                  <td className="px-3 py-2 text-right font-mono text-xs text-neutral-800">
+                <Tr key={row.id} className="odd:bg-surface even:bg-surface-subtle/50">
+                  <Td className="whitespace-nowrap text-xs text-fg">{formatDate(row.week_start)}</Td>
+                  <Td className="text-fg-secondary">{CONSTRAINT_TYPE_LABEL[row.constraint_type]}</Td>
+                  <Td align="right" className="whitespace-nowrap font-mono text-xs text-fg">
                     {formatQty(Number(row.limit_value))}{row.uom ? ` ${row.uom}` : ''}
-                  </td>
-                  <td className="max-w-xs truncate px-3 py-2 text-xs text-neutral-600" title={row.reason ?? undefined}>{row.reason ?? '—'}</td>
-                  <td className="px-3 py-2">
-                    <span
-                      className={
-                        row.is_active
-                          ? 'inline-flex items-center rounded-full bg-success-50 px-2 py-0.5 text-xs font-medium text-success-700 ring-1 ring-inset ring-emerald-200'
-                          : 'inline-flex items-center rounded-full bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-500 ring-1 ring-inset ring-neutral-200'
-                      }
-                    >
+                  </Td>
+                  <Td className="text-xs text-fg-secondary">
+                    <ClampText className="min-w-40 max-w-xs">{row.reason ?? '—'}</ClampText>
+                  </Td>
+                  <Td>
+                    <Badge variant={row.is_active ? 'success' : 'neutral'}>
                       {row.is_active ? 'Active' : 'Inactive'}
-                    </span>
-                  </td>
+                    </Badge>
+                  </Td>
                   {canWrite && (
-                    <td className="px-1 py-1 text-right">
+                    <Td align="right" pin="end" className="[tr:nth-child(even)>&]:bg-surface-subtle">
                       {row.is_active && (
-                        <button
+                        <Button variant="subtle" size="xs"
                           type="button"
                           onClick={() => handleDeactivate(row)}
                           disabled={deactivatingId === row.id}
-                          className="flex h-11 items-center gap-1 rounded-md px-3 text-xs font-medium text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800 disabled:opacity-60"
+                          loading={deactivatingId === row.id}
+                         
                         >
-                          {deactivatingId === row.id && <Loader2 className="h-3 w-3 animate-spin" />}
                           Deactivate
-                        </button>
+                        </Button>
                       )}
-                    </td>
+                    </Td>
                   )}
-                </tr>
+                </Tr>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </TBody>
+          </Table>
+        </TableScroll>
       )}
 
-      {formOpen && createPortal(
-        <div className="fixed inset-0 z-[90] flex justify-end bg-black/40">
-          <div role="dialog" aria-modal="true" aria-label="New week exception" className="flex h-full w-full max-w-md flex-col bg-white shadow-xl">
-            <div className="flex items-center justify-between border-b border-neutral-200 px-5 py-4">
-              <h2 className="text-base font-semibold text-neutral-900">New Week Exception</h2>
-              <button
-                type="button"
-                onClick={() => setFormOpen(false)}
-                aria-label="Close"
-                className="flex min-h-[44px] min-w-[44px] items-center justify-center text-neutral-400 hover:text-neutral-600"
-              >
-                <XIcon className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
+      {formOpen && (
+        <Drawer
+          open
+          onClose={() => setFormOpen(false)}
+          title="New Week Exception"
+          closeOnBackdrop={false}
+          closeOnEscape={false}
+          className="max-w-md"
+          bodyClassName="flex min-h-0 flex-col overflow-hidden p-0"
+          footer={<>
+            <Button type="button" variant="secondary" size="sm" onClick={() => setFormOpen(false)} disabled={submitting}>Cancel</Button>
+            <Button type="submit" form={formId} size="sm" loading={submitting} disabled={submitting}>
+              Save
+            </Button>
+          </>}
+        >
+            <form id={formId} onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
               <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
                 <FormField
                   label="Week"
                   required
                   htmlFor="exception-week-start"
                   error={errors.week_start}
-                  hint={mode === 'month_fixed' ? 'The 1st, 8th, 15th, 22nd or 29th of the month.' : 'The Monday that starts the week.'}
+                  hint={mode === 'month_fixed' ? 'The 1st, 8th, 15th, 22nd or 29th of the month.' : `The ${WEEK_START_DOW_LABEL[startDow]} that starts the week.`}
                 >
                   <Input
                     id="exception-week-start"
@@ -375,17 +364,17 @@ export function WeekExceptionsSection({
                 </FormField>
 
                 <FormField label="Constraint" required htmlFor="exception-constraint-type">
-                  <select
+                  <Select
                     id="exception-constraint-type"
                     value={form.constraint_type}
                     onChange={(e) => set('constraint_type', e.target.value as CapacityConstraintType)}
                     disabled={submitting}
-                    className="flex h-10 w-full rounded-lg border border-neutral-200 bg-white px-3 text-sm focus:outline-none focus:ring-1 focus:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="flex w-full"
                   >
                     {(Object.keys(CONSTRAINT_TYPE_LABEL) as CapacityConstraintType[]).map((k) => (
                       <option key={k} value={k}>{CONSTRAINT_TYPE_LABEL[k]}</option>
                     ))}
-                  </select>
+                  </Select>
                 </FormField>
 
                 <FormField label="Value" required htmlFor="exception-limit-value" error={errors.limit_value} hint="0 marks the week as fully closed (e.g. a maintenance shutdown).">
@@ -405,19 +394,19 @@ export function WeekExceptionsSection({
                 </FormField>
 
                 <FormField label="Reason" required htmlFor="exception-reason" error={errors.reason}>
-                  <textarea
+                  <Textarea
                     id="exception-reason"
                     rows={3}
                     value={form.reason}
                     onChange={(e) => { set('reason', e.target.value); clearError('reason') }}
                     onBlur={() => setErrors((er) => ({ ...er, reason: validateReason(form.reason) }))}
                     disabled={submitting}
-                    className="flex w-full rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="flex w-full"
                   />
                 </FormField>
 
                 {existingMatch && (
-                  <p role="status" className="flex items-start gap-1.5 rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-xs text-warning-800">
+                  <p role="status" className="flex items-start gap-1.5 rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-xs text-warning-fg">
                     <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                     <span>
                       An exception already exists for this week and constraint
@@ -428,24 +417,14 @@ export function WeekExceptionsSection({
                 )}
 
                 {submitError && (
-                  <p role="alert" className="flex items-center gap-1.5 rounded-md border border-danger-200 bg-danger-50 px-3 py-2 text-sm text-danger-700">
+                  <p role="alert" className="flex items-center gap-1.5 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
                     <AlertTriangle className="h-4 w-4 shrink-0" /> {submitError}
                   </p>
                 )}
               </div>
-
-              <div className="flex justify-end gap-2 border-t border-neutral-200 px-5 py-4">
-                <Button type="button" variant="secondary" size="sm" className="min-h-[44px]" onClick={() => setFormOpen(false)} disabled={submitting}>Cancel</Button>
-                <Button type="submit" size="sm" className="min-h-[44px]" disabled={submitting}>
-                  {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  Save
-                </Button>
-              </div>
             </form>
-          </div>
-        </div>,
-        document.body,
+        </Drawer>
       )}
-    </section>
+    </Card>
   )
 }

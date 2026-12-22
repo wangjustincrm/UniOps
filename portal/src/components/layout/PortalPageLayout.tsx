@@ -16,6 +16,7 @@
  * header), so each page renders its own heading in `children` instead.
  */
 import { useState, type ReactNode } from 'react'
+import { usePortalSidebarCollapsed } from '@/lib/sidebarCollapsed'
 import { useAuthStore } from '@/store/auth'
 import { EPMS_URL, OA_URL, VMS_URL, FINANCE_URL, BOOKING_URL, encodeSession } from '@/lib/api'
 import { useRolePermissions } from '@/hooks/useRolePermissions'
@@ -32,14 +33,16 @@ export function PortalPageLayout({ activeKey, children }: PortalPageLayoutProps)
   const auth = useAuthStore()
   const perms = useRolePermissions().data?.permissions
   const [mobileOpen, setMobileOpen] = useState(false)
-  const [collapsed, setCollapsed] = useState(false)
+  const [collapsed, toggleCollapsed] = usePortalSidebarCollapsed()
 
   const session = auth.token && auth.user
     ? encodeSession(auth.token, auth.refreshToken ?? '', auth.user)
     : ''
 
   const epmsHref = session ? `${EPMS_URL}/dashboard#__session=${session}` : EPMS_URL
-  const oaHref   = session ? `${OA_URL}/pa#__session=${session}`           : OA_URL
+  // OA lands on its Task Inbox (/tasks); /pa is the retired Payment Application
+  // route (PORTAL.md PL-006, ISS-0306 point 6).
+  const oaHref   = session ? `${OA_URL}/tasks#__session=${session}`        : OA_URL
   const vmsHref  = session ? `${VMS_URL}/#__session=${session}`            : VMS_URL
   // Land on Finance root — matches PortalHome (the Finance app redirects to the
   // first page the user can access rather than deep-linking to a gated route).
@@ -47,15 +50,8 @@ export function PortalPageLayout({ activeKey, children }: PortalPageLayoutProps)
   const bookingHref = session ? `${BOOKING_URL}/#__session=${session}` : BOOKING_URL
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[#F5F6FA]">
-      {/* Mobile overlay */}
-      {mobileOpen && (
-        <div
-          className="fixed inset-0 z-20 bg-black/50 md:hidden"
-          onClick={() => setMobileOpen(false)}
-          aria-hidden="true"
-        />
-      )}
+    // The Shell Sidebar draws its own mobile backdrop.
+    <div className="flex h-screen overflow-hidden bg-canvas">
 
       {/* ── Sidebar ─────────────────────────────── */}
       <PortalSidebar
@@ -63,14 +59,14 @@ export function PortalPageLayout({ activeKey, children }: PortalPageLayoutProps)
         epmsHref={epmsHref} oaHref={oaHref} vmsHref={vmsHref} financeHref={financeHref} bookingHref={bookingHref} session={session}
         userRole={auth.user?.role ?? null} perms={perms}
         mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)}
-        collapsed={collapsed} onToggleCollapse={() => setCollapsed(v => !v)}
+        collapsed={collapsed} onToggleCollapse={toggleCollapsed}
       />
 
       {/* ── Main area ───────────────────────────── */}
       <div className="flex flex-1 flex-col overflow-hidden min-w-0">
         <TopHeader session={session} onMobileMenuToggle={() => setMobileOpen((v) => !v)} />
 
-        <main className="flex-1 overflow-y-auto p-4 md:p-6">
+        <main data-print-page="" className="flex-1 overflow-y-auto p-4 md:p-6">
           {children}
         </main>
       </div>

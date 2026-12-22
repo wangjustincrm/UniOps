@@ -1,4 +1,5 @@
 """budget-api FastAPI application factory."""
+import asyncio
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -12,6 +13,7 @@ from app.api.v1 import api_router
 from app.core.config import settings
 from app.db.session import AsyncSessionLocal, engine
 from app.models.settings import BudgetSettings
+from uniops_assistant_query.plant_time import plant_tz_refresh_loop, refresh_plant_tz
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +31,12 @@ async def lifespan(app: FastAPI):  # noqa: ARG001
             session.add(BudgetSettings())
             await session.commit()
             logger.info("Seeded default BudgetSettings row")
+    # The plant's time zone (company_config.timezone) for the assistant's period
+    # words ("this month"), kept fresh the way the other services keep theirs.
+    await refresh_plant_tz(engine)
+    plant_tz_task = asyncio.create_task(plant_tz_refresh_loop(engine))
     yield
+    plant_tz_task.cancel()
     logger.info("Shutting down — closing engine")
     await engine.dispose()
 
@@ -50,6 +57,9 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"],
+        # The plan CSV export names its file (BPIE-001); the browser only lets
+        # the page read that header when it is exposed (ISS-0403).
+        expose_headers=["Content-Disposition"],
     )
 
     # Pure ASGI request logger (avoids BaseHTTPMiddleware task spawn)

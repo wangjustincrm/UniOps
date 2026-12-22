@@ -1,15 +1,16 @@
 // Reconciliation table pieces: one material row, its expansion (causes, GL by
 // source, batch groups), and the small GL tables under the main table.
 import { ChevronDown, ChevronRight, Route } from 'lucide-react'
-import { Badge } from '@uniops/shell'
+import { Badge, TBody, THead, Table, TableScroll, Td, Th, Tr, Button, Card, ClampText } from '@uniops/shell'
 import { cn, formatDate } from '@/lib/utils'
 import { absExceeds, addDecimal, formatMoney, formatQty, isNegative, isZero } from '@/lib/number'
-import { MaterialCell, Uom, thCls } from '@/pages/nc/NcUi'
+import { MaterialCell, Uom } from '@/pages/nc/NcUi'
 import { TraceLink } from '@/pages/trace/TraceLink'
 import { SIDE_LABELS, type ReconBatchGroup, type ReconCause, type ReconGlExtra, type ReconRow, type ReconStatus } from './reconApi'
 
-const numCls = 'px-3 py-2 text-right font-mono text-xs tabular-nums whitespace-nowrap'
-const subNumCls = 'px-3 py-1.5 text-right font-mono tabular-nums whitespace-nowrap'
+// ISS-0322: no own px — the fit table's cell padding applies
+const numCls = 'py-2 text-right font-mono text-xs tabular-nums whitespace-nowrap'
+const subNumCls = 'py-1.5 text-right font-mono tabular-nums whitespace-nowrap'
 
 // Short badge text per cause; the tooltip carries the API's full label.
 const SHORT_LABELS: Record<string, string> = {
@@ -36,12 +37,9 @@ function CauseBadge({ c, showAmt }: { c: ReconCause; showAmt: boolean }) {
   const title = `${c.label} (${SIDE_LABELS[c.side]}) — qty ${formatQty(c.qty)}`
     + (showAmt && c.amount != null ? `, amount ${formatMoney(c.amount)}` : '')
   return (
-    <span title={title} className={cn(
-      'inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium',
-      c.code === 'batch_label' ? 'bg-purple-50 text-purple-700' : 'bg-neutral-100 text-neutral-600',
-    )}>
+    <Badge size="sm" title={title} variant={c.code === 'batch_label' ? 'cat4' : 'neutral'}>
       {shortLabel(c.code, c.label)}
-    </span>
+    </Badge>
   )
 }
 
@@ -56,25 +54,25 @@ function DiffCell({ diff, unexplained, tol, money = false }: {
   const fmt = money ? formatMoney : formatQty
   const bad = absExceeds(unexplained, tol)
   return (
-    <td className={cn(numCls, diff != null && isZero(diff) && 'text-neutral-300', bad && 'text-danger-600 font-medium')}>
+    <Td className={cn(numCls, diff != null && isZero(diff) && 'text-fg-faint', bad && 'text-danger-fg font-medium')}>
       {fmt(diff)}
-      {bad && <div className="text-[10px] font-normal">unexplained {fmt(unexplained)}</div>}
-    </td>
+      {bad && <div className="text-2xs font-normal">unexplained {fmt(unexplained)}</div>}
+    </Td>
   )
 }
 
 function Num({ v, money = false, uom }: { v: string | null; money?: boolean; uom?: string | null }) {
   return (
-    <td className={cn(numCls, isNegative(v) && 'text-danger-600', v != null && isZero(v) && 'text-neutral-400')}>
+    <Td className={cn(numCls, isNegative(v) && 'text-danger-fg', v != null && isZero(v) && 'text-fg-muted')}>
       {money ? formatMoney(v) : formatQty(v)}{uom !== undefined && v != null && <Uom uom={uom} />}
-    </td>
+    </Td>
   )
 }
 
 export function MatchBadge({ match }: { match: ReconBatchGroup['match'] }) {
-  if (match === 'both') return <Badge variant="success" className="text-[10px]">Both</Badge>
-  if (match === 'wms_only') return <Badge variant="warning" className="text-[10px]">WMS only</Badge>
-  return <Badge variant="warning" className="text-[10px]">NC only</Badge>
+  if (match === 'both') return <Badge variant="success" size="sm">Both</Badge>
+  if (match === 'wms_only') return <Badge variant="warning" size="sm">WMS only</Badge>
+  return <Badge variant="warning" size="sm">NC only</Badge>
 }
 
 /** The batch number to trace a batch group by: its first NC batch, else the
@@ -108,116 +106,123 @@ function Expansion({ r, showAmt, tolQty, date, onShowBatches }: {
   return (
     <div className="flex flex-col gap-4">
       <section className="flex flex-col gap-1.5">
-        <h3 className="text-xs font-semibold text-neutral-700">Causes</h3>
-        {r.categories.length === 0 ? <p className="text-xs text-neutral-400">None — no cause rule applied to this material.</p> : (
-          <div className="overflow-x-auto rounded-md border border-neutral-200 bg-white">
-            <table className="min-w-full text-xs">
-              <thead className={thCls}>
-                <tr>
-                  <th className="px-3 py-1.5 text-left">Cause</th>
-                  <th className="px-3 py-1.5 text-left">Side</th>
-                  <th className="px-3 py-1.5 text-right">Qty</th>
-                  {showAmt && <th className="px-3 py-1.5 text-right">Amount</th>}
-                </tr>
-              </thead>
-              <tbody>
+        <h3 className="text-xs font-semibold text-fg-secondary">Causes</h3>
+        {r.categories.length === 0 ? <p className="text-xs text-fg-muted">None — no cause rule applied to this material.</p> : (
+          <Card inset>
+            <TableScroll scroll="x" bare>
+            <Table fit density="compact" className="min-w-full">
+              <THead>
+                <Tr>
+                  <Th>Cause</Th>
+                  <Th>Side</Th>
+                  <Th align="right">Qty</Th>
+                  {showAmt && <Th align="right">Amount</Th>}
+                </Tr>
+              </THead>
+              <TBody>
                 {r.categories.map((c, i) => (
-                  <tr key={`${c.code}-${i}`} className="border-t border-neutral-100">
-                    <td className="px-3 py-1.5">{c.label}</td>
-                    <td className="px-3 py-1.5 whitespace-nowrap">{SIDE_LABELS[c.side]}</td>
-                    <td className={subNumCls}>{formatQty(c.qty)}</td>
-                    {showAmt && <td className={subNumCls}>{c.amount != null ? formatMoney(c.amount) : '—'}</td>}
-                  </tr>
+                  <Tr key={`${c.code}-${i}`}>
+                    <Td><ClampText className="min-w-40">{c.label}</ClampText></Td>
+                    <Td className="whitespace-nowrap">{SIDE_LABELS[c.side]}</Td>
+                    <Td className={subNumCls}>{formatQty(c.qty)}</Td>
+                    {showAmt && <Td className={subNumCls}>{c.amount != null ? formatMoney(c.amount) : '—'}</Td>}
+                  </Tr>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </TBody>
+            </Table>
+            </TableScroll>
+          </Card>
         )}
       </section>
 
       {showAmt && r.gl_by_source && (
         <section className="flex flex-col gap-1.5">
-          <h3 className="text-xs font-semibold text-neutral-700">GL entries this year not from costing, by source</h3>
-          {sources.length === 0 ? <p className="text-xs text-neutral-400">None</p> : (
-            <div className="w-fit overflow-x-auto rounded-md border border-neutral-200 bg-white">
-              <table className="text-xs">
-                <thead className={thCls}>
-                  <tr>
-                    <th className="px-3 py-1.5 text-left">Source</th>
-                    <th className="px-3 py-1.5 text-right">Amount</th>
-                  </tr>
-                </thead>
-                <tbody>
+          <h3 className="text-xs font-semibold text-fg-secondary">GL entries this year not from costing, by source</h3>
+          {sources.length === 0 ? <p className="text-xs text-fg-muted">None</p> : (
+            <Card inset className="w-fit">
+              <TableScroll scroll="x" bare>
+              <Table fit density="compact">
+                <THead>
+                  <Tr>
+                    <Th>Source</Th>
+                    <Th align="right">Amount</Th>
+                  </Tr>
+                </THead>
+                <TBody>
                   {sources.map(([src, v]) => (
-                    <tr key={src} className="border-t border-neutral-100">
-                      <td className="px-3 py-1.5 font-mono">{src}</td>
-                      <td className={subNumCls}>{formatMoney(v)}</td>
-                    </tr>
+                    <Tr key={src}>
+                      <Td className="whitespace-nowrap font-mono">{src}</Td>
+                      <Td className={subNumCls}>{formatMoney(v)}</Td>
+                    </Tr>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </TBody>
+              </Table>
+              </TableScroll>
+            </Card>
           )}
         </section>
       )}
 
       <section className="flex flex-col gap-1.5">
-        <h3 className="text-xs font-semibold text-neutral-700">Batches</h3>
+        <h3 className="text-xs font-semibold text-fg-secondary">Batches</h3>
         {!r.batch_expandable ? (
-          <p className="text-xs text-neutral-500">
+          <p className="text-xs text-fg-muted">
             NC stopped tracking this material by batch{r.no_batch_since ? ` on ${formatDate(r.no_batch_since)}` : ''} — material level only.
           </p>
         ) : r.batches === undefined ? (
-          <button type="button" onClick={onShowBatches}
-            className="w-fit text-xs font-medium text-primary-700 underline hover:text-primary-800">
+          <Button variant="link" type="button" onClick={onShowBatches}
+            className="text-xs">
             Show batches
-          </button>
+          </Button>
         ) : r.batches.length === 0 ? (
-          <p className="text-xs text-neutral-400">No batch has a balance on this date.</p>
+          <p className="text-xs text-fg-muted">No batch has a balance on this date.</p>
         ) : (
-          <div className="max-h-96 overflow-auto rounded-md border border-neutral-200 bg-white">
-            <table className="min-w-full text-xs">
-              <thead className={cn(thCls, 'sticky top-0')}>
-                <tr>
-                  <th className="px-3 py-1.5 text-left">Batch</th>
-                  <th className="px-3 py-1.5 text-left">NC batches</th>
-                  <th className="px-3 py-1.5 text-left">WMS lots</th>
-                  <th className="px-3 py-1.5 text-left">Supplier batches</th>
-                  <th className="px-3 py-1.5 text-left">Match</th>
-                  <th className="px-3 py-1.5 text-right">WMS</th>
-                  <th className="px-3 py-1.5 text-right">NC (WMS wh.)</th>
-                  <th className="px-3 py-1.5 text-right">NC (other wh.)</th>
-                  <th className="px-3 py-1.5 text-right">IA</th>
-                  <th className="px-3 py-1.5 text-right">IC−WMS</th>
-                  <th className="px-3 py-1.5" aria-label="Trace" />
-                </tr>
-              </thead>
-              <tbody>
+          <Card inset>
+            <TableScroll bare maxHeight="max-h-96">
+            <Table fit density="compact" className="min-w-full">
+              <THead>
+                <Tr>
+                  <Th>Batch</Th>
+                  <Th>NC batches</Th>
+                  <Th>WMS lots</Th>
+                  <Th>Supplier batches</Th>
+                  <Th>Match</Th>
+                  <Th align="right">WMS</Th>
+                  <Th align="right">NC (WMS wh.)</Th>
+                  <Th align="right">NC (other wh.)</Th>
+                  <Th align="right">IA</Th>
+                  <Th align="right">IC−WMS</Th>
+                  <Th pin="end" aria-label="Trace" />
+                </Tr>
+              </THead>
+              <TBody>
                 {r.batches.map((b, i) => (
-                  <tr key={`${b.label}-${i}`} className="border-t border-neutral-100">
-                    <td className="px-3 py-1.5 font-mono">{b.label}</td>
-                    <td className="px-3 py-1.5 font-mono">{b.nc_batches.join(', ') || '—'}</td>
-                    <td className="px-3 py-1.5 font-mono">{b.wms_lots.join(', ') || '—'}</td>
-                    <td className="px-3 py-1.5 font-mono">{b.supplier_batches.join(', ') || '—'}</td>
-                    <td className="px-3 py-1.5"><MatchBadge match={b.match} /></td>
-                    <td className={subNumCls}>{formatQty(b.wms)}</td>
-                    <td className={subNumCls}>{formatQty(b.ic_wms)}</td>
-                    <td className={subNumCls}>{formatQty(b.ic_other)}</td>
-                    <td className={subNumCls}>{formatQty(b.ia)}</td>
-                    <td className={cn(subNumCls,
-                      absExceeds(b.diff_ic_wms, tolQty) ? 'font-medium text-danger-600' : 'text-neutral-400')}>
+                  <Tr key={`${b.label}-${i}`}>
+                    <Td className="whitespace-nowrap font-mono">{b.label}</Td>
+                    {/* lists of codes: any length, so two lines and the rest on hover */}
+                    <Td className="font-mono"><ClampText className="min-w-24">{b.nc_batches.join(', ') || '—'}</ClampText></Td>
+                    <Td className="font-mono"><ClampText className="min-w-24">{b.wms_lots.join(', ') || '—'}</ClampText></Td>
+                    <Td className="font-mono"><ClampText className="min-w-24">{b.supplier_batches.join(', ') || '—'}</ClampText></Td>
+                    <Td><MatchBadge match={b.match} /></Td>
+                    <Td className={subNumCls}>{formatQty(b.wms)}</Td>
+                    <Td className={subNumCls}>{formatQty(b.ic_wms)}</Td>
+                    <Td className={subNumCls}>{formatQty(b.ic_other)}</Td>
+                    <Td className={subNumCls}>{formatQty(b.ia)}</Td>
+                    <Td className={cn(subNumCls,
+                      absExceeds(b.diff_ic_wms, tolQty) ? 'font-medium text-danger-fg' : 'text-fg-muted')}>
                       {formatQty(b.diff_ic_wms)}
-                    </td>
-                    <td className="px-3 py-1.5">
+                    </Td>
+                    <Td pin="end">
                       {/* Not for materials on the no-batch list: NC stopped
                           recording them by batch, and the API refuses it. */}
                       {!r.no_batch_since && <BatchTraceLink material={r.material_code} b={b} date={date} />}
-                    </td>
-                  </tr>
+                    </Td>
+                  </Tr>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </TBody>
+            </Table>
+            </TableScroll>
+          </Card>
         )}
       </section>
     </div>
@@ -237,41 +242,48 @@ export function ReconRowView({ r, showAmt, tol, date, open, onToggle, onShowBatc
   const elsewhere = sumTitle(r)
   return (
     <>
-      <tr className={cn('cursor-pointer border-t border-neutral-100 hover:bg-neutral-50', open && 'bg-neutral-50')}
+      <Tr className={cn('cursor-pointer border-t border-line-subtle hover:bg-surface-subtle', open && 'bg-surface-subtle')}
         onClick={onToggle}>
-        <td className="w-8 px-2 py-2 text-neutral-400">
-          <button type="button" aria-expanded={open} aria-label={open ? 'Hide details' : 'Show details'}
+        <Td className="w-8 text-fg-muted">
+          <Button variant="subtle" size="icon-xs" type="button" aria-expanded={open} aria-label={open ? 'Hide details' : 'Show details'}
             onClick={(e) => { e.stopPropagation(); onToggle() }}>
             {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-          </button>
-        </td>
-        <td className="px-3 py-2">
+          </Button>
+        </Td>
+        <Td>
           <div className="flex flex-col gap-1">
             <span>
               <MaterialCell code={r.material_code} name={r.material_name} />
-              {r.uom && <span className="ml-1.5 text-[11px] text-neutral-400">{r.uom}</span>}
+              {r.uom && <span className="ml-1.5 text-2xs text-fg-muted">{r.uom}</span>}
             </span>
             <span className="flex flex-wrap gap-1">
-              {!r.in_nc && <Badge variant="warning" className="text-[10px]">Not in NC</Badge>}
-              {r.no_batch_since && <Badge variant="neutral" className="text-[10px]">NC stopped {formatDate(r.no_batch_since)}</Badge>}
-              {r.unit_check === 'mismatch' && (
-                <span title="Information only — quantities are still compared as recorded"
-                  className="inline-flex rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-medium text-neutral-500">
-                  units differ: NC {r.uom ?? '—'} / WMS {r.wms_uom ?? '—'}
+              {!r.in_nc && <Badge variant="warning" size="sm">Not in NC</Badge>}
+              {r.no_batch_since && <Badge size="sm">NC stopped {formatDate(r.no_batch_since)}</Badge>}
+              {/* INV-061: every row says match, mismatch or unknown. */}
+              {r.unit_check === 'match' ? (
+                <span className="text-2xs text-fg-muted" title={`NC ${r.uom ?? '—'} / WMS ${r.wms_uom ?? '—'}`}>
+                  units match
                 </span>
+              ) : (
+                <Badge size="sm" variant={r.unit_check === 'unknown' ? 'outline' : undefined}
+                  title={r.unit_check === 'unknown'
+                    ? 'The units of NC and WMS could not be compared — one is missing or not known here'
+                    : 'Information only — quantities are still compared as recorded'}>
+                  {r.unit_check === 'unknown' ? 'unit check unknown' : 'units differ'}: NC {r.uom ?? '—'} / WMS {r.wms_uom ?? '—'}
+                </Badge>
               )}
             </span>
           </div>
-        </td>
+        </Td>
         <Num v={r.wms} />
         <Num v={r.ic_wms} />
-        <td className={cn(numCls, isZero(elsewhere.sum) && 'text-neutral-400')} title={elsewhere.title}>
+        <Td className={cn(numCls, isZero(elsewhere.sum) && 'text-fg-muted')} title={elsewhere.title}>
           {formatQty(elsewhere.sum)}
-        </td>
-        <td className={cn(numCls, isNegative(r.ic_total) && 'text-danger-600')}
+        </Td>
+        <Td className={cn(numCls, isNegative(r.ic_total) && 'text-danger-fg')}
           title={isZero(r.ic_transient) ? undefined : `Includes ${formatQty(r.ic_transient)} in transient / other / unclassified warehouses`}>
           {formatQty(r.ic_total)}
-        </td>
+        </Td>
         <Num v={r.ia_qty} />
         <Num v={r.gl_qty} />
         <DiffCell diff={r.diff.ic_wms} unexplained={r.unexplained.ic_wms} tol={tol.qty} />
@@ -280,25 +292,25 @@ export function ReconRowView({ r, showAmt, tol, date, open, onToggle, onShowBatc
         {showAmt && <Num v={r.ia_amount} money />}
         {showAmt && <Num v={r.gl_amount} money />}
         {showAmt && <DiffCell diff={r.diff.gl_ia_amount} unexplained={r.unexplained.gl_ia_amount} tol={tol.amount} money />}
-        <td className="px-3 py-2"><StatusBadge status={r.status} /></td>
-        <td className="px-3 py-2">
+        <Td><StatusBadge status={r.status} /></Td>
+        <Td>
           <span className="flex flex-wrap gap-1">
             {r.categories.map((c, i) => <CauseBadge key={`${c.code}-${i}`} c={c} showAmt={showAmt} />)}
           </span>
-        </td>
-        <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
+        </Td>
+        <Td pin="end" className={cn(open && 'bg-surface-subtle')} onClick={(e) => e.stopPropagation()}>
           <TraceLink material={r.material_code} date={date}
             className="inline-flex items-center gap-1 text-xs font-medium text-primary-700 hover:underline">
             <Route aria-hidden className="h-3.5 w-3.5" />Trace
           </TraceLink>
-        </td>
-      </tr>
+        </Td>
+      </Tr>
       {open && (
-        <tr className="border-t border-neutral-100 bg-neutral-50/60">
-          <td colSpan={cols} className="px-4 py-3">
+        <Tr className="bg-surface-subtle/60">
+          <Td colSpan={cols}>
             <Expansion r={r} showAmt={showAmt} tolQty={tol.qty} date={date} onShowBatches={onShowBatches} />
-          </td>
-        </tr>
+          </Td>
+        </Tr>
       )}
     </>
   )
@@ -320,31 +332,33 @@ export function GlExtraTable({ title, hint, rows, showAmt }: {
 }) {
   return (
     <section className="flex flex-col gap-1.5">
-      <h2 className="text-sm font-semibold text-neutral-800">{title}</h2>
-      <p className="text-[11px] text-neutral-400">{hint}</p>
-      {rows.length === 0 ? <p className="text-xs text-neutral-400">None</p> : (
-        <div className="w-fit max-w-full overflow-x-auto rounded-md border border-neutral-200 bg-white">
-          <table className="text-xs">
-            <thead className={thCls}>
-              <tr>
-                <th className="px-3 py-1.5 text-left">Account</th>
-                <th className="px-3 py-1.5 text-left">Name</th>
-                <th className="px-3 py-1.5 text-right">Qty</th>
-                {showAmt && <th className="px-3 py-1.5 text-right">Amount</th>}
-              </tr>
-            </thead>
-            <tbody>
+      <h2 className="text-sm font-semibold text-fg">{title}</h2>
+      <p className="text-2xs text-fg-muted">{hint}</p>
+      {rows.length === 0 ? <p className="text-xs text-fg-muted">None</p> : (
+        <Card inset className="w-fit max-w-full">
+          <TableScroll scroll="x" bare>
+          <Table fit density="compact">
+            <THead>
+              <Tr>
+                <Th>Account</Th>
+                <Th>Name</Th>
+                <Th align="right">Qty</Th>
+                {showAmt && <Th align="right">Amount</Th>}
+              </Tr>
+            </THead>
+            <TBody>
               {rows.map((g) => (
-                <tr key={g.account_code} className="border-t border-neutral-100">
-                  <td className="px-3 py-1.5 font-mono">{g.account_code}</td>
-                  <td className="px-3 py-1.5">{g.account_name ?? '—'}</td>
-                  <td className={subNumCls}>{formatQty(g.qty)}</td>
-                  {showAmt && <td className={subNumCls}>{formatMoney(g.amount)}</td>}
-                </tr>
+                <Tr key={g.account_code}>
+                  <Td className="whitespace-nowrap font-mono">{g.account_code}</Td>
+                  <Td><ClampText className="min-w-32">{g.account_name ?? '—'}</ClampText></Td>
+                  <Td className={subNumCls}>{formatQty(g.qty)}</Td>
+                  {showAmt && <Td className={subNumCls}>{formatMoney(g.amount)}</Td>}
+                </Tr>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </TBody>
+          </Table>
+          </TableScroll>
+        </Card>
       )}
     </section>
   )

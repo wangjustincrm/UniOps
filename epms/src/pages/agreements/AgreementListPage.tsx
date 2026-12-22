@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Search, Plus } from 'lucide-react'
-import { SortTh, sortParams, useSort } from '@uniops/shell'
+import { Search, Plus, FileText } from 'lucide-react'
+import { SortTh, sortParams, useSort, Select, TBody, THead, Table, Td, Th, Tr, ClampText } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { StatusBadge } from '@/components/ui/badge'
@@ -19,6 +19,7 @@ const TYPE_LABELS: Record<AgreementType, string> = {
   house_account: 'House Account',
   recurring: 'Recurring',
   milestone: 'Milestone',
+  deposit: 'OneTime (Deposit)',
 }
 
 // Full AgreementStatus set, including 'submitted' and 'rejected' — omitting
@@ -56,26 +57,26 @@ function ConsumedCell({ agreement }: { agreement: ApiAgreement }) {
   return (
     <div className="flex flex-col gap-1 min-w-[150px]">
       <div className="flex items-center justify-between text-xs">
-        <span className={cn('amount font-medium', overCeiling ? 'text-danger-600' : 'text-neutral-900')}>
+        <span className={cn('amount font-medium', overCeiling ? 'text-danger-fg' : 'text-fg')}>
           {formatAmount(consumed, agreement.currency)}
         </span>
-        <span className="amount text-neutral-400">
+        <span className="amount text-fg-muted">
           {ceiling !== null ? `/ ${formatAmount(ceiling, agreement.currency)}` : 'No ceiling'}
         </span>
       </div>
       {ceiling !== null && (
-        <div className="h-1.5 w-full rounded-full bg-neutral-200">
+        <div className="h-1.5 w-full rounded-full bg-surface-strong">
           <div
             style={{ width: `${pct ?? 0}%` }}
             className={cn(
               'h-full rounded-full transition-all',
-              overCeiling ? 'bg-danger-500' : (pct ?? 0) >= 90 ? 'bg-warning-500' : 'bg-primary-500'
+              overCeiling ? 'bg-danger-solid' : (pct ?? 0) >= 90 ? 'bg-warning-solid' : 'bg-primary-500'
             )}
           />
         </div>
       )}
       {overCeiling && (
-        <span className="text-[10px] font-semibold uppercase tracking-wide text-danger-600">Over ceiling</span>
+        <span className="text-2xs font-semibold text-danger-fg">Over ceiling</span>
       )}
     </div>
   )
@@ -117,7 +118,7 @@ export default function AgreementListPage() {
     <div className="flex flex-col gap-6">
       {/* Page header */}
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-neutral-900">Agreements</h1>
+        <h1 className="text-2xl font-semibold text-fg">Agreements</h1>
         {canCreate && (
           <Link to="/agreements/new">
             <Button>
@@ -129,10 +130,10 @@ export default function AgreementListPage() {
       </div>
 
       {/* Filters */}
-      <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-4">
+      <div className="rounded-xl bg-surface shadow-sm p-4">
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative flex-1 min-w-48">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
             <Input
               placeholder="Search agreement number, title, vendor…"
               value={search}
@@ -140,103 +141,104 @@ export default function AgreementListPage() {
               className="pl-9"
             />
           </div>
-          <select
+          <Select
             value={statusFilter}
             onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
-            className="h-10 rounded-md border border-neutral-300 bg-white px-3 text-sm text-neutral-700 focus:outline-none focus:ring-2 focus:ring-primary-600"
+           
           >
             {STATUS_FILTER_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>{o.label}</option>
             ))}
-          </select>
-          <select
+          </Select>
+          <Select
             value={vendorFilter}
             onChange={(e) => { setVendorFilter(e.target.value); setPage(1) }}
-            className="h-10 rounded-md border border-neutral-300 bg-white px-3 text-sm text-neutral-700 focus:outline-none focus:ring-2 focus:ring-primary-600"
+           
           >
             <option value="all">All Vendors</option>
             {vendors.map((v) => (
               <option key={v.id} value={v.id}>{v.name}</option>
             ))}
-          </select>
-          <select
+          </Select>
+          <Select
             value={typeFilter}
             onChange={(e) => { setTypeFilter(e.target.value); setPage(1) }}
-            className="h-10 rounded-md border border-neutral-300 bg-white px-3 text-sm text-neutral-700 focus:outline-none focus:ring-2 focus:ring-primary-600"
+           
           >
             <option value="all">All Types</option>
             {(Object.entries(TYPE_LABELS) as [AgreementType, string][]).map(([value, label]) => (
               <option key={value} value={value}>{label}</option>
             ))}
-          </select>
-          <span className="text-sm text-neutral-400">{isLoading ? 'Loading…' : `${total} result${total !== 1 ? 's' : ''}`}</span>
+          </Select>
+          <span className="text-sm text-fg-muted">{isLoading ? 'Loading…' : `${total} result${total !== 1 ? 's' : ''}`}</span>
         </div>
       </div>
 
       {/* Table */}
-      <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] overflow-hidden">
+      <div className="rounded-xl bg-surface shadow-sm overflow-hidden">
+        {/* ISS-0322: scrolls sideways only on a narrow window; View stays pinned */}
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-neutral-200 bg-neutral-50">
-                <SortTh label="Number" sortKey="number" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-neutral-500" />
-                <SortTh label="Title" sortKey="title" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-neutral-500" />
-                <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-neutral-500" />
-                <SortTh label="Type" sortKey="agreement_type" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-neutral-500" />
-                <SortTh label="Valid From" sortKey="valid_from" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-neutral-500" />
-                <SortTh label="Valid Until" sortKey="valid_to" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-neutral-500" />
-                <SortTh label="Consumed / NTE (pre-tax)" sortKey="consumed_amount" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-neutral-500" />
-                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-semibold text-neutral-500" />
-                <th className="px-4 py-3" />
-              </tr>
-            </thead>
-            <tbody>
+          <Table fit>
+            <THead>
+              <Tr>
+                <SortTh label="Number" sortKey="number" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
+                <SortTh label="Title" sortKey="title" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
+                <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
+                <SortTh label="Type" sortKey="agreement_type" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
+                <SortTh label="Valid From" sortKey="valid_from" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
+                <SortTh label="Valid Until" sortKey="valid_to" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
+                <SortTh label="Consumed / NTE (pre-tax)" sortKey="consumed_amount" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
+                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-semibold text-fg-muted" />
+                <Th pin="end" />
+              </Tr>
+            </THead>
+            <TBody>
               {isLoading && Array.from({ length: 8 }).map((_, i) => <SkeletonRow key={i} cols={9} />)}
               {!isLoading && agreements.length === 0 && (
-                <tr>
-                  <td colSpan={9} className="px-4 py-16 text-center">
-                    <div className="flex flex-col items-center gap-2 text-neutral-400">
-                      <span className="text-3xl">📄</span>
+                <Tr>
+                  <Td align="center" colSpan={9}>
+                    <div className="flex flex-col items-center gap-2 text-fg-muted">
+                      <FileText aria-hidden className="h-8 w-8 stroke-[1.5] text-fg-faint" />
                       <p className="text-sm font-medium">No agreements found</p>
                       <p className="text-xs">Try adjusting your search or filters</p>
                     </div>
-                  </td>
-                </tr>
+                  </Td>
+                </Tr>
               )}
               {agreements.map((agreement) => (
-                <tr
+                <Tr
                   key={agreement.id}
-                  className="border-b border-neutral-100 last:border-0 bg-white hover:bg-primary-50/60 transition-colors"
+                  className="group bg-surface hover:bg-primary-50/60 transition-colors"
                 >
-                  <td className="px-4 py-3">
-                    <Link to={`/agreements/${agreement.id}`} className="font-mono text-sm font-medium text-primary-700 hover:text-primary-900">
+                  <Td>
+                    <Link to={`/agreements/${agreement.id}`} className="font-mono text-sm font-medium text-primary-700 hover:text-primary-900 whitespace-nowrap">
                       {agreement.number}
                     </Link>
-                  </td>
-                  <td className="px-4 py-3">
-                    <p className="font-medium text-neutral-900">{agreement.title}</p>
-                  </td>
-                  <td className="px-4 py-3 text-neutral-700">{agreement.vendor_name}</td>
-                  <td className="px-4 py-3">
-                    <span className="text-xs text-neutral-500">{TYPE_LABELS[agreement.agreement_type]}</span>
-                  </td>
-                  <td className="px-4 py-3 text-xs text-neutral-500">{formatDate(agreement.valid_from)}</td>
-                  <td className="px-4 py-3 text-xs text-neutral-500">{formatDate(agreement.valid_to)}</td>
-                  <td className="px-4 py-3">
+                  </Td>
+                  <Td>
+                    <ClampText className="min-w-40 max-w-72 font-medium text-fg">{agreement.title}</ClampText>
+                  </Td>
+                  <Td className="text-fg-secondary"><ClampText className="min-w-36 max-w-56">{agreement.vendor_name}</ClampText></Td>
+                  <Td>
+                    <span className="text-xs text-fg-muted">{TYPE_LABELS[agreement.agreement_type]}</span>
+                  </Td>
+                  <Td className="text-xs text-fg-muted whitespace-nowrap">{formatDate(agreement.valid_from)}</Td>
+                  <Td className="text-xs text-fg-muted whitespace-nowrap">{formatDate(agreement.valid_to)}</Td>
+                  <Td>
                     <ConsumedCell agreement={agreement} />
-                  </td>
-                  <td className="px-4 py-3">
+                  </Td>
+                  <Td>
                     <StatusBadge status={agreement.status as DocumentStatus} />
-                  </td>
-                  <td className="px-4 py-3">
+                  </Td>
+                  <Td pin="end" className="group-hover:bg-primary-50">
                     <Link to={`/agreements/${agreement.id}`}>
                       <Button variant="ghost" size="sm">View</Button>
                     </Link>
-                  </td>
-                </tr>
+                  </Td>
+                </Tr>
               ))}
-            </tbody>
-          </table>
+            </TBody>
+          </Table>
         </div>
 
         <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1) }} />

@@ -491,3 +491,44 @@ async def test_edit_is_audited(test_engine):
         assert row.system == "epms"
         assert row.record_number == po_number
         assert row.after["incoterms"] == "FOB Shanghai"
+
+
+@pytest.mark.asyncio
+async def test_buyer_notes_alone_leave_the_address_alone_and_name_the_user(test_engine):
+    """ISS-0384 ②: PO-IMP-005 — the audit entry holds only what changed, and
+    says who changed it (the token carries no email)."""
+    factory = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
+    async with factory() as db:
+        await _grant_edit_imported(db)
+        officer = await _user(db, "erp_pa_officer")
+        po, _ = await _nc_po(db, creator_id=officer.id)
+        po_id, email = po.id, officer.email
+        await db.commit()
+
+    async with _client_for(officer) as c:
+        r = await c.patch(_url(po_id), json={"buyer_notes": "Call before delivery"})
+    assert r.status_code == 200, r.text
+    assert r.json()["delivery_address"] is None
+
+    async with factory() as db:
+        row = (await db.execute(
+            select(AdminAuditLog).where(AdminAuditLog.record_id == po_id))).scalar_one()
+    assert row.after == {"buyer_notes": "Call before delivery"}
+    assert row.actor_email == email
+
+
+@pytest.mark.asyncio
+async def test_expected_delivery_can_be_set_changed_and_cleared(test_engine):
+    """ISS-0384 ①: the server never blocked the second change (the page did)."""
+    factory = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
+    async with factory() as db:
+        await _grant_edit_imported(db)
+        officer = await _user(db, "erp_pa_officer")
+        po, _ = await _nc_po(db, creator_id=officer.id)
+        po_id = po.id
+        await db.commit()
+    async with _client_for(officer) as c:
+        for value in ("2026-12-15", "2026-12-20", None):
+            r = await c.patch(_url(po_id), json={"expected_delivery": value})
+            assert r.status_code == 200, r.text
+            assert r.json()["expected_delivery"] == value

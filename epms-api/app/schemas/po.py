@@ -203,6 +203,15 @@ class PlaceOrderRequest(BaseModel):
     reference: str | None = Field(default=None, max_length=255)
 
 
+class ResendPoEmailRequest(BaseModel):
+    """Resend Email on an order placed by email (ISS-0386): the same composer
+    fields as PlaceOrderRequest, all but CC required."""
+    to: str = Field(min_length=1, max_length=255)
+    cc: str | None = Field(default=None, max_length=255)
+    subject: str = Field(min_length=1, max_length=500)
+    body: str = Field(min_length=1)
+
+
 class PoResponse(BaseModel):
     id: uuid.UUID
     number: str
@@ -244,6 +253,13 @@ class PoResponse(BaseModel):
     place_order_email_to: str | None = None
     place_order_reference: str | None = None
     placed_at: datetime | None = None
+    # Only in the answer to POST /place-order and /resend-email: did the PO email
+    # go out? None for an online order and on every other read — ISS-0386.
+    place_order_email_sent: bool | None = None
+    # Stored: the vendor has not got the PO email — when the last try failed
+    # and why. None once an email went out (ISS-0386).
+    vendor_email_failed_at: datetime | None = None
+    vendor_email_error: str | None = None
     # Computed: this PO has an invoice a NEW payment could settle — unpaid AND
     # not already claimed by a live payment application. Both halves matter: an
     # invoice that is merely unpaid may already be locked to someone else's PA,
@@ -251,6 +267,10 @@ class PoResponse(BaseModel):
     # Filled in by BOTH the list and the detail endpoint (api/v1/po.py), off one
     # definition in crud.po::payable_invoice_po_ids.
     has_unpaid_invoice: bool = False
+    # Computed like has_unpaid_invoice: the PO has invoices and all of them are
+    # on a live regular / settlement PA (crud.po::all_invoices_claimed_po_ids).
+    # A prepaid PO is offered for a new PA only while this is False (ISS-0401).
+    invoices_all_claimed: bool = False
     # Raw-material NC POs only (None otherwise): are this PO's freight / customs
     # invoices in — complete | missing | no_arrivals | not_required | not_set.
     # Filled in by the list and detail endpoints off crud.po_fee.fee_status_for_pos.

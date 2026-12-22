@@ -81,23 +81,26 @@ export const useUserStore = create<UserStoreState>()(
   )
 )
 
-export const ROLE_LABELS: Record<UserRole, string> = {
-  requester: 'Requester',
-  dept_manager: 'Department Manager',
-  gm: 'General Manager',
-  opm: 'Operations Manager',
-  procurement_officer: 'Procurement Officer',
-  procurement_manager: 'Procurement Manager',
-  warehouse_staff: 'Warehouse Staff',
-  ap_clerk: 'AP Clerk',
-  finance_manager: 'Finance Manager',
-  finance_bp: 'Finance Business Partner',
-  cfo: 'CFO',
-  auditor: 'Auditor',
-  vendor_manager: 'Vendor Manager',
-  erp_pa_officer: 'ERP PA Officer',
-  payment_officer: 'Payment Officer',
-  finance_director: 'Finance Director',
-  hr: 'HR',
-  system_admin: 'System Admin',
-}
+/** The roles the EPMS user admin offers, in its order. Their names on screen
+ *  come from the Shell (roleLabel), so a role reads the same in every module
+ *  (ISS-0350: EPMS showed "Finance Business Partner", the others "Finance BP"). */
+export const EPMS_ROLES: readonly UserRole[] = [
+  'requester',
+  'dept_manager',
+  'gm',
+  'opm',
+  'procurement_officer',
+  'procurement_manager',
+  'warehouse_staff',
+  'ap_clerk',
+  'finance_manager',
+  'finance_bp',
+  'cfo',
+  'auditor',
+  'vendor_manager',
+  'erp_pa_officer',
+  'payment_officer',
+  'finance_director',
+  'hr',
+  'system_admin',
+]

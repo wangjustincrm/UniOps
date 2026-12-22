@@ -3,23 +3,23 @@ import { Fragment, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { cn, formatDate } from '@/lib/utils'
 import { addDecimal, formatQty, isNegative, isZero } from '@/lib/number'
-import { thCls } from '@/pages/nc/NcUi'
 import { lineDetail } from './exportTrace'
 import {
   formatTraceTimeDisplay, rowHidden, signedQty,
   type TraceLine, type TraceResponse, type TraceRow, type TraceSummaryLine,
 } from './traceApi'
-import { ScrollTable, stickyHeadCls } from '@/components/ScrollTable'
+import { ScrollTable } from '@/components/ScrollTable'
 
+import { TBody, THead, Table, TableScroll, Td, Th, Tr, Button, Card, Badge } from '@uniops/shell'
 const numCls = 'text-right font-mono text-xs tabular-nums whitespace-nowrap'
 
 function qtyTone(v: string | null | undefined): string {
-  if (isZero(v)) return 'text-neutral-400'
-  return isNegative(v) ? 'text-danger-600' : 'text-success-700'
+  if (isZero(v)) return 'text-fg-muted'
+  return isNegative(v) ? 'text-danger-fg' : 'text-success-fg'
 }
 
 function diffTone(v: string | null | undefined): string {
-  return isZero(v) ? 'text-neutral-400' : 'font-medium text-danger-600'
+  return isZero(v) ? 'text-fg-muted' : 'font-medium text-danger-fg'
 }
 
 // ── Category summary ───────────────────────────────────────────────────────
@@ -28,50 +28,52 @@ export function SummaryTable({ t, showHidden }: { t: TraceResponse; showHidden: 
   const lines: TraceSummaryLine[] = t.summary.filter((s) => showHidden || !s.hidden_by_default)
   const hiddenCount = t.summary.length - lines.length
   return (
-    <div className="w-fit max-w-full overflow-x-auto rounded-lg border border-neutral-200 bg-white">
-      <table className="text-sm">
-        <thead className={thCls}>
-          <tr>
-            <th className="px-3 py-2 text-left">Category</th>
-            <th className={cn('px-3 py-2 text-right', NC_HEAD)}>NC</th>
-            <th className={cn('px-3 py-2 text-right', WMS_HEAD)}>WMS</th>
-            <th className="px-3 py-2 text-right">Difference</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr className="border-t border-neutral-100 bg-neutral-50/60">
-            <td className="px-3 py-1.5 text-xs text-neutral-600">Opening (before {formatDate(t.start)})</td>
-            <td className={cn('px-3 py-1.5', numCls, NC_CELL)}>{formatQty(t.opening.nc)}</td>
-            <td className={cn('px-3 py-1.5', numCls, WMS_CELL)}>{formatQty(t.opening.wms)}</td>
-            <td className={cn('px-3 py-1.5', numCls, diffTone(openingDiff(t)))}>{formatQty(openingDiff(t))}</td>
-          </tr>
+    <Card inset className="w-fit max-w-full">
+      <TableScroll scroll="x" bare>
+      <Table fit density="compact">
+        <THead>
+          <Tr>
+            <Th>Category</Th>
+            <Th className={cn('py-2 text-right', NC_HEAD)}>NC</Th>
+            <Th className={cn('py-2 text-right', WMS_HEAD)}>WMS</Th>
+            <Th align="right">Difference</Th>
+          </Tr>
+        </THead>
+        <TBody>
+          <Tr className="bg-surface-subtle/60">
+            <Td className="text-xs text-fg-secondary">Opening (before {formatDate(t.start)})</Td>
+            <Td className={cn('py-1.5', numCls, NC_CELL)}>{formatQty(t.opening.nc)}</Td>
+            <Td className={cn('py-1.5', numCls, WMS_CELL)}>{formatQty(t.opening.wms)}</Td>
+            <Td className={cn('py-1.5', numCls, diffTone(openingDiff(t)))}>{formatQty(openingDiff(t))}</Td>
+          </Tr>
           {lines.map((s) => (
-            <tr key={s.category} className={cn('border-t border-neutral-100', s.hidden_by_default && 'text-neutral-400')}>
-              <td className="px-3 py-1.5 text-xs">{s.label}</td>
-              <td className={cn('px-3 py-1.5', numCls, NC_CELL, qtyTone(s.nc))}>{signedQty(s.nc)}</td>
-              <td className={cn('px-3 py-1.5', numCls, WMS_CELL, qtyTone(s.wms))}>{signedQty(s.wms)}</td>
-              <td className={cn('px-3 py-1.5', numCls, diffTone(s.diff))}>{formatQty(s.diff)}</td>
-            </tr>
+            <Tr key={s.category} className={cn('border-t border-line-subtle', s.hidden_by_default && 'text-fg-muted')}>
+              <Td className="text-xs">{s.label}</Td>
+              <Td className={cn('py-1.5', numCls, NC_CELL, qtyTone(s.nc))}>{signedQty(s.nc)}</Td>
+              <Td className={cn('py-1.5', numCls, WMS_CELL, qtyTone(s.wms))}>{signedQty(s.wms)}</Td>
+              <Td className={cn('py-1.5', numCls, diffTone(s.diff))}>{formatQty(s.diff)}</Td>
+            </Tr>
           ))}
           {lines.length === 0 && (
-            <tr className="border-t border-neutral-100">
-              <td colSpan={4} className="px-3 py-3 text-center text-xs text-neutral-400">No movements in the window.</td>
-            </tr>
+            <Tr>
+              <Td align="center" colSpan={4} className="text-xs text-fg-muted">No movements in the window.</Td>
+            </Tr>
           )}
-          <tr className="border-t border-neutral-200 bg-neutral-50/60 font-medium">
-            <td className="px-3 py-1.5 text-xs text-neutral-700">Closing ({formatDate(t.date)})</td>
-            <td className={cn('px-3 py-1.5', numCls, NC_CELL)}>{formatQty(t.closing.nc)}</td>
-            <td className={cn('px-3 py-1.5', numCls, WMS_CELL)}>{formatQty(t.closing.wms)}</td>
-            <td className={cn('px-3 py-1.5', numCls, diffTone(t.closing.diff))}>{formatQty(t.closing.diff)}</td>
-          </tr>
-        </tbody>
-      </table>
+          <Tr className="bg-surface-subtle/60 font-medium">
+            <Td className="text-xs text-fg-secondary">Closing ({formatDate(t.date)})</Td>
+            <Td className={cn('py-1.5', numCls, NC_CELL)}>{formatQty(t.closing.nc)}</Td>
+            <Td className={cn('py-1.5', numCls, WMS_CELL)}>{formatQty(t.closing.wms)}</Td>
+            <Td className={cn('py-1.5', numCls, diffTone(t.closing.diff))}>{formatQty(t.closing.diff)}</Td>
+          </Tr>
+        </TBody>
+      </Table>
+      </TableScroll>
       {hiddenCount > 0 && (
-        <p className="border-t border-neutral-100 px-3 py-1.5 text-[11px] text-neutral-400">
+        <p className="border-t border-line-subtle px-3 py-1.5 text-2xs text-fg-muted">
           {hiddenCount} internal / state-change {hiddenCount === 1 ? 'category' : 'categories'} hidden
         </p>
       )}
-    </div>
+    </Card>
   )
 }
 
@@ -107,14 +109,12 @@ function LineBadges({ ln, kind }: { ln: TraceLine; kind: TraceRow['kind'] }) {
   return (
     <>
       {ln.side === 'nc' && ln.unsigned && (
-        <span className="ml-1 rounded-full bg-warning-50 px-1.5 text-[10px] font-medium text-warning-800"
-          title="NC document not signed yet">unsigned</span>
+        <Badge variant="warning" size="sm" className="ml-1" title="NC document not signed yet">unsigned</Badge>
       )}
       {ln.side === 'wms' && ln.category === 'manual_opening' && (
-        <span className="ml-1 rounded-full bg-neutral-100 px-1.5 text-[10px] font-medium text-neutral-500"
-          title="WMS's own opening stock, imported by hand at go-live">
+        <Badge size="sm" className="ml-1" title="WMS's own opening stock, imported by hand at go-live">
           {kind === 'wms_only' ? 'manual opening (not matched to NC)' : 'manual opening'}
-        </span>
+        </Badge>
       )}
     </>
   )
@@ -123,31 +123,31 @@ function LineBadges({ ln, kind }: { ln: TraceLine; kind: TraceRow['kind'] }) {
 // Each side keeps its own tint everywhere on the page so NC and WMS can be
 // told apart at a glance (user request 2026-10-14). Neither colour is a
 // status colour: red/green/amber keep meaning "unmatched / ok / warning".
-const NC_HEAD = 'bg-sky-100 text-sky-900'
-const NC_CELL = 'bg-sky-50/70'
-const WMS_HEAD = 'bg-violet-100 text-violet-900'
-const WMS_CELL = 'bg-violet-50/70'
+const NC_HEAD = 'bg-info-soft text-info-fg'
+const NC_CELL = 'bg-info-soft/70'
+const WMS_HEAD = 'bg-cat4-soft text-cat4-fg'
+const WMS_CELL = 'bg-cat4-soft/70'
 
 function SideCell({ lines, total, kind }: { lines: TraceLine[]; total: string; kind: TraceRow['kind'] }) {
-  if (lines.length === 0) return <span className="text-xs text-neutral-300">—</span>
+  if (lines.length === 0) return <span className="text-xs text-fg-faint">—</span>
   return (
     <div className="flex flex-col gap-0.5">
       {lines.map((ln) => (
         <div key={ln.id} className={sideGrid}>
           <span className="min-w-0 truncate font-mono text-xs" title={lineDetail(ln) || undefined}>
-            {ln.doc ?? <span className="font-sans italic text-neutral-400">no document</span>}
+            {ln.doc ?? <span className="font-sans italic text-fg-muted">no document</span>}
             {kind === 'pair' && (
-              <span className="ml-1.5 font-sans text-[10px] text-neutral-400">{formatTraceTimeDisplay(ln.time, ln.date_only)}</span>
+              <span className="ml-1.5 font-sans text-2xs text-fg-muted">{formatTraceTimeDisplay(ln.time, ln.date_only)}</span>
             )}
             <LineBadges ln={ln} kind={kind} />
           </span>
           <span className={cn(numCls, qtyTone(ln.qty))}>{signedQty(ln.qty)}</span>
-          <span className={cn(numCls, 'text-neutral-600')}>{formatQty(ln.balance)}</span>
+          <span className={cn(numCls, 'text-fg-secondary')}>{formatQty(ln.balance)}</span>
         </div>
       ))}
       {lines.length > 1 && (
-        <div className={cn(sideGrid, 'border-t border-dashed border-neutral-200 pt-0.5')}>
-          <span className="text-[11px] text-neutral-500">{lines.length} lines, total</span>
+        <div className={cn(sideGrid, 'border-t border-dashed border-line pt-0.5')}>
+          <span className="text-2xs text-fg-muted">{lines.length} lines, total</span>
           <span className={cn(numCls, 'font-medium', qtyTone(total))}>{signedQty(total)}</span>
           <span />
         </div>
@@ -157,17 +157,17 @@ function SideCell({ lines, total, kind }: { lines: TraceLine[]; total: string; k
 }
 
 function DetailList({ lines, side }: { lines: TraceLine[]; side: 'NC' | 'WMS' }) {
-  if (lines.length === 0) return <p className="text-xs text-neutral-400">No {side} movement.</p>
+  if (lines.length === 0) return <p className="text-xs text-fg-muted">No {side} movement.</p>
   return (
     <ul className="flex flex-col gap-1">
       {lines.map((ln) => (
-        <li key={ln.id} className="text-xs text-neutral-600">
-          <span className="font-mono text-neutral-800">{ln.doc ?? '(no document)'}</span>
-          <span className="ml-1.5 text-neutral-400">{formatTraceTimeDisplay(ln.time, ln.date_only)}</span>
-          <span className="ml-1.5 text-neutral-500">{ln.category_label}</span>
-          <div className="text-neutral-500">{lineDetail(ln) || '—'}</div>
+        <li key={ln.id} className="text-xs text-fg-secondary">
+          <span className="font-mono text-fg">{ln.doc ?? '(no document)'}</span>
+          <span className="ml-1.5 text-fg-muted">{formatTraceTimeDisplay(ln.time, ln.date_only)}</span>
+          <span className="ml-1.5 text-fg-muted">{ln.category_label}</span>
+          <div className="text-fg-muted">{lineDetail(ln) || '—'}</div>
           {ln.side === 'nc' && ln.nc_time && (
-            <div className="text-[11px] text-neutral-400">NC business date {formatDate(ln.nc_time.slice(0, 10))}</div>
+            <div className="text-2xs text-fg-muted">NC business date {formatDate(ln.nc_time.slice(0, 10))}</div>
           )}
         </li>
       ))}
@@ -176,17 +176,15 @@ function DetailList({ lines, side }: { lines: TraceLine[]; side: 'NC' | 'WMS' })
 }
 
 function MatchCell({ r }: { r: TraceRow }) {
-  if (r.kind === 'nc_only') return <span className="rounded-full bg-danger-50 px-1.5 text-[10px] font-medium text-danger-700">NC only</span>
-  if (r.kind === 'wms_only') return <span className="rounded-full bg-danger-50 px-1.5 text-[10px] font-medium text-danger-700">WMS only</span>
+  if (r.kind === 'nc_only') return <Badge variant="danger" size="sm">NC only</Badge>
+  if (r.kind === 'wms_only') return <Badge variant="danger" size="sm">WMS only</Badge>
   if (r.tier === 1) {
     return (
-      <span className="rounded-full bg-success-50 px-1.5 font-mono text-[10px] font-medium text-success-700"
-        title="Tier 1 — paired by a document number both sides carry">doc {r.key}</span>
+      <Badge variant="success" size="sm" className="font-mono" title="Tier 1 — paired by a document number both sides carry">doc {r.key}</Badge>
     )
   }
   return (
-    <span className="rounded-full bg-primary-50 px-1.5 text-[10px] font-medium text-primary-700"
-      title="Tier 2 — same category, same quantity, close in time">qty+time</span>
+    <Badge variant="accent" size="sm" title="Tier 2 — same category, same quantity, close in time">qty+time</Badge>
   )
 }
 
@@ -211,11 +209,11 @@ export function MovementsTable({ rows, indices, highlight, registerRow, closing,
   }
   return (
     <ScrollTable>
-      <table className="min-w-full text-sm">
-        <thead className={stickyHeadCls}>
-          <tr>
-            <th className={cn('px-3 py-2 text-left font-medium', NC_HEAD)}><SideHeader label="NC" closing={closing.nc} date={date} /></th>
-            <th className="border-x border-neutral-200 px-3 py-2 text-left">
+      <Table fit density="compact" className="min-w-full">
+        <THead>
+          <Tr>
+            <Th className={cn('py-2 text-left font-medium', NC_HEAD)}><SideHeader label="NC" closing={closing.nc} date={date} /></Th>
+            <Th className="border-x border-line">
               <span className="flex flex-col">
                 <span>Time · category · match</span>
                 <span className={cn(numCls, 'text-sm font-semibold normal-case tracking-normal', diffTone(closing.diff))}
@@ -223,13 +221,13 @@ export function MovementsTable({ rows, indices, highlight, registerRow, closing,
                   End difference {formatQty(closing.diff)}
                 </span>
               </span>
-            </th>
-            <th className={cn('px-3 py-2 text-left font-medium', WMS_HEAD)}><SideHeader label="WMS" closing={closing.wms} date={date} /></th>
-          </tr>
-        </thead>
-        <tbody>
+            </Th>
+            <Th className={cn('py-2 text-left font-medium', WMS_HEAD)}><SideHeader label="WMS" closing={closing.wms} date={date} /></Th>
+          </Tr>
+        </THead>
+        <TBody>
           {indices.length === 0 && (
-            <tr><td colSpan={3} className="px-3 py-8 text-center text-sm text-neutral-400">No movements in the window.</td></tr>
+            <Tr><Td align="center" colSpan={3} className="text-sm text-fg-muted">No movements in the window.</Td></Tr>
           )}
           {indices.map((i) => {
             const r = rows[i]
@@ -237,54 +235,54 @@ export function MovementsTable({ rows, indices, highlight, registerRow, closing,
             const onlyDateNc = r.kind === 'nc_only' && r.nc[0]?.date_only
             return (
               <Fragment key={i}>
-                <tr ref={(el) => registerRow(i, el)}
-                  className={cn('border-t border-neutral-100 align-top',
-                    rowHidden(r) && 'text-neutral-400',
-                    highlight === i && 'outline outline-2 -outline-offset-2 outline-danger-500')}>
-                  <td className={cn('px-3 py-1.5', NC_CELL, r.kind === 'nc_only' && 'border-l-4 border-l-danger-400')}>
+                <Tr ref={(el) => registerRow(i, el)}
+                  className={cn('border-t border-line-subtle align-top',
+                    rowHidden(r) && 'text-fg-muted',
+                    highlight === i && 'outline outline-2 -outline-offset-2 outline-danger-solid')}>
+                  <Td className={cn('py-1.5', NC_CELL, r.kind === 'nc_only' && 'border-l-4 border-l-danger-400')}>
                     <SideCell lines={r.nc} total={r.nc_qty} kind={r.kind} />
-                  </td>
-                  <td className={cn('border-x border-neutral-100 px-3 py-1.5', r.kind !== 'pair' && 'bg-danger-50')}>
+                  </Td>
+                  <Td className={cn('border-x border-line-subtle py-1.5', r.kind !== 'pair' && 'bg-danger-soft')}>
                     <div className="flex items-start gap-1.5">
-                      <button type="button" onClick={() => toggle(i)} aria-expanded={isOpen}
+                      <Button variant="subtle" size="xs" type="button" onClick={() => toggle(i)} aria-expanded={isOpen}
                         aria-label={isOpen ? 'Hide details' : 'Show details'}
-                        className="mt-0.5 text-neutral-400 hover:text-neutral-700">
+                        className="mt-0.5">
                         {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-                      </button>
+                      </Button>
                       <div className="flex min-w-[11rem] flex-col gap-0.5">
-                        <span className="font-mono text-[11px] text-neutral-600">{formatTraceTimeDisplay(r.time, onlyDateNc)}</span>
+                        <span className="font-mono text-2xs text-fg-secondary">{formatTraceTimeDisplay(r.time, onlyDateNc)}</span>
                         <span className="text-xs">{(r.nc[0] ?? r.wms[0])?.category_label ?? r.category}</span>
                         <span className="flex flex-wrap items-center gap-1">
                           <MatchCell r={r} />
                           {r.kind === 'pair' && !isZero(r.diff) && (
-                            <span className={cn('font-mono text-[11px]', diffTone(r.diff))} title="NC − WMS for this group">
+                            <span className={cn('font-mono text-2xs', diffTone(r.diff))} title="NC − WMS for this group">
                               diff {formatQty(r.diff)}
                             </span>
                           )}
                         </span>
                       </div>
                     </div>
-                  </td>
-                  <td className={cn('px-3 py-1.5', WMS_CELL, r.kind === 'wms_only' && 'border-l-4 border-l-danger-400')}>
+                  </Td>
+                  <Td className={cn('py-1.5', WMS_CELL, r.kind === 'wms_only' && 'border-l-4 border-l-danger-400')}>
                     <SideCell lines={r.wms} total={r.wms_qty} kind={r.kind} />
-                  </td>
-                </tr>
+                  </Td>
+                </Tr>
                 {isOpen && (
-                  <tr className="border-t border-neutral-100 bg-neutral-50/60">
-                    <td className={cn('px-4 py-2', NC_CELL)}><DetailList lines={r.nc} side="NC" /></td>
-                    <td className="border-x border-neutral-100 px-4 py-2 text-[11px] text-neutral-500">
+                  <Tr className="bg-surface-subtle/60">
+                    <Td className={cn('px-4 py-2', NC_CELL)}><DetailList lines={r.nc} side="NC" /></Td>
+                    <Td className="border-x border-line-subtle text-2xs text-fg-muted">
                       {r.kind === 'pair'
                         ? <>Group: NC {signedQty(r.nc_qty)} · WMS {signedQty(r.wms_qty)} · diff <span className={diffTone(r.diff)}>{formatQty(r.diff)}</span></>
                         : 'Unmatched — no movement on the other side was paired with this one.'}
-                    </td>
-                    <td className={cn('px-4 py-2', WMS_CELL)}><DetailList lines={r.wms} side="WMS" /></td>
-                  </tr>
+                    </Td>
+                    <Td className={cn('px-4 py-2', WMS_CELL)}><DetailList lines={r.wms} side="WMS" /></Td>
+                  </Tr>
                 )}
               </Fragment>
             )
           })}
-        </tbody>
-      </table>
+        </TBody>
+      </Table>
     </ScrollTable>
   )
 }

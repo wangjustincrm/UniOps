@@ -8,12 +8,11 @@
 // Same portal/fixed overlay convention as MaterialPicker — a plain absolute
 // panel gets clipped by the page's scroll containers.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, Loader2, Search, X } from 'lucide-react'
+import { ChevronDown, Search, X } from 'lucide-react'
 import { mdmApi } from '@/lib/api'
-import { cn } from '@/lib/utils'
 
+import { Button, DropdownPortal, Input, MenuItem, PickerTrigger, Spinner } from '@uniops/shell'
 export interface PartnerOption {
   code: string
   name: string
@@ -56,70 +55,62 @@ export function SupplierPicker({
   return (
     <>
       <div className="flex items-center gap-1">
-        <button
-          type="button"
+        <PickerTrigger
           disabled={disabled}
+          error={hasError}
+          aria-haspopup="listbox"
+          aria-expanded={open}
           onClick={(e) => {
             setAnchor(e.currentTarget.getBoundingClientRect())
             setOpen((v) => !v)
           }}
-          className={cn(
-            'flex h-11 flex-1 items-center justify-between gap-2 rounded-lg border bg-white px-3 text-left text-sm disabled:cursor-not-allowed disabled:bg-neutral-50',
-            hasError ? 'border-danger-400' : 'border-neutral-300',
-          )}
+          className="flex flex-1 items-center justify-between gap-2"
         >
-          <span className={value ? 'font-mono text-xs' : 'text-neutral-400'}>
+          <span className={value ? 'font-mono text-xs' : 'text-fg-muted'}>
             {value || 'Search suppliers…'}
           </span>
-          <ChevronDown aria-hidden className="h-4 w-4 shrink-0 text-neutral-400" />
-        </button>
+          <ChevronDown aria-hidden className="h-4 w-4 shrink-0 text-fg-muted" />
+        </PickerTrigger>
         {value && !disabled && (
-          <button type="button" onClick={onClear} aria-label="Clear supplier"
-            className="text-neutral-400 hover:text-danger-600">
+          <Button variant="danger-ghost" size="icon-xs" type="button" onClick={onClear} aria-label="Clear supplier"
+           >
             <X className="h-4 w-4" />
-          </button>
+          </Button>
         )}
       </div>
 
-      {open && anchor && createPortal(
-        <>
-          <div className="fixed inset-0 z-[95]" onClick={() => setOpen(false)} />
-          <div
-            className="fixed z-[96] w-80 rounded-lg border border-neutral-200 bg-white shadow-lg"
-            style={{ top: anchor.bottom + 4, left: anchor.left }}
-          >
-            <div className="flex items-center gap-2 border-b border-neutral-100 px-3 py-2">
-              <Search aria-hidden className="h-3.5 w-3.5 text-neutral-400" />
-              <input
+      {open && anchor && (
+        <DropdownPortal anchorRect={anchor} onClose={() => setOpen(false)} width={320} className="max-h-none overflow-visible py-0">
+            <div className="flex items-center gap-2 border-b border-line-subtle px-3 py-2">
+              <Search aria-hidden className="h-3.5 w-3.5 text-fg-muted" />
+              <Input
                 ref={inputRef}
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Code or name…"
-                className="w-full text-sm focus:outline-none"
+                className="w-full"
               />
-              {searchQuery.isFetching && <Loader2 className="h-3.5 w-3.5 animate-spin text-neutral-400" />}
+              {searchQuery.isFetching && <Spinner className="h-3.5 w-3.5" />}
             </div>
             <div className="max-h-64 overflow-y-auto py-1">
               {options.length === 0 && !searchQuery.isFetching && (
-                <p className="px-3 py-4 text-center text-xs text-neutral-400">
+                <p className="px-3 py-4 text-center text-xs text-fg-muted">
                   {q ? 'No supplier matches that.' : 'Type to search.'}
                 </p>
               )}
               {options.map((partner) => (
-                <button
+                <MenuItem
                   key={partner.code}
                   type="button"
                   onClick={() => { onSelect(partner); setOpen(false); setQ('') }}
-                  className="flex w-full items-baseline gap-2 px-3 py-2 text-left text-sm hover:bg-neutral-50"
+                 
                 >
-                  <span className="font-mono text-xs text-neutral-500">{partner.code}</span>
+                  <span className="font-mono text-xs text-fg-muted">{partner.code}</span>
                   <span className="truncate">{partner.name}</span>
-                </button>
+                </MenuItem>
               ))}
             </div>
-          </div>
-        </>,
-        document.body,
+        </DropdownPortal>
       )}
     </>
   )

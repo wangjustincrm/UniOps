@@ -23,9 +23,10 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { ArrowLeft, CheckCircle2, AlertCircle, Loader2, Info } from 'lucide-react'
-import { cn, formatDate, todayISO } from '@/lib/utils'
+import { ArrowLeft, CheckCircle2, AlertCircle, Info } from 'lucide-react'
+import { formatDate, formatTime, isoDateInZone, todayISO, wallClockToISO } from '@/lib/utils'
 import { ApiError } from '@/lib/api'
+import { bookingFormProblem } from '@/lib/bookingForm'
 import {
   useBooking,
   useUpdateBooking,
@@ -38,8 +39,9 @@ import type { PrecheckOut } from '@/services/api'
 import { AttendeePicker } from '@/components/AttendeePicker'
 import { SuggestionPanel } from '@/components/SuggestionPanel'
 import { useBookingAuth } from '@/store/auth'
-import { isoToHMInZone, isoToDateInZone, zonedToISO } from '@/lib/tz'
 
+import { Button, FormField, Input, LoadingState, Section, Select, Spinner, Textarea, cardClass, useTabSaved } from '@uniops/shell'
+import { cn } from '@/lib/utils'
 // ── Time helpers ──────────────────────────────────────────────────────────────
 
 function buildTimeOptions(startHour: number, endHour: number): string[] {
@@ -56,41 +58,11 @@ function buildTimeOptions(startHour: number, endHour: number): string[] {
 const TIME_OPTIONS = buildTimeOptions(6, 23)
 
 /** Shorthand wrappers in the plant time zone */
-const isoToHM = (iso: string) => isoToHMInZone(iso)
-const isoToDate = (iso: string) => isoToDateInZone(iso)
-const toISO = (date: string, time: string) => zonedToISO(date, time)
+const isoToHM = (iso: string) => formatTime(iso)
+const isoToDate = (iso: string) => isoDateInZone(new Date(iso))
+const toISO = (date: string, time: string) => wallClockToISO(date, time)
 
 // ── Form UI helpers (mirrors BookingCreatePage style) ─────────────────────────
-
-const inputCls =
-  'w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm ' +
-  'outline-none focus:border-[#085E5E]/60 focus:ring-1 focus:ring-[#085E5E]/30'
-
-function Field({ label, required, children, hint }: {
-  label: string
-  required?: boolean
-  children: React.ReactNode
-  hint?: string
-}) {
-  return (
-    <div>
-      <label className="block text-sm font-medium text-neutral-700">
-        {label}{required && <span className="text-red-500 ml-0.5">*</span>}
-      </label>
-      <div className="mt-1">{children}</div>
-      {hint && <p className="mt-1 text-xs text-neutral-500">{hint}</p>}
-    </div>
-  )
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section>
-      <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-neutral-500">{title}</h2>
-      <div className="space-y-4">{children}</div>
-    </section>
-  )
-}
 
 // ── Occurrence conflict list (series conflict response) ───────────────────────
 
@@ -102,20 +74,20 @@ interface OccurrenceConflict {
 function OccurrenceConflictList({ items }: { items: OccurrenceConflict[] }) {
   if (items.length === 0) return null
   return (
-    <div className="rounded-md border border-red-200 bg-red-50 p-4 space-y-3">
-      <div className="flex items-center gap-2 text-sm font-medium text-red-700">
+    <div className="rounded-md border border-danger-line bg-danger-soft p-4 space-y-3">
+      <div className="flex items-center gap-2 text-sm font-medium text-danger-fg">
         <AlertCircle className="h-4 w-4 shrink-0" />
         Conflicts on the following dates:
       </div>
       <ul className="space-y-2">
         {items.map((oc) => (
-          <li key={oc.date} className="text-sm text-red-600">
+          <li key={oc.date} className="text-sm text-danger-fg">
             <span className="font-medium">{formatDate(oc.date)}:</span>{' '}
             {oc.conflicts.map((c) => c.title).join(', ')}
           </li>
         ))}
       </ul>
-      <p className="text-xs text-red-500">
+      <p className="text-xs text-danger-fg">
         Please choose a different time or room that is free on all dates.
       </p>
     </div>
@@ -132,6 +104,9 @@ interface LocationState {
 export default function BookingEditPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  // Leaving for My Bookings keeps this tab open: drop its unsaved mark
+  // (UI-TAB-002, ISS-0392) once the change is saved or given up.
+  const markSaved = useTabSaved()
   const location = useLocation()
 
   const currentUserId = useBookingAuth((s) => s.user?.id)
@@ -183,6 +158,8 @@ export default function BookingEditPage() {
   }, [booking, formInitialised])
 
   // ── Precheck (single mode only) ───────────────────────────────────────────────
+  const [conflictResult, setConflictResult] = useState<PrecheckOut | null>(null)
+  const [occurrenceConflicts, setOccurrenceConflicts] = useState<OccurrenceConflict[]>([])
   const [precheckResult, setPrecheckResult] = useState<PrecheckOut | null>(null)
   const [precheckAvailable, setPrecheckAvailable] = useState(false)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -239,18 +216,24 @@ export default function BookingEditPage() {
   }, [isSeries, roomId, date, startTime, endTime, attendees.length, hasWindow, id, precheck])
 
   useEffect(() => {
+    // The answer to an earlier Save was about the earlier values (as on the
+    // booking form, ISS-0395).
+    if (conflictResult) {
+      setConflictResult(null)
+      setOccurrenceConflicts([])
+      setPrecheckResult(null)
+      setPrecheckAvailable(false)
+    }
     if (!formInitialised || isSeries) return
     runPrecheck()
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [date, startTime, endTime, roomId, formInitialised, isSeries])
+  }, [date, startTime, endTime, roomId, attendees.length, formInitialised, isSeries])
 
   // ── Submit / conflict state ───────────────────────────────────────────────────
   const [formError, setFormError]       = useState<string | null>(null)
-  const [conflictResult, setConflictResult] = useState<PrecheckOut | null>(null)
-  const [occurrenceConflicts, setOccurrenceConflicts] = useState<OccurrenceConflict[]>([])
 
   const update = useUpdateBooking(id)
   const updateSeries = useUpdateSeries(booking?.series_id ?? undefined)
@@ -278,7 +261,9 @@ export default function BookingEditPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!canSubmit) return
-    setFormError(null)
+    const problem = bookingFormProblem(title)
+    setFormError(problem)
+    if (problem) return
     setConflictResult(null)
     setOccurrenceConflicts([])
 
@@ -300,6 +285,7 @@ export default function BookingEditPage() {
 
       updateSeries.mutate(payload, {
         onSuccess: () => {
+          markSaved()
           navigate('/my', { state: { successNote: 'Series updated.' } })
         },
         onError: (err) => {
@@ -330,6 +316,7 @@ export default function BookingEditPage() {
         },
         {
           onSuccess: () => {
+            markSaved()
             navigate('/my', { state: { successNote: 'Booking updated.' } })
           },
           onError: (err) => {
@@ -380,17 +367,19 @@ export default function BookingEditPage() {
   if (notFound) {
     return (
       <div className="h-full overflow-y-auto">
-        <div className="mx-auto max-w-2xl px-4 py-6">
-          <div className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
+        <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+        <div className="max-w-2xl">
+          <div className="flex items-center gap-2 rounded-md border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-fg">
             <AlertCircle className="h-4 w-4" />
             Booking not found.
           </div>
           <BackLink to="/my"
-            className="mt-4 flex items-center gap-1.5 text-sm text-neutral-500 hover:text-neutral-700"
+            className="mt-4 flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg-secondary"
           >
             <ArrowLeft className="h-4 w-4" />
             Back to My Bookings
           </BackLink>
+        </div>
         </div>
       </div>
     )
@@ -399,10 +388,7 @@ export default function BookingEditPage() {
   // ── Render: loading ──────────────────────────────────────────────────────────
   if (!booking || !formInitialised) {
     return (
-      <div className="flex h-full items-center justify-center text-sm text-neutral-500">
-        <Loader2 className="h-4 w-4 animate-spin mr-2" />
-        Loading booking…
-      </div>
+      <LoadingState label="Loading booking…" className="h-full" />
     )
   }
 
@@ -410,10 +396,11 @@ export default function BookingEditPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-2xl px-4 py-6 sm:px-6 space-y-6">
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+      <div className="max-w-2xl space-y-6">
         {/* Back nav */}
         <BackLink to="/my"
-          className="flex items-center gap-1.5 text-sm text-neutral-500 hover:text-neutral-700 transition-colors"
+          className="flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg-secondary transition-colors"
         >
           <ArrowLeft className="h-4 w-4" />
           Back to My Bookings
@@ -421,8 +408,8 @@ export default function BookingEditPage() {
 
         {/* Page title */}
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Edit Booking</h1>
-          <p className="mt-1 text-sm text-neutral-500">
+          <h1 className="text-2xl font-semibold text-fg">Edit Booking</h1>
+          <p className="mt-1 text-sm text-fg-muted">
             {isSeries
               ? 'Update details for your recurring series.'
               : 'Update details, time, or room. Attendees will receive an updated invite.'}
@@ -431,7 +418,7 @@ export default function BookingEditPage() {
 
         {/* Series mode banner */}
         {isSeries && (
-          <div className="flex items-start gap-3 rounded-md border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-700">
+          <div className="flex items-start gap-3 rounded-md border border-info-line bg-info-soft px-4 py-3 text-sm text-info-fg">
             <Info className="h-4 w-4 shrink-0 mt-0.5" />
             <span>
               You are editing the entire series — changes apply to all upcoming occurrences.
@@ -441,36 +428,35 @@ export default function BookingEditPage() {
         )}
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="rounded-xl border border-neutral-200 bg-white p-6 shadow-sm space-y-6">
-          <Section title="Details">
-            <Field label="Title" required>
-              <input
+        <form onSubmit={handleSubmit} className={cn(cardClass(), 'p-6 space-y-6')}>
+          <Section title="Details" className="gap-4">
+            <FormField label="Title" required>
+              <Input
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Meeting title…"
-                className={inputCls}
                 autoFocus
               />
-            </Field>
+            </FormField>
 
-            <Field label="Description">
-              <textarea
+            <FormField label="Description">
+              <Textarea
                 value={description}
                 onChange={(e) => setDesc(e.target.value)}
                 rows={3}
                 placeholder="Optional agenda or notes…"
-                className={cn(inputCls, 'resize-y')}
+                className="resize-y"
               />
-            </Field>
+            </FormField>
           </Section>
 
-          <Section title="Room">
-            <Field label="Room" required>
-              <select
+          <Section title="Room" className="gap-4">
+            <FormField label="Room" required>
+              <Select
                 value={roomId}
                 onChange={(e) => setRoomId(e.target.value)}
-                className={inputCls}
+                className="w-full"
               >
                 {!rooms && (
                   <option value={booking.room_id}>
@@ -482,51 +468,50 @@ export default function BookingEditPage() {
                     {r.name} ({r.code})
                   </option>
                 ))}
-              </select>
-            </Field>
+              </Select>
+            </FormField>
           </Section>
 
-          <Section title="Time">
+          <Section title="Time" className="gap-4">
             {/* Date input: hidden in series mode (pattern is fixed; date is per-occurrence) */}
             {!isSeries && (
-              <Field label="Date" required>
-                <input
+              <FormField label="Date" required>
+                <Input
                   type="date"
                   value={date}
                   min={today}
                   onChange={(e) => setDate(e.target.value)}
-                  className={inputCls}
                 />
-              </Field>
+              </FormField>
             )}
 
             <div className="grid grid-cols-2 gap-3">
-              <Field
+              <FormField
                 label="Start time"
                 required
                 hint={isSeries ? 'Applied to all upcoming occurrences' : undefined}
               >
-                <select
+                <Select
                   value={startTime}
                   onChange={(e) => setStart(e.target.value)}
-                  className={inputCls}
+                  className="w-full"
                 >
                   {TIME_OPTIONS.map((t) => (
                     <option key={t} value={t}>{t}</option>
                   ))}
-                </select>
-              </Field>
-              <Field label="End time" required>
-                <select
+                </Select>
+              </FormField>
+              <FormField label="End time" required>
+                <Select
                   value={endTime}
                   onChange={(e) => setEnd(e.target.value)}
-                  className={inputCls}
+                  className="w-full"
                 >
                   {TIME_OPTIONS.filter((t) => t > startTime).map((t) => (
                     <option key={t} value={t}>{t}</option>
                   ))}
-                </select>
-              </Field>
+                </Select>
+              </FormField>
             </div>
           </Section>
 
@@ -534,13 +519,13 @@ export default function BookingEditPage() {
           {!isSeries && hasWindow && formInitialised && (
             <div>
               {precheck.isPending && (
-                <div className="flex items-center gap-2 text-xs text-neutral-500">
-                  <Loader2 className="h-3 w-3 animate-spin" />
+                <div className="flex items-center gap-2 text-xs text-fg-muted">
+                  <Spinner className="h-3 w-3" />
                   Checking availability…
                 </div>
               )}
               {!precheck.isPending && precheckAvailable && !conflictResult && (
-                <div className="flex items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+                <div className="flex items-center gap-2 rounded-md border border-success-line bg-success-soft px-3 py-2 text-sm text-success-fg">
                   <CheckCircle2 className="h-4 w-4 shrink-0" />
                   Room is available for the selected time.
                 </div>
@@ -562,8 +547,8 @@ export default function BookingEditPage() {
             <OccurrenceConflictList items={occurrenceConflicts} />
           )}
 
-          <Section title="Attendees">
-            <Field
+          <Section title="Attendees" className="gap-4">
+            <FormField
               label="Additional attendees"
               hint={
                 booking.attendee_ids.length > 0
@@ -576,12 +561,12 @@ export default function BookingEditPage() {
                 onChange={(val) => { setAttendeesTouched(true); setAttendees(val) }}
                 excludeUserId={currentUserId}
               />
-            </Field>
+            </FormField>
           </Section>
 
           {/* Form error */}
           {formError && (
-            <div className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-600">
+            <div className="flex items-center gap-2 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
               <AlertCircle className="h-4 w-4 shrink-0" />
               {formError}
             </div>
@@ -589,28 +574,24 @@ export default function BookingEditPage() {
 
           {/* Submit */}
           <div className="flex justify-end gap-2 pt-2">
-            <button
+            <Button variant="secondary" size="md"
               type="button"
-              onClick={() => navigate('/my')}
-              className="rounded-md border border-neutral-300 px-4 py-2 text-sm text-neutral-700 hover:bg-neutral-50"
+              onClick={() => { markSaved(); navigate('/my') }}
+             
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
+              size="md"
               disabled={!canSubmit}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-md px-4 py-2 text-sm font-semibold transition-colors',
-                canSubmit
-                  ? 'bg-[#085E5E] text-white hover:bg-[#074f4f]'
-                  : 'bg-neutral-100 text-neutral-400 cursor-not-allowed',
-              )}
+              loading={isPending}
             >
-              {isPending && <Loader2 className="h-4 w-4 animate-spin" />}
               {isSeries ? 'Update Series' : 'Save Changes'}
-            </button>
+            </Button>
           </div>
         </form>
+      </div>
       </div>
     </div>
   )

@@ -7,6 +7,8 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     service_name: str = "finance-core"
     port: int = 8004
+    # Whether this service answers POST /assistant-data/answer/{name} at all.
+    assistant_answers_enabled: bool = False
     epms_api_url: str = "http://localhost:8000/api/v1"
     budget_api_url: str = "http://localhost:8007"
     # NC65 read-only connection (sync button). All-or-nothing: nc_configured()

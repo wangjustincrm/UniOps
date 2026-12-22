@@ -10,16 +10,12 @@
  * retired, not deleted.
  */
 import { useState } from 'react'
-import { Loader2, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
+import { Pencil, Plus, Search, Trash2, X } from 'lucide-react'
+import { Button, Checkbox, Input, MenuItem, Modal, TBody, THead, Table, Td, Th, Tr, Badge, Card, ClampText, TableActions, TableScroll, useConfirmDialog } from '@uniops/shell'
 import {
   useCreateZone, useDeleteZone, useUpdateZone, useUserDirectory, useZones,
   type UserBrief, type Zone,
 } from '@/services/api'
-
-const btnCls =
-  'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium disabled:opacity-50'
-const inputCls =
-  'mt-1 w-full rounded-md border border-neutral-300 px-3 py-1.5 text-sm outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500'
 
 export default function ZonesPage() {
   const { data: zones, isLoading, error } = useZones()
@@ -28,13 +24,15 @@ export default function ZonesPage() {
   const [editing, setEditing] = useState<Zone | 'new' | null>(null)
   const busy = update.isPending || remove.isPending
   const actionError = update.error ?? remove.error
+  const dlg = useConfirmDialog()
 
   return (
     <div className="max-w-5xl">
+      {dlg.dialog}
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h2 className="text-base font-semibold text-neutral-900">Access zones</h2>
-          <p className="mt-0.5 max-w-3xl text-xs text-neutral-500">
+          <h2 className="text-base font-semibold text-fg">Access Zones</h2>
+          <p className="mt-0.5 max-w-3xl text-xs text-fg-muted">
             The zones a visit can be booked for. A zone with <span className="font-medium">zone managers</span> needs
             approval — any one of its managers approves at the “Zone Manager” step of the VMS visit
             workflow (Portal → Admin → Approval Workflows). A zone with <span className="font-medium">no managers
@@ -43,87 +41,98 @@ export default function ZonesPage() {
             check-in, and count in the GMP reports.
           </p>
         </div>
-        <button onClick={() => setEditing('new')} className={`${btnCls} shrink-0 bg-primary-600 text-white hover:bg-primary-700`}>
+        <Button size="md" className="shrink-0" onClick={() => setEditing('new')}>
           <Plus className="h-4 w-4" /> Add zone
-        </button>
+        </Button>
       </div>
 
       {(error || actionError) && (
-        <p className="mt-3 rounded-md bg-danger-50 px-3 py-2 text-xs text-danger-600">
+        <p className="mt-3 rounded-md bg-danger-soft px-3 py-2 text-xs text-danger-fg">
           {(error ?? actionError)?.message}
         </p>
       )}
 
-      <div className="mt-4 overflow-x-auto rounded-md border border-neutral-200 bg-white">
-        <table className="w-full text-sm">
-          <thead className="bg-neutral-50 text-left text-xs font-semibold uppercase tracking-wider text-neutral-500">
-            <tr>
-              <th className="px-3 py-2">Zone</th>
-              <th className="px-3 py-2">GMP-grade</th>
-              <th className="px-3 py-2">Zone managers (approval)</th>
-              <th className="px-3 py-2">Visits</th>
-              <th className="px-3 py-2">Status</th>
-              <th className="px-3 py-2" />
-            </tr>
-          </thead>
-          <tbody>
+      <Card inset className="mt-4 overflow-hidden">
+        <TableScroll scroll="x" bare>
+        <Table density="compact" fit>
+          <THead>
+            <Tr>
+              <Th>Zone</Th>
+              <Th>GMP-grade</Th>
+              <Th>Zone managers (approval)</Th>
+              <Th>Visits</Th>
+              <Th>Status</Th>
+              {/* Fixed width + start-aligned buttons: Edit and Retire / Reactivate sit at
+                  the same place on every row whether or not the row also has a Delete
+                  button (ISS-0306 point 10). */}
+              <Th pin="end" className="w-44"><span className="sr-only">Actions</span></Th>
+            </Tr>
+          </THead>
+          <TBody>
             {isLoading && (
-              <tr><td colSpan={6} className="px-3 py-4 text-xs text-neutral-400">Loading…</td></tr>
+              <Tr><Td colSpan={6} className="text-xs text-fg-muted">Loading…</Td></Tr>
             )}
             {zones?.map((z) => (
-              <tr key={z.id} className={`border-t border-neutral-100 ${z.is_active ? '' : 'text-neutral-400'}`}>
-                <td className="px-3 py-2">
-                  <p className="font-medium">{z.name}</p>
-                  <p className="font-mono text-[11px] text-neutral-400">{z.code}</p>
-                </td>
-                <td className="px-3 py-2">{z.gmp_grade ? 'Yes' : '—'}</td>
-                <td className="px-3 py-2">
+              <Tr key={z.id} className={`border-t border-line-subtle ${z.is_active ? '' : 'text-fg-muted'}`}>
+                <Td>
+                  <ClampText className="font-medium">{z.name}</ClampText>
+                  <p className="font-mono text-2xs text-fg-muted">{z.code}</p>
+                </Td>
+                <Td>{z.gmp_grade ? 'Yes' : '—'}</Td>
+                <Td>
                   {z.managers.length === 0
-                    ? <span className="text-xs text-neutral-400">None — no approval needed</span>
+                    ? <span className="text-xs text-fg-muted">None — no approval needed</span>
                     : (
                       <div className="flex flex-wrap gap-1">
                         {z.managers.map((m) => (
-                          <span key={m.id} title={m.email}
-                            className={`rounded-full px-2 py-0.5 text-xs ${m.is_active ? 'bg-primary-50 text-primary-700' : 'bg-danger-50 text-danger-600 line-through'}`}>
+                          <Badge key={m.id} title={m.email}
+                            variant={m.is_active ? 'accent' : 'danger'} className={m.is_active ? undefined : 'line-through'}>
                             {m.name}
-                          </span>
+                          </Badge>
                         ))}
                         {z.managers.every((m) => !m.is_active) && (
-                          <span className="text-xs text-danger-600">No active manager — visits cannot be submitted</span>
+                          <span className="text-xs text-danger-fg">No active manager — visits cannot be submitted</span>
                         )}
                       </div>
                     )}
-                </td>
-                <td className="px-3 py-2 text-neutral-600">{z.visit_count}</td>
-                <td className="px-3 py-2">{z.is_active ? 'Active' : 'Retired'}</td>
-                <td className="px-3 py-2">
-                  <div className="flex justify-end gap-1">
-                    <button onClick={() => setEditing(z)} disabled={busy} title="Edit"
-                      className="rounded p-1 text-neutral-500 hover:bg-neutral-100 disabled:opacity-40">
+                </Td>
+                <Td className="text-fg-secondary">{z.visit_count}</Td>
+                <Td>{z.is_active ? 'Active' : 'Retired'}</Td>
+                <Td pin="end" className="w-44">
+                  <TableActions className="gap-1 whitespace-nowrap">
+                    <Button variant="subtle" size="icon-xs" onClick={() => setEditing(z)} disabled={busy} title="Edit" aria-label="Edit"
+                     >
                       <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="subtle" size="xs"
                       disabled={busy}
                       onClick={() => update.mutate({ id: z.id, is_active: !z.is_active })}
-                      className="rounded px-2 py-1 text-xs text-neutral-600 hover:bg-neutral-100 disabled:opacity-40">
+                     >
                       {z.is_active ? 'Retire' : 'Reactivate'}
-                    </button>
+                    </Button>
                     {z.visit_count === 0 && (
-                      <button
+                      <Button variant="subtle" size="icon-xs" aria-label="Delete zone"
                         disabled={busy}
                         title="Delete (only zones no visit has used)"
-                        onClick={() => { if (confirm(`Delete zone “${z.name}”?`)) remove.mutate(z.id) }}
-                        className="rounded p-1 text-danger-600 hover:bg-danger-50 disabled:opacity-40">
+                        onClick={() => dlg.ask({
+                          title: 'Delete zone', tone: 'danger',
+                          message: `Delete zone “${z.name}”?`,
+                          confirmLabel: 'Delete zone',
+                          // A failure shows above the table, as before.
+                          onConfirm: () => remove.mutate(z.id),
+                        })}
+                        className="text-danger-fg hover:bg-danger-soft">
                         <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      </Button>
                     )}
-                  </div>
-                </td>
-              </tr>
+                  </TableActions>
+                </Td>
+              </Tr>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </TBody>
+        </Table>
+        </TableScroll>
+      </Card>
 
       {editing && (
         <ZoneModal zone={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />
@@ -167,79 +176,84 @@ function ZoneModal({ zone, onClose }: { zone: Zone | null; onClose: () => void }
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
-      <div className="w-full max-w-lg rounded-lg bg-white p-5 shadow-xl">
-        <h3 className="text-base font-semibold text-neutral-900">{zone ? `Edit zone — ${zone.name}` : 'Add zone'}</h3>
+    <Modal
+      open
+      onClose={onClose}
+      busy={save.isPending}
+      title={zone ? `Edit zone — ${zone.name}` : 'Add zone'}
+      // Closes by Cancel / the close button only (no Escape, no backdrop), as before.
+      closeOnEscape={false}
+      size="full"
+      className="max-w-lg"
+      footer={<>
+        <Button variant="secondary" size="md" type="button" onClick={onClose} disabled={save.isPending}>Cancel</Button>
+        <Button size="md" type="button" onClick={onSave} disabled={save.isPending || !name.trim()} loading={save.isPending}>
+          {zone ? 'Save changes' : 'Add zone'}
+        </Button>
+      </>}
+    >
+      <div>
         {zone && (
-          <p className="mt-1 text-xs text-neutral-500">
+          <p className="mt-1 text-xs text-fg-muted">
             Manager changes apply to visits submitted from now on. A visit already waiting for approval
             stays with the managers it was sent to.
           </p>
         )}
 
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <label className="text-xs font-medium text-neutral-600 sm:col-span-2">Name
-            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className={inputCls} />
+          <label className="text-xs font-medium text-fg-secondary sm:col-span-2">Name
+            <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className="mt-1" />
           </label>
-          <label className="text-xs font-medium text-neutral-600">Order
-            <input type="number" value={sortOrder} onChange={(e) => setSortOrder(e.target.value)} className={inputCls} />
+          <label className="text-xs font-medium text-fg-secondary">Order
+            <Input type="number" value={sortOrder} onChange={(e) => setSortOrder(e.target.value)} className="mt-1" />
           </label>
         </div>
-        <label className="mt-3 inline-flex items-center gap-2 text-sm text-neutral-700">
-          <input type="checkbox" checked={gmp} onChange={(e) => setGmp(e.target.checked)} />
+        <label className="mt-3 inline-flex items-center gap-2 text-sm text-fg-secondary">
+          <Checkbox checked={gmp} onChange={(e) => setGmp(e.target.checked)} />
           GMP-grade (health declaration, training / PPE at check-in, GMP reports)
         </label>
 
-        <p className="mt-4 text-xs font-medium text-neutral-600">Zone managers</p>
-        <p className="text-[11px] text-neutral-500">Leave empty if visits to this zone need no approval.</p>
+        <p className="mt-4 text-xs font-medium text-fg-secondary">Zone managers</p>
+        <p className="text-2xs text-fg-muted">Leave empty if visits to this zone need no approval.</p>
         <div className="mt-1 flex flex-wrap gap-1">
           {managers.map((m) => (
-            <span key={m.id} title={m.email} className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-2 py-0.5 text-xs text-primary-700">
+            <span data-chip key={m.id} title={m.email} className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-2 py-0.5 text-xs text-primary-700">
               {m.name}
-              <button onClick={() => setManagers(managers.filter((x) => x.id !== m.id))} aria-label={`Remove ${m.name}`}>
+              <Button variant="subtle" size="icon-xs" onClick={() => setManagers(managers.filter((x) => x.id !== m.id))} aria-label={`Remove ${m.name}`}>
                 <X className="h-3 w-3" />
-              </button>
+              </Button>
             </span>
           ))}
-          {managers.length === 0 && <span className="text-xs text-neutral-400">None — no approval needed</span>}
+          {managers.length === 0 && <span className="text-xs text-fg-muted">None — no approval needed</span>}
         </div>
         <div className="relative mt-2">
-          <Search className="absolute left-2 top-2.5 h-4 w-4 text-neutral-400" />
-          <input
+          <Search className="absolute left-2 top-2.5 h-4 w-4 text-fg-muted" />
+          <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Add a manager — search by name or email (≥ 2 chars)…"
-            className="w-full rounded-md border border-neutral-300 bg-white py-2 pl-8 pr-3 text-sm outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
+            className="w-full pl-8 pr-3"
           />
         </div>
         {query.length >= 2 && (
-          <div className="mt-1 max-h-48 overflow-y-auto rounded-md border border-neutral-200 bg-white">
-            {dir.isLoading && <p className="px-3 py-2 text-xs text-neutral-500">Searching…</p>}
+          <Card inset className="mt-1 max-h-48 overflow-y-auto">
+            {dir.isLoading && <p className="px-3 py-2 text-xs text-fg-muted">Searching…</p>}
             {!dir.isLoading && (dir.data?.items.length ?? 0) === 0 && (
-              <p className="px-3 py-2 text-xs text-neutral-500">No matches.</p>
+              <p className="px-3 py-2 text-xs text-fg-muted">No matches.</p>
             )}
             {dir.data?.items.map((u: UserBrief) => (
-              <button key={u.id} type="button" onClick={() => add(u)}
+              <MenuItem key={u.id} onClick={() => add(u)}
                 disabled={managers.some((m) => m.id === u.id)}
-                className="block w-full border-b border-neutral-100 px-3 py-2 text-left text-sm hover:bg-primary-50/40 disabled:text-neutral-400">
+                className="block border-b border-line-subtle disabled:text-fg-muted disabled:opacity-100">
                 <p className="font-medium">{u.full_name}</p>
-                <p className="text-xs text-neutral-500">{u.email}{u.department_name && ` · ${u.department_name}`}</p>
-              </button>
+                <p className="text-xs text-fg-muted">{u.email}{u.department_name && ` · ${u.department_name}`}</p>
+              </MenuItem>
             ))}
-          </div>
+          </Card>
         )}
 
-        {save.error && <p className="mt-3 text-xs text-danger-600">{save.error.message}</p>}
-
-        <div className="mt-5 flex justify-end gap-2">
-          <button onClick={onClose} disabled={save.isPending} className={`${btnCls} border border-neutral-300`}>Cancel</button>
-          <button onClick={onSave} disabled={save.isPending || !name.trim()}
-            className={`${btnCls} bg-primary-600 text-white hover:bg-primary-700`}>
-            {save.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {zone ? 'Save changes' : 'Add zone'}
-          </button>
-        </div>
+        {save.error && <p className="mt-3 text-xs text-danger-fg">{save.error.message}</p>}
       </div>
-    </div>
+    </Modal>
   )
 }

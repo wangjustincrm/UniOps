@@ -1,10 +1,10 @@
-import { useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useState, useRef } from 'react'
 import { AlertTriangle, Mail, Paperclip, Search, X } from 'lucide-react'
 
 import { useCreateVendorCredit } from '@/hooks/useVendorCredits'
 import { useVendors } from '@/hooks/useVendors'
 import { cn, formatAmount, todayISO } from '@/lib/utils'
+import { Button, DropdownPortal, FileInput, Input, MenuItem, Modal, Select, Textarea, useAnchorRect, Badge } from '@uniops/shell'
 import {
   CREDIT_EVIDENCE_ACCEPT, creditAttachmentService, type VendorCredit,
 } from '@/services/vendorCredits'
@@ -38,6 +38,8 @@ export function ManualCreditModal({ onClose, onCreated }: Props) {
   const [vendor, setVendor] = useState<Vendor | null>(null)
   const [vendorQuery, setVendorQuery] = useState('')
   const [vendorOpen, setVendorOpen] = useState(false)
+  const vendorAnchorRef = useRef<HTMLDivElement>(null)
+  const vendorRect = useAnchorRect(vendorOpen, vendorAnchorRef)
   const { data: vendorsData } = useVendors({ search: vendorQuery || undefined, active_only: true, page_size: 50 })
   const vendorOptions = vendorsData?.items ?? []
 
@@ -120,35 +122,37 @@ export function ManualCreditModal({ onClose, onCreated }: Props) {
     onCreated(credit)
   }
 
-  const input = (bad: boolean) => cn(
-    'h-9 w-full rounded-lg border px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600',
-    submitted && bad ? 'border-danger-400' : 'border-neutral-300',
-  )
-
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 backdrop-blur-sm p-4">
-      <div className="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-2xl bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-neutral-100 px-6 py-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary-50">
-              <Mail className="h-5 w-5 text-primary-600" />
-            </div>
-            <div>
-              <h2 className="text-sm font-semibold text-neutral-900">Record Manual Credit</h2>
-              <p className="text-xs text-neutral-400">
-                For a credit the vendor confirmed in writing but will not issue a credit note for
-              </p>
-            </div>
-          </div>
-          <button onClick={onClose} disabled={busy} aria-label="Close"
-                  className="text-neutral-400 hover:text-neutral-600 disabled:opacity-50">
-            <X className="h-5 w-5" />
-          </button>
-        </div>
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      busy={busy}
+      // Closed only by its buttons, as before.
+      closeOnEscape={false}
+      size="lg"
+      icon={<Mail />}
+      title="Record Manual Credit"
+      description="For a credit the vendor confirmed in writing but will not issue a credit note for"
+      // The form view keeps its own scroll area; the buttons sit in the footer.
+      bodyClassName="flex min-h-0 flex-col overflow-hidden p-0"
+      footer={partial ? (
+        <Button type="button" size="md" onClick={() => onCreated(partial.credit)}>
+          OK
+        </Button>
+      ) : <>
+        <p className="mr-auto text-xs text-fg-muted">Goes to Pending Review — it is not netted off any payment until approved.</p>
+        <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={busy}>
+          Cancel
+        </Button>
+        <Button type="button" size="sm" onClick={() => void submit()} disabled={busy || create.isPending}>
+          {busy ? 'Recording…' : 'Record Credit'}
+        </Button>
+      </>}
+    >
 
         {partial ? (
           <div className="flex flex-col gap-3 px-6 py-5 text-sm">
-            <div className="flex items-start gap-2 rounded-lg border border-warning-200 bg-warning-50 px-3 py-2 text-warning-800">
+            <div className="flex items-start gap-2 rounded-lg border border-warning-line bg-warning-soft px-3 py-2 text-warning-fg">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <div>
                 <p>
@@ -163,64 +167,57 @@ export function ManualCreditModal({ onClose, onCreated }: Props) {
                 </p>
               </div>
             </div>
-            <div className="flex justify-end">
-              <button className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white"
-                      onClick={() => onCreated(partial.credit)}>
-                OK
-              </button>
-            </div>
           </div>
         ) : (
           <>
             <div className="flex flex-col gap-4 overflow-y-auto px-6 py-5">
               <div className="grid grid-cols-2 gap-3">
                 <div className="relative flex flex-col gap-1">
-                  <label className="text-xs font-medium text-neutral-700">
-                    Vendor <span className="ml-0.5 text-danger-600">*</span>
+                  <label className="text-xs font-medium text-fg-secondary">
+                    Vendor <span className="ml-0.5 text-danger-fg">*</span>
                   </label>
-                  <div className="relative">
-                    <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
-                    <input
+                  <div className="relative" ref={vendorAnchorRef}>
+                    <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-muted" />
+                    <Input
                       type="text" placeholder="Search vendor by name or code…"
                       value={vendor ? vendor.name : vendorQuery}
                       onFocus={() => { setVendorOpen(true); if (vendor) setVendorQuery('') }}
                       onChange={(e) => { setVendorQuery(e.target.value); setVendor(null); setVendorOpen(true) }}
-                      className={cn(input(missing.vendor), 'pl-8 pr-8')}
+                      error={submitted && missing.vendor} className="pl-8 pr-8"
                     />
                     {vendor && (
-                      <button type="button" aria-label="Clear vendor"
+                      <Button variant="subtle" size="icon-xs" type="button" aria-label="Clear vendor"
                               onClick={() => { setVendor(null); setVendorQuery('') }}
-                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600">
+                              className="absolute right-1.5 top-1/2 -translate-y-1/2">
                         <X className="h-3.5 w-3.5" />
-                      </button>
+                      </Button>
                     )}
                   </div>
-                  {submitted && missing.vendor && <p className="text-xs text-danger-600">Select a vendor</p>}
-                  {vendorOpen && !vendor && (
+                  {submitted && missing.vendor && <p className="text-xs text-danger-fg">Select a vendor</p>}
+                  {vendorOpen && !vendor && vendorRect && (
                     <>
-                      <div className="fixed inset-0 z-10" onClick={() => setVendorOpen(false)} />
-                      <div className="absolute left-0 top-full z-20 mt-1 max-h-44 w-full overflow-y-auto rounded-lg border border-neutral-200 bg-white py-1 shadow-lg">
+                      <DropdownPortal anchorRect={vendorRect} onClose={() => setVendorOpen(false)} className="max-h-44 overflow-y-auto">
                         {vendorOptions.map((v) => (
-                          <button key={v.id} type="button"
+                          <MenuItem key={v.id} type="button"
                                   onClick={() => { setVendor({ id: v.id, name: v.name, code: v.code }); setVendorOpen(false); setVendorQuery('') }}
-                                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-primary-50">
-                            <span className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-xs text-neutral-600">{v.code}</span>
+                                 >
+                            <Badge className="font-mono">{v.code}</Badge>
                             {v.name}
-                          </button>
+                          </MenuItem>
                         ))}
-                        {vendorOptions.length === 0 && <p className="px-3 py-2 text-xs text-neutral-400">No vendors found</p>}
-                      </div>
+                        {vendorOptions.length === 0 && <p className="px-3 py-2 text-xs text-fg-muted">No vendors found</p>}
+                      </DropdownPortal>
                     </>
                   )}
                 </div>
 
                 <div className="flex flex-col gap-1">
-                  <label className="text-xs font-medium text-neutral-700">
-                    Vendor Reference # <span className="ml-0.5 text-danger-600">*</span>
+                  <label className="text-xs font-medium text-fg-secondary">
+                    Vendor Reference # <span className="ml-0.5 text-danger-fg">*</span>
                   </label>
-                  <input value={reference} onChange={(e) => setReference(e.target.value)}
-                         placeholder="e.g. 8480321003REV" className={cn(input(missing.reference), 'font-mono')} />
-                  <p className="text-[11px] text-neutral-400">
+                  <Input value={reference} onChange={(e) => setReference(e.target.value)}
+                         placeholder="e.g. 8480321003REV" error={submitted && missing.reference} className="font-mono" />
+                  <p className="text-2xs text-fg-muted">
                     The number the vendor asked you to quote. It goes on the remittance, and blocks recording the same credit twice.
                   </p>
                 </div>
@@ -228,96 +225,93 @@ export function ManualCreditModal({ onClose, onCreated }: Props) {
 
               <div className="grid grid-cols-4 gap-3">
                 <div className="col-span-2 flex flex-col gap-1">
-                  <label className="text-xs font-medium text-neutral-700">
-                    Credit Date <span className="ml-0.5 text-danger-600">*</span>
+                  <label className="text-xs font-medium text-fg-secondary">
+                    Credit Date <span className="ml-0.5 text-danger-fg">*</span>
                   </label>
-                  <input type="date" value={creditDate} onChange={(e) => setCreditDate(e.target.value)}
-                         className={input(missing.date)} />
-                  <p className="text-[11px] text-neutral-400">Usually the date of the vendor's email.</p>
+                  <Input type="date" value={creditDate} onChange={(e) => setCreditDate(e.target.value)}
+                         error={submitted && missing.date} />
+                  <p className="text-2xs text-fg-muted">Usually the date of the vendor's email.</p>
                 </div>
                 <div className="col-span-2 flex flex-col gap-1">
-                  <label className="text-xs font-medium text-neutral-700">Currency</label>
-                  <select value={currency} onChange={(e) => setCurrency(e.target.value)} className={input(false)}>
+                  <label className="text-xs font-medium text-fg-secondary">Currency</label>
+                  <Select value={currency} onChange={(e) => setCurrency(e.target.value)} >
                     {CURRENCIES.map((c) => <option key={c}>{c}</option>)}
-                  </select>
-                  <p className="text-[11px] text-neutral-400">Only nets off payments in the same currency.</p>
+                  </Select>
+                  <p className="text-2xs text-fg-muted">Only nets off payments in the same currency.</p>
                 </div>
               </div>
 
               <div className="grid grid-cols-3 gap-3">
                 <div className="flex flex-col gap-1">
-                  <label className="text-xs font-medium text-neutral-700">
-                    Amount (pre-tax) <span className="ml-0.5 text-danger-600">*</span>
+                  <label className="text-xs font-medium text-fg-secondary">
+                    Amount (pre-tax) <span className="ml-0.5 text-danger-fg">*</span>
                   </label>
-                  <input type="number" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)}
-                         placeholder="2216.15" className={cn(input(missing.amount), 'font-mono')} />
+                  <Input type="number" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)}
+                         placeholder="2216.15" error={submitted && missing.amount} className="font-mono" />
                 </div>
                 <div className="flex flex-col gap-1">
-                  <label className="text-xs font-medium text-neutral-700">Tax</label>
-                  <input type="number" step="0.01" value={tax} onChange={(e) => setTax(e.target.value)}
-                         placeholder="0.00" className={cn(input(false), 'font-mono')} />
+                  <label className="text-xs font-medium text-fg-secondary">Tax</label>
+                  <Input type="number" step="0.01" value={tax} onChange={(e) => setTax(e.target.value)}
+                         placeholder="0.00" className="font-mono" />
                 </div>
                 <div className="flex flex-col gap-1">
-                  <span className="text-xs font-medium text-neutral-700">Credit Total</span>
-                  <span className="flex h-9 items-center font-mono font-semibold text-neutral-900">
+                  <span className="text-xs font-medium text-fg-secondary">Credit Total</span>
+                  <span className="flex h-9 items-center font-mono font-semibold text-fg">
                     {formatAmount(total, currency)}
                   </span>
                 </div>
               </div>
-              <p className="-mt-2 text-[11px] text-neutral-400">
+              <p className="-mt-2 text-2xs text-fg-muted">
                 Enter the figure as the vendor quoted it — a minus sign is fine, credits are always stored as positive.
                 If the vendor gave one all-in figure, put it all in Amount.
               </p>
 
               <div className="flex flex-col gap-1">
-                <label className="text-xs font-medium text-neutral-700">PO # (optional)</label>
-                <input value={poNumber} onChange={(e) => setPoNumber(e.target.value)}
-                       className={cn(input(false), 'font-mono')} />
+                <label className="text-xs font-medium text-fg-secondary">PO # (optional)</label>
+                <Input value={poNumber} onChange={(e) => setPoNumber(e.target.value)}
+                       className="font-mono" />
               </div>
 
               <div className="flex flex-col gap-1">
-                <label className="text-xs font-medium text-neutral-700">
-                  Basis <span className="ml-0.5 text-danger-600">*</span>
+                <label className="text-xs font-medium text-fg-secondary">
+                  Basis <span className="ml-0.5 text-danger-fg">*</span>
                 </label>
-                <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)}
+                <Textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)}
                           placeholder="Why this credit exists and who confirmed it — e.g. Duplicate payment of invoice 8480321003. Hema Nanjiani (MSC collections) confirmed by email on 2026-09-25 that no credit memo will be issued; deduct on next payment."
-                          className={cn(
-                            'w-full rounded-lg border p-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600',
-                            submitted && missing.notes ? 'border-danger-400' : 'border-neutral-300',
-                          )} />
-                {submitted && missing.notes && <p className="text-xs text-danger-600">Say what the credit is for and who confirmed it</p>}
+                          error={!!(submitted && missing.notes)} className="p-2" />
+                {submitted && missing.notes && <p className="text-xs text-danger-fg">Say what the credit is for and who confirmed it</p>}
               </div>
 
               <div className="flex flex-col gap-1">
-                <span className="text-xs font-medium text-neutral-700">
-                  Evidence <span className="ml-0.5 text-danger-600">*</span>
+                <span className="text-xs font-medium text-fg-secondary">
+                  Evidence <span className="ml-0.5 text-danger-fg">*</span>
                 </span>
                 <label className={cn(
-                  'flex cursor-pointer items-center gap-2 rounded-lg border border-dashed px-3 py-3 text-sm text-neutral-600 hover:bg-neutral-50',
-                  submitted && missing.files ? 'border-danger-400' : 'border-neutral-300',
+                  'flex cursor-pointer items-center gap-2 rounded-lg border border-dashed px-3 py-3 text-sm text-fg-secondary hover:bg-surface-subtle',
+                  submitted && missing.files ? 'border-danger-400' : 'border-line-strong',
                 )}>
-                  <Paperclip className="h-4 w-4 text-neutral-400" />
+                  <Paperclip className="h-4 w-4 text-fg-muted" />
                   <span>
                     Attach the vendor's email — saved from Outlook (.msg / .eml), or printed to PDF, or a screenshot
                   </span>
-                  <input type="file" multiple accept={CREDIT_EVIDENCE_ACCEPT} className="hidden"
+                  <FileInput multiple accept={CREDIT_EVIDENCE_ACCEPT} className="hidden"
                          onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
                 </label>
                 {files.length > 0 && (
                   <ul className="flex flex-col gap-1">
                     {files.map((f) => (
-                      <li key={`${f.name}-${f.size}`} className="flex items-center justify-between rounded bg-neutral-50 px-2 py-1 text-xs">
+                      <li key={`${f.name}-${f.size}`} className="flex items-center justify-between rounded bg-surface-subtle px-2 py-1 text-xs">
                         <span className="truncate">{f.name}</span>
-                        <button type="button" aria-label={`Remove ${f.name}`}
+                        <Button variant="danger-ghost" size="icon-xs" type="button" aria-label={`Remove ${f.name}`}
                                 onClick={() => setFiles((prev) => prev.filter((p) => p !== f))}
-                                className="text-neutral-400 hover:text-danger-600">
+                               >
                           <X className="h-3.5 w-3.5" />
-                        </button>
+                        </Button>
                       </li>
                     ))}
                   </ul>
                 )}
-                {submitted && missing.files && <p className="text-xs text-danger-600">Attach the vendor's confirmation</p>}
+                {submitted && missing.files && <p className="text-xs text-danger-fg">Attach the vendor's confirmation</p>}
               </div>
 
             </div>
@@ -326,29 +320,13 @@ export function ManualCreditModal({ onClose, onCreated }: Props) {
                 it the refusal landed below the fold and the click looked like it
                 did nothing (ISS-0115). */}
             {error && (
-              <div className="mx-6 mt-3 flex items-center gap-2 rounded-lg border border-danger-200 bg-danger-50 px-3 py-2 text-xs text-danger-700" role="alert">
+              <div className="mx-6 my-3 flex items-center gap-2 rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg" role="alert">
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                 {error}
               </div>
             )}
-
-            <div className="flex items-center justify-between border-t border-neutral-100 px-6 py-3">
-              <p className="text-xs text-neutral-400">Goes to Pending Review — it is not netted off any payment until approved.</p>
-              <div className="flex gap-2">
-                <button onClick={onClose} disabled={busy}
-                        className="rounded-lg border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-50">
-                  Cancel
-                </button>
-                <button onClick={() => void submit()} disabled={busy || create.isPending}
-                        className="rounded-lg bg-primary-600 px-4 py-1.5 text-sm font-medium text-white disabled:opacity-50">
-                  {busy ? 'Recording…' : 'Record Credit'}
-                </button>
-              </div>
-            </div>
           </>
         )}
-      </div>
-    </div>,
-    document.body,
+    </Modal>
   )
 }

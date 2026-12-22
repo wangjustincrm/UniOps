@@ -8,11 +8,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.plant_time import plant_now, plant_today
 from app.crud import agreement_schedule
 from app.crud._list_order import lower_text, sort_clauses
-from app.crud._numbering import next_number
+from uniops_numbering import next_number
+from app.models.document_counter import DocumentCounter
 from app.models.agreement import PurchaseAgreement
 from app.schemas.agreement import (
     AgreementCreate,
     AgreementUpdate,
+    validate_deposit,
     validate_milestones,
     validate_recurrence,
     validate_validity_window,
@@ -24,7 +26,7 @@ EDITABLE_STATUSES = ("draft", "returned")
 
 async def _next_number(db: AsyncSession) -> str:
     ym = plant_now().strftime("%Y%m")
-    return await next_number(db, PurchaseAgreement.number, f"AGR-{ym}-", width=4)
+    return await next_number(db, PurchaseAgreement.number, f"AGR-{ym}-", width=4, counter=DocumentCounter)
 
 
 async def get_by_id(db: AsyncSession, agreement_id: uuid.UUID) -> PurchaseAgreement | None:
@@ -153,6 +155,7 @@ async def update(
     # Finding 3 of the re-review: valid_to pushed before valid_from). Raises
     # plain ValueError, which the endpoint maps to 409.
     validate_validity_window(valid_from=agr.valid_from, valid_to=agr.valid_to)
+    validate_deposit(agreement_type=agr.agreement_type, deposit_amount=agr.deposit_amount)
     validate_recurrence(
         agreement_type=agr.agreement_type,
         recurring_type=agr.recurring_type,
@@ -201,10 +204,12 @@ def _admissible_predicate(today: date):
     so `(today - valid_to) <= grace_days` needs no interval construction.
 
     ⚠️ 有效期是在这里生效的,不靠任何后台任务。 The date test deliberately
-    applies to "active" too, not just "expired". Nothing in this codebase ever
-    writes "expired" or "closed" — the only status write anywhere is
-    approval-api engine._post_approve_agr setting "active", AgreementUpdate
-    has no status field, and there is no scheduler. An earlier form of this
+    applies to "active" too, not just "expired". Since 2026-11-18 the daily
+    sweep tasks/agreement_overdue.py::expire_lapsed_agreements moves "active"
+    to "expired" once valid_to has passed (and back if valid_to is extended),
+    but that status is for display and list filters only: it runs once a day,
+    so between valid_to and the next sweep an agreement past its end still
+    reads "active" — admission must not depend on it. An earlier form of this
     predicate admitted `status == "active"` unconditionally, which meant
     valid_to and grace_days had no effect on anything: approving an agreement
     produced a permanently open authorisation. With the NTE ceiling being
@@ -214,10 +219,9 @@ def _admissible_predicate(today: date):
     (§5.1, §7 control #3). Folding the comparison in here enforces the window
     on every read path with no background job to deploy, monitor or backfill.
 
-    The "expired" arm is retained rather than collapsed into a status-blind
-    date test so that a future sweeper CAN still mark agreements expired (for
-    reporting / list filters) without changing admission semantics — but
-    admissibility never *depends* on a status nothing writes. Statuses that
+    The "expired" arm is what lets that sweeper mark agreements expired
+    without changing admission semantics — an expired agreement still takes
+    its trailing invoices until valid_to + grace_days. Statuses that
     are not approvals of spend (draft / in_review / closed / cancelled) stay
     out regardless of dates.
 
@@ -271,6 +275,9 @@ async def candidates_for_vendor(
     today = on_date or plant_today()
     q = select(PurchaseAgreement).where(
         PurchaseAgreement.vendor_id == vendor_id,
+        # A deposit agreement takes no invoices — its one payment is the
+        # deposit PA, raised on its attachments (user decision 2026-11-17).
+        PurchaseAgreement.agreement_type != "deposit",
         _admissible_predicate(today),
     ).order_by(PurchaseAgreement.number)
     return list((await db.execute(q)).scalars().all())
@@ -303,3 +310,33 @@ async def get_approval_events(db: AsyncSession, agreement_id: uuid.UUID):
         )
         for ev, full_name in result.all()
     ]
+
+
+# Non-approval actions written to the same trail, so Agreement Detail's Audit
+# History lists them (ISS-0276). The engine and the timelines read only
+# submit / approve / return / reject / cancel / recall, so these change no
+# approval state. Kept to deposit agreements: their attachments are the
+# deposit PA's only evidence (AGR-090 / AGR-092).
+DEPOSIT_EVENT_ATTACHMENT_ADDED = "attachment_added"
+DEPOSIT_EVENT_ATTACHMENT_REMOVED = "attachment_removed"
+DEPOSIT_EVENT_PA_CREATED = "deposit_pa_created"
+
+
+async def record_deposit_event(
+    db: AsyncSession, agr: PurchaseAgreement, action: str, user: dict, comment: str | None,
+) -> None:
+    """One Audit History row on a deposit agreement; no-op on other types."""
+    if agr.agreement_type != "deposit":
+        return
+    from app.models.approval import ApprovalEvent
+
+    db.add(ApprovalEvent(
+        document_type="agr",
+        document_id=agr.id,
+        document_number=agr.number,
+        step_idx=0,
+        action=action,
+        actor_id=uuid.UUID(user["sub"]),
+        actor_role=user.get("role") or "",
+        comment=comment,
+    ))

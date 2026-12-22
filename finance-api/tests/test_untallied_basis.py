@@ -178,7 +178,7 @@ async def client(db_session):
 
 def _token(role: str, sub=None) -> str:
     return jwt.encode(
-        {"sub": str(sub or uuid.uuid4()), "role": role,
+        {"type": "access", "sub": str(sub or uuid.uuid4()), "role": role,
          "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
         settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
 

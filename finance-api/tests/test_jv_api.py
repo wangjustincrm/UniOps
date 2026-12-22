@@ -17,7 +17,7 @@ from app.services.posting import emit_event
 
 
 def _token(role="finance_manager", sub=None):
-    return jwt.encode({"sub": str(sub or uuid.uuid4()), "role": role,
+    return jwt.encode({"type": "access", "sub": str(sub or uuid.uuid4()), "role": role,
                        "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                       settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
 

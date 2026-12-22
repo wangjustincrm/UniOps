@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.authz import require_permission
 from app.core.deps import SessionDep
 from app.models.params import MrpPlanningParam
+from app.api.v1.capacity import _day
 from app.services.capacity import ExceptionShiftConflict, shift_capacity_exceptions
 from app.services.loss_rate import PACKAGING_LOSS_RATE_KEY, RAW_MATERIAL_LOSS_RATE_KEY
 from app.services.week_calendar import WEEK_MODES
@@ -224,6 +225,29 @@ async def update_param(key: str, body: ParamUpdate, db: SessionDep, payload: Wri
     return {row.key: row.value}
 
 
+def _week_clash_message(exc: ExceptionShiftConflict) -> str:
+    """Say which Week Exceptions (the page's name for them) would share a
+    week, dates as 2027-JAN-28 (EPMS UI-DATE-002; ISS-0434). An inactive
+    exception still counts, so it is marked as such."""
+    def ex(d, active):
+        return _day(d) + ("" if active else " (inactive)")
+
+    def both(items):
+        names = [ex(d, a) for d, a in items]
+        return " and ".join(names) if len(names) <= 2 else ", ".join(names[:-1]) + " and " + names[-1]
+
+    weeks = exc.weeks
+    if len(weeks) == 1 and len(exc.clashes.get(weeks[0], [])) == 2:
+        w = weeks[0]
+        return ("Changing the week start day would put two week exceptions into the same "
+                f"week ({_day(w)}): {both(exc.clashes[w])}. "
+                "Remove or merge them first; nothing was changed.")
+    parts = [f"week {_day(w)}: {both(exc.clashes[w])}" if exc.clashes.get(w) else f"week {_day(w)}"
+             for w in weeks]
+    return ("Changing the week start day would put more than one week exception into the same "
+            "week (" + "; ".join(parts) + "). Remove or merge them first; nothing was changed.")
+
+
 async def _update_week_start_dow(db: AsyncSession, value: int,
                                  actor: uuid.UUID | None) -> dict[str, Any]:
     """Write the new week start day AND move the capacity exceptions onto
@@ -242,12 +266,7 @@ async def _update_week_start_dow(db: AsyncSession, value: int,
         await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                "changing the week start day would put two capacity exceptions in the "
-                "same week ("
-                + ", ".join(w.isoformat() for w in exc.weeks)
-                + "). Remove or merge them first; nothing was changed."
-            ),
+            detail=_week_clash_message(exc),
         ) from exc
     await set_param(db, _WEEK_START_DOW_KEY, value, actor, commit=False)
     await db.commit()

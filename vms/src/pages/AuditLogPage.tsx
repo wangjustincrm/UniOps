@@ -5,13 +5,14 @@
  * unauthorized users see a clean message instead of a stack of 403s.
  */
 import { useState } from 'react'
-import { SortTh, useSort, sortParams } from '@uniops/shell'
+import { Button, ClampText, FormField, Input, Pagination, Select, Spinner, SortTh, TBody, THead, Table, TableMessage, TableScroll, Td, Tr, sortParams, useSort, Badge, cardClass, ActionMessage, detailText } from '@uniops/shell'
 import {
-  Download, FileSearch, Filter, Loader2, AlertCircle, ChevronLeft, ChevronRight,
+  Download, FileSearch, Filter, AlertCircle,
 } from 'lucide-react'
 import { useAuditLogs, useAuditFacets, buildAuditCsvPath, type AuditLogFilters } from '@/services/api'
 import { formatDateTime, localToday } from '@/lib/utils'
 import { plantWallClockToISO } from '@/lib/plantTime'
+import { cn } from '@/lib/utils'
 
 const ALLOWED_ROLES = new Set(['auditor', 'system_admin'])
 
@@ -57,10 +58,12 @@ export default function AuditLogPage() {
     null, () => { setApplied(prev => ({ ...prev, page: 1 })); setPending(prev => ({ ...prev, page: 1 })) })
   const { data, isLoading, error } = useAuditLogs({ ...applied, ...sortParams(sort) })
   const { data: facets } = useAuditFacets()
+  // A failed CSV export is named under the filters (ISS-0339: was alert()).
+  const [exportError, setExportError] = useState<string | null>(null)
 
   if (role && !ALLOWED_ROLES.has(role)) {
     return (
-      <div className="max-w-md rounded-lg border border-red-200 bg-danger-50 p-5 text-sm text-danger-600">
+      <div className="max-w-md rounded-lg border border-danger-line bg-danger-soft p-5 text-sm text-danger-fg">
         <div className="flex items-center gap-2 font-semibold">
           <AlertCircle className="h-4 w-4" />
           Forbidden
@@ -76,7 +79,6 @@ export default function AuditLogPage() {
   const total = data?.total ?? 0
   const pageSize = applied.page_size ?? 50
   const page = applied.page ?? 1
-  const totalPages = Math.max(1, Math.ceil(total / pageSize))
 
   const apply = () => setApplied({ ...pending, page: 1 })
 
@@ -91,6 +93,7 @@ export default function AuditLogPage() {
   }
 
   const downloadCsv = async () => {
+    setExportError(null)
     const path = buildAuditCsvPath(applied)
     const token = getToken()
     const res = await fetch(`${VMS_API_BASE}${path}`, {
@@ -98,7 +101,7 @@ export default function AuditLogPage() {
     })
     if (!res.ok) {
       const detail = await res.json().catch(() => ({}))
-      alert(`Could not export: ${detail.detail ?? res.statusText}`)
+      setExportError(`Could not export: ${detailText(detail.detail, res.statusText)}`)
       return
     }
     const blob = await res.blob()
@@ -116,51 +119,51 @@ export default function AuditLogPage() {
     <div>
       <div className="flex items-center gap-2.5">
         <FileSearch className="h-6 w-6 text-primary-600" />
-        <h1 className="text-2xl font-bold text-neutral-900">Audit log</h1>
-        <span className="rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs font-semibold text-neutral-600">
+        <h1 className="text-2xl font-semibold text-fg">Audit Log</h1>
+        <Badge>
           {total}
-        </span>
+        </Badge>
       </div>
-      <p className="mt-1 text-sm text-neutral-500">
+      <p className="mt-1 text-sm text-fg-muted">
         Immutable record of every VMS change. Restricted to auditor / admin roles
         (PRD VMS-AU-003).
       </p>
 
       {/* Filters */}
-      <form
+      <form role="search"
         onSubmit={(e) => { e.preventDefault(); apply() }}
-        className="mt-5 grid grid-cols-1 gap-3 rounded-lg border border-neutral-200 bg-white p-4 md:grid-cols-3"
+        className={cn(cardClass({ inset: true }), 'mt-5 grid grid-cols-1 gap-3 p-4 md:grid-cols-3')}
       >
-        <Field label="Action type">
-          <select
+        <FormField label="Action type">
+          <Select
             value={pending.action_type ?? ''}
             onChange={(e) => setPending({ ...pending, action_type: e.target.value || undefined })}
-            className={inputCls}
+            className="w-full"
           >
             <option value="">All actions</option>
             {(facets?.action_types ?? []).map(a => <option key={a} value={a}>{a}</option>)}
-          </select>
-        </Field>
-        <Field label="Entity type">
-          <select
+          </Select>
+        </FormField>
+        <FormField label="Entity type">
+          <Select
             value={pending.entity_type ?? ''}
             onChange={(e) => setPending({ ...pending, entity_type: e.target.value || undefined })}
-            className={inputCls}
+            className="w-full"
           >
             <option value="">All entities</option>
             {(facets?.entity_types ?? []).map(e => <option key={e} value={e}>{e}</option>)}
-          </select>
-        </Field>
-        <Field label="User ID (UUID)">
-          <input
+          </Select>
+        </FormField>
+        <FormField label="User ID (UUID)">
+          <Input
             value={pending.user_id ?? ''}
             onChange={(e) => setPending({ ...pending, user_id: e.target.value || undefined })}
             placeholder="optional"
-            className={inputCls + ' font-mono text-xs'}
+            className="font-mono"
           />
-        </Field>
-        <Field label="From (date)">
-          <input
+        </FormField>
+        <FormField label="From (date)">
+          <Input
             type="date"
             value={pending.from ? localToday(new Date(pending.from)) : ''}
             onChange={(e) => setPending({
@@ -169,11 +172,10 @@ export default function AuditLogPage() {
               // 19:00/20:00 the evening before, here).
               from: e.target.value ? plantWallClockToISO(e.target.value, '00:00') : undefined,
             })}
-            className={inputCls}
           />
-        </Field>
-        <Field label="To (date)">
-          <input
+        </FormField>
+        <FormField label="To (date)">
+          <Input
             type="date"
             value={pending.to ? localToday(new Date(pending.to)) : ''}
             onChange={(e) => setPending({
@@ -182,115 +184,99 @@ export default function AuditLogPage() {
                 ? new Date(Date.parse(plantWallClockToISO(e.target.value, '23:59')) + 59_000).toISOString()
                 : undefined,
             })}
-            className={inputCls}
           />
-        </Field>
+        </FormField>
         <div className="flex items-end gap-2">
-          <button
+          <Button size="md"
             type="submit"
-            className="inline-flex items-center gap-1.5 rounded-md bg-primary-600 px-3 py-2 text-sm font-medium text-white hover:bg-primary-700"
+           
           >
             <Filter className="h-4 w-4" />
             Apply
-          </button>
-          <button
+          </Button>
+          <Button variant="secondary" size="md"
             type="button"
             onClick={reset}
-            className="rounded-md border border-neutral-300 px-3 py-2 text-sm text-neutral-700 hover:bg-neutral-50"
+           
           >
             Reset
-          </button>
-          <button
+          </Button>
+          <Button variant="secondary" size="md"
             type="button"
             onClick={downloadCsv}
-            className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-700 hover:bg-neutral-50"
+            className="ml-auto"
           >
             <Download className="h-4 w-4" />
             CSV
-          </button>
+          </Button>
         </div>
       </form>
+      {exportError && (
+        <ActionMessage className="mt-3" onDismiss={() => setExportError(null)}>{exportError}</ActionMessage>
+      )}
 
       {/* Errors */}
       {error && (
-        <p className="mt-4 rounded-md border border-red-200 bg-danger-50 px-3 py-2 text-sm text-danger-600">
+        <p className="mt-4 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
           {error.message}
         </p>
       )}
 
       {/* Table */}
-      <div className="mt-4 overflow-x-auto rounded-lg border border-neutral-200 bg-white">
-        <table className="min-w-full divide-y divide-neutral-200">
-          <thead className="bg-neutral-50 text-left text-xs font-semibold uppercase tracking-wider text-neutral-500">
-            <tr>
-              <SortTh label="When" sortKey="timestamp" sort={sort} onSort={onSort} className="px-3 py-2.5" />
-              <SortTh label="Who" sortKey="user_name" sort={sort} onSort={onSort} className="px-3 py-2.5" />
-              <SortTh label="Action" sortKey="action_type" sort={sort} onSort={onSort} className="px-3 py-2.5" />
-              <SortTh label="Entity" sortKey="entity_type" sort={sort} onSort={onSort} className="px-3 py-2.5" />
-              <SortTh label="IP" sortKey="ip_address" sort={sort} onSort={onSort} className="px-3 py-2.5 hidden lg:table-cell" />
-              <SortTh label="Notes" sortKey="notes" sort={sort} onSort={onSort} className="px-3 py-2.5" />
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-neutral-100 bg-white text-sm">
+      <TableScroll className="mt-4">
+        <Table fit>
+          <THead>
+            <Tr>
+              <SortTh label="When" sortKey="timestamp" sort={sort} onSort={onSort} className="py-2.5" />
+              <SortTh label="Who" sortKey="user_name" sort={sort} onSort={onSort} className="py-2.5" />
+              <SortTh label="Action" sortKey="action_type" sort={sort} onSort={onSort} className="py-2.5" />
+              <SortTh label="Entity" sortKey="entity_type" sort={sort} onSort={onSort} className="py-2.5" />
+              <SortTh label="IP" sortKey="ip_address" sort={sort} onSort={onSort} className="py-2.5 hidden lg:table-cell" />
+              <SortTh label="Notes" sortKey="notes" sort={sort} onSort={onSort} className="py-2.5" />
+            </Tr>
+          </THead>
+          <TBody>
             {isLoading && (
-              <tr><td colSpan={6} className="px-3 py-6 text-center text-neutral-400">
-                <Loader2 className="inline h-4 w-4 animate-spin" /> Loading…
-              </td></tr>
+              <TableMessage colSpan={6} className="py-6">
+                <Spinner className="inline" /> Loading…
+              </TableMessage>
             )}
             {!isLoading && items.length === 0 && (
-              <tr><td colSpan={6} className="px-3 py-12 text-center text-neutral-400">
+              <TableMessage colSpan={6} className="py-12">
                 No audit events match these filters.
-              </td></tr>
+              </TableMessage>
             )}
             {items.map(r => (
-              <tr key={r.id} className="hover:bg-primary-50/30 align-top">
-                <td className="px-3 py-2 text-xs text-neutral-600 whitespace-nowrap font-mono">
+              <Tr key={r.id} className="align-top">
+                <Td className="text-xs text-fg-secondary whitespace-nowrap font-mono">
                   {formatDateTime(r.timestamp)}
-                </td>
-                <td className="px-3 py-2">
-                  <p className="font-medium text-neutral-900">{r.user_name}</p>
-                  <p className="text-[10px] font-mono text-neutral-400">{r.user_id.slice(0, 8)}…</p>
-                </td>
-                <td className="px-3 py-2 text-xs font-medium text-neutral-700">
+                </Td>
+                <Td>
+                  <ClampText className="font-medium text-fg">{r.user_name}</ClampText>
+                  <p className="text-2xs font-mono text-fg-muted">{r.user_id.slice(0, 8)}…</p>
+                </Td>
+                <Td className="text-xs font-medium text-fg-secondary whitespace-nowrap">
                   {r.action_type}
-                </td>
-                <td className="px-3 py-2 text-xs">
-                  <p className="text-neutral-700">{r.entity_type}</p>
-                  <p className="font-mono text-[10px] text-neutral-400">{r.entity_id.slice(0, 8)}…</p>
-                </td>
-                <td className="px-3 py-2 hidden lg:table-cell text-xs font-mono text-neutral-500">
+                </Td>
+                <Td className="text-xs">
+                  <p className="text-fg-secondary">{r.entity_type}</p>
+                  <p className="font-mono text-2xs text-fg-muted">{r.entity_id.slice(0, 8)}…</p>
+                </Td>
+                <Td className="hidden lg:table-cell text-xs font-mono text-fg-muted">
                   {r.ip_address}
-                </td>
-                <td className="px-3 py-2 text-xs text-neutral-600">
-                  {r.notes || <span className="text-neutral-300">—</span>}
-                </td>
-              </tr>
+                </Td>
+                <Td className="text-xs text-fg-secondary">
+                  {r.notes ? <ClampText>{r.notes}</ClampText> : <span className="text-fg-faint">—</span>}
+                </Td>
+              </Tr>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </TBody>
+        </Table>
+      </TableScroll>
 
       {/* Pagination */}
       {total > pageSize && (
-        <div className="mt-3 flex items-center justify-end gap-2 text-xs text-neutral-600">
-          <button
-            onClick={() => setPage(page - 1)}
-            disabled={page <= 1}
-            className="inline-flex items-center gap-1 rounded-md border border-neutral-300 bg-white px-2 py-1 disabled:opacity-40"
-          >
-            <ChevronLeft className="h-3 w-3" />
-            Prev
-          </button>
-          <span>Page {page} of {totalPages}</span>
-          <button
-            onClick={() => setPage(page + 1)}
-            disabled={page >= totalPages}
-            className="inline-flex items-center gap-1 rounded-md border border-neutral-300 bg-white px-2 py-1 disabled:opacity-40"
-          >
-            Next
-            <ChevronRight className="h-3 w-3" />
-          </button>
-        </div>
+        <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} className="mt-3" />
       )}
     </div>
   )
@@ -298,15 +284,4 @@ export default function AuditLogPage() {
 
 // ── Bits ────────────────────────────────────────────────────────────────────-
 
-const inputCls =
-  'w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500'
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="block text-xs">
-      <span className="block font-semibold uppercase tracking-wider text-neutral-500">{label}</span>
-      <div className="mt-1">{children}</div>
-    </label>
-  )
-}
 

@@ -9,16 +9,12 @@
 // nav/routes here — that's Task 7.
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { createPortal } from 'react-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, RefreshCw, Sparkles, AlertTriangle, Download, PackageCheck, X as XIcon } from 'lucide-react'
-import { Button, FormField } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
-import { ToastStack } from '@/components/Toast'
-import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { RefreshCw, Sparkles, AlertTriangle, Download, PackageCheck } from 'lucide-react'
+import { Button, ConfirmDialog, FormField, Input, Select, MenuItem, Modal, Badge, Card, LoadingState, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { StatusBadge } from '@/components/StatusBadge'
 import { RunPicker, SetActiveButton } from './RunPicker'
-import { useToasts } from '@/hooks/useToasts'
 import { usePermissions } from '@/hooks/usePermissions'
 import { materialsApi, type MaterialOption } from '@/lib/materials'
 import { forecastApi, saveBlob } from '@/pages/forecast/forecastApi'
@@ -30,10 +26,6 @@ import { ProductionMatrix } from './ProductionMatrix'
 import { PlanningRulesPanel } from './PlanningRulesPanel'
 import { AdjustDrawer } from './AdjustDrawer'
 import { WeekDrawer } from './WeekDrawer'
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
 
 function formatQty(n: number): string {
   return new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 }).format(n)
@@ -76,45 +68,36 @@ function AdjustCellPicker({
   const code = lines[0]?.material_code ?? ''
   const name = materialsByCode.get(code)?.name
 
-  return createPortal(
-    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4">
-      <div role="dialog" aria-modal="true" aria-label={`Select a line to adjust for ${code}`} className="w-full max-w-sm rounded-xl border border-neutral-200 bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-neutral-200 px-5 py-4">
-          <div>
-            <h2 className="text-base font-semibold text-neutral-900">Select a line</h2>
-            <p className="font-mono text-xs text-neutral-500">{code}{name && name !== code ? ` · ${name}` : ''}</p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center text-neutral-400 hover:text-neutral-600"
-          >
-            <XIcon className="h-5 w-5" />
-          </button>
-        </div>
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Select a line"
+      description={<span className="font-mono text-xs">{code}{name && name !== code ? ` · ${name}` : ''}</span>}
+      size="full"
+      className="max-w-sm"
+      bodyClassName="p-0"
+    >
         <div className="max-h-80 overflow-y-auto px-2 py-2">
           {lines.map((line) => (
-            <button
+            <MenuItem
               key={line.id}
               type="button"
               onClick={() => onPick(line)}
-              className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm hover:bg-primary-50 focus:outline-none focus:ring-1 focus:ring-primary-500"
+              className="justify-between"
             >
-              <span className="text-neutral-600">demand {line.demand_month}</span>
-              <span className="font-mono text-neutral-900">{formatValue(Number(line.qty))}</span>
-            </button>
+              <span className="text-fg-secondary">demand {line.demand_month}</span>
+              <span className="font-mono text-fg">{formatValue(Number(line.qty))}</span>
+            </MenuItem>
           ))}
         </div>
-      </div>
-    </div>,
-    document.body,
+    </Modal>
   )
 }
 
 export default function ProductionPlanPage() {
   const queryClient = useQueryClient()
-  const toasts = useToasts()
+  const msgs = useActionMessages()
   const permsQuery = usePermissions()
   const canExecute = !!permsQuery.data?.permissions['mrp.run.execute']
   const canRelease = !!permsQuery.data?.permissions['mrp.proposal.confirm']
@@ -276,17 +259,16 @@ export default function ProductionPlanPage() {
 
   async function handleSetActive() {
     if (!runId) return
+    // A refusal throws: the dialog shows it and stays open.
     setActivating(true)
     try {
       await mpsApi.setDefault(runId)
       await queryClient.invalidateQueries({ queryKey: ['mps-runs'] })
       await invalidateRun()
-      toasts.success('This plan is now the one purchasing works from.')
-    } catch (err) {
-      toasts.error(errMsg(err, 'Could not switch the active plan — please retry.'))
+      msgs.success('This plan is now the one purchasing works from.')
+      setConfirmActivate(false)
     } finally {
       setActivating(false)
-      setConfirmActivate(false)
     }
   }
 
@@ -341,7 +323,7 @@ export default function ProductionPlanPage() {
   //      `_compute_capacity_occupancy`) and a maintenance week has ZERO
   //      lines by construction (`_week_can_host` closes it to all
   //      placement) — so the tint vanished the instant a planner did the
-  //      one thing the WeekDrawer save toast tells them to do
+  //      one thing the WeekDrawer save message tells them to do
   //      (Recalculate), and stayed gone on reload. Exceptions describe what
   //      is CONFIGURED, not what got PLACED, so they don't share that blind
   //      spot. (The alternative — have the backend emit an occupancy row
@@ -401,9 +383,9 @@ export default function ProductionPlanPage() {
       const result = await mpsApi.generate(selectedVersionId, { production_lead_weeks: leadWeeks })
       selectRun(result.id)
       await queryClient.invalidateQueries({ queryKey: ['mps-runs'] })
-      toasts.success(`Generated ${result.run_no} — ${result.lines.length} line(s).`)
+      msgs.success(`Generated ${result.run_no} — ${result.lines.length} line(s).`)
     } catch (err) {
-      toasts.error(errMsg(err, 'Could not generate the MPS run — please retry.'))
+      msgs.error(errorText(err, 'Could not generate the MPS run — please retry.', isApiError))
     } finally {
       setGenerating(false)
     }
@@ -414,10 +396,10 @@ export default function ProductionPlanPage() {
     setRecalculating(true)
     try {
       const result = await mpsApi.recalculate(runId)
-      toasts.success(`Recalculated ${result.run_no} — ${result.lines.length} line(s).`)
+      msgs.success(`Recalculated ${result.run_no} — ${result.lines.length} line(s).`)
       await invalidateRunAndList()
     } catch (err) {
-      toasts.error(errMsg(err, 'Could not recalculate this run — please retry.'))
+      msgs.error(errorText(err, 'Could not recalculate this run — please retry.', isApiError))
     } finally {
       setRecalculating(false)
     }
@@ -448,7 +430,7 @@ export default function ProductionPlanPage() {
   // handleAdjustCell above, just keyed off a week column instead of a
   // Planned cell. See WeekDrawer.tsx's header comment for why this never
   // calls handleRecalculate directly: it's only ever offered via the
-  // success toast's action button, so a hand adjustment elsewhere in this
+  // success message's action button, so a hand adjustment elsewhere in this
   // run doesn't get silently swept away by a recalculate the planner didn't
   // ask for.
   const [weekDrawerTarget, setWeekDrawerTarget] = useState<WeekGridEntry | null>(null)
@@ -462,9 +444,9 @@ export default function ProductionPlanPage() {
     try {
       const blob = await mpsApi.exportRun(runId, displayUnit)
       saveBlob(blob, null, 'production-plan.xlsx')
-      toasts.success('Production plan exported.')
+      msgs.success('Production plan exported.')
     } catch (err) {
-      toasts.error(errMsg(err, 'Could not export this run — please retry.'))
+      msgs.error(errorText(err, 'Could not export this run — please retry.', isApiError))
     } finally {
       setExporting(false)
     }
@@ -515,6 +497,17 @@ export default function ProductionPlanPage() {
     return [...byCode.values()]
   }, [run])
 
+  // FR-MPS-10: products this run planned with no shelf life on record. The
+  // engine never builds them ahead, which otherwise looks like capacity
+  // pressure. Deduplicated by code; a missing name falls back to the code.
+  const noShelfLife = useMemo(() => {
+    const byCode = new Map<string, string>()
+    for (const item of run?.stats?.no_shelf_life ?? []) {
+      if (!byCode.has(item.code) || (!byCode.get(item.code) && item.name)) byCode.set(item.code, item.name ?? '')
+    }
+    return [...byCode.entries()].map(([code, name]) => (name ? `${name} (${code})` : code))
+  }, [run])
+
   const releaseSummary = useMemo(() => {
     if (!run) return null
     const releasable = run.lines.filter((l) => !l.capacity_gap)
@@ -527,14 +520,13 @@ export default function ProductionPlanPage() {
 
   async function handleConfirmRelease() {
     if (!runId) return
+    // A refusal throws: the dialog shows it and stays open.
     setReleasing(true)
     try {
       const result = await mpsApi.confirmRelease(runId)
-      toasts.success(`Released ${result.run_no} — demand written to the MRP requirements table.`)
+      msgs.success(`Released ${result.run_no} — demand written to the MRP requirements table.`)
       setReleaseConfirmOpen(false)
       await invalidateRunAndList()
-    } catch (err) {
-      toasts.error(errMsg(err, 'Could not release this run — please retry.'))
     } finally {
       setReleasing(false)
     }
@@ -543,13 +535,13 @@ export default function ProductionPlanPage() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-lg font-semibold text-neutral-900">Production Plan</h1>
+        <h1 className="text-lg font-semibold text-fg">Production Plan</h1>
         {run && (
-          <div className="flex items-center gap-2 text-sm text-neutral-600">
-            <span className="font-mono text-xs text-neutral-500">{run.run_no}</span>
+          <div className="flex items-center gap-2 text-sm text-fg-secondary">
+            <span className="font-mono text-xs text-fg-muted">{run.run_no}</span>
             <StatusBadge status={run.status} />
             {runVersion && (
-              <span className="text-xs text-neutral-500">
+              <span className="text-xs text-fg-muted">
                 from {runVersion.version_no} · anchor {runVersion.source_anchor_month ?? '—'}
               </span>
             )}
@@ -558,29 +550,29 @@ export default function ProductionPlanPage() {
       </div>
 
       {/* ── Toolbar: version picker + unit toggle + Generate/Recalculate/Export/Release ── */}
-      <div className="flex flex-wrap items-end justify-between gap-3 rounded-lg border border-neutral-200 bg-white p-3">
+      <Card inset className="flex flex-wrap items-end justify-between gap-3 p-3">
         <div className="flex flex-wrap items-end gap-3">
           <FormField
             label="Forecast Version"
             htmlFor="mps-version"
             hint={confirmedVersions.length === 0 ? 'No confirmed forecast version available — confirm one first.' : undefined}
           >
-            <select
+            <Select
               id="mps-version"
               value={selectedVersionId ?? ''}
               onChange={(e) => setManualVersionId(e.target.value || null)}
               disabled={confirmedVersions.length === 0 || generating}
-              className="flex h-10 min-w-[220px] rounded-lg border border-neutral-200 bg-white px-3 text-sm focus:outline-none focus:ring-1 focus:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-60"
+              className="flex min-w-[220px]"
             >
               {confirmedVersions.length === 0 && <option value="">No confirmed versions</option>}
               {confirmedVersions.map((v) => (
                 <option key={v.id} value={v.id}>{v.version_no} · {v.horizon_start_month} · {v.horizon_months}mo</option>
               ))}
-            </select>
+            </Select>
           </FormField>
 
           <div className="flex items-center gap-2">
-            <span className="text-[11px] font-medium text-neutral-500">Version</span>
+            <span className="text-2xs font-medium text-fg-muted">Version</span>
             <RunPicker
               runs={runs}
               selectedId={runId}
@@ -590,7 +582,7 @@ export default function ProductionPlanPage() {
             {/* An empty picker and a failed request look identical — which is
                 how a stale list read as "no plans exist". Say which it is. */}
             {runsQuery.isError && (
-              <span role="alert" className="text-xs text-danger-600">
+              <span role="alert" className="text-xs text-danger-fg">
                 Could not load the version list — retry or reload.
               </span>
             )}
@@ -598,7 +590,6 @@ export default function ProductionPlanPage() {
               type="button"
               size="sm"
               variant={comparing ? 'primary' : 'secondary'}
-              className="min-h-[44px]"
               aria-pressed={comparing}
               disabled={!runId}
               title="Show what changed against the previous version of this plan"
@@ -606,25 +597,28 @@ export default function ProductionPlanPage() {
             >
               Compare
             </Button>
-            <SetActiveButton
-              run={selectedSummary}
-              activeGroup={activeRun?.horizon_start_month ?? null}
-              onActivate={() => setConfirmActivate(true)}
-              pending={activating}
-              disabled={!canExecute}
-            />
+            {/* Switching the plan in force is an approval, not a plan run
+                (ISS-0396, FR-ACC-02): the key the server checks. */}
+            {canRelease && (
+              <SetActiveButton
+                run={selectedSummary}
+                activeGroup={activeRun?.horizon_start_month ?? null}
+                onActivate={() => setConfirmActivate(true)}
+                pending={activating}
+              />
+            )}
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-[11px] font-medium text-neutral-500">Unit</span>
-            <div role="group" aria-label="Display unit" className="inline-flex overflow-hidden rounded-lg border border-neutral-200">
+            <span className="text-2xs font-medium text-fg-muted">Unit</span>
+            <div role="group" aria-label="Display unit" className="inline-flex overflow-hidden rounded-lg border border-line">
               <Button
                 type="button"
                 size="sm"
                 variant={displayUnit === 'kg' ? 'primary' : 'secondary'}
                 aria-pressed={displayUnit === 'kg'}
                 onClick={() => setDisplayUnit('kg')}
-                className="h-11 min-w-11 rounded-none border-0"
+                className="rounded-none border-0"
               >
                 KG
               </Button>
@@ -634,7 +628,7 @@ export default function ProductionPlanPage() {
                 variant={displayUnit === 't' ? 'primary' : 'secondary'}
                 aria-pressed={displayUnit === 't'}
                 onClick={() => setDisplayUnit('t')}
-                className="h-11 min-w-11 rounded-none border-0 border-l border-neutral-200"
+                className="rounded-none border-0 border-l border-line"
               >
                 Tonne
               </Button>
@@ -642,11 +636,12 @@ export default function ProductionPlanPage() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        {/* items-end: the buttons stand on the line of the field, not of its label (ISS-0408) */}
+        <div className="flex flex-wrap items-end gap-2">
           {canExecute && (
             <>
               <FormField label="Lead (weeks)" htmlFor="mps-lead-weeks">
-                <input
+                <Input
                   id="mps-lead-weeks"
                   type="number"
                   min={0}
@@ -658,40 +653,43 @@ export default function ProductionPlanPage() {
                   }}
                   disabled={generating}
                   title="Applies when you Generate a new run; Recalculate keeps the run's lead."
-                  className="flex h-11 w-20 rounded-lg border border-neutral-200 bg-white px-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="flex w-20"
                 />
               </FormField>
               <Button
-                type="button" size="sm" className="min-h-[44px]"
+                type="button" size="sm"
                 onClick={handleGenerate}
                 disabled={!selectedVersionId || generating}
+                loading={generating}
+                icon={<Sparkles className="h-3.5 w-3.5" />}
               >
-                {generating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
                 Generate
               </Button>
               <Button
-                type="button" variant="secondary" size="sm" className="min-h-[44px]"
+                type="button" variant="secondary" size="sm"
                 onClick={handleRecalculate}
                 disabled={!run || isReleased || recalculating}
+                loading={recalculating}
+                icon={<RefreshCw className="h-3.5 w-3.5" />}
               >
-                {recalculating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
                 Recalculate
               </Button>
             </>
           )}
           {run && canView && (
             <Button
-              type="button" variant="secondary" size="sm" className="min-h-[44px]"
+              type="button" variant="secondary" size="sm"
               onClick={handleExport}
               disabled={exporting}
+              loading={exporting}
+              icon={<Download className="h-3.5 w-3.5" />}
             >
-              {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
               Export
             </Button>
           )}
           {run && !isReleased && canRelease && (
             <Button
-              type="button" size="sm" className="min-h-[44px]"
+              type="button" size="sm"
               onClick={() => setReleaseConfirmOpen(true)}
               disabled={recalculating || releasing}
             >
@@ -700,30 +698,30 @@ export default function ProductionPlanPage() {
             </Button>
           )}
         </div>
-      </div>
+      </Card>
+
+      <ActionMessages {...msgs.props} />
 
       {isReleased && (
-        <p role="status" className="rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm text-neutral-600">
+        <p role="status" className="rounded-md border border-line bg-surface-subtle px-3 py-2 text-sm text-fg-secondary">
           This run is released and immutable — lines can no longer be locked, adjusted, or recalculated.
         </p>
       )}
 
       {!runId && (
-        <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-neutral-300 py-16 text-center">
-          <p className="text-sm text-neutral-500">Pick a confirmed forecast version and Generate to produce a schedule.</p>
+        <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-line-strong py-16 text-center">
+          <p className="text-sm text-fg-muted">Pick a confirmed forecast version and Generate to produce a schedule.</p>
         </div>
       )}
 
       {runQuery.isError && (
-        <p role="alert" className="rounded-md border border-danger-200 bg-danger-50 px-3 py-2 text-sm text-danger-700">
-          {errMsg(runQuery.error, 'Could not load this MPS run.')}
+        <p role="alert" className="rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
+          {errorText(runQuery.error, 'Could not load this MPS run.', isApiError)}
         </p>
       )}
 
       {runId && runQuery.isLoading && (
-        <p role="status" className="flex items-center justify-center gap-2 py-12 text-sm text-neutral-400">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading run…
-        </p>
+        <LoadingState label="Loading run…" className="py-12" />
       )}
 
       {/* A generated run with zero lines is not an error and not a capacity-rule
@@ -749,7 +747,7 @@ export default function ProductionPlanPage() {
           real gap) from "not scheduled because it isn't a real material
           yet" (expected, not a gap at all). */}
       {run && skippedIntent.length > 0 && (
-        <div role="status" className="rounded-lg border border-warning-200 bg-warning-50 px-3 py-2 text-xs text-warning-800">
+        <div role="status" className="rounded-lg border border-warning-line bg-warning-soft px-3 py-2 text-xs text-warning-fg">
           <p className="flex items-center gap-1.5 font-medium">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
             {skippedIntent.length} intent product{skippedIntent.length === 1 ? '' : 's'} not scheduled this run:
@@ -765,9 +763,23 @@ export default function ProductionPlanPage() {
         </div>
       )}
 
+      {run && noShelfLife.length > 0 && (
+        <div role="status" className="rounded-lg border border-warning-line bg-warning-soft px-3 py-2 text-xs text-warning-fg">
+          <p className="flex items-start gap-1.5">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>
+              <span className="font-medium">
+                {noShelfLife.length} product{noShelfLife.length === 1 ? ' has' : 's have'} no shelf life on record and {noShelfLife.length === 1 ? 'is' : 'are'} never built ahead:
+              </span>{' '}
+              {noShelfLife.join(', ')}
+            </span>
+          </p>
+        </div>
+      )}
+
       {exceptionsQuery.isError && (
-        <p role="alert" className="rounded-md border border-danger-200 bg-danger-50 px-3 py-2 text-sm text-danger-700">
-          {errMsg(exceptionsQuery.error, 'Could not load capacity exceptions — maintenance-week markers below may be incomplete.')}
+        <p role="alert" className="rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
+          {errorText(exceptionsQuery.error, 'Could not load capacity exceptions — maintenance-week markers below may be incomplete.', isApiError)}
         </p>
       )}
 
@@ -779,11 +791,11 @@ export default function ProductionPlanPage() {
           {diff.baseline_run_no ? (
             <>
               <span className="font-medium">vs {diff.baseline_run_no}</span>
-              <span className="rounded bg-primary-100 px-1.5 py-0.5">
+              <Badge variant="accent">
                 {diff.baseline_kind === 'active' ? 'the plan in force'
                   : diff.baseline_kind === 'previous' ? 'the version this replaced'
                     : 'chosen version'}
-              </span>
+              </Badge>
               <span>·</span>
               <span>
                 {diff.summary.products_changed} product(s) changed across{' '}
@@ -805,7 +817,7 @@ export default function ProductionPlanPage() {
       {isHistorical && (
         <p
           role="status"
-          className="flex items-center gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm text-neutral-600"
+          className="flex items-center gap-2 rounded-lg border border-line bg-surface-subtle px-3 py-2 text-sm text-fg-secondary"
         >
           <AlertTriangle aria-hidden className="h-4 w-4 shrink-0" />
           A newer plan group has taken over — this version is read-only. It stays here for
@@ -815,15 +827,19 @@ export default function ProductionPlanPage() {
 
       {confirmActivate && (
         <ConfirmDialog
+          stacked
+          tone="primary"
           title="Make this the active plan?"
           confirmLabel="Set as active"
-          busy={activating}
-          onConfirm={() => { void handleSetActive() }}
-          onCancel={() => setConfirmActivate(false)}
-        >
-          This rewrites the demand purchasing works from, and the next plan will inherit
-          its frozen months from this version.
-        </ConfirmDialog>
+          onClose={() => setConfirmActivate(false)}
+          onConfirm={handleSetActive}
+          failureFallback="Could not switch the active plan — please retry."
+          formatError={(e, fallback) => errorText(e, fallback, isApiError)}
+          message={<>
+            This rewrites the demand purchasing works from, and the next plan will inherit
+            its frozen months from this version.
+          </>}
+        />
       )}
 
       {/* The matrix and the rules it was laid out under, side by side. The
@@ -832,8 +848,9 @@ export default function ProductionPlanPage() {
           thing they explain. The matrix scrolls horizontally inside its own
           container, so giving up 18rem costs a scroll, not a column. */}
       {run && run.lines.length > 0 && (
-        <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
+        // Below lg the panel goes under the table, full width (ISS-0420).
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
+        <div className="min-w-0 lg:flex-1">
         <ProductionMatrix
           key={run.id}
           lines={run.lines}
@@ -873,8 +890,7 @@ export default function ProductionPlanPage() {
           allLines={run.lines}
           onClose={() => setAdjustTarget(null)}
           onSaved={() => { void invalidateRun() }}
-          notifySuccess={toasts.success}
-          notifyError={toasts.error}
+          notifySuccess={msgs.success}
         />
       )}
 
@@ -914,66 +930,67 @@ export default function ProductionPlanPage() {
           existingException={weekException}
           skuClosure={weekSkuClosure}
           existingExceptionLoading={exceptionsQuery.isLoading}
-          existingExceptionError={exceptionsQuery.isError ? errMsg(exceptionsQuery.error, 'Could not load this week\'s current exception state.') : null}
+          existingExceptionError={exceptionsQuery.isError ? errorText(exceptionsQuery.error, 'Could not load this week\'s current exception state.', isApiError) : null}
           canWrite={canWriteParams}
           onClose={() => setWeekDrawerTarget(null)}
           onSaved={() => { void invalidateRun(); void invalidateExceptions() }}
           // Round 1 fix #5a: the toolbar's own Recalculate button already
           // guards on isReleased (a released run 409s recalculate) — the
-          // toast's action button must match, or the planner gets an error
-          // toast for clicking exactly what this drawer told them to click.
+          // message's action button must match, or the planner gets an error
+          // for clicking exactly what this drawer told them to click.
           onRecalculate={isReleased ? undefined : () => { void handleRecalculate() }}
-          notifySuccess={toasts.success}
-          notifyError={toasts.error}
+          notifySuccess={msgs.success}
         />
         )
       })()}
 
       {releaseConfirmOpen && run && releaseSummary && (
         <ConfirmDialog
+          stacked
+          tone={releaseSummary.gapCount > 0 || !isLatestOutlook ? 'danger' : 'primary'}
           title={`Confirm & Release ${run.run_no}`}
           confirmLabel="Confirm & Release"
+          onClose={() => setReleaseConfirmOpen(false)}
           onConfirm={handleConfirmRelease}
-          onCancel={() => setReleaseConfirmOpen(false)}
-          busy={releasing}
-          danger={releaseSummary.gapCount > 0 || !isLatestOutlook}
-        >
-          {/* Task 10 (design §8, "one active released plan"): confirm-release
-              always overwrites the entire active mrp_demands MPS lineage,
-              regardless of which confirmed outlook produced it (T4 dropped
-              the single-confirmed-version invariant, so several outlooks
-              can be confirmed at once). Releasing a non-latest outlook is
-              legitimate (deliberate rollback) so this warns, it does not
-              block — the button below stays enabled either way. */}
-          {!isLatestOutlook && (
-            <p role="alert" className="flex items-start gap-1.5 rounded-md border border-danger-200 bg-danger-50 px-3 py-2 text-danger-800">
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>
-                This MPS was generated from an older outlook
-                {runVersion ? <> (<strong>{runVersion.version_no}</strong> / anchor <strong>{runVersion.source_anchor_month ?? '—'}</strong>)</> : ''},
-                not the latest. Releasing it will overwrite the active MRP plan with that older forecast.
-              </span>
+          failureFallback="Could not release this run — please retry."
+          formatError={(e, fallback) => errorText(e, fallback, isApiError)}
+          message={<div className="space-y-2">
+            {/* Task 10 (design §8, "one active released plan"): confirm-release
+                always overwrites the entire active mrp_demands MPS lineage,
+                regardless of which confirmed outlook produced it (T4 dropped
+                the single-confirmed-version invariant, so several outlooks
+                can be confirmed at once). Releasing a non-latest outlook is
+                legitimate (deliberate rollback) so this warns, it does not
+                block — the button below stays enabled either way. */}
+            {!isLatestOutlook && (
+              <p role="alert" className="flex items-start gap-1.5 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-danger-fg">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>
+                  This MPS was generated from an older outlook
+                  {runVersion ? <> (<strong>{runVersion.version_no}</strong> / anchor <strong>{runVersion.source_anchor_month ?? '—'}</strong>)</> : ''},
+                  not the latest. Releasing it will overwrite the active MRP plan with that older forecast.
+                </span>
+              </p>
+            )}
+            <p>
+              This will release <strong>{releaseSummary.productCount}</strong> product{releaseSummary.productCount === 1 ? '' : 's'} totaling{' '}
+              <strong>{formatQty(releaseSummary.totalQty)} kg</strong> into the MRP requirements table, and{' '}
+              <strong>{releaseSummary.prebuildCount}</strong> line{releaseSummary.prebuildCount === 1 ? '' : 's'} {releaseSummary.prebuildCount === 1 ? 'is' : 'are'} pre-built early.
             </p>
-          )}
-          <p>
-            This will release <strong>{releaseSummary.productCount}</strong> product{releaseSummary.productCount === 1 ? '' : 's'} totaling{' '}
-            <strong>{formatQty(releaseSummary.totalQty)} kg</strong> into the MRP requirements table, and{' '}
-            <strong>{releaseSummary.prebuildCount}</strong> line{releaseSummary.prebuildCount === 1 ? '' : 's'} {releaseSummary.prebuildCount === 1 ? 'is' : 'are'} pre-built early.
-          </p>
-          <p>This run becomes immutable once released — no further locking, adjusting, or recalculating.</p>
-          {releaseSummary.gapCount > 0 && (
-            <p className="flex items-start gap-1.5 rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-warning-800">
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>
-                <strong>{releaseSummary.gapCount}</strong> line{releaseSummary.gapCount === 1 ? '' : 's'} {releaseSummary.gapCount === 1 ? 'has' : 'have'} an unresolved capacity gap and will be
-                left out of this release entirely — that demand will not be planned this cycle.
-              </span>
-            </p>
-          )}
-        </ConfirmDialog>
+            <p>This run becomes immutable once released — no further locking, adjusting, or recalculating.</p>
+            {releaseSummary.gapCount > 0 && (
+              <p className="flex items-start gap-1.5 rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-warning-fg">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>
+                  <strong>{releaseSummary.gapCount}</strong> line{releaseSummary.gapCount === 1 ? '' : 's'} {releaseSummary.gapCount === 1 ? 'has' : 'have'} an unresolved capacity gap and will be
+                  left out of this release entirely — that demand will not be planned this cycle.
+                </span>
+              </p>
+            )}
+          </div>}
+        />
       )}
 
-      <ToastStack toasts={toasts.toasts} onDismiss={toasts.dismiss} />
     </div>
   )
 }

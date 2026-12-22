@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button } from '@uniops/shell'
+import { Button, Segmented, Select, Badge, type BadgeTone, EmptyState } from '@uniops/shell'
 import {
   CheckCircle2, Clock, AlertTriangle, ArrowRight,
-  Inbox, Receipt, RotateCcw, Banknote, RefreshCw,
+  Inbox, Receipt, RotateCcw, Banknote, RefreshCw, ChevronDown, ChevronRight,
 } from 'lucide-react'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { api } from '@/lib/api'
@@ -41,7 +41,7 @@ const TASK_META: Record<string, {
   icon: React.ReactNode
   border: string
   bg: string
-  badge: string
+  tone: BadgeTone
   text: string
 }> = {
   approve_expense: {
@@ -49,32 +49,32 @@ const TASK_META: Record<string, {
     icon: <Receipt className="h-4 w-4" />,
     border: 'border-primary-200',
     bg: 'bg-primary-50',
-    badge: 'bg-primary-100 text-primary-700',
+    tone: 'accent',
     text: 'text-primary-700',
   },
   revise_expense: {
     label: 'Revise Expense',
     icon: <RotateCcw className="h-4 w-4" />,
-    border: 'border-warning-200',
-    bg: 'bg-warning-50',
-    badge: 'bg-warning-100 text-warning-700',
-    text: 'text-warning-700',
+    border: 'border-warning-line',
+    bg: 'bg-warning-soft',
+    tone: 'warning',
+    text: 'text-warning-fg',
   },
   pay_expense: {
     label: 'Record Payment',
     icon: <Banknote className="h-4 w-4" />,
-    border: 'border-info-200',
-    bg: 'bg-info-50',
-    badge: 'bg-info-100 text-info-700',
-    text: 'text-info-700',
+    border: 'border-info-line',
+    bg: 'bg-info-soft',
+    tone: 'blue',
+    text: 'text-info-fg',
   },
   submitted_expense: {
     label: 'In Review',
     icon: <Clock className="h-4 w-4" />,
-    border: 'border-neutral-200',
-    bg: 'bg-white',
-    badge: 'bg-neutral-100 text-neutral-600',
-    text: 'text-neutral-600',
+    border: 'border-line',
+    bg: 'bg-surface',
+    tone: 'neutral',
+    text: 'text-fg-secondary',
   },
 }
 
@@ -133,7 +133,7 @@ function TaskCard({ task }: { task: OaTaskItem }) {
   return (
     <div
       className={cn(
-        'rounded-xl border p-4 transition-shadow hover:shadow-[0_2px_8px_rgba(8,94,94,0.08)] cursor-pointer',
+        'rounded-xl border p-4 transition-shadow hover:shadow-sm cursor-pointer',
         meta.border, meta.bg,
       )}
       onClick={() => navigate(href)}
@@ -142,23 +142,20 @@ function TaskCard({ task }: { task: OaTaskItem }) {
         <div className="flex-1 min-w-0">
           {/* Type badge + doc type chip */}
           <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-            <span className={cn(
-              'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold',
-              meta.badge,
-            )}>
+            <Badge variant={meta.tone}>
               {meta.icon}
               {meta.label}
-            </span>
-            <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-500">
+            </Badge>
+            <Badge>
               {DOC_TYPE_LABELS[task.doc_type] ?? task.doc_type.toUpperCase()}
-            </span>
+            </Badge>
           </div>
 
           {/* Doc number + submitter + amount */}
-          <p className="text-sm font-semibold text-neutral-900 font-mono">
+          <p className="text-sm font-semibold text-fg font-mono">
             {task.doc_number}
           </p>
-          <p className="mt-0.5 text-sm text-neutral-500 truncate">
+          <p className="mt-0.5 text-sm text-fg-muted truncate">
             {task.submitter_name}
             {task.title && task.title !== task.submitter_name
               ? ` · ${task.title}`
@@ -166,20 +163,13 @@ function TaskCard({ task }: { task: OaTaskItem }) {
           </p>
 
           {/* Meta row */}
-          <div className="mt-1.5 flex items-center gap-3 text-xs text-neutral-400 flex-wrap">
-            <span className="font-medium text-neutral-700">
+          <div className="mt-1.5 flex items-center gap-3 text-xs text-fg-muted flex-wrap">
+            <span className="font-medium text-fg-secondary">
               {formatAmount(task.amount, task.currency)}
             </span>
-            <span className={cn(
-              'rounded-full px-1.5 py-0.5 text-[11px] font-medium',
-              task.status === STATUS.RETURNED
-                ? 'bg-warning-100 text-warning-700'
-                : task.status === STATUS.APPROVED
-                ? 'bg-success-100 text-success-700'
-                : 'bg-neutral-100 text-neutral-600',
-            )}>
+            <Badge size="sm" variant={task.status === STATUS.RETURNED ? 'warning' : task.status === STATUS.APPROVED ? 'success' : 'neutral'}>
               {STATUS_LABELS[task.status] ?? task.status}
-            </span>
+            </Badge>
             {task.submitted_at && (
               <span className="flex items-center gap-1">
                 <Clock className="h-3 w-3" />
@@ -189,13 +179,13 @@ function TaskCard({ task }: { task: OaTaskItem }) {
           </div>
         </div>
 
-        <button
-          className="shrink-0 rounded-lg p-1.5 text-neutral-400 hover:bg-white/80 hover:text-primary-600 transition-colors"
+        <Button variant="subtle" size="icon-sm"
+          className="shrink-0"
           aria-label="Open document"
           onClick={(e) => { e.stopPropagation(); navigate(href) }}
         >
           <ArrowRight className="h-4 w-4" />
-        </button>
+        </Button>
       </div>
     </div>
   )
@@ -203,20 +193,10 @@ function TaskCard({ task }: { task: OaTaskItem }) {
 
 // ── Empty state ───────────────────────────────────────────────────────────────
 
-function EmptyState({ tab }: { tab: Tab }) {
-  const messages: Record<Tab, { heading: string; sub: string }> = {
-    all: { heading: 'All caught up', sub: 'No pending OA items.' },
-    action: { heading: 'Nothing needs your action', sub: 'No approvals, revisions, or payments pending.' },
-    mine: { heading: 'No submissions in progress', sub: 'Your submitted items will appear here.' },
-  }
-  const { heading, sub } = messages[tab]
-  return (
-    <div className="flex flex-col items-center justify-center py-16 text-center">
-      <Inbox className="h-10 w-10 text-neutral-300 mb-3" />
-      <p className="text-base font-medium text-neutral-500">{heading}</p>
-      <p className="mt-1 text-sm text-neutral-400">{sub}</p>
-    </div>
-  )
+const EMPTY_MESSAGES: Record<Tab, { title: string; description: string }> = {
+  all: { title: 'All caught up', description: 'No pending OA items.' },
+  action: { title: 'Nothing needs your action', description: 'No approvals, revisions, or payments pending.' },
+  mine: { title: 'No submissions in progress', description: 'Your submitted items will appear here.' },
 }
 
 // ── Page ──────────────────────────────────────────────────────────────────────
@@ -224,6 +204,14 @@ function EmptyState({ tab }: { tab: Tab }) {
 export default function TaskListPage() {
   const [tab, setTab] = useState<Tab>('all')
   const [docTypeFilter, setDocTypeFilter] = useState('all')
+  // Group headers collapse, as in the EPMS Task Inbox (EPMS.md: "group headers
+  // collapse"). Keys of the collapsed groups; all open by default.
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+  const toggleGroup = (key: string) => setCollapsed((s) => {
+    const next = new Set(s)
+    if (next.has(key)) next.delete(key); else next.add(key)
+    return next
+  })
 
   const { data, isLoading } = useQuery<OaTaskListResponse>({
     queryKey: ['oa-tasks'],
@@ -280,8 +268,8 @@ export default function TaskListPage() {
       {/* Header */}
       <div className="mb-6 flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Task Inbox</h1>
-          <p className="mt-1 text-sm text-neutral-500">All pending OA actions</p>
+          <h1 className="text-2xl font-semibold text-fg">Task Inbox</h1>
+          <p className="mt-1 text-sm text-fg-muted">All pending OA actions</p>
         </div>
         <Button
           variant="ghost"
@@ -289,7 +277,7 @@ export default function TaskListPage() {
           onClick={refresh}
           disabled={refreshing}
           aria-label="Refresh task list"
-          className="shrink-0 gap-1.5 text-neutral-500"
+          className="shrink-0 gap-1.5 text-fg-muted"
         >
           <RefreshCw className={cn('h-4 w-4', refreshing && 'animate-spin')} />
           Refresh
@@ -301,100 +289,108 @@ export default function TaskListPage() {
         <div className="rounded-xl border border-primary-200 bg-primary-50 px-4 py-3">
           <div className="flex items-center gap-1.5 mb-1">
             <CheckCircle2 className="h-4 w-4 text-primary-600" />
-            <p className="text-xs font-semibold uppercase tracking-wide text-primary-600">Approve</p>
+            <p className="text-xs font-semibold text-primary-600">Approve</p>
           </div>
-          <p className="text-2xl font-bold text-primary-700">{approveCount}</p>
+          <p className="text-2xl font-semibold text-primary-700">{approveCount}</p>
           <p className="text-xs text-primary-500 mt-0.5">pending approval</p>
         </div>
 
-        <div className="rounded-xl border border-warning-200 bg-warning-50 px-4 py-3">
+        <div className="rounded-xl border border-warning-line bg-warning-soft px-4 py-3">
           <div className="flex items-center gap-1.5 mb-1">
-            <AlertTriangle className="h-4 w-4 text-warning-600" />
-            <p className="text-xs font-semibold uppercase tracking-wide text-warning-600">Revise</p>
+            <AlertTriangle className="h-4 w-4 text-warning-fg" />
+            <p className="text-xs font-semibold text-warning-fg">Revise</p>
           </div>
-          <p className="text-2xl font-bold text-warning-700">{reviseCount}</p>
-          <p className="text-xs text-warning-500 mt-0.5">returned to you</p>
+          <p className="text-2xl font-semibold text-warning-fg">{reviseCount}</p>
+          <p className="text-xs text-warning-fg mt-0.5">returned to you</p>
         </div>
 
-        <div className="rounded-xl border border-info-200 bg-info-50 px-4 py-3">
+        <div className="rounded-xl border border-info-line bg-info-soft px-4 py-3">
           <div className="flex items-center gap-1.5 mb-1">
-            <Banknote className="h-4 w-4 text-info-600" />
-            <p className="text-xs font-semibold uppercase tracking-wide text-info-600">Pay</p>
+            <Banknote className="h-4 w-4 text-info-fg" />
+            <p className="text-xs font-semibold text-info-fg">Pay</p>
           </div>
-          <p className="text-2xl font-bold text-info-700">{payCount}</p>
-          <p className="text-xs text-info-500 mt-0.5">awaiting payment</p>
+          <p className="text-2xl font-semibold text-info-fg">{payCount}</p>
+          <p className="text-xs text-info-fg mt-0.5">awaiting payment</p>
         </div>
       </div>
 
       {/* Filters */}
       <div className="mb-4 flex items-center justify-between gap-3 flex-wrap">
         {/* Tab strip */}
-        <div className="flex items-center gap-1 rounded-lg bg-neutral-100 p-1">
-          {TABS.map(t => (
-            <button
-              key={t.value}
-              onClick={() => setTab(t.value)}
-              className={cn(
-                'rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
-                tab === t.value
-                  ? 'bg-white text-neutral-900 shadow-sm'
-                  : 'text-neutral-500 hover:text-neutral-700',
-              )}
-            >
-              {t.label}
+        <Segmented<Tab>
+          size="md"
+          items={TABS.map(t => ({
+            key: t.value,
+            label: <>{t.label}
               {t.value === 'action' && actionCount > 0 && (
-                <span className="ml-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary-600 px-1 text-[10px] font-bold text-white">
+                <span className="ml-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-fill px-1 text-2xs font-semibold text-fg-on-accent-fill">
                   {actionCount}
                 </span>
               )}
               {t.value === 'mine' && mineCount > 0 && (
-                <span className="ml-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-neutral-400 px-1 text-[10px] font-bold text-white">
+                <span className="ml-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-fg-muted px-1 text-2xs font-semibold text-fg-on-accent">
                   {mineCount}
                 </span>
               )}
-            </button>
-          ))}
-        </div>
+            </>,
+          }))}
+          value={tab}
+          onChange={setTab}
+        />
 
         {/* Doc type filter */}
-        <select
+        <Select selectSize="sm"
           value={docTypeFilter}
           onChange={e => setDocTypeFilter(e.target.value)}
-          className="h-9 rounded-lg border border-neutral-200 bg-white px-3 text-sm text-neutral-700 focus:outline-none focus:ring-2 focus:ring-primary-500/30"
+         
         >
           <option value="all">All Types</option>
           {Object.entries(DOC_TYPE_LABELS).map(([k, v]) => (
             <option key={k} value={k}>{v}</option>
           ))}
-        </select>
+        </Select>
       </div>
 
       {/* List (grouped by task type) */}
       {isLoading ? (
         <div className="space-y-3">
           {[1, 2, 3].map(i => (
-            <div key={i} className="h-24 animate-pulse rounded-xl bg-neutral-100" />
+            <div key={i} className="h-24 animate-pulse rounded-xl bg-surface-sunken" />
           ))}
         </div>
       ) : filtered.length === 0 ? (
-        <EmptyState tab={tab} />
+        <EmptyState icon={<Inbox />} {...EMPTY_MESSAGES[tab]} />
       ) : (
         <div className="flex flex-col gap-6">
-          {groups.map(group => (
+          {groups.map(group => {
+            const isCollapsed = collapsed.has(group.key)
+            return (
             <section key={group.key}>
-              <div className="mb-2 flex items-center gap-2">
-                <h3 className="text-sm font-semibold text-neutral-700">{group.label}</h3>
-                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-neutral-100 px-1.5 text-[11px] font-semibold text-neutral-500">
+              <Button
+                variant="subtle"
+                size="sm"
+                onClick={() => toggleGroup(group.key)}
+                aria-expanded={!isCollapsed}
+                className="-ml-2 mb-2 gap-2 px-2"
+              >
+                {isCollapsed
+                  ? <ChevronRight className="h-4 w-4 text-fg-muted" />
+                  : <ChevronDown className="h-4 w-4 text-fg-muted" />}
+                <h3 className="text-sm font-semibold text-fg-secondary">{group.label}</h3>
+                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-surface-sunken px-1.5 text-2xs font-semibold text-fg-muted">
                   {group.items.length}
                 </span>
-              </div>
-              <div className="flex flex-col gap-3">
-                {group.items.map(task => (
-                  <TaskCard key={task.id} task={task} />
-                ))}
-              </div>
+              </Button>
+              {!isCollapsed && (
+                <div className="flex flex-col gap-3">
+                  {group.items.map(task => (
+                    <TaskCard key={task.id} task={task} />
+                  ))}
+                </div>
+              )}
             </section>
-          ))}
+            )
+          })}
         </div>
       )}
     </div>

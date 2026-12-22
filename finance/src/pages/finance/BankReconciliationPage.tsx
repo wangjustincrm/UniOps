@@ -26,20 +26,17 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  AlertTriangle, CheckCircle2, Download, FileText, History, Landmark, Link2, Loader2,
-  Paperclip,
+  AlertTriangle, CheckCircle2, Download, FileText, History, Landmark, Link2, Paperclip,
   Lock, LockOpen, Sparkles, Undo2, Upload,
 } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
 import {
   financeApi, financeDownload, financeUpload, financeUploadMany,
 } from '@/lib/api'
-import { cn, formatDate, formatDateTime } from '@/lib/utils'
+import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
-const inputCls = 'h-9 rounded-lg border border-neutral-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600'
-const primaryBtn = 'flex items-center gap-1.5 rounded-lg bg-[#085E5E] px-3 py-2 text-sm font-medium text-white hover:bg-[#064A4A] disabled:opacity-50'
-const secondaryBtn = 'flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-50'
+import { ActionMessage, Button, Checkbox, ChoiceCard, FileInput, Input, Select, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, Card, ClampText, TableScroll, LoadingState, Spinner, Stat } from '@uniops/shell'
 
 interface Account {
   id: string; name: string; bank_name: string; account_masked: string | null
@@ -86,7 +83,7 @@ interface MatchGroup {
 /** A row of `GET /bank-recon/{account}/reconciliations` — the history the backend
  *  has always served and nothing ever asked for. */
 interface PeriodRow {
-  id: string; period_start: string; period_end: string; status: string
+  id: string; period_start: string; period_end: string; status: string; currency: string
   difference: string; statement_closing: string | null; book_closing: string | null
   finalized_at: string | null; has_report: boolean
 }
@@ -139,10 +136,17 @@ const METHOD_TRUST: Record<string, 'evidence' | 'amounts' | 'manual'> = {
   bank_rollup: 'amounts',
   manual: 'manual',
 }
-const TRUST_CHIP: Record<string, string> = {
-  evidence: 'border-green-300 bg-green-50 text-green-800',
-  amounts: 'border-amber-300 bg-amber-50 text-amber-800',
-  manual: 'border-sky-300 bg-sky-50 text-sky-800',
+const TRUST_CHIP: Record<string, BadgeTone> = {
+  evidence: 'success',
+  amounts: 'warning',
+  manual: 'blue',
+}
+/** The same three trust levels as a tint for the matched-group cards (a card,
+ *  not a badge — so colour classes, kept as they were before the Badge move). */
+const TRUST_CARD: Record<string, string> = {
+  evidence: 'border-success-line bg-success-soft text-success-fg',
+  amounts: 'border-warning-line bg-warning-soft text-warning-fg',
+  manual: 'border-info-line bg-info-soft text-info-fg',
 }
 const TRUST_WORD: Record<string, string> = {
   evidence: 'backed by a document',
@@ -161,23 +165,24 @@ const METHOD_LABEL: Record<string, string> = {
   manual: 'Matched by hand',
 }
 
-const KIND_TONE: Record<string, string> = {
-  ap: 'bg-neutral-100 text-neutral-600',
-  bank_transfer: 'bg-blue-50 text-blue-700',
-  payroll: 'bg-purple-50 text-purple-700',
-  credit_card: 'bg-amber-50 text-amber-700',
-  other_payable: 'bg-neutral-100 text-neutral-600',
-  bank_fee: 'bg-neutral-100 text-neutral-500',
-  mixed: 'bg-amber-50 text-amber-700',
+// bank_fee is the lighter of two greys (ap / other_payable) → outline
+const KIND_TONE: Record<string, BadgeTone> = {
+  ap: 'neutral',
+  bank_transfer: 'blue',
+  payroll: 'cat4',
+  credit_card: 'warning',
+  other_payable: 'neutral',
+  bank_fee: 'outline',
+  mixed: 'warning',
 }
 
 // The ledger rows get `contra_label` from the server; the candidates endpoint
 // returns only the kind, so the same words live here rather than being invented
 // per call site. Mirrors bank_book.KIND_LABELS.
-const DOC_TONE: Record<string, string> = {
-  statement: 'bg-blue-50 text-blue-700',
-  advice: 'bg-green-50 text-green-700',
-  report: 'bg-[#E4EFEC] text-[#085E5E]',
+const DOC_TONE: Record<string, BadgeTone> = {
+  statement: 'blue',
+  advice: 'success',
+  report: 'accent',
 }
 
 const KIND_LABEL_UI: Record<string, string> = {
@@ -193,9 +198,10 @@ const KIND_LABEL_UI: Record<string, string> = {
   unknown: '—',
 }
 
-function money(v: string | number | null | undefined): string {
+// "CA$1,234.00": the currency before the number (ISS-0307).
+function money(v: string | number | null | undefined, ccy?: string | null): string {
   if (v === null || v === undefined || v === '') return '—'
-  return Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return formatAmount(Number(v), ccy || 'CAD')
 }
 
 /** Dates arrive as plain YYYY-MM-DD. Never through `new Date()` — that reads
@@ -204,26 +210,10 @@ function shortDate(iso: string): string {
   return formatDate(iso)
 }
 
-function Pill({ children, tone }: { children: React.ReactNode; tone?: string }) {
-  return (
-    <span className={cn('whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium',
-      tone ?? 'bg-neutral-100 text-neutral-600')}>{children}</span>
-  )
+function Pill({ children, tone }: { children: React.ReactNode; tone?: BadgeTone }) {
+  return <Badge size="sm" variant={tone ?? 'neutral'}>{children}</Badge>
 }
 
-function Stat({ label, value, tone, hint }: {
-  label: string; value: string; tone?: 'pos' | 'neg' | 'warn'; hint?: string
-}) {
-  return (
-    <div className="rounded-lg border border-neutral-200 bg-white px-3 py-2">
-      <div className="text-[11px] uppercase tracking-wide text-neutral-500">{label}</div>
-      <div className={cn('font-mono text-sm font-semibold tabular-nums',
-        tone === 'neg' && 'text-red-600', tone === 'pos' && 'text-green-700',
-        tone === 'warn' && 'text-amber-600')}>{value}</div>
-      {hint && <div className="mt-0.5 text-[11px] text-neutral-400">{hint}</div>}
-    </div>
-  )
-}
 
 export default function BankReconciliationPage() {
   const { user } = useAuthStore()
@@ -243,7 +233,6 @@ export default function BankReconciliationPage() {
 
   const flash = (kind: 'ok' | 'err', text: string) => {
     setBanner({ kind, text })
-    if (kind === 'ok') setTimeout(() => setBanner(null), 6000)
   }
 
   // finance.bank.reconcile in Access Control — not the chart-of-accounts key it used to borrow.
@@ -306,7 +295,7 @@ export default function BankReconciliationPage() {
       // because a group hangs off it — so the person has to hear about it.
       const stale = r.stale_matched ?? []
       if (stale.length) {
-        flash('err', `${head} ${stale.length} matched line(s) from the previous read are not on this statement any more — unmatch and review: ${stale.map((t) => `${formatDate(t.date)} ${money(t.amount)} ${t.description}`).join('; ')}`)
+        flash('err', `${head} ${stale.length} matched line(s) from the previous read are not on this statement any more — unmatch and review: ${stale.map((t) => `${formatDate(t.date)} ${money(t.amount, period?.currency)} ${t.description}`).join('; ')}`)
       } else if (!r.verified) {
         flash('err', `${head} It does NOT tie to its own printed totals, so it cannot be reconciled yet — ${r.verify_errors.join(' ')}`)
       } else {
@@ -487,22 +476,18 @@ export default function BankReconciliationPage() {
     >
       <div className="mx-auto max-w-[1600px]">
         {banner && (
-          <div className={cn('mb-3 flex items-start gap-2 rounded-md px-3 py-2 text-sm',
-            banner.kind === 'err' ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700')}>
-            {banner.kind === 'err' ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              : <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />}
-            <span>{banner.text}</span>
-            <button onClick={() => setBanner(null)} className="ml-auto text-xs underline">dismiss</button>
-          </div>
+          <ActionMessage tone={banner.kind === 'err' ? 'error' : 'success'} onDismiss={() => setBanner(null)} className="mb-3">
+            {banner.text}
+          </ActionMessage>
         )}
 
         {/* ── account + period ─────────────────────────────────────────── */}
         <div className="mb-4 flex flex-wrap items-end gap-3">
           <div>
-            <label className="mb-1 block text-[11px] uppercase tracking-wide text-neutral-500">Bank account</label>
+            <label className="mb-1 block text-2xs text-fg-muted">Bank account</label>
             <div className="flex items-center gap-2">
-              <Landmark className="h-4 w-4 text-neutral-400" />
-              <select value={accountId} className={cn(inputCls, 'w-72')}
+              <Landmark className="h-4 w-4 text-fg-muted" />
+              <Select value={accountId} className="w-72"
                       onChange={(e) => { setAccountId(e.target.value); setReconId(''); clearPicks() }}>
                 <option value="">Select an account…</option>
                 {accounts.map((a) => (
@@ -511,27 +496,25 @@ export default function BankReconciliationPage() {
                     {a.nc_bank_account_code ? '' : '  (not linked to NC)'}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
           </div>
           <div>
-            <label className="mb-1 block text-[11px] uppercase tracking-wide text-neutral-500">Period</label>
+            <label className="mb-1 block text-2xs text-fg-muted">Period</label>
             <div className="flex items-center gap-2">
-              <input type="date" value={periodStart} onChange={(e) => setPeriodStart(e.target.value)}
-                     className={cn(inputCls, 'w-40')} />
-              <span className="text-neutral-400">to</span>
-              <input type="date" value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)}
-                     className={cn(inputCls, 'w-40')} />
+              <Input type="date" value={periodStart} onChange={(e) => setPeriodStart(e.target.value)}
+                     className="w-40" />
+              <span className="text-fg-muted">to</span>
+              <Input type="date" value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)}
+                     className="w-40" />
             </div>
           </div>
-          <button onClick={() => openPeriod.mutate()}
-                  disabled={!accountId || !periodStart || !periodEnd || openPeriod.isPending}
-                  className={primaryBtn}>
-            {openPeriod.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          <Button size="md" onClick={() => openPeriod.mutate()}
+                  disabled={!accountId || !periodStart || !periodEnd || openPeriod.isPending} loading={openPeriod.isPending}>
             Open period
-          </button>
+          </Button>
           <Link to="/finance/bank/csv-import"
-                className="ml-auto text-xs text-neutral-500 underline hover:text-neutral-700">
+                className="ml-auto text-xs text-fg-muted underline hover:text-fg-secondary">
             Import a statement as CSV instead →
           </Link>
         </div>
@@ -541,57 +524,57 @@ export default function BankReconciliationPage() {
             its id. The reconciliations a period produces ARE the audit record —
             each keeps its own frozen snapshot and PDF — so they need a way in. */}
         {accountId && history.length > 0 && (
-          <div className="mb-4 rounded-lg border border-neutral-200 bg-white">
-            <div className="flex items-center gap-2 border-b border-neutral-100 px-3 py-2">
-              <History className="h-4 w-4 text-neutral-400" />
-              <span className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+          <Card inset className="mb-4">
+            <div className="flex items-center gap-2 border-b border-line-subtle px-3 py-2">
+              <History className="h-4 w-4 text-fg-muted" />
+              <span className="text-xs font-semibold text-fg-muted">
                 Periods for this account ({history.length})
               </span>
             </div>
-            <div className="max-h-60 overflow-y-auto">
-              <table className="w-full text-sm">
-                <tbody>
+            <TableScroll bare maxHeight="max-h-60">
+              <Table density="compact" fit>
+                <TBody>
                   {history.map((h, i) => (
-                    <tr key={h.id}
+                    <Tr key={h.id}
                         onClick={() => { setReconId(h.id); setFindings([]); clearPicks() }}
-                        className={cn('cursor-pointer border-t border-neutral-100 hover:bg-neutral-50',
-                          i % 2 && 'bg-neutral-50/40',
-                          h.id === reconId && 'bg-[#E4EFEC]')}>
-                      <td className="w-56 px-3 py-2 font-mono text-sm">
+                        className={cn('cursor-pointer border-t border-line-subtle hover:bg-surface-subtle',
+                          i % 2 && 'bg-surface-subtle/40',
+                          h.id === reconId && 'bg-accent-soft')}>
+                      <Td className="w-56 whitespace-nowrap font-mono text-sm">
                         {formatDate(h.period_start)} → {formatDate(h.period_end)}
-                      </td>
-                      <td className="w-28 px-3 py-2">
+                      </Td>
+                      <Td className="w-28">
                         {h.status === 'finalized'
-                          ? <Pill tone="bg-green-50 text-green-700">signed off</Pill>
-                          : <Pill tone="bg-amber-50 text-amber-700">open</Pill>}
-                      </td>
-                      <td className="w-36 px-3 py-2 text-right font-mono text-sm tabular-nums">
+                          ? <Pill tone="success">signed off</Pill>
+                          : <Pill tone="warning">open</Pill>}
+                      </Td>
+                      <Td align="right" className="w-36 font-mono text-sm tabular-nums">
                         {/* The number that decides whether it could be signed off */}
-                        <span className={Number(h.difference) === 0 ? 'text-neutral-400' : 'text-red-600'}>
-                          {money(h.difference)}
+                        <span className={Number(h.difference) === 0 ? 'text-fg-muted' : 'text-danger-fg'}>
+                          {money(h.difference, h.currency)}
                         </span>
-                      </td>
-                      <td className="px-3 py-2 text-sm text-neutral-500">
+                      </Td>
+                      <Td className="text-sm text-fg-muted">
                         {h.finalized_at
                           ? `signed off ${formatDate(h.finalized_at)}`
                           : 'not signed off'}
-                      </td>
-                      <td className="w-32 px-3 py-2 text-right">
+                      </Td>
+                      <Td align="right" className="w-32 ">
                         {h.has_report && (
-                          <span className="text-sm text-neutral-400">report kept</span>
+                          <span className="text-sm text-fg-muted">report kept</span>
                         )}
-                      </td>
-                    </tr>
+                      </Td>
+                    </Tr>
                   ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+                </TBody>
+              </Table>
+            </TableScroll>
+          </Card>
         )}
 
 
         {account && !account.nc_bank_account_code && (
-          <div className="mb-4 flex items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          <div className="mb-4 flex items-start gap-2 rounded-md bg-warning-soft px-3 py-2 text-sm text-warning-fg">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
               This account is not linked to an NC bank account, so it has no ledger
@@ -603,32 +586,32 @@ export default function BankReconciliationPage() {
         )}
 
         {!reconId ? (
-          <div className="rounded-lg border border-dashed border-neutral-300 p-10 text-center text-sm text-neutral-500">
+          <div className="rounded-lg border border-dashed border-line-strong p-10 text-center text-sm text-fg-muted">
             Pick an account and a period, then Open period.
           </div>
         ) : periodLoading && !period ? (
-          <div className="p-10 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin text-neutral-400" /></div>
+          <LoadingState className="py-10" />
         ) : !period ? null : (
           <>
             {/* ── the numbers ───────────────────────────────────────────── */}
             <div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-6">
-              <Stat label="Statement opening" value={money(s?.statement_opening)} />
-              <Stat label="Statement closing" value={money(s?.statement_closing)}
+              <Stat size="sm" label="Statement opening" value={money(s?.statement_opening, periodCcy)} />
+              <Stat size="sm" label="Statement closing" value={money(s?.statement_closing, periodCcy)}
                     hint={s?.statement_verified ? 'verified' : 'not verified'}
-                    tone={s?.statement_verified ? undefined : 'warn'} />
-              <Stat label="Ledger opening" value={money(s?.book_opening)}
+                    tone={s?.statement_verified ? undefined : 'warning'} />
+              <Stat size="sm" label="Ledger opening" value={money(s?.book_opening, periodCcy)}
                     hint={foreignCcy ? `${foreignCcy} · NC original currency` : undefined} />
-              <Stat label="Ledger closing" value={money(s?.book_closing)}
+              <Stat size="sm" label="Ledger closing" value={money(s?.book_closing, periodCcy)}
                     hint={foreignCcy ? `${foreignCcy} · NC original currency` : undefined} />
-              <Stat label="Cleared"
+              <Stat size="sm" label="Cleared"
                     value={`${(s?.cleared_debit_count ?? 0) + (s?.cleared_credit_count ?? 0)} lines`}
-                    hint={`${money(s?.cleared_debit_total)} out · ${money(s?.cleared_credit_total)} in`} />
+                    hint={`${money(s?.cleared_debit_total, periodCcy)} out · ${money(s?.cleared_credit_total, periodCcy)} in`} />
               {/* 0.00 against a statement that does not tie to its own totals is
                   not "reconciled" — ICBC July read the USD opening and the CAD
                   closing and still landed on 0.00 here. Sign off refuses it; the
                   card must not say the opposite. */}
-              <Stat label="Difference" value={money(s?.difference)}
-                    tone={!s?.statement_verified ? 'warn' : Number(s?.difference ?? 0) === 0 ? 'pos' : 'neg'}
+              <Stat size="sm" label="Difference" value={money(s?.difference, periodCcy)}
+                    tone={!s?.statement_verified ? 'warning' : Number(s?.difference ?? 0) === 0 ? 'good' : 'bad'}
                     hint={s?.statement_closing == null ? 'no statement imported yet'
                       : !s?.statement_verified ? 'statement not verified — re-import it'
                       : Number(s?.difference ?? 0) === 0 ? 'reconciled' : 'must be 0.00 to sign off'} />
@@ -641,23 +624,23 @@ export default function BankReconciliationPage() {
                 something was unmatched. */}
             {Number(s?.difference ?? 0) !== 0 && (
               <div className="mb-3 flex flex-wrap items-center gap-x-6 gap-y-1 rounded-lg border
-                              border-neutral-200 bg-neutral-50/70 px-3 py-2 text-xs">
-                <span className="font-medium text-neutral-500">Where the difference is</span>
+                              border-line bg-surface-subtle/70 px-3 py-2 text-xs">
+                <span className="font-medium text-fg-muted">Where the difference is</span>
                 <span className="flex items-center gap-1.5">
-                  <span className="text-neutral-500">Carried in (before this period)</span>
+                  <span className="text-fg-muted">Carried in (before this period)</span>
                   <span className={cn('font-mono tabular-nums',
-                    Number(s?.opening_difference ?? 0) === 0 ? 'text-neutral-400' : 'text-red-600')}>
-                    {money(s?.opening_difference)}
+                    Number(s?.opening_difference ?? 0) === 0 ? 'text-fg-muted' : 'text-danger-fg')}>
+                    {money(s?.opening_difference, periodCcy)}
                   </span>
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <span className="text-neutral-500">This period&rsquo;s movements</span>
+                  <span className="text-fg-muted">This period&rsquo;s movements</span>
                   <span className={cn('font-mono tabular-nums',
-                    Number(s?.movement_difference ?? 0) === 0 ? 'text-neutral-400' : 'text-red-600')}>
-                    {money(s?.movement_difference)}
+                    Number(s?.movement_difference ?? 0) === 0 ? 'text-fg-muted' : 'text-danger-fg')}>
+                    {money(s?.movement_difference, periodCcy)}
                   </span>
                 </span>
-                <span className="text-neutral-500">
+                <span className="text-fg-muted">
                   {Number(s?.movement_difference ?? 0) === 0
                     ? 'Matching inside this period cannot change a carried-in gap — check the opening balance or an earlier period.'
                     : Number(s?.opening_difference ?? 0) === 0
@@ -672,87 +655,75 @@ export default function BankReconciliationPage() {
               {/* Ticked by default, like the Budget and Account Balance pages. The
                   box is the period's own basis (saved on the period), not a view
                   filter: the difference and the signed report follow it too. */}
-              <label className={cn('flex items-center gap-1.5 text-sm text-neutral-700',
+              <label className={cn('flex items-center gap-1.5 text-sm text-fg-secondary',
                                    (!canManage || frozen) && 'opacity-60')}
                      title="Count vouchers NC has not tallied yet on the ledger side. Saved on this period; the sign-off report states it.">
-                <input type="checkbox" checked={period.include_unposted}
+                <Checkbox checked={period.include_unposted}
                        disabled={!canManage || frozen || setBasis.isPending}
                        onChange={(e) => setBasis.mutate(e.target.checked)} />
                 Include unposted vouchers
-                {setBasis.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {setBasis.isPending && <Spinner className="h-3.5 w-3.5 text-current" />}
               </label>
               {canManage && !frozen && (
                 <>
-                  <input ref={stmtInput} type="file" accept="application/pdf" className="hidden"
+                  <FileInput ref={stmtInput} accept="application/pdf" className="hidden"
                          onChange={(e) => {
                            const f = e.target.files?.[0]
                            if (f) importStatement.mutate(f)
                            e.target.value = ''
                          }} />
-                  <button onClick={() => stmtInput.current?.click()} disabled={busy}
-                          className={secondaryBtn}>
-                    {importStatement.isPending ? <Loader2 className="h-4 w-4 animate-spin" />
-                      : <Upload className="h-4 w-4" />}
+                  <Button variant="secondary" size="md" onClick={() => stmtInput.current?.click()} disabled={busy} loading={importStatement.isPending} icon={<Upload className="h-4 w-4" />}>
                     Import statement (PDF)
-                  </button>
+                  </Button>
 
-                  <input ref={adviceInput} type="file" accept="application/pdf" multiple className="hidden"
+                  <FileInput ref={adviceInput} accept="application/pdf" multiple className="hidden"
                          onChange={(e) => {
                            const fs = Array.from(e.target.files ?? [])
                            if (fs.length) importAdvices.mutate(fs)
                            e.target.value = ''
                          }} />
-                  <button onClick={() => adviceInput.current?.click()} disabled={busy}
-                          className={secondaryBtn}>
-                    {importAdvices.isPending ? <Loader2 className="h-4 w-4 animate-spin" />
-                      : <FileText className="h-4 w-4" />}
+                  <Button variant="secondary" size="md" onClick={() => adviceInput.current?.click()} disabled={busy} loading={importAdvices.isPending} icon={<FileText className="h-4 w-4" />}>
                     Import payment files
-                  </button>
+                  </Button>
 
                   {/* "Auto-match", not "Match": the legend below tells people to tick
                       both sides and then match, and with this button also called
                       Match they ticked two lines and never ran the ladder — BOC July
                       sat at 1 manual group while 29 same-amount pairs waited. */}
-                  <button onClick={() => autoMatch.mutate()} disabled={busy} className={primaryBtn}
-                          title="Match everything the rules can prove: payment files, confirmation numbers, and one statement line to one ledger line of the same amount within 5 days">
-                    {autoMatch.isPending ? <Loader2 className="h-4 w-4 animate-spin" />
-                      : <Sparkles className="h-4 w-4" />}
+                  <Button size="md" onClick={() => autoMatch.mutate()} disabled={busy} 
+                          title="Match everything the rules can prove: payment files, confirmation numbers, and one statement line to one ledger line of the same amount within 5 days" loading={autoMatch.isPending} icon={<Sparkles className="h-4 w-4" />}>
                     Auto-match
-                  </button>
+                  </Button>
                 </>
               )}
               <div className="ml-auto flex items-center gap-2">
-                <button onClick={() => setShowDocs((v) => !v)}
-                        className={cn(secondaryBtn, showDocs && 'border-[#085E5E] text-[#085E5E]')}>
+                <Button variant="secondary" size="md" onClick={() => setShowDocs((v) => !v)}
+                        className={cn(showDocs && 'border-primary-700 text-primary-700')}>
                   <Paperclip className="h-4 w-4" />
                   {showDocs ? 'Hide' : 'Attachments'}
-                </button>
-                <button onClick={() => download.mutate('pdf')} disabled={download.isPending}
-                        className={secondaryBtn}>
+                </Button>
+                <Button variant="secondary" size="md" onClick={() => download.mutate('pdf')} disabled={download.isPending}
+                        >
                   <Download className="h-4 w-4" /> Report (PDF)
-                </button>
-                <button onClick={() => download.mutate('xlsx')} disabled={download.isPending}
-                        className={secondaryBtn}>
+                </Button>
+                <Button variant="secondary" size="md" onClick={() => download.mutate('xlsx')} disabled={download.isPending}
+                        >
                   <Download className="h-4 w-4" /> Excel
-                </button>
+                </Button>
                 {canManage && (frozen ? (
-                  <button onClick={() => reopen.mutate()} disabled={busy} className={secondaryBtn}>
-                    {reopen.isPending ? <Loader2 className="h-4 w-4 animate-spin" />
-                      : <LockOpen className="h-4 w-4" />}
+                  <Button variant="secondary" size="md" onClick={() => reopen.mutate()} disabled={busy} loading={reopen.isPending} icon={<LockOpen className="h-4 w-4" />}>
                     Reopen
-                  </button>
+                  </Button>
                 ) : (
-                  <button onClick={() => finalize.mutate()} disabled={busy} className={primaryBtn}>
-                    {finalize.isPending ? <Loader2 className="h-4 w-4 animate-spin" />
-                      : <Lock className="h-4 w-4" />}
+                  <Button size="md" onClick={() => finalize.mutate()} disabled={busy} loading={finalize.isPending} icon={<Lock className="h-4 w-4" />}>
                     Sign off
-                  </button>
+                  </Button>
                 ))}
               </div>
             </div>
 
             {frozen && (
-              <div className="mb-3 flex items-center gap-2 rounded-md bg-neutral-100 px-3 py-2 text-sm text-neutral-600">
+              <div className="mb-3 flex items-center gap-2 rounded-md bg-surface-sunken px-3 py-2 text-sm text-fg-secondary">
                 <Lock className="h-4 w-4" />
                 This period is signed off. The report comes from the snapshot taken at
                 sign-off, so it keeps saying what it said. Reopen to change anything.
@@ -760,15 +731,15 @@ export default function BankReconciliationPage() {
             )}
 
             {findings.length > 0 && (
-              <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
-                <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-amber-800">
+              <div className="mb-3 rounded-lg border border-warning-line bg-warning-soft px-3 py-2">
+                <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-warning-fg">
                   <AlertTriangle className="h-3.5 w-3.5" /> Needs a look ({findings.length})
                 </div>
                 {/* Clickable: a finding names a statement line, and reading it used
                     to leave you to find that line yourself in a 37-row table. If the
                     line is already in a cleared group, focus the group so both sides
                     highlight and the breakdown opens; otherwise just scroll to it. */}
-                <ul className="space-y-1 text-sm text-amber-900">
+                <ul className="space-y-1 text-sm text-warning-fg">
                   {findings.map((f, i) => {
                     const bankId = f.bank_ids[0]
                     const gid = bankId ? groupOfBank[bankId] : undefined
@@ -776,15 +747,15 @@ export default function BankReconciliationPage() {
                     return (
                       <li key={i}>
                         {reachable ? (
-                          <button type="button"
+                          <Button variant="link" type="button"
                                   onClick={() => {
                                     if (gid) setFocusGroup(gid)
                                     else document.getElementById(`bank-${bankId}`)
                                       ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
                                   }}
-                                  className="text-left underline decoration-amber-400 underline-offset-2 hover:decoration-amber-700">
+                                  className="text-left">
                             · {f.message}
-                          </button>
+                          </Button>
                         ) : <>· {f.message}</>}
                       </li>
                     )
@@ -795,27 +766,24 @@ export default function BankReconciliationPage() {
 
             {/* ── the manual-match bar, only while a selection is live ──── */}
             {(pickedBank.size > 0 || pickedBook.size > 0) && !frozen && (
-              <div className="sticky top-2 z-10 mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-[#085E5E]/30 bg-[#F2F8F7] px-3 py-2 text-sm">
-                <span className="font-medium text-neutral-700">
+              <div className="sticky top-2 z-10 mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-primary-700/30 bg-accent-soft/60 px-3 py-2 text-sm">
+                <span className="font-medium text-fg-secondary">
                   {pickedBank.size} statement · {pickedBook.size} ledger
                 </span>
-                <span className="font-mono tabular-nums text-neutral-600">
-                  {money(pickedBankTotal)} vs {money(pickedBookTotal)}
+                <span className="font-mono tabular-nums text-fg-secondary">
+                  {money(pickedBankTotal, periodCcy)} vs {money(pickedBookTotal, periodCcy)}
                 </span>
                 <span className={cn('font-mono text-xs tabular-nums',
-                  picksBalance ? 'text-green-700' : 'text-red-600')}>
+                  picksBalance ? 'text-success-fg' : 'text-danger-fg')}>
                   {picksBalance ? 'balances'
-                    : `off by ${money(pickedBankTotal - pickedBookTotal)}`}
+                    : `off by ${money(pickedBankTotal - pickedBookTotal, periodCcy)}`}
                 </span>
                 <div className="ml-auto flex gap-2">
-                  <button onClick={clearPicks} className={secondaryBtn}>Clear</button>
-                  <button onClick={() => matchByHand.mutate()}
-                          disabled={!picksBalance || matchByHand.isPending || busy}
-                          className={primaryBtn}>
-                    {matchByHand.isPending ? <Loader2 className="h-4 w-4 animate-spin" />
-                      : <Link2 className="h-4 w-4" />}
+                  <Button variant="secondary" size="md" onClick={clearPicks}>Clear</Button>
+                  <Button size="md" onClick={() => matchByHand.mutate()}
+                          disabled={!picksBalance || matchByHand.isPending || busy} loading={matchByHand.isPending} icon={<Link2 className="h-4 w-4" />}>
                     Match these
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -827,126 +795,128 @@ export default function BankReconciliationPage() {
                 set. So it hands the line to a person — and until now handed it over
                 with 74 rows and no help. This is the ranking it already computes. */}
             {soleBankPick && !frozen && (
-              <div className="mb-3 rounded-lg border border-[#085E5E]/30 bg-white">
-                <div className="flex items-center gap-2 border-b border-neutral-100 px-3 py-2 text-xs">
-                  <Link2 className="h-4 w-4 text-neutral-400" />
-                  <span className="font-semibold uppercase tracking-wide text-neutral-500">
+              <Card inset className="mb-3 border-primary-700/30">
+                <div className="flex items-center gap-2 border-b border-line-subtle px-3 py-2 text-xs">
+                  <Link2 className="h-4 w-4 text-fg-muted" />
+                  <span className="font-semibold text-fg-muted">
                     Ledger lines that could make up this statement line
                   </span>
-                  {candidatesLoading && <Loader2 className="h-3.5 w-3.5 animate-spin text-neutral-400" />}
-                  <span className="ml-auto text-neutral-400">
+                  {candidatesLoading && <Spinner className="h-3.5 w-3.5 text-fg-muted" />}
+                  <span className="ml-auto text-fg-muted">
                     tick what belongs — the totals above say when it balances
                   </span>
                 </div>
                 {candidates.length === 0 && !candidatesLoading ? (
-                  <div className="px-3 py-4 text-sm text-neutral-400">
+                  <div className="px-3 py-4 text-sm text-fg-muted">
                     No unclaimed ledger line within the search window. Widen the period,
                     or import the payment file for this batch and run Match again.
                   </div>
                 ) : (
-                  <div className="max-h-56 overflow-y-auto">
-                    <table className="w-full text-sm">
-                      <tbody>
+                  <TableScroll bare maxHeight="max-h-56">
+                    <Table density="compact" fit>
+                      <TBody>
                         {candidates.map((c, i) => (
-                          <tr key={c.jv_line_id}
+                          <Tr key={c.jv_line_id}
                               onClick={() => toggle(pickedBook, c.jv_line_id, setPickedBook)}
-                              className={cn('cursor-pointer border-t border-neutral-100 hover:bg-neutral-50',
-                                i % 2 && 'bg-neutral-50/40',
+                              className={cn('cursor-pointer border-t border-line-subtle hover:bg-surface-subtle',
+                                i % 2 && 'bg-surface-subtle/40',
                                 pickedBook.has(c.jv_line_id)
-                                  && 'bg-[#F2F8F7] ring-1 ring-inset ring-[#085E5E]/30')}>
-                            <td className="w-10 px-2 py-1.5">
-                              <input type="checkbox" readOnly checked={pickedBook.has(c.jv_line_id)}
-                                     className="h-3.5 w-3.5 accent-[#085E5E]" />
-                            </td>
-                            <td className="w-24 whitespace-nowrap px-2 py-1.5 font-mono text-xs text-neutral-500">
+                                  && 'bg-accent-soft/60 ring-1 ring-inset ring-primary-700/30')}>
+                            <Td className="w-10">
+                              <Checkbox readOnly checked={pickedBook.has(c.jv_line_id)}
+                                     className="h-3.5 w-3.5" />
+                            </Td>
+                            <Td className="w-24 whitespace-nowrap font-mono text-xs text-fg-muted">
                               {shortDate(c.voucher_date)}
-                            </td>
-                            <td className={cn('w-28 px-2 py-1.5 text-right font-mono tabular-nums',
-                              Number(c.amount) < 0 ? 'text-red-600' : 'text-green-700')}>
-                              {money(c.amount)}
-                            </td>
-                            <td className="px-2 py-1.5">
-                              <div className="truncate" title={c.summary ?? ''}>{c.summary || '—'}</div>
-                              <div className="font-mono text-[11px] text-neutral-400">{c.jv_number}</div>
-                            </td>
-                            <td className="w-36 px-2 py-1.5">
+                            </Td>
+                            <Td className={cn('w-28 px-2 py-1.5 text-right font-mono tabular-nums',
+                              Number(c.amount) < 0 ? 'text-danger-fg' : 'text-success-fg')}>
+                              {money(c.amount, periodCcy)}
+                            </Td>
+                            <Td>
+                              <ClampText className="min-w-40" title={c.summary ?? ''}>{c.summary || '—'}</ClampText>
+                              <div className="font-mono text-2xs text-fg-muted">{c.jv_number}</div>
+                            </Td>
+                            <Td className="w-36">
                               <Pill tone={KIND_TONE[c.contra_kind]}>
                                 {KIND_LABEL_UI[c.contra_kind] ?? c.contra_kind}
                               </Pill>
-                            </td>
-                            <td className="w-24 px-2 py-1.5 text-right">
+                            </Td>
+                            <Td align="right" className="w-24 ">
                               {/* Named, not just ranked first: "same amount to the cent"
                                   is a different kind of claim from "nearby and plausible". */}
                               {c.exact && (
-                                <span className="rounded bg-green-50 px-1.5 py-0.5 text-[11px] text-green-700">
+                                <Badge variant="success" size="sm">
                                   exact amount
-                                </span>
+                                </Badge>
                               )}
-                            </td>
-                          </tr>
+                            </Td>
+                          </Tr>
                         ))}
-                      </tbody>
-                    </table>
-                  </div>
+                      </TBody>
+                    </Table>
+                  </TableScroll>
                 )}
-              </div>
+              </Card>
             )}
 
             {/* ── every document behind this reconciliation ───────────────── */}
             {showDocs && (
-              <div className="mb-3 rounded-lg border border-neutral-200 bg-white">
-                <div className="flex items-center gap-2 border-b border-neutral-100 px-3 py-2">
-                  <Paperclip className="h-4 w-4 text-neutral-400" />
-                  <span className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+              <Card inset className="mb-3">
+                <div className="flex items-center gap-2 border-b border-line-subtle px-3 py-2">
+                  <Paperclip className="h-4 w-4 text-fg-muted" />
+                  <span className="text-xs font-semibold text-fg-muted">
                     Documents for this period ({docs.length})
                   </span>
                 </div>
                 {docs.length === 0 ? (
-                  <div className="px-3 py-4 text-sm text-neutral-400">
+                  <div className="px-3 py-4 text-sm text-fg-muted">
                     Nothing stored for this period yet — statements and payment files
                     appear here as they are imported, and the report once it is signed off.
                   </div>
                 ) : (
-                  <table className="w-full text-sm">
-                    <tbody>
+                  <TableScroll scroll="x" bare>
+                  <Table density="compact" fit>
+                    <TBody>
                       {docs.map((d, i) => (
-                        <tr key={`${d.kind}-${d.storage_key ?? i}`}
-                            className={cn('border-t border-neutral-100', i % 2 && 'bg-neutral-50/40',
+                        <Tr key={`${d.kind}-${d.storage_key ?? i}`}
+                            className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40',
                               d.superseded && 'opacity-50')}>
-                          <td className="w-40 px-3 py-2">
-                            <Pill tone={DOC_TONE[d.kind] ?? 'bg-neutral-100 text-neutral-600'}>
+                          <Td className="w-40">
+                            <Pill tone={DOC_TONE[d.kind] ?? 'neutral'}>
                               {d.label}
                             </Pill>
-                          </td>
-                          <td className="px-3 py-2">
-                            <div className="truncate" title={d.name}>{d.name}</div>
-                            <div className="text-xs text-neutral-400">{d.detail}</div>
-                          </td>
-                          <td className="w-40 px-3 py-2 text-xs text-neutral-500">
+                          </Td>
+                          <Td>
+                            <ClampText className="min-w-40" title={d.name}>{d.name}</ClampText>
+                            <div className="text-xs text-fg-muted">{d.detail}</div>
+                          </Td>
+                          <Td className="w-40 text-xs text-fg-muted">
                             {d.imported_at ? formatDateTime(d.imported_at) : ''}
                             {/* A superseded statement is kept on purpose — a re-import
                                 replaces what is reconciled against, not the record of
                                 what was once uploaded. */}
                             {d.superseded && <span className="ml-2">superseded</span>}
-                          </td>
-                          <td className="w-28 px-3 py-2 text-right">
+                          </Td>
+                          <Td align="right" pin="end" className={cn('w-28 whitespace-nowrap', i % 2 === 1 && 'bg-surface-subtle')}>
                             {d.storage_key ? (
-                              <button className="text-xs text-[#085E5E] underline"
+                              <Button variant="link" className="text-xs"
                                       onClick={() => downloadDoc(d)}>
                                 Download
-                              </button>
+                              </Button>
                             ) : (
-                              <span className="text-xs text-neutral-400" title="Imported before file retention was in place, or the file server rejected it">
+                              <span className="text-xs text-fg-muted" title="Imported before file retention was in place, or the file server rejected it">
                                 not stored
                               </span>
                             )}
-                          </td>
-                        </tr>
+                          </Td>
+                        </Tr>
                       ))}
-                    </tbody>
-                  </table>
+                    </TBody>
+                  </Table>
+                  </TableScroll>
                 )}
-              </div>
+              </Card>
             )}
 
             {/* ── how to read the two sides ─────────────────────────────── */}
@@ -954,29 +924,29 @@ export default function BankReconciliationPage() {
                 after, and nothing on the page said so. Everything here is a fact
                 about the UI a first-time reader cannot deduce from the data. */}
             <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg
-                            border border-neutral-200 bg-neutral-50/70 px-3 py-2 text-xs text-neutral-600">
-              <span className="font-medium text-neutral-500">How to read this</span>
+                            border border-line bg-surface-subtle/70 px-3 py-2 text-xs text-fg-secondary">
+              <span className="font-medium text-fg-muted">How to read this</span>
               <span className="flex items-center gap-1">
-                <CheckCircle2 className="h-4 w-4 text-green-600" /> matched — click to see its group
+                <CheckCircle2 className="h-4 w-4 text-success-fg" /> matched — click to see its group
               </span>
               <span className="flex items-center gap-1">
-                <input type="checkbox" readOnly className="h-3.5 w-3.5 accent-[#085E5E]" />
+                <Checkbox readOnly className="h-3.5 w-3.5" />
                 not matched — tick both sides, then Match these
               </span>
               <span className="flex items-center gap-1">
-                <span className="inline-block h-3 w-3 rounded-sm bg-[#BFE3DA] ring-1 ring-[#085E5E]" />
+                <span className="inline-block h-3 w-3 rounded-sm bg-primary-100 ring-1 ring-primary-700" />
                 the group you are looking at
               </span>
               <span className="ml-auto flex items-center gap-2">
-                <span className={cn('rounded border px-1.5 py-0.5', TRUST_CHIP.evidence)}>
+                <Badge variant={TRUST_CHIP.evidence}>
                   backed by a document
-                </span>
-                <span className={cn('rounded border px-1.5 py-0.5', TRUST_CHIP.amounts)}>
+                </Badge>
+                <Badge variant={TRUST_CHIP.amounts}>
                   amounts only
-                </span>
-                <span className={cn('rounded border px-1.5 py-0.5', TRUST_CHIP.manual)}>
+                </Badge>
+                <Badge variant={TRUST_CHIP.manual}>
                   by a person
-                </span>
+                </Badge>
               </span>
             </div>
 
@@ -984,232 +954,233 @@ export default function BankReconciliationPage() {
             <div className="grid gap-3 lg:grid-cols-2">
               <Side title={`Bank statement · ${period.bank_lines.length} lines`}
                     subtitle={s?.bank_account}>
-                <table className="w-full text-sm">
-                  <thead className="bg-neutral-50 text-left text-[11px] uppercase tracking-wide text-neutral-500">
-                    <tr>
-                      <th className="w-10 px-2 py-2" />
-                      <th className="w-24 px-2 py-2">Date</th>
+                <Table density="compact" fit>
+                  <THead>
+                    <Tr>
+                      <Th className="w-10" />
+                      <Th className="w-24">Date</Th>
                       {/* Amount in the same column position as the ledger side: the
                           two tables are read against each other, and an amount that
                           sits in a different place on each is work the reader has to
                           do on every line. */}
-                      <th className="w-28 px-2 py-2 text-right">Amount</th>
-                      <th className="px-2 py-2">Description</th>
-                      <th className="w-28 px-2 py-2 text-right">Balance</th>
-                    </tr>
-                  </thead>
-                  <tbody>
+                      <Th align="right" className="w-28 ">Amount</Th>
+                      <Th>Description</Th>
+                      <Th align="right" className="w-28 ">Balance</Th>
+                    </Tr>
+                  </THead>
+                  <TBody>
                     {period.bank_lines.length === 0 && (
-                      <tr><td colSpan={5} className="px-3 py-8 text-center text-neutral-400">
-                        No statement lines yet — import the statement PDF.</td></tr>
+                      <Tr><Td align="center" colSpan={5} className="text-fg-muted">
+                        No statement lines yet — import the statement PDF.</Td></Tr>
                     )}
                     {period.bank_lines.map((b, i) => {
                       const gid = groupOfBank[b.id]
                       const inFocus = !!focusGroup && gid === focusGroup
                       return (
-                        <tr key={b.id}
+                        <Tr key={b.id}
                             onClick={() => (b.cleared ? setFocusGroup(gid === focusGroup ? null : gid)
                               : !frozen && toggle(pickedBank, b.id, setPickedBank))}
                             id={`bank-${b.id}`}
-                            className={cn('cursor-pointer border-t border-neutral-100',
-                              i % 2 && 'bg-neutral-50/40',
+                            className={cn('cursor-pointer border-t border-line-subtle',
+                              i % 2 && 'bg-surface-subtle/40',
                               // The focused group has to read at a glance across a
-                              // 37-row table; the old bg-[#E4EFEC] was too close to
+                              // 37-row table; the old bg-accent-soft was too close to
                               // the zebra stripe to find by eye.
-                              inFocus && 'bg-[#BFE3DA] ring-1 ring-inset ring-[#085E5E]',
-                              pickedBank.has(b.id) && 'bg-[#F2F8F7] ring-1 ring-inset ring-[#085E5E]/30')}>
-                          <td className="px-2 py-1.5">
+                              inFocus && 'bg-primary-100 ring-1 ring-inset ring-primary-700',
+                              pickedBank.has(b.id) && 'bg-accent-soft/60 ring-1 ring-inset ring-primary-700/30')}>
+                          <Td>
                             {b.cleared
-                              ? <CheckCircle2 className="h-4 w-4 text-green-600" />
-                              : <input type="checkbox" readOnly checked={pickedBank.has(b.id)}
-                                       className="h-3.5 w-3.5 accent-[#085E5E]" />}
-                          </td>
-                          <td className="whitespace-nowrap px-2 py-1.5 font-mono text-xs text-neutral-500">{shortDate(b.txn_date)}</td>
-                          <td className={cn('px-2 py-1.5 text-right font-mono tabular-nums',
-                            Number(b.amount) < 0 ? 'text-red-600' : 'text-green-700')}>
-                            {money(b.amount)}
-                          </td>
-                          <td className="px-2 py-1.5">{b.description}</td>
-                          <td className="px-2 py-1.5 text-right font-mono text-xs tabular-nums text-neutral-400">
-                            {b.running_balance ? money(b.running_balance) : ''}
-                          </td>
-                        </tr>
+                              ? <CheckCircle2 className="h-4 w-4 text-success-fg" />
+                              : <Checkbox readOnly checked={pickedBank.has(b.id)}
+                                       className="h-3.5 w-3.5" />}
+                          </Td>
+                          <Td className="whitespace-nowrap font-mono text-xs text-fg-muted">{shortDate(b.txn_date)}</Td>
+                          <Td className={cn('px-2 py-1.5 text-right font-mono tabular-nums',
+                            Number(b.amount) < 0 ? 'text-danger-fg' : 'text-success-fg')}>
+                            {money(b.amount, periodCcy)}
+                          </Td>
+                          <Td><ClampText className="min-w-40">{b.description}</ClampText></Td>
+                          <Td align="right" className="font-mono text-xs tabular-nums text-fg-muted">
+                            {b.running_balance ? money(b.running_balance, periodCcy) : ''}
+                          </Td>
+                        </Tr>
                       )
                     })}
-                  </tbody>
-                </table>
+                  </TBody>
+                </Table>
               </Side>
 
               <Side title={`NC ledger · ${period.book_lines.length} lines`}
                     subtitle={foreignCcy
                       ? `Account 100201, expanded by bank account · amounts in ${foreignCcy} (NC original currency), CAD below`
                       : 'Account 100201, expanded by bank account'}>
-                <table className="w-full text-sm">
-                  <thead className="bg-neutral-50 text-left text-[11px] uppercase tracking-wide text-neutral-500">
-                    <tr>
-                      <th className="w-10 px-2 py-2" />
-                      <th className="w-24 px-2 py-2">Date</th>
+                <Table density="compact" fit>
+                  <THead>
+                    <Tr>
+                      <Th className="w-10" />
+                      <Th className="w-24">Date</Th>
                       {/* Amount before Summary: Summary is the only elastic column, so
                           it took every spare pixel and pushed Amount past the right
                           edge — the one number you scan a ledger for was behind a
                           horizontal scroll. */}
-                      <th className="w-28 px-2 py-2 text-right">Amount</th>
-                      <th className="px-2 py-2">Summary</th>
-                      <th className="w-36 px-2 py-2">Contra</th>
-                    </tr>
-                  </thead>
-                  <tbody>
+                      <Th align="right" className="w-28 ">Amount</Th>
+                      <Th>Summary</Th>
+                      <Th className="w-36">Contra</Th>
+                    </Tr>
+                  </THead>
+                  <TBody>
                     {period.book_lines.length === 0 && (
-                      <tr><td colSpan={5} className="px-3 py-8 text-center text-neutral-400">
+                      <Tr><Td align="center" colSpan={5} className="text-fg-muted">
                         No ledger lines for this account and period. If NC has them,
-                        the bank-account dimension has not been synced yet.</td></tr>
+                        the bank-account dimension has not been synced yet.</Td></Tr>
                     )}
                     {period.book_lines.map((b, i) => {
                       const gid = groupOfBook[b.jv_line_id]
                       const inFocus = !!focusGroup && gid === focusGroup
                       return (
-                        <tr key={b.jv_line_id}
+                        <Tr key={b.jv_line_id}
                             onClick={() => (b.cleared ? setFocusGroup(gid === focusGroup ? null : gid)
                               : !frozen && toggle(pickedBook, b.jv_line_id, setPickedBook))}
                             id={`book-${b.jv_line_id}`}
-                            className={cn('cursor-pointer border-t border-neutral-100',
-                              i % 2 && 'bg-neutral-50/40',
-                              inFocus && 'bg-[#BFE3DA] ring-1 ring-inset ring-[#085E5E]',
-                              pickedBook.has(b.jv_line_id) && 'bg-[#F2F8F7] ring-1 ring-inset ring-[#085E5E]/30')}>
-                          <td className="px-2 py-1.5">
+                            className={cn('cursor-pointer border-t border-line-subtle',
+                              i % 2 && 'bg-surface-subtle/40',
+                              inFocus && 'bg-primary-100 ring-1 ring-inset ring-primary-700',
+                              pickedBook.has(b.jv_line_id) && 'bg-accent-soft/60 ring-1 ring-inset ring-primary-700/30')}>
+                          <Td>
                             {b.cleared
-                              ? <CheckCircle2 className="h-4 w-4 text-green-600" />
-                              : <input type="checkbox" readOnly checked={pickedBook.has(b.jv_line_id)}
-                                       className="h-3.5 w-3.5 accent-[#085E5E]" />}
-                          </td>
-                          <td className="whitespace-nowrap px-2 py-1.5 font-mono text-xs text-neutral-500">{shortDate(b.voucher_date)}</td>
-                          <td className={cn('px-2 py-1.5 text-right font-mono tabular-nums',
-                            Number(b.amount) < 0 ? 'text-red-600' : 'text-green-700')}>
-                            {money(b.amount)}
+                              ? <CheckCircle2 className="h-4 w-4 text-success-fg" />
+                              : <Checkbox readOnly checked={pickedBook.has(b.jv_line_id)}
+                                       className="h-3.5 w-3.5" />}
+                          </Td>
+                          <Td className="whitespace-nowrap font-mono text-xs text-fg-muted">{shortDate(b.voucher_date)}</Td>
+                          <Td className={cn('px-2 py-1.5 text-right font-mono tabular-nums',
+                            Number(b.amount) < 0 ? 'text-danger-fg' : 'text-success-fg')}>
+                            {money(b.amount, periodCcy)}
                             {foreignCcy && b.local_amount != null && (
-                              <div className="text-[11px] text-neutral-400">CAD {money(b.local_amount)}</div>
+                              <div className="text-2xs text-fg-muted">{money(b.local_amount, 'CAD')}</div>
                             )}
-                          </td>
-                          <td className="px-2 py-1.5">
-                            <div className="truncate" title={b.summary ?? ''}>{b.summary || '—'}</div>
-                            <div className="font-mono text-[11px] text-neutral-400">
+                          </Td>
+                          <Td>
+                            <ClampText className="min-w-40" title={b.summary ?? ''}>{b.summary || '—'}</ClampText>
+                            <div className="font-mono text-2xs text-fg-muted">
                               {b.jv_number}
                               {b.posted === false && (
-                                <span className="ml-1.5 rounded bg-amber-50 px-1.5 py-0.5 font-sans text-[10px] font-medium text-amber-700">
+                                <Badge variant="warning" size="sm" className="ml-1.5 font-sans">
                                   Unposted
-                                </span>
+                                </Badge>
                               )}
                             </div>
-                          </td>
-                          <td className="px-2 py-1.5">
+                          </Td>
+                          <Td>
                             <Pill tone={KIND_TONE[b.contra_kind]}>{b.contra_label}</Pill>
-                          </td>
-                        </tr>
+                          </Td>
+                        </Tr>
                       )
                     })}
                     {/* Not selectable on purpose: they have no amount in the account's
                         currency, so there is nothing on the statement they could ever
                         match. Listed so the CAD 科目余额表 figure can still be traced. */}
                     {baseOnly.length > 0 && (
-                      <tr className="border-t border-neutral-200 bg-neutral-50">
-                        <td colSpan={5} className="px-3 py-1.5 text-[11px] text-neutral-500">
+                      <Tr className="bg-surface-subtle">
+                        <Td colSpan={5} className="text-2xs text-fg-muted">
                           Not on the statement · {baseOnly.length} line{baseOnly.length > 1 ? 's' : ''} with
                           no {foreignCcy ?? period.currency} amount (FX revaluation / CAD-only),
-                          CAD {money(s?.base_only_local_total ??
-                            String(baseOnly.reduce((t, b) => t + Number(b.local_amount), 0)))} — excluded
+                          {money(s?.base_only_local_total ??
+                            String(baseOnly.reduce((t, b) => t + Number(b.local_amount), 0)), 'CAD')} — excluded
                           from the ledger balance
-                        </td>
-                      </tr>
+                        </Td>
+                      </Tr>
                     )}
                     {baseOnly.map((b) => (
-                      <tr key={b.jv_line_id} className="border-t border-neutral-100 text-neutral-400">
-                        <td className="px-2 py-1.5" />
-                        <td className="whitespace-nowrap px-2 py-1.5 font-mono text-xs">{shortDate(b.voucher_date)}</td>
-                        <td className="px-2 py-1.5 text-right font-mono text-xs tabular-nums">
+                      <Tr key={b.jv_line_id} className="text-fg-muted">
+                        <Td />
+                        <Td className="whitespace-nowrap font-mono text-xs">{shortDate(b.voucher_date)}</Td>
+                        <Td align="right" className="font-mono text-xs tabular-nums">
                           <div>—</div>
-                          <div className="text-[11px]">CAD {money(b.local_amount)}</div>
-                        </td>
-                        <td className="px-2 py-1.5">
-                          <div className="truncate" title={b.summary ?? ''}>{b.summary || '—'}</div>
-                          <div className="font-mono text-[11px]">{b.jv_number}</div>
-                        </td>
-                        <td className="px-2 py-1.5" />
-                      </tr>
+                          <div className="text-2xs">{money(b.local_amount, 'CAD')}</div>
+                        </Td>
+                        <Td>
+                          <ClampText className="min-w-40" title={b.summary ?? ''}>{b.summary || '—'}</ClampText>
+                          <div className="font-mono text-2xs">{b.jv_number}</div>
+                        </Td>
+                        <Td />
+                      </Tr>
                     ))}
-                  </tbody>
-                </table>
+                  </TBody>
+                </Table>
               </Side>
             </div>
 
             {/* ── what a cleared line is made of ────────────────────────── */}
             {focused && (
-              <div className="mt-4 rounded-lg border border-[#085E5E]/30 bg-white p-3">
+              <Card inset className="mt-4 border-primary-700/30 p-3">
                 <div className="mb-2 flex flex-wrap items-center gap-2">
                   <Pill tone={TRUST_CHIP[METHOD_TRUST[focused.method] ?? 'manual']}>
                     {METHOD_LABEL[focused.method] ?? focused.method}
                   </Pill>
-                  <span className="text-xs text-neutral-500">
+                  <span className="text-xs text-fg-muted">
                     {TRUST_WORD[METHOD_TRUST[focused.method] ?? 'manual']}
                   </span>
-                  <span className="font-mono text-sm tabular-nums">{money(focused.amount)}</span>
-                  <span className="text-xs text-neutral-500">
+                  <span className="font-mono text-sm tabular-nums">{money(focused.amount, periodCcy)}</span>
+                  <span className="text-xs text-fg-muted">
                     {focused.bank_ids.length} statement line(s) ↔ {focused.book_lines.length} ledger line(s)
                   </span>
-                  {focused.note && <span className="text-xs text-neutral-500">· {focused.note}</span>}
+                  {focused.note && <span className="text-xs text-fg-muted">· {focused.note}</span>}
                   <div className="ml-auto flex gap-2">
                     {focused.advice_id && (
-                      <button className={secondaryBtn}
+                      <Button variant="secondary" size="md" 
                               onClick={() => setOpenAdvice(openAdvice === focused.advice_id ? null : focused.advice_id)}>
                         <FileText className="h-4 w-4" />
                         {openAdvice === focused.advice_id ? 'Hide' : 'Show'} the payment file
-                      </button>
+                      </Button>
                     )}
                     {canManage && !frozen && (
-                      <button onClick={() => unmatch.mutate(focused.id)} disabled={unmatch.isPending || busy}
-                              className={secondaryBtn}>
-                        {unmatch.isPending ? <Loader2 className="h-4 w-4 animate-spin" />
-                          : <Undo2 className="h-4 w-4" />}
+                      <Button variant="secondary" size="md" onClick={() => unmatch.mutate(focused.id)} disabled={unmatch.isPending || busy} loading={unmatch.isPending} icon={<Undo2 className="h-4 w-4" />}>
                         Undo this match
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>
                 {openAdvice === focused.advice_id && (
-                  <table className="w-full text-sm">
-                    <thead className="bg-neutral-50 text-left text-[11px] uppercase tracking-wide text-neutral-500">
-                      <tr>
-                        <th className="w-10 px-2 py-1.5">#</th>
-                        <th className="px-2 py-1.5">Payee</th>
-                        <th className="w-32 px-2 py-1.5 text-right">Amount</th>
-                        <th className="w-32 px-2 py-1.5">Ledger line</th>
-                      </tr>
-                    </thead>
-                    <tbody>
+                  <TableScroll scroll="x" bare>
+                  <Table density="compact" fit>
+                    <THead>
+                      <Tr>
+                        <Th className="w-10">#</Th>
+                        <Th>Payee</Th>
+                        <Th align="right" className="w-32 ">Amount</Th>
+                        <Th className="w-32">Ledger line</Th>
+                      </Tr>
+                    </THead>
+                    <TBody>
                       {adviceLines.map((l) => (
-                        <tr key={l.id} className="border-t border-neutral-100">
-                          <td className="px-2 py-1 font-mono text-xs text-neutral-400">{l.seq}</td>
-                          <td className="px-2 py-1">
-                            {l.payee_name}
-                            {l.payee_code && <span className="ml-2 rounded bg-neutral-100 px-1 font-mono text-[11px] text-neutral-500">{l.payee_code}</span>}
-                          </td>
-                          <td className="px-2 py-1 text-right font-mono tabular-nums">{money(l.amount)}</td>
-                          <td className="px-2 py-1">
+                        <Tr key={l.id}>
+                          <Td className="font-mono text-xs text-fg-muted">{l.seq}</Td>
+                          <Td>
+                            <ClampText className="min-w-40" title={l.payee_name ?? undefined}>
+                              {l.payee_name}
+                              {l.payee_code && <span className="ml-2 rounded bg-surface-sunken px-1 font-mono text-2xs text-fg-muted">{l.payee_code}</span>}
+                            </ClampText>
+                          </Td>
+                          <Td align="right" className="font-mono tabular-nums">{money(l.amount, periodCcy)}</Td>
+                          <Td>
                             {l.matched_jv_line_id
-                              ? <Pill tone="bg-green-50 text-green-700">matched</Pill>
-                              : <Pill tone="bg-amber-50 text-amber-700">not found</Pill>}
-                          </td>
-                        </tr>
+                              ? <Pill tone="success">matched</Pill>
+                              : <Pill tone="warning">not found</Pill>}
+                          </Td>
+                        </Tr>
                       ))}
-                    </tbody>
-                  </table>
+                    </TBody>
+                  </Table>
+                  </TableScroll>
                 )}
-              </div>
+              </Card>
             )}
 
             {/* ── every group, for review ───────────────────────────────── */}
             {period.matches.length > 0 && (
               <div className="mt-4">
-                <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                <div className="mb-1 text-xs font-semibold text-fg-muted">
                   Cleared groups ({period.matches.length})
                 </div>
                 {/* A fixed 6-column grid, not flex-wrap: wrapped chips of different
@@ -1217,25 +1188,25 @@ export default function BankReconciliationPage() {
                     noise. Aligned columns make the list scannable. */}
                 <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-6">
                   {period.matches.map((g) => (
-                    <button key={g.id}
+                    <ChoiceCard key={g.id} selected={g.id === focusGroup}
                             onClick={() => setFocusGroup(g.id === focusGroup ? null : g.id)}
                             title={`${g.bank_ids.length} statement line(s) matched against `
                               + `${g.book_lines.length} ledger line(s) — `
                               + `${TRUST_WORD[METHOD_TRUST[g.method] ?? 'manual']}`}
-                            className={cn('rounded-lg border px-2 py-1 text-left text-xs',
+                            className={cn('block rounded-lg px-2 py-1 text-xs',
                               g.id === focusGroup
-                                ? 'border-[#085E5E] bg-[#BFE3DA] text-[#085E5E] ring-1 ring-[#085E5E]'
-                                : TRUST_CHIP[METHOD_TRUST[g.method] ?? 'manual']
-                                  ?? 'border-neutral-200 bg-white text-neutral-600')}>
+                                ? 'bg-primary-100 text-accent-fg'
+                                : TRUST_CARD[METHOD_TRUST[g.method] ?? 'manual']
+                                  ?? 'border-line bg-surface text-fg-secondary')}>
                       {/* Stacked and left-aligned: in a fixed column the three parts
                           on one line push each other around and nothing lines up
                           between rows. */}
-                      <span className="block font-mono tabular-nums">{money(g.amount)}</span>
+                      <span className="block font-mono tabular-nums">{money(g.amount, periodCcy)}</span>
                       <span className="block truncate">{METHOD_LABEL[g.method] ?? g.method}</span>
-                      <span className="block text-[11px] text-neutral-400">
+                      <span className="block text-2xs text-fg-muted">
                         {g.bank_ids.length} ↔ {g.book_lines.length} lines
                       </span>
-                    </button>
+                    </ChoiceCard>
                   ))}
                 </div>
               </div>
@@ -1251,12 +1222,12 @@ function Side({ title, subtitle, children }: {
   title: string; subtitle?: string; children: React.ReactNode
 }) {
   return (
-    <div className="overflow-hidden rounded-lg border border-neutral-200 bg-white">
-      <div className="border-b border-neutral-200 bg-neutral-50/60 px-3 py-2">
-        <div className="text-sm font-semibold text-neutral-700">{title}</div>
-        {subtitle && <div className="text-[11px] text-neutral-500">{subtitle}</div>}
+    <Card inset className="overflow-hidden">
+      <div className="border-b border-line bg-surface-subtle/60 px-3 py-2">
+        <div className="text-sm font-semibold text-fg-secondary">{title}</div>
+        {subtitle && <div className="text-2xs text-fg-muted">{subtitle}</div>}
       </div>
-      <div className="max-h-[30rem] overflow-auto">{children}</div>
-    </div>
+      <TableScroll bare maxHeight="max-h-[30rem]">{children}</TableScroll>
+    </Card>
   )
 }

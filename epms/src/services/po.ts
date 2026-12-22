@@ -17,7 +17,7 @@ export type PoStatus =
   | 'closed'
   | 'cancelled'
 
-export type PoAction = 'submit' | 'approve' | 'return' | 'reject' | 'issue' | 'cancel'
+export type PoAction = 'submit' | 'approve' | 'return' | 'reject' | 'issue' | 'cancel' | 'recall'
 
 export interface ApiPoLineItem {
   id: string
@@ -74,9 +74,20 @@ export interface ApiPo {
   // page's PO picker and the PO page's Create PA button both gate on it and
   // must not be able to disagree.
   has_unpaid_invoice: boolean
+  // Has invoices, all on a live regular / settlement PA (ISS-0401).
+  invoices_all_claimed?: boolean
   // ANY invoice points at this PO — detail endpoint only, and regardless of
   // whether it is paid or claimed. A different question from has_unpaid_invoice.
   has_invoice?: boolean
+  // How the order was placed ('email' | 'online'; 'nc' on NC mirrors) and to whom.
+  place_order_method?: string | null
+  place_order_email_to?: string | null
+  // Only in the answer to place-order / resend-email: did the PO email go out (ISS-0386)?
+  place_order_email_sent?: boolean | null
+  // Stored: the vendor has not got the PO email — when the last try failed and
+  // why. Null once an email went out (ISS-0386).
+  vendor_email_failed_at?: string | null
+  vendor_email_error?: string | null
   budget_code?: string
   expected_delivery?: string
   delivery_address?: string
@@ -206,6 +217,14 @@ export interface PlaceOrderBody {
   reference?: string
 }
 
+// Resend Email on an order placed by email (ISS-0386).
+export interface ResendPoEmailBody {
+  to: string
+  cc?: string
+  subject: string
+  body: string
+}
+
 export interface PoFilters {
   // Server-side column sort (GET … ?sort=<key>&dir=asc|desc); omitted = API default order.
   sort?: string
@@ -217,6 +236,8 @@ export interface PoFilters {
   vendor_id?: string
   pr_id?: string
   search?: string
+  // Only POs whose vendor email was not sent (ISS-0386).
+  email_not_sent?: boolean
   page?: number
   page_size?: number
 }
@@ -253,6 +274,9 @@ export const poService = {
 
   placeOrder: (id: string, body: PlaceOrderBody) =>
     api.post<ApiPo>(`/po/${id}/place-order`, body),
+
+  resendEmail: (id: string, body: ResendPoEmailBody) =>
+    api.post<ApiPo>(`/po/${id}/resend-email`, body),
 
   workflowSteps: (id: string) =>
     api.get<WorkflowNodeDef[]>(`/po/${id}/workflow-steps`),

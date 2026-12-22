@@ -1,4 +1,4 @@
-"""Bank statement import, reconciliation matching, FX lookup (Phase a A3)."""
+"""Bank statement import, reconciliation matching (Phase a A3)."""
 import csv
 import hashlib
 import io
@@ -10,7 +10,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.bank import (
-    EXCLUDED, MATCHED, UNMATCHED, BankAccount, BankTransaction, ExchangeRate,
+    EXCLUDED, MATCHED, UNMATCHED, BankAccount, BankTransaction,
 )
 from app.models.payment import PaymentRecord
 
@@ -239,20 +239,3 @@ async def set_excluded(db: AsyncSession, txn: BankTransaction, excluded: bool) -
     txn.matched_by = None
     await db.flush()
     return txn
-
-
-# ── FX lookup ───────────────────────────────────────────────────────────────────
-
-async def rate_on(db: AsyncSession, from_ccy: str, as_of: date,
-                  to_ccy: str = "CAD") -> Decimal | None:
-    """Most recent rate effective on/before as_of. Same currency → 1."""
-    if from_ccy == to_ccy:
-        return Decimal("1")
-    row = (await db.execute(
-        select(ExchangeRate).where(
-            ExchangeRate.from_currency == from_ccy,
-            ExchangeRate.to_currency == to_ccy,
-            ExchangeRate.effective_date <= as_of,
-        ).order_by(ExchangeRate.effective_date.desc())
-    )).scalars().first()
-    return row.rate if row else None

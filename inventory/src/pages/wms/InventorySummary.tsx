@@ -17,6 +17,7 @@ import { AlertTriangle, Info } from 'lucide-react'
 import { cn, formatDate } from '@/lib/utils'
 import { isPositiveQty, qty, type InventorySummaryLine } from './inventoryApi'
 
+import { CellButton, TBody, THead, Table, TableScroll, Td, Th, Tr, Card } from '@uniops/shell'
 /** Add whole days to a 'YYYY-MM-DD' on a UTC clock — never through the local
  *  timezone, which shifts a date-only value by a day. */
 function shiftIso(iso: string, days: number): string {
@@ -38,9 +39,9 @@ export function InventorySummary({
 }) {
   if (isLoading) {
     return (
-      <div className="rounded-lg border border-neutral-200 bg-white p-4">
-        <p className="text-xs text-neutral-400">Loading totals…</p>
-      </div>
+      <Card inset className="p-4">
+        <p className="text-xs text-fg-muted">Loading totals…</p>
+      </Card>
     )
   }
   if (summary.length === 0) {
@@ -50,48 +51,49 @@ export function InventorySummary({
   const multiUnit = summary.length > 1
 
   return (
-    <div className="rounded-lg border border-neutral-200 bg-white">
-      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-neutral-100 px-4 py-2">
-        <h2 className="text-sm font-semibold text-neutral-900">
+    <Card inset>
+      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line-subtle px-4 py-2">
+        <h2 className="text-sm font-semibold text-fg">
           Totals for what you are looking at
         </h2>
-        <span className="text-[11px] text-neutral-400">
+        <span className="text-2xs text-fg-muted">
           every matching row, not just this page
         </span>
       </div>
 
-      <div className="overflow-x-auto">
-        <table className="min-w-full">
-          <thead>
-            <tr className="text-[11px] uppercase tracking-wide text-neutral-500">
+      {/* ISS-0322: scrolls sideways only on a narrow window, inside the card */}
+      <TableScroll scroll="x" bare>
+        <Table fit density="compact" className="min-w-full">
+          <THead>
+            <Tr>
               {/* The unit column only earns its space when there is more than
                   one unit in scope; with a single unit it rides along with the
                   numbers instead. */}
-              {multiUnit && <th className="px-4 py-2 text-left">Unit</th>}
-              <th className="px-4 py-2 text-right">Total</th>
-              <th className="px-4 py-2 text-right">Available</th>
-              <th className="px-4 py-2 text-right">Expired</th>
-              <th className="px-4 py-2 text-right">Blocked</th>
-              <th className="px-4 py-2 text-right">
+              {multiUnit && <Th>Unit</Th>}
+              <Th align="right">Total</Th>
+              <Th align="right">Available</Th>
+              <Th align="right">Expired</Th>
+              <Th align="right">Blocked</Th>
+              <Th align="right">
                 Expiring in {warningDays} days
-              </th>
-            </tr>
-          </thead>
-          <tbody>
+              </Th>
+            </Tr>
+          </THead>
+          <TBody>
             {summary.map((line) => {
               const unit = line.uom ?? 'no unit'
               const hasExpiring = isPositiveQty(line.expiring_soon_qty)
               return (
-                <tr key={unit} className="border-t border-neutral-100">
+                <Tr key={unit}>
                   {multiUnit && (
-                    <td className="px-4 py-3 text-xs font-medium text-neutral-600">
+                    <Td className="text-xs font-medium text-fg-secondary">
                       {line.uom ?? (
                         // 495 lots belong to materials the master has no row
                         // for. Saying so beats an empty cell that reads as a
                         // rendering fault.
-                        <span className="text-neutral-400">no unit on file</span>
+                        <span className="text-fg-muted">no unit on file</span>
                       )}
-                    </td>
+                    </Td>
                   )}
                   <Metric value={line.total_qty} unit={unit} showUnit={!multiUnit}
                     sub={`${line.batches.toLocaleString('en-US')} batches · ${line.lots.toLocaleString('en-US')} lots`} />
@@ -101,27 +103,28 @@ export function InventorySummary({
                     tone={isPositiveQty(line.expired_qty) ? 'bad' : undefined} />
                   <Metric value={line.blocked_qty} unit={unit} showUnit={!multiUnit}
                     tone={isPositiveQty(line.blocked_qty) ? 'bad' : undefined} />
-                  <td className="px-4 py-3 text-right">
-                    <button
-                      type="button"
+                  <Td align="right">
+                    <CellButton
+                      align="end"
                       disabled={!asOf || (!hasExpiring && !expiringFilterActive)}
                       aria-pressed={expiringFilterActive}
                       onClick={() => {
                         if (!asOf) return
                         onToggleExpiring(expiringFilterActive ? null : {
-                          // The server counted `expiry > as_of` and
+                          // The server counted `expiry >= as_of` (FR-STK-02:
+                          // expiring today is still available) and
                           // `expiry < as_of + N`, and both API bounds are
                           // exclusive — so this window is the same set the
                           // tile counted, not an approximation of it.
-                          after: asOf,
+                          after: shiftIso(asOf, -1),
                           before: shiftIso(asOf, warningDays),
                         })
                       }}
                       className={cn(
-                        'rounded-md px-2 py-1 text-right transition-colors',
-                        expiringFilterActive && 'bg-warning-100 ring-1 ring-warning-500',
-                        hasExpiring && !expiringFilterActive && 'hover:bg-warning-50',
-                        !hasExpiring && !expiringFilterActive && 'cursor-default',
+                        'ml-auto block h-auto w-auto rounded-md px-2 py-1 hover:text-current disabled:opacity-100',
+                        expiringFilterActive && 'bg-warning-soft ring-1 ring-warning-solid',
+                        hasExpiring && !expiringFilterActive && 'hover:bg-warning-soft',
+                        !hasExpiring && !expiringFilterActive && 'cursor-default hover:bg-transparent',
                       )}
                       title={hasExpiring
                         ? (expiringFilterActive
@@ -130,26 +133,26 @@ export function InventorySummary({
                         : undefined}
                     >
                       <span className={cn('block text-lg font-semibold tabular-nums',
-                        hasExpiring ? 'text-warning-800' : 'text-neutral-400')}>
+                        hasExpiring ? 'text-warning-fg' : 'text-fg-muted')}>
                         {qty(line.expiring_soon_qty)}
                         {!multiUnit && (
-                          <span className="ml-1 text-xs font-normal text-neutral-400">{unit}</span>
+                          <span className="ml-1 text-xs font-normal text-fg-muted">{unit}</span>
                         )}
                       </span>
-                      <span className="block text-[11px] text-neutral-500">
+                      <span className="block text-2xs text-fg-muted">
                         {line.expiring_soon_batches.toLocaleString('en-US')} batches
                       </span>
-                    </button>
-                  </td>
-                </tr>
+                    </CellButton>
+                  </Td>
+                </Tr>
               )
             })}
-          </tbody>
-        </table>
-      </div>
+          </TBody>
+        </Table>
+      </TableScroll>
 
-      <p className="flex items-start gap-1.5 border-t border-neutral-100 px-4 py-2 text-[11px] text-neutral-500">
-        <Info aria-hidden className="mt-0.5 h-3 w-3 shrink-0 text-neutral-400" />
+      <p className="flex items-start gap-1.5 border-t border-line-subtle px-4 py-2 text-2xs text-fg-muted">
+        <Info aria-hidden className="mt-0.5 h-3 w-3 shrink-0 text-fg-muted" />
         <span>
           These overlap and do not add up to the total — expired stock is usually
           blocked too, and stock expiring soon is still available today.
@@ -160,8 +163,8 @@ export function InventorySummary({
       </p>
 
       {summary.length > 1 && (
-        <p className="flex items-start gap-1.5 border-t border-neutral-100 px-4 py-2 text-[11px] text-neutral-500">
-          <AlertTriangle aria-hidden className="mt-0.5 h-3 w-3 shrink-0 text-neutral-400" />
+        <p className="flex items-start gap-1.5 border-t border-line-subtle px-4 py-2 text-2xs text-fg-muted">
+          <AlertTriangle aria-hidden className="mt-0.5 h-3 w-3 shrink-0 text-fg-muted" />
           <span>
             This selection spans {summary.length} units of measure, so the totals
             are shown per unit — adding kilograms to pieces would produce a number
@@ -169,7 +172,7 @@ export function InventorySummary({
           </span>
         </p>
       )}
-    </div>
+    </Card>
   )
 }
 
@@ -183,17 +186,17 @@ function Metric({
   sub?: string
 }) {
   return (
-    <td className="px-4 py-3 text-right">
+    <Td align="right" className="whitespace-nowrap">
       <span className={cn(
         'block text-lg font-semibold tabular-nums',
-        tone === 'good' && 'text-success-700',
-        tone === 'bad' && 'text-danger-600',
-        !tone && 'text-neutral-900',
+        tone === 'good' && 'text-success-fg',
+        tone === 'bad' && 'text-danger-fg',
+        !tone && 'text-fg',
       )}>
         {qty(value)}
-        {showUnit && <span className="ml-1 text-xs font-normal text-neutral-400">{unit}</span>}
+        {showUnit && <span className="ml-1 text-xs font-normal text-fg-muted">{unit}</span>}
       </span>
-      {sub && <span className="block text-[11px] text-neutral-500">{sub}</span>}
-    </td>
+      {sub && <span className="block text-2xs text-fg-muted">{sub}</span>}
+    </Td>
   )
 }

@@ -8,8 +8,8 @@
 import { useState } from 'react'
 import { Search, UserPlus, X } from 'lucide-react'
 import { useVisitors, type Visitor } from '@/services/api'
-import { cn } from '@/lib/utils'
 
+import { Button, Input, MenuItem, Card, usePickerKeys } from '@uniops/shell'
 interface Props {
   primary: Visitor | null
   additional: Visitor[]
@@ -19,7 +19,10 @@ interface Props {
 
 export function VisitorSearch({ primary, additional, onChange, onNew }: Props) {
   const [query, setQuery] = useState('')
-  const { data, isLoading } = useVisitors(query)
+  // Escape hides the result list but keeps what was typed (Shell picker rule);
+  // typing again or a click in the field shows it again.
+  const [dismissed, setDismissed] = useState(false)
+  const { data, isLoading, isFetching } = useVisitors(query)
   const items = data?.items ?? []
 
   const pickedIds = new Set<string>(
@@ -35,6 +38,15 @@ export function VisitorSearch({ primary, additional, onChange, onNew }: Props) {
     }
     setQuery('')
   }
+
+  // Enter picks the highlighted visitor, arrows move it (ISS-0336). Visitors
+  // already added are skipped; nothing is picked while the search is running.
+  const pickable = items.filter((v) => !pickedIds.has(v.id))
+  const keys = usePickerKeys(pickable, addVisitor, {
+    open: query.length > 0 && !dismissed && !isFetching,
+    onOpen: () => setDismissed(false),
+    onClose: () => setDismissed(true),
+  })
 
   const removeVisitor = (id: string) => {
     if (primary?.id === id) {
@@ -68,72 +80,72 @@ export function VisitorSearch({ primary, additional, onChange, onNew }: Props) {
       )}
 
       {/* Search */}
-      <label className="block text-sm font-medium text-neutral-700">
+      <label className="block text-sm font-medium text-fg-secondary">
         {primary
           ? 'Add another visitor (companion)'
           : 'Search visitor (name / company / email)'}
       </label>
       <div className="relative mt-1">
-        <Search className="absolute left-2 top-2.5 h-4 w-4 text-neutral-400" />
-        <input
+        <Search className="absolute left-2 top-2.5 h-4 w-4 text-fg-muted" />
+        <Input
           type="text"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => { setQuery(e.target.value); setDismissed(false) }}
+          onKeyDown={keys.onKeyDown}
+          onClick={keys.onClick}
           placeholder="Start typing…"
-          className="w-full rounded-md border border-neutral-300 bg-white py-2 pl-8 pr-3 text-sm outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
+          className="w-full pl-8 pr-3"
         />
       </div>
 
-      {query.length > 0 && (
-        <div className="mt-2 max-h-64 overflow-y-auto rounded-md border border-neutral-200 bg-white">
-          {isLoading && <p className="px-3 py-2 text-xs text-neutral-500">Searching…</p>}
+      {query.length > 0 && !dismissed && (
+        <Card ref={keys.listRef} inset className="mt-2 max-h-64 overflow-y-auto">
+          {isLoading && <p className="px-3 py-2 text-xs text-fg-muted">Searching…</p>}
           {!isLoading && items.length === 0 && (
             <div className="flex items-center justify-between px-3 py-2 text-xs">
-              <span className="text-neutral-500">No visitors match — register a new one.</span>
-              <button
+              <span className="text-fg-muted">No visitors match — register a new one.</span>
+              <Button size="xs"
                 type="button"
                 onClick={onNew}
-                className="ml-2 inline-flex items-center gap-1 rounded bg-primary-600 px-2 py-1 text-white hover:bg-primary-700"
+                className="ml-2"
               >
                 <UserPlus className="h-3 w-3" />
                 New
-              </button>
+              </Button>
             </div>
           )}
           {items.map((v) => {
             const already = pickedIds.has(v.id)
             return (
-              <button
+              <MenuItem
                 key={v.id}
-                type="button"
                 disabled={already}
+                active={!already && v === pickable[keys.active]}
                 onClick={() => addVisitor(v)}
-                className={cn(
-                  'block w-full border-b border-neutral-100 px-3 py-2 text-left text-sm hover:bg-primary-50/40 disabled:opacity-40 disabled:hover:bg-transparent',
-                )}
+                className="block border-b border-line-subtle disabled:opacity-40 disabled:hover:bg-transparent"
               >
-                <p className="font-medium text-neutral-900">
+                <p className="font-medium text-fg">
                   {v.first_name} {v.last_name}
-                  {already && <span className="ml-2 text-xs text-neutral-400">(already added)</span>}
+                  {already && <span className="ml-2 text-xs text-fg-muted">(already added)</span>}
                 </p>
-                <p className="text-xs text-neutral-500">
+                <p className="text-xs text-fg-muted">
                   {v.company_name}{v.email ? ` · ${v.email}` : ''}
                 </p>
-              </button>
+              </MenuItem>
             )
           })}
-        </div>
+        </Card>
       )}
 
       {query.length === 0 && (
-        <button
+        <Button variant="link"
           type="button"
           onClick={onNew}
-          className="mt-2 inline-flex items-center gap-1.5 text-sm text-primary-600 hover:underline"
+          className="mt-2 text-sm"
         >
           <UserPlus className="h-4 w-4" />
           Register a new visitor
-        </button>
+        </Button>
       )}
     </div>
   )
@@ -150,22 +162,23 @@ function VisitorChip({
     <div className="flex items-start justify-between gap-3 rounded-md border border-primary-200 bg-primary-50 p-3">
       <div className="min-w-0">
         <p className="text-xs font-medium text-primary-700">{badgeLabel}</p>
-        <p className="mt-0.5 text-sm font-semibold text-neutral-900">
+        <p className="mt-0.5 text-sm font-semibold text-fg">
           {visitor.first_name} {visitor.last_name}
         </p>
-        <p className="text-xs text-neutral-600">
+        <p className="text-xs text-fg-secondary">
           {visitor.company_name}
           {visitor.email ? ` · ${visitor.email}` : ''}
         </p>
       </div>
-      <button
+      <Button variant="ghost" size="icon-xs"
         type="button"
         onClick={onRemove}
         title="Remove visitor"
-        className="shrink-0 rounded p-1 text-primary-700 hover:bg-primary-100"
+        aria-label="Remove visitor"
+        className="shrink-0"
       >
         <X className="h-4 w-4" />
-      </button>
+      </Button>
     </div>
   )
 }

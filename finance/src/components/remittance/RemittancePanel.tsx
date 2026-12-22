@@ -19,15 +19,15 @@
  */
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Eye, Loader2, RefreshCw } from 'lucide-react'
-import { cn, formatDate, todayISO } from '@/lib/utils'
+import { ChevronDown, ChevronRight, Eye, RefreshCw } from 'lucide-react'
+import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
 import {
   fetchPreview, renderRemittance, scopeKey, sendRemittance,
   type PayeeGroup, type RemittanceScope, type RenderedEmail, type SendResult,
 } from '@/services/remittance'
-import { primaryBtn, secondaryBtn } from './buttonStyles'
 import { RemittanceEmailPreview } from './RemittanceEmailPreview'
 
+import { Checkbox, Input, TBody, THead, Table, Td, Th, Tr, Button, Badge, type BadgeTone, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 type Recipient = { recipient_kind: string; party_id: string; resend: boolean }
 
 /** What the operator is looking at on the confirmation step, frozen at the
@@ -37,17 +37,18 @@ type PendingConfirm = { emails: RenderedEmail[]; recipients: Recipient[]; paymen
 
 export type RemittanceStatus = 'ready' | 'blocked' | 'sent' | 'failed' | 'skipped' | 'not_sent'
 
-const STATUS_STYLE: Record<RemittanceStatus, string> = {
-  ready: 'bg-neutral-100 text-neutral-600',
-  blocked: 'bg-amber-50 text-amber-700',
-  sent: 'bg-green-50 text-green-700',
-  failed: 'bg-red-50 text-red-700',
-  skipped: 'bg-neutral-100 text-neutral-500',
-  // Deliberately the same muted grey as 'ready' but a different label: this
+// skipped / not_sent are the lighter grey beside ready → outline (user rule 2026-11-18)
+const STATUS_TONE: Record<RemittanceStatus, BadgeTone> = {
+  ready: 'neutral',
+  blocked: 'warning',
+  sent: 'success',
+  failed: 'danger',
+  skipped: 'outline',
+  // Deliberately quieter than 'ready' and a different label: this
   // is the hub list's existence-check state (see `_remittance_status` in
   // finance-api/app/api/v1/payments.py) and must never read as "verified
   // sendable" the way 'ready' does in the live preview below.
-  not_sent: 'bg-neutral-100 text-neutral-500',
+  not_sent: 'outline',
 }
 
 const STATUS_LABEL: Record<RemittanceStatus, string> = {
@@ -60,9 +61,9 @@ const STATUS_LABEL: Record<RemittanceStatus, string> = {
  * `StatusBadge` from `@uniops/shell`, which does not exist. */
 export function RemittanceStatusBadge({ status }: { status: RemittanceStatus }) {
   return (
-    <span className={cn('inline-flex rounded-full px-2 py-0.5 text-xs font-medium', STATUS_STYLE[status])}>
+    <Badge variant={STATUS_TONE[status]}>
       {STATUS_LABEL[status]}
-    </span>
+    </Badge>
   )
 }
 
@@ -92,8 +93,9 @@ function todayLocal(): string {
   return todayISO()
 }
 
+// "CA$1,234.00": currency before the number (ISS-0307).
 function fmtMoney(v: string, ccy: string): string {
-  return `${Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${ccy}`
+  return formatAmount(Number(v), ccy || 'CAD')
 }
 
 function readinessOf(g: PayeeGroup): RemittanceStatus {
@@ -262,12 +264,12 @@ export function RemittancePanel({ scope, onSent }: {
   }
 
   if (isLoading) {
-    return <div className="py-8 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-neutral-400" /></div>
+    return <LoadingState className="py-8" />
   }
 
   if (error) {
     return (
-      <div className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+      <div className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-fg">
         {(error as Error).message || 'Failed to load remittance preview'}
       </div>
     )
@@ -277,7 +279,7 @@ export function RemittancePanel({ scope, onSent }: {
 
   if (!preview.enabled) {
     return (
-      <p className="text-sm text-neutral-500">
+      <p className="text-sm text-fg-muted">
         Remittance email is not configured. Ask an administrator to enable it in Company Settings.
       </p>
     )
@@ -288,7 +290,7 @@ export function RemittancePanel({ scope, onSent }: {
   if (confirm) {
     return (
       <div className="space-y-3">
-        {sendError && <div className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{sendError}</div>}
+        {sendError && <div className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-fg">{sendError}</div>}
         <RemittanceEmailPreview emails={confirm.emails} sending={sending}
           onBack={() => { setConfirm(null); setSendError(null) }}
           onConfirm={() => void handleConfirmSend()} />
@@ -299,33 +301,33 @@ export function RemittancePanel({ scope, onSent }: {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-sm text-neutral-600">
+        <div className="text-sm text-fg-secondary">
           Reference: <span className="font-mono">{preview.reference}</span>
-          <span className="mx-2 text-neutral-300">·</span>
+          <span className="mx-2 text-fg-faint">·</span>
           {preview.payment_method}
         </div>
         <div className="flex items-center gap-2">
-          <label className="flex items-center gap-2 text-sm text-neutral-600">
+          <label className="flex items-center gap-2 text-sm text-fg-secondary">
             Payment date
-            <input type="date" value={paymentDate} max={todayLocal()}
+            <Input inputSize="sm" type="date" value={paymentDate} max={todayLocal()}
               onChange={(e) => setPaymentDate(e.target.value)}
               title="The date the advice tells the payee the funds left. Defaults to today — back-date it if the payment actually cleared earlier."
-              className="rounded-md border border-neutral-300 px-2 py-1 text-sm" />
+              />
           </label>
-          <button type="button" onClick={() => void refetch()} disabled={isFetching} className={secondaryBtn}>
+          <Button variant="secondary" size="md" type="button" onClick={() => void refetch()} disabled={isFetching}>
             <RefreshCw className={cn('h-4 w-4', isFetching && 'animate-spin')} />
             Refresh
-          </button>
+          </Button>
         </div>
       </div>
 
-      {sendError && <div className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{sendError}</div>}
+      {sendError && <div className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-fg">{sendError}</div>}
 
       {lastResult && (
-        <div className="rounded-md bg-neutral-50 px-3 py-2 text-sm text-neutral-700">
+        <div className="rounded-md bg-surface-subtle px-3 py-2 text-sm text-fg-secondary">
           Sent {lastResult.sent}, failed {lastResult.failed}, skipped {lastResult.skipped}.
           {lastResult.results.filter((r) => r.status === 'failed').map((r) => (
-            <div key={payeeKey(r.recipient_kind, r.party_id)} className="text-xs text-red-600">
+            <div key={payeeKey(r.recipient_kind, r.party_id)} className="text-xs text-danger-fg">
               {r.party_name}: {r.error}
             </div>
           ))}
@@ -333,20 +335,20 @@ export function RemittancePanel({ scope, onSent }: {
       )}
 
       {preview.groups.length === 0 ? (
-        <p className="py-4 text-center text-sm text-neutral-400">No payees to email for this {scope.kind}.</p>
+        <p className="py-4 text-center text-sm text-fg-muted">No payees to email for this {scope.kind}.</p>
       ) : (
-        <div className="overflow-hidden rounded-lg border border-neutral-200">
-          <table className="w-full text-sm">
-            <thead className="bg-neutral-50 text-left text-xs text-neutral-500">
-              <tr>
-                <th className="w-8 px-3 py-2" />
-                <th className="px-3 py-2">Payee</th>
-                <th className="px-3 py-2">Email</th>
-                <th className="px-3 py-2 text-right">Amount</th>
-                <th className="px-3 py-2">Status</th>
-              </tr>
-            </thead>
-            <tbody>
+        <TableScroll scroll="x" bare className="rounded-lg border border-line">
+          <Table fit>
+            <THead>
+              <Tr>
+                <Th className="w-8" />
+                <Th>Payee</Th>
+                <Th>Email</Th>
+                <Th align="right">Amount</Th>
+                <Th>Status</Th>
+              </Tr>
+            </THead>
+            <TBody>
               {preview.groups.map((g, i) => {
                 const key = payeeKey(g.recipient_kind, g.party_id)
                 const blocked = g.block_reasons.length > 0
@@ -354,9 +356,9 @@ export function RemittancePanel({ scope, onSent }: {
                 const isExpanded = expanded.has(key)
                 return (
                   <Fragment key={key}>
-                    <tr className={cn('border-t border-neutral-100', i % 2 && 'bg-neutral-50/40', blocked && 'text-neutral-400')}>
-                      <td className="px-3 py-2">
-                        <input type="checkbox" disabled={blocked} checked={selected.has(key)}
+                    <Tr className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40', blocked && 'text-fg-muted')}>
+                      <Td>
+                        <Checkbox disabled={blocked} checked={selected.has(key)}
                           title={status === 'sent' ? 'Already sent — check to resend' : undefined}
                           onChange={(e) => setSelected((prev) => {
                             const next = new Set(prev)
@@ -364,25 +366,30 @@ export function RemittancePanel({ scope, onSent }: {
                             else next.delete(key)
                             return next
                           })} />
-                      </td>
-                      <td className="px-3 py-2">
-                        <button type="button" onClick={() => toggleExpanded(key)}
-                          className="mr-1 inline-flex align-middle text-neutral-400 hover:text-neutral-600"
-                          aria-label={isExpanded ? 'Collapse lines' : 'Expand lines'}>
-                          {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-                        </button>
-                        {g.party_name}
-                        <span className="ml-1 text-xs text-neutral-400">
-                          ({g.recipient_kind === 'vendor' ? 'Vendor' : 'Employee'})
-                        </span>
-                      </td>
-                      <td className="px-3 py-2 text-xs text-neutral-600">
-                        {g.email || <span className="text-neutral-300">—</span>}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono">{fmtMoney(g.total, g.currency)}</td>
-                      <td className="px-3 py-2">
+                      </Td>
+                      <Td>
+                        <div className="flex items-start">
+                          <Button variant="subtle" size="xs" type="button" onClick={() => toggleExpanded(key)}
+                            className="mr-1 shrink-0"
+                            aria-label={isExpanded ? 'Collapse lines' : 'Expand lines'}>
+                            {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                          </Button>
+                          <ClampText className="min-w-32"
+                            title={`${g.party_name ?? ''} (${g.recipient_kind === 'vendor' ? 'Vendor' : 'Employee'})`}>
+                            {g.party_name}
+                            <span className="ml-1 text-xs text-fg-muted">
+                              ({g.recipient_kind === 'vendor' ? 'Vendor' : 'Employee'})
+                            </span>
+                          </ClampText>
+                        </div>
+                      </Td>
+                      <Td className="text-xs text-fg-secondary">
+                        {g.email ? <ClampText>{g.email}</ClampText> : <span className="text-fg-faint">—</span>}
+                      </Td>
+                      <Td align="right" className="font-mono whitespace-nowrap">{fmtMoney(g.total, g.currency)}</Td>
+                      <Td>
                         <RemittanceStatusBadge status={status} />
-                        {blocked && <div className="mt-1 text-xs text-amber-700">{blockReasonText(g.block_reasons)}</div>}
+                        {blocked && <div className="mt-1 text-xs text-warning-fg">{blockReasonText(g.block_reasons)}</div>}
                         {/* Fix 6 (Round 2): show whenever an error is persisted, not only
                             when status === 'failed'. The backend's CASE refuses to downgrade
                             a row from `sent` back to `failed` (a failed RESEND must not undo
@@ -392,14 +399,14 @@ export function RemittancePanel({ scope, onSent }: {
                             read as a clean "Sent" with nothing wrong. Wording says the advice
                             already went out — this is not a "your payee never got it" alarm. */}
                         {!blocked && g.last_send?.error && (
-                          <div className="mt-1 text-xs text-red-600">
+                          <div className="mt-1 text-xs text-danger-fg">
                             {status === 'sent'
                               ? `Advice was delivered earlier, but the latest resend attempt failed: ${g.last_send.error}`
                               : g.last_send.error}
                           </div>
                         )}
-                      </td>
-                    </tr>
+                      </Td>
+                    </Tr>
                     {/* Line detail — what this payee's advice will actually say. Collapsed by
                         default (see `expanded` state above); a line with credit netted off it
                         shows the same three-tier breakdown as the email (gross, one row per
@@ -409,27 +416,27 @@ export function RemittancePanel({ scope, onSent }: {
                         mirrors. A line with no credit renders as a single amount, same as
                         today. */}
                     {isExpanded && (
-                      <tr className={cn('border-t border-neutral-100', i % 2 && 'bg-neutral-50/40')}>
-                        <td className="px-3 py-2" />
-                        <td colSpan={4} className="px-3 py-2">
-                          <table className="w-full text-xs">
-                            <tbody>
+                      <Tr className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
+                        <Td />
+                        <Td colSpan={4}>
+                          <Table>
+                            <TBody>
                               {g.lines.map((l, li) => {
                                 const hasCredit = Number(l.credit_applied) > 0
                                 return (
-                                  <tr key={li} className={cn(li > 0 && 'border-t border-neutral-100')}>
-                                    <td className="py-1 pr-3 align-top text-neutral-600">{l.reference}</td>
+                                  <Tr key={li} className={cn(li > 0 && 'border-t border-line-subtle')}>
+                                    <Td className="pr-3 align-top text-fg-secondary">{l.reference}</Td>
                                     {/* The date the advice will carry, not the date recorded
                                         against the payment — those differ whenever the operator
                                         back-dates above, and this detail exists so AP is reading
                                         exactly what the payee will read. */}
-                                    <td className="py-1 pr-3 align-top text-neutral-500">{formatDate(paymentDate || l.payment_date)}</td>
-                                    <td className="py-1 text-right align-top font-mono">
+                                    <Td className="pr-3 align-top text-fg-muted">{formatDate(paymentDate || l.payment_date)}</Td>
+                                    <Td align="right" className="align-top font-mono">
                                       {hasCredit ? (
                                         <div className="space-y-0.5">
                                           <div>{fmtMoney(l.gross, g.currency)}</div>
                                           {l.credit_notes.map((note, ci) => (
-                                            <div key={ci} className="text-neutral-500">
+                                            <div key={ci} className="text-fg-muted">
                                               less credit {note.vendor_credit_number} {fmtMoney(note.applied_amount, g.currency)}
                                             </div>
                                           ))}
@@ -438,28 +445,27 @@ export function RemittancePanel({ scope, onSent }: {
                                       ) : (
                                         fmtMoney(l.amount, g.currency)
                                       )}
-                                    </td>
-                                  </tr>
+                                    </Td>
+                                  </Tr>
                                 )
                               })}
-                            </tbody>
-                          </table>
-                        </td>
-                      </tr>
+                            </TBody>
+                          </Table>
+                        </Td>
+                      </Tr>
                     )}
                   </Fragment>
                 )
               })}
-            </tbody>
-          </table>
-        </div>
+            </TBody>
+          </Table>
+        </TableScroll>
       )}
 
       <div className="flex justify-end">
-        <button type="button" disabled={rendering || selectedCount === 0} onClick={() => void handlePreview()} className={primaryBtn}>
-          {rendering ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />}
+        <Button size="md" type="button" disabled={rendering || selectedCount === 0} onClick={() => void handlePreview()} loading={rendering} icon={<Eye className="h-4 w-4" />}>
           {rendering ? 'Preparing preview…' : `Preview & Send (${selectedCount})`}
-        </button>
+        </Button>
       </div>
     </div>
   )

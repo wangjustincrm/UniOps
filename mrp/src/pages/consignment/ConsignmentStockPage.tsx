@@ -9,29 +9,27 @@
 // ("expiry will be left blank") — the backend's own create endpoint already
 // treats a WMS miss as a normal outcome (POST .../stock never requires
 // expiry_date), so the page must never gate Save on the lookup result.
+// The planner may also type the expiry date; that one wins (FR-CON-03).
 //
 // Decimal fields (qty) arrive from the API as JSON strings — see
 // consignmentApi.ts header — converted with Number() at display/arithmetic
 // sites, never trusted as numbers on the wire.
 import { useState, type FormEvent } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Loader2, Save, CheckCircle2, HelpCircle } from 'lucide-react'
-import { Button, Input, FormField, Badge, Pagination, SortTh, sortParams, useSort, type Sort } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { AlertTriangle, Save, CheckCircle2, HelpCircle } from 'lucide-react'
+import { Button, Input, FormField, Badge, Pagination, SortTh, sortParams, useSort, type Sort, TBody, THead, Table, TableScroll, Td, Tr, cardClass, Spinner, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { cn, formatDate, todayISO, toLocalDate } from '@/lib/utils'
-import { ToastStack } from '@/components/Toast'
-import { useToasts } from '@/hooks/useToasts'
 import { MaterialPicker } from './MaterialPicker'
 import { LotCombo } from './LotCombo'
 import { consignmentApi, type ConsignmentSortKey, type ConsignmentStock, type LotHistoryItem } from './consignmentApi'
 import type { MaterialOption } from '@/lib/materials'
+import { usePermissions } from '@/hooks/usePermissions'
 
 const MAIN_WAREHOUSE = 'MAIN'
+// Counts are stored in KG, like the demand and the plan they are netted against.
+const QTY_UOM = 'KG'
 const STALE_AFTER_DAYS = 7
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
 
 function formatQty(n: number): string {
   return new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 }).format(n)
@@ -67,13 +65,19 @@ interface FormErrors {
 
 export default function ConsignmentStockPage() {
   const queryClient = useQueryClient()
-  const toasts = useToasts()
+  const msgs = useActionMessages()
+  // FR-ACC-02: a count is written with mrp.demand.write (system_admin passes
+  // every check). A read-only account saw the form and was refused only on
+  // Save (ISS-0420 A41).
+  const permsQuery = usePermissions()
+  const canWrite = !!(permsQuery.data?.permissions['mrp.demand.write'] || permsQuery.data?.roles.includes('system_admin'))
 
   // ── Entry form state ────────────────────────────────────────────────────
   const [materialCode, setMaterialCode] = useState('')
   const [materialLabel, setMaterialLabel] = useState('')
   const [lotNo, setLotNo] = useState('')
   const [qty, setQty] = useState('')
+  const [expiryDate, setExpiryDate] = useState('')
   // Persisted across submissions (not reset with the rest of the form) —
   // a weekly count session is many lots entered against the *same* date, so
   // re-picking the date for every single lot would be pure friction.
@@ -161,6 +165,7 @@ export default function ConsignmentStockPage() {
     setMaterialLabel('')
     setLotNo('')
     setQty('')
+    setExpiryDate('')
     resetLookup()
   }
 
@@ -178,8 +183,9 @@ export default function ConsignmentStockPage() {
         lot_no: lotNo.trim(),
         qty: Number(qty),
         count_date: countDate,
+        ...(expiryDate ? { expiry_date: expiryDate } : {}),
       })
-      toasts.success(`Saved ${res.material_code} · lot ${res.lot_no} · ${formatQty(Number(res.qty))}.`)
+      msgs.success(`Saved ${res.material_code} · lot ${res.lot_no} · ${formatQty(Number(res.qty))} ${res.uom}.`)
       resetEntryFields()
       await queryClient.invalidateQueries({ queryKey: ['consignment-stock'] })
     } catch (err) {
@@ -188,7 +194,7 @@ export default function ConsignmentStockPage() {
       // ApiError.message carries that through as-is, so this one path
       // covers both the 409 case the brief calls out and any other create
       // failure, without special-casing the status code.
-      setCreateError(errMsg(err, 'Could not save this entry — please retry.'))
+      setCreateError(errorText(err, 'Could not save this entry — please retry.', isApiError))
     } finally {
       setSubmitting(false)
     }
@@ -216,13 +222,14 @@ export default function ConsignmentStockPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-lg font-semibold text-neutral-900">Consignment Stock</h1>
+      <h1 className="text-lg font-semibold text-fg">Consignment Stock</h1>
 
       {/* ── Entry form ─────────────────────────────────────────────────── */}
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4 rounded-lg border border-neutral-200 bg-white p-4">
-        <h2 className="text-sm font-semibold text-neutral-800">New Count Entry</h2>
+      {canWrite && (
+      <form onSubmit={handleSubmit} className={cn(cardClass({ inset: true }), 'flex flex-col gap-4 p-4')}>
+        <h2 className="text-sm font-semibold text-fg">New Count Entry</h2>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <FormField label="Product" required error={fieldErrors.material}>
             <MaterialPicker
               value={materialLabel}
@@ -245,7 +252,7 @@ export default function ConsignmentStockPage() {
             />
           </FormField>
 
-          <FormField label="Quantity" required htmlFor="qty" error={fieldErrors.qty}>
+          <FormField label={`Quantity (${QTY_UOM})`} required htmlFor="qty" error={fieldErrors.qty}>
             <Input
               id="qty"
               type="number"
@@ -270,6 +277,16 @@ export default function ConsignmentStockPage() {
               error={!!fieldErrors.countDate}
             />
           </FormField>
+
+          <FormField label="Expiry Date" htmlFor="expiry-date" hint="Leave blank to use the date in WMS.">
+            <Input
+              id="expiry-date"
+              type="date"
+              value={expiryDate}
+              onChange={(e) => setExpiryDate(e.target.value)}
+              disabled={submitting}
+            />
+          </FormField>
         </div>
 
         {/* Lot lookup feedback — role="status" (polite, non-interrupting):
@@ -280,46 +297,52 @@ export default function ConsignmentStockPage() {
             a genuine failure (network/WMS unreachable) and gets role="alert"
             instead, below. */}
         {lookupState === 'loading' && (
-          <p role="status" className="flex items-center gap-1.5 text-xs text-neutral-500">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking WMS for this lot…
+          <p role="status" className="flex items-center gap-1.5 text-xs text-fg-muted">
+            <Spinner className="h-3.5 w-3.5" /> Checking WMS for this lot…
           </p>
         )}
         {lookupState === 'found' && lookupDates && (
-          <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-success-200 bg-success-50 px-3 py-2 text-xs text-success-800">
+          <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-success-line bg-success-soft px-3 py-2 text-xs text-success-fg">
             <span className="flex items-center gap-1.5 font-medium">
               <CheckCircle2 className="h-3.5 w-3.5" /> Lot found in WMS
               <Badge variant="success">from WMS</Badge>
             </span>
             <span>Production date: <strong>{lookupDates.production_date ? formatDate(lookupDates.production_date) : '—'}</strong></span>
             <span>Expiry date: <strong>{lookupDates.expiry_date ? formatDate(lookupDates.expiry_date) : '—'}</strong></span>
+            {expiryDate && <span>The expiry date you entered will be saved instead.</span>}
           </div>
         )}
         {lookupState === 'not-found' && (
-          <p role="status" className="flex items-center gap-1.5 rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs text-neutral-600">
+          <p role="status" className="flex items-center gap-1.5 rounded-md border border-line bg-surface-subtle px-3 py-2 text-xs text-fg-secondary">
             <HelpCircle className="h-3.5 w-3.5 shrink-0" />
-            Lot not found in WMS — expiry will be left blank. You can still save this entry.
+            Lot not found in WMS — {expiryDate
+              ? 'the expiry date you entered will be saved.'
+              : 'enter the expiry date, or it will be left blank. You can still save this entry.'}
           </p>
         )}
         {lookupState === 'error' && (
-          <p role="alert" className="flex items-center gap-1.5 rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-xs text-warning-800">
+          <p role="alert" className="flex items-center gap-1.5 rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-xs text-warning-fg">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-            Could not reach the WMS lot lookup — expiry will be left blank. You can still save this entry.
+            Could not reach the WMS lot lookup — {expiryDate
+              ? 'the expiry date you entered will be saved.'
+              : 'enter the expiry date, or it will be left blank. You can still save this entry.'}
           </p>
         )}
 
         {createError && (
-          <p role="alert" className="flex items-center gap-1.5 rounded-md border border-danger-200 bg-danger-50 px-3 py-2 text-sm text-danger-700">
+          <p role="alert" className="flex items-center gap-1.5 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
             <AlertTriangle className="h-4 w-4 shrink-0" /> {createError}
           </p>
         )}
 
         <div className="flex justify-end">
-          <Button type="submit" size="sm" disabled={submitting}>
-            {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+          <Button type="submit" size="sm" disabled={submitting} loading={submitting} icon={<Save className="h-3.5 w-3.5" />}>
             Save Entry
           </Button>
         </div>
+        <ActionMessages {...msgs.props} />
       </form>
+      )}
 
       {/* ── This period's entries ─────────────────────────────────────── */}
       <div className="flex flex-col gap-2">
@@ -327,7 +350,7 @@ export default function ConsignmentStockPage() {
           <div
             className={cn(
               'flex items-center gap-1.5 rounded-md border px-3 py-2 text-sm',
-              isStale ? 'border-amber-300 bg-amber-50 text-amber-800' : 'border-neutral-200 bg-neutral-50 text-neutral-600',
+              isStale ? 'border-warning-line bg-warning-soft text-warning-fg' : 'border-line bg-surface-subtle text-fg-secondary',
             )}
           >
             {isStale && <AlertTriangle className="h-4 w-4 shrink-0" />}
@@ -338,13 +361,13 @@ export default function ConsignmentStockPage() {
         )}
 
         {stockQuery.isError && (
-          <p role="alert" className="rounded-md border border-danger-200 bg-danger-50 px-3 py-2 text-sm text-danger-700">
-            {errMsg(stockQuery.error, 'Could not load consignment stock entries.')}
+          <p role="alert" className="rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
+            {errorText(stockQuery.error, 'Could not load consignment stock entries.', isApiError)}
           </p>
         )}
 
         {stockQuery.isLoading ? (
-          <p role="status" className="py-10 text-center text-sm text-neutral-400">Loading entries…</p>
+          <p role="status" className="py-10 text-center text-sm text-fg-muted">Loading entries…</p>
         ) : (
           <>
             <ConsignmentEntriesTable items={stockQuery.data?.items ?? []} sort={stockSort} onSort={onStockSort} />
@@ -356,7 +379,6 @@ export default function ConsignmentStockPage() {
         )}
       </div>
 
-      <ToastStack toasts={toasts.toasts} onDismiss={toasts.dismiss} />
     </div>
   )
 }
@@ -364,10 +386,10 @@ export default function ConsignmentStockPage() {
 function expirySourceBadge(source: ConsignmentStock['expiry_source']) {
   if (source === 'wms') return <Badge variant="success">from WMS</Badge>
   if (source === 'manual') return <Badge variant="neutral">manual</Badge>
-  return <span className="text-neutral-300">—</span>
+  return <span className="text-fg-faint">—</span>
 }
 
-const entryTh = 'border-b border-neutral-200 px-3 py-2 text-left text-[11px] font-semibold text-neutral-600'
+const entryTh = 'border-b border-line py-2 text-left text-2xs font-semibold text-fg-secondary'
 
 function ConsignmentEntriesTable({ items, sort, onSort }: {
   items: ConsignmentStock[]
@@ -376,39 +398,39 @@ function ConsignmentEntriesTable({ items, sort, onSort }: {
 }) {
   if (items.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-neutral-300 py-12 text-center">
-        <p className="text-sm text-neutral-500">No consignment stock entries yet.</p>
+      <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-line-strong py-12 text-center">
+        <p className="text-sm text-fg-muted">No consignment stock entries yet.</p>
       </div>
     )
   }
 
   return (
-    <div className="overflow-x-auto rounded-lg border border-neutral-200">
-      <table className="min-w-full text-sm">
-        <thead className="bg-neutral-50">
-          <tr>
+    <TableScroll scroll="x" bare className="rounded-lg border border-line">
+      <Table fit density="compact" className="min-w-full">
+        <THead>
+          <Tr>
             <SortTh label="Product" sortKey="material_code" sort={sort} onSort={onSort} className={entryTh} />
             <SortTh label="Lot No." sortKey="lot_no" sort={sort} onSort={onSort} className={entryTh} />
             <SortTh label="Qty" sortKey="qty" sort={sort} onSort={onSort} align="right"
-              className="border-b border-neutral-200 px-3 py-2 text-[11px] font-semibold text-neutral-600" />
+              className="border-b border-line py-2 text-2xs font-semibold text-fg-secondary" />
             <SortTh label="Count Date" sortKey="count_date" sort={sort} onSort={onSort} className={entryTh} />
             <SortTh label="Expiry Date" sortKey="expiry_date" sort={sort} onSort={onSort} className={entryTh} />
             <SortTh label="Source" sortKey="expiry_source" sort={sort} onSort={onSort} className={entryTh} />
-          </tr>
-        </thead>
-        <tbody>
+          </Tr>
+        </THead>
+        <TBody>
           {items.map((row) => (
-            <tr key={row.id} className="border-b border-neutral-100 last:border-0 odd:bg-white even:bg-neutral-50/50">
-              <td className="px-3 py-2 font-mono text-xs text-neutral-800">{row.material_code}</td>
-              <td className="px-3 py-2 font-mono text-xs text-neutral-600">{row.lot_no}</td>
-              <td className="px-3 py-2 text-right font-mono text-xs text-neutral-800">{formatQty(Number(row.qty))}</td>
-              <td className="px-3 py-2 text-xs text-neutral-600">{formatDate(row.count_date)}</td>
-              <td className="px-3 py-2 text-xs text-neutral-600">{row.expiry_date ? formatDate(row.expiry_date) : '—'}</td>
-              <td className="px-3 py-2">{expirySourceBadge(row.expiry_source)}</td>
-            </tr>
+            <Tr key={row.id} className="odd:bg-surface even:bg-surface-subtle/50">
+              <Td className="whitespace-nowrap font-mono text-xs text-fg">{row.material_code}</Td>
+              <Td className="whitespace-nowrap font-mono text-xs text-fg-secondary">{row.lot_no}</Td>
+              <Td align="right" className="whitespace-nowrap font-mono text-xs text-fg">{formatQty(Number(row.qty))} {row.uom}</Td>
+              <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(row.count_date)}</Td>
+              <Td className="whitespace-nowrap text-xs text-fg-secondary">{row.expiry_date ? formatDate(row.expiry_date) : '—'}</Td>
+              <Td>{expirySourceBadge(row.expiry_source)}</Td>
+            </Tr>
           ))}
-        </tbody>
-      </table>
-    </div>
+        </TBody>
+      </Table>
+    </TableScroll>
   )
 }

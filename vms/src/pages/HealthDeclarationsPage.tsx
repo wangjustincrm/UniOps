@@ -5,12 +5,12 @@
  * declaration (answers + e-signature) in a read-only modal.
  */
 import { useState } from 'react'
-import { SortTh, useSort, sortParams } from '@uniops/shell'
+import { SortTh, useSort, sortParams, Input, Pagination, TBody, THead, Table, Td, Th, Tr, Button, Card, ClampText, TableScroll } from '@uniops/shell'
 import { Eye, Search, ShieldCheck, ShieldAlert } from 'lucide-react'
 import {
   useAreaRules, useBrowseHealthDeclarations, type HealthDeclarationListItem,
 } from '@/services/api'
-import { zoneName } from '@/lib/visitOptions'
+import { healthDeclLabel, zoneName } from '@/lib/visitOptions'
 import { HealthDeclView } from '@/components/HealthDeclView'
 import { formatDate, formatDateTime } from '@/lib/utils'
 
@@ -31,126 +31,108 @@ export default function HealthDeclarationsPage() {
   })
   const items = data?.items ?? []
   const total = data?.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
     <div>
-      <h1 className="text-2xl font-bold text-neutral-900">Health declarations</h1>
-      <p className="mt-1 text-sm text-neutral-500">
+      <h1 className="text-2xl font-semibold text-fg">Health Declarations</h1>
+      <p className="mt-1 text-sm text-fg-muted">
         Signed GMP / Laboratory visitor health declarations.
       </p>
 
       {/* Filters */}
       <div className="mt-4 flex flex-wrap items-end gap-3">
-        <label className="text-xs text-neutral-600">
+        <label className="text-xs text-fg-secondary">
           From
-          <input
+          <Input inputSize="sm"
             type="date" value={from}
             onChange={(e) => { setFrom(e.target.value); setPage(1) }}
-            className="mt-1 block rounded-md border border-neutral-300 px-2 py-1 text-sm"
+            className="mt-1 block"
           />
         </label>
-        <label className="text-xs text-neutral-600">
+        <label className="text-xs text-fg-secondary">
           To
-          <input
+          <Input inputSize="sm"
             type="date" value={to}
             onChange={(e) => { setTo(e.target.value); setPage(1) }}
-            className="mt-1 block rounded-md border border-neutral-300 px-2 py-1 text-sm"
+            className="mt-1 block"
           />
         </label>
-        <label className="min-w-[220px] flex-1 text-xs text-neutral-600">
+        <label className="min-w-[220px] flex-1 text-xs text-fg-secondary">
           Search
           <div className="relative mt-1">
-            <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
-            <input
+            <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-muted" />
+            <Input inputSize="sm"
               value={q}
               onChange={(e) => { setQ(e.target.value); setPage(1) }}
               placeholder="Visitor name or company"
-              className="block w-full rounded-md border border-neutral-300 py-1 pl-7 pr-2 text-sm"
+              className="block w-full pl-7 pr-2"
             />
           </div>
         </label>
       </div>
 
       {/* Table */}
-      <div className="mt-4 overflow-x-auto rounded-md border border-neutral-200 bg-white">
-        <table className="w-full text-sm">
-          <thead className="border-b border-neutral-100 bg-neutral-50 text-left text-xs uppercase tracking-wider text-neutral-500">
-            <tr>
-              <SortTh label="Date" sortKey="visit_date" sort={sort} onSort={onSort} className="px-3 py-2" />
-              <SortTh label="Visitor" sortKey="visitor_name" sort={sort} onSort={onSort} className="px-3 py-2" />
-              <SortTh label="Company" sortKey="company" sort={sort} onSort={onSort} className="px-3 py-2" />
-              <SortTh label="Host" sortKey="host_name" sort={sort} onSort={onSort} className="px-3 py-2" />
-              <SortTh label="Zone" sortKey="access_area" sort={sort} onSort={onSort} className="px-3 py-2" />
-              <SortTh label="Result" sortKey="result" sort={sort} onSort={onSort} className="px-3 py-2" />
-              <SortTh label="Submitted" sortKey="updated_at" sort={sort} onSort={onSort} className="px-3 py-2" />
-              <th className="px-3 py-2" />
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-neutral-100">
+      <Card inset className="mt-4 overflow-hidden">
+        <TableScroll scroll="x" bare>
+        <Table density="compact" fit>
+          <THead>
+            <Tr>
+              <SortTh label="Date" sortKey="visit_date" sort={sort} onSort={onSort} className="py-2" />
+              <SortTh label="Visitor" sortKey="visitor_name" sort={sort} onSort={onSort} className="py-2" />
+              <SortTh label="Company" sortKey="company" sort={sort} onSort={onSort} className="py-2" />
+              <SortTh label="Host" sortKey="host_name" sort={sort} onSort={onSort} className="py-2" />
+              <SortTh label="Zone" sortKey="access_area" sort={sort} onSort={onSort} className="py-2" />
+              <SortTh label="Result" sortKey="result" sort={sort} onSort={onSort} className="py-2" />
+              <SortTh label="Submitted" sortKey="updated_at" sort={sort} onSort={onSort} className="py-2" />
+              <Th pin="end" />
+            </Tr>
+          </THead>
+          <TBody>
             {isLoading && (
-              <tr><td colSpan={8} className="px-3 py-6 text-center text-neutral-400">Loading…</td></tr>
+              <Tr><Td align="center" colSpan={8} className="text-fg-muted">Loading…</Td></Tr>
             )}
             {!isLoading && items.length === 0 && (
-              <tr><td colSpan={8} className="px-3 py-6 text-center text-neutral-400">No declarations found.</td></tr>
+              <Tr><Td align="center" colSpan={8} className="text-fg-muted">No declarations found.</Td></Tr>
             )}
             {items.map((it) => (
-              <tr key={it.id} className="hover:bg-neutral-50">
-                <td className="px-3 py-2">{formatDate(it.visit_date)}</td>
-                <td className="px-3 py-2 font-medium text-neutral-800">{it.visitor_name}</td>
-                <td className="px-3 py-2 text-neutral-600">{it.company}</td>
-                <td className="px-3 py-2 text-neutral-600">{it.host_name}</td>
-                <td className="px-3 py-2 text-neutral-600">{zoneName(areaRules, it.access_area)}</td>
-                <td className="px-3 py-2">
+              <Tr key={it.id} className="group hover:bg-surface-subtle">
+                <Td className="whitespace-nowrap">{formatDate(it.visit_date)}</Td>
+                <Td className="font-medium text-fg"><ClampText>{it.visitor_name}</ClampText></Td>
+                <Td className="text-fg-secondary"><ClampText>{it.company}</ClampText></Td>
+                <Td className="text-fg-secondary"><ClampText>{it.host_name}</ClampText></Td>
+                <Td className="text-fg-secondary"><ClampText>{zoneName(areaRules, it.access_area)}</ClampText></Td>
+                <Td>
                   <span className={
                     'inline-flex items-center gap-1 text-xs font-medium ' +
-                    (it.result === 'passed' ? 'text-success-600' : 'text-danger-600')
+                    (it.result === 'passed' ? 'text-success-fg' : 'text-danger-fg')
                   }>
                     {it.result === 'passed'
                       ? <ShieldCheck className="h-3.5 w-3.5" />
                       : <ShieldAlert className="h-3.5 w-3.5" />}
-                    {it.result}
+                    {healthDeclLabel(it.result)}
                   </span>
-                </td>
-                <td className="px-3 py-2 text-neutral-500">{formatDateTime(it.updated_at)}</td>
-                <td className="px-3 py-2 text-right">
-                  <button
+                </Td>
+                <Td className="text-fg-muted whitespace-nowrap">{formatDateTime(it.updated_at)}</Td>
+                <Td align="right" pin="end" className="group-hover:bg-surface-subtle">
+                  <Button variant="secondary" size="xs"
                     onClick={() => setView(it)}
-                    className="inline-flex items-center gap-1 rounded-md border border-neutral-300 bg-white px-2 py-1 text-xs text-neutral-700 hover:bg-neutral-50"
+                   
                   >
                     <Eye className="h-3.5 w-3.5" /> View
-                  </button>
-                </td>
-              </tr>
+                  </Button>
+                </Td>
+              </Tr>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </TBody>
+        </Table>
+        </TableScroll>
+      </Card>
 
-      {error && <p className="mt-2 text-xs text-danger-600">{error.message}</p>}
+      {error && <p className="mt-2 text-xs text-danger-fg">{error.message}</p>}
 
       {/* Pagination */}
       {total > PAGE_SIZE && (
-        <div className="mt-3 flex items-center justify-between text-xs text-neutral-500">
-          <span>{total} total</span>
-          <div className="flex items-center gap-2">
-            <button
-              disabled={page <= 1}
-              onClick={() => setPage((p) => p - 1)}
-              className="rounded border border-neutral-300 px-2 py-1 disabled:opacity-40"
-            >
-              Prev
-            </button>
-            <span>Page {page} / {totalPages}</span>
-            <button
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => p + 1)}
-              className="rounded border border-neutral-300 px-2 py-1 disabled:opacity-40"
-            >
-              Next
-            </button>
-          </div>
-        </div>
+        <Pagination page={page} pageSize={PAGE_SIZE} total={total} onPageChange={setPage} className="mt-3" />
       )}
 
       {view && (

@@ -1882,3 +1882,84 @@ def test_a_covered_row_is_never_folded_into_a_production_line():
                       qty=Decimal("20"))
     from app.services.mps_engine import _merge_same_slot
     assert len(_merge_same_slot([covered, real])) == 2
+
+
+# ── Late production into months without demand (ISS-0396, FR-MPS-05) ──────
+
+
+def _plan(demands, last_month, *, cap="40", min_out=None, now=date(2026, 9, 28), **kw):
+    return generate_mps(
+        demands=demands, limits_for_week=_cap(cap, min_out),
+        shelf_life_months={"A": 24, "B": 24, "C": 24},
+        safety_margin_fraction=Decimal("0.3333"), lead_weeks=kw.pop("lead", 0),
+        current_week=now, mode=_WEEKLY, start_dow=0, last_month=last_month, **kw)
+
+
+def test_what_does_not_fit_goes_late_into_a_month_without_demand():
+    october = weeks_of_month("2026-10", _WEEKLY)
+    room = Decimal("40") * len(october)
+    lines = _plan([DemandItem("A", "2026-10", room + Decimal("50"))], "2027-01")
+    assert not [l for l in lines if l.capacity_gap]
+    november = weeks_of_month("2026-11", _WEEKLY)
+    late = [(l.plan_week_start, l.plan_week_month, l.qty) for l in lines if l.late_production]
+    assert late == [(november[0], "2026-11", Decimal("40")), (november[1], "2026-11", Decimal("10"))]
+    assert _total(lines) == room + Decimal("50")
+
+
+def test_a_whole_lot_goes_late_into_a_month_without_demand():
+    """The whole lot stays in one week: a week with less room is passed over."""
+    october = weeks_of_month("2026-10", _WEEKLY)
+    november = weeks_of_month("2026-11", _WEEKLY)
+    locked = (_fill("Z", october, demand_month="2026-10")
+              + _fill("Z", november[:1], qty="30", demand_month="2026-11"))
+    lines = _plan([DemandItem("A", "2026-10", Decimal("5"))], "2026-12",
+                  locked=locked, min_lots={"A": Decimal("20")})
+    made = [l for l in lines if l.material_code == "A"]
+    assert [(l.plan_week_start, l.qty, l.surplus_qty, l.late_production, l.capacity_gap)
+            for l in made] == [(november[1], Decimal("20"), Decimal("15"), True, False)]
+
+
+def test_more_than_the_whole_horizon_can_make_is_still_a_capacity_gap():
+    weeks = [w for m in ("2026-10", "2026-11", "2026-12") for w in weeks_of_month(m, _WEEKLY)]
+    room = Decimal("40") * len(weeks)
+    lines = _plan([DemandItem("A", "2026-10", room + Decimal("7"))], "2026-12")
+    gaps = [l for l in lines if l.capacity_gap]
+    assert [l.qty for l in gaps] == [Decimal("7")]
+    assert weeks[-1].isoformat() in gaps[0].prebuild_reason
+    assert _total([l for l in lines if not l.capacity_gap]) == room
+    assert max(l.plan_week_start for l in lines) == weeks[-1]
+
+
+def test_the_longer_horizon_only_ever_turns_gaps_into_late_production():
+    """300 random plans: everything that was planned before stays exactly as it
+    was, and a plan without a gap comes out identical."""
+    import random
+
+    rng = random.Random(396)
+    months = ["2026-10", "2026-11", "2026-12", "2027-01"]
+    seen = {"no_gap": 0, "gap_closed": 0, "gap_left": 0}
+    for _ in range(300):
+        demands = [DemandItem(code, m, Decimal(rng.choice([5, 15, 40, 90, 180, 260])))
+                   for code in "ABC" for m in months[:rng.randint(1, 3)] if rng.random() < 0.6]
+        if not demands:
+            continue
+        kw = dict(cap=rng.choice(["40", "60", "120"]), min_out=rng.choice([None, "20"]),
+                  lead=rng.choice([0, 2, 5]),
+                  min_lots=rng.choice([None, {"A": Decimal("30"), "B": Decimal("25")}]),
+                  locked=rng.choice([None, _fill("Z", weeks_of_month("2026-10", _WEEKLY)[:2],
+                                                 demand_month="2026-10")]))
+        before = _plan(demands, None, **kw)
+        after = _plan(demands, months[-1], **kw)
+        kept = [l for l in before if not l.capacity_gap]
+        assert all(l in after for l in kept)
+        extra = [l for l in after if not l.capacity_gap and l not in kept]
+        assert all(l.late_production for l in extra)
+        assert _total(before) == _total(after)
+        if len(kept) == len(before):
+            assert after == before
+            seen["no_gap"] += 1
+        elif any(l.capacity_gap for l in after):
+            seen["gap_left"] += 1
+        else:
+            seen["gap_closed"] += 1
+    assert all(n >= 10 for n in seen.values()), seen

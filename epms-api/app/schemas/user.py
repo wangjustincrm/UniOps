@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 VALID_ROLES = {
     "system_admin", "gm", "opm", "finance_manager", "finance_bp",
-    "ap_clerk", "requester", "dept_manager",
+    "ap_clerk", "requester", "dept_admin", "dept_manager",
     "procurement_officer", "procurement_manager",
     "warehouse_staff", "cfo", "auditor", "vendor_manager",
 }

@@ -42,6 +42,13 @@ class CompanyConfig(Base):
         String(64), nullable=False, default="America/Toronto", server_default="America/Toronto"
     )
 
+    # ── UI theme ────────────────────────────────────────────────────────────
+    # The Shell theme (packages/shell/themes) shown to users who have not
+    # picked their own in the user menu. Public via /config/public/branding.
+    default_theme: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="uniops", server_default="uniops"
+    )
+
     # ── Currency ────────────────────────────────────────────────────────────
     default_currency: Mapped[str] = mapped_column(String(10), nullable=False, default="CAD")
     enabled_currencies: Mapped[list] = mapped_column(
@@ -143,6 +150,14 @@ class CompanyConfig(Base):
     # deleted, only deactivated, so a PO's stored code always resolves.
     incoterms_terms: Mapped[list] = mapped_column(JSONB, nullable=False, default=list,
                                                   server_default="[]")
+
+    # ── Freight ─────────────────────────────────────────────────────────────
+    # Cost center pre-filled on a courier invoice line that matches a
+    # "Project related" shipment (the matcher confirms or changes it). Set by
+    # the Freight admin under Freight → Carriers; seeded with R&D by fr04.
+    freight_project_cost_center_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("cost_centers.id", ondelete="SET NULL"), nullable=True
+    )
 
     # ── Audit ───────────────────────────────────────────────────────────────
     updated_at: Mapped[datetime] = mapped_column(

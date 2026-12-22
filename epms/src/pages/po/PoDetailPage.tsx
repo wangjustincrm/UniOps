@@ -1,17 +1,16 @@
+import { poOffersNewPa } from '@/lib/paCreateScope'
+import { ApprovalButtonIcon } from '@/components/shared/ApprovalButtonIcon'
 import { useState, useRef } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import {
-  ArrowLeft, CheckCircle2, XCircle, RotateCcw, Pencil, ChevronDown,
-  MessageSquare, X, Send, ExternalLink, FileText, Mail, ShoppingCart, Warehouse, Globe, Loader2,
-  CreditCard,
+  AlertTriangle, CheckCircle2, XCircle, RotateCcw, ChevronDown, MessageSquare, Send, ExternalLink, FileText, Mail, ShoppingCart, Warehouse, Globe, SearchX, Factory,
 } from 'lucide-react'
-import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Badge, StatusBadge } from '@/components/ui/badge'
 import { ApprovalTimeline } from '@/components/pr/ApprovalTimeline'
-import { formatAmount, formatDate, formatQty, formatUnitPrice, cn } from '@/lib/utils'
+import { formatAmount, formatDate, formatDateTime, formatQty, formatUnitPrice, cn } from '@/lib/utils'
 import type { ApprovalStep, CurrentStep, DocumentStatus, WorkflowNodeDef } from '@/types'
 import { useAuthStore } from '@/stores/auth.store'
 import { DocumentChainTree } from '@/components/shared/DocumentChainTree'
@@ -21,12 +20,13 @@ import { generatePoHtml } from '@/lib/po-document'
 import { buildEmailVars, renderTemplate } from '@/lib/email-template'
 import { useConfig, useRolePermissions } from '@/hooks/useConfig'
 import { downloadPdf } from '@/lib/pdf-utils'
-import { usePo, usePoAction, usePoAttachments, useUploadPoAttachment, useDeletePoAttachment, usePoEvents, usePlaceOrder, usePoWorkflowSteps, useRegeneratePoPdf } from '@/hooks/usePos'
+import { usePo, usePoAction, usePoAttachments, useUploadPoAttachment, useDeletePoAttachment, usePoEvents, usePlaceOrder, useResendPoEmail, usePoWorkflowSteps, useRegeneratePoPdf, usePoSignoff } from '@/hooks/usePos'
 import { AttachmentsEditor } from '@/components/shared/AttachmentsEditor'
 import { useGrs } from '@/hooks/useGrs'
 
 import { useTasks } from '@/hooks/useTasks'
 import { useCloseOnEscape } from '@/hooks/useCloseOnEscape'
+import { useConfirmDialog, LoadingState, errorText } from '@uniops/shell'
 import { poService } from '@/services/po'
 import type { ApiPo, ApiPoLineItem } from '@/services/po'
 import { useApprovalReminder } from '@/hooks/useApprovalReminder'
@@ -36,9 +36,12 @@ import { buildApprovalNodes } from '@/lib/approvalTimeline'
 import type { GrStatus } from '@/services/gr'
 import { vendorService } from '@/services/vendors'
 import { isImportedEditablePo } from '@/lib/importedPoEdit'
-import { canWithdrawDocument } from '@/lib/documentActions'
+import { canCreateGrForPo, canRecallDocument, canWithdrawDocument, mayReceiveGoods } from '@/lib/documentActions'
 import { formatPaymentTerms } from '@/lib/paymentTerms'
+import { canResendPoEmail, placeOrderResult } from '@/lib/placeOrderResult'
+import { poCreatorLabel, signoffHistoryRows, signoffTimelineSteps } from '@/lib/poTimeline'
 
+import { Alert, ChoiceCard, FormField, Input, MenuItem, Modal, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, Card, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
 const TYPE_LABELS: Record<number, string> = {
   1: 'Raw Mat./Pack.',
   2: 'Consumables',
@@ -82,14 +85,16 @@ const GR_STATUS_DOC: Record<GrStatus, DocumentStatus> = {
 function buildWorkflowSteps(
   nodes: WorkflowNodeDef[], status: string, stepIdx: number, events: ApiEvent[] = [],
   currentStep?: CurrentStep | null,
+  creator?: { name?: string | null; fromNc?: boolean },
 ): ApprovalStep[] {
+  // The creation step names who created the PO (product decision 18/11/2026,
+  // ISS-0273), as the PR / PA / agreement timelines do. A PO mirrored from NC
+  // reads "NC import"; a PO from the PMS history import keeps the role only —
+  // its creator was reconstructed, not recorded (its approvals are 'imported').
   const created: ApprovalStep = {
     id: 'created',
     role: 'Procurement Officer',
-    // Per product decision the Procurement Officer creation step shows the role
-    // only, no name (imported POs carry no reliable creator). Later workflow
-    // steps still show their actor.
-    actorName: undefined,
+    actorName: poCreatorLabel(creator, events),
     status: 'completed',
     action: 'Created',
     channel: 'Web',
@@ -116,19 +121,26 @@ type PlaceOrderDoneMethod = 'email' | 'online'
 interface PlaceOrderModalProps {
   po: ApiPo
   onClose: () => void
+  /** Resend Email (ISS-0386): the same composer on a PO already placed by
+   *  email; sends the email again and does not place the order. */
+  resend?: boolean
 }
 
-function PlaceOrderModal({ po, onClose }: PlaceOrderModalProps) {
+function PlaceOrderModal({ po, onClose, resend = false }: PlaceOrderModalProps) {
   const { data: config } = useConfig()
   const { user } = useAuthStore()
   const placeOrder = usePlaceOrder(po.id)
-  const [step, setStep] = useState<PlaceOrderStep>('choose')
-  const [doneMethod, setDoneMethod] = useState<PlaceOrderDoneMethod>('online')
+  const resendEmail = useResendPoEmail(po.id)
+  const pending = placeOrder.isPending || resendEmail.isPending
+  const [step, setStep] = useState<PlaceOrderStep>(resend ? 'email_compose' : 'choose')
+  const [doneMethod, setDoneMethod] = useState<PlaceOrderDoneMethod>(resend ? 'email' : 'online')
+  const [emailSent, setEmailSent] = useState<boolean | null>(null)
+  const [emailError, setEmailError] = useState<string | null>(null)
   const [reference, setReference] = useState('')
   const [error, setError] = useState('')
 
   // Fetch vendor contact email
-  const { data: vendor } = useQuery({
+  const { data: vendor, isFetched: vendorFetched } = useQuery({
     queryKey: ['vendors', po.vendor_id],
     queryFn: () => vendorService.get(po.vendor_id),
     enabled: Boolean(po.vendor_id),
@@ -145,11 +157,22 @@ function PlaceOrderModal({ po, onClose }: PlaceOrderModalProps) {
   const [emailBody, setEmailBody] = useState('')
 
   // Pre-fill email fields when vendor loads or user opens email step
-  const initEmail = () => {
-    setEmailTo(vendorEmail)
+  const fillEmail = (to: string) => {
+    setEmailTo(to)
     setEmailSubject(renderTemplate(config?.po_email_subject ?? '', emailVars ?? {} as any))
     setEmailBody(renderTemplate(config?.po_email_body ?? '', emailVars ?? {} as any))
+  }
+  const initEmail = () => {
+    fillEmail(vendorEmail)
     setStep('email_compose')
+  }
+
+  // Resend opens on the composer: filled once the template and the vendor are
+  // in, To = where the order was emailed (set while rendering, not in an effect).
+  const [resendFilled, setResendFilled] = useState(false)
+  if (resend && !resendFilled && config && vendorFetched) {
+    setResendFilled(true)
+    fillEmail(po.place_order_email_to || vendorEmail)
   }
 
   const handleOnlineConfirm = () => {
@@ -169,80 +192,140 @@ function PlaceOrderModal({ po, onClose }: PlaceOrderModalProps) {
     placeOrder.mutate(
       { method: 'email', to: emailTo, cc: emailCc.trim() || undefined, subject: emailSubject, body: emailBody },
       {
-        onSuccess: () => { setDoneMethod('email'); setStep('done') },
+        onSuccess: (placed) => {
+          setEmailSent(placed.place_order_email_sent ?? null)
+          setEmailError(placed.vendor_email_error ?? null)
+          setDoneMethod('email')
+          setStep('done')
+        },
         onError: (e) => setError(e instanceof Error ? e.message : 'Failed to place order'),
       }
     )
   }
 
-  const inputCls = 'w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600'
+  // Resend Email: sent → done; not sent → stays on the composer with the
+  // reason, the PO keeps its "not sent" notice (ISS-0386).
+  const handleResend = () => {
+    if (!emailTo.trim()) { setError('Recipient email is required'); return }
+    if (!emailSubject.trim() || !emailBody.trim()) { setError('Subject and body are required'); return }
+    setError('')
+    resendEmail.mutate(
+      { to: emailTo, cc: emailCc.trim() || undefined, subject: emailSubject, body: emailBody },
+      {
+        onSuccess: (po) => {
+          if (po.place_order_email_sent) { setEmailSent(true); setStep('done') }
+          else setError(`The email was not sent: ${po.vendor_email_error ?? 'unknown error'}`)
+        },
+        onError: (e) => setError(e instanceof Error ? e.message : 'Failed to resend the email'),
+      }
+    )
+  }
 
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 backdrop-blur-sm p-4">
-      <div className="w-full max-w-2xl rounded-2xl bg-white shadow-2xl flex flex-col max-h-[90vh]">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-neutral-100 px-6 py-4 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary-50">
-              <ShoppingCart className="h-5 w-5 text-primary-600" />
-            </div>
-            <div>
-              <h2 className="text-sm font-semibold text-neutral-900">Place Order</h2>
-              <p className="text-xs text-neutral-500">{po.number} · {po.vendor_name}</p>
-            </div>
-          </div>
-          {step !== 'done' && (
-            <button onClick={onClose} className="rounded-lg p-1.5 text-neutral-400 hover:bg-neutral-100">
-              <X className="h-4 w-4" />
-            </button>
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      dismissible={step !== 'done'}
+      busy={pending}
+      // Closed only by its buttons, as before: Escape must not drop what was typed.
+      closeOnEscape={false}
+      size="lg"
+      icon={<ShoppingCart />}
+      title={resend ? 'Resend Email' : 'Place Order'}
+      description={`${po.number} · ${po.vendor_name}`}
+      footer={<>
+          {step === 'choose' && (
+            <Button variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
           )}
-        </div>
-
-        {/* Body */}
-        <div className="overflow-y-auto flex-1 px-6 py-5">
+          {step === 'email_compose' && resend && (
+            <>
+              <Button variant="secondary" size="sm" onClick={onClose} disabled={pending}>Cancel</Button>
+              <Button size="sm"
+                onClick={handleResend}
+                loading={resendEmail.isPending}
+                icon={<Send className="h-3.5 w-3.5" />}
+                disabled={pending || !resendFilled}
+              >
+                Resend Email
+              </Button>
+            </>
+          )}
+          {step === 'email_compose' && !resend && (
+            <>
+              <Button variant="secondary" size="sm" onClick={() => setStep('choose')}>Back</Button>
+              <Button size="sm"
+                onClick={handleSendEmail}
+                loading={placeOrder.isPending}
+                icon={<Send className="h-3.5 w-3.5" />}
+disabled={placeOrder.isPending}
+               
+              >
+Send &amp; Issue PO
+              </Button>
+            </>
+          )}
+          {step === 'online_confirm' && (
+            <>
+              <Button variant="secondary" size="sm" onClick={() => setStep('choose')}>Back</Button>
+              <Button variant="success" size="sm"
+                onClick={handleOnlineConfirm}
+                loading={placeOrder.isPending}
+                icon={<CheckCircle2 className="h-3.5 w-3.5" />}
+disabled={placeOrder.isPending}
+               
+              >
+Confirm Order Placed
+              </Button>
+            </>
+          )}
+          {step === 'done' && (
+            <Button size="sm" onClick={onClose}>Done</Button>
+          )}
+      </>}
+    >
 
           {/* Step: Choose method */}
           {step === 'choose' && (
             <div className="flex flex-col gap-4">
-              <p className="text-sm text-neutral-600">How would you like to place this order?</p>
+              <p className="text-sm text-fg-secondary">How would you like to place this order?</p>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {/* Option A — Email Supplier */}
-                <button
+                <ChoiceCard
                   onClick={initEmail}
-                  className="flex flex-col items-start gap-3 rounded-xl border-2 border-neutral-200 bg-white p-5 text-left transition-colors hover:border-primary-400 hover:bg-primary-50 group"
+                  className="group gap-3 p-5"
                 >
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary-50 group-hover:bg-primary-100">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary-50 ">
                     <Mail className="h-5 w-5 text-primary-600" />
                   </div>
                   <div>
-                    <p className="text-sm font-semibold text-neutral-900">Place Order via Email</p>
-                    <p className="mt-1 text-xs text-neutral-500">
+                    <p className="text-sm font-semibold text-fg">Place Order via Email</p>
+                    <p className="mt-1 text-xs text-fg-muted">
                       Send a PO email to the vendor using the configured template. PO PDF is included.
                     </p>
                     {vendorEmail && (
-                      <p className="mt-1.5 text-xs font-mono text-neutral-400 truncate">{vendorEmail}</p>
+                      <p className="mt-1.5 text-xs font-mono text-fg-muted truncate">{vendorEmail}</p>
                     )}
                     {!vendorEmail && (
-                      <p className="mt-1.5 text-xs text-warning-600">No vendor email on file — add one in Vendor Master first.</p>
+                      <p className="mt-1.5 text-xs text-warning-fg">No vendor email on file — add one in Vendor Master first.</p>
                     )}
                   </div>
-                </button>
+                </ChoiceCard>
 
                 {/* Option B — Place Order Online */}
-                <button
+                <ChoiceCard
                   onClick={() => setStep('online_confirm')}
-                  className="flex flex-col items-start gap-3 rounded-xl border-2 border-neutral-200 bg-white p-5 text-left transition-colors hover:border-primary-400 hover:bg-primary-50 group"
+                  className="group gap-3 p-5"
                 >
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-success-50 group-hover:bg-success-100">
-                    <Globe className="h-5 w-5 text-success-600" />
+                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-success-soft ">
+                    <Globe className="h-5 w-5 text-success-fg" />
                   </div>
                   <div>
-                    <p className="text-sm font-semibold text-neutral-900">Place Order Online</p>
-                    <p className="mt-1 text-xs text-neutral-500">
+                    <p className="text-sm font-semibold text-fg">Place Order Online</p>
+                    <p className="mt-1 text-xs text-fg-muted">
                       You placed the order via the vendor's online portal. Confirm here to mark the PO as Issued.
                     </p>
                   </div>
-                </button>
+                </ChoiceCard>
               </div>
             </div>
           )}
@@ -250,57 +333,59 @@ function PlaceOrderModal({ po, onClose }: PlaceOrderModalProps) {
           {/* Step: Email Compose */}
           {step === 'email_compose' && (
             <div className="flex flex-col gap-4">
-              <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-4 flex flex-col gap-3">
+              <div className="rounded-lg border border-line bg-surface-subtle p-4 flex flex-col gap-3">
                 <div className="flex items-start gap-3 text-sm">
-                  <span className="text-neutral-500 w-16 shrink-0 pt-2">To:</span>
-                  <input
+                  <span className="text-fg-muted w-16 shrink-0 pt-2">To:</span>
+                  <Input
                     value={emailTo}
                     onChange={(e) => setEmailTo(e.target.value)}
-                    className={inputCls}
+                   
                     placeholder="vendor@example.com"
                     type="email"
                   />
                 </div>
-                <div className="flex items-start gap-3 text-sm border-t border-neutral-200 pt-3">
-                  <span className="text-neutral-500 w-16 shrink-0 pt-2">CC:</span>
-                  <input
+                <div className="flex items-start gap-3 text-sm border-t border-line pt-3">
+                  <span className="text-fg-muted w-16 shrink-0 pt-2">CC:</span>
+                  <Input
                     value={emailCc}
                     onChange={(e) => setEmailCc(e.target.value)}
-                    className={inputCls}
+                   
                     placeholder="cc@example.com"
                     type="email"
                   />
                 </div>
-                <div className="flex items-start gap-3 text-sm border-t border-neutral-200 pt-3">
-                  <span className="text-neutral-500 w-16 shrink-0 pt-2">Subject:</span>
-                  <input
+                <div className="flex items-start gap-3 text-sm border-t border-line pt-3">
+                  <span className="text-fg-muted w-16 shrink-0 pt-2">Subject:</span>
+                  <Input
                     value={emailSubject}
                     onChange={(e) => setEmailSubject(e.target.value)}
-                    className={inputCls}
+                   
                     placeholder="Purchase Order…"
                   />
                 </div>
               </div>
-              <div className="rounded-lg border border-neutral-200 bg-white">
-                <div className="px-4 py-2.5 border-b border-neutral-100 flex items-center justify-between">
-                  <span className="text-xs font-medium text-neutral-500 uppercase tracking-wide">Email Body</span>
-                  <span className="text-xs text-neutral-400">Editable · plain text</span>
+              <Card inset>
+                <div className="px-4 py-2.5 border-b border-line-subtle flex items-center justify-between">
+                  <span className="text-xs font-medium text-fg-muted">Email Body</span>
+                  <span className="text-xs text-fg-muted">Editable · plain text</span>
                 </div>
-                <textarea
+                <Textarea
                   rows={10}
                   value={emailBody}
                   onChange={(e) => setEmailBody(e.target.value)}
-                  className="w-full resize-none px-4 py-4 text-sm text-neutral-700 font-mono leading-relaxed focus:outline-none"
+                  className="w-full resize-none font-mono leading-relaxed"
                 />
-              </div>
+              </Card>
               {/* PDF attachment indicator */}
-              <div className="flex items-center gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2">
+              <div className="flex items-center gap-2 rounded-lg border border-line bg-surface-subtle px-3 py-2">
                 <FileText className="h-4 w-4 shrink-0 text-primary-500" />
-                <span className="text-sm text-neutral-700 flex-1 font-mono">{po.number}.pdf</span>
-                <span className="text-xs text-neutral-400">Auto-attached · cannot remove</span>
+                <span className="text-sm text-fg-secondary flex-1 font-mono">{po.number}.pdf</span>
+                <span className="text-xs text-fg-muted">Auto-attached · cannot remove</span>
               </div>
-              <p className="text-xs text-neutral-400">
-                Template customisable in Admin Panel → Email Templates. PO will be marked <strong>Issued</strong> on send.
+              <p className="text-xs text-fg-muted">
+                Template customisable in Admin Panel → Email Templates.{resend
+                  ? ' The order is already placed; this sends the email again.'
+                  : <> PO will be marked <strong>Issued</strong> on send.</>}
               </p>
             </div>
           )}
@@ -308,18 +393,18 @@ function PlaceOrderModal({ po, onClose }: PlaceOrderModalProps) {
           {/* Step: Online confirm */}
           {step === 'online_confirm' && (
             <div className="flex flex-col gap-5">
-              <div className="flex items-start gap-3 rounded-lg bg-neutral-50 border border-neutral-200 px-4 py-4">
-                <Globe className="h-5 w-5 text-neutral-400 shrink-0 mt-0.5" />
-                <p className="text-sm text-neutral-700">
+              <div className="flex items-start gap-3 rounded-lg bg-surface-subtle border border-line px-4 py-4">
+                <Globe className="h-5 w-5 text-fg-muted shrink-0 mt-0.5" />
+                <p className="text-sm text-fg-secondary">
                   Confirm that you have placed this order with <strong>{po.vendor_name}</strong> via their online portal or procurement platform. The PO will be marked as <strong>Issued</strong>.
                 </p>
               </div>
               <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-medium text-neutral-700">Portal Reference / Order ID <span className="font-normal text-neutral-400">(optional)</span></label>
-                <input
+                <label className="text-xs font-medium text-fg-secondary">Portal Reference / Order ID <span className="font-normal text-fg-muted">(optional)</span></label>
+                <Input
                   value={reference}
                   onChange={(e) => setReference(e.target.value)}
-                  className={inputCls}
+                 
                   placeholder="e.g. ORD-2026-00123"
                 />
               </div>
@@ -327,66 +412,32 @@ function PlaceOrderModal({ po, onClose }: PlaceOrderModalProps) {
           )}
 
           {/* Step: Done */}
-          {step === 'done' && (
-            <div className="flex flex-col items-center gap-4 py-8 text-center">
-              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-success-50">
-                <CheckCircle2 className="h-7 w-7 text-success-600" />
+          {step === 'done' && (() => {
+            // The order is placed either way; a failed email is said (ISS-0386).
+            const result = resend
+              ? { tone: 'success' as const, title: 'Email Sent', lines: [`PO email sent to ${emailTo}.`] }
+              : placeOrderResult(doneMethod, emailSent, emailTo, emailError)
+            const warn = result.tone === 'warning'
+            return (
+              <div className="flex flex-col items-center gap-4 py-8 text-center">
+                <div className={cn('flex h-14 w-14 items-center justify-center rounded-full',
+                  warn ? 'bg-warning-soft' : 'bg-success-soft')}>
+                  {warn
+                    ? <AlertTriangle className="h-7 w-7 text-warning-fg" />
+                    : <CheckCircle2 className="h-7 w-7 text-success-fg" />}
+                </div>
+                <div role={warn ? 'alert' : undefined}>
+                  <p className="text-base font-semibold text-fg">{result.title}</p>
+                  {result.lines.map((line) => (
+                    <p key={line} className={cn('mt-1 text-sm', warn ? 'text-warning-fg' : 'text-fg-muted')}>{line}</p>
+                  ))}
+                </div>
               </div>
-              <div>
-                <p className="text-base font-semibold text-neutral-900">
-                  {doneMethod === 'email' ? 'Email Sent — Order Placed' : 'Order Confirmed'}
-                </p>
-                {doneMethod === 'email' && (
-                  <p className="mt-1 text-sm text-neutral-500">PO email sent to <span className="font-mono">{emailTo}</span>.</p>
-                )}
-                <p className="mt-0.5 text-sm text-neutral-500">PO status updated to <strong>Issued</strong>.</p>
-              </div>
-            </div>
-          )}
+            )
+          })()}
 
-          {error && (
-            <p className="mt-3 rounded-lg bg-danger-50 border border-danger-200 px-3 py-2 text-xs text-danger-700">{error}</p>
-          )}
-        </div>
-
-        {/* Footer */}
-        <div className="flex items-center justify-end gap-2 border-t border-neutral-100 px-6 py-4 shrink-0">
-          {step === 'choose' && (
-            <Button variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
-          )}
-          {step === 'email_compose' && (
-            <>
-              <Button variant="secondary" size="sm" onClick={() => setStep('choose')}>Back</Button>
-              <button
-                onClick={handleSendEmail}
-                disabled={placeOrder.isPending}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary-600 px-3 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50"
-              >
-                {placeOrder.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                Send &amp; Issue PO
-              </button>
-            </>
-          )}
-          {step === 'online_confirm' && (
-            <>
-              <Button variant="secondary" size="sm" onClick={() => setStep('choose')}>Back</Button>
-              <button
-                onClick={handleOnlineConfirm}
-                disabled={placeOrder.isPending}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-success-600 px-3 text-sm font-medium text-white hover:bg-success-700 disabled:opacity-50"
-              >
-                {placeOrder.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-                Confirm Order Placed
-              </button>
-            </>
-          )}
-          {step === 'done' && (
-            <Button size="sm" onClick={onClose}>Done</Button>
-          )}
-        </div>
-      </div>
-    </div>,
-    document.body
+          {error && <Alert tone="danger" className="mt-3">{error}</Alert>}
+    </Modal>
   )
 }
 
@@ -405,9 +456,11 @@ interface ApprovalModalProps {
   // it can silently consume the NEXT step's task when the same person approves
   // two consecutive steps — two levels passed on one intended click.
   isPending: boolean
+  /** The server's refusal, shown in the modal (was a browser alert). */
+  error?: string | null
 }
 
-function ApprovalModal({ action, poNumber, onConfirm, onClose, isPending }: ApprovalModalProps) {
+function ApprovalModal({ action, poNumber, onConfirm, onClose, isPending, error }: ApprovalModalProps) {
   const [comment, setComment] = useState('')
   const needsComment = action !== 'approve'
   const canSubmit = !needsComment || comment.trim().length > 0
@@ -416,82 +469,68 @@ function ApprovalModal({ action, poNumber, onConfirm, onClose, isPending }: Appr
     approve: {
       title: 'Approve Purchase Order',
       label: 'Approve',
-      icon: <CheckCircle2 className="h-5 w-5 text-success-600" />,
-      bgIcon: 'bg-success-50',
-      btn: 'bg-success-600 hover:bg-success-700 text-white',
+      icon: <CheckCircle2 className="h-5 w-5 text-success-fg" />,
+      bgIcon: 'bg-success-soft',
+      variant: 'success' as const,
       commentLabel: 'Comment (optional)',
       placeholder: 'Add an optional comment…',
     },
     reject: {
       title: 'Reject Purchase Order',
       label: 'Reject',
-      icon: <XCircle className="h-5 w-5 text-danger-600" />,
-      bgIcon: 'bg-danger-50',
-      btn: 'bg-danger-600 hover:bg-danger-700 text-white',
+      icon: <XCircle className="h-5 w-5 text-danger-fg" />,
+      bgIcon: 'bg-danger-soft',
+      variant: 'danger' as const,
       commentLabel: 'Reason for rejection *',
       placeholder: 'Explain why this PO is being rejected…',
     },
     return: {
       title: 'Return for Revision',
       label: 'Return',
-      icon: <RotateCcw className="h-5 w-5 text-warning-600" />,
-      bgIcon: 'bg-warning-50',
-      btn: 'bg-warning-500 hover:bg-warning-600 text-white',
+      icon: <RotateCcw className="h-5 w-5 text-warning-fg" />,
+      bgIcon: 'bg-warning-soft',
+      variant: 'warning' as const,
       commentLabel: 'Revision instructions *',
       placeholder: 'Describe what needs to be revised…',
     },
   }[action]
 
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 backdrop-blur-sm p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-neutral-100 px-6 py-4">
-          <div className="flex items-center gap-3">
-            <div className={cn('flex h-9 w-9 items-center justify-center rounded-full', config.bgIcon)}>
-              {config.icon}
-            </div>
-            <div>
-              <h2 className="text-sm font-semibold text-neutral-900">{config.title}</h2>
-              <p className="text-xs text-neutral-500">{poNumber}</p>
-            </div>
-          </div>
-          <button onClick={onClose} className="rounded-lg p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-600">
-            <X className="h-4 w-4" />
-          </button>
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      busy={isPending}
+      // Closed only by its buttons, as before: Escape must not drop what was typed.
+      closeOnEscape={false}
+      size="sm"
+      icon={config.icon}
+      title={config.title}
+      description={poNumber}
+      bodyClassName="flex flex-col gap-4"
+      footer={<>
+        <Button variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
+        <Button variant={config.variant} size="sm" disabled={!canSubmit || isPending} onClick={() => onConfirm(comment)}>
+          <ApprovalButtonIcon action={action} />
+          {isPending ? 'Working…' : config.label}
+        </Button>
+      </>}
+    >
+      <FormField label={config.commentLabel} htmlFor="po-action-comment">
+        <div className="relative">
+          <MessageSquare className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-fg-muted" />
+          <Textarea
+            id="po-action-comment"
+            rows={3}
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            placeholder={config.placeholder}
+            autoFocus
+            className="resize-none pl-8"
+          />
         </div>
-        <div className="px-6 py-5 flex flex-col gap-4">
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">{config.commentLabel}</label>
-            <div className="relative">
-              <MessageSquare className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-neutral-400" />
-              <textarea
-                rows={3}
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-                placeholder={config.placeholder}
-                autoFocus
-                className="w-full resize-none rounded-lg border border-neutral-300 bg-white pl-8 pr-3 pt-2 pb-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
-              />
-            </div>
-          </div>
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
-            <button
-              disabled={!canSubmit || isPending}
-              onClick={() => onConfirm(comment)}
-              className={cn(
-                'inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed',
-                config.btn
-              )}
-            >
-              {config.icon}
-              {isPending ? 'Working…' : config.label}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>,
-    document.body
+      </FormField>
+      {error && <Alert tone="danger">{error}</Alert>}
+    </Modal>
   )
 }
 
@@ -505,6 +544,9 @@ export default function PoDetailPage() {
   const { data: po, isLoading } = usePo(id ?? '')
   useDocTabTitle(po?.number)
   const { data: events } = usePoEvents(id ?? '')
+  // ISS-0235: an NC-mirrored PO is signed off, not approved; its timeline and
+  // History show the sign-off (same query as the Sign-off panel, so one fetch).
+  const { data: signoff } = usePoSignoff(id ?? '', po?.source === 'nc')
   const { data: poAttachments = [] } = usePoAttachments(id ?? '')
   const uploadAttachment = useUploadPoAttachment(id ?? '')
   const deleteAttachment = useDeletePoAttachment(id ?? '')
@@ -513,7 +555,10 @@ export default function PoDetailPage() {
   const linkedGrs = (grsData?.items ?? []).filter((g) => g.status !== 'cancelled')
   const poAction = usePoAction(id ?? '')
   // Withdraw shows its refusal in the header rather than in an alert().
-  const poWithdraw = usePoAction(id ?? '', { alertOnError: false })
+  const poWithdraw = usePoAction(id ?? '')
+  // Recall (PRD 3.3.3, ISS-0384): its refusal shows in the header too.
+  const poRecall = usePoAction(id ?? '')
+  const confirmDlg = useConfirmDialog()
   const { reminder, sendReminder } = useApprovalReminder(() => poService.remind(id ?? ''))
   const { user } = useAuthStore()
   const { data: config } = useConfig()
@@ -522,6 +567,7 @@ export default function PoDetailPage() {
   const [activeTab, setActiveTab] = useState<Tab>('Details')
   const [pendingAction, setPendingAction] = useState<ApprovalAction | null>(null)
   const [showPlaceOrder, setShowPlaceOrder] = useState(false)
+  const [showResendEmail, setShowResendEmail] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
   const moreRef = useRef<HTMLDivElement>(null)
   useCloseOnEscape(moreOpen, () => setMoreOpen(false))
@@ -564,6 +610,9 @@ export default function PoDetailPage() {
     APPROVABLE_STATUSES.includes(po.status) &&
     hasApproveTask
   const canPlaceOrder = isProcurementOfficer && po?.status === 'approved'
+  // Resend Email (ISS-0386): Place Order's people, on an order placed by email
+  // that has not ended; the API checks epms.po.write as for Place Order.
+  const canResendEmail = isProcurementOfficer && !!po && canResendPoEmail(po)
   const canEdit = isProcurementOfficer && po && ['draft', 'returned'].includes(po.status)
   // NC-imported POs never reach draft/returned, so canEdit above can never fire
   // for them. Buyer detail (supplier item IDs, samples, Incoterms, delivery,
@@ -578,6 +627,8 @@ export default function PoDetailPage() {
   // draft / returned / submitted, by the creator, a System Admin or the
   // approver holding it — not "any procurement role" (ISS-0082).
   const canWithdraw = !!po && canWithdrawDocument('po', po, user ?? {}, hasApproveTask)
+  // The creator or a System Admin, while submitted / in_review (PRD 3.3.3).
+  const canRecall = !!po && canRecallDocument(po, user ?? {})
   // PA creation is permission-driven, exactly like the PA list's Create button
   // (PaListPage): the Access Control matrix decides, not a hard-coded role list.
   // A hard-coded list also read only the JWT's primary role, so an ADDITIONAL
@@ -598,16 +649,16 @@ export default function PoDetailPage() {
   const canCreatePa =
     po &&
     ['issued', 'partially_received', 'fully_received', 'nc_milk'].includes(po.status) &&
-    (po.is_prepaid || po.has_unpaid_invoice) &&
+    poOffersNewPa(po) &&
     (user?.role === 'system_admin' || !!paPerms?.['epms.pa.write'])
   // Types 4 (Service) and 6 (Project-Related) both run the service GR flow —
   // api/v1/gr.py has always admitted the pair. Checking only type 4 here left
   // project POs reachable from GR List but not from their own PO page.
   const isServicePo = po?.type === 4 || po?.type === 6
-  // Physical PO: warehouse/procurement roles, PO must be issued or partially received
+  // Physical PO: holders of Receive Goods, PO must be issued or partially received
   // Service PO: the *owner or requester of the linked PR* (not the PO creator,
   // not a generic 'requester' role) can confirm delivery / create the GR, from
-  // approved onwards.
+  // approved onwards — or a holder of Receive Goods (ISS-0370).
   //
   // The UNION of pr_owner_id and pr_requester_id, matching POST /gr's own gate
   // (epms-api api/v1/gr.py). The two differ whenever a service/project PR named
@@ -621,11 +672,8 @@ export default function PoDetailPage() {
   // A service PO confirmed while still approved keeps that status (PT-008),
   // so the status alone cannot tell that nothing is left to confirm (ISS-0108).
   const hasOpenQty = (po?.line_items ?? []).some((li) => Number(li.received_qty ?? 0) < Number(li.qty))
-  const canCreateGr = (!isServicePo || hasOpenQty) && (
-    (['warehouse_staff', 'procurement_officer', 'procurement_manager', 'system_admin'].includes(user?.role ?? '') &&
-      ['issued', 'partially_received'].includes(po?.status ?? '')) ||
-    (isServicePo && canConfirmService &&
-      ['approved', 'issued', 'partially_received'].includes(po?.status ?? '')))
+  const canCreateGr = !!po && (!isServicePo || hasOpenQty) &&
+    canCreateGrForPo(po, mayReceiveGoods(user ?? {}, perms), canConfirmService)
 
   const handleDownloadPdf = () => {
     if (!po || !config) return
@@ -635,20 +683,21 @@ export default function PoDetailPage() {
   const handleConfirm = (action: ApprovalAction, comment: string) => {
     if (!po) return
     const apiAction = action === 'approve' ? 'approve' : action === 'return' ? 'return' : 'reject'
+    poAction.reset()
     poAction.mutate(
       { action: apiAction, comment: comment || undefined },
       { onSuccess: () => setPendingAction(null) }
     )
   }
 
-  if (isLoading) return <div className="p-8 text-center text-neutral-400">Loading…</div>
+  if (isLoading) return <div className="p-8 text-center text-fg-muted">Loading…</div>
 
   if (!po) {
     return (
       <div className="flex flex-col items-center justify-center py-24 text-center">
-        <div className="text-5xl mb-4">🔍</div>
-        <h2 className="text-xl font-semibold text-neutral-700">PO Not Found</h2>
-        <p className="mt-2 text-sm text-neutral-400">The purchase order you're looking for doesn't exist.</p>
+        <SearchX aria-hidden className="mb-4 h-10 w-10 stroke-[1.5] text-fg-faint" />
+        <h2 className="text-xl font-semibold text-fg-secondary">PO Not Found</h2>
+        <p className="mt-2 text-sm text-fg-muted">The purchase order you're looking for doesn't exist.</p>
         <BackLink to="/po" className="mt-4">
           <Button variant="secondary">Back to PO List</Button>
         </BackLink>
@@ -656,7 +705,14 @@ export default function PoDetailPage() {
     )
   }
 
-  const approvalSteps = buildWorkflowSteps(workflowSteps ?? [], po.status, po.approval_step_idx ?? 0, events ?? [], po.current_step)
+  const poSteps = buildWorkflowSteps(workflowSteps ?? [], po.status, po.approval_step_idx ?? 0, events ?? [], po.current_step,
+    { name: po.created_by_name, fromNc: po.source === 'nc' })
+  const approvalSteps = po.source === 'nc' && signoff ? signoffTimelineSteps(signoff, poSteps[0]) : poSteps
+  // History: the PO's own events and, on an NC PO, its sign-off actions, by time.
+  const historyRows = [
+    ...(events ?? []).map((e) => ({ id: e.id, at: e.created_at, ...historyLine(e, workflowSteps) })),
+    ...(po.source === 'nc' && signoff ? signoffHistoryRows(signoff.thread) : []),
+  ].sort((a, b) => a.at.localeCompare(b.at))
   // Mirrors the PDF: the Sample column only appears when some line carries one,
   // so POs without samples keep their existing layout.
   const showSample = po.line_items.some((li) => li.sample)
@@ -684,128 +740,140 @@ export default function PoDetailPage() {
   return (
     <div className={cn('flex flex-col gap-6', canApprove && 'pb-16')}>
       {/* Page header */}
-      <div className="rounded-lg border border-neutral-200 bg-white px-6 py-4">
-        <div className="flex items-center gap-3 mb-3">
+      <DetailHeader
+        back={
           <BackLink to="/po">
-            <Button variant="ghost" size="sm">
-              <ArrowLeft className="h-4 w-4" />
-              Back to PO List
-            </Button>
+            <DetailBackButton>Back to PO List</DetailBackButton>
           </BackLink>
-        </div>
-        <div className="flex items-start justify-between flex-wrap gap-4">
-          <div>
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-xl font-bold text-neutral-900">{po.number}</h1>
-              <StatusBadge status={po.status as DocumentStatus} />
-              {po.source === 'nc' && (
-                <span title="This PO was mirrored from NC ERP — read-only origin context">
-                  <Badge variant="neutral">Synced from NC ERP</Badge>
-                </span>
-              )}
-              {po.is_prepaid && (
-                <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800">
-                  Prepayment
-                </span>
-              )}
-            </div>
-            <p className="mt-1 text-neutral-600">{po.title} — {po.vendor_name}</p>
+        }
+        title={po.number}
+        status={
+          <>
+            <StatusBadge status={po.status as DocumentStatus} />
+            {po.source === 'nc' && (
+              <span title="This PO was mirrored from NC ERP — read-only origin context">
+                <Badge variant="neutral">Synced from NC ERP</Badge>
+              </span>
+            )}
+            {po.is_prepaid && (
+              <Badge variant="warning">
+                Prepayment
+              </Badge>
+            )}
+          </>
+        }
+        subtitle={
+          <>
+            <p>{po.title} — {po.vendor_name}</p>
             {po.pr_number && (
               <Link
                 to={`/pr/${po.pr_id}`}
-                className="mt-0.5 inline-flex items-center gap-1 text-xs text-neutral-400 hover:text-primary-600"
+                className="mt-0.5 inline-flex items-center gap-1 text-xs text-fg-muted hover:text-primary-600"
               >
                 From PR: {po.pr_number}
                 <ExternalLink className="h-3 w-3" />
               </Link>
             )}
-          </div>
-
-          <div className="flex items-center gap-2 flex-wrap">
+          </>
+        }
+        error={[
+          poWithdraw.isError
+            ? (poWithdraw.error instanceof Error ? poWithdraw.error.message : 'Could not withdraw the PO')
+            : null,
+          poRecall.isError
+            ? (poRecall.error instanceof Error ? poRecall.error.message : 'Could not recall the PO')
+            : null,
+        ].filter(Boolean).join('\n') || null}
+        actions={
+          <>
             {canEdit && (
-              <Button variant="secondary" size="sm" onClick={() => navigate(`/po/${po.id}/edit`)}>
-                <Pencil className="h-3.5 w-3.5" />
+              <DocAction action="edit" onClick={() => navigate(`/po/${po.id}/edit`)}>
                 Edit
-              </Button>
+              </DocAction>
             )}
             {canEditImported && (
-              <Button variant="secondary" size="sm" onClick={() => navigate(`/po/${po.id}/edit-imported`)}>
-                <Pencil className="h-3.5 w-3.5" />
+              <DocAction action="edit" onClick={() => navigate(`/po/${po.id}/edit-imported`)}>
                 Edit Details
-              </Button>
+              </DocAction>
             )}
             {canWithdraw && (
-              <Button
-                variant="secondary"
-                size="sm"
-                className="border-danger-200 text-danger-600 hover:bg-danger-50"
-                onClick={() => {
-                  if (confirm(`Withdraw ${po.number}? This will cancel the PO.`)) {
-                    poWithdraw.mutate({ action: 'cancel' })
-                  }
-                }}
+              <DocAction
+                action="withdraw"
+                onClick={() => confirmDlg.ask({
+                  title: 'Withdraw PO',
+                  subtitle: po.number,
+                  message: `Withdraw ${po.number}? This will cancel the PO.`,
+                  confirmLabel: 'Withdraw',
+                  // Closes at once; a refusal shows under the header.
+                  onConfirm: () => poWithdraw.mutate({ action: 'cancel' }),
+                })}
                 disabled={poWithdraw.isPending}
               >
                 Withdraw
-              </Button>
+              </DocAction>
             )}
-            {poWithdraw.isError && (
-              <span className="text-xs text-danger-600">
-                {poWithdraw.error instanceof Error ? poWithdraw.error.message : 'Could not withdraw the PO'}
-              </span>
+            {canRecall && (
+              <DocAction
+                action="recall"
+                onClick={() => confirmDlg.ask({
+                  title: 'Recall PO',
+                  subtitle: po.number,
+                  message: `Recall ${po.number}? It will be moved back to Draft; the next submit starts from the first approval step.`,
+                  confirmLabel: 'Recall',
+                  tone: 'primary',
+                  // Closes at once; a refusal shows under the header.
+                  onConfirm: () => poRecall.mutate({ action: 'recall' }),
+                })}
+                disabled={poRecall.isPending}
+              >
+                Recall
+              </DocAction>
             )}
             {canPlaceOrder && (
-              <button
+              <DocAction action="order" variant="primary"
                 onClick={() => setShowPlaceOrder(true)}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary-600 px-3 text-sm font-medium text-white transition-colors hover:bg-primary-700"
               >
-                <ShoppingCart className="h-3.5 w-3.5" />
                 Place Order
-              </button>
+              </DocAction>
+            )}
+            {canResendEmail && (
+              <DocAction action="send" onClick={() => setShowResendEmail(true)}>
+                Resend Email
+              </DocAction>
             )}
             {canCreateGr && (
-              <button
+              <DocAction action="receive" variant="primary"
                 onClick={() => navigate(`/gr/new?poId=${po.id}`)}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-success-600 px-3 text-sm font-medium text-white transition-colors hover:bg-success-700"
               >
-                <Warehouse className="h-3.5 w-3.5" />
                 {po.type === 4 ? 'Confirm Service' : po.type === 6 ? 'Confirm Completion' : 'Create GR'}
-              </button>
+              </DocAction>
             )}
             {canCreatePa && (
-              <button
+              <DocAction action="create" variant="secondary"
                 onClick={() => navigate(`/pa/new?poId=${po.id}`)}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-primary-600 px-3 text-sm font-medium text-primary-600 transition-colors hover:bg-primary-50"
               >
-                <CreditCard className="h-3.5 w-3.5" />
                 Create PA
-              </button>
+              </DocAction>
             )}
-          </div>
-        </div>
-      </div>
+          </>
+        }
+      />
+
+      {/* The vendor has not got the PO email (ISS-0386) — until one is sent. */}
+      {po.vendor_email_failed_at && (
+        <Alert tone="danger" title="Email to vendor not sent">
+          {`The PO email to ${po.place_order_email_to ?? 'the vendor'} was not sent, so the vendor may not have this order.`}
+          {`\nReason: ${po.vendor_email_error ?? 'not known'} · ${formatDateTime(po.vendor_email_failed_at)}`}
+          {canResendEmail ? '\nUse Resend Email to send it again.' : ''}
+        </Alert>
+      )}
 
       {/* Main content + timeline */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left: tabs */}
         <div className="lg:col-span-8 flex flex-col gap-4">
           {/* Tab bar */}
-          <div className="flex border-b border-neutral-200 overflow-x-auto">
-            {TABS.map((tab) => (
-              <button
-                key={tab}
-                onClick={() => setActiveTab(tab)}
-                className={[
-                  'px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors whitespace-nowrap',
-                  activeTab === tab
-                    ? 'border-primary-600 text-primary-700'
-                    : 'border-transparent text-neutral-500 hover:text-neutral-700',
-                ].join(' ')}
-              >
-                {tab === 'Attachments' ? 'Attachments' : tab}
-              </button>
-            ))}
-          </div>
+          <Tabs items={TABS.map((t) => ({ key: t, label: t }))} value={activeTab} onChange={setActiveTab} />
 
           {/* Sign-off — NC imports only; the panel renders nothing otherwise.
               Kept above the tabs rather than inside Details: while a sign-off
@@ -826,9 +894,9 @@ export default function PoDetailPage() {
 
           {/* Details Tab */}
           {activeTab === 'Details' && (
-            <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-6 flex flex-col gap-6">
+            <div className="rounded-xl bg-surface shadow-sm p-6 flex flex-col gap-6">
               <section>
-                <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-3">Details</h2>
+                <h2 className="text-sm font-semibold text-fg-muted mb-3">Details</h2>
                 <dl className="grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2 text-sm">
                   {([
                     ['Procurement Type', `Type ${po.type} — ${TYPE_LABELS[po.type]}`],
@@ -851,14 +919,14 @@ export default function PoDetailPage() {
                     ['PR Reference', po.pr_number || '—'],
                   ] as [string, string][]).map(([label, value]) => (
                     <div key={label} className="flex flex-col gap-0.5">
-                      <dt className="text-xs font-medium text-neutral-500">{label}</dt>
-                      <dd className="text-neutral-900">{value}</dd>
+                      <dt className="text-xs font-medium text-fg-muted">{label}</dt>
+                      <dd className="text-fg">{value}</dd>
                     </div>
                   ))}
                   {(po.incoterms_code || po.incoterms) && (
                     <div className="flex flex-col gap-0.5">
-                      <dt className="text-xs font-medium text-neutral-500">Incoterms</dt>
-                      <dd className="text-neutral-900">
+                      <dt className="text-xs font-medium text-fg-muted">Incoterms</dt>
+                      <dd className="text-fg">
                         {[po.incoterms_code, po.incoterms].filter(Boolean).join(' ')}
                       </dd>
                     </div>
@@ -874,27 +942,27 @@ export default function PoDetailPage() {
                       which mirrors this same split (pdf_po.py) and prints neither NC row. */}
                   {(po.buyer_notes || (po.source !== 'nc' ? po.notes : undefined)) && (
                     <div className="flex flex-col gap-0.5 sm:col-span-2">
-                      <dt className="text-xs font-medium text-neutral-500">Buyer Notes</dt>
-                      <dd className="whitespace-pre-wrap text-neutral-900">
+                      <dt className="text-xs font-medium text-fg-muted">Buyer Notes</dt>
+                      <dd className="whitespace-pre-wrap text-fg">
                         {po.buyer_notes || po.notes}
                       </dd>
                     </div>
                   )}
                   {po.source === 'nc' && po.notes && (
                     <div className="flex flex-col gap-0.5 sm:col-span-2">
-                      <dt className="text-xs font-medium text-neutral-500">NC Sync Notes</dt>
-                      <dd className="whitespace-pre-wrap text-neutral-900">{po.notes}</dd>
+                      <dt className="text-xs font-medium text-fg-muted">NC Sync Notes</dt>
+                      <dd className="whitespace-pre-wrap text-fg">{po.notes}</dd>
                     </div>
                   )}
                   <div className="flex flex-col gap-0.5">
-                    <dt className="text-xs font-medium text-neutral-500">Prepayment PO</dt>
+                    <dt className="text-xs font-medium text-fg-muted">Prepayment PO</dt>
                     <dd>
                       {po.is_prepaid ? (
-                        <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800">
+                        <Badge variant="warning">
                           Yes — Prepayment required
-                        </span>
+                        </Badge>
                       ) : (
-                        <span className="text-sm text-neutral-900">No</span>
+                        <span className="text-sm text-fg">No</span>
                       )}
                     </dd>
                   </div>
@@ -903,113 +971,113 @@ export default function PoDetailPage() {
 
               {/* Financial summary */}
               <section>
-                <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-3">Financial Summary</h2>
-                <div className="rounded-lg border border-neutral-200 bg-neutral-50 px-5 py-4 flex flex-col gap-2 max-w-sm">
-                  <div className="flex justify-between text-sm text-neutral-700">
+                <h2 className="text-sm font-semibold text-fg-muted mb-3">Financial Summary</h2>
+                <div className="rounded-lg border border-line bg-surface-subtle px-5 py-4 flex flex-col gap-2 max-w-sm">
+                  <div className="flex justify-between text-sm text-fg-secondary">
                     <span>Subtotal</span>
                     <span className="amount">{formatAmount(po.subtotal, po.currency)}</span>
                   </div>
-                  <div className="flex justify-between text-sm text-neutral-700">
+                  <div className="flex justify-between text-sm text-fg-secondary">
                     <span>{TAX_LABELS[Number(po.tax_rate)] ?? `${Math.round(Number(po.tax_rate) * 100)}% Tax`}</span>
                     <span className="amount">{formatAmount(po.tax_amount, po.currency)}</span>
                   </div>
-                  <div className="border-t border-neutral-300 mt-1 pt-2 flex justify-between">
-                    <span className="text-sm font-bold text-neutral-900">Total ({po.currency})</span>
-                    <span className="amount text-base font-bold text-neutral-900">{formatAmount(po.total, po.currency)}</span>
+                  <div className="border-t border-line-strong mt-1 pt-2 flex justify-between">
+                    <span className="text-sm font-semibold text-fg">Total ({po.currency})</span>
+                    <span className="amount text-base font-semibold text-fg">{formatAmount(po.total, po.currency)}</span>
                   </div>
                 </div>
               </section>
 
               {/* Line Items */}
               <section>
-                <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-3">
-                  Line Items <span className="normal-case font-normal text-neutral-400">({po.line_items.length})</span>
+                <h2 className="text-sm font-semibold text-fg-muted mb-3">
+                  Line Items <span className="normal-case font-normal text-fg-muted">({po.line_items.length})</span>
                 </h2>
-                <div className="rounded-lg border border-neutral-200 overflow-hidden">
+                <div className="rounded-lg border border-line overflow-hidden">
                   <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="border-b border-neutral-200 bg-neutral-50">
-                          <th className="px-4 py-3 text-left text-xs font-semibold text-neutral-500 w-10">#</th>
-                          <th className="px-4 py-3 text-left text-xs font-semibold text-neutral-500">Description</th>
+                    <Table>
+                      <THead>
+                        <Tr>
+                          <Th className="w-10">#</Th>
+                          <Th>Description</Th>
                           {hasMaterial && (
-                            <th className="px-4 py-3 text-left text-xs font-semibold text-neutral-500 w-32">Material ID</th>
+                            <Th className="w-32">Material ID</Th>
                           )}
                           {/* Always shown for consistency with the Create PO page, which always exposes this input. */}
-                          <th className="px-4 py-3 text-left text-xs font-semibold text-neutral-500 w-36">Supplier Item ID</th>
-                          <th className="px-4 py-3 text-right text-xs font-semibold text-neutral-500 w-20">Qty</th>
-                          <th className="px-4 py-3 text-left text-xs font-semibold text-neutral-500 w-20">Unit</th>
+                          <Th className="w-36">Supplier Item ID</Th>
+                          <Th align="right" className="w-20">Qty</Th>
+                          <Th className="w-20">Unit</Th>
                           {showSample && (
-                            <th className="px-4 py-3 text-left text-xs font-semibold text-neutral-500 w-24">Sample</th>
+                            <Th className="w-24">Sample</Th>
                           )}
                           {showDeliveryDate && (
-                            <th className="px-4 py-3 text-left text-xs font-semibold text-neutral-500 w-28">Delivery Date</th>
+                            <Th className="w-28">Delivery Date</Th>
                           )}
-                          <th className="px-4 py-3 text-right text-xs font-semibold text-neutral-500 w-32">Unit Price</th>
-                          <th className="px-4 py-3 text-right text-xs font-semibold text-neutral-500 w-32">Line Total</th>
-                          <th className="px-4 py-3 text-center text-xs font-semibold text-neutral-500 w-28">Received</th>
-                        </tr>
-                      </thead>
-                      <tbody>
+                          <Th align="right" className="w-32">Unit Price</Th>
+                          <Th align="right" className="w-32">Line Total</Th>
+                          <Th align="center" className="w-28">Received</Th>
+                        </Tr>
+                      </THead>
+                      <TBody>
                         {po.line_items.map((item, i) => {
                           const pct = item.qty > 0 ? Math.min((item.received_qty / item.qty) * 100, 100) : 0
                           return (
-                            <tr
+                            <Tr
                               key={item.id}
-                              className={`border-b border-neutral-100 last:border-0 ${i % 2 === 1 ? 'bg-neutral-50/50' : 'bg-white'}`}
+                              className={`border-b border-line-subtle last:border-0 ${i % 2 === 1 ? 'bg-surface-subtle/50' : 'bg-surface'}`}
                             >
-                              <td className="px-4 py-2.5 text-xs text-neutral-400">{i + 1}</td>
-                              <td className="px-4 py-2.5 text-neutral-900">{item.description}</td>
+                              <Td className="text-xs text-fg-muted">{i + 1}</Td>
+                              <Td className="text-fg">{item.description}</Td>
                               {hasMaterial && (
-                                <td className="px-4 py-2.5 font-mono text-xs text-neutral-600">{item.material_id || '—'}</td>
+                                <Td className="font-mono text-xs text-fg-secondary">{item.material_id || '—'}</Td>
                               )}
-                              <td className="px-4 py-2.5 font-mono text-xs text-neutral-600">{item.supplier_item_id || '—'}</td>
-                              <td className="px-4 py-2.5 text-right font-mono text-neutral-900">{formatQty(item.qty)}</td>
-                              <td className="px-4 py-2.5 text-neutral-500">{item.unit}</td>
+                              <Td className="font-mono text-xs text-fg-secondary">{item.supplier_item_id || '—'}</Td>
+                              <Td align="right" className="font-mono text-fg">{formatQty(item.qty)}</Td>
+                              <Td className="text-fg-muted">{item.unit}</Td>
                               {showSample && (
-                                <td className="px-4 py-2.5 text-neutral-500">{item.sample || '—'}</td>
+                                <Td className="text-fg-muted">{item.sample || '—'}</Td>
                               )}
                               {showDeliveryDate && (
-                                <td className="px-4 py-2.5 text-neutral-500">
+                                <Td className="text-fg-muted">
                                   {item.planned_arrival_date ? formatDate(item.planned_arrival_date) : '—'}
-                                </td>
+                                </Td>
                               )}
-                              <td className="px-4 py-2.5 amount text-right text-neutral-900">{formatUnitPrice(item.unit_price, po.currency)}</td>
-                              <td className="px-4 py-2.5 amount text-right font-semibold text-neutral-900">{formatAmount(item.line_total, po.currency)}</td>
-                              <td className="px-4 py-2.5">
+                              <Td align="right" className="amount text-fg">{formatUnitPrice(item.unit_price, po.currency)}</Td>
+                              <Td align="right" className="amount font-semibold text-fg">{formatAmount(item.line_total, po.currency)}</Td>
+                              <Td>
                                 <div className="flex flex-col items-center gap-1">
-                                  <span className="text-xs text-neutral-600">{formatQty(item.received_qty)} / {formatQty(item.qty)}</span>
-                                  <div className="h-1.5 w-full rounded-full bg-neutral-200">
+                                  <span className="text-xs text-fg-secondary">{formatQty(item.received_qty)} / {formatQty(item.qty)}</span>
+                                  <div className="h-1.5 w-full rounded-full bg-surface-strong">
                                     <div
                                       style={{ width: `${pct}%` }}
                                       className={cn(
                                         'h-full rounded-full transition-all',
-                                        pct >= 100 ? 'bg-success-500' : pct > 0 ? 'bg-primary-500' : 'bg-neutral-300'
+                                        pct >= 100 ? 'bg-success-solid' : pct > 0 ? 'bg-primary-500' : 'bg-line-strong'
                                       )}
                                     />
                                   </div>
                                 </div>
-                              </td>
-                            </tr>
+                              </Td>
+                            </Tr>
                           )
                         })}
-                      </tbody>
-                      <tfoot>
-                        <tr className="border-t-2 border-neutral-200 bg-neutral-50">
-                          <td colSpan={6 + (hasMaterial ? 1 : 0) + (showSample ? 1 : 0) + (showDeliveryDate ? 1 : 0)} className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                      </TBody>
+                      <TFoot>
+                        <Tr className="border-t-2 bg-surface-subtle">
+                          <Td align="right" colSpan={6 + (hasMaterial ? 1 : 0) + (showSample ? 1 : 0) + (showDeliveryDate ? 1 : 0)} className="text-xs font-semibold text-fg-muted">
                             Subtotal
-                          </td>
-                          <td className="px-4 py-3 amount text-right text-base font-bold text-neutral-900">
+                          </Td>
+                          <Td align="right" className="amount text-base font-semibold text-fg">
                             {formatAmount(po.subtotal, po.currency)}
-                          </td>
-                          <td />
-                        </tr>
-                      </tfoot>
-                    </table>
+                          </Td>
+                          <Td />
+                        </Tr>
+                      </TFoot>
+                    </Table>
                   </div>
-                  <div className="border-t border-neutral-200 px-4 py-3 flex justify-end gap-8 text-sm bg-neutral-50">
-                    <span className="text-neutral-500">{TAX_LABELS[Number(po.tax_rate)] ?? 'Tax'}: <span className="amount text-neutral-700">{formatAmount(po.tax_amount, po.currency)}</span></span>
-                    <span className="font-bold text-neutral-900">Total: <span className="amount">{formatAmount(po.total, po.currency)}</span></span>
+                  <div className="border-t border-line px-4 py-3 flex justify-end gap-8 text-sm bg-surface-subtle">
+                    <span className="text-fg-muted">{TAX_LABELS[Number(po.tax_rate)] ?? 'Tax'}: <span className="amount text-fg-secondary">{formatAmount(po.tax_amount, po.currency)}</span></span>
+                    <span className="font-semibold text-fg">Total: <span className="amount">{formatAmount(po.total, po.currency)}</span></span>
                   </div>
                 </div>
               </section>
@@ -1018,42 +1086,40 @@ export default function PoDetailPage() {
 
           {/* Linked GRs Tab */}
           {activeTab === 'Linked GRs' && (
-            <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-6">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-4">Linked Goods Receipts</h2>
+            <div className="rounded-xl bg-surface shadow-sm p-6">
+              <h2 className="text-sm font-semibold text-fg-muted mb-4">Linked Goods Receipts</h2>
               {grsLoading ? (
-                <div className="flex items-center justify-center py-12 text-neutral-400">
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                </div>
+                <LoadingState className="py-12" />
               ) : linkedGrs.length > 0 ? (
                 <ul className="flex flex-col gap-2">
                   {linkedGrs.map((gr) => (
                     <li key={gr.id}>
                       <Link
                         to={`/gr/${gr.id}`}
-                        className="flex w-full items-center gap-3 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-left text-sm transition-colors hover:border-primary-300 hover:bg-primary-50 group"
+                        className="flex w-full items-center gap-3 rounded-lg border border-line bg-surface-subtle px-3 py-2.5 text-left text-sm transition-colors hover:border-primary-300 hover:bg-primary-50 group"
                       >
                         <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-100 group-hover:bg-primary-200 shrink-0">
                           <Warehouse className="h-4 w-4 text-primary-600" />
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="font-mono text-sm font-semibold text-neutral-700 truncate">{gr.number}</span>
+                            <span className="font-mono text-sm font-semibold text-fg-secondary truncate">{gr.number}</span>
                             <StatusBadge status={GR_STATUS_DOC[gr.status]} label={GR_STATUS_LABELS[gr.status]} />
                           </div>
-                          <p className="text-xs text-neutral-400 mt-0.5 truncate">
+                          <p className="text-xs text-fg-muted mt-0.5 truncate">
                             {gr.gr_type === 'physical' ? 'Physical' : 'Service'} · Received {formatDate(gr.received_at)}
                           </p>
                         </div>
-                        <ExternalLink className="h-4 w-4 shrink-0 text-neutral-300 group-hover:text-primary-400" />
+                        <ExternalLink className="h-4 w-4 shrink-0 text-fg-faint group-hover:text-primary-400" />
                       </Link>
                     </li>
                   ))}
                 </ul>
               ) : (
                 <div className="flex flex-col items-center justify-center py-12 text-center">
-                  <span className="text-3xl mb-3">🏭</span>
-                  <p className="text-sm text-neutral-400">No goods receipts linked to this PO yet.</p>
-                  <p className="text-xs text-neutral-300 mt-1">They will appear here once received.</p>
+                  <Factory aria-hidden className="mb-3 h-8 w-8 stroke-[1.5] text-fg-faint" />
+                  <p className="text-sm text-fg-muted">No goods receipts linked to this PO yet.</p>
+                  <p className="text-xs text-fg-faint mt-1">They will appear here once received.</p>
                 </div>
               )}
             </div>
@@ -1061,20 +1127,20 @@ export default function PoDetailPage() {
 
           {/* Attachments Tab */}
           {activeTab === 'Attachments' && (
-            <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-6">
+            <div className="rounded-xl bg-surface shadow-sm p-6">
               <div className="flex items-center justify-between mb-4">
-                <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">Attachments</h2>
+                <h2 className="text-sm font-semibold text-fg-muted">Attachments</h2>
                 {['approved', 'issued', 'partially_received', 'fully_received', 'closed', 'nc_pending', 'nc_milk'].includes(po.status) && (
-                  <button
+                  <Button variant="secondary" size="sm"
                     type="button"
                     onClick={() => regeneratePdf.mutate()}
                     disabled={regeneratePdf.isPending}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-primary-200 bg-primary-50 px-3 py-1.5 text-xs font-medium text-primary-700 hover:bg-primary-100 disabled:opacity-50"
+                   
                     title="Generate the approved-PO PDF and attach it (replaces the existing one)"
                   >
                     <RotateCcw className={`h-3.5 w-3.5 ${regeneratePdf.isPending ? 'animate-spin' : ''}`} />
                     {regeneratePdf.isPending ? 'Generating…' : 'Regenerate PDF'}
-                  </button>
+                  </Button>
                 )}
               </div>
               <AttachmentsEditor
@@ -1083,18 +1149,18 @@ export default function PoDetailPage() {
                 isUploading={uploadAttachment.isPending}
                 isDeleting={deleteAttachment.isPending}
                 onUpload={(file) => uploadAttachment.mutateAsync(file)}
-                onDelete={(attId) => deleteAttachment.mutate(attId)}
+                onDelete={(attId) => deleteAttachment.mutateAsync(attId)}
                 onDownload={(att) => downloadPoAttachment(att.id, att.filename)}
               />
               {poAttachments.length === 0 && (
                 <div className="mt-3 flex flex-col items-center justify-center text-center">
-                  <p className="text-sm text-neutral-400">
+                  <p className="text-sm text-fg-muted">
                     {po.status === 'approved' ? 'PDF is being generated…' : 'No attachments yet'}
                   </p>
                   {po.status !== 'approved' && (
-                    <button onClick={handleDownloadPdf} className="mt-1 text-xs text-primary-600 hover:underline">
+                    <Button variant="link" onClick={handleDownloadPdf} className="mt-1 text-xs">
                       Generate preview PDF
-                    </button>
+                    </Button>
                   )}
                 </div>
               )}
@@ -1103,27 +1169,26 @@ export default function PoDetailPage() {
 
           {/* History Tab */}
           {activeTab === 'History' && (
-            <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-6">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-4">Audit History</h2>
-              {events && events.length > 0 ? (
+            <div className="rounded-xl bg-surface shadow-sm p-6">
+              <h2 className="text-sm font-semibold text-fg-muted mb-4">Audit History</h2>
+              {historyRows.length > 0 ? (
                 <ul className="flex flex-col gap-3">
-                  {events.map((e) => {
-                    const line = historyLine(e, workflowSteps)
+                  {historyRows.map((line) => {
                     return (
-                      <li key={e.id} className="flex gap-3 text-sm">
-                        <span className="text-xs text-neutral-400 whitespace-nowrap pt-0.5">{formatDate(e.created_at)}</span>
+                      <li key={line.id} className="flex gap-3 text-sm">
+                        <span className="text-xs text-fg-muted whitespace-nowrap pt-0.5">{formatDate(line.at)}</span>
                         <div>
-                          <span className="font-medium text-neutral-800 capitalize">{line.action}</span>
-                          <span className="text-neutral-500 ml-1">{line.role}</span>
-                          {line.actorName && <span className="text-neutral-400 ml-1">— {line.actorName}</span>}
-                          {line.note && <p className="text-neutral-400 text-xs mt-0.5 italic">{line.note}</p>}
+                          <span className="font-medium text-fg capitalize">{line.action}</span>
+                          <span className="text-fg-muted ml-1">{line.role}</span>
+                          {line.actorName && <span className="text-fg-muted ml-1">— {line.actorName}</span>}
+                          {line.note && <p className="text-fg-muted text-xs mt-0.5 italic">{line.note}</p>}
                         </div>
                       </li>
                     )
                   })}
                 </ul>
               ) : (
-                <div className="text-sm text-neutral-400 text-center py-8">No history yet</div>
+                <div className="text-sm text-fg-muted text-center py-8">No history yet</div>
               )}
             </div>
           )}
@@ -1131,8 +1196,8 @@ export default function PoDetailPage() {
 
         {/* Right: approval timeline */}
         <div className="lg:col-span-4">
-          <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-5 sticky top-6">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-4">Approval Timeline</h2>
+          <div className="rounded-xl bg-surface shadow-sm p-5 sticky top-6">
+            <h2 className="text-sm font-semibold text-fg-muted mb-4">{po.source === 'nc' ? 'Sign-off Timeline' : 'Approval Timeline'}</h2>
             <ApprovalTimeline
               steps={approvalSteps}
               // See PrDetailPage: a draft's step 0 also renders as "current".
@@ -1142,15 +1207,15 @@ export default function PoDetailPage() {
 
             {/* Place Order panel for procurement officer */}
             {canPlaceOrder && (
-              <div className="mt-5 border-t border-neutral-100 pt-4 flex flex-col gap-2">
-                <p className="text-xs font-medium text-neutral-500 mb-1">Ready to Place Order</p>
-                <button
+              <div className="mt-5 border-t border-line-subtle pt-4 flex flex-col gap-2">
+                <p className="text-xs font-medium text-fg-muted mb-1">Ready to Place Order</p>
+                <Button
                   onClick={() => setShowPlaceOrder(true)}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary-600 py-2 text-sm font-medium text-white transition-colors hover:bg-primary-700"
+                  className="w-full"
                 >
                   <ShoppingCart className="h-4 w-4" />
                   Place Order
-                </button>
+                </Button>
               </div>
             )}
 
@@ -1162,9 +1227,9 @@ export default function PoDetailPage() {
 
       {/* Fixed bottom approver action bar */}
       {canApprove && (
-        <div className="fixed bottom-0 left-60 right-0 z-10 bg-white border-t border-neutral-200 px-6 py-3 flex items-center justify-between shadow-[0_-1px_8px_rgba(0,0,0,0.06)] max-md:left-0">
-          <p className="text-sm text-neutral-500">
-            Reviewing <span className="font-medium text-neutral-900">{po.number}</span>
+        <div className="fixed bottom-0 left-60 right-0 z-10 bg-surface border-t border-line px-6 py-3 flex items-center justify-between shadow-up max-md:left-0">
+          <p className="text-sm text-fg-muted">
+            Reviewing <span className="font-medium text-fg">{po.number}</span>
           </p>
           <div className="flex items-center gap-2">
             <div className="relative" ref={moreRef}>
@@ -1177,31 +1242,33 @@ export default function PoDetailPage() {
                 More <ChevronDown className="h-3.5 w-3.5" />
               </Button>
               {moreOpen && (
-                <div className="absolute right-0 bottom-full mb-1 w-44 rounded-lg border border-neutral-200 bg-white py-1 shadow-lg z-20">
-                  <button
+                <div className="absolute right-0 bottom-full mb-1 w-44 rounded-lg border border-line bg-surface py-1 shadow-lg z-20">
+                  <MenuItem tone="warning"
                     onClick={() => { setPendingAction('return'); setMoreOpen(false) }}
-                    className="flex w-full items-center gap-2 px-3 py-2 text-sm text-warning-700 hover:bg-warning-50"
+                   
                   >
                     <RotateCcw className="h-4 w-4" /> Return for Revision
-                  </button>
-                  <button
+                  </MenuItem>
+                  <MenuItem tone="danger"
                     onClick={() => { setPendingAction('reject'); setMoreOpen(false) }}
-                    className="flex w-full items-center gap-2 px-3 py-2 text-sm text-danger-600 hover:bg-danger-50"
+                   
                   >
                     <XCircle className="h-4 w-4" /> Reject
-                  </button>
+                  </MenuItem>
                 </div>
               )}
             </div>
-            <button
+            <Button variant="success"
               onClick={() => setPendingAction('approve')}
-              className="inline-flex items-center gap-2 h-9 px-5 rounded-lg bg-success-600 text-white text-sm font-semibold hover:bg-success-700 transition-colors"
+             
             >
               <CheckCircle2 className="h-4 w-4" /> Approve
-            </button>
+            </Button>
           </div>
         </div>
       )}
+
+      {confirmDlg.dialog}
 
       {/* Approval modal */}
       {pendingAction && (
@@ -1209,8 +1276,9 @@ export default function PoDetailPage() {
           action={pendingAction}
           poNumber={po.number}
           onConfirm={(comment) => handleConfirm(pendingAction, comment)}
-          onClose={() => setPendingAction(null)}
+          onClose={() => { setPendingAction(null); poAction.reset() }}
           isPending={poAction.isPending}
+          error={poAction.isError ? errorText(poAction.error, 'Purchase order action failed', (e) => e instanceof Error) : null}
         />
       )}
 
@@ -1219,6 +1287,13 @@ export default function PoDetailPage() {
         <PlaceOrderModal
           po={po}
           onClose={() => setShowPlaceOrder(false)}
+        />
+      )}
+      {showResendEmail && (
+        <PlaceOrderModal
+          po={po}
+          resend
+          onClose={() => setShowResendEmail(false)}
         />
       )}
     </div>

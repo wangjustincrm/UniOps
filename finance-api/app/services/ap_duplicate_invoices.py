@@ -317,10 +317,15 @@ select b.bill_no, b.nc_pk, b.bill_status, b.approve_status, b.trade_type,
           b.currency, b.bill_date, l.supplier_code, l.invoice_no_norm
 """
 
+# reviewed_by_name was stored empty while the token carried no name
+# (ISS-0402); the reviewer's id was always kept, so the name is read from it.
 _REVIEWS_SQL = """
-select finding_key, kind, bill_nos, reason, note, reviewed_by_name, reviewed_at,
-       invoice_no_norm
-  from nc_ap_invoice_dup_reviews where retired_at is null
+select r.finding_key, r.kind, r.bill_nos, r.reason, r.note,
+       coalesce(r.reviewed_by_name, u.full_name, u.email) as reviewed_by_name,
+       r.reviewed_at, r.invoice_no_norm
+  from nc_ap_invoice_dup_reviews r
+  left join users u on u.id = r.reviewed_by
+ where r.retired_at is null
 """
 
 

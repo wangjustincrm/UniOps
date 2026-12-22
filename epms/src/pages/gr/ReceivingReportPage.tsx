@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Download, Loader2, PackageSearch, Search } from 'lucide-react'
-import { SortTh, sortParams, useSort, type Sort } from '@uniops/shell'
+import { Download, PackageSearch, Search } from 'lucide-react'
+import { ChipGroup, Input, Select, SortTh, TBody, THead, Table, Td, Tr, sortParams, useSort, Card } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Pagination } from '@/components/ui/Pagination'
 import { cn, formatDate, todayISO, toLocalDate } from '@/lib/utils'
@@ -59,8 +59,6 @@ type SortKey =
   | 'material_id' | 'description' | 'supplier' | 'po_number' | 'unit' | 'quantity'
   | 'department' | 'requested_by' | 'date_ordered' | 'arrival_date' | 'left_warehouse_date'
   | 'warehouse_receiver' | 'person_accepting' | 'lead_time_days' | 'gr_number'
-
-const inputCls = 'h-9 w-full rounded-lg border border-neutral-300 bg-white px-3 text-sm text-neutral-800 focus:outline-none focus:ring-2 focus:ring-primary-600'
 
 export default function ReceivingReportPage() {
   const [preset, setPreset] = useState<Preset>('this_month')
@@ -139,43 +137,30 @@ export default function ReceivingReportPage() {
       {/* Page header */}
       <div className="flex flex-wrap items-start justify-between gap-3 shrink-0">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Receiving Report</h1>
-          <p className="mt-1 text-sm text-neutral-500">
+          <h1 className="text-2xl font-semibold text-fg">Receiving Report</h1>
+          <p className="mt-1 text-sm text-fg-muted">
             Every physical line received, with the days each order took to arrive.
             Service confirmations and ERP-imported orders are excluded.
           </p>
         </div>
-        <Button onClick={handleExport} disabled={exporting || total === 0} className="gap-2">
-          {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+        <Button onClick={handleExport} disabled={exporting || total === 0} loading={exporting}
+          icon={<Download className="h-4 w-4" />} className="gap-2">
           {exporting ? 'Exporting…' : 'Export Excel'}
         </Button>
       </div>
 
       {/* Filters */}
-      <div className="flex flex-col gap-3 rounded-xl border border-neutral-200 bg-white p-4 shrink-0">
+      <Card className="flex flex-col gap-3 p-4 shrink-0">
         <div className="flex flex-wrap items-center gap-1.5">
-          {PRESETS.map((p) => (
-            <button
-              key={p.value}
-              onClick={() => applyPreset(p.value)}
-              className={cn(
-                'px-3 py-1 rounded-full text-xs font-medium transition-colors',
-                preset === p.value
-                  ? 'bg-primary-600 text-white'
-                  : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200',
-              )}
-            >
-              {p.label}
-            </button>
-          ))}
+          <ChipGroup label="Period" items={PRESETS.map((p) => ({ key: p.value, label: p.label }))} value={preset} onChange={(k) => applyPreset(k as Preset)} />
           {preset === 'custom' && (
-            <span className="px-3 py-1 rounded-full text-xs font-medium bg-primary-600 text-white">
+            <span className="px-3 py-1 rounded-full text-xs font-medium bg-accent-fill text-fg-on-accent-fill">
               Custom
             </span>
           )}
 
           {/* Window totals, inline — the table below owns the vertical space. */}
-          <div className="ml-auto flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-neutral-500">
+          <div className="ml-auto flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-fg-muted">
             <Stat label="Lines" value={summary ? summary.lines.toLocaleString() : '—'} />
             <Stat label="Receipts" value={summary ? summary.receipts.toLocaleString() : '—'} />
             <Stat label="POs" value={summary ? summary.orders.toLocaleString() : '—'} />
@@ -188,70 +173,70 @@ export default function ReceivingReportPage() {
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div className="flex flex-col gap-1">
-            <label className="text-xs font-medium text-neutral-500">Arrival From</label>
-            <input type="date" className={inputCls} value={range.from}
+            <label className="text-xs font-medium text-fg-muted">Arrival From</label>
+            <Input type="date" value={range.from}
               onChange={(e) => setBound('from', e.target.value)} />
           </div>
           <div className="flex flex-col gap-1">
-            <label className="text-xs font-medium text-neutral-500">Arrival To</label>
-            <input type="date" className={inputCls} value={range.to}
+            <label className="text-xs font-medium text-fg-muted">Arrival To</label>
+            <Input type="date" value={range.to}
               onChange={(e) => setBound('to', e.target.value)} />
           </div>
           <div className="flex flex-col gap-1">
-            <label className="text-xs font-medium text-neutral-500">Department</label>
-            <select className={inputCls} value={departmentId}
+            <label className="text-xs font-medium text-fg-muted">Department</label>
+            <Select className="w-full" value={departmentId}
               onChange={(e) => setDepartmentId(e.target.value)}>
               <option value="">All Departments</option>
               {(departments?.items ?? []).map((d) => (
                 <option key={d.id} value={d.id}>{d.name}</option>
               ))}
-            </select>
+            </Select>
           </div>
           <div className="flex flex-col gap-1">
-            <label className="text-xs font-medium text-neutral-500">Vendor</label>
-            <select className={inputCls} value={vendorId}
+            <label className="text-xs font-medium text-fg-muted">Vendor</label>
+            <Select className="w-full" value={vendorId}
               onChange={(e) => setVendorId(e.target.value)}>
               <option value="">All Vendors</option>
               {(vendors?.items ?? []).map((v) => (
                 <option key={v.id} value={v.id}>{v.name}</option>
               ))}
-            </select>
+            </Select>
           </div>
           <div className="flex flex-col gap-1">
-            <label className="text-xs font-medium text-neutral-500">Search</label>
+            <label className="text-xs font-medium text-fg-muted">Search</label>
             <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-neutral-400" />
-              <input
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-muted" />
+              <Input
                 type="text"
-                placeholder="Item, material ID, PO#, supplier…"
+                placeholder="Item, PO#, supplier…"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className={cn(inputCls, 'pl-9')}
+                className="pl-9"
               />
             </div>
           </div>
         </div>
-      </div>
+      </Card>
 
       {exportError && (
-        <div className="rounded-lg border border-danger-200 bg-danger-50 px-4 py-2 text-sm text-danger-700 shrink-0">
+        <div className="rounded-lg border border-danger-line bg-danger-soft px-4 py-2 text-sm text-danger-fg shrink-0">
           {exportError}
         </div>
       )}
 
       {/* Table — scrolls in both directions inside this box; header row and
           pager stay put. */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-neutral-200 bg-white">
+      <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {isLoading || isError || rows.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center py-20 text-center">
-            <PackageSearch className="h-10 w-10 text-neutral-300 mb-3" />
-            <p className="text-sm font-medium text-neutral-500">
+            <PackageSearch className="h-10 w-10 text-fg-faint mb-3" />
+            <p className="text-sm font-medium text-fg-muted">
               {isLoading ? 'Loading…'
                 : isError ? (error instanceof Error ? error.message : 'Could not load the report')
                 : 'No goods received in this window'}
             </p>
             {!isLoading && !isError && (
-              <p className="text-xs text-neutral-400 mt-1">Try a wider date range or clear the filters</p>
+              <p className="text-xs text-fg-muted mt-1">Try a wider date range or clear the filters</p>
             )}
           </div>
         ) : (
@@ -264,36 +249,36 @@ export default function ReceivingReportPage() {
               isFetching && 'opacity-60',
             )}
           >
-            <table className="w-full text-sm whitespace-nowrap">
-              <thead>
-                <tr>
-                  <Th label="Material ID" sortKey="material_id" sort={sort} onSort={onSort} />
-                  <Th label="Description" sortKey="description" sort={sort} onSort={onSort} />
-                  <Th label="Manufacturer / Supplier" sortKey="supplier" sort={sort} onSort={onSort} />
-                  <Th label="PO Number" sortKey="po_number" sort={sort} onSort={onSort} />
-                  <Th label="UoM" sortKey="unit" sort={sort} onSort={onSort} />
-                  <Th label="Quantity" sortKey="quantity" sort={sort} onSort={onSort} align="right" />
-                  <Th label="Department" sortKey="department" sort={sort} onSort={onSort} />
-                  <Th label="Requested By" sortKey="requested_by" sort={sort} onSort={onSort} />
-                  <Th label="Date Ordered" sortKey="date_ordered" sort={sort} onSort={onSort} />
-                  <Th label="Arrival Date" sortKey="arrival_date" sort={sort} onSort={onSort} />
-                  <Th label="Left Warehouse" sortKey="left_warehouse_date" sort={sort} onSort={onSort} />
-                  <Th label="Warehouse Receiver" sortKey="warehouse_receiver" sort={sort} onSort={onSort} />
-                  <Th label="Person Accepting" sortKey="person_accepting" sort={sort} onSort={onSort} />
-                  <Th label="Lead Time" sortKey="lead_time_days" sort={sort} onSort={onSort} align="right" />
-                  <Th label="GR Number" sortKey="gr_number" sort={sort} onSort={onSort} />
-                </tr>
-              </thead>
-              <tbody>
+            <Table className="whitespace-nowrap">
+              <THead>
+                <Tr>
+                  <SortTh className="px-3 py-3" label="Material ID" sortKey="material_id" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3" label="Description" sortKey="description" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3" label="Manufacturer / Supplier" sortKey="supplier" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3" label="PO Number" sortKey="po_number" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3" label="UoM" sortKey="unit" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3" label="Quantity" sortKey="quantity" sort={sort} onSort={onSort} align="right" />
+                  <SortTh className="px-3 py-3" label="Department" sortKey="department" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3" label="Requested By" sortKey="requested_by" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3" label="Date Ordered" sortKey="date_ordered" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3" label="Arrival Date" sortKey="arrival_date" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3" label="Left Warehouse" sortKey="left_warehouse_date" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3" label="Warehouse Receiver" sortKey="warehouse_receiver" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3" label="Person Accepting" sortKey="person_accepting" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3" label="Lead Time" sortKey="lead_time_days" sort={sort} onSort={onSort} align="right" />
+                  <SortTh className="px-3 py-3" label="GR Number" sortKey="gr_number" sort={sort} onSort={onSort} />
+                </Tr>
+              </THead>
+              <TBody>
                 {rows.map((row, idx) => (
                   <ReportRow key={`${row.gr_id}-${idx}`} row={row} />
                 ))}
-              </tbody>
-            </table>
+              </TBody>
+            </Table>
           </div>
         )}
 
-        <div className="shrink-0 border-t border-neutral-200">
+        <div className="shrink-0 border-t border-line">
           <Pagination
             page={page}
             pageSize={pageSize}
@@ -302,10 +287,10 @@ export default function ReceivingReportPage() {
             onPageSizeChange={(size) => { setPageSize(size); setPage(1) }}
           />
         </div>
-      </div>
+      </Card>
 
       {data?.truncated && (
-        <p className="shrink-0 text-xs text-warning-700">
+        <p className="shrink-0 text-xs text-warning-fg">
           This window holds {total.toLocaleString()} lines — the export stops at 20,000.
           Narrow the date range to get all of them.
         </p>
@@ -319,66 +304,43 @@ export default function ReceivingReportPage() {
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <span className="whitespace-nowrap">
-      {label} <span className="ml-1 font-semibold text-neutral-900">{value}</span>
+      {label} <span className="ml-1 font-semibold text-fg">{value}</span>
     </span>
-  )
-}
-
-function Th({ label, sortKey, sort, onSort, align = 'left' }: {
-  label: string
-  sortKey: SortKey
-  sort: Sort<SortKey> | null
-  onSort: (key: SortKey) => void
-  align?: 'left' | 'right'
-}) {
-  return (
-    // Sticky on the th rather than the thead: the row itself cannot carry the
-    // background, and a transparent sticky header lets rows show through it.
-    // The inset shadow draws the bottom rule, which a border on a sticky cell
-    // scrolls away from.
-    <SortTh
-      label={label} sortKey={sortKey} sort={sort} onSort={onSort} align={align}
-      className={cn(
-        'sticky top-0 z-10 bg-neutral-50 px-3 py-3 text-xs font-semibold uppercase tracking-wide',
-        'text-neutral-500 whitespace-nowrap shadow-[inset_0_-1px_0_var(--color-neutral-200)]',
-        align === 'right' ? 'text-right' : 'text-left',
-      )}
-    />
   )
 }
 
 function ReportRow({ row }: { row: ReceivingReportRow }) {
   return (
-    <tr className="border-b border-neutral-100 bg-white hover:bg-primary-50/60 transition-colors">
-      <td className="px-3 py-2.5 font-mono text-xs text-neutral-700">{row.material_id || '—'}</td>
-      <td className="px-3 py-2.5 text-neutral-800 max-w-md truncate" title={row.description}>
+    <Tr className="bg-surface hover:bg-primary-50/60 transition-colors">
+      <Td className="font-mono text-xs text-fg-secondary">{row.material_id || '—'}</Td>
+      <Td className="text-fg max-w-md truncate" title={row.description}>
         {row.description}
-      </td>
-      <td className="px-3 py-2.5 text-neutral-700">{row.supplier}</td>
-      <td className="px-3 py-2.5">
+      </Td>
+      <Td className="text-fg-secondary">{row.supplier}</Td>
+      <Td>
         <Link to={`/po/${row.po_id}`} className="text-primary-600 hover:underline font-mono text-xs">
           {row.po_number}
         </Link>
-      </td>
-      <td className="px-3 py-2.5 text-neutral-600">{row.unit}</td>
-      <td className="px-3 py-2.5 text-right font-mono text-xs text-neutral-800">
+      </Td>
+      <Td className="text-fg-secondary">{row.unit}</Td>
+      <Td align="right" className="font-mono text-xs text-fg">
         {Number(row.quantity).toLocaleString(undefined, { maximumFractionDigits: 4 })}
-      </td>
-      <td className="px-3 py-2.5 text-neutral-700">{row.department || '—'}</td>
-      <td className="px-3 py-2.5 text-neutral-700">{row.requested_by || '—'}</td>
-      <td className="px-3 py-2.5 text-neutral-600">{formatDate(row.date_ordered)}</td>
-      <td className="px-3 py-2.5 text-neutral-600">{formatDate(row.arrival_date)}</td>
-      <td className="px-3 py-2.5 text-neutral-600">{formatDate(row.left_warehouse_date)}</td>
-      <td className="px-3 py-2.5 text-neutral-700">{row.warehouse_receiver || '—'}</td>
-      <td className="px-3 py-2.5 text-neutral-700">{row.person_accepting || '—'}</td>
-      <td className="px-3 py-2.5 text-right font-mono text-xs text-neutral-800">
+      </Td>
+      <Td className="text-fg-secondary">{row.department || '—'}</Td>
+      <Td className="text-fg-secondary">{row.requested_by || '—'}</Td>
+      <Td className="text-fg-secondary">{formatDate(row.date_ordered)}</Td>
+      <Td className="text-fg-secondary">{formatDate(row.arrival_date)}</Td>
+      <Td className="text-fg-secondary">{formatDate(row.left_warehouse_date)}</Td>
+      <Td className="text-fg-secondary">{row.warehouse_receiver || '—'}</Td>
+      <Td className="text-fg-secondary">{row.person_accepting || '—'}</Td>
+      <Td align="right" className="font-mono text-xs text-fg">
         {row.lead_time_days === null ? '—' : `${row.lead_time_days}d`}
-      </td>
-      <td className="px-3 py-2.5">
+      </Td>
+      <Td>
         <Link to={`/gr/${row.gr_id}`} className="text-primary-600 hover:underline font-mono text-xs">
           {row.gr_number}
         </Link>
-      </td>
-    </tr>
+      </Td>
+    </Tr>
   )
 }

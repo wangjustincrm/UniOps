@@ -1,32 +1,25 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Plus, Search, Warehouse, ClipboardList } from 'lucide-react'
-import { SortTh, sortParams, useSort, type Sort } from '@uniops/shell'
+import { ChipGroup, Input, SortTh, TBody, THead, Table, TableScroll, Td, Tr, sortParams, useSort, Card, ClampText } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Pagination } from '@/components/ui/Pagination'
-import { cn, formatDate, formatAmount } from '@/lib/utils'
-import { useGrs } from '@/hooks/useGrs'
+import { formatDate, formatAmount } from '@/lib/utils'
+import { useGrs, useReceivablePos } from '@/hooks/useGrs'
+import { useRolePermissions } from '@/hooks/useConfig'
+import { mayReceiveGoods } from '@/lib/documentActions'
+import { GR_STATUS_FILTERS, grStatusBadge } from '@/lib/grStatus'
 import { useAuthStore } from '@/stores/auth.store'
 import type { GrStatus } from '@/services/gr'
 import type { ApiGr } from '@/services/gr'
 
 // ─── GR Status badge ──────────────────────────────────────────────────────────
 
-const GR_STATUS_CONFIG: Record<GrStatus, { label: string; variant: 'neutral' | 'warning' | 'info' | 'success' | 'danger'; dot: string }> = {
-  pending_ack:        { label: 'Pending Acknowledgement', variant: 'warning',  dot: 'bg-warning-500' },
-  collection_pending: { label: 'Collection Pending',      variant: 'warning',  dot: 'bg-warning-500' },
-  collected:          { label: 'Collected',               variant: 'success',  dot: 'bg-success-600' },
-  confirmed:          { label: 'Confirmed',               variant: 'success',  dot: 'bg-success-600' },
-  discrepancy:        { label: 'Discrepancy',             variant: 'danger',   dot: 'bg-danger-600'  },
-  cancelled:          { label: 'Cancelled',               variant: 'neutral',  dot: 'bg-neutral-400' },
-}
-
 export function GrStatusBadge({ status }: { status: GrStatus }) {
-  const cfg = GR_STATUS_CONFIG[status]
+  const cfg = grStatusBadge(status)
   return (
-    <Badge variant={cfg.variant}>
-      <span className={cn('size-1.5 rounded-full', cfg.dot)} />
+    <Badge variant={cfg.variant} dot>
       {cfg.label}
     </Badge>
   )
@@ -38,15 +31,6 @@ export function GrStatusBadge({ status }: { status: GrStatus }) {
 type SortField =
   | 'number' | 'po_number' | 'vendor_name' | 'gr_type' | 'status' | 'received_at'
   | 'total_value' | 'received_by'
-
-const STATUS_FILTERS: { value: GrStatus | 'all'; label: string }[] = [
-  { value: 'all',                label: 'All' },
-  { value: 'pending_ack',        label: 'Pending Ack.' },
-  { value: 'collection_pending', label: 'Collection Pending' },
-  { value: 'collected',          label: 'Collected' },
-  { value: 'confirmed',          label: 'Confirmed' },
-  { value: 'discrepancy',        label: 'Discrepancy' },
-]
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
@@ -72,16 +56,21 @@ export default function GrListPage() {
   const grs = data?.items ?? []
   const total = data?.total ?? 0
 
-  // Requesters can create service GRs (type 4 PO service confirmation)
-  const canCreate = ['warehouse_staff', 'procurement_officer', 'procurement_manager', 'system_admin', 'requester'].includes(user?.role ?? '')
+  // New GR: whoever holds Receive Goods, and the requester / Service-Project
+  // Owner of a service or project PR who has a PO to confirm — what POST /gr
+  // allows, not a list of roles (ISS-0370).
+  const perms = useRolePermissions().data?.permissions
+  const receiver = mayReceiveGoods(user ?? {}, perms)
+  const { data: ownPos } = useReceivablePos(!!perms && !receiver)
+  const canCreate = receiver || (ownPos?.length ?? 0) > 0
 
   return (
     <div className="flex flex-col gap-6">
       {/* Page header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Goods Receipt</h1>
-          <p className="mt-1 text-sm text-neutral-500">Record received goods and service confirmations</p>
+          <h1 className="text-2xl font-semibold text-fg">Goods Receipt</h1>
+          <p className="mt-1 text-sm text-fg-muted">Record received goods and service confirmations</p>
         </div>
         <div className="flex items-center gap-2">
           <Button variant="secondary" onClick={() => navigate('/gr/report')} className="gap-2">
@@ -98,129 +87,97 @@ export default function GrListPage() {
       </div>
 
       {/* Filters */}
-      <div className="rounded-xl border border-neutral-200 bg-white p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+      <Card className="p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
         <div className="relative flex-1 min-w-0">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-neutral-400" />
-          <input
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-muted" />
+          <Input inputSize="sm"
             type="text"
             placeholder="Search by GR#, PO#, vendor..."
             value={search}
             onChange={(e) => { setSearch(e.target.value); setPage(1) }}
-            className="w-full h-9 pl-9 pr-3 rounded-lg border border-neutral-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
+            className="w-full pl-9 pr-3"
           />
         </div>
         <div className="flex flex-wrap gap-1.5">
-          {STATUS_FILTERS.map((f) => (
-            <button
-              key={f.value}
-              onClick={() => { setStatusFilter(f.value as GrStatus | 'all'); setPage(1) }}
-              className={cn(
-                'px-3 py-1 rounded-full text-xs font-medium transition-colors',
-                statusFilter === f.value
-                  ? 'bg-primary-600 text-white'
-                  : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200'
-              )}
-            >
-              {f.label}
-            </button>
-          ))}
+          <ChipGroup label="Status" items={GR_STATUS_FILTERS.map((f) => ({ key: f.value, label: f.label }))} value={statusFilter} onChange={(k) => { setStatusFilter(k as GrStatus | 'all'); setPage(1) }} />
         </div>
-      </div>
+      </Card>
 
       {/* Table */}
-      <div className="rounded-xl border border-neutral-200 bg-white overflow-hidden">
+      <Card className="overflow-hidden">
         {isLoading || grs.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
-            <Warehouse className="h-10 w-10 text-neutral-300 mb-3" />
-            <p className="text-sm font-medium text-neutral-500">
+            <Warehouse className="h-10 w-10 text-fg-faint mb-3" />
+            <p className="text-sm font-medium text-fg-muted">
               {isLoading ? 'Loading…' : 'No goods receipts found'}
             </p>
-            {!isLoading && <p className="text-xs text-neutral-400 mt-1">Try adjusting your filters</p>}
+            {!isLoading && <p className="text-xs text-fg-muted mt-1">Try adjusting your filters</p>}
           </div>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-neutral-200 bg-neutral-50">
-                <Th label="GR Number" sortKey="number" sort={sort} onSort={onSort} />
-                <Th label="PO Reference" sortKey="po_number" sort={sort} onSort={onSort} />
-                <Th label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} />
-                <Th label="Type" sortKey="gr_type" sort={sort} onSort={onSort} />
-                <Th label="Status" sortKey="status" sort={sort} onSort={onSort} />
-                <Th label="Received Date" sortKey="received_at" sort={sort} onSort={onSort} />
-                <Th label="Total Value" sortKey="total_value" sort={sort} onSort={onSort} align="right" />
-                <Th label="Received By" sortKey="received_by" sort={sort} onSort={onSort} />
-              </tr>
-            </thead>
-            <tbody>
+          // ISS-0322: the card hid whatever did not fit; on a narrower window the
+          // table now scrolls sideways inside it. Same rules as every wide list.
+          <TableScroll scroll="x" bare>
+          <Table fit>
+            <THead>
+              <Tr>
+                <SortTh label="GR Number" sortKey="number" sort={sort} onSort={onSort} />
+                <SortTh label="PO Reference" sortKey="po_number" sort={sort} onSort={onSort} />
+                <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} />
+                <SortTh label="Type" sortKey="gr_type" sort={sort} onSort={onSort} />
+                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} />
+                <SortTh label="Received Date" sortKey="received_at" sort={sort} onSort={onSort} />
+                <SortTh label="Total Value" sortKey="total_value" sort={sort} onSort={onSort} align="right" />
+                <SortTh label="Received By" sortKey="received_by" sort={sort} onSort={onSort} />
+              </Tr>
+            </THead>
+            <TBody>
               {grs.map((gr, idx) => (
                 <GrRow key={gr.id} gr={gr} idx={idx} />
               ))}
-            </tbody>
-          </table>
+            </TBody>
+          </Table>
+          </TableScroll>
         )}
-      </div>
+      </Card>
 
-      <div className="rounded-xl border border-neutral-200 bg-white">
+      <Card>
         <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1) }} />
-      </div>
+      </Card>
     </div>
   )
 }
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
-function Th({
-  label, sortKey, sort, onSort, align = 'left',
-}: {
-  label: string
-  sortKey: SortField
-  sort: Sort<SortField> | null
-  onSort: (key: SortField) => void
-  align?: 'left' | 'right'
-}) {
-  return (
-    <SortTh
-      label={label} sortKey={sortKey} sort={sort} onSort={onSort} align={align}
-      className={cn(
-        'px-4 py-3 text-xs font-semibold uppercase tracking-wide text-neutral-500 whitespace-nowrap',
-        align === 'right' ? 'text-right' : 'text-left',
-      )}
-    />
-  )
-}
-
 function GrRow({ gr, idx }: { gr: ApiGr; idx: number }) {
   const totalValue = gr.line_items.reduce((s, l) => s + Number(l.line_total), 0)
 
   return (
-    <tr className="border-b border-neutral-100 bg-white hover:bg-primary-50/60 transition-colors">
-      <td className="px-4 py-3 font-medium">
+    <Tr className="bg-surface hover:bg-primary-50/60 transition-colors">
+      <Td className="font-medium whitespace-nowrap">
         <Link to={`/gr/${gr.id}`} className="text-primary-600 hover:underline font-mono text-xs">
           {gr.number}
         </Link>
-      </td>
-      <td className="px-4 py-3">
+      </Td>
+      <Td className="whitespace-nowrap">
         <Link to={`/po/${gr.po_id}`} className="text-primary-600 hover:underline font-mono text-xs">
           {gr.po_number}
         </Link>
-      </td>
-      <td className="px-4 py-3 text-neutral-700">{gr.vendor_name}</td>
-      <td className="px-4 py-3">
-        <span className={cn(
-          'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium',
-          gr.gr_type === 'physical' ? 'bg-blue-50 text-blue-700' : 'bg-purple-50 text-purple-700'
-        )}>
+      </Td>
+      <Td className="text-fg-secondary"><ClampText className="min-w-36 max-w-56">{gr.vendor_name}</ClampText></Td>
+      <Td>
+        <Badge variant={gr.gr_type === 'physical' ? 'blue' : 'cat4'}>
           {gr.gr_type === 'physical' ? 'Physical' : 'Service'}
-        </span>
-      </td>
-      <td className="px-4 py-3">
+        </Badge>
+      </Td>
+      <Td>
         <GrStatusBadge status={gr.status} />
-      </td>
-      <td className="px-4 py-3 text-neutral-600">{formatDate(gr.received_at)}</td>
-      <td className="px-4 py-3 font-mono text-xs text-neutral-700 text-right">
+      </Td>
+      <Td className="text-fg-secondary whitespace-nowrap">{formatDate(gr.received_at)}</Td>
+      <Td align="right" className="font-mono text-xs text-fg-secondary ">
         {formatAmount(totalValue, gr.currency)}
-      </td>
-      <td className="px-4 py-3 text-neutral-600">{gr.received_by}</td>
-    </tr>
+      </Td>
+      <Td className="text-fg-secondary">{gr.received_by}</Td>
+    </Tr>
   )
 }

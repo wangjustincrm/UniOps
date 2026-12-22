@@ -1,9 +1,9 @@
 import { useSearchParams } from 'react-router-dom'
-import { Loader2, Truck } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { Truck } from 'lucide-react'
 import { useFreightAccess } from '@/hooks/useFreight'
 import { ShipmentsTab } from './ShipmentsTab'
 import { CarriersTab } from './CarriersTab'
+import { Tabs, LoadingState } from '@uniops/shell'
 
 type TabKey = 'shipments' | 'carriers'
 
@@ -30,48 +30,31 @@ export default function FreightPage() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-24">
-        <Loader2 className="h-6 w-6 animate-spin text-neutral-300" />
-      </div>
+      <LoadingState className="py-24" />
     )
   }
 
   if (isError || tabs.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-24 text-center">
-        <Truck className="h-10 w-10 text-neutral-200 mb-3" />
-        <p className="text-sm font-medium text-neutral-500">You do not have access to Freight</p>
-        <p className="text-xs text-neutral-400 mt-1">Ask an administrator for the Freight register or manage permission.</p>
+        <Truck className="h-10 w-10 text-fg-faint mb-3" />
+        <p className="text-sm font-medium text-fg-muted">You do not have access to Freight</p>
+        <p className="text-xs text-fg-muted mt-1">Ask an administrator for the Freight register or manage permission.</p>
       </div>
     )
   }
 
   return (
-    <div className="flex flex-col gap-6 p-6">
+    <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-bold text-neutral-900">Freight</h1>
-        <p className="text-sm text-neutral-500 mt-0.5">
+        <h1 className="text-2xl font-semibold text-fg">Freight</h1>
+        <p className="text-sm text-fg-muted mt-0.5">
           Register courier shipments and maintain carriers — courier invoices are uploaded and matched on the Invoices page, and paid from the PA page
         </p>
       </div>
 
       {tabs.length > 1 && (
-        <div className="flex gap-1 border-b border-neutral-200">
-          {tabs.map((t) => (
-            <button
-              key={t}
-              onClick={() => selectTab(t)}
-              className={cn(
-                'px-4 py-2 text-sm font-medium transition-colors',
-                active === t
-                  ? 'border-b-2 border-primary-600 text-primary-700'
-                  : 'text-neutral-500 hover:text-neutral-700',
-              )}
-            >
-              {TAB_LABEL[t]}
-            </button>
-          ))}
-        </div>
+        <Tabs items={tabs.map((t) => ({ key: t, label: TAB_LABEL[t] }))} value={active} onChange={selectTab} />
       )}
 
       {active === 'shipments' && canRegister && <ShipmentsTab canManage={canManage} />}

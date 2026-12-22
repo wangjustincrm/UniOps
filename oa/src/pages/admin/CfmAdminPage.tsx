@@ -1,10 +1,13 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus, Trash2, Check, Loader2, ToggleLeft, ToggleRight, ChevronDown, ChevronRight } from 'lucide-react'
+import { Plus, Trash2, Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { api } from '@/lib/api'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
+import { formProblems, isBlankForm, type FormProblem, type StoredForm } from '@/lib/customForms'
+import { useJumpToFirstInvalid } from '@/lib/lineValidation'
 
+import { ActionMessage, Button, DisclosureButton, Input, Select, Switch, Textarea, Card, LoadingState } from '@uniops/shell'
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface CfmField {
@@ -32,7 +35,13 @@ interface CustomForm {
   effective_workflow_key?: string | null
   fields: CfmField[]
   is_active: boolean
+  // Client-only: the code the form is stored under; absent until it is saved.
+  saved_code?: string
 }
+
+const ADMIN_FORMS_KEY = ['custom-forms-admin']
+const fetchForms = () => api.get<CustomForm[]>('/api/v1/expenses/custom-forms')
+const formUrl = (code: string) => `/api/v1/expenses/custom-forms/${encodeURIComponent(code)}`
 
 const CURRENCIES = ['CAD', 'USD']
 
@@ -67,55 +76,52 @@ function FieldEditor({ field, onChange, onRemove }: {
 }) {
   const [open, setOpen] = useState(true)
   return (
-    <div className="rounded-lg border border-neutral-200 bg-neutral-50">
-      <button type="button" onClick={() => setOpen(v => !v)}
-        className="flex w-full items-center justify-between px-3 py-2 text-xs font-semibold text-neutral-600">
-        <span className="flex items-center gap-1.5">
-          {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+    <div className="rounded-lg border border-line bg-surface-subtle">
+      {/* Header row: toggle and remove are siblings (a button inside a button is invalid HTML). */}
+      <div className="flex items-center pr-1">
+        <DisclosureButton open={open} iconSize="sm" onClick={() => setOpen(v => !v)}
+          className="flex-1 gap-1.5 px-3 py-2 text-xs font-semibold text-fg-secondary">
           {field.label || 'New field'}
-        </span>
-        <button type="button" onClick={e => { e.stopPropagation(); onRemove() }}
-          className="text-neutral-300 hover:text-danger-500 transition-colors">
+        </DisclosureButton>
+        <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" type="button" onClick={onRemove}>
           <Trash2 className="h-3.5 w-3.5" />
-        </button>
-      </button>
+        </Button>
+      </div>
 
       {open && (
         <div className="px-3 pb-3 grid grid-cols-2 gap-2">
           <div>
-            <label className="text-[10px] font-medium text-neutral-500">Label</label>
-            <input value={field.label}
+            <label className="text-2xs font-medium text-fg-muted">Label</label>
+            <Input inputSize="sm" value={field.label}
               onChange={e => onChange({ ...field, label: e.target.value,
                 name: e.target.value.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '') })}
-              className="mt-0.5 w-full rounded border border-neutral-200 px-2 py-1 text-xs focus:outline-none" />
+              className="mt-0.5 w-full" />
           </div>
           <div>
-            <label className="text-[10px] font-medium text-neutral-500">Field Name (auto)</label>
-            <input value={field.name} readOnly
-              className="mt-0.5 w-full rounded border border-neutral-100 bg-neutral-100 px-2 py-1 text-xs text-neutral-400" />
+            <label className="text-2xs font-medium text-fg-muted">Field Name (auto)</label>
+            <Input inputSize="sm" value={field.name} readOnly
+              className="mt-0.5 w-full" />
           </div>
           <div>
-            <label className="text-[10px] font-medium text-neutral-500">Type</label>
-            <select value={field.field_type}
+            <label className="text-2xs font-medium text-fg-muted">Type</label>
+            <Select selectSize="sm" value={field.field_type}
               onChange={e => onChange({ ...field, field_type: e.target.value as CfmField['field_type'] })}
-              className="mt-0.5 w-full rounded border border-neutral-200 bg-white px-2 py-1 text-xs focus:outline-none">
+              className="mt-0.5 w-full">
               {FIELD_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
-            </select>
+            </Select>
           </div>
           <div className="flex items-end gap-2">
-            <label className="text-[10px] font-medium text-neutral-500 mb-1">Required</label>
-            <button type="button" onClick={() => onChange({ ...field, required: !field.required })}
-              className={cn('mb-1', field.required ? 'text-primary-600' : 'text-neutral-300')}>
-              {field.required ? <ToggleRight className="h-5 w-5" /> : <ToggleLeft className="h-5 w-5" />}
-            </button>
+            <label className="text-2xs font-medium text-fg-muted mb-1">Required</label>
+            <Switch size="sm" className="mb-1" aria-label="Required" checked={field.required}
+              onCheckedChange={(required) => onChange({ ...field, required })} />
           </div>
           {field.field_type === 'select' && (
             <div className="col-span-2">
-              <label className="text-[10px] font-medium text-neutral-500">Options (one per line)</label>
-              <textarea rows={3}
+              <label className="text-2xs font-medium text-fg-muted">Options (one per line)</label>
+              <Textarea rows={3}
                 value={field.options_text ?? field.options.join('\n')}
                 onChange={e => onChange({ ...field, options_text: e.target.value })}
-                className="mt-0.5 w-full rounded border border-neutral-200 px-2 py-1 text-xs focus:outline-none resize-none" />
+                className="mt-0.5 w-full resize-none" />
             </div>
           )}
         </div>
@@ -126,12 +132,21 @@ function FieldEditor({ field, onChange, onRemove }: {
 
 // ── Form editor ───────────────────────────────────────────────────────────────
 
-function FormEditor({ form, onChange, onRemove }: {
+function FormEditor({ form, problem, refusedSaves, onChange, onRemove }: {
   form: CustomForm
+  problem: FormProblem
+  /** How many saves were refused: each one opens a form with a problem. */
+  refusedSaves: number
   onChange: (f: CustomForm) => void
   onRemove: () => void
 }) {
   const [open, setOpen] = useState(true)
+  // A refused save opens a form with a problem; it can be closed again.
+  const [seenRefusals, setSeenRefusals] = useState(refusedSaves)
+  if (refusedSaves !== seenRefusals) {
+    setSeenRefusals(refusedSaves)
+    if (problem.name || problem.code) setOpen(true)
+  }
 
   const updateField = (i: number, f: CfmField) =>
     onChange({ ...form, fields: form.fields.map((fi, idx) => idx === i ? f : fi) })
@@ -140,25 +155,22 @@ function FormEditor({ form, onChange, onRemove }: {
     onChange({ ...form, fields: form.fields.filter((_, idx) => idx !== i) })
 
   return (
-    <div className="rounded-xl border border-neutral-200 bg-white">
-      <div className="flex items-center justify-between px-4 py-3 border-b border-neutral-100">
-        <button type="button" onClick={() => setOpen(v => !v)}
-          className="flex items-center gap-2 text-sm font-semibold text-neutral-800">
-          {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+    <Card>
+      <div className="flex items-center justify-between px-4 py-3 border-b border-line-subtle">
+        <DisclosureButton open={open} onClick={() => setOpen(v => !v)}
+          className="text-sm font-semibold text-fg">
           {form.name || 'New Form'}
-          <span className="text-xs font-mono text-neutral-400">{form.code ? `CFM_${form.code}` : ''}</span>
-        </button>
+          <span className="text-xs font-mono text-fg-muted">{form.code ? `CFM_${form.code}` : ''}</span>
+        </DisclosureButton>
         <div className="flex items-center gap-2">
-          <button type="button" onClick={() => onChange({ ...form, is_active: !form.is_active })}
-            className={cn('flex items-center gap-1 text-xs font-medium',
-              form.is_active ? 'text-success-600' : 'text-neutral-400')}>
-            {form.is_active ? <ToggleRight className="h-5 w-5" /> : <ToggleLeft className="h-5 w-5" />}
+          <label className={cn('flex items-center gap-2 text-xs font-medium', form.is_active ? 'text-success-fg' : 'text-fg-muted')}>
+            <Switch size="sm" checked={form.is_active} onCheckedChange={(is_active) => onChange({ ...form, is_active })} />
             {form.is_active ? 'Active' : 'Inactive'}
-          </button>
-          <button type="button" onClick={onRemove}
-            className="text-neutral-300 hover:text-danger-500 transition-colors">
+          </label>
+          <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" type="button" onClick={onRemove}
+           >
             <Trash2 className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -166,49 +178,53 @@ function FormEditor({ form, onChange, onRemove }: {
         <div className="p-4 flex flex-col gap-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block text-xs font-medium text-neutral-600">Form Name</label>
-              <input value={form.name} onChange={e => onChange({ ...form, name: e.target.value })}
+              <label className="mb-1 block text-xs font-medium text-fg-secondary">Form Name</label>
+              <Input value={form.name} onChange={e => onChange({ ...form, name: e.target.value })}
                 placeholder="e.g. Conference & Training"
-                className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm focus:outline-none focus:border-primary-400" />
+                error={!!problem.name}
+                className="w-full" />
+              {problem.name && <p className="mt-1 text-xs text-danger-fg">{problem.name}</p>}
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-neutral-600">
-                Code <span className="text-neutral-400 font-normal">(UPPERCASE, no spaces)</span>
+              <label className="mb-1 block text-xs font-medium text-fg-secondary">
+                Code <span className="text-fg-muted font-normal">(UPPERCASE, no spaces)</span>
               </label>
-              <input value={form.code}
+              <Input value={form.code}
                 onChange={e => onChange({ ...form, code: e.target.value.toUpperCase().replace(/\s+/g, '_') })}
                 placeholder="e.g. CONF"
-                className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm font-mono focus:outline-none focus:border-primary-400" />
+                error={!!problem.code}
+                className="w-full font-mono" />
+              {problem.code && <p className="mt-1 text-xs text-danger-fg">{problem.code}</p>}
               {form.code && (
-                <p className="mt-1 text-[11px] text-neutral-400">
+                <p className="mt-1 text-2xs text-fg-muted">
                   Action key: <span className="font-mono">cfm_{form.code.toLowerCase()}</span>
                 </p>
               )}
             </div>
             <div className="col-span-2">
-              <label className="mb-1 block text-xs font-medium text-neutral-600">
-                Description <span className="text-neutral-400 font-normal">(shown to employees)</span>
+              <label className="mb-1 block text-xs font-medium text-fg-secondary">
+                Description <span className="text-fg-muted font-normal">(shown to employees)</span>
               </label>
-              <textarea rows={2} value={form.description ?? ''}
+              <Textarea rows={2} value={form.description ?? ''}
                 onChange={e => onChange({ ...form, description: e.target.value })}
-                className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm focus:outline-none focus:border-primary-400 resize-none" />
+                className="w-full resize-none" />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-neutral-600">Default Currency</label>
-              <select value={form.default_currency}
+              <label className="mb-1 block text-xs font-medium text-fg-secondary">Default Currency</label>
+              <Select value={form.default_currency}
                 onChange={e => onChange({ ...form, default_currency: e.target.value })}
-                className="w-full rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm focus:outline-none focus:border-primary-400">
+                className="w-full">
                 {CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}
-              </select>
+              </Select>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-neutral-600">Workflow</label>
-              <p className="py-2 text-sm text-neutral-700">
+              <label className="mb-1 block text-xs font-medium text-fg-secondary">Workflow</label>
+              <p className="py-2 text-sm text-fg-secondary">
                 {form.effective_workflow_key
                   ? <span className="font-mono">{form.effective_workflow_key}</span>
-                  : <span className="text-neutral-400">Set when saved</span>}
+                  : <span className="text-fg-muted">Set when saved</span>}
               </p>
-              <p className="text-[11px] text-neutral-400">
+              <p className="text-2xs text-fg-muted">
                 Uses <span className="font-mono">cfm_{form.code ? form.code.toLowerCase() : '<code>'}</span> if
                 configured in Portal → Approval Workflows, otherwise the default <span className="font-mono">cfm</span>.
               </p>
@@ -216,21 +232,21 @@ function FormEditor({ form, onChange, onRemove }: {
           </div>
 
           <div className="flex flex-col gap-2">
-            <p className="text-xs font-medium text-neutral-500">Fields</p>
+            <p className="text-xs font-medium text-fg-muted">Fields</p>
             {form.fields.map((f, i) => (
               <FieldEditor key={i} field={f}
                 onChange={nf => updateField(i, nf)}
                 onRemove={() => removeField(i)} />
             ))}
-            <button type="button"
+            <Button variant="link" type="button"
               onClick={() => onChange({ ...form, fields: [...form.fields, emptyField()] })}
-              className="flex items-center gap-1.5 self-start text-xs font-medium text-primary-700 hover:text-primary-900 mt-1">
+              className="self-start mt-1 text-xs">
               <Plus className="h-3.5 w-3.5" /> Add field
-            </button>
+            </Button>
           </div>
         </div>
       )}
-    </div>
+    </Card>
   )
 }
 
@@ -239,100 +255,134 @@ function FormEditor({ form, onChange, onRemove }: {
 export default function CfmAdminPage() {
   const qc = useQueryClient()
   const { data: loaded, isLoading } = useQuery<CustomForm[]>({
-    queryKey: ['custom-forms-admin'],
-    queryFn: () => api.get<CustomForm[]>('/api/v1/expenses/custom-forms'),
+    queryKey: ADMIN_FORMS_KEY,
+    queryFn: fetchForms,
   })
 
   const [forms, setForms] = useState<CustomForm[]>([])
-  const [originalCodes, setOriginalCodes] = useState<Set<string>>(new Set())
+  // Every form on the server, also one just removed from the list above.
+  const [stored, setStored] = useState<StoredForm[]>([])
   const [initialised, setInitialised] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
+  // Counts the saves refused for a missing or used code or name; from the
+  // first one on the messages follow the forms until everything is right.
+  const [refusedSaves, setRefusedSaves] = useState(0)
+  const jumpToFirstInvalid = useJumpToFirstInvalid()
+  const problems = formProblems(forms, stored)
+  const hasProblems = problems.some((p) => p.name || p.code)
+  const showProblems = refusedSaves > 0 && hasProblems
 
+  const seed = (list: CustomForm[]) => {
+    setForms(list.map((f) => ({ ...f, saved_code: f.code })))
+    setStored(list.map(({ code, name }) => ({ code, name })))
+  }
   if (loaded && !initialised) {
-    setForms(loaded)
-    setOriginalCodes(new Set(loaded.map((f) => f.code)))
+    seed(loaded)
     setInitialised(true)
   }
 
-  // Sync local edits to the dedicated custom-forms table: upsert each form,
-  // and deactivate (not delete — CFM-005) any form removed from the list.
+  // Sync local edits to the dedicated custom-forms table: update the stored
+  // forms, create the new ones, and deactivate (not delete — CFM-005) any form
+  // removed from the list. Only a form loaded from the server is updated; a
+  // new one is always created, so it can never replace a stored form that has
+  // its code (ISS-0375).
   const mutation = useMutation({
     mutationFn: async () => {
-      const currentCodes = new Set(forms.map((f) => f.code))
       for (const f of forms) {
-        if (!f.code || !f.name) continue
+        if (isBlankForm(f)) continue
         const body = {
           name: f.name, description: f.description ?? '', default_currency: f.default_currency,
           fields: f.fields.map(toSavedField), is_active: f.is_active,
         }
-        if (originalCodes.has(f.code)) {
-          await api.patch(`/api/v1/expenses/custom-forms/${f.code}`, body)
+        if (f.saved_code === f.code) {
+          await api.patch(formUrl(f.code), body)
         } else {
           await api.post('/api/v1/expenses/custom-forms', { code: f.code, ...body })
+          // Stored from here on: if a later form fails, saving again must not
+          // create this one a second time.
+          setForms(prev => prev.map(p => p === f ? { ...f, saved_code: f.code } : p))
+          setStored(prev => [...prev, { code: f.code, name: f.name }])
         }
       }
-      for (const code of originalCodes) {
-        if (!currentCodes.has(code)) {
-          await api.patch(`/api/v1/expenses/custom-forms/${code}`, { is_active: false })
+      for (const { code } of stored) {
+        if (!forms.some((f) => f.code === code)) {
+          await api.patch(formUrl(code), { is_active: false })
         }
       }
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['custom-forms-admin'] })
-      qc.invalidateQueries({ queryKey: ['custom-forms-active'] })
-      setOriginalCodes(new Set(forms.map((f) => f.code)))
-      // Re-seed from the refetch so a new form shows its effective workflow.
-      setInitialised(false)
+    onSuccess: async () => {
       setSaved(true)
-      setTimeout(() => setSaved(false), 2500)
+      setRefusedSaves(0)
+      qc.invalidateQueries({ queryKey: ['custom-forms-active'] })
+      // Show what is stored now (a new form gets its workflow). The list must
+      // be fetched first: the cached one is from before the save.
+      try {
+        seed(await qc.fetchQuery({ queryKey: ADMIN_FORMS_KEY, queryFn: fetchForms, staleTime: 0 }))
+      } catch {
+        // Saved; only the refresh failed. The forms stay as entered.
+      }
     },
     onError: (e: any) => setError(e.message || 'Save failed'),
   })
 
+  const handleSave = () => {
+    setError('')
+    setSaved(false)
+    if (hasProblems) {
+      setRefusedSaves(n => n + 1)
+      jumpToFirstInvalid()
+      return
+    }
+    mutation.mutate()
+  }
+
   if (isLoading) return (
-    <div className="flex items-center justify-center py-16">
-      <Loader2 className="h-6 w-6 animate-spin text-neutral-400" />
-    </div>
+    <LoadingState />
   )
 
   return (
     <div className="flex flex-col gap-6 max-w-2xl">
       <div>
-        <h1 className="text-2xl font-bold text-neutral-900">Custom Forms (CFM)</h1>
-        <p className="mt-0.5 text-sm text-neutral-500">
+        <h1 className="text-2xl font-semibold text-fg">Custom Forms (CFM)</h1>
+        <p className="mt-0.5 text-sm text-fg-muted">
           Define custom expense form types. Each form gets its own action key for approval workflow binding.
         </p>
       </div>
 
       <div className="flex flex-col gap-3">
         {forms.length === 0 && (
-          <div className="rounded-xl border border-dashed border-neutral-200 py-10 text-center text-sm text-neutral-400">
+          <div className="rounded-xl border border-dashed border-line py-10 text-center text-sm text-fg-muted">
             No custom forms. Click "Add Form" to create one.
           </div>
         )}
         {forms.map((form, i) => (
           <FormEditor key={i} form={form}
+            problem={showProblems ? problems[i] : {}} refusedSaves={refusedSaves}
             onChange={nf => setForms(prev => prev.map((f, idx) => idx === i ? nf : f))}
             onRemove={() => setForms(prev => prev.filter((_, idx) => idx !== i))} />
         ))}
-        <button type="button" onClick={() => setForms(prev => [...prev, emptyForm()])}
-          className="flex items-center gap-2 self-start rounded-lg border border-neutral-200 px-4 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50 transition-colors">
+        <Button variant="secondary" size="md" type="button" onClick={() => setForms(prev => [...prev, emptyForm()])}
+          className="self-start">
           <Plus className="h-4 w-4" /> Add Form
-        </button>
+        </Button>
       </div>
 
+      {showProblems && (
+        <ErrorBanner message="Nothing was saved. Correct the form names and codes marked in red, then save again." />
+      )}
       {error && <ErrorBanner message={error} />}
 
-      <div className="flex items-center gap-3 border-t border-neutral-100 pt-4">
-        <button onClick={() => { setError(''); mutation.mutate() }}
+      <div className="flex items-center gap-3 border-t border-line-subtle pt-4">
+        <Button size="md" onClick={handleSave}
           disabled={mutation.isPending}
-          className="flex items-center gap-2 rounded-lg bg-primary-700 px-4 py-2 text-sm font-medium text-white hover:bg-primary-800 disabled:opacity-50 transition-colors">
-          {mutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+          loading={mutation.isPending}
+          icon={<Check className="h-4 w-4" />}
+         >
           Save Forms
-        </button>
-        {saved && <span className="flex items-center gap-1.5 text-sm text-success-600"><Check className="h-4 w-4" /> Saved</span>}
+        </Button>
       </div>
+      {saved && <ActionMessage tone="success" onDismiss={() => setSaved(false)}>Forms saved.</ActionMessage>}
     </div>
   )
 }

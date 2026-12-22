@@ -13,6 +13,9 @@
 #     the assistant, subject only to the row scope. That is a deliberate act.
 #   * `label` is written for the planner, not for us. It is what an LLM reads
 #     when deciding whether this field answers the question it was asked.
+#   * `short` is what a person reads: the name on the screen, exactly as shown,
+#     in every language. `zh` is only for what no screen names (a derived fact,
+#     a total).
 #   * `perm_key` + `scope` are the two access gates. They are names here and
 #     resolve to real callables in app/core/ontology.py; a typo in either is a
 #     startup error, not a silent hole.
@@ -40,13 +43,14 @@ entities:
       values: [cancelled, rejected, draft]
       note: "Amounts leave out cancelled, rejected and draft requisitions (no status was asked about)"
     fields:
-      number: {kind: text, doc_number: PR, label: "PR number"}
+      number: {kind: text, doc_number: PR, label: "PR number", short: "PR Number"}
       title: {kind: text, label: "Title"}
       # The stored code and what it means. Duplicated today in two front-end
       # tables that have already drifted (PrEditPage says "Raw Mat./Pack.",
       # GrCreatePage says "Raw Materials / Packaging"); this is the backend's
       # copy and the one the assistant answers from.
       type:
+        short: "Type"
         kind: int
         label: "Procurement type. Type 1 (Raw Materials / Packaging) cannot be
           chosen when creating a PR in EPMS — those orders come from NC; say so
@@ -76,36 +80,41 @@ entities:
         values: [draft, submitted, in_review, approved, rejected, returned, cancelled]
       amount: {kind: money, label: "Amount"}
       currency: {kind: text, label: "Currency", enumerate: true}
-      vendor_name: {kind: text, label: "Vendor name"}
-      department_name: {kind: text, label: "Requesting department", enumerate: true}
-      cost_center_name: {kind: text, label: "Cost centre", enumerate: true}
-      budget_code: {kind: text, label: "Budget account code"}
-      project_code: {kind: text, label: "Project code"}
-      required_by: {kind: date, scheduled: true, label: "Date the requester needs it by"}
+      vendor_name: {kind: text, label: "Vendor name", short: "Vendor"}
+      department_name: {kind: text, label: "Requesting department", enumerate: true, short: "Department"}
+      cost_center_name: {kind: text, label: "Cost centre", enumerate: true, short: "Cost Center"}
+      budget_code: {kind: text, label: "Budget account code", short: "Budget Code"}
+      project_code: {kind: text, label: "Project code", short: "Project No."}
+      required_by: {kind: date, scheduled: true, label: "Date the requester needs it by", short: "Required By Date"}
       # Added 2026-10-18 (ISS-0004): shown on the PR page, asked about, and not
       # reachable — "服务完成日期是哪天？负责人是谁？" had no field to read.
-      service_completion_date: {kind: date, scheduled: true, label: "Service/Project expected completion date (service and project PRs)"}
+      service_completion_date: {kind: date, scheduled: true, label: "Service/Project expected completion date (service and project PRs)", short: "Service/Project Expected Completion Date"}
       service_owner_name:
+        short: "Service/Project Owner"
         kind: text
         label: "Service/Project Owner — who confirms the work is done. For a
           service or project PR with an owner set, that person; otherwise the
           requester"
-      requester_full_name: {kind: text, label: "Requester — who raised the PR"}
-      is_prepaid: {kind: bool, label: "Prepaid purchase"}
-      over_budget: {kind: bool, label: "Exceeds its budget account"}
-      submitted_at: {kind: datetime, label: "Submitted at"}
+      requester_full_name: {kind: text, label: "Requester — who raised the PR", short: "Requester"}
+      is_prepaid: {kind: bool, label: "Prepaid purchase", short: "Prepaid"}
+      over_budget: {kind: bool, label: "Exceeds its budget account", short: "Over budget", zh: "超出预算"}
+      submitted_at: {kind: datetime, label: "Submitted at", short: "Submitted"}
       # ISS-0060: approval time lives only in the approval history.
       approved_at:
+        short: "Final approval"
+        zh: "最终批准时间"
         kind: datetime
         label: "When the PR was finally approved (its last approval), approved
           PRs only. PMS-imported PRs carry a reconstructed history"
-      days_to_approve: {kind: money, label: "Days from submission to final approval (approved PRs with a submission time)"}
-      created_at: {kind: datetime, label: "Created at"}
+      days_to_approve: {kind: money, label: "Days from submission to final approval (approved PRs with a submission time)", short: "Days from submission to approval", zh: "从提交到批准的天数"}
+      created_at: {kind: datetime, label: "Created at", short: "Created"}
     metrics:
-      amount: {fn: sum, field: amount, label: "Total requested amount", currency: currency}
-      count: {fn: count, field: "*", label: "Number of PRs"}
-      avg_amount: {fn: avg, field: amount, label: "Average PR amount", currency: currency}
-      avg_days_to_approve: {fn: avg, field: days_to_approve, label: "Average days from submission to approval"}
+      amount: {fn: sum, field: amount, label: "Total requested amount", currency: currency, zh: "PR 金额合计"}
+      count: {fn: count, field: "*", label: "Number of PRs", zh: "PR 数"}
+      avg_amount: {fn: avg, field: amount, label: "Average PR amount", currency: currency, zh: "PR 平均金额"}
+      median_amount: {fn: median, field: amount, label: "Median PR amount (the middle one)", currency: currency, zh: "PR 金额中位数"}
+      avg_days_to_approve: {fn: avg, field: days_to_approve, label: "Average days from submission to approval", zh: "从提交到批准的平均天数"}
+      median_days_to_approve: {fn: median, field: days_to_approve, label: "Median days from submission to approval", zh: "从提交到批准天数的中位数"}
     links:
       orders:
         target: purchase_order
@@ -175,7 +184,7 @@ entities:
       values: [cancelled, rejected, draft]
       note: "Amounts leave out cancelled, rejected and draft purchase orders (no status was asked about)"
     fields:
-      number: {kind: text, doc_number: PO, label: "PO number"}
+      number: {kind: text, doc_number: PO, label: "PO number", short: "PO Number"}
       title: {kind: text, label: "Title"}
       # The stored code and what it means. Duplicated today in two front-end
       # tables that have already drifted (PrEditPage says "Raw Mat./Pack.",
@@ -187,6 +196,7 @@ entities:
       # A count of type 1 requests is legitimately zero — which is a fact about
       # how buying works, not a gap in the data.
       type:
+        short: "Type"
         kind: int
         label: "Procurement type"
         value_labels:
@@ -247,18 +257,20 @@ entities:
           cancelled: "Cancelled"
           nc_pending: {label: "NC Pending Approval", note: "Not yet approved in NC — of any trade type, milk included; a milk order only becomes nc_milk once NC approves it"}
           nc_milk: {label: "Milk / NC", note: "Milk order (\"Milk type\") — an NC order of any trade type other than raw material/packaging; raw cow/goat milk, skim, evaporated milk. Received and stocked in NC by hand, so its received quantities here are not kept up to date"}
-      total: {kind: money, label: "Total including tax"}
-      subtotal: {kind: money, label: "Total before tax"}
-      tax_amount: {kind: money, label: "Tax amount"}
+      total: {kind: money, label: "Total including tax", short: "Total"}
+      subtotal: {kind: money, label: "Total before tax", short: "Subtotal"}
+      tax_amount: {kind: money, label: "Tax amount", short: "Tax"}
       currency: {kind: text, label: "Currency", enumerate: true}
-      vendor_name: {kind: text, label: "Vendor name"}
-      budget_code: {kind: text, label: "Budget account code"}
-      pr_number: {kind: text, doc_number: PR, label: "Originating PR number"}
-      expected_delivery: {kind: date, label: "Expected delivery date"}
-      placed_at: {kind: datetime, label: "Date the order was placed with the vendor"}
+      vendor_name: {kind: text, label: "Vendor name", short: "Vendor"}
+      budget_code: {kind: text, label: "Budget account code", short: "Budget Code"}
+      pr_number: {kind: text, doc_number: PR, label: "Originating PR number", short: "PR Ref."}
+      expected_delivery: {kind: date, label: "Expected delivery date", short: "Expected Delivery"}
+      placed_at: {kind: datetime, label: "Date the order was placed with the vendor", short: "Date placed", zh: "下单日期"}
       # ISS-0045: how the order went out was recorded all along, but not here,
       # so the answer was "EPMS has no record of it".
       place_order_method:
+        short: "How it was placed"
+        zh: "下单方式"
         kind: enum
         label: "How the order was placed"
         values: [email, online, nc]
@@ -266,33 +278,57 @@ entities:
           email: "Emailed to the vendor from EPMS"
           online: "Placed online, confirmed in EPMS"
           nc: "Ordered in NC (mirrored PO)"
-      place_order_email_to: {kind: text, label: "Who the order email was sent to (email orders). Sending is recorded, delivery is not confirmed"}
-      place_order_reference: {kind: text, label: "Reference recorded when placing the order (portal order ID; the NC number for NC orders)"}
+      place_order_email_to: {kind: text, label: "Who the order email was sent to (email orders). Sending is recorded, delivery is not confirmed", short: "Order email sent to", zh: "订单邮件收件人"}
+      place_order_reference: {kind: text, label: "Reference recorded when placing the order (portal order ID; the NC number for NC orders)", short: "Portal Reference / Order ID"}
       # Derived from the code that acts on them (core.po_facts, crud.pa_links);
       # ISS-0036 / ISS-0060.
       three_way_matched:
+        short: "3-Way Match"
         kind: bool
         label: "Whether the PO is three-way matched (INV-3WM-006): an invoice
           matched to it (still Matched, or since Paid) and something received
           against it. No quantity is compared — partly received or invoiced
           less than the PO still counts"
-      invoiced: {kind: bool, label: "Whether the PO has any invoice that is not cancelled"}
+      invoiced: {kind: bool, label: "Whether the PO has any invoice that is not cancelled", short: "Invoiced", zh: "已有发票"}
       has_pa:
+        short: "Has a PA"
+        zh: "已有 PA"
         kind: bool
         label: "Whether any payment application pays this PO (any status, as the
           Create Payment Application task counts). \"No PA yet\" is has_pa =
           false"
-      is_prepaid: {kind: bool, label: "Prepaid order"}
-      source: {kind: text, label: "Origin system (NC mirror or created here)", enumerate: true}
-      created_at: {kind: datetime, label: "Created at"}
+      # Added 2026-12-02 (PRD draft AST-063): day counts by the database, not the model.
+      days_past_delivery:
+        short: "Days past delivery"
+        zh: "逾期未到货天数"
+        kind: int
+        label: "Days past the expected delivery date of a PO still waiting for
+          goods (issued or partially received), plant time; empty otherwise.
+          \"Overdue deliveries\", \"超过交期没到货\" use days_past_delivery gt 0"
+      delivery_vs_required_days:
+        short: "Delivery vs needed, days"
+        zh: "交期比需要日期晚几天"
+        kind: int
+        label: "Expected delivery date minus the date the source PR needed the
+          goods by: positive = later than needed, negative = earlier. Empty
+          without either date"
+      first_received_on: {kind: date, label: "Plant date of the first goods receipt that counts (collected, confirmed or with a discrepancy)", short: "First received", zh: "第一次收货日期"}
+      last_received_on: {kind: date, label: "Plant date of the latest goods receipt that counts; for a fully received PO, the day it was received in full", short: "Last received", zh: "最近一次收货日期"}
+      pr_to_po_days: {kind: int, label: "Days from the source PR's final approval to this PO's creation (plant dates); empty without a source PR. \"How long from PR approval to PO\" averages this", short: "PR to PO, days", zh: "PR 批准到下 PO 天数"}
+      is_prepaid: {kind: bool, label: "Prepaid order", short: "Prepaid"}
+      source: {kind: text, label: "Origin system (NC mirror or created here)", enumerate: true, short: "Origin", zh: "来源系统"}
+      created_at: {kind: datetime, label: "Created at", short: "Created"}
     metrics:
-      amount: {fn: sum, field: total, label: "Total ordered amount including tax", currency: currency}
-      subtotal: {fn: sum, field: subtotal, label: "Total ordered amount before tax", currency: currency}
-      count: {fn: count, field: "*", label: "Number of POs"}
-      avg_amount: {fn: avg, field: total, label: "Average PO value", currency: currency}
+      amount: {fn: sum, field: total, label: "Total ordered amount including tax", currency: currency, zh: "PO 含税总额"}
+      subtotal: {fn: sum, field: subtotal, label: "Total ordered amount before tax", currency: currency, zh: "PO 税前总额"}
+      count: {fn: count, field: "*", label: "Number of POs", zh: "PO 数"}
+      avg_amount: {fn: avg, field: total, label: "Average PO value", currency: currency, zh: "PO 平均金额"}
+      median_amount: {fn: median, field: total, label: "Median PO value (the middle one)", currency: currency, zh: "PO 金额中位数"}
       # ISS-0054: "how many vendors have orders" is a distinct count, not the
       # number of order rows.
-      vendor_count: {fn: count_distinct, field: vendor_name, label: "Number of different vendors on these POs"}
+      vendor_count: {fn: count_distinct, field: vendor_name, label: "Number of different vendors on these POs", zh: "供应商数"}
+      avg_pr_to_po_days: {fn: avg, field: pr_to_po_days, label: "Average days from PR approval to PO", zh: "PR 批准到下 PO 平均天数"}
+      median_pr_to_po_days: {fn: median, field: pr_to_po_days, label: "Median days from PR approval to PO", zh: "PR 批准到下 PO 天数的中位数"}
     links:
       originating_pr:
         target: purchase_request
@@ -357,37 +393,49 @@ entities:
       po_id: {kind: uuid, internal: true}
       description: {kind: text, label: "Description"}
       material_id: {kind: text, label: "Material ID"}
-      supplier_item_id: {kind: text, label: "Supplier item ID"}
-      qty: {kind: money, label: "Quantity ordered"}
+      supplier_item_id: {kind: text, label: "Supplier item ID", short: "Supplier Item ID"}
+      qty: {kind: money, label: "Quantity ordered", short: "Qty"}
       unit: {kind: text, label: "Unit"}
       # NUMERIC(15,5) in the database, not (15,2): NC quotes to five decimals
       # and rounding to cents put 319 of 4,944 production lines out by 43,256
       # in total. Reported at full precision for the same reason.
-      unit_price: {kind: money, label: "Unit price"}
-      line_total: {kind: money, label: "Line total"}
+      unit_price: {kind: money, label: "Unit price", short: "Unit Price"}
+      line_total: {kind: money, label: "Line total", short: "Line Total"}
       # How much of this line has actually arrived. The gap between this and qty
       # is what is still outstanding, per line rather than per order.
-      received_qty: {kind: money, label: "Quantity received so far"}
+      received_qty: {kind: money, label: "Quantity received so far", short: "Received"}
       # Computed on the model (hybrid properties), not stored. They are here
       # because the query language compares a field to a literal and nothing
       # else: "not fully received" is received_qty < qty, which cannot be said
       # without them. The planner wrote exactly that — value "qty" — and was
       # rejected twice ("I could not build a valid query").
       outstanding_qty:
+        short: "Still to receive"
+        zh: "未收数量"
         kind: money
         label: "Quantity still to receive (qty - received_qty). Greater than 0
           means NOT fully received; 0 or less means fully received"
       outstanding_pct:
+        short: "Still to receive, %"
+        zh: "未收百分比"
         kind: money
         label: "Percent of the ordered quantity still to receive, 0-100. Use
           for share-of-order rules: \"at least 10% still outstanding\" is
           outstanding_pct gte 10"
-      sample: {kind: text, label: "Sample required"}
-      planned_arrival_date: {kind: date, label: "Planned arrival (NC orders only)"}
+      outstanding_value:
+        short: "Value still to receive"
+        zh: "未到货金额"
+        kind: money
+        label: "Value still to arrive on the line: outstanding quantity (never
+          below zero) x unit price, in the PO's currency, before tax. \"How much
+          is still to arrive\", \"未到货金额\" sum this"
+      sample: {kind: text, label: "Sample required", short: "Sample"}
+      planned_arrival_date: {kind: date, label: "Planned arrival (NC orders only)", short: "Planned arrival", zh: "计划到货日期"}
     metrics:
-      count: {fn: count, field: "*", label: "Lines"}
-      qty: {fn: sum, field: qty, label: "Quantity"}
-      value: {fn: sum, field: line_total, label: "Line value", currency: order.currency}
+      count: {fn: count, field: "*", label: "Lines", zh: "PO 行数"}
+      qty: {fn: sum, field: qty, label: "Quantity", zh: "数量合计"}
+      value: {fn: sum, field: line_total, label: "Line value", currency: order.currency, zh: "PO 行金额合计"}
+      outstanding: {fn: sum, field: outstanding_value, label: "Value still to receive", currency: order.currency, zh: "未到货金额合计"}
     links:
       order:
         target: purchase_order
@@ -412,16 +460,16 @@ entities:
       pr_id: {kind: uuid, internal: true}
       description: {kind: text, label: "Description"}
       material_id: {kind: text, label: "Material ID"}
-      supplier_item_id: {kind: text, label: "Supplier item ID"}
-      qty: {kind: money, label: "Quantity requested"}
+      supplier_item_id: {kind: text, label: "Supplier item ID", short: "Supplier Item ID"}
+      qty: {kind: money, label: "Quantity requested", short: "Qty"}
       unit: {kind: text, label: "Unit"}
-      unit_price: {kind: money, label: "Unit price"}
-      line_total: {kind: money, label: "Line total"}
-      notes: {kind: text, label: "Line notes"}
+      unit_price: {kind: money, label: "Unit price", short: "Unit Price"}
+      line_total: {kind: money, label: "Line total", short: "Line Total"}
+      notes: {kind: text, label: "Line notes", short: "Line notes", zh: "行备注"}
     metrics:
-      count: {fn: count, field: "*", label: "Lines"}
-      qty: {fn: sum, field: qty, label: "Quantity"}
-      value: {fn: sum, field: line_total, label: "Line value", currency: request.currency}
+      count: {fn: count, field: "*", label: "Lines", zh: "PR 行数"}
+      qty: {fn: sum, field: qty, label: "Quantity", zh: "数量合计"}
+      value: {fn: sum, field: line_total, label: "Line value", currency: request.currency, zh: "PR 行金额合计"}
     links:
       request:
         target: purchase_request
@@ -445,7 +493,7 @@ entities:
     date_field: received_at
     date_field_nullable_ok: true
     fields:
-      number: {kind: text, doc_number: GR, label: "GR number"}
+      number: {kind: text, doc_number: GR, label: "GR number", short: "GR Number"}
       title: {kind: text, label: "Title"}
       # Widened 2026-10-02: test_every_enum_value_in_the_database_is_declared
       # found values in the data the planner had never been told about.
@@ -457,10 +505,11 @@ entities:
         # confirmation (GR-S-005).
         values: [pending_ack, acknowledged, collection_pending, collected,
                  confirmed, discrepancy, rejected, cancelled]
-      po_number: {kind: text, doc_number: PO, label: "PO number"}
-      pr_number: {kind: text, doc_number: PR, label: "PR number"}
-      vendor_name: {kind: text, label: "Vendor name"}
+      po_number: {kind: text, doc_number: PO, label: "PO number", short: "PO Reference"}
+      pr_number: {kind: text, doc_number: PR, label: "PR number", short: "PR Number"}
+      vendor_name: {kind: text, label: "Vendor name", short: "Vendor"}
       gr_type:
+        short: "GR Type"
         kind: enum
         label: "Receipt type. \"Goods\" means physical; a service confirmation
           is not a receipt of goods"
@@ -471,18 +520,20 @@ entities:
       # ISS-0058: "received more than 30 days ago with no invoice" was rebuilt
       # from joins each time (1 / 116 / 48, all wrong). Both facts derived.
       po_invoiced:
+        short: "PO invoiced"
+        zh: "PO 已有发票"
         kind: bool
         label: "Whether the receipt's PO has any invoice that is not cancelled
           (on its header or by line allocation). \"Not invoiced yet\" is
           po_invoiced = false"
-      days_since_received: {kind: int, label: "Days since it was received (plant-local dates)"}
+      days_since_received: {kind: int, label: "Days since it was received (plant-local dates)", short: "Days since received", zh: "收货至今天数"}
       currency: {kind: text, label: "Currency", enumerate: true}
-      storage_location: {kind: text, label: "Storage location"}
-      received_by: {kind: text, label: "Received by"}
-      received_at: {kind: datetime, label: "Received at"}
-      created_at: {kind: datetime, label: "Created at"}
+      storage_location: {kind: text, label: "Storage location", short: "Storage Location"}
+      received_by: {kind: text, label: "Received by", short: "Received By"}
+      received_at: {kind: datetime, label: "Received at", short: "Received Date"}
+      created_at: {kind: datetime, label: "Created at", short: "Created"}
     metrics:
-      count: {fn: count, field: "*", label: "Number of goods receipts"}
+      count: {fn: count, field: "*", label: "Number of goods receipts", zh: "GR 数"}
     links:
       order:
         target: purchase_order
@@ -523,12 +574,13 @@ entities:
       values: [cancelled]
       note: "Amounts leave out cancelled invoices (no status was asked about)"
     fields:
-      internal_ref: {kind: text, doc_number: INV, label: "EPMS invoice number shown on the Invoices list, INV-YYYY-NNNN (e.g. INV-2026-0631). An INV- number is ALWAYS this field — the vendor's own number is vendor_invoice_number"}
-      vendor_invoice_number: {kind: text, label: "Vendor's own invoice number"}
-      vendor_name: {kind: text, label: "Vendor name"}
+      internal_ref: {kind: text, doc_number: INV, label: "EPMS invoice number shown on the Invoices list, INV-YYYY-NNNN (e.g. INV-2026-0631). An INV- number is ALWAYS this field — the vendor's own number is vendor_invoice_number", short: "Internal Ref"}
+      vendor_invoice_number: {kind: text, label: "Vendor's own invoice number", short: "Vendor Invoice #"}
+      vendor_name: {kind: text, label: "Vendor name", short: "Vendor"}
       # Widened 2026-10-02: test_every_enum_value_in_the_database_is_declared
       # found values in the data the planner had never been told about.
       status:
+        short: "Status"
         kind: enum
         label: "Matching status"
         values: [unmatched, match_review, matched, exception, paid,
@@ -544,27 +596,61 @@ entities:
           # ISS-0059. The Invoices list has no name for it; PRD §3.15 / PAY-005.
           partially_paid: {label: "Partially Paid", note: "Set when Finance pays a PREPAYMENT payment application the invoice is on: the advance is paid and the invoice stays an open item until settled. For an invoice on a paid prepayment PA this is the expected status, not a missing payment"}
           cancelled: "Cancelled"
-      amount: {kind: money, label: "Amount before tax"}
-      tax_amount: {kind: money, label: "Tax amount"}
-      total_amount: {kind: money, label: "Total including tax"}
+      amount: {kind: money, label: "Amount before tax", short: "Pre-tax Amount"}
+      tax_amount: {kind: money, label: "Tax amount", short: "Tax Amount"}
+      total_amount: {kind: money, label: "Total including tax", short: "Total Amount"}
       currency: {kind: text, label: "Currency", enumerate: true}
-      invoice_date: {kind: date, label: "Invoice date"}
-      due_date: {kind: date, scheduled: true, label: "Payment due date"}
+      invoice_date: {kind: date, label: "Invoice date", short: "Invoice Date"}
+      due_date: {kind: date, scheduled: true, label: "Payment due date", short: "Due Date"}
       # Added 2026-10-21 (ISS-0013): the Invoices page's Overdue filter.
       overdue:
+        short: "Overdue"
         kind: bool
         label: "Overdue and unpaid — exactly the Invoices page's Overdue filter:
           due date before today (plant time) and status not paid. \"Overdue\",
           \"逾期\", \"逾期未付\", \"past due\" invoices are overdue = true"
-      po_number: {kind: text, doc_number: PO, label: "PO number this invoice bills against"}
+      # Added 2026-12-01 (PRD draft AST-055): counted by the database, not by the model.
+      days_overdue:
+        short: "Days overdue"
+        zh: "逾期天数"
+        kind: int
+        label: "Days past the due date (plant time) of an overdue invoice — empty
+          when it is not overdue (paid, or not yet due). \"逾期多少天\", \"how many
+          days overdue\", \"overdue by more than 30 days\" use this field"
+      # Added 2026-12-02 (PRD draft AST-064): paying and fees, by the database.
+      paid_on: {kind: date, label: "Date the invoice was paid: the payment date of the processed PA that holds it; empty until paid", short: "Paid on", zh: "付款日期"}
+      days_to_pay:
+        short: "Days to pay"
+        zh: "付款天数"
+        kind: int
+        label: "Days from the invoice date to the date it was paid; empty until
+          paid. \"How long do we take to pay\", \"多久付款\" average this"
+      paid_vs_due_days:
+        short: "Paid vs due, days"
+        zh: "付款比到期日早晚天数"
+        kind: int
+        label: "Payment date minus due date: positive = paid late, negative =
+          paid early; empty until paid"
+      fee_type:
+        short: "Fee type"
+        zh: "费用类型"
+        kind: enum
+        label: "For a PO fee invoice (a forwarder's or broker's bill linked to a
+          raw-material PO): freight, customs or other; empty for every other
+          invoice. Courier invoices are billed_against = freight instead"
+        values: [freight, customs, other]
+      po_number: {kind: text, doc_number: PO, label: "PO number this invoice bills against", short: "PO"}
       gr_number:
+        short: "GR Number"
         kind: text
         label: "Goods receipt number linked to the invoice. Empty does NOT mean
           not received — agreement invoices never have one. For received or not,
           use po_receipt_recorded"
-      agreement_number: {kind: text, doc_number: AGR, label: "Agreement number, for agreement billing"}
+      agreement_number: {kind: text, doc_number: AGR, label: "Agreement number, for agreement billing", short: "Agreement"}
       # Added 2026-10-19 (ISS-0013).
       billed_against:
+        short: "Billed against"
+        zh: "开票依据"
         kind: enum
         label: "What the invoice is billed against: purchase_order, agreement,
           freight (a courier invoice, matched to shipments — never to a PO or
@@ -572,6 +658,8 @@ entities:
           Direct PA); none = not matched yet"
         values: [purchase_order, agreement, freight, direct, none]
       po_receipt_recorded:
+        short: "Received on the PO"
+        zh: "PO 已有收货记录"
         kind: bool
         label: "PO-route invoices only: whether the PO has any receipt evidence
           (a goods receipt, or a received quantity on its lines) — the same rule
@@ -579,46 +667,57 @@ entities:
           backed by agreement receipts and are never 'not received'. \"Matched but
           not received\" is status = matched AND billed_against = purchase_order
           AND po_receipt_recorded = false"
-      uploaded_by_name: {kind: text, label: "Who uploaded it"}
+      uploaded_by_name: {kind: text, label: "Who uploaded it", short: "Uploaded By"}
       # ISS-0016 / ISS-0036: the match result is stored on the invoice; without
       # these "does the invoice exceed the PO" was answered from the PO alone.
-      matched_at: {kind: datetime, label: "When it was matched"}
-      matched_by_name: {kind: text, label: "Who matched it"}
-      po_total: {kind: money, label: "PO total at the time of matching"}
-      matched_reference_total: {kind: money, label: "Pre-tax PO amount the invoice was matched against (the selected PO lines, or the whole PO)"}
+      matched_at: {kind: datetime, label: "When it was matched", short: "Matched On"}
+      matched_by_name: {kind: text, label: "Who matched it", short: "Matched By"}
+      po_total: {kind: money, label: "PO total at the time of matching", short: "PO Total"}
+      matched_reference_total: {kind: money, label: "Pre-tax PO amount the invoice was matched against (the selected PO lines, or the whole PO)", short: "Matched PO amount before tax", zh: "匹配的 PO 税前金额"}
       variance:
+        short: "Variance"
         kind: money
         label: "Invoice pre-tax amount (Non-PO fee lines excluded) minus the PO
           amount it was matched against. Positive = invoiced more than the PO;
           negative = less (allowed). Each PO line is checked against the match
           tolerance; over it, the invoice goes to exception"
-      variance_pct: {kind: money, label: "variance as a percent of the matched PO amount"}
-      exception_reason: {kind: text, label: "Why matching put it in exception"}
+      variance_pct: {kind: money, label: "variance as a percent of the matched PO amount", short: "Variance %"}
+      exception_reason: {kind: text, label: "Why matching put it in exception", short: "Exception reason", zh: "异常原因"}
       # ISS-0059: the PA an invoice is on (not cancelled), and its status.
-      pa_number: {kind: text, doc_number: PA, label: "The payment application this invoice is on (not cancelled); empty = on none"}
+      pa_number: {kind: text, doc_number: PA, label: "The payment application this invoice is on (not cancelled); empty = on none", short: "PA"}
       pa_status:
+        short: "PA status"
+        zh: "PA 的 Status"
         kind: enum
         label: "Status of that payment application (processed = paid)"
         values: [draft, submitted, in_review, approved, rejected, returned, processed, paid]
       pa_type:
+        short: "PA Type"
         kind: enum
         label: "Kind of that payment application: regular, prepayment or
           settlement. Paying a prepayment leaves its invoices Partially Paid"
         values: [regular, prepayment, settlement]
       # Added 2026-10-21 (ISS-0059).
       pa_payment_shown:
+        short: "Status shows the payment"
+        zh: "Status 已显示付款"
         kind: bool
         label: "For an invoice on a paid (processed) payment application:
           whether the invoice's own status shows that payment — paid, or
           partially_paid when the PA is a prepayment (what the payment
           writes). Empty while its PA is not paid. \"Invoices of paid PAs
           that do not show paid\" is pa_payment_shown = false"
-      created_at: {kind: datetime, label: "Uploaded at — when the invoice entered EPMS (the Invoices list's Upload Date); not the vendor's invoice date"}
+      created_at: {kind: datetime, label: "Uploaded at — when the invoice entered EPMS (the Invoices list's Upload Date); not the vendor's invoice date", short: "Upload Date"}
     metrics:
-      total: {fn: sum, field: total_amount, label: "Total invoiced including tax", currency: currency}
-      pre_tax: {fn: sum, field: amount, label: "Total invoiced before tax", currency: currency}
-      count: {fn: count, field: "*", label: "Number of invoices"}
-      avg_total: {fn: avg, field: total_amount, label: "Average invoice value", currency: currency}
+      total: {fn: sum, field: total_amount, label: "Total invoiced including tax", currency: currency, zh: "发票含税总额"}
+      pre_tax: {fn: sum, field: amount, label: "Total invoiced before tax", currency: currency, zh: "发票税前总额"}
+      count: {fn: count, field: "*", label: "Number of invoices", zh: "发票数"}
+      avg_total: {fn: avg, field: total_amount, label: "Average invoice value", currency: currency, zh: "发票平均金额"}
+      median_total: {fn: median, field: total_amount, label: "Median invoice value (the middle one)", currency: currency, zh: "发票金额中位数"}
+      avg_days_to_pay: {fn: avg, field: days_to_pay, label: "Average days from invoice date to payment", zh: "平均付款天数"}
+      median_days_to_pay: {fn: median, field: days_to_pay, label: "Median days from invoice date to payment", zh: "付款天数的中位数"}
+      avg_paid_vs_due: {fn: avg, field: paid_vs_due_days, label: "Avg days paid past due date (minus = early)", zh: "平均比到期日晚付天数"}
+      median_paid_vs_due: {fn: median, field: paid_vs_due_days, label: "Median days paid past due date (minus = early)", zh: "比到期日晚付天数的中位数"}
     links:
       allocations:
         target: invoice_allocation
@@ -652,7 +751,7 @@ entities:
       values: [cancelled, rejected, draft]
       note: "Amounts leave out cancelled (incl. rejected) and draft payment applications (no status was asked about)"
     fields:
-      pa_number: {kind: text, doc_number: PA, label: "PA number"}
+      pa_number: {kind: text, doc_number: PA, label: "PA number", short: "PA #"}
       title: {kind: text, label: "Title"}
       # Widened 2026-10-02: test_every_enum_value_in_the_database_is_declared
       # found values in the data the planner had never been told about.
@@ -680,11 +779,14 @@ entities:
           cancelled: {label: "Cancelled", note: "Cancelled — includes every PA an approver rejected"}
           paid: {label: "Paid", note: "Legacy value from imported history, never written now. A paid PA is processed; use paid only together with processed"}
       pa_type:
+        short: "PA Type"
         kind: enum
         label: "Payment type"
         values: [regular, prepayment, settlement, balance]
       # Added 2026-10-20 with the EPMS Direct PA.
       source:
+        short: "Raised against"
+        zh: "付款依据"
         kind: enum
         label: "What the payment is raised against: po (purchase orders),
           agreement, freight (courier invoices), or direct (invoices with no PO
@@ -692,26 +794,29 @@ entities:
           and budget account chosen on it). oa_direct rows are OA's retired
           Direct PAs and are never returned"
         values: [po, agreement, freight, direct, oa_direct]
-      budget_account_code: {kind: text, label: "Budget account charged, for Direct PAs"}
-      vendor_name: {kind: text, label: "Vendor name"}
-      po_number: {kind: text, doc_number: PO, label: "PO number being paid"}
-      agreement_number: {kind: text, doc_number: AGR, label: "Agreement number, for agreement payments"}
-      subtotal: {kind: money, label: "Amount before tax"}
-      tax_amount: {kind: money, label: "Tax amount"}
-      payment_amount: {kind: money, label: "Amount to be paid"}
+      budget_account_code: {kind: text, label: "Budget account charged, for Direct PAs", short: "Budget Account"}
+      vendor_name: {kind: text, label: "Vendor name", short: "Vendor"}
+      po_number: {kind: text, doc_number: PO, label: "PO number being paid", short: "PO"}
+      agreement_number: {kind: text, doc_number: AGR, label: "Agreement number, for agreement payments", short: "Agreement"}
+      subtotal: {kind: money, label: "Amount before tax", short: "Pre-tax Amount"}
+      tax_amount: {kind: money, label: "Tax amount", short: "Tax"}
+      payment_amount: {kind: money, label: "Amount to be paid", short: "Total Payment"}
       currency: {kind: text, label: "Currency", enumerate: true}
-      created_at: {kind: datetime, label: "Created at"}
-      submitted_at: {kind: datetime, label: "When it was submitted for approval"}
-      approved_at: {kind: datetime, label: "When it was fully approved"}
+      created_at: {kind: datetime, label: "Created at", short: "Created"}
+      submitted_at: {kind: datetime, label: "When it was submitted for approval", short: "Date submitted", zh: "提交日期"}
+      approved_at: {kind: datetime, label: "When it was fully approved", short: "Date approved", zh: "批准日期"}
       paid_on:
+        short: "Payment date"
+        zh: "付款日期"
         kind: date
         label: "Payment date — the date Finance recorded the payment (status
           processed). \"Paid last week\" and \"when was it paid\" filter or read
           this, never created_at"
     metrics:
-      amount: {fn: sum, field: payment_amount, label: "Total requested for payment", currency: currency}
-      count: {fn: count, field: "*", label: "Number of payment applications"}
-      avg_amount: {fn: avg, field: payment_amount, label: "Average payment value", currency: currency}
+      amount: {fn: sum, field: payment_amount, label: "Total requested for payment", currency: currency, zh: "PA 金额合计"}
+      count: {fn: count, field: "*", label: "Number of payment applications", zh: "PA 数"}
+      avg_amount: {fn: avg, field: payment_amount, label: "Average payment value", currency: currency, zh: "PA 平均金额"}
+      median_amount: {fn: median, field: payment_amount, label: "Median payment value (the middle one)", currency: currency, zh: "PA 金额中位数"}
     links:
       order:
         target: purchase_order
@@ -749,25 +854,29 @@ entities:
       values: [cancelled, rejected, draft]
       note: "Amounts leave out cancelled, rejected and draft agreements (no status was asked about)"
     fields:
-      number: {kind: text, doc_number: AGR, label: "Agreement number, e.g. AGR-202608-0007"}
+      number: {kind: text, doc_number: AGR, label: "Agreement number, e.g. AGR-202608-0007", short: "Number"}
       title: {kind: text, label: "Title"}
       agreement_type:
+        short: "Type"
         kind: enum
         label: "Kind of agreement"
-        values: [house_account, recurring, milestone]
+        values: [house_account, recurring, milestone, deposit]
         value_labels:
           house_account: "House account — open account the department buys against as needed"
           recurring: "Recurring — a service billed on a schedule"
           milestone: "Milestone — paid in agreed stages"
-      vendor_name: {kind: text, label: "Vendor name"}
-      contract_no: {kind: text, label: "Vendor's contract number"}
-      # Nothing in the system ever moves an agreement to `expired` or `closed`
-      # (crud/agreement.py): one past its end date still reads `active`.
+          deposit: "OneTime (Deposit) — a one-time deposit, refunded when the agreement ends"
+      vendor_name: {kind: text, label: "Vendor name", short: "Vendor"}
+      contract_no: {kind: text, label: "Vendor's contract number", short: "Contract No."}
+      # A daily sweep (tasks/agreement_overdue.py expire_lapsed_agreements)
+      # moves `active` to `expired` after valid_to; nothing sets `closed`.
       status:
         kind: enum
-        label: "Status. `active` means approved, NOT that it is still in force —
-          an agreement past valid_to keeps status active. Whether it is in force
-          is valid_from/valid_to (or days_until_expiry)"
+        label: "Status. `active` means approved and not yet past valid_to;
+          `expired` means valid_to has passed (set by a once-a-day sweep, so on
+          the day after valid_to it may still read active). Whether it is in
+          force is valid_from/valid_to (or days_until_expiry); an expired
+          agreement still accepts invoices until valid_to + grace_days"
         values: [draft, submitted, in_review, returned, rejected, active,
                  expired, closed, cancelled]
         # The names the agreement pages show; "in_review" was copied into a
@@ -782,29 +891,40 @@ entities:
           expired: "Expired"
           closed: "Closed"
           cancelled: "Cancelled"
-      valid_from: {kind: date, label: "Valid from (first day of the agreement)"}
-      valid_to: {kind: date, label: "Valid to (last day of the agreement)"}
+      valid_from: {kind: date, label: "Valid from (first day of the agreement)", short: "Valid From"}
+      valid_to: {kind: date, label: "Valid to (last day of the agreement)", short: "Valid To"}
       days_until_expiry:
+        short: "Days until expiry"
+        zh: "距到期天数"
         kind: int
         label: "Days from today until valid_to; negative once it has passed.
           \"Expires within 30 days\" is days_until_expiry between 0 and 30.
           Grace days are not included"
-      grace_days: {kind: int, label: "Grace days after valid_to during which invoices are still accepted"}
+      grace_days: {kind: int, label: "Grace days after valid_to during which invoices are still accepted", short: "Grace Days"}
       not_to_exceed:
+        short: "Not to Exceed"
         kind: money
         label: "Spending ceiling (Not to Exceed, NTE), pre-tax. EMPTY means the
           agreement has no ceiling — say \"no ceiling\", never \"0\""
-      consumed_amount: {kind: money, label: "Amount consumed against the agreement so far (pre-tax: the sum of the matched invoices' amounts before tax)"}
+      consumed_amount: {kind: money, label: "Amount consumed against the agreement so far (pre-tax: the sum of the matched invoices' amounts before tax)", short: "Consumed"}
       remaining_amount:
+        short: "Left of Not to Exceed"
+        zh: "Not to Exceed 剩余金额"
         kind: money
         label: "NTE still available (not_to_exceed - consumed_amount). Empty
           when there is no ceiling, which means unlimited, not none left"
+      used_pct:
+        short: "Used, %"
+        zh: "额度使用率"
+        kind: money
+        label: "Share of the Not to Exceed used, percent rounded half up to one
+          decimal. Empty when there is no ceiling"
       currency: {kind: text, label: "Currency", enumerate: true}
-      budget_code: {kind: text, label: "Budget account the agreement is charged to"}
-      created_at: {kind: datetime, label: "Created at"}
+      budget_code: {kind: text, label: "Budget account the agreement is charged to", short: "Budget Code"}
+      created_at: {kind: datetime, label: "Created at", short: "Created"}
     metrics:
-      count: {fn: count, field: "*", label: "Number of agreements"}
-      consumed: {fn: sum, field: consumed_amount, label: "Total consumed", currency: currency}
+      count: {fn: count, field: "*", label: "Number of agreements", zh: "协议数"}
+      consumed: {fn: sum, field: consumed_amount, label: "Total consumed", currency: currency, zh: "Consumed 合计"}
 
   # ── Added 2026-10-21 (issue review batch 2) ────────────────────────────────
   # ISS-0031: "how much was received" was answered "GRs have no quantity" —
@@ -823,27 +943,29 @@ entities:
       po_line_id: {kind: uuid, internal: true}
       description: {kind: text, label: "Description"}
       material_id: {kind: text, label: "Material ID"}
-      qty_ordered: {kind: money, label: "Quantity ordered on the PO line"}
-      qty_received: {kind: money, label: "Quantity received as entered on the receipt"}
-      actual_qty: {kind: money, label: "Corrected actual quantity, when one was entered"}
+      qty_ordered: {kind: money, label: "Quantity ordered on the PO line", short: "Ordered"}
+      qty_received: {kind: money, label: "Quantity received as entered on the receipt", short: "Quantity entered", zh: "录入的收货数量"}
+      actual_qty: {kind: money, label: "Corrected actual quantity, when one was entered", short: "Corrected quantity", zh: "更正后的数量"}
       qty_counted:
+        short: "Received"
         kind: money
         label: "Quantity this line adds to the PO line's received quantity
           (actual_qty if entered, otherwise qty_received). Use this for \"how
           much was received\""
       unit: {kind: text, label: "Unit"}
       condition:
+        short: "Condition"
         kind: enum
         label: "Condition on arrival"
         values: [good, discrepancy, damaged]
-      discrepancy_notes: {kind: text, label: "Notes on a damaged or short line"}
+      discrepancy_notes: {kind: text, label: "Notes on a damaged or short line", short: "Discrepancy notes", zh: "差异说明"}
       # ISS-0068: GR Detail's value is the sum of its lines' totals.
-      line_total: {kind: money, label: "Value of this line (the GR Detail page's line total)"}
-      sort_order: {kind: int, label: "Position of the line on the receipt"}
+      line_total: {kind: money, label: "Value of this line (the GR Detail page's line total)", short: "Line Total"}
+      sort_order: {kind: int, label: "Position of the line on the receipt", short: "Line", zh: "行号"}
     metrics:
-      count: {fn: count, field: "*", label: "Receipt lines"}
-      qty: {fn: sum, field: qty_counted, label: "Quantity received"}
-      value: {fn: sum, field: line_total, label: "Value received", currency: receipt.currency}
+      count: {fn: count, field: "*", label: "Receipt lines", zh: "GR 行数"}
+      qty: {fn: sum, field: qty_counted, label: "Quantity received", zh: "收货数量合计"}
+      value: {fn: sum, field: line_total, label: "Value received", currency: receipt.currency, zh: "收货金额合计"}
     links:
       receipt:
         target: goods_receipt
@@ -870,23 +992,24 @@ entities:
     scope: vendor
     date_field: created_at
     fields:
-      code: {kind: text, label: "POID — the vendor code used in PO numbers"}
-      erp_id: {kind: text, label: "NC supplier code (ERP ID)"}
-      name: {kind: text, label: "Vendor name"}
+      code: {kind: text, label: "POID — the vendor code used in PO numbers", short: "POID"}
+      erp_id: {kind: text, label: "NC supplier code (ERP ID)", short: "ERP ID"}
+      name: {kind: text, label: "Vendor name", short: "Vendor Name"}
       category: {kind: text, label: "Category", enumerate: true}
-      payment_terms: {kind: text, label: "Payment terms", enumerate: true}
+      payment_terms: {kind: text, label: "Payment terms", enumerate: true, short: "Payment Terms"}
       max_prepayment_pct:
+        short: "Max Prepayment %"
         kind: money
         label: "Max prepayment % set on the vendor. Empty = the system cap in
           Admin Panel → Prepayment Config applies"
-      currency: {kind: text, label: "Default currency", enumerate: true}
-      is_active: {kind: bool, label: "Active (inactive vendors cannot be used on new PRs or POs)"}
-      contact_name: {kind: text, label: "Contact name"}
-      contact_email: {kind: text, label: "Contact email"}
+      currency: {kind: text, label: "Default currency", enumerate: true, short: "Currency"}
+      is_active: {kind: bool, label: "Active (inactive vendors cannot be used on new PRs or POs)", short: "Active"}
+      contact_name: {kind: text, label: "Contact name", short: "Contact Name"}
+      contact_email: {kind: text, label: "Contact email", short: "Contact Email"}
       phone: {kind: text, label: "Phone"}
-      created_at: {kind: datetime, label: "Created at"}
+      created_at: {kind: datetime, label: "Created at", short: "Created at", zh: "创建时间"}
     metrics:
-      count: {fn: count, field: "*", label: "Number of vendors"}
+      count: {fn: count, field: "*", label: "Number of vendors", zh: "供应商数"}
 
   # ISS-0044: the Parts Catalog was not modelled; asked for a part by code the
   # answer was "not found", and by name it priced a different item from an old
@@ -900,19 +1023,19 @@ entities:
     scope: permission_only
     date_field: created_at
     fields:
-      code: {kind: text, label: "Catalog code"}
+      code: {kind: text, label: "Catalog code", short: "Part Code"}
       category: {kind: text, label: "Category", enumerate: true}
-      name: {kind: text, label: "Part name"}
+      name: {kind: text, label: "Part name", short: "Part Name"}
       description: {kind: text, label: "Description"}
       supplier: {kind: text, label: "Supplier"}
-      supplier_part_no: {kind: text, label: "Supplier part number"}
-      supplier_item_id: {kind: text, label: "Supplier item ID (ASIN / SKU)"}
-      unit_price: {kind: money, label: "Catalog unit price"}
-      unit: {kind: text, label: "Unit"}
-      is_active: {kind: bool, label: "Active in the catalog"}
-      created_at: {kind: datetime, label: "Created at"}
+      supplier_part_no: {kind: text, label: "Supplier part number", short: "Supplier Part No."}
+      supplier_item_id: {kind: text, label: "Supplier item ID (ASIN / SKU)", short: "Supplier Item ID"}
+      unit_price: {kind: money, label: "Catalog unit price", short: "Unit Price (CAD)"}
+      unit: {kind: text, label: "Unit", short: "UOM"}
+      is_active: {kind: bool, label: "Active in the catalog", short: "Active"}
+      created_at: {kind: datetime, label: "Created at", short: "Created at", zh: "创建时间"}
     metrics:
-      count: {fn: count, field: "*", label: "Number of parts"}
+      count: {fn: count, field: "*", label: "Number of parts", zh: "零件数"}
 
   # ── ISS-0021: questions that were answered from a look-alike entity ────────
   # Vendor credits were looked for on agreements, agreement receipts on goods
@@ -934,16 +1057,16 @@ entities:
       values: [void]
       note: "Amounts leave out void credits (no status was asked about)"
     fields:
-      credit_number: {kind: text, label: "Credit number (VC-YYYYMMDD-NNNN)"}
-      vendor_name: {kind: text, label: "Vendor name"}
-      vendor_credit_number: {kind: text, label: "The vendor's own credit note / reference number"}
-      credit_date: {kind: date, label: "Credit date"}
+      credit_number: {kind: text, label: "Credit number (VC-YYYYMMDD-NNNN)", short: "Credit #"}
+      vendor_name: {kind: text, label: "Vendor name", short: "Vendor"}
+      vendor_credit_number: {kind: text, label: "The vendor's own credit note / reference number", short: "Vendor Doc #"}
+      credit_date: {kind: date, label: "Credit date", short: "Date"}
       currency: {kind: text, label: "Currency", enumerate: true}
-      amount: {kind: money, label: "Amount before tax"}
-      tax_amount: {kind: money, label: "Tax"}
-      total_amount: {kind: money, label: "Total credit including tax"}
-      applied_amount: {kind: money, label: "Already netted against payments"}
-      remaining_amount: {kind: money, label: "Still available to net"}
+      amount: {kind: money, label: "Amount before tax", short: "Amount before tax", zh: "税前金额"}
+      tax_amount: {kind: money, label: "Tax", short: "Tax"}
+      total_amount: {kind: money, label: "Total credit including tax", short: "Original"}
+      applied_amount: {kind: money, label: "Already netted against payments", short: "Applied"}
+      remaining_amount: {kind: money, label: "Still available to net", short: "Remaining"}
       status:
         kind: enum
         label: "Status"
@@ -954,6 +1077,8 @@ entities:
           exhausted: {label: "Exhausted", note: "Fully used"}
           void: {label: "Void", note: "Void (rejected or voided)"}
       source:
+        short: "Source"
+        zh: "来源"
         kind: enum
         label: "Where it came from"
         values: [upload, manual, qbo_import]
@@ -961,11 +1086,11 @@ entities:
           upload: "Credit note uploaded"
           manual: "Manual credit (vendor email)"
           qbo_import: "Imported from QuickBooks"
-      uploaded_at: {kind: datetime, label: "Recorded at"}
+      uploaded_at: {kind: datetime, label: "Recorded at", short: "Recorded at", zh: "录入时间"}
     metrics:
-      count: {fn: count, field: "*", label: "Number of credits"}
-      total: {fn: sum, field: total_amount, label: "Total credit", currency: currency}
-      remaining: {fn: sum, field: remaining_amount, label: "Still available", currency: currency}
+      count: {fn: count, field: "*", label: "Number of credits", zh: "贷项数"}
+      total: {fn: sum, field: total_amount, label: "Total credit", currency: currency, zh: "Original 合计"}
+      remaining: {fn: sum, field: remaining_amount, label: "Still available", currency: currency, zh: "Remaining 合计"}
 
   agreement_receipt:
     model: AgreementReceipt
@@ -978,6 +1103,7 @@ entities:
     fields:
       agreement_id: {kind: uuid, internal: true}
       receipt_type:
+        short: "Receipt type"
         kind: enum
         label: "Kind of receipt"
         values: [counter_slip, delivery, service]
@@ -985,12 +1111,12 @@ entities:
           counter_slip: "Counter slip"
           delivery: "Delivery note"
           service: "Service sign-off"
-      receipt_date: {kind: date, label: "Receipt date"}
-      receipt_ref: {kind: text, label: "Reference on the receipt"}
-      vendor_name: {kind: text, label: "Merchant on the receipt (may differ from the agreement's vendor)"}
-      amount: {kind: money, label: "Amount before tax"}
-      tax_amount: {kind: money, label: "Tax"}
-      total_amount: {kind: money, label: "Total"}
+      receipt_date: {kind: date, label: "Receipt date", short: "Receipt date"}
+      receipt_ref: {kind: text, label: "Reference on the receipt", short: "Reference #"}
+      vendor_name: {kind: text, label: "Merchant on the receipt (may differ from the agreement's vendor)", short: "Vendor on receipt"}
+      amount: {kind: money, label: "Amount before tax", short: "Amount before tax"}
+      tax_amount: {kind: money, label: "Tax", short: "Tax"}
+      total_amount: {kind: money, label: "Total", short: "Total"}
       status:
         kind: enum
         label: "Status"
@@ -1001,11 +1127,11 @@ entities:
           reconciled: {label: "Reconciled", note: "Attached to an invoice"}
           voided: "Removed"
           rejected: {label: "Rejected", note: "Rejected by AP"}
-      missing_receipt_reason: {kind: text, label: "Why there is no physical receipt"}
-      created_at: {kind: datetime, label: "Recorded at"}
+      missing_receipt_reason: {kind: text, label: "Why there is no physical receipt", short: "Reason for missing photo"}
+      created_at: {kind: datetime, label: "Recorded at", short: "Recorded on"}
     metrics:
-      count: {fn: count, field: "*", label: "Number of receipts"}
-      total: {fn: sum, field: total_amount, label: "Total", currency: agreement.currency}
+      count: {fn: count, field: "*", label: "Number of receipts", zh: "收据数"}
+      total: {fn: sum, field: total_amount, label: "Total", currency: agreement.currency, zh: "收据总额"}
     links:
       agreement:
         target: purchase_agreement
@@ -1035,17 +1161,27 @@ entities:
       agreement_id: {kind: uuid, internal: true}
       invoice_id: {kind: uuid, internal: true}
       schedule_type:
+        short: "Schedule type"
+        zh: "计划类型"
         kind: enum
         label: "Period (recurring billing) or milestone"
         values: [period, milestone]
         value_labels:
           period: "Billing period of a recurring agreement"
           milestone: "Milestone of a milestone agreement"
-      sequence: {kind: int, label: "Position in the schedule (1 = first)"}
-      period_label: {kind: text, label: "The period, as YYYY-MM (e.g. 2026-10)"}
-      expected_date: {kind: date, scheduled: true, label: "Date the period's invoice is expected"}
-      expected_amount: {kind: money, label: "Amount expected for the period"}
+      sequence: {kind: int, label: "Position in the schedule (1 = first)", short: "Sequence", zh: "序号"}
+      period_label: {kind: text, label: "The period, as YYYY-MM (e.g. 2026-10)", short: "Period", zh: "账期"}
+      expected_date: {kind: date, scheduled: true, label: "Date the period's invoice is expected", short: "Expected date", zh: "预计日期"}
+      expected_amount: {kind: money, label: "Amount expected for the period", short: "Expected amount", zh: "预计金额"}
+      invoiced_amount: {kind: money, label: "Pre-tax amount of the invoice that settled the period; empty while none is linked", short: "Invoiced amount", zh: "实际发票金额"}
+      amount_difference:
+        short: "Invoiced minus expected"
+        zh: "发票与预计金额差额"
+        kind: money
+        label: "Invoice (pre-tax) minus the period's expected amount: positive =
+          billed more than expected. Empty while no invoice is linked"
       status:
+        short: "Status"
         kind: enum
         label: "Status of the period"
         values: [pending, received, overdue, waived]
@@ -1055,15 +1191,19 @@ entities:
           overdue: {label: "Overdue", note: "Overdue — no invoice although the expected date has passed"}
           waived: {label: "Waived", note: "Waived — nothing is due for this period"}
       confirmed_by_name:
+        short: "Service confirmed by"
+        zh: "服务确认人"
         kind: text
         label: "Who confirmed the service for this period (the agreement
           owner's Confirm Service Period). Empty = not confirmed"
       accepted_at:
+        short: "Service confirmed at"
+        zh: "服务确认时间"
         kind: datetime
         label: "When the service for the period was confirmed. Empty = not
           confirmed"
     metrics:
-      count: {fn: count, field: "*", label: "Number of periods"}
+      count: {fn: count, field: "*", label: "Number of periods", zh: "账期数"}
     links:
       agreement:
         target: purchase_agreement
@@ -1087,12 +1227,12 @@ entities:
     date_field: created_at
     fields:
       carrier_id: {kind: uuid, internal: true}
-      tracking_no: {kind: text, label: "Tracking number"}
+      tracking_no: {kind: text, label: "Tracking number", short: "Tracking No"}
       direction:
         kind: enum
         label: "Direction"
         values: [outbound, inbound]
-      ship_date: {kind: date, label: "Ship date (filled from the invoice once billed)"}
+      ship_date: {kind: date, label: "Ship date (filled from the invoice once billed)", short: "Ship Date"}
       status:
         kind: enum
         label: "Status"
@@ -1102,17 +1242,21 @@ entities:
           billed: {label: "Billed", note: "Billed on a courier invoice"}
           void: "Void"
       source:
+        short: "How it was recorded"
+        zh: "录入方式"
         kind: enum
         label: "How it was recorded"
         values: [registered, from_invoice]
         value_labels:
           registered: "Registered at ship time"
           from_invoice: "Added while matching an invoice"
+      is_project: {kind: bool, label: "Project related (no department / cost center; charged when its invoice is matched)", short: "Project related"}
+      project_info: {kind: text, label: "Project details (project-related shipments)", short: "Project"}
       note: {kind: text, label: "Note"}
-      created_by_name: {kind: text, label: "Registered by"}
-      created_at: {kind: datetime, label: "Registered at"}
+      created_by_name: {kind: text, label: "Registered by", short: "Registered By"}
+      created_at: {kind: datetime, label: "Registered at", short: "Registered"}
     metrics:
-      count: {fn: count, field: "*", label: "Number of shipments"}
+      count: {fn: count, field: "*", label: "Number of shipments", zh: "运单数"}
     links:
       carrier:
         target: freight_carrier
@@ -1128,12 +1272,12 @@ entities:
     scope: permission_only
     date_field: created_at
     fields:
-      code: {kind: text, label: "Carrier code"}
-      name: {kind: text, label: "Carrier name"}
-      is_active: {kind: bool, label: "Active"}
-      created_at: {kind: datetime, label: "Created at"}
+      code: {kind: text, label: "Carrier code", short: "Code"}
+      name: {kind: text, label: "Carrier name", short: "Name"}
+      is_active: {kind: bool, label: "Active", short: "Active"}
+      created_at: {kind: datetime, label: "Created at", short: "Created at", zh: "创建时间"}
     metrics:
-      count: {fn: count, field: "*", label: "Number of carriers"}
+      count: {fn: count, field: "*", label: "Number of carriers", zh: "承运商数"}
 
   # Projects (Master Data → Projects); readable by anyone signed in, as
   # GET /projects is.
@@ -1145,20 +1289,20 @@ entities:
     scope: permission_only
     date_field: created_at
     fields:
-      code: {kind: text, label: "Project code"}
-      name: {kind: text, label: "Project name"}
+      code: {kind: text, label: "Project code", short: "Project Code"}
+      name: {kind: text, label: "Project name", short: "Project Name"}
       description: {kind: text, label: "Description"}
       status: {kind: text, label: "Status", enumerate: true}
-      budget: {kind: money, label: "Project budget"}
+      budget: {kind: money, label: "Project budget", short: "Budget"}
       currency: {kind: text, label: "Currency", enumerate: true}
-      start_date: {kind: date, label: "Start date"}
-      end_date: {kind: date, label: "End date"}
-      owner_dept: {kind: text, label: "Owning department"}
-      manager_name: {kind: text, label: "Project manager"}
-      created_at: {kind: datetime, label: "Created at"}
+      start_date: {kind: date, label: "Start date", short: "Start Date"}
+      end_date: {kind: date, label: "End date", short: "End Date"}
+      owner_dept: {kind: text, label: "Owning department", short: "Owner Department"}
+      manager_name: {kind: text, label: "Project manager", short: "Project Manager"}
+      created_at: {kind: datetime, label: "Created at", short: "Created at", zh: "创建时间"}
     metrics:
-      count: {fn: count, field: "*", label: "Number of projects"}
-      budget: {fn: sum, field: budget, label: "Total project budget", currency: currency}
+      count: {fn: count, field: "*", label: "Number of projects", zh: "项目数"}
+      budget: {fn: sum, field: budget, label: "Total project budget", currency: currency, zh: "项目 Budget 合计"}
 
   # ISS-0016: "is the invoice over the PO, by how much" is decided per PO line
   # (INV-3WM-001); the per-line result is stored here and was not available.
@@ -1173,21 +1317,22 @@ entities:
       invoice_id: {kind: uuid, internal: true}
       po_id: {kind: uuid, internal: true}
       po_line_id: {kind: uuid, internal: true}
-      allocated_amount: {kind: money, label: "Amount of this invoice placed on the PO line, before tax"}
-      allocated_tax: {kind: money, label: "Tax on that amount"}
-      allocated_total: {kind: money, label: "Amount including tax"}
+      allocated_amount: {kind: money, label: "Amount of this invoice placed on the PO line, before tax", short: "Allocated"}
+      allocated_tax: {kind: money, label: "Tax on that amount", short: "Allocated tax", zh: "分摊税额"}
+      allocated_total: {kind: money, label: "Amount including tax", short: "Allocated including tax", zh: "分摊含税金额"}
       variance:
+        short: "Variance"
         kind: money
         label: "The PO line's difference: everything ALL invoices have placed
           on this PO line (before tax) minus the line's pre-tax value. Below 0
           = not fully invoiced yet (allowed); above 0 = invoiced more than
           ordered, an exception when beyond the match tolerance. No PO line =
           compared with the PO's pre-tax total"
-      variance_pct: {kind: money, label: "variance as a percent of the PO line's pre-tax value"}
+      variance_pct: {kind: money, label: "variance as a percent of the PO line's pre-tax value", short: "Variance %"}
       note: {kind: text, label: "Note"}
     metrics:
-      count: {fn: count, field: "*", label: "Allocation lines"}
-      allocated: {fn: sum, field: allocated_amount, label: "Allocated before tax", currency: invoice.currency}
+      count: {fn: count, field: "*", label: "Allocation lines", zh: "分摊行数"}
+      allocated: {fn: sum, field: allocated_amount, label: "Allocated before tax", currency: invoice.currency, zh: "Allocated 合计"}
     links:
       invoice:
         target: invoice

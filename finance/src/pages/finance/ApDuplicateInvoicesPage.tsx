@@ -22,13 +22,13 @@
 import { Fragment, useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Download, Loader2, Undo2 } from 'lucide-react'
-import { SortTh, sortParams, useSort } from '@uniops/shell'
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Download, Undo2 } from 'lucide-react'
+import { Button, ChoiceCard, Input, Modal as ShellModal, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Badge, type BadgeTone, ClampText, TableScroll, LoadingState, Spinner, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
-import { cn, formatDate } from '@/lib/utils'
+import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
-import { ListPager } from '@/components/ListPager'
+import { MirrorBanner, type MirrorState } from '@/components/ap/MirrorBanner'
 
 const PAGE_SIZE = 50
 /** GET /ap-duplicate-invoices sort keys (finance-api ap_duplicate_invoices.FINDING_SORT). */
@@ -62,7 +62,7 @@ interface Finding {
   bill_nos: string[]; reviewed: boolean; review: Review | null; reopened: boolean
   bills: Bill[]
 }
-interface Resp { summary: Record<Kind, KindSummary>; total: number; findings: Finding[] }
+interface Resp { summary: Record<Kind, KindSummary>; total: number; findings: Finding[]; mirror?: MirrorState }
 interface Reason { code: string; label: string }
 
 const KIND_ORDER: Kind[] = ['exact', 'amount_differs', 'pending']
@@ -71,22 +71,23 @@ const KIND_TAB: Record<Kind, string> = {
   amount_differs: 'Same vendor + invoice, different amounts',
   pending: 'Unapproved drafts',
 }
-const STATUS: Record<Status, { label: string; cls: string; hint: string }> = {
-  stop_approval: { label: 'Stop approval', cls: 'bg-red-50 text-red-700 border-red-200',
+const STATUS: Record<Status, { label: string; tone: BadgeTone; hint: string }> = {
+  stop_approval: { label: 'Stop approval', tone: 'danger',
                    hint: 'A draft repeats an invoice already entered — do not approve it' },
-  stop_payment: { label: 'Stop payment', cls: 'bg-red-50 text-red-700 border-red-200',
+  stop_payment: { label: 'Stop payment', tone: 'danger',
                   hint: 'An extra copy still has a balance in NC — hold it back from payment' },
-  recover: { label: 'Recover', cls: 'bg-amber-50 text-amber-800 border-amber-200',
+  recover: { label: 'Recover', tone: 'warning',
              hint: 'Every copy is settled — the supplier was paid more than once' },
-  review: { label: 'Review', cls: 'bg-neutral-50 text-neutral-600 border-neutral-200',
+  review: { label: 'Review', tone: 'outline',
             hint: 'Same vendor and invoice number, different amounts — check it; mark a deliberate split as reviewed' },
 }
 
-function money(v: string | null | undefined) {
+// "CA$1,234.00": the currency before the number (ISS-0307).
+function money(v: string | null | undefined, ccy?: string | null) {
   if (v === null || v === undefined) return '—'
   const n = Number(v)
   if (!Number.isFinite(n)) return '—'
-  return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return formatAmount(n, ccy || 'CAD')
 }
 function csvEscape(v: unknown) {
   const s = v === null || v === undefined ? '' : String(v)
@@ -109,95 +110,84 @@ function ReviewDialog({ finding, pending, error, onCancel, onDone }: {
   const needsNote = reason === 'other' && !note.trim()
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-6">
-      <div className="w-full max-w-lg rounded-lg bg-white shadow-xl">
-        <div className="border-b border-neutral-200 px-5 py-4">
-          <h3 className="text-sm font-semibold text-neutral-900">
-            Mark invoice {finding.invoice_no ?? finding.invoice_no_norm} as reviewed
-          </h3>
-          <p className="mt-0.5 text-xs text-neutral-500">
-            The group leaves the working list and stops counting toward the AP task. NC is
-            not changed. If another bill with this invoice number is entered later, the group
-            comes back.
-          </p>
+    <ShellModal open onClose={onCancel} title={<>Mark invoice {finding.invoice_no ?? finding.invoice_no_norm} as reviewed</>} description="The group leaves the working list and stops counting toward the AP task. NC is not changed. If another bill with this invoice number is entered later, the group comes back." closeOnEscape={false} stacked size="full" className="max-w-lg"
+      footer={<>
+        <Button variant="secondary" size="sm" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button size="sm" onClick={() => onDone(reason, note.trim())} disabled={needsNote || pending}
+               >
+          {pending ? 'Saving…' : 'Mark reviewed'}
+        </Button>
+      </>}>
+      <div className="space-y-3">
+        <div>
+          <label className="mb-1 block text-xs font-medium text-fg-secondary">Reason</label>
+          <Select value={reason} onChange={(e) => setReason(e.target.value)}
+                  className="w-full">
+            {(data?.reasons ?? []).map((r) => (
+              <option key={r.code} value={r.code}>{r.label}</option>
+            ))}
+          </Select>
         </div>
-        <div className="space-y-3 px-5 py-4">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-700">Reason</label>
-            <select value={reason} onChange={(e) => setReason(e.target.value)}
-                    className="w-full rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm">
-              {(data?.reasons ?? []).map((r) => (
-                <option key={r.code} value={r.code}>{r.label}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-700">
-              Note {reason === 'other' && <span className="text-amber-700">(required)</span>}
-            </label>
-            <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3}
-                      placeholder="e.g. Supplier issued credit note CN-1042 on 2026-10-02"
-                      className="w-full rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm" />
-          </div>
-          <div className="rounded border border-neutral-200 bg-neutral-50 px-2.5 py-1.5 font-mono text-[11px] text-neutral-500">
-            {finding.bill_nos.join(', ')}
-          </div>
-          {error && <p className="text-xs text-red-700">{error}</p>}
+        <div>
+          <label className="mb-1 block text-xs font-medium text-fg-secondary">
+            Note {reason === 'other' && <span className="text-warning-fg">(required)</span>}
+          </label>
+          <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3}
+                    placeholder="e.g. Supplier issued credit note CN-1042 on 2026-10-02"
+                    className="w-full" />
         </div>
-        <div className="flex justify-end gap-2 border-t border-neutral-200 px-5 py-3">
-          <button onClick={onCancel}
-                  className="rounded-lg border border-neutral-300 px-3 py-1.5 text-sm text-neutral-700 hover:bg-neutral-50">
-            Cancel
-          </button>
-          <button onClick={() => onDone(reason, note.trim())} disabled={needsNote || pending}
-                  className="rounded-lg bg-[#085E5E] px-3 py-1.5 text-sm text-white hover:bg-[#064a4a] disabled:opacity-40">
-            {pending ? 'Saving…' : 'Mark reviewed'}
-          </button>
+        <div className="rounded border border-line bg-surface-subtle px-2.5 py-1.5 font-mono text-2xs text-fg-muted">
+          {finding.bill_nos.join(', ')}
         </div>
+        {error && <p className="text-xs text-danger-fg">{error}</p>}
       </div>
-    </div>
+    </ShellModal>
   )
 }
 
 function BillsTable({ bills }: { bills: Bill[] }) {
   return (
-    <table className="w-full text-xs">
-      <thead>
-        <tr className="text-left text-[11px] uppercase tracking-wide text-neutral-400">
-          <th className="px-2 py-1.5 font-medium">NC bill</th>
-          <th className="px-2 py-1.5 font-medium">Status</th>
-          <th className="px-2 py-1.5 font-medium">Bill date</th>
-          <th className="px-2 py-1.5 font-medium">Supplier</th>
-          <th className="px-2 py-1.5 text-right font-medium">Invoice amount</th>
-          <th className="px-2 py-1.5 text-right font-medium">Still open</th>
-          <th className="px-2 py-1.5 text-right font-medium">Paid on bill</th>
-          <th className="px-2 py-1.5 font-medium">NC payments</th>
-        </tr>
-      </thead>
-      <tbody>
+    <Table density="compact" fit>
+      <THead>
+        <Tr>
+          <Th>NC bill</Th>
+          <Th>Status</Th>
+          <Th>Bill date</Th>
+          <Th>Supplier</Th>
+          <Th align="right">Invoice amount</Th>
+          <Th align="right">Still open</Th>
+          <Th align="right">Paid on bill</Th>
+          <Th>NC payments</Th>
+        </Tr>
+      </THead>
+      <TBody>
         {bills.map((b) => (
-          <tr key={`${b.bill_no}-${b.supplier_code}`} className="border-t border-neutral-100">
-            <td className="px-2 py-1.5 font-mono">{b.bill_no}</td>
-            <td className="px-2 py-1.5">
-              <span className={cn(!b.effective && 'font-medium text-red-700')}>{b.status_label}</span>
-              {b.dismissed && <span className="ml-1 text-neutral-400">(ignored)</span>}
-            </td>
-            <td className="px-2 py-1.5 font-mono">{day(b.bill_date)}</td>
-            <td className="px-2 py-1.5">
-              <span className="font-mono text-neutral-400">{b.supplier_code}</span> {b.supplier_name}
-            </td>
-            <td className={cn('px-2 py-1.5 text-right font-mono tabular-nums',
-                              Number(b.amount) < 0 && 'text-emerald-700')}>{money(b.amount)}</td>
-            <td className={cn('px-2 py-1.5 text-right font-mono tabular-nums',
-                              Number(b.open) !== 0 && 'font-semibold text-red-700')}>{money(b.open)}</td>
-            <td className="px-2 py-1.5 text-right font-mono tabular-nums">{money(b.paid_on_bill)}</td>
-            <td className="px-2 py-1.5 font-mono text-[11px] text-neutral-500">
-              {b.payment_nos ?? '—'}{b.last_paid && <span className="text-neutral-400"> · {day(b.last_paid)}</span>}
-            </td>
-          </tr>
+          <Tr key={`${b.bill_no}-${b.supplier_code}`}>
+            <Td className="whitespace-nowrap font-mono">{b.bill_no}</Td>
+            <Td>
+              <span className={cn(!b.effective && 'font-medium text-danger-fg')}>{b.status_label}</span>
+              {b.dismissed && <span className="ml-1 text-fg-muted">(ignored)</span>}
+            </Td>
+            <Td className="whitespace-nowrap font-mono">{day(b.bill_date)}</Td>
+            <Td>
+              <ClampText className="min-w-40" title={`${b.supplier_code ?? ''} ${b.supplier_name ?? ''}`.trim()}>
+                <span className="font-mono text-fg-muted">{b.supplier_code}</span> {b.supplier_name}
+              </ClampText>
+            </Td>
+            <Td className={cn('px-2 py-1.5 text-right font-mono tabular-nums',
+                              Number(b.amount) < 0 && 'text-success-fg')}>{money(b.amount, b.currency)}</Td>
+            <Td className={cn('px-2 py-1.5 text-right font-mono tabular-nums',
+                              Number(b.open) !== 0 && 'font-semibold text-danger-fg')}>{money(b.open, b.currency)}</Td>
+            <Td align="right" className="font-mono tabular-nums">{money(b.paid_on_bill, b.currency)}</Td>
+            <Td className="font-mono text-2xs text-fg-muted">
+              {b.payment_nos ?? '—'}{b.last_paid && <span className="text-fg-muted"> · {day(b.last_paid)}</span>}
+            </Td>
+          </Tr>
         ))}
-      </tbody>
-    </table>
+      </TBody>
+    </Table>
   )
 }
 
@@ -306,7 +296,8 @@ export default function ApDuplicateInvoicesPage() {
       subtitle="Invoice numbers NC has on more than one payable"
     >
       <div className="mx-auto max-w-7xl">
-        <div className="mb-5 rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm leading-relaxed text-neutral-700">
+        <MirrorBanner mirror={data?.mirror} />
+        <div className="mb-5 rounded-lg border border-line bg-surface-subtle px-4 py-3 text-sm leading-relaxed text-fg-secondary">
           <p className="mb-1.5">
             A vendor&rsquo;s invoice number must be unique. NC does not check it, so the same invoice
             can be entered — and paid — more than once. This page is that check: every group is one
@@ -314,7 +305,7 @@ export default function ApDuplicateInvoicesPage() {
             number from two different vendors is not a duplicate. It reads NC&rsquo;s payables after
             every AP sync (hourly), and AP gets a task when something new turns up.
           </p>
-          <p className="text-neutral-500">
+          <p className="text-fg-muted">
             A bill that was reversed by an equal credit is not counted as a copy. The earlier a
             duplicate is caught the cheaper it is: <strong>stop</strong> a draft before approval,
             <strong> hold</strong> an approved copy back from payment, and only a copy already paid
@@ -328,71 +319,67 @@ export default function ApDuplicateInvoicesPage() {
             const s = summary?.[k]
             const byCcy = Object.entries(s?.by_currency ?? {})
             return (
-              <button key={k} onClick={() => { setKind(k); setExpanded(new Set()) }}
-                      className={cn('rounded-lg border p-3 text-left transition-colors',
-                                    kind === k ? 'border-[#085E5E] bg-primary-50/60'
-                                               : 'border-neutral-200 hover:bg-neutral-50')}>
+              <ChoiceCard key={k} selected={kind === k} onClick={() => { setKind(k); setExpanded(new Set()) }}
+                      className="items-stretch gap-0 rounded-lg p-3">
                 <div className="flex items-center gap-1.5">
                   {s && s.actionable && s.unreviewed > 0
-                    ? <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
-                    : <CheckCircle2 className="h-3.5 w-3.5 text-[#085E5E]" />}
-                  <span className="text-sm font-semibold text-neutral-800">{KIND_TAB[k]}</span>
+                    ? <AlertTriangle className="h-3.5 w-3.5 text-warning-fg" />
+                    : <CheckCircle2 className="h-3.5 w-3.5 text-primary-700" />}
+                  <span className="text-sm font-semibold text-fg">{KIND_TAB[k]}</span>
                 </div>
-                <p className="mt-1.5 text-xs text-neutral-500">
-                  <span className="font-mono text-base font-semibold text-neutral-900">{s?.unreviewed ?? '—'}</span>
+                <p className="mt-1.5 text-xs text-fg-muted">
+                  <span className="font-mono text-base font-semibold text-fg">{s?.unreviewed ?? '—'}</span>
                   {' '}to review{s && s.reviewed > 0 && <> · {s.reviewed} reviewed</>}
                 </p>
                 {k === 'exact' && byCcy.map(([ccy, t]) => (
-                  <p key={ccy} className="mt-0.5 text-[11px] text-neutral-500">
-                    <span className="font-mono">{ccy}</span> billed twice {money(t.extra_amount)}
+                  <p key={ccy} className="mt-0.5 text-2xs text-fg-muted">
+                    <span className="font-mono">{ccy}</span> billed twice {money(t.extra_amount, ccy)}
                     {Number(t.open_exposure) > 0 && (
-                      <span className="font-medium text-red-700"> · {money(t.open_exposure)} still payable</span>
+                      <span className="font-medium text-danger-fg"> · {money(t.open_exposure, ccy)} still payable</span>
                     )}
                   </p>
                 ))}
-              </button>
+              </ChoiceCard>
             )
           })}
         </div>
 
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-neutral-300 p-0.5 text-xs">
+          <div className="inline-flex rounded-lg border border-line-strong p-0.5 text-xs">
             {(['no', 'yes', 'all'] as const).map((r) => (
-              <button key={r} onClick={() => setReviewed(r)}
-                      className={cn('rounded-md px-2.5 py-1',
-                                    reviewed === r ? 'bg-[#085E5E] text-white' : 'text-neutral-600 hover:bg-neutral-50')}>
+              <Button key={r} onClick={() => setReviewed(r)}
+                      variant={reviewed === r ? 'primary' : 'subtle'} size="xs" aria-pressed={reviewed === r}>
                 {r === 'no' ? 'To review' : r === 'yes' ? 'Reviewed' : 'All'}
-              </button>
+              </Button>
             ))}
           </div>
-          <input value={search} onChange={(e) => setSearch(e.target.value)}
+          <Input value={search} onChange={(e) => setSearch(e.target.value)}
                  placeholder="Invoice no, supplier, or NC bill no"
-                 className="w-72 rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm" />
-          {isFetching && <Loader2 className="h-4 w-4 animate-spin text-neutral-400" />}
-          <span className="ml-auto text-xs text-neutral-500">{data ? `${data.total} groups` : ''}</span>
-          <button onClick={exportCsv} disabled={!rows.length}
-                  className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs text-neutral-700 hover:bg-neutral-50 disabled:opacity-40">
+                 className="w-72" />
+          {isFetching && <Spinner className="h-4 w-4 text-fg-muted" />}
+          <span className="ml-auto text-xs text-fg-muted">{data ? `${data.total} groups` : ''}</span>
+          <Button variant="secondary" size="xs" onClick={exportCsv} disabled={!rows.length}>
             <Download className="h-3.5 w-3.5" /> CSV
-          </button>
+          </Button>
         </div>
 
         {error ? (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <div className="rounded-lg border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-fg">
             {(error as Error).message}
           </div>
         ) : !data ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-neutral-400" /></div>
+          <LoadingState className="py-10" />
         ) : rows.length === 0 ? (
-          <div className="rounded-lg border border-neutral-200 px-4 py-10 text-center text-sm text-neutral-500">
+          <div className="rounded-lg border border-line px-4 py-10 text-center text-sm text-fg-muted">
             {reviewed === 'no' ? 'Nothing left to review here.' : 'No groups.'}
           </div>
         ) : (
           <>
-          <div className="overflow-x-auto rounded-lg border border-neutral-200">
-            <table className="w-full text-sm">
-              <thead className="bg-neutral-50">
-                <tr className="text-left text-xs text-neutral-500">
-                  <th className="w-6 px-2 py-2" />
+          <TableScroll scroll="x" bare className="rounded-lg border border-line">
+            <Table density="compact" fit>
+              <THead>
+                <Tr>
+                  <Th className="w-6" />
                   <SortTh label="Action" sortKey="action" sort={sort} onSort={onSort} className="px-2.5 py-2 font-medium" />
                   <SortTh label="Invoice no" sortKey="invoice" sort={sort} onSort={onSort} className="px-2.5 py-2 font-medium" />
                   <SortTh label="Supplier" sortKey="supplier" sort={sort} onSort={onSort} className="px-2.5 py-2 font-medium" />
@@ -402,9 +389,9 @@ export default function ApDuplicateInvoicesPage() {
                   {showMoney && <SortTh label="Billed twice" sortKey="extra" sort={sort} onSort={onSort} align="right" className="px-2.5 py-2 font-medium" />}
                   {showMoney && <SortTh label="Still payable" sortKey="open" sort={sort} onSort={onSort} align="right" className="px-2.5 py-2 font-medium" />}
                   <SortTh label="Review" sortKey="review" sort={sort} onSort={onSort} className="px-2.5 py-2 font-medium" />
-                </tr>
-              </thead>
-              <tbody>
+                </Tr>
+              </THead>
+              <TBody>
                 {rows.map((f) => {
                   const open = expanded.has(f.key)
                   const st = STATUS[f.status]
@@ -412,77 +399,79 @@ export default function ApDuplicateInvoicesPage() {
                     ?? Array.from(new Set(f.bills.map((b) => b.supplier_name))).join(' / ')
                   return (
                     <Fragment key={f.key}>
-                      <tr className="cursor-pointer border-t border-neutral-100 hover:bg-neutral-50"
+                      <Tr className="cursor-pointer hover:bg-surface-subtle"
                           onClick={() => toggle(f.key)}>
-                        <td className="px-2 py-2 text-neutral-400">
+                        <Td className="text-fg-muted">
                           {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                        </td>
-                        <td className="px-2.5 py-2">
-                          <span title={st.hint}
-                                className={cn('inline-block rounded border px-1.5 py-0.5 text-[11px] font-medium', st.cls)}>
+                        </Td>
+                        <Td>
+                          <Badge size="sm" variant={st.tone} title={st.hint}>
                             {st.label}
-                          </span>
+                          </Badge>
                           {f.reopened && (
-                            <span className="ml-1 text-[11px] text-amber-700" title="Reviewed before, but a bill has been added since">
+                            <span className="ml-1 text-2xs text-warning-fg" title="Reviewed before, but a bill has been added since">
                               new copy
                             </span>
                           )}
-                        </td>
-                        <td className="px-2.5 py-2 font-mono">{f.invoice_no ?? f.invoice_no_norm}</td>
-                        <td className="px-2.5 py-2">
-                          {f.supplier_code && <span className="font-mono text-xs text-neutral-400">{f.supplier_code} </span>}
-                          {suppliers}
-                        </td>
-                        <td className="px-2.5 py-2 font-mono text-xs">{f.currency}</td>
-                        <td className="px-2.5 py-2 text-right font-mono tabular-nums">{money(f.amount)}</td>
-                        <td className="px-2.5 py-2 text-right font-mono tabular-nums">{f.bill_nos.length}</td>
+                        </Td>
+                        <Td className="whitespace-nowrap font-mono">{f.invoice_no ?? f.invoice_no_norm}</Td>
+                        <Td>
+                          <ClampText className="min-w-40" title={`${f.supplier_code ? f.supplier_code + ' ' : ''}${suppliers}`}>
+                            {f.supplier_code && <span className="font-mono text-xs text-fg-muted">{f.supplier_code} </span>}
+                            {suppliers}
+                          </ClampText>
+                        </Td>
+                        <Td className="font-mono text-xs">{f.currency}</Td>
+                        <Td align="right" className="font-mono tabular-nums">{money(f.amount, f.currency)}</Td>
+                        <Td align="right" className="font-mono tabular-nums">{f.bill_nos.length}</Td>
                         {showMoney && (
-                          <td className="px-2.5 py-2 text-right font-mono tabular-nums">{money(f.extra_amount)}</td>
+                          <Td align="right" className="font-mono tabular-nums">{money(f.extra_amount, f.currency)}</Td>
                         )}
                         {showMoney && (
-                          <td className={cn('px-2.5 py-2 text-right font-mono tabular-nums',
-                                            Number(f.open_exposure) > 0 && 'font-semibold text-red-700')}>
-                            {money(f.open_exposure)}
-                          </td>
+                          <Td className={cn('px-2.5 py-2 text-right font-mono tabular-nums',
+                                            Number(f.open_exposure) > 0 && 'font-semibold text-danger-fg')}>
+                            {money(f.open_exposure, f.currency)}
+                          </Td>
                         )}
-                        <td className="px-2.5 py-2" onClick={(e) => e.stopPropagation()}>
+                        <Td onClick={(e) => e.stopPropagation()}>
                           {f.review ? (
                             <div className="flex items-center gap-2 text-xs">
-                              <span className="text-neutral-600" title={f.review.note ?? ''}>
+                              <ClampText className="min-w-32 max-w-56 text-fg-secondary"
+                                         title={[`${reasonLabel[f.review.reason] ?? f.review.reason} · ${f.review.reviewed_by_name ?? '—'} · ${day(f.review.reviewed_at)}`, f.review.note].filter(Boolean).join('\n')}>
                                 {reasonLabel[f.review.reason] ?? f.review.reason} · {f.review.reviewed_by_name ?? '—'} · {day(f.review.reviewed_at)}
-                              </span>
-                              <button onClick={() => unreview.mutate(f.key)} disabled={unreview.isPending}
+                              </ClampText>
+                              <Button aria-label="Put back on the list" variant="subtle" size="icon-xs" onClick={() => unreview.mutate(f.key)} disabled={unreview.isPending}
                                       title="Put back on the list"
-                                      className="text-neutral-400 hover:text-neutral-700 disabled:opacity-40">
+                                     >
                                 <Undo2 className="h-3.5 w-3.5" />
-                              </button>
+                              </Button>
                             </div>
                           ) : (
-                            <button onClick={() => { setReviewError(null); setReviewing(f) }}
-                                    className="rounded-lg border border-neutral-300 px-2 py-1 text-xs text-neutral-700 hover:bg-neutral-50">
+                            <Button variant="secondary" size="xs" onClick={() => { setReviewError(null); setReviewing(f) }}
+                                   >
                               Mark reviewed
-                            </button>
+                            </Button>
                           )}
-                        </td>
-                      </tr>
+                        </Td>
+                      </Tr>
                       {open && (
-                        <tr className="bg-neutral-50/60">
-                          <td />
-                          <td colSpan={showMoney ? 9 : 7} className="px-2.5 py-2">
+                        <Tr className="bg-surface-subtle/60">
+                          <Td />
+                          <Td colSpan={showMoney ? 9 : 7}>
                             <BillsTable bills={f.bills} />
                             {f.review?.note && (
-                              <p className="mt-2 text-xs text-neutral-500">Note: {f.review.note}</p>
+                              <p className="mt-2 text-xs text-fg-muted">Note: {f.review.note}</p>
                             )}
-                          </td>
-                        </tr>
+                          </Td>
+                        </Tr>
                       )}
                     </Fragment>
                   )
                 })}
-              </tbody>
-            </table>
-          </div>
-          <ListPager page={page} pageSize={PAGE_SIZE} total={data.total} noun="groups" onPage={setPage} />
+              </TBody>
+            </Table>
+          </TableScroll>
+          <Pagination page={page} pageSize={PAGE_SIZE} total={data.total} noun="groups" onPageChange={setPage} className="mt-3" />
           </>
         )}
       </div>
@@ -498,9 +487,9 @@ export default function ApDuplicateInvoicesPage() {
         />
       )}
       {reviewError && !reviewing && (
-        <div className="fixed bottom-4 right-4 z-[60] max-w-sm rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 shadow">
+        <div className="fixed bottom-4 right-4 z-[60] max-w-sm rounded-lg border border-warning-line bg-warning-soft px-4 py-3 text-sm text-warning-fg shadow">
           {reviewError}
-          <button onClick={() => setReviewError(null)} className="ml-2 text-xs underline">Dismiss</button>
+          <Button variant="link" onClick={() => setReviewError(null)} className="ml-2 text-xs">Dismiss</Button>
         </div>
       )}
     </PortalChromeLayout>

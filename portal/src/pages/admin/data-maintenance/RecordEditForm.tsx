@@ -6,8 +6,17 @@ import { ReferencePicker } from './ReferencePicker'
 import { ReferenceListPicker, type RefListItem } from './ReferenceListPicker'
 import { LineItemsEditor, type LineRow } from './LineItemsEditor'
 import { ApprovalStatePanel } from './ApprovalStatePanel'
+import { useConfirmDialog } from '@uniops/shell'
+import { codeLabel, humanizeCode } from '@/lib/labels'
 
+import { Checkbox, Input, Select, Button, Modal as ShellModal } from '@uniops/shell'
 interface Props { schema: EntitySchema; record: Record<string, unknown>; onClose: () => void }
+
+/** An enum option as words ("in_review" → "In Review"); the option value stays the stored code. */
+function optionLabel(schema: EntitySchema, field: string, code: string): string {
+  return codeLabel(field, code, `${schema.system}:${schema.key}`)
+    ?? (/^[a-z][a-z0-9_]*$/.test(code) ? humanizeCode(code) : code)
+}
 
 export function RecordEditForm({ schema, record, onClose }: Props) {
   const id = String(record.id)
@@ -30,6 +39,8 @@ export function RecordEditForm({ schema, record, onClose }: Props) {
   const [acceptLineTotal, setAcceptLineTotal] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  // In-page confirm / notices where this form used the browser's pop-ups.
+  const dlg = useConfirmDialog()
 
   useEffect(() => {
     if (!full) return
@@ -73,7 +84,12 @@ export function RecordEditForm({ schema, record, onClose }: Props) {
   const save = async () => {
     setError('')
     if (schema.key === 'po' && vendorChanged && regenPo &&
-        !window.confirm('Regenerate the PO number for the new vendor? This rewrites the number across PR/PA/GR/invoice/tasks/approval records.'))
+        !(await dlg.confirm({
+          title: 'Regenerate PO number',
+          message: 'Regenerate the PO number for the new vendor? This rewrites the number across PR/PA/GR/invoice/tasks/approval records.',
+          confirmLabel: 'Regenerate',
+          tone: 'primary',
+        })))
       return
     const editable = schema.fields.filter((f) => f.editable)
     const patch: Record<string, unknown> = {}
@@ -107,7 +123,10 @@ export function RecordEditForm({ schema, record, onClose }: Props) {
       // no sign anything beyond the field itself changed.
       const moved = Number(res?.confirm_tasks_reassigned ?? 0)
       if (moved > 0) {
-        alert(`Owner updated. ${moved} open service-confirmation task(s) moved to the new owner.`)
+        await dlg.notify({
+          title: 'Owner updated',
+          message: `Owner updated. ${moved} open service-confirmation task(s) moved to the new owner.`,
+        })
       }
       // An invoice edit is re-sent to Finance's AP record (epms-api admin.py
       // _resync_invoice_ap). Surface a failed re-send, and a bill already in NC
@@ -117,7 +136,7 @@ export function RecordEditForm({ schema, record, onClose }: Props) {
       if (typeof apSync === 'string' && apSync !== 'ok') apNotes.push(apSync)
       const apNc = res?.ap_nc_warning
       if (typeof apNc === 'string') apNotes.push(apNc)
-      if (apNotes.length) alert(`Saved.\n\n${apNotes.join('\n\n')}`)
+      if (apNotes.length) await dlg.notify({ title: 'Saved', message: `Saved.\n\n${apNotes.join('\n\n')}` })
       // editWithOptions bypasses useAdminEdit's mutation, so mirror its invalidation
       // key here (see useAdminEdit in hooks/useAdmin.ts) plus the full-record query.
       await qc.invalidateQueries({ queryKey: ['admin', schema.system, schema.key] })
@@ -131,15 +150,22 @@ export function RecordEditForm({ schema, record, onClose }: Props) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="max-h-[88vh] w-full max-w-3xl overflow-y-auto rounded-xl bg-white p-5 shadow-xl">
-        <h3 className="mb-4 text-base font-semibold">Edit {schema.label} · {String(record[schema.number_field] ?? '')}</h3>
+    <>
+    {/* Closes only by Cancel / the close button (no Escape, no backdrop), as before. */}
+    <ShellModal open onClose={onClose} closeOnEscape={false} size="full" className="max-w-3xl"
+      title={`Edit ${schema.label} · ${String(record[schema.number_field] ?? '')}`}
+      footer={<>
+        <Button variant="subtle" size="xs" onClick={onClose} className="text-sm">Cancel</Button>
+        <Button size="sm" onClick={save} disabled={saving || (subtotalShift != null && !acceptLineTotal)}>
+          {saving ? 'Saving…' : 'Save'}
+        </Button>
+      </>}>
 
         <section className="mb-5 grid grid-cols-2 gap-3">
           {schema.fields.map((f) => (
             <div key={f.name}
               className={`flex flex-col gap-1${f.type === 'reference_list' ? ' col-span-2' : ''}`}>
-              <label className="text-xs font-medium text-neutral-600">{f.label}{!f.editable && ' (read-only)'}</label>
+              <label className="text-xs font-medium text-fg-secondary">{f.label}{!f.editable && ' (read-only)'}</label>
               {isRef(f) && f.editable ? (
                 <ReferencePicker system={schema.system} source={f.ref_source ?? ''}
                   valueLabel={refLabels[f.name] ?? ''} onPick={(h) => pickRef(f, h)} />
@@ -151,20 +177,20 @@ export function RecordEditForm({ schema, record, onClose }: Props) {
                     setRefListDirty((p) => ({ ...p, [f.name]: true }))
                   }} />
               ) : f.type === 'enum' && f.options ? (
-                <select value={form[f.name] ?? ''} disabled={!f.editable}
+                <Select selectSize="sm" value={form[f.name] ?? ''} disabled={!f.editable}
                   onChange={(e) => setForm((p) => ({ ...p, [f.name]: e.target.value }))}
-                  className="h-9 rounded-lg border border-neutral-300 px-3 text-sm disabled:bg-neutral-100">
-                  {!f.options.includes(form[f.name]) && form[f.name] && <option value={form[f.name]}>{form[f.name]} (current)</option>}
-                  {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
-                </select>
+                 >
+                  {!f.options.includes(form[f.name]) && form[f.name] && <option value={form[f.name]}>{optionLabel(schema, f.name, form[f.name])} (current)</option>}
+                  {f.options.map((o) => <option key={o} value={o}>{optionLabel(schema, f.name, o)}</option>)}
+                </Select>
               ) : f.type === 'bool' ? (
-                <input type="checkbox" checked={form[f.name] === 'true'} disabled={!f.editable}
+                <Checkbox checked={form[f.name] === 'true'} disabled={!f.editable}
                   onChange={(e) => setForm((p) => ({ ...p, [f.name]: String(e.target.checked) }))}
-                  className="h-4 w-4 self-start" />
+                  className="self-start" />
               ) : (
-                <input value={form[f.name] ?? ''} disabled={!f.editable}
+                <Input inputSize="sm" value={form[f.name] ?? ''} disabled={!f.editable}
                   onChange={(e) => setForm((p) => ({ ...p, [f.name]: e.target.value }))}
-                  className="h-9 rounded-lg border border-neutral-300 px-3 text-sm disabled:bg-neutral-100" />
+                  />
               )}
             </div>
           ))}
@@ -172,7 +198,7 @@ export function RecordEditForm({ schema, record, onClose }: Props) {
 
         {schema.key === 'po' && vendorChanged && (
           <label className="mb-4 flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={regenPo} onChange={(e) => setRegenPo(e.target.checked)} />
+            <Checkbox checked={regenPo} onChange={(e) => setRegenPo(e.target.checked)} />
             Regenerate PO number for the new vendor (cascades across linked records)
           </label>
         )}
@@ -185,14 +211,14 @@ export function RecordEditForm({ schema, record, onClose }: Props) {
         )}
 
         {subtotalShift && (
-          <div className="mb-5 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <div className="mb-5 rounded-lg border border-warning-line bg-warning-soft p-3 text-sm text-warning-fg">
             <p>
               These lines total <span className="font-mono font-semibold">{subtotalShift.to}</span>, but this PA's
               pre-tax amount is <span className="font-mono font-semibold">{subtotalShift.from}</span>.
               Saving will change the pre-tax amount, tax and payment amount to follow the lines.
             </p>
             <label className="mt-2 flex items-center gap-2">
-              <input type="checkbox" checked={acceptLineTotal}
+              <Checkbox checked={acceptLineTotal}
                 onChange={(e) => setAcceptLineTotal(e.target.checked)} />
               Change the pre-tax amount from {subtotalShift.from} to {subtotalShift.to}
             </label>
@@ -207,15 +233,9 @@ export function RecordEditForm({ schema, record, onClose }: Props) {
           </section>
         )}
 
-        {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
-        <div className="mt-4 flex justify-end gap-2">
-          <button onClick={onClose} className="rounded-lg px-3 py-1.5 text-sm text-neutral-600 hover:bg-neutral-100">Cancel</button>
-          <button onClick={save} disabled={saving || (subtotalShift != null && !acceptLineTotal)}
-            className="rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
-            {saving ? 'Saving…' : 'Save'}
-          </button>
-        </div>
-      </div>
-    </div>
+        {error && <p className="mt-1 text-xs text-danger-fg">{error}</p>}
+    </ShellModal>
+    {dlg.dialog}
+    </>
   )
 }

@@ -85,6 +85,10 @@ def _po_order_reads(cur) -> list[str]:
     return [
         s for s in cur.statements
         if re.search(r"\bNCSC\.PO_ORDER\b(?!_B)", s, re.IGNORECASE)
+        # The liveness read asks only "does NC still hold this row" (for
+        # writer.reconcile_deleted) and mirrors nothing — a superseded version
+        # is not a deleted order, so it must NOT carry the predicate.
+        and s != reader._LIVE_PKS_SQL
     ]
 
 

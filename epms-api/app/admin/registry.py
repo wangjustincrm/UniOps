@@ -205,8 +205,8 @@ async def _pa_preview(db: AsyncSession, pa) -> dict[str, int]:
 
 def _blocker_sentence(b) -> str:
     if b.code == "agreement":
-        return (f"invoice {b.invoice_ref} is matched to an agreement — unlink it from the "
-                "agreement's own receipt panel first")
+        return (f"invoice {b.invoice_ref} is matched to an agreement — use Unmatch "
+                "Agreement on that invoice first")
     if b.code == "in_payment":
         return (f"invoice {b.invoice_ref} has already entered payment (status "
                 f"'{b.invoice_status}')")
@@ -587,6 +587,8 @@ _PA_CHILD = ChildSchema(
 _GR_CHILD = ChildSchema(
     table_label="Line Items", model=GrLineItem, fk_field="gr_id",
     qty_field="qty_received", allow_add=False,
+    # The New GR form's own limits (schemas/gr.py GrLineItemIn) — ISS-0381.
+    non_negative=("qty_ordered", "qty_received", "actual_qty"),
     note=("Server recomputes line totals on save, then re-derives the PO's received "
           "quantities and the GR value on matched invoices. Received qty counts toward "
           "the PO unless Actual Qty is set."),
@@ -729,6 +731,11 @@ _PA_SCHEMA = EntitySchema(
         FieldSpec("other_charges", "decimal", True),
         FieldSpec("other_charges_note", "string", True),
         FieldSpec("payment_amount", "decimal", False),
+        # Deposit refund (ag10): set when the refund is recorded, read by the
+        # Finance confirmation — kept read-only so the confirmed figure and the
+        # deposit's variance cannot drift apart.
+        FieldSpec("deposit_refund_amount", "decimal", False),
+        FieldSpec("deposit_retained_reason", "string", True),
         FieldSpec("created_by", "reference", True, label="PA Creator (AP Clerk)", ref_source="users"),
         FieldSpec("source_requester_id", "reference", True, label="Source Requester (PR creator)", ref_source="users"),
         FieldSpec("vendor_id", "reference", True, label="Vendor", ref_source="vendors", ref_name_field="vendor_name"),
@@ -761,7 +768,7 @@ _AGREEMENT_SCHEMA = EntitySchema(
         FieldSpec("number", "string", False),
         FieldSpec("title", "string", True),
         FieldSpec("agreement_type", "enum", True,
-                  options=["house_account", "recurring", "milestone"]),
+                  options=["house_account", "recurring", "milestone", "deposit"]),
         # Terminal state is "active", NOT "approved" (the agr workflow differs from
         # pr/po/pa here); "returned" is produced by the engine's return action.
         FieldSpec("status", "enum", True,
@@ -777,6 +784,8 @@ _AGREEMENT_SCHEMA = EntitySchema(
         FieldSpec("valid_to", "date", True),
         FieldSpec("grace_days", "number", True),
         FieldSpec("not_to_exceed", "decimal", True),
+        # deposit agreements only (ag10) — the deposit PA's locked amount.
+        FieldSpec("deposit_amount", "decimal", True),
         # Derived from the invoice set by crud.invoice._recompute_consumed — a typed
         # value here is overwritten by the next invoice write.
         FieldSpec("consumed_amount", "decimal", False),

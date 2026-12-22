@@ -1,15 +1,14 @@
 import { useState, useEffect, useRef } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
-import { useReplaceTab } from '@uniops/shell'
+import { useReplaceTab, FileInput, Input, Radio, TBody, THead, Table, Td, Textarea, Th, Tr, MenuItem, Card, FormField } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, AlertTriangle, CheckCircle2, Package, Paperclip, X, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn, formatAmount, formatDate, formatQty, todayISO } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth.store'
-import { usePo, usePos } from '@/hooks/usePos'
-import { useCreateGr, usePoOpenQuantities } from '@/hooks/useGrs'
-import { type GrLineCondition, type GrAttachmentIn } from '@/services/gr'
-import { type ApiPo } from '@/services/po'
+import { useRolePermissions } from '@/hooks/useConfig'
+import { useCreateGr, usePoOpenQuantities, useReceivablePo, useReceivablePos } from '@/hooks/useGrs'
+import { type GrLineCondition, type GrAttachmentIn, type ReceivablePoDetail } from '@/services/gr'
 import { ATTACHMENT_RULE, partitionUploads } from '@/lib/uploadLimits'
 
 async function fileToBase64(file: File): Promise<string> {
@@ -31,22 +30,13 @@ const TYPE_LABELS: Record<number, string> = {
 }
 
 const CONDITION_OPTIONS: { value: GrLineCondition; label: string; color: string }[] = [
-  { value: 'good',        label: 'Good',        color: 'text-success-600' },
-  { value: 'discrepancy', label: 'Discrepancy', color: 'text-warning-600' },
-  { value: 'damaged',     label: 'Damaged',     color: 'text-danger-600'  },
+  { value: 'good',        label: 'Good',        color: 'text-success-fg' },
+  { value: 'discrepancy', label: 'Discrepancy', color: 'text-warning-fg' },
+  { value: 'damaged',     label: 'Damaged',     color: 'text-danger-fg'  },
 ]
 
 // type 4 = Service, type 6 = Project — non-physical GR flow; everything else is physical
 const isPhysicalGr = (type: number) => type !== 4 && type !== 6
-
-// Which POs can still take a goods receipt. Mirrors the server-side gate in
-// `POST /gr` exactly (physical: issued/partially_received; service & project:
-// also approved) — keep the two in step, or the picker offers POs the API
-// rejects with a 409.
-const canReceive = (p: ApiPo) =>
-  p.status === 'issued' ||
-  p.status === 'partially_received' ||
-  ((p.type === 4 || p.type === 6) && p.status === 'approved')
 
 interface FormGrLineItem {
   id: string
@@ -74,37 +64,34 @@ export default function GrCreatePage() {
   const createGr = useCreateGr()
   const savingRef = useRef(false)
   const [saving, setSaving] = useState(false)
-  const { data: posData } = usePos()
-  const eligiblePos = (posData?.items ?? []).filter(canReceive)
+  // GET /gr/receivable-pos: the server decides which POs this person may record a
+  // receipt for. The PO list needs View PO, which Warehouse Staff do not hold, so
+  // their picker was always empty (ISS-0358).
+  const posQuery = useReceivablePos()
+  const eligiblePos = posQuery.data ?? []
   const { user } = useAuthStore()
+  // "Open the PO" only leads somewhere with View PO.
+  const perms = useRolePermissions().data?.permissions
+  const canOpenPo = user?.role === 'system_admin' || !!perms?.view_po
 
   const preselectedPoId = searchParams.get('poId') ?? ''
   const [selectedPoId, setSelectedPoId] = useState(preselectedPoId)
   const [poSearch, setPoSearch] = useState('')
   const [showPoDropdown, setShowPoDropdown] = useState(false)
 
-  // A deep link (?poId=… from the PO detail page, or from a confirm_receipt
-  // reminder mail / task) fetches that one PO on its own instead of waiting for
-  // the picker's list: the list pages through every PO in the system — 30+
-  // parallel requests — and on this path the picker is never opened at all.
-  // GET /po/{id} enforces the same visibility scope as the list, so this widens
-  // nothing; it only makes the preselected PO arrive sooner and independently.
-  const { data: deepLinkedPo } = usePo(preselectedPoId)
-
-  const listedPo = eligiblePos.find((p) => p.id === selectedPoId) ?? null
-  const linkedPo =
-    deepLinkedPo && deepLinkedPo.id === selectedPoId && canReceive(deepLinkedPo)
-      ? deepLinkedPo
-      : null
-  const selectedPo: ApiPo | null = listedPo ?? linkedPo
-
-  // The deep link resolved to a real PO that can no longer take a receipt —
+  // The PO picked, or the one a link names (?poId=… from the PO detail page or a
+  // confirm_receipt reminder), fetched on its own with its lines. The list below
+  // carries no lines.
+  const selectedPoQuery = useReceivablePo(selectedPoId)
+  // 403 / 404 / 409: this PO cannot be received by this person, or not any more —
   // typically a reminder mail opened after somebody else already received the
   // goods. Say so, instead of dropping the user on a blank picker.
-  const linkedPoNotReceivable =
-    deepLinkedPo && deepLinkedPo.id === selectedPoId && !canReceive(deepLinkedPo)
-      ? deepLinkedPo
-      : null
+  const poErrorStatus = (selectedPoQuery.error as { status?: number } | null)?.status
+  const poRefused = !!selectedPoId && [403, 404, 409].includes(poErrorStatus ?? 0)
+  const selectedPo: ReceivablePoDetail | null =
+    selectedPoId && !poRefused ? selectedPoQuery.data ?? null : null
+  // What the field shows: the picked PO's name at once, its lines a moment later.
+  const shownPo = selectedPo ?? (poRefused ? null : eligiblePos.find((p) => p.id === selectedPoId) ?? null)
 
   const [receivedAt, setReceivedAt] = useState(todayISO())
   // GR-P-002: title and received by are the user's to enter (ISS-0091). They
@@ -142,7 +129,10 @@ export default function GrCreatePage() {
   useEffect(() => {
     if (!selectedPoId) { appliedForPoRef.current = null; setLineItems([]); return }
     if (!selectedPo) return
-    if (!openQtyQuery.isFetched) return
+    // Fetched for this page, not just cached: the cache can still hold the
+    // figures from before a GR was created or cancelled elsewhere in the
+    // session (Pending 5 after Cancel GR, until a reload — ISS-0226).
+    if (!openQtyQuery.isFetchedAfterMount) return
     if (appliedForPoRef.current === selectedPoId) return
     appliedForPoRef.current = selectedPoId
     const openByLine = new Map((openQtyQuery.data ?? []).map((o) => [o.po_line_id, o]))
@@ -175,7 +165,7 @@ export default function GrCreatePage() {
     // Pre-filled from the PO's delivery address and editable. Whether the
     // warehouse should fill in the bay instead (ISS-0132) is an open question.
     if (selectedPo.delivery_address) setStorageLocation(selectedPo.delivery_address)
-  }, [selectedPoId, selectedPo, openQtyQuery.isFetched, openQtyQuery.data])
+  }, [selectedPoId, selectedPo, openQtyQuery.isFetchedAfterMount, openQtyQuery.data])
 
   const updateLine = (idx: number, patch: Partial<FormGrLineItem>) => {
     setLineItems((prev) => {
@@ -246,6 +236,9 @@ export default function GrCreatePage() {
     if (!storageLocation.trim() && isPhysicalGr(selectedPo.type)) errs.push('location')
     if (receivedLines.length === 0) errs.push('noLines')
     lineItems.forEach((l, i) => {
+      // GR-L-001: Qty Received must be >= 0. A negative line was left out of
+      // the save while the rest went through (ISS-0421).
+      if (l.qty_received < 0) errs.push(`qty${i}`)
       if (l.qty_received > 0 && (l.condition === 'discrepancy' || l.condition === 'damaged') && !l.discrepancy_notes?.trim()) errs.push(`notes${i}`)
     })
     if (needsOverReason && !overReceiptReason.trim()) errs.push('overReason')
@@ -306,14 +299,14 @@ export default function GrCreatePage() {
     <div className="flex flex-col gap-6 max-w-4xl">
       {/* Header */}
       <div className="flex items-center gap-4">
-        <Link to="/gr" className="text-neutral-400 hover:text-neutral-600 transition-colors">
+        <Link to="/gr" className="text-fg-muted hover:text-fg-secondary transition-colors">
           <ArrowLeft className="h-5 w-5" />
         </Link>
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">
+          <h1 className="text-2xl font-semibold text-fg">
             {selectedPo?.type === 4 ? 'Service Confirmation' : selectedPo?.type === 6 ? 'Project Completion' : 'New Goods Receipt'}
           </h1>
-          <p className="mt-1 text-sm text-neutral-500">
+          <p className="mt-1 text-sm text-fg-muted">
             {selectedPo?.type === 4
               ? 'Confirm service completion against an approved Purchase Order'
               : selectedPo?.type === 6
@@ -325,61 +318,64 @@ export default function GrCreatePage() {
 
       {/* Error summary */}
       {submitted && errors.length > 0 && (
-        <div className="rounded-lg border border-danger-200 bg-danger-50 p-4">
-          <p className="text-sm font-semibold text-danger-700 mb-1">Please fix the following issues:</p>
-          <ul className="list-disc list-inside text-sm text-danger-600 space-y-0.5">
+        <div className="rounded-lg border border-danger-line bg-danger-soft p-4">
+          <p className="text-sm font-semibold text-danger-fg mb-1">Please fix the following issues:</p>
+          <ul className="list-disc list-inside text-sm text-danger-fg space-y-0.5">
             {errors.map((e) => <li key={e}>{e}</li>)}
           </ul>
         </div>
       )}
 
       {createGr.isError && (
-        <div className="rounded-lg border border-danger-200 bg-danger-50 p-4 text-sm text-danger-700">
+        <div className="rounded-lg border border-danger-line bg-danger-soft p-4 text-sm text-danger-fg">
           {createGr.error instanceof Error ? createGr.error.message : 'The goods receipt could not be saved'}
         </div>
       )}
 
       {/* PO Selection */}
-      <div className="rounded-xl border border-neutral-200 bg-white p-6 flex flex-col gap-4">
-        <h2 className="text-base font-semibold text-neutral-900">Purchase Order</h2>
+      <Card className="p-6 flex flex-col gap-4">
+        <h2 className="text-base font-semibold text-fg">Purchase Order</h2>
 
         <div className="flex flex-col gap-1">
-          <label className="text-sm font-medium text-neutral-700">
-            Select PO <span className="text-danger-600">*</span>
+          <label className="text-sm font-medium text-fg-secondary">
+            Select PO <span className="text-danger-fg">*</span>
           </label>
           <div className="relative">
-            <input
+            <Input
               type="text"
               placeholder="Search by PO number, vendor, or title..."
-              value={selectedPo ? `${selectedPo.number} — ${selectedPo.vendor_name} — ${selectedPo.title}` : poSearch}
-              onFocus={() => { if (!selectedPo) setShowPoDropdown(true) }}
+              value={shownPo ? `${shownPo.number} — ${shownPo.vendor_name} — ${shownPo.title}` : poSearch}
+              onFocus={() => { if (!shownPo) setShowPoDropdown(true) }}
               onChange={(e) => {
                 setPoSearch(e.target.value)
                 setSelectedPoId('')
                 setShowPoDropdown(true)
               }}
-              className={cn(
-                'w-full h-10 px-3 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-primary-600',
-                submitted && !selectedPo ? 'border-danger-500' : 'border-neutral-300'
-              )}
+              error={!!(submitted && !shownPo)}
             />
-            {selectedPo && (
-              <button
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600"
+            {shownPo && (
+              <Button variant="subtle" size="icon-xs" aria-label="Clear"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2"
                 onClick={() => { setSelectedPoId(''); setPoSearch(''); setShowPoDropdown(true) }}
               >
                 ×
-              </button>
+              </Button>
             )}
-            {showPoDropdown && !selectedPo && (
-              <div className="absolute z-10 mt-1 w-full rounded-lg border border-neutral-200 bg-white shadow-lg max-h-64 overflow-y-auto">
+            {showPoDropdown && !shownPo && (
+              <div className="absolute z-10 mt-1 w-full rounded-lg border border-line bg-surface shadow-lg max-h-64 overflow-y-auto">
                 {filteredPos.length === 0 ? (
-                  <div className="px-4 py-3 text-sm text-neutral-400">No eligible POs found (must be issued, partially received, or approved service PO)</div>
+                  <div className="px-4 py-3 text-sm text-fg-muted">
+                    {posQuery.isLoading
+                      ? 'Loading…'
+                      : posQuery.isError
+                        ? 'The purchase orders could not be loaded. Close this tab and open New GR again.'
+                        : 'No eligible POs found (must be issued, partially received, or approved service PO)'}
+                  </div>
                 ) : (
                   filteredPos.map((p) => (
-                    <button
+                    <MenuItem
                       key={p.id}
-                      className="w-full text-left px-4 py-3 hover:bg-primary-50 border-b border-neutral-100 last:border-0"
+                      className="px-4 py-3 border-b border-line-subtle last:border-0"
                       onClick={() => {
                         setSelectedPoId(p.id)
                         setShowPoDropdown(false)
@@ -387,39 +383,48 @@ export default function GrCreatePage() {
                       }}
                     >
                       <div className="flex items-center justify-between">
-                        <span className="font-medium text-sm text-neutral-900 font-mono">{p.number}</span>
-                        <span className="text-xs text-neutral-500">{TYPE_LABELS[p.type]}</span>
+                        <span className="font-medium text-sm text-fg font-mono">{p.number}</span>
+                        <span className="text-xs text-fg-muted">{TYPE_LABELS[p.type]}</span>
                       </div>
-                      <div className="text-xs text-neutral-500 mt-0.5">{p.vendor_name} · {p.title}</div>
-                      <div className="text-xs text-neutral-400 mt-0.5">
+                      <div className="text-xs text-fg-muted mt-0.5">{p.vendor_name} · {p.title}</div>
+                      <div className="text-xs text-fg-muted mt-0.5">
                         Expected {formatDate(p.expected_delivery)} · {formatAmount(p.total, p.currency)}
                       </div>
-                    </button>
+                    </MenuItem>
                   ))
                 )}
               </div>
             )}
           </div>
-          {submitted && !selectedPo && (
-            <p className="text-xs text-danger-600">Please select a Purchase Order</p>
+          {submitted && !shownPo && (
+            <p className="text-xs text-danger-fg">Please select a Purchase Order</p>
           )}
         </div>
 
-        {linkedPoNotReceivable && (
-          <div className="rounded-lg border border-warning-200 bg-warning-50 p-4 flex gap-3">
-            <AlertTriangle className="h-5 w-5 text-warning-500 flex-shrink-0 mt-0.5" />
+        {selectedPoId && !selectedPo && !poRefused && (
+          <p className={cn('text-sm', selectedPoQuery.isError ? 'text-danger-fg' : 'text-fg-muted')}>
+            {selectedPoQuery.isError
+              ? 'The purchase order could not be loaded. Pick it again.'
+              : 'Loading the purchase order…'}
+          </p>
+        )}
+
+        {poRefused && (
+          <div className="rounded-lg border border-warning-line bg-warning-soft p-4 flex gap-3">
+            <AlertTriangle className="h-5 w-5 text-warning-fg flex-shrink-0 mt-0.5" />
             <div className="text-sm">
-              <p className="font-semibold text-warning-700">
-                {linkedPoNotReceivable.number} cannot take a goods receipt right now
-              </p>
-              <p className="text-warning-600 mt-0.5">
-                It is in status <span className="font-medium">{linkedPoNotReceivable.status.replace(/_/g, ' ')}</span>.
-                A receipt needs an issued or partially received PO — or an approved one for service and project POs.
-                {' '}
-                <Link to={`/po/${linkedPoNotReceivable.id}`} className="underline hover:text-warning-700">
-                  Open the PO
-                </Link>{' '}
-                to check whether it has already been received, or pick another PO above.
+              <p className="font-semibold text-warning-fg">{selectedPoQuery.error?.message}</p>
+              <p className="text-warning-fg mt-0.5">
+                {poErrorStatus === 409 &&
+                  'A receipt needs an issued or partially received PO — or an approved one for service and project POs. '}
+                {poErrorStatus === 409 && canOpenPo ? (
+                  <>
+                    <Link to={`/po/${selectedPoId}`} className="underline hover:text-warning-fg">
+                      Open the PO
+                    </Link>{' '}
+                    to check whether it has already been received, or pick another PO above.
+                  </>
+                ) : 'Pick another PO above.'}
               </p>
             </div>
           </div>
@@ -427,7 +432,7 @@ export default function GrCreatePage() {
 
         {/* PO summary card */}
         {selectedPo && (
-          <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-4 grid grid-cols-2 gap-x-8 gap-y-2 text-sm">
+          <div className="rounded-lg border border-line bg-surface-subtle p-4 grid grid-cols-2 gap-x-8 gap-y-2 text-sm">
             <MetaRow label="Vendor" value={selectedPo.vendor_name} />
             <MetaRow label="Expected Delivery" value={formatDate(selectedPo.expected_delivery)} />
             <MetaRow label="Procurement Type" value={`Type ${selectedPo.type} — ${TYPE_LABELS[selectedPo.type]}`} />
@@ -435,25 +440,25 @@ export default function GrCreatePage() {
             {selectedPo.delivery_address && <MetaRow label="Delivery Address" value={selectedPo.delivery_address} />}
           </div>
         )}
-      </div>
+      </Card>
 
       {selectedPo && (
         <>
           {/* Receipt Details */}
-          <div className="rounded-xl border border-neutral-200 bg-white p-6 flex flex-col gap-4">
-            <h2 className="text-base font-semibold text-neutral-900">Receipt Details</h2>
+          <Card className="p-6 flex flex-col gap-4">
+            <h2 className="text-base font-semibold text-fg">Receipt Details</h2>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <FormField
                 label="Title"
                 required
                 error={submitted && !title.trim() ? 'Required' : ''}
               >
-                <input
+                <Input
                   type="text"
                   maxLength={255}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="w-full h-10 px-3 rounded-lg border border-neutral-300 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
+                  className="w-full"
                 />
               </FormField>
               <FormField
@@ -462,13 +467,13 @@ export default function GrCreatePage() {
                   ? 'The person who physically received the goods — left empty, it is you'
                   : 'The person recording the service — left empty, it is you'}
               >
-                <input
+                <Input
                   type="text"
                   maxLength={200}
                   placeholder={user?.name ?? ''}
                   value={receivedBy}
                   onChange={(e) => setReceivedBy(e.target.value)}
-                  className="w-full h-10 px-3 rounded-lg border border-neutral-300 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
+                  className="w-full"
                 />
               </FormField>
               <FormField
@@ -476,11 +481,11 @@ export default function GrCreatePage() {
                 required
                 error={submitted && !receivedAt ? 'Required' : ''}
               >
-                <input
+                <Input
                   type="date"
                   value={receivedAt}
                   onChange={(e) => setReceivedAt(e.target.value)}
-                  className="w-full h-10 px-3 rounded-lg border border-neutral-300 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
+                  className="w-full"
                 />
               </FormField>
               <FormField
@@ -489,101 +494,101 @@ export default function GrCreatePage() {
                 error={submitted && !storageLocation.trim() && isPhysicalGr(selectedPo.type) ? 'Required' : ''}
                 hint={!isPhysicalGr(selectedPo.type) ? 'Not applicable for service / project GR' : ''}
               >
-                <input
+                <Input
                   type="text"
                   placeholder="e.g. Bay 3A, Technical Warehouse"
                   value={storageLocation}
                   onChange={(e) => setStorageLocation(e.target.value)}
                   disabled={!isPhysicalGr(selectedPo.type)}
-                  className="w-full h-10 px-3 rounded-lg border border-neutral-300 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600 disabled:bg-neutral-100 disabled:text-neutral-400"
+                  className="w-full"
                 />
               </FormField>
             </div>
             <FormField label="Notes" hint="Optional — any delivery notes, missing items, etc.">
-              <textarea
+              <Textarea
                 rows={2}
                 placeholder="e.g. Items delivered to receiving dock B."
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600 resize-none"
+                className="w-full resize-none"
               />
             </FormField>
-          </div>
+          </Card>
 
           {/* Pack List Attachments */}
-          <div className="rounded-xl border border-neutral-200 bg-white p-6 flex flex-col gap-4">
+          <Card className="p-6 flex flex-col gap-4">
             <div>
-              <h2 className="text-base font-semibold text-neutral-900">Pack List / Supporting Documents</h2>
-              <p className="mt-0.5 text-sm text-neutral-500">Optional — attach scanned packing lists, delivery notes, or photos</p>
+              <h2 className="text-base font-semibold text-fg">Pack List / Supporting Documents</h2>
+              <p className="mt-0.5 text-sm text-fg-muted">Optional — attach scanned packing lists, delivery notes, or photos</p>
             </div>
 
             {/* Drop zone */}
             <div
               className={cn(
                 'relative rounded-lg border-2 border-dashed transition-colors flex flex-col items-center justify-center gap-2 py-8 cursor-pointer',
-                dragOver ? 'border-primary-400 bg-primary-50' : 'border-neutral-300 hover:border-neutral-400'
+                dragOver ? 'border-primary-400 bg-primary-50' : 'border-line-strong hover:border-fg-faint'
               )}
               onDragOver={(e) => { e.preventDefault(); setDragOver(true) }}
               onDragLeave={() => setDragOver(false)}
               onDrop={(e) => { e.preventDefault(); setDragOver(false); addFiles(e.dataTransfer.files) }}
               onClick={() => fileInputRef.current?.click()}
             >
-              <Upload className="h-7 w-7 text-neutral-400" />
-              <p className="text-sm font-medium text-neutral-600">Drop files here or click to browse</p>
-              <p className="text-xs text-neutral-400">{ATTACHMENT_RULE.hint}</p>
-              <input
+              <Upload className="h-7 w-7 text-fg-muted" />
+              <p className="text-sm font-medium text-fg-secondary">Drop files here or click to browse</p>
+              <p className="text-xs text-fg-muted">{ATTACHMENT_RULE.hint}</p>
+              <FileInput
                 ref={fileInputRef}
-                type="file"
+               
                 multiple
                 accept={ATTACHMENT_RULE.accept}
                 className="hidden"
                 onChange={(e) => { addFiles(e.target.files); e.target.value = '' }}
               />
             </div>
-            {packListError && <p role="alert" className="text-xs text-danger-600">{packListError}</p>}
+            {packListError && <p role="alert" className="text-xs text-danger-fg">{packListError}</p>}
 
             {/* File list */}
             {packListFiles.length > 0 && (
               <ul className="flex flex-col gap-2">
                 {packListFiles.map((file, idx) => (
-                  <li key={idx} className="flex items-center gap-3 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2">
-                    <Paperclip className="h-4 w-4 text-neutral-400 shrink-0" />
-                    <span className="flex-1 text-sm text-neutral-700 truncate">{file.name}</span>
-                    <span className="text-xs text-neutral-400 shrink-0">{(file.size / 1024).toFixed(0)} KB</span>
-                    <button
+                  <li key={idx} className="flex items-center gap-3 rounded-lg border border-line bg-surface-subtle px-3 py-2">
+                    <Paperclip className="h-4 w-4 text-fg-muted shrink-0" />
+                    <span className="flex-1 text-sm text-fg-secondary truncate">{file.name}</span>
+                    <span className="text-xs text-fg-muted shrink-0">{(file.size / 1024).toFixed(0)} KB</span>
+                    <Button variant="danger-ghost" size="icon-xs"
                       type="button"
                       onClick={(e) => { e.stopPropagation(); removeFile(idx) }}
-                      className="text-neutral-400 hover:text-danger-600 transition-colors"
+                     
                       aria-label="Remove file"
                     >
                       <X className="h-4 w-4" />
-                    </button>
+                    </Button>
                   </li>
                 ))}
               </ul>
             )}
-          </div>
+          </Card>
 
           {/* Line Items */}
-          <div className="rounded-xl border border-neutral-200 bg-white overflow-hidden">
-            <div className="px-6 py-4 border-b border-neutral-200 flex items-center justify-between">
-              <h2 className="text-base font-semibold text-neutral-900">Items Received</h2>
-              <span className="text-xs text-neutral-400">{lineItems.length} line{lineItems.length !== 1 ? 's' : ''}</span>
+          <Card className="overflow-hidden">
+            <div className="px-6 py-4 border-b border-line flex items-center justify-between">
+              <h2 className="text-base font-semibold text-fg">Items Received</h2>
+              <span className="text-xs text-fg-muted">{lineItems.length} line{lineItems.length !== 1 ? 's' : ''}</span>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-neutral-200 bg-neutral-50">
-                    <th className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-neutral-500 w-8">#</th>
-                    <th className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-neutral-500">Description</th>
-                    <th className="px-4 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-neutral-500 w-24">Ordered</th>
-                    <th className="px-4 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-neutral-500 w-28">Received Qty</th>
-                    <th className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-neutral-500 w-16">Unit</th>
-                    <th className="px-4 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-neutral-500 w-32">Line Total</th>
-                    <th className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-neutral-500 w-48">Condition</th>
-                  </tr>
-                </thead>
-                <tbody>
+              <Table density="compact">
+                <THead>
+                  <Tr>
+                    <Th className="w-8">#</Th>
+                    <Th>Description</Th>
+                    <Th align="right" className="w-24">Ordered</Th>
+                    <Th align="right" className="w-28">Received Qty</Th>
+                    <Th className="w-16">Unit</Th>
+                    <Th align="right" className="w-32">Line Total</Th>
+                    <Th className="w-48">Condition</Th>
+                  </Tr>
+                </THead>
+                <TBody>
                   {lineItems.map((line, idx) => (
                     <LineRow
                       key={line.id}
@@ -594,48 +599,45 @@ export default function GrCreatePage() {
                       onChange={(patch) => updateLine(idx, patch)}
                     />
                   ))}
-                </tbody>
-              </table>
+                </TBody>
+              </Table>
             </div>
             {/* Totals */}
-            <div className="px-6 py-4 border-t border-neutral-200 flex justify-end">
+            <div className="px-6 py-4 border-t border-line flex justify-end">
               <div className="min-w-56 space-y-1.5">
-                <div className="flex justify-between text-sm text-neutral-500">
+                <div className="flex justify-between text-sm text-fg-muted">
                   <span>Total Received Value</span>
-                  <span className="font-mono font-semibold text-neutral-900">{formatAmount(totalValue, selectedPo.currency)}</span>
+                  <span className="font-mono font-semibold text-fg">{formatAmount(totalValue, selectedPo.currency)}</span>
                 </div>
-                <div className="flex justify-between text-xs text-neutral-400">
+                <div className="flex justify-between text-xs text-fg-muted">
                   <span>Original PO Total</span>
                   <span className="font-mono">{formatAmount(selectedPo.total, selectedPo.currency)}</span>
                 </div>
               </div>
             </div>
-          </div>
+          </Card>
 
           {/* Over-receipt: allowed with a reason */}
           {needsOverReason && (
-            <div className="rounded-lg border border-warning-200 bg-warning-50 p-4 flex gap-3">
-              <AlertTriangle className="h-5 w-5 text-warning-500 flex-shrink-0 mt-0.5" />
+            <div className="rounded-lg border border-warning-line bg-warning-soft p-4 flex gap-3">
+              <AlertTriangle className="h-5 w-5 text-warning-fg flex-shrink-0 mt-0.5" />
               <div className="flex-1 flex flex-col gap-2">
                 <div>
-                  <p className="text-sm font-semibold text-warning-700">Receiving more than the PO line has open</p>
-                  <p className="text-sm text-warning-600 mt-0.5">
+                  <p className="text-sm font-semibold text-warning-fg">Receiving more than the PO line has open</p>
+                  <p className="text-sm text-warning-fg mt-0.5">
                     {overLines.map((l) => `${l.description}: ${l.qty_received} received, ${l.open} open`).join('; ')}.
                     {' '}Over-receipt is allowed, but the reason is required and is kept on the GR.
                   </p>
                 </div>
-                <label className="text-xs font-medium text-warning-700">
-                  Over-receipt reason <span className="text-danger-600">*</span>
+                <label className="text-xs font-medium text-warning-fg">
+                  Over-receipt reason <span className="text-danger-fg">*</span>
                 </label>
-                <textarea
+                <Textarea
                   rows={2}
                   placeholder="e.g. Vendor shipped a full case; extra units kept as spares"
                   value={overReceiptReason}
                   onChange={(e) => setOverReceiptReason(e.target.value)}
-                  className={cn(
-                    'w-full px-3 py-1.5 rounded border text-sm bg-white focus:outline-none focus:ring-1 focus:ring-warning-400 resize-none',
-                    submitted && !overReceiptReason.trim() ? 'border-danger-400' : 'border-warning-300'
-                  )}
+                  error={!!(submitted && !overReceiptReason.trim())} warning className="resize-none"
                 />
               </div>
             </div>
@@ -643,11 +645,11 @@ export default function GrCreatePage() {
 
           {/* Issues warning */}
           {hasIssues && (
-            <div className="rounded-lg border border-warning-200 bg-warning-50 p-4 flex gap-3">
-              <AlertTriangle className="h-5 w-5 text-warning-500 flex-shrink-0 mt-0.5" />
+            <div className="rounded-lg border border-warning-line bg-warning-soft p-4 flex gap-3">
+              <AlertTriangle className="h-5 w-5 text-warning-fg flex-shrink-0 mt-0.5" />
               <div>
-                <p className="text-sm font-semibold text-warning-700">One or more lines have issues</p>
-                <p className="text-sm text-warning-600 mt-0.5">
+                <p className="text-sm font-semibold text-warning-fg">One or more lines have issues</p>
+                <p className="text-sm text-warning-fg mt-0.5">
                   Submitting will raise an urgent Report Goods Damage task for the Procurement Officers
                   to arrange a return, credit or replacement with the vendor. The GR still goes through
                   acknowledgement and collection as usual, and invoices for this PO are not blocked.
@@ -657,16 +659,16 @@ export default function GrCreatePage() {
           )}
 
           {!hasIssues && lineItems.length > 0 && (
-            <div className="rounded-lg border border-success-200 bg-success-50 p-4 flex gap-3">
-              <CheckCircle2 className="h-5 w-5 text-success-600 flex-shrink-0 mt-0.5" />
-              <p className="text-sm text-success-700">
+            <div className="rounded-lg border border-success-line bg-success-soft p-4 flex gap-3">
+              <CheckCircle2 className="h-5 w-5 text-success-fg flex-shrink-0 mt-0.5" />
+              <p className="text-sm text-success-fg">
                 All items in good condition. After submission, the requester will be notified to acknowledge receipt.
               </p>
             </div>
           )}
 
           {/* Actions */}
-          <div className="flex items-center justify-between pt-2 pb-6">
+          <div data-assistant-clear className="flex items-center justify-between pt-2 pb-6">
             <Link to="/gr">
               <Button variant="secondary">Cancel</Button>
             </Link>
@@ -699,23 +701,27 @@ function LineRow({
 
   return (
     <>
-      <tr className={cn('border-b border-neutral-100', idx % 2 === 1 && 'bg-neutral-50/50')}>
-        <td className="px-4 py-3 text-center text-neutral-400 text-xs">{idx + 1}</td>
-        <td className="px-4 py-3">
-          <div className="text-neutral-800">{line.description}</div>
-          {line.material_id && <div className="text-xs text-neutral-400 font-mono mt-0.5">{line.material_id}</div>}
-        </td>
-        <td className="px-4 py-3 text-right text-neutral-500 font-mono text-xs">
+      <Tr className={cn('border-b border-line-subtle', idx % 2 === 1 && 'bg-surface-subtle/50')}>
+        <Td align="center" className="text-fg-muted text-xs">{idx + 1}</Td>
+        <Td>
+          <div className="text-fg">{line.description}</div>
+          {line.material_id && <div className="text-xs text-fg-muted font-mono mt-0.5">{line.material_id}</div>}
+        </Td>
+        <Td align="right" className="text-fg-muted font-mono text-xs">
           {formatQty(line.qty_ordered)} {line.unit}
+          {/* One figure per line: on one unbreakable line this column took
+              ~300 px and pushed Condition out of the card (ISS-0272). */}
           {line.open !== null && (
-            <div className="mt-0.5 text-[10px] text-neutral-400 whitespace-nowrap">
-              Received {line.already_received} · Pending {line.pending} · Open {line.open}
+            <div className="mt-0.5 text-2xs text-fg-muted">
+              <div className="whitespace-nowrap">Received {line.already_received}</div>
+              <div className="whitespace-nowrap">Pending {line.pending}</div>
+              <div className="whitespace-nowrap">Open {line.open}</div>
             </div>
           )}
-        </td>
-        <td className="px-4 py-3 text-right">
+        </Td>
+        <Td align="right">
           <div className="flex flex-col items-end gap-0.5">
-            <input
+            <Input
               type="number"
               min={0}
               step="any"
@@ -725,25 +731,23 @@ function LineRow({
                 onChange({ qty_received: isNaN(v) ? 0 : v })
               }}
               placeholder="0"
-              className={cn(
-                'w-20 h-8 text-right px-2 rounded border text-sm font-mono focus:outline-none focus:ring-1 focus:ring-primary-600',
-                qtyError ? 'border-danger-400 bg-danger-50' : over ? 'border-warning-400 bg-warning-50' : 'border-neutral-300'
-              )}
+              error={!!qtyError} warning={!!over} inputSize="sm" className="w-20 text-right font-mono"
             />
-            {qtyError && <span className="text-[10px] text-danger-600">Required</span>}
-            {over && <span className="text-[10px] text-warning-600">Over open qty</span>}
+            {qtyError && <span className="text-2xs text-danger-fg">Cannot be negative</span>}
+            {over && <span className="text-2xs text-warning-fg">Over open qty</span>}
           </div>
-        </td>
-        <td className="px-4 py-3 text-neutral-500 text-xs">{line.unit}</td>
-        <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-neutral-800">
+        </Td>
+        <Td className="text-fg-muted text-xs">{line.unit}</Td>
+        <Td align="right" className="font-mono text-xs font-semibold text-fg">
           {formatAmount(line.line_total, currency)}
-        </td>
-        <td className="px-4 py-3">
-          <div className="flex gap-3">
+        </Td>
+        <Td>
+          {/* Stacked, so the three choices fit the w-48 column (ISS-0272). */}
+          <div className="flex flex-col gap-1">
             {CONDITION_OPTIONS.map((opt) => (
               <label key={opt.value} className={cn('flex items-center gap-1 cursor-pointer text-xs', opt.color)}>
-                <input
-                  type="radio"
+                <Radio
+                 
                   name={`condition-${line.id}`}
                   value={opt.value}
                   checked={line.condition === opt.value}
@@ -754,31 +758,28 @@ function LineRow({
               </label>
             ))}
           </div>
-        </td>
-      </tr>
+        </Td>
+      </Tr>
       {/* Discrepancy details row */}
       {hasIssue && (
-        <tr className={cn('border-b border-neutral-100', idx % 2 === 1 && 'bg-neutral-50/50')}>
-          <td />
-          <td colSpan={6} className="px-4 pb-3">
-            <div className="rounded-lg border border-warning-200 bg-warning-50 p-3 flex flex-col gap-2">
-              <label className="text-xs font-medium text-warning-700">
-                {line.condition === 'damaged' ? 'Damage' : 'Discrepancy'} Notes <span className="text-danger-600">*</span>
+        <Tr className={cn('border-b border-line-subtle', idx % 2 === 1 && 'bg-surface-subtle/50')}>
+          <Td />
+          <Td colSpan={6}>
+            <div className="rounded-lg border border-warning-line bg-warning-soft p-3 flex flex-col gap-2">
+              <label className="text-xs font-medium text-warning-fg">
+                {line.condition === 'damaged' ? 'Damage' : 'Discrepancy'} Notes <span className="text-danger-fg">*</span>
               </label>
-              <textarea
+              <Textarea
                 rows={2}
                 placeholder="Describe the issue — quantity short, damage details, etc."
                 value={line.discrepancy_notes ?? ''}
                 onChange={(e) => onChange({ discrepancy_notes: e.target.value })}
-                className={cn(
-                  'w-full px-3 py-1.5 rounded border text-sm bg-white focus:outline-none focus:ring-1 focus:ring-warning-400 resize-none',
-                  noteError ? 'border-danger-400' : 'border-warning-300'
-                )}
+                error={!!noteError} warning className="resize-none"
               />
-              {noteError && <p className="text-xs text-danger-600">Notes are required for discrepancy/damage</p>}
+              {noteError && <p className="text-xs text-danger-fg">Notes are required for discrepancy/damage</p>}
             </div>
-          </td>
-        </tr>
+          </Td>
+        </Tr>
       )}
     </>
   )
@@ -790,33 +791,11 @@ function isOverReceipt(line: FormGrLineItem): boolean {
   return line.open !== null && line.qty_received > 0 && line.qty_received > line.open
 }
 
-function FormField({
-  label, required, hint, error, children,
-}: {
-  label: string
-  required?: boolean
-  hint?: string
-  error?: string
-  children: React.ReactNode
-}) {
-  return (
-    <div className="flex flex-col gap-1">
-      <label className="text-sm font-medium text-neutral-700">
-        {label}
-        {required && <span className="text-danger-600 ml-1">*</span>}
-      </label>
-      {children}
-      {hint && !error && <p className="text-xs text-neutral-400">{hint}</p>}
-      {error && <p className="text-xs text-danger-600">{error}</p>}
-    </div>
-  )
-}
-
 function MetaRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
     <div className="flex gap-2 text-sm">
-      <span className="text-neutral-500 min-w-36 flex-shrink-0">{label}</span>
-      <span className={cn('text-neutral-800 font-medium', mono && 'font-mono')}>{value}</span>
+      <span className="text-fg-muted min-w-36 flex-shrink-0">{label}</span>
+      <span className={cn('text-fg font-medium', mono && 'font-mono')}>{value}</span>
     </div>
   )
 }

@@ -1,6 +1,8 @@
 import type { ApiPo } from '@/services/po'
 import type { CompanyConfig } from '@/services/config'
-import { formatAmount, formatDate, formatUnitPrice } from '@/lib/utils'
+// Printed / e-mailed: the format these documents always had, not the screen
+// money rule of ISS-0307 (PDFs and e-mails are not changed).
+import { formatAmountForPrint as formatAmount, formatDate, formatUnitPriceForPrint as formatUnitPrice } from '@/lib/utils'
 
 export interface EmailVars {
   po_number: string

@@ -32,6 +32,7 @@ import {
 import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { StatusBadge } from '@/components/ui/badge'
 import { ChainAttachmentsPanel } from '@/components/shared/ChainAttachmentsPanel'
+import { paChainMeta } from '@/components/shared/paChainMeta'
 import { usePr } from '@/hooks/usePrs'
 import { usePo } from '@/hooks/usePos'
 import { usePa } from '@/hooks/usePas'
@@ -47,6 +48,7 @@ import type { InvoiceStatus } from '@/services/invoices'
 import type { ApiPa, PaStatus } from '@/services/pa'
 import { RECEIPT_TYPE_LABELS, type ApiReceipt, type ReceiptStatus } from '@/services/agreementReceipts'
 import type { DocumentStatus } from '@/types'
+import { Button } from '@uniops/shell'
 
 // ─── Status maps ──────────────────────────────────────────────────────────────
 
@@ -66,7 +68,9 @@ const INV_STATUS_LABELS: Record<InvoiceStatus, string> = {
   exception:    'Exception',
   match_review: 'Pending Review',
   approved:     'Approved',
+  partially_paid: 'Partially Paid',
   paid:         'Paid',
+  cancelled:    'Cancelled',
 }
 
 const PA_STATUS_LABELS: Record<PaStatus, string> = {
@@ -104,7 +108,7 @@ function grStatusToDoc(s: GrStatus): DocumentStatus {
 }
 
 function invStatusToDoc(s: InvoiceStatus): DocumentStatus {
-  return ({ unmatched: 'submitted', matched: 'matched', exception: 'returned', match_review: 'in_review', approved: 'approved', paid: 'paid' } as Record<InvoiceStatus, DocumentStatus>)[s]
+  return ({ unmatched: 'submitted', matched: 'matched', exception: 'returned', match_review: 'in_review', approved: 'approved', partially_paid: 'matched', paid: 'paid', cancelled: 'cancelled' } as Record<InvoiceStatus, DocumentStatus>)[s]
 }
 
 function paStatusToDoc(s: PaStatus): DocumentStatus {
@@ -123,13 +127,14 @@ function receiptStatusToDoc(s: ReceiptStatus): DocumentStatus {
 // fallback ApiReceipt has no currency of its own, so the meta text this feeds
 // is formatted with the AGREEMENT's currency at the call site, never a
 // hardcoded one.
-function receiptRowLabel(r: ApiReceipt): string {
+function receiptRowLabel(r: ApiReceipt, currency: string): string {
   // Falls back to date alone when the receipt carries no amount (ag09):
   // "2026-08-04 · 0.00" would read as a zero-value receipt.
   if (r.receipt_ref) return r.receipt_ref
+  // The amount with the agreement's currency, like the meta text (ISS-0307).
   return r.total_amount === null
     ? formatDate(r.receipt_date)
-    : `${formatDate(r.receipt_date)} · ${Number(r.total_amount).toFixed(2)}`
+    : `${formatDate(r.receipt_date)} · ${formatAmount(Number(r.total_amount), currency)}`
 }
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
@@ -147,22 +152,22 @@ function AncestorCard({
   return (
     <div className="mb-1">
       <Link to={href}>
-        <div className="flex items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2 hover:border-primary-300 hover:bg-primary-50/50 transition-colors group">
+        <div className="flex items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 hover:border-primary-300 hover:bg-primary-50/50 transition-colors group">
           <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-primary-200 bg-primary-50 text-primary-600">
             {icon}
           </div>
           <div className="flex-1 min-w-0">
-            <div className="flex items-center justify-between gap-1.5">
-              <span className="font-mono text-[11px] font-semibold text-neutral-700 truncate">{number}</span>
+            <div className="flex items-center justify-between gap-1.5 max-sm:flex-wrap">
+              <span className="font-mono text-2xs font-semibold text-fg-secondary truncate max-sm:shrink-0 max-sm:max-w-full">{number}</span>
               {status && <StatusBadge status={status} />}
             </div>
-            <p className="text-[10px] text-neutral-400 mt-0.5 truncate">{meta}</p>
+            <p className="text-2xs text-fg-muted mt-0.5 truncate">{meta}</p>
           </div>
-          <ArrowRight className="h-3.5 w-3.5 shrink-0 text-neutral-300 group-hover:text-primary-400" />
+          <ArrowRight className="h-3.5 w-3.5 shrink-0 text-fg-faint group-hover:text-primary-400" />
         </div>
       </Link>
       <div className="flex justify-center py-0.5">
-        <div className="w-px h-3 bg-neutral-200" />
+        <div className="w-px h-3 bg-surface-strong" />
       </div>
     </div>
   )
@@ -184,11 +189,11 @@ function AnchorCard({
         {icon}
       </div>
       <div className="flex-1 min-w-0">
-        <div className="flex items-center justify-between gap-1.5">
-          <span className="font-mono text-[11px] font-semibold text-primary-700 truncate">{number}</span>
+        <div className="flex items-center justify-between gap-1.5 max-sm:flex-wrap">
+          <span className="font-mono text-2xs font-semibold text-primary-700 truncate max-sm:shrink-0 max-sm:max-w-full">{number}</span>
           {status && <StatusBadge status={status} />}
         </div>
-        <p className="text-[10px] text-neutral-500 mt-0.5 truncate">{meta}</p>
+        <p className="text-2xs text-fg-muted mt-0.5 truncate">{meta}</p>
       </div>
     </div>
   )
@@ -199,12 +204,14 @@ function AnchorCard({
  *  whether that ancestor's vertical line should continue past this row (i.e. the
  *  ancestor has more siblings below). This lets PA rows nest under an invoice. */
 function TreeRow({
-  icon, label, number, meta, statusDoc, statusLabel, extraBadge, href, hrefExternal = false, isLast, isCurrent = false, ancestorLines = [],
+  icon, label, number, meta, metaRef, statusDoc, statusLabel, extraBadge, href, hrefExternal = false, isLast, isCurrent = false, ancestorLines = [],
 }: {
   icon: React.ReactNode
   label: string
   number?: string
   meta?: string
+  // A document number appended to `meta` that must not break at its hyphens.
+  metaRef?: string
   statusDoc?: DocumentStatus
   statusLabel?: string
   extraBadge?: React.ReactNode
@@ -216,60 +223,72 @@ function TreeRow({
 }) {
   const inner = (
     <div className={cn(
-      'flex items-center gap-2 rounded-lg border px-3 py-2 transition-colors text-xs group',
+      'flex items-center gap-2 rounded-lg border px-3 max-sm:px-2 py-2 transition-colors text-xs group',
       isCurrent
         ? 'border-primary-300 bg-primary-50 ring-1 ring-primary-200'
         : href
-        ? 'border-neutral-200 bg-white hover:border-primary-300 hover:bg-primary-50/50 cursor-pointer'
-        : 'border-neutral-100 bg-neutral-50 opacity-60',
+        ? 'border-line bg-surface hover:border-primary-300 hover:bg-primary-50/50 cursor-pointer'
+        : 'border-line-subtle bg-surface-subtle opacity-60',
     )}>
       <div className={cn(
         'flex h-5 w-5 shrink-0 items-center justify-center rounded border transition-colors',
         isCurrent
           ? 'border-primary-200 bg-primary-50 text-primary-600'
           : href
-          ? 'border-neutral-200 bg-white text-neutral-400 group-hover:border-primary-200 group-hover:text-primary-600'
-          : 'border-neutral-200 bg-neutral-100 text-neutral-300',
+          ? 'border-line bg-surface text-fg-muted group-hover:border-primary-200 group-hover:text-primary-600'
+          : 'border-line bg-surface-sunken text-fg-faint',
       )}>
         {icon}
       </div>
       <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-1.5 justify-between">
+        {/* ISS-0178: on a phone the status badge wraps below a long number
+            rather than cutting the number short. */}
+        <div className="flex items-center gap-1.5 justify-between max-sm:flex-wrap">
           <span className={cn(
-            'font-mono text-[11px] font-semibold truncate',
-            isCurrent ? 'text-primary-700' : number ? 'text-neutral-700' : 'text-neutral-400',
+            'font-mono text-2xs font-semibold truncate max-sm:shrink-0 max-sm:max-w-full',
+            isCurrent ? 'text-primary-700' : number ? 'text-fg-secondary' : 'text-fg-muted',
           )}>
-            {number ?? <span className="italic font-sans font-normal text-neutral-400">{label}</span>}
+            {number ?? <span className="italic font-sans font-normal text-fg-muted">{label}</span>}
           </span>
           <div className="flex items-center gap-1 shrink-0">
             {extraBadge}
             {statusDoc && <StatusBadge status={statusDoc} label={statusLabel} />}
           </div>
         </div>
-        {meta && <p className="text-[10px] text-neutral-400 mt-0.5 truncate">{meta}</p>}
+        {/* Up to two lines, then an ellipsis: one line cut a settlement PA's
+            "Settlement of PA-…" before the number it names (ISS-0258). */}
+        {meta && (
+          <p className="text-2xs text-fg-muted mt-0.5 line-clamp-2 break-words" title={metaRef ? `${meta} ${metaRef}` : meta}>
+            {meta}{metaRef && <> <span className="whitespace-nowrap">{metaRef}</span></>}
+          </p>
+        )}
       </div>
-      {href && !isCurrent && <ChevronRight className="h-3 w-3 shrink-0 text-neutral-300 group-hover:text-primary-400" />}
+      {href && !isCurrent && <ChevronRight className="h-3 w-3 shrink-0 text-fg-faint group-hover:text-primary-400" />}
     </div>
   )
 
   return (
-    <div className="flex gap-2 items-stretch">
+    // ISS-0178 / MOB-001: on a phone-width screen the indents are narrower, and
+    // min-w-0 below lets the deepest cards shrink instead of widening the page
+    // (a number is cut short only if it still cannot fit). sm and up keep the
+    // original spacing.
+    <div className="flex gap-1 sm:gap-2 items-stretch">
       {ancestorLines.map((cont, i) => (
-        <div key={i} className="flex justify-center w-4 shrink-0">
-          {cont && <div className="w-px bg-neutral-200 flex-1" />}
+        <div key={i} className="flex justify-center w-3 sm:w-4 shrink-0">
+          {cont && <div className="w-px bg-surface-strong flex-1" />}
         </div>
       ))}
-      <div className="flex flex-col items-center w-4 shrink-0">
-        <div className="w-px bg-neutral-200 flex-1" />
+      <div className="flex flex-col items-center w-3 sm:w-4 shrink-0">
+        <div className="w-px bg-surface-strong flex-1" />
         {isLast && <div className="w-px flex-1" />}
       </div>
-      <div className="flex items-center flex-1 py-0.5">
-        <div className="w-3 h-px bg-neutral-200 shrink-0" />
-        <div className="flex-1">
+      <div className="flex items-center flex-1 min-w-0 py-0.5">
+        <div className="w-2 sm:w-3 h-px bg-surface-strong shrink-0" />
+        <div className="flex-1 min-w-0">
           {href && !isCurrent
             ? hrefExternal
-              ? <a href={href} target="_blank" rel="noopener noreferrer">{inner}</a>
-              : <Link to={href}>{inner}</Link>
+              ? <a className="block" href={href} target="_blank" rel="noopener noreferrer">{inner}</a>
+              : <Link className="block" to={href}>{inner}</Link>
             : inner}
         </div>
       </div>
@@ -518,13 +537,17 @@ function ChainForPo({ currentType, id, poIdOverride }: DocumentChainTreeProps & 
   // Shared PA row renderer — used by both the PO axis (below) and the
   // agreement axis (further down). Lifted out of the PO axis's render closure
   // so it can be reused verbatim; behaviour for PO-sourced PAs is unchanged.
-  const paRow = (pa: ApiPa, key: string, isLast: boolean, nested: boolean, parentContinues: boolean) => (
+  const paNumberById = new Map<string, string>([...poPas, ...agrPas].map((p) => [p.id, p.pa_number]))
+  const paRow = (pa: ApiPa, key: string, isLast: boolean, nested: boolean, parentContinues: boolean) => {
+    const paMeta = paChainMeta(pa, paNumberById)
+    return (
     <TreeRow
       key={key}
       icon={<CreditCard className="h-3 w-3" />}
       label="Payment Application"
       number={pa.pa_number}
-      meta={`${formatAmount(Number(pa.payment_amount), pa.currency)}${pa.pa_type === 'prepayment' ? ' · Prepayment' : ''}`}
+      meta={paMeta.text}
+      metaRef={paMeta.ref}
       statusDoc={paStatusToDoc(pa.status)}
       statusLabel={PA_STATUS_LABELS[pa.status]}
       href={`/pa/${pa.id}`}
@@ -532,22 +555,19 @@ function ChainForPo({ currentType, id, poIdOverride }: DocumentChainTreeProps & 
       isCurrent={currentType === 'pa' && pa.id === id}
       ancestorLines={nested ? [parentContinues] : []}
     />
-  )
+    )
+  }
 
   return (
-    <div className={poIdOverride ? 'mt-3 border-t border-dashed border-neutral-100 pt-3' : 'mt-5 border-t border-neutral-100 pt-4'}>
+    <div className={poIdOverride ? 'mt-3 border-t border-dashed border-line-subtle pt-3' : 'mt-5 border-t border-line-subtle pt-4'}>
       {!poIdOverride && <div className="mb-3 flex items-center justify-between">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+        <h3 className="text-sm font-semibold text-fg">
           Document Chain
         </h3>
         {isPa && currentPa && (
-          <button
-            type="button"
-            onClick={() => setShowAttachments(true)}
-            className="inline-flex items-center gap-1 rounded-md border border-neutral-200 px-2 py-1 text-[11px] font-medium text-neutral-600 hover:border-primary-300 hover:bg-primary-50 hover:text-primary-700 transition-colors"
-          >
+          <Button type="button" variant="secondary" size="xs" onClick={() => setShowAttachments(true)}>
             <Paperclip className="h-3 w-3" /> Attachments
-          </button>
+          </Button>
         )}
       </div>}
 
@@ -587,7 +607,7 @@ function ChainForPo({ currentType, id, poIdOverride }: DocumentChainTreeProps & 
       ) : anchorKind === 'po' && po ? (
         <AnchorCard
           icon={<Package className="h-3 w-3" />}
-          iconColor="border-success-300 bg-success-50 text-success-700"
+          iconColor="border-success-line bg-success-soft text-success-fg"
           number={po.number}
           meta={po.vendor_name}
           status={po.status as DocumentStatus}
@@ -595,7 +615,7 @@ function ChainForPo({ currentType, id, poIdOverride }: DocumentChainTreeProps & 
       ) : anchorKind === 'agr' && agreement ? (
         <AnchorCard
           icon={<FileSignature className="h-3 w-3" />}
-          iconColor="border-warning-300 bg-warning-50 text-warning-700"
+          iconColor="border-warning-line bg-warning-soft text-warning-fg"
           number={agreement.number}
           meta={agreement.vendor_name}
           status={agreement.status as DocumentStatus}
@@ -704,7 +724,7 @@ function ChainForPo({ currentType, id, poIdOverride }: DocumentChainTreeProps & 
         // never "none exist".
         if (invoiceLayerHidden) {
           rows.push(
-            <div key="agr-invoices-perm-note" className="mb-2 pl-1 flex items-center gap-1.5 text-[11px] text-neutral-400 italic">
+            <div key="agr-invoices-perm-note" className="mb-2 pl-1 flex items-center gap-1.5 text-2xs text-fg-muted italic">
               <AlertTriangle className="h-3 w-3 shrink-0" />
               Invoices on this agreement aren't visible with your permissions — this chain, and any receipt evidence hanging off those invoices, is incomplete.
             </div>,
@@ -723,7 +743,7 @@ function ChainForPo({ currentType, id, poIdOverride }: DocumentChainTreeProps & 
             // know" is the defect class this branch keeps re-introducing.
             // Say only what is actually established: the layer did not load,
             // so what's shown may be incomplete.
-            <div key="agr-receipts-load-note" className="mb-2 pl-1 flex items-center gap-1.5 text-[11px] text-neutral-400 italic">
+            <div key="agr-receipts-load-note" className="mb-2 pl-1 flex items-center gap-1.5 text-2xs text-fg-muted italic">
               <AlertTriangle className="h-3 w-3 shrink-0" />
               This agreement's receipt evidence couldn't be loaded (you may not have access to it) — the chain below may be incomplete.
             </div>,
@@ -766,7 +786,7 @@ function ChainForPo({ currentType, id, poIdOverride }: DocumentChainTreeProps & 
                 // "Delivery note · REF · $x" instead of
                 // "Pickup Receipt · REF · Delivery note · $x".
                 label={RECEIPT_TYPE_LABELS[r.receipt_type] ?? 'Receipt'}
-                number={receiptRowLabel(r)}
+                number={receiptRowLabel(r, agreement?.currency ?? '')}
                 // Currency is the AGREEMENT's — ApiReceipt carries no currency
                 // field of its own (see services/agreementReceipts.ts), and
                 // this branch already only renders once `agreement` (and thus
@@ -795,12 +815,12 @@ function ChainForPo({ currentType, id, poIdOverride }: DocumentChainTreeProps & 
 
       {!paEntryStillLoading && totalChildren === 0 && anchorKind === 'po' && (
         <div className="mt-2 pl-6">
-          <p className="text-[11px] text-neutral-400 italic">No linked GRs, invoices, or payments yet</p>
+          <p className="text-2xs text-fg-muted italic">No linked GRs, invoices, or payments yet</p>
         </div>
       )}
       {!paEntryStillLoading && totalChildren === 0 && anchorIsPr && !po && !currentPr?.po_id && (
         <div className="mt-2 pl-6">
-          <p className="text-[11px] text-neutral-400 italic">No linked PO, GRs, invoices, or payments yet</p>
+          <p className="text-2xs text-fg-muted italic">No linked PO, GRs, invoices, or payments yet</p>
         </div>
       )}
       {/* Fix round 2 (I1): this sentence is an ASSERTION about the data, so it
@@ -808,7 +828,7 @@ function ChainForPo({ currentType, id, poIdOverride }: DocumentChainTreeProps & 
           data — the note rendered above says what's actually true for them. */}
       {!paEntryStillLoading && isAgrAxis && !invoiceLayerHidden && agrInvoices.length === 0 && (
         <div className="mt-2 pl-6">
-          <p className="text-[11px] text-neutral-400 italic">No invoices matched to this agreement yet</p>
+          <p className="text-2xs text-fg-muted italic">No invoices matched to this agreement yet</p>
         </div>
       )}
     </div>

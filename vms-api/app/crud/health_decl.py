@@ -261,12 +261,12 @@ async def list_declarations(
         base = base.where(Visit.visit_date >= date_from)
     if date_to is not None:
         base = base.where(Visit.visit_date <= date_to)
-    if q:
-        like = f"%{q.lower()}%"
+    if q and q.strip():
+        like = f"%{q.strip().lower()}%"
         base = base.where(
             or_(
-                func.lower(Visitor.first_name).like(like),
-                func.lower(Visitor.last_name).like(like),
+                # The full name, as the list shows it (VMS-AU-005, ISS-0406).
+                func.lower(Visitor.first_name + " " + Visitor.last_name).like(like),
                 func.lower(Visitor.company_name).like(like),
             )
         )

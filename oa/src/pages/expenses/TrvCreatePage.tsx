@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react'
 import { BackLink } from '@/components/BackLink'
-import { useReplaceTab, Button } from '@uniops/shell'
+import { Button, DisclosureButton, FileInput, Input, Segmented, Select, Textarea, useReplaceTab, Badge, Card } from '@uniops/shell'
 import { oaRoutes } from '@/app/routes'
 import { useQuery, useMutation } from '@tanstack/react-query'
-import { Plus, Trash2, AlertTriangle, ChevronDown, ChevronRight, ArrowLeft, Paperclip, Upload, X } from 'lucide-react'
+import { Plus, Trash2, AlertTriangle, ArrowLeft, Paperclip, Upload, X } from 'lucide-react'
 import { cn, formatAmount, todayLocal } from '@/lib/utils'
 import { useEditableClaim, useSaveClaim, type EditableClaim, type EditableFormProps } from '@/lib/editableClaim'
 import { api, mdmApi } from '@/lib/api'
 import { ReceiptScanButton } from '@/components/ReceiptScanButton'
 import { AccountPicker, useBudgetAccounts, type BudgetAccount } from '@/components/BudgetAccountPicker'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
-import { isBlankLine, lineMessage, missingFields, useJumpToFirstInvalid, type LineField } from '@/lib/lineValidation'
+import { descriptionTooLong, isBlankLine, lineMessage, missingFields, useJumpToFirstInvalid, type LineField } from '@/lib/lineValidation'
+import { TRV_CATEGORIES, categoryTotals, splitCategory, withCategory } from '@/lib/trvCategories'
+import { ATTACHMENT_ACCEPT } from '@/lib/attachments'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -63,16 +65,6 @@ interface TrvLineItem {
 }
 
 // ── Constants ─────────────────────────────────────────────────────────────────
-
-const TRV_CATEGORIES = [
-  { key: 'Transportation', label: 'Transportation', mealKey: null },
-  { key: 'Hotel',          label: 'Hotel / Accommodation', mealKey: null },
-  { key: 'Meals-Breakfast',label: 'Meals — Breakfast', mealKey: 'meal_breakfast_limit' },
-  { key: 'Meals-Lunch',    label: 'Meals — Lunch',     mealKey: 'meal_lunch_limit' },
-  { key: 'Meals-Dinner',   label: 'Meals — Dinner',    mealKey: 'meal_dinner_limit' },
-  { key: 'Incidental',     label: 'Incidental',        mealKey: 'meal_incidental_limit' },
-  { key: 'Other',          label: 'Other',             mealKey: null },
-]
 
 // Country of travel. Only Canada vs. abroad changes anything today: lines
 // abroad carry no Canadian sales tax. The list is for the record on the claim;
@@ -133,10 +125,10 @@ function emptyLine(n: number, category: string, taxCode: string | null): TrvLine
 function OverLimitBadge({ amount, limit }: { amount: number; limit: number }) {
   if (!limit || amount <= limit) return null
   return (
-    <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold bg-warning-100 text-warning-700">
+    <Badge variant="warning" size="sm">
       <AlertTriangle className="h-2.5 w-2.5" />
-      Over limit (${limit.toFixed(2)})
-    </span>
+      Over limit ({formatAmount(limit)})
+    </Badge>
   )
 }
 
@@ -171,27 +163,26 @@ function CategorySection({
   const limit = rawLimit != null ? Number(rawLimit) : null
 
   return (
-    <div className="rounded-xl border border-neutral-200 bg-white overflow-hidden">
-      <button
-        type="button"
+    <Card className="overflow-hidden">
+      <DisclosureButton
+        open={open}
         onClick={() => setOpen(v => !v)}
-        className="flex w-full items-center justify-between px-4 py-3 bg-neutral-50 border-b border-neutral-100 text-sm font-semibold text-neutral-700 hover:bg-neutral-100 transition-colors"
+        className="w-full px-4 py-3 bg-surface-subtle border-b border-line-subtle text-sm font-semibold text-fg-secondary hover:bg-surface-sunken"
       >
-        <span className="flex items-center gap-2">
-          {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+        <span className="flex flex-1 items-center gap-2">
           {label}
           {lines.length > 0 && (
-            <span className="ml-1 rounded-full bg-primary-100 px-2 py-0.5 text-xs font-bold text-primary-700">
+            <Badge variant="accent" className="ml-1">
               {lines.length}
-            </span>
+            </Badge>
           )}
         </span>
         {limit && (
-          <span className="text-xs font-normal text-neutral-400">
-            Limit ${limit.toFixed(2)} {category === 'Incidental' ? 'per line' : 'per meal'}
+          <span className="text-xs font-normal text-fg-muted">
+            Limit {formatAmount(limit)} {category === 'Incidental' ? 'per line' : 'per meal'}
           </span>
         )}
-      </button>
+      </DisclosureButton>
 
       {open && (
         <div className="p-4 flex flex-col gap-3">
@@ -216,61 +207,56 @@ function CategorySection({
               <div key={li.line_number}
                 className={cn(
                   'rounded-lg border p-3 flex flex-col gap-2',
-                  isOver ? 'border-warning-300 bg-warning-50/40' : 'border-neutral-200',
+                  isOver ? 'border-warning-line bg-warning-50/40' : 'border-line',
                 )}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-neutral-700">Line {k + 1}</span>
+                  <span className="text-xs font-semibold text-fg-secondary">Line {k + 1}</span>
                   {/* Single day vs. date range (long trips: N days × a daily rate) */}
-                  <div className="inline-flex rounded border border-neutral-200 text-[11px] font-medium overflow-hidden">
-                    {(['day', 'range'] as const).map(m => (
-                      <button key={m} type="button"
-                        onClick={() => {
-                          if (m === li.mode) return
-                          if (m === 'range') {
-                            const from = tripFrom || li.expense_date
-                            const to = tripTo || from
-                            const days = String(Math.max(daysInRange(from, to), 1))
-                            const rate = li.net_amount
-                            onUpdate(li.line_number, {
-                              mode: 'range', period_from: from, period_to: to,
-                              period_days: days, daily_rate: rate, expense_date: from,
-                              ...amountsFromNet((parseFloat(rate) || 0) * Number(days), taxRate),
-                            })
-                          } else {
-                            onUpdate(li.line_number, {
-                              mode: 'day', period_from: '', period_to: '', period_days: '',
-                              daily_rate: '', invoice_amount: '',
-                            })
-                          }
-                        }}
-                        className={cn('px-2 py-1 transition-colors',
-                          li.mode === m ? 'bg-primary-600 text-white' : 'bg-white text-neutral-500 hover:bg-neutral-50')}>
-                        {m === 'day' ? 'Single day' : 'Date range'}
-                      </button>
-                    ))}
-                  </div>
+                  <Segmented
+                    items={[{ key: 'day', label: 'Single day' }, { key: 'range', label: 'Date range' }]}
+                    value={li.mode}
+                    onChange={(m) => {
+                      if (m === li.mode) return
+                      if (m === 'range') {
+                        const from = tripFrom || li.expense_date
+                        const to = tripTo || from
+                        const days = String(Math.max(daysInRange(from, to), 1))
+                        const rate = li.net_amount
+                        onUpdate(li.line_number, {
+                          mode: 'range', period_from: from, period_to: to,
+                          period_days: days, daily_rate: rate, expense_date: from,
+                          ...amountsFromNet((parseFloat(rate) || 0) * Number(days), taxRate),
+                        })
+                      } else {
+                        onUpdate(li.line_number, {
+                          mode: 'day', period_from: '', period_to: '', period_days: '',
+                          daily_rate: '', invoice_amount: '',
+                        })
+                      }
+                    }}
+                  />
                   {isOver && <OverLimitBadge amount={perDay} limit={limit!} />}
-                  <button type="button" onClick={() => onRemove(li.line_number)}
+                  <Button variant="danger-ghost" size="icon-xs" type="button" onClick={() => onRemove(li.line_number)}
                     aria-label={`Remove ${label} line ${k + 1}`}
-                    className="ml-auto text-neutral-300 hover:text-danger-500 transition-colors">
+                    className="ml-auto">
                     <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  </Button>
                 </div>
 
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
                   {!isRange && (
                   <div>
-                    <label className="text-[10px] font-medium text-neutral-500 uppercase tracking-wide">Date</label>
-                    <input type="date" value={li.expense_date}
+                    <label className="text-2xs font-medium text-fg-muted">Date</label>
+                    <Input type="date" value={li.expense_date}
                       onChange={e => onUpdate(li.line_number, { expense_date: e.target.value })}
-                      className="mt-0.5 w-full rounded border border-neutral-200 px-2 py-1.5 text-sm focus:outline-none focus:border-primary-400"
+                      className="mt-0.5 w-full"
                     />
                   </div>
                   )}
                   <div className={isRange ? 'sm:col-span-2 lg:col-span-3' : 'sm:col-span-2'}>
                     <div className="flex items-center justify-between">
-                      <label className="text-[10px] font-medium text-neutral-500 uppercase tracking-wide">Description</label>
+                      <label className="text-2xs font-medium text-fg-muted">Description</label>
                       <ReceiptScanButton
                         // Same rule as the general expense page: a scan becomes the
                         // row's receipt and a re-scan replaces an earlier scan, but a
@@ -312,26 +298,24 @@ function CategorySection({
                         }}
                       />
                     </div>
-                    <input value={li.description}
+                    <Input value={li.description}
                       onChange={e => onUpdate(li.line_number, { description: e.target.value })}
                       placeholder="e.g. Taxi to airport"
-                      className="mt-0.5 w-full rounded border border-neutral-200 px-2 py-1.5 text-sm focus:outline-none focus:border-primary-400"
+                      error={missingOf(li).includes('description')}
+                      className="mt-0.5 w-full"
                     />
                   </div>
                   {!isRange && (
                   <div>
-                    <label className="text-[10px] font-medium text-neutral-500 uppercase tracking-wide">Amount (net)</label>
-                    <input type="number" min="0" step="0.01" value={li.net_amount}
+                    <label className="text-2xs font-medium text-fg-muted">Amount (net)</label>
+                    <Input type="number" min="0" step="0.01" value={li.net_amount}
                       onChange={e => {
                         const net = e.target.value
                         const tax = (parseFloat(net || '0') * taxRate).toFixed(2)
                         const total = (parseFloat(net || '0') + parseFloat(tax)).toFixed(2)
                         onUpdate(li.line_number, { net_amount: net, tax_amount: tax, total_amount: total })
                       }}
-                      className={cn(
-                        'mt-0.5 w-full rounded border px-2 py-1.5 text-sm text-right focus:outline-none focus:border-primary-400',
-                        isOver ? 'border-warning-300 bg-warning-50' : 'border-neutral-200',
-                      )}
+                      warning={!!isOver} className="mt-0.5 text-right"
                     />
                   </div>
                   )}
@@ -340,57 +324,51 @@ function CategorySection({
                 {isRange && (
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
                     <div>
-                      <label className="text-[10px] font-medium text-neutral-500 uppercase tracking-wide">From</label>
-                      <input type="date" value={li.period_from} min={tripFrom || undefined} max={li.period_to || tripTo || undefined}
+                      <label className="text-2xs font-medium text-fg-muted">From</label>
+                      <Input type="date" value={li.period_from} min={tripFrom || undefined} max={li.period_to || tripTo || undefined}
                         onChange={e => setRange({ period_from: e.target.value,
                           period_days: String(Math.max(daysInRange(e.target.value, li.period_to), 0)) })}
-                        className="mt-0.5 w-full rounded border border-neutral-200 px-2 py-1.5 text-sm focus:outline-none focus:border-primary-400"
+                        className="mt-0.5 w-full"
                       />
                     </div>
                     <div>
-                      <label className="text-[10px] font-medium text-neutral-500 uppercase tracking-wide">To</label>
-                      <input type="date" value={li.period_to} min={li.period_from || tripFrom || undefined} max={tripTo || undefined}
+                      <label className="text-2xs font-medium text-fg-muted">To</label>
+                      <Input type="date" value={li.period_to} min={li.period_from || tripFrom || undefined} max={tripTo || undefined}
                         onChange={e => setRange({ period_to: e.target.value,
                           period_days: String(Math.max(daysInRange(li.period_from, e.target.value), 0)) })}
-                        className="mt-0.5 w-full rounded border border-neutral-200 px-2 py-1.5 text-sm focus:outline-none focus:border-primary-400"
+                        className="mt-0.5 w-full"
                       />
                     </div>
                     <div>
-                      <label className="text-[10px] font-medium text-neutral-500 uppercase tracking-wide">
-                        Days claimed {span > 0 && <span className="normal-case text-neutral-400">(max {span})</span>}
+                      <label className="text-2xs font-medium text-fg-muted">
+                        Days claimed {span > 0 && <span className="normal-case text-fg-muted">(max {span})</span>}
                       </label>
-                      <input type="number" min="1" max={span || undefined} step="1" value={li.period_days}
+                      <Input type="number" min="1" max={span || undefined} step="1" value={li.period_days}
                         onChange={e => setRange({ period_days: e.target.value })}
-                        className={cn(
-                          'mt-0.5 w-full rounded border px-2 py-1.5 text-sm text-right focus:outline-none focus:border-primary-400',
-                          Number(li.period_days) > span ? 'border-danger-300 bg-danger-50' : 'border-neutral-200',
-                        )}
+                        error={!!(Number(li.period_days) > span)} className="mt-0.5 text-right"
                       />
                     </div>
                     <div>
-                      <label className="text-[10px] font-medium text-neutral-500 uppercase tracking-wide">
-                        Daily rate (net) {limit && <span className="normal-case text-neutral-400">(max {limit.toFixed(2)})</span>}
+                      <label className="text-2xs font-medium text-fg-muted">
+                        Daily rate (net) {limit && <span className="normal-case text-fg-muted">(max {formatAmount(limit)})</span>}
                       </label>
-                      <input type="number" min="0" max={limit ?? undefined} step="0.01" value={li.daily_rate}
+                      <Input type="number" min="0" max={limit ?? undefined} step="0.01" value={li.daily_rate}
                         onChange={e => setRange({ daily_rate: e.target.value })}
-                        className={cn(
-                          'mt-0.5 w-full rounded border px-2 py-1.5 text-sm text-right focus:outline-none focus:border-primary-400',
-                          isOver ? 'border-danger-300 bg-danger-50' : 'border-neutral-200',
-                        )}
+                        error={!!isOver} className="mt-0.5 text-right"
                       />
                     </div>
-                    <div className="sm:col-span-2 lg:col-span-4 text-xs text-neutral-500">
+                    <div className="sm:col-span-2 lg:col-span-4 text-xs text-fg-muted">
                       {li.period_days || 0} days × {formatAmount(parseFloat(li.daily_rate) || 0)} ={' '}
-                      <span className="font-mono text-neutral-700">{formatAmount(parseFloat(li.net_amount) || 0)}</span> net
+                      <span className="font-mono text-fg-secondary">{formatAmount(parseFloat(li.net_amount) || 0)}</span> net
                       {taxRate > 0 && <> + tax <span className="font-mono">{formatAmount(parseFloat(li.tax_amount) || 0)}</span></>}
-                      {' '}= <span className="font-mono font-semibold text-neutral-800">{formatAmount(parseFloat(li.total_amount) || 0)}</span>
+                      {' '}= <span className="font-mono font-semibold text-fg">{formatAmount(parseFloat(li.total_amount) || 0)}</span>
                     </div>
                   </div>
                 )}
 
                 {/* Budget account */}
                 <div>
-                  <label className="text-[10px] font-medium text-neutral-500 uppercase tracking-wide">Budget Account</label>
+                  <label className="text-2xs font-medium text-fg-muted">Budget Account</label>
                   <div className="mt-0.5">
                     <AccountPicker
                       value={li.budget_account_id}
@@ -410,25 +388,25 @@ function CategorySection({
                 {!abroad && (
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
                     <div className="sm:col-span-2">
-                      <label className="text-[10px] font-medium text-neutral-500 uppercase tracking-wide">Tax</label>
-                      <select value={li.tax_code ?? ''}
+                      <label className="text-2xs font-medium text-fg-muted">Tax</label>
+                      <Select value={li.tax_code ?? ''}
                         onChange={e => {
                           const code = e.target.value || null
                           onUpdate(li.line_number, {
                             tax_code: code, ...amountsFromNet(parseFloat(li.net_amount) || 0, rateOf(code)),
                           })
                         }}
-                        className="mt-0.5 w-full rounded border border-neutral-200 bg-white px-2 py-1.5 text-sm focus:outline-none focus:border-primary-400"
+                        className="mt-0.5 w-full"
                       >
                         <option value="">No tax</option>
                         {taxCodes.map(tc => (
                           <option key={`${tc.code}-${tc.rate}`} value={tc.code}>{tc.name}</option>
                         ))}
-                      </select>
+                      </Select>
                     </div>
-                    <div className="sm:col-span-2 lg:self-end lg:pb-1.5 text-right text-xs text-neutral-500">
+                    <div className="sm:col-span-2 lg:self-end lg:pb-1.5 text-right text-xs text-fg-muted">
                       Tax <span className="font-mono">{formatAmount(parseFloat(li.tax_amount) || 0)}</span>
-                      {' · '}Total <span className="font-mono font-semibold text-neutral-800">{formatAmount(parseFloat(li.total_amount) || 0)}</span>
+                      {' · '}Total <span className="font-mono font-semibold text-fg">{formatAmount(parseFloat(li.total_amount) || 0)}</span>
                     </div>
                   </div>
                 )}
@@ -436,23 +414,23 @@ function CategorySection({
                 {/* Receipt / invoice attachment for this row */}
                 <div className={cn(isRange && 'grid grid-cols-1 gap-2 sm:grid-cols-2')}>
                 <div>
-                  <label className="text-[10px] font-medium text-neutral-500 uppercase tracking-wide">
-                    Receipt / Invoice{isRange && <span className="normal-case text-neutral-400"> (optional)</span>}
+                  <label className="text-2xs font-medium text-fg-muted">
+                    Receipt / Invoice{isRange && <span className="normal-case text-fg-muted"> (optional)</span>}
                   </label>
                   {li._file ? (
-                    <div className="mt-0.5 flex items-center gap-2 rounded border border-neutral-200 bg-neutral-50 px-2 py-1.5 text-sm">
-                      <Paperclip className="h-3.5 w-3.5 text-neutral-400 shrink-0" />
-                      <span className="flex-1 truncate text-neutral-700">{li._file.name}</span>
-                      <button type="button" onClick={() => onUpdate(li.line_number, { _file: null })}
-                        className="text-neutral-300 hover:text-danger-500 transition-colors" title="Remove attachment">
+                    <div className="mt-0.5 flex items-center gap-2 rounded border border-line bg-surface-subtle px-2 py-1.5 text-sm">
+                      <Paperclip className="h-3.5 w-3.5 text-fg-muted shrink-0" />
+                      <span className="flex-1 truncate text-fg-secondary">{li._file.name}</span>
+                      <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" type="button" onClick={() => onUpdate(li.line_number, { _file: null })}
+                        title="Remove attachment">
                         <X className="h-3.5 w-3.5" />
-                      </button>
+                      </Button>
                     </div>
                   ) : (
-                    <label className="mt-0.5 flex cursor-pointer items-center gap-1.5 self-start rounded border border-dashed border-neutral-300 px-2 py-1.5 text-xs font-medium text-neutral-500 hover:border-primary-400 hover:text-primary-700 transition-colors w-fit">
+                    <label className="mt-0.5 flex cursor-pointer items-center gap-1.5 self-start rounded border border-dashed border-line-strong px-2 py-1.5 text-xs font-medium text-fg-muted hover:border-primary-400 hover:text-primary-700 transition-colors w-fit">
                       <Upload className="h-3.5 w-3.5" />
                       Attach receipt
-                      <input type="file" accept="image/*,.pdf" className="hidden"
+                      <FileInput accept={`image/*,${ATTACHMENT_ACCEPT}`} className="hidden"
                         onChange={(e) => {
                           const f = e.target.files?.[0]
                           if (f) onUpdate(li.line_number, { _file: f, _fileScanned: false })
@@ -463,16 +441,13 @@ function CategorySection({
                 </div>
                 {isRange && (li._file || li.invoice_amount) && (
                   <div>
-                    <label className="text-[10px] font-medium text-neutral-500 uppercase tracking-wide">Invoice amount *</label>
-                    <input type="number" min="0" step="0.01" value={li.invoice_amount}
+                    <label className="text-2xs font-medium text-fg-muted">Invoice amount *</label>
+                    <Input type="number" min="0" step="0.01" value={li.invoice_amount} inputSize="sm"
                       onChange={e => onUpdate(li.line_number, { invoice_amount: e.target.value })}
-                      className={cn(
-                        'mt-0.5 w-full rounded border px-2 py-1.5 text-sm text-right focus:outline-none focus:border-primary-400',
-                        li.invoice_amount && (parseFloat(li.total_amount) || 0) > parseFloat(li.invoice_amount)
-                          ? 'border-danger-300 bg-danger-50' : 'border-neutral-200',
-                      )}
+                      error={!!li.invoice_amount && (parseFloat(li.total_amount) || 0) > parseFloat(li.invoice_amount)}
+                      className="mt-0.5 text-right"
                     />
-                    <p className="mt-0.5 text-[10px] text-neutral-400">The line total may not exceed the invoice.</p>
+                    <p className="mt-0.5 text-2xs text-fg-muted">The line total may not exceed the invoice.</p>
                   </div>
                 )}
                 </div>
@@ -480,13 +455,12 @@ function CategorySection({
             )
           })}
 
-          <button type="button" onClick={onAdd}
-            className="flex items-center gap-1.5 self-start text-sm font-medium text-primary-700 hover:text-primary-900">
+          <Button type="button" variant="link" onClick={onAdd} className="self-start">
             <Plus className="h-4 w-4" /> Add {label} row
-          </button>
+          </Button>
         </div>
       )}
-    </div>
+    </Card>
   )
 }
 
@@ -533,14 +507,13 @@ export default function TrvCreatePage({ editClaimId }: EditableFormProps = {}) {
     setNotes(editing.notes ?? '')
     setTravelApplicationId(editing.travel_application_id ?? '')
     setLines(editing.line_items.map((li, i) => {
-      const m = /^\[([^\]]+)\]\s*(.*)$/.exec(li.description)
-      const known = m && TRV_CATEGORIES.some(c => c.key === m[1])
+      const { category, description } = splitCategory(li.description)
       return {
         id: li.id,
         line_number: i + 1,
         expense_date: li.expense_date,
-        category: known ? m![1] : 'Other',
-        description: known ? m![2] : li.description,
+        category,
+        description,
         budget_account_id: li.budget_account_id,
         budget_account_code: li.budget_account_code,
         budget_account_name: li.budget_account_name,
@@ -674,13 +647,17 @@ export default function TrvCreatePage({ editClaimId }: EditableFormProps = {}) {
     const k = linesByCategory(l.category).findIndex(x => x.line_number === l.line_number) + 1
     return `${cat?.label ?? l.category}, line ${k}`
   }
+  const tooLongOf = (l: TrvLineItem) => descriptionTooLong(l.description, `[${l.category}] `)
+  // 'description' is outlined when it is too long; an empty one is allowed.
   const missingOf = (l: TrvLineItem): LineField[] =>
-    showLineErrors && !isBlankLine(l) ? missingFields(l, REQUIRED) : []
+    showLineErrors && !isBlankLine(l)
+      ? [...missingFields(l, REQUIRED), ...(tooLongOf(l) ? ['description' as const] : [])] : []
   // In page order: category sections, then lines within each.
   const lineIssues = showLineErrors
     ? TRV_CATEGORIES.flatMap(c => linesByCategory(c.key).flatMap(l => {
-        const missing = missingOf(l)
-        return missing.length ? [lineMessage(whereOf(l), missing)] : []
+        if (!missingOf(l).length) return []
+        const tooLong = tooLongOf(l)
+        return [lineMessage(whereOf(l), missingFields(l, REQUIRED), tooLong ? [tooLong] : [])]
       }))
     : []
 
@@ -714,7 +691,7 @@ export default function TrvCreatePage({ editClaimId }: EditableFormProps = {}) {
     if (!destination.trim()) { setError('Travel destination is required'); return }
     if (!purpose.trim()) { setError('Travel purpose is required'); return }
     if (keptLines.length === 0) { setError('Add at least one expense line'); return }
-    if (keptLines.some(l => missingFields(l, REQUIRED).length)) {
+    if (keptLines.some(l => missingFields(l, REQUIRED).length || tooLongOf(l))) {
       // Named per line in the list above the Save button; fields outlined.
       setShowLineErrors(true); setError(''); jumpToFirstInvalid(); return
     }
@@ -735,7 +712,7 @@ export default function TrvCreatePage({ editClaimId }: EditableFormProps = {}) {
       if (!(rate > 0)) { setError(`${name}: enter the daily rate`); return }
       const limit = cat?.mealKey && policy ? Number(policy[cat.mealKey as keyof Policy]) : null
       if (limit != null && rate > limit) {
-        setError(`${name}: the daily rate may not exceed the policy limit of ${limit.toFixed(2)}`); return
+        setError(`${name}: the daily rate may not exceed the policy limit of ${formatAmount(limit)}`); return
       }
       if (l._file && !l.invoice_amount) { setError(`${name}: enter the amount on the attached invoice`); return }
       if (l.invoice_amount && (parseFloat(l.total_amount) || 0) > parseFloat(l.invoice_amount)) {
@@ -759,7 +736,7 @@ export default function TrvCreatePage({ editClaimId }: EditableFormProps = {}) {
         id: l.id ?? null,
         line_number: i + 1,
         expense_date: l.expense_date,
-        description: `[${l.category}] ${l.description}`.trim(),
+        description: withCategory(l.category, l.description),
         budget_account_id: l.budget_account_id,
         budget_account_code: l.budget_account_code,
         budget_account_name: l.budget_account_name,
@@ -781,7 +758,7 @@ export default function TrvCreatePage({ editClaimId }: EditableFormProps = {}) {
   }
 
   if (loadingClaim) {
-    return <div className="p-8 text-sm text-neutral-500">Loading claim…</div>
+    return <div className="p-8 text-sm text-fg-muted">Loading claim…</div>
   }
   if (loadError) {
     return <ErrorBanner message={loadError.message} />
@@ -790,20 +767,20 @@ export default function TrvCreatePage({ editClaimId }: EditableFormProps = {}) {
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-6 max-w-3xl">
       <div>
-        <BackLink to="/expenses" className="inline-flex items-center gap-1.5 text-sm text-neutral-500 hover:text-neutral-700 mb-4">
+        <BackLink to="/expenses" className="inline-flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg-secondary mb-4">
           <ArrowLeft className="h-4 w-4" />Back to Expenses
         </BackLink>
-        <h1 className="text-2xl font-bold text-neutral-900">
+        <h1 className="text-2xl font-semibold text-fg">
           {editing ? `Edit ${editing.claim_number}` : 'Travel Expense Claim'}
         </h1>
-        <p className="mt-0.5 text-sm text-neutral-500">TRV — reimbursement for business travel</p>
+        <p className="mt-0.5 text-sm text-fg-muted">TRV — reimbursement for business travel</p>
       </div>
 
       {/* Over-limit warning banner */}
       {hasOverLimit && (
-        <div className="rounded-lg border border-warning-200 bg-warning-50 px-4 py-3 flex items-start gap-3">
-          <AlertTriangle className="h-5 w-5 text-warning-500 shrink-0 mt-0.5" />
-          <div className="text-sm text-warning-800">
+        <div className="rounded-lg border border-warning-line bg-warning-soft px-4 py-3 flex items-start gap-3">
+          <AlertTriangle className="h-5 w-5 text-warning-fg shrink-0 mt-0.5" />
+          <div className="text-sm text-warning-fg">
             <strong>Meal limit exceeded.</strong>{' '}
             Highlighted rows exceed the policy per-meal allowance and will require Finance Manager approval.
           </div>
@@ -811,16 +788,15 @@ export default function TrvCreatePage({ editClaimId }: EditableFormProps = {}) {
       )}
 
       {/* Travel Application selector */}
-      <div className="rounded-xl border border-neutral-200 bg-white p-5">
-        <label className="mb-1 block text-xs font-medium text-neutral-600">Travel Application *</label>
-        <select required value={travelApplicationId}
+      <Card className="p-5">
+        <label className="mb-1 block text-xs font-medium text-fg-secondary">Travel Application *</label>
+        <Select required value={travelApplicationId}
           onChange={e => {
             const id = e.target.value; setTravelApplicationId(id)
             const app = eligibleApps.find(a => a.id === id)
-            // Never guess the payee: with several travelers and the filer not
-            // among them, the filer has to choose.
-            const only = app?.claimants.length === 1 ? app.claimants[0] : undefined
-            setClaimantId((only ?? app?.claimants.find(c => c.is_self))?.id ?? '')
+            // Never guess the payee (TRV-GATE-004): with several travelers the
+            // filer has to choose, also when one of them is the filer (ISS-0390).
+            setClaimantId(app?.claimants.length === 1 ? app.claimants[0].id : '')
             if (app) {
               if (app.travel_destination) setDestination(app.travel_destination)
               if (app.travel_from_date) setFromDate(app.travel_from_date)
@@ -828,77 +804,77 @@ export default function TrvCreatePage({ editClaimId }: EditableFormProps = {}) {
               if (app.purpose) setPurpose(app.purpose)
             }
           }}
-          className="w-full rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm">
+          className="w-full">
           <option value="">— Select an approved travel application —</option>
           {eligibleApps.map(a => (
             <option key={a.id} value={a.id}>
               {a.claim_number}{a.travel_destination ? ` — ${a.travel_destination}` : ''}
             </option>
           ))}
-        </select>
+        </Select>
         {eligibleApps.length === 0 && (
-          <p className="mt-1 text-xs text-warning-700">
+          <p className="mt-1 text-xs text-warning-fg">
             No approved travel applications available. Submit and get a Travel Application approved first.
           </p>
         )}
         {!editClaimId && selectedApp && (
           <div className="mt-4">
-            <label className="mb-1 block text-xs font-medium text-neutral-600">Claim for *</label>
-            <select required value={claimantId} onChange={e => setClaimantId(e.target.value)}
+            <label className="mb-1 block text-xs font-medium text-fg-secondary">Claim for *</label>
+            <Select required value={claimantId} onChange={e => setClaimantId(e.target.value)}
               disabled={selectedApp.claimants.length === 1}
-              className="w-full rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm disabled:bg-neutral-50">
+              className="w-full">
               <option value="">— Select a traveler —</option>
               {selectedApp.claimants.map(c => (
                 <option key={c.id} value={c.id}>{c.name}{c.is_self ? ' (me)' : ''}</option>
               ))}
-            </select>
-            <p className="mt-1 text-xs text-neutral-500">The reimbursement is paid to this traveler.</p>
+            </Select>
+            <p className="mt-1 text-xs text-fg-muted">The reimbursement is paid to this traveler.</p>
           </div>
         )}
-      </div>
+      </Card>
 
       {/* Trip header */}
-      <div className="rounded-xl border border-neutral-200 bg-white p-5 flex flex-col gap-4">
-        <h2 className="text-sm font-semibold text-neutral-700">Trip Details</h2>
+      <Card className="p-5 flex flex-col gap-4">
+        <h2 className="text-sm font-semibold text-fg-secondary">Trip Details</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-600">From Date *</label>
-            <input type="date" required value={fromDate} onChange={e => setFromDate(e.target.value)}
-              className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm focus:outline-none focus:border-primary-400" />
+            <label className="mb-1 block text-xs font-medium text-fg-secondary">From Date *</label>
+            <Input type="date" required value={fromDate} onChange={e => setFromDate(e.target.value)}
+              className="w-full" />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-600">To Date *</label>
-            <input type="date" required value={toDate} onChange={e => setToDate(e.target.value)}
+            <label className="mb-1 block text-xs font-medium text-fg-secondary">To Date *</label>
+            <Input type="date" required value={toDate} onChange={e => setToDate(e.target.value)}
               min={fromDate}
-              className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm focus:outline-none focus:border-primary-400" />
+              className="w-full" />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-600">Destination *</label>
-            <input required value={destination} onChange={e => setDestination(e.target.value)}
+            <label className="mb-1 block text-xs font-medium text-fg-secondary">Destination *</label>
+            <Input required value={destination} onChange={e => setDestination(e.target.value)}
               placeholder="e.g. Toronto, ON"
-              className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm focus:outline-none focus:border-primary-400" />
+              className="w-full" />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-600">Country *</label>
-            <select value={country} onChange={e => changeCountry(e.target.value)}
-              className="w-full rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm focus:outline-none focus:border-primary-400">
+            <label className="mb-1 block text-xs font-medium text-fg-secondary">Country *</label>
+            <Select value={country} onChange={e => changeCountry(e.target.value)}
+              className="w-full">
               {COUNTRIES.map(c => <option key={c.code} value={c.code}>{c.name}</option>)}
-            </select>
-            {abroad && <p className="mt-1 text-xs text-neutral-500">Outside Canada — no sales tax is added to the lines.</p>}
+            </Select>
+            {abroad && <p className="mt-1 text-xs text-fg-muted">Outside Canada — no sales tax is added to the lines.</p>}
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-neutral-600">Currency</label>
-            <div className="w-full rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm text-neutral-700">CAD</div>
-            <p className="mt-1 text-xs text-neutral-500">Travel claims are in CAD only. Convert foreign-currency receipts to CAD before entering them.</p>
+            <label className="mb-1 block text-xs font-medium text-fg-secondary">Currency</label>
+            <div className="w-full rounded-lg border border-line bg-surface-subtle px-3 py-2 text-sm text-fg-secondary">CAD</div>
+            <p className="mt-1 text-xs text-fg-muted">Travel claims are in CAD only. Convert foreign-currency receipts to CAD before entering them.</p>
           </div>
           <div className="sm:col-span-2">
-            <label className="mb-1 block text-xs font-medium text-neutral-600">Business Purpose *</label>
-            <input required value={purpose} onChange={e => setPurpose(e.target.value)}
+            <label className="mb-1 block text-xs font-medium text-fg-secondary">Business Purpose *</label>
+            <Input required value={purpose} onChange={e => setPurpose(e.target.value)}
               placeholder="e.g. Client meeting, conference attendance…"
-              className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm focus:outline-none focus:border-primary-400" />
+              className="w-full" />
           </div>
         </div>
-      </div>
+      </Card>
 
       {/* Expense lines by category */}
       {TRV_CATEGORIES.map(({ key, label }) => (
@@ -922,29 +898,40 @@ export default function TrvCreatePage({ editClaimId }: EditableFormProps = {}) {
 
       {/* Notes */}
       <div>
-        <label className="mb-1 block text-xs font-medium text-neutral-600">Additional Notes</label>
-        <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2}
-          className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm focus:outline-none focus:border-primary-400 resize-none" />
+        <label className="mb-1 block text-xs font-medium text-fg-secondary">Additional Notes</label>
+        <Textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2}
+          className="w-full resize-none" />
       </div>
 
-      {/* Summary */}
-      <div className="rounded-xl border border-neutral-200 bg-white p-4 space-y-1.5 text-sm">
-        <div className="flex justify-between text-neutral-500">
+      {/* Summary — totals per category and of the claim (TRV-007) */}
+      <Card className="p-4 space-y-1.5 text-sm">
+        {keptLines.length > 0 && (
+          <div className="space-y-1.5 border-b border-line-subtle pb-2">
+            <p className="text-xs font-medium text-fg-muted">Total per category (tax included)</p>
+            {categoryTotals(keptLines).map(c => (
+              <div key={c.key} className="flex justify-between text-fg-secondary">
+                <span>{c.label}</span>
+                <span className="font-mono">{formatAmount(c.total, currency)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="flex justify-between text-fg-muted">
           <span>Subtotal (net)</span>
           <span className="font-mono">{formatAmount(totalNet, currency)}</span>
         </div>
-        <div className="flex justify-between text-neutral-500">
+        <div className="flex justify-between text-fg-muted">
           <span>{abroad ? 'Tax (none outside Canada)' : 'Tax'}</span>
           <span className="font-mono">{formatAmount(totalTax, currency)}</span>
         </div>
-        <div className="flex justify-between font-semibold border-t border-neutral-100 pt-2">
+        <div className="flex justify-between font-semibold border-t border-line-subtle pt-2">
           <span>Total Claim</span>
           <span className="font-mono text-primary-700">{formatAmount(totalGross, currency)}</span>
         </div>
-      </div>
+      </Card>
 
       {lineIssues.length > 0 && (
-        <div role="alert" data-line-issues className="flex items-start gap-2 rounded-lg border border-danger-200 bg-danger-50 px-4 py-3 text-sm text-danger-700">
+        <div role="alert" data-line-issues className="flex items-start gap-2 rounded-lg border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-fg">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
             <p className="font-medium">Complete these lines before saving:</p>
@@ -959,6 +946,7 @@ export default function TrvCreatePage({ editClaimId }: EditableFormProps = {}) {
       <Button type="submit" size="sm" disabled={mutation.isPending} className="self-start">
         {mutation.isPending ? 'Saving…' : editing ? 'Save Changes' : 'Save Draft'}
       </Button>
+      {save.dialog}
     </form>
   )
 }

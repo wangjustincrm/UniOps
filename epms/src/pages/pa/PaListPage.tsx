@@ -1,13 +1,13 @@
 import { useState, type ChangeEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Plus, Search, FileText, CreditCard, Loader2, Truck, FileInput } from 'lucide-react'
-import { SortTh, sortParams, useSort } from '@uniops/shell'
+import { Plus, Search, FileText, CreditCard, Truck, FileInput, AlertTriangle } from 'lucide-react'
+import { SortTh, sortParams, useSort, Select, TBody, THead, Table, TableScroll, Td, Th, Tr, type BadgeTone, Card, ClampText, LoadingState } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { CurrentStepHint } from '@/components/ui/CurrentStepHint'
 import { Pagination } from '@/components/ui/Pagination'
-import { cn, formatAmount, formatDate } from '@/lib/utils'
+import { formatAmount, formatDate } from '@/lib/utils'
 import { usePas } from '@/hooks/usePas'
 import { useDepartments } from '@/hooks/useDepartments'
 import { useAuthStore } from '@/stores/auth.store'
@@ -18,15 +18,15 @@ import type { PaStatus, ApiPa } from '@/services/pa'
 
 // ─── Status config ────────────────────────────────────────────────────────────
 
-const STATUS_CFG: Record<PaStatus, { label: string; variant: 'neutral' | 'warning' | 'info' | 'success' | 'danger'; dot: string }> = {
-  draft:     { label: 'Draft',      variant: 'neutral', dot: 'bg-neutral-400'  },
-  submitted: { label: 'Submitted',  variant: 'warning', dot: 'bg-warning-500'  },
-  in_review: { label: 'In Review',  variant: 'info',    dot: 'bg-info-500'     },
-  approved:  { label: 'Approved',   variant: 'success', dot: 'bg-success-600'  },
-  processed: { label: 'Processed',  variant: 'neutral', dot: 'bg-neutral-600'  },
-  returned:  { label: 'Returned',   variant: 'warning', dot: 'bg-warning-400'  },
-  rejected:  { label: 'Rejected',   variant: 'danger',  dot: 'bg-danger-600'   },
-  cancelled: { label: 'Cancelled',  variant: 'danger',  dot: 'bg-danger-600'   },
+const STATUS_CFG: Record<PaStatus, { label: string; variant: BadgeTone }> = {
+  draft:     { label: 'Draft',      variant: 'neutral'  },
+  submitted: { label: 'Submitted',  variant: 'warning'  },
+  in_review: { label: 'In Review',  variant: 'info'     },
+  approved:  { label: 'Approved',   variant: 'success'  },
+  processed: { label: 'Processed',  variant: 'dark'  },
+  returned:  { label: 'Returned',   variant: 'warning'  },
+  rejected:  { label: 'Rejected',   variant: 'danger'   },
+  cancelled: { label: 'Cancelled',  variant: 'outline'   },
 }
 
 const STATUS_FILTER_OPTIONS = [
@@ -43,25 +43,24 @@ const STATUS_FILTER_OPTIONS = [
 
 function PaStatusBadge({ status }: { status: PaStatus }) {
   // Tolerate unexpected/legacy status values so one bad row can't crash the list.
-  const c = STATUS_CFG[status] ?? { label: String(status ?? '—'), variant: 'neutral' as const, dot: 'bg-neutral-400' }
+  const c = STATUS_CFG[status] ?? { label: String(status ?? '—'), variant: 'neutral' as const }
   return (
-    <Badge variant={c.variant}>
-      <span className={cn('size-1.5 rounded-full', c.dot)} />
+    <Badge variant={c.variant} dot>
       {c.label}
     </Badge>
   )
 }
 
-const TYPE_BADGE_CFG: Record<ApiPa['pa_type'], { label: string; cls: string }> = {
-  prepayment: { label: 'Prepayment', cls: 'bg-info-50 border-info-200 text-info-700 font-semibold' },
-  settlement: { label: 'Settlement', cls: 'bg-success-50 border-success-200 text-success-700 font-semibold' },
-  balance:    { label: 'Balance',    cls: 'bg-warning-50 border-warning-200 text-warning-700 font-semibold' },
-  regular:    { label: 'Regular',    cls: 'bg-neutral-100 border-neutral-200 text-neutral-600 font-medium' },
+const TYPE_BADGE_CFG: Record<ApiPa['pa_type'], { label: string; tone: BadgeTone }> = {
+  prepayment: { label: 'Prepayment', tone: 'blue' },
+  settlement: { label: 'Settlement', tone: 'success' },
+  balance:    { label: 'Balance',    tone: 'warning' },
+  regular:    { label: 'Regular',    tone: 'neutral' },
 }
 
 function TypeBadge({ type }: { type: ApiPa['pa_type'] }) {
   const c = TYPE_BADGE_CFG[type] ?? TYPE_BADGE_CFG.regular
-  return <span className={cn('inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide', c.cls)}>{c.label}</span>
+  return <Badge size="sm" variant={c.tone}>{c.label}</Badge>
 }
 
 // GET /pa sort keys (epms-api crud/pa.py SORTABLE). Status sorts status →
@@ -122,12 +121,12 @@ export default function PaListPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6 p-6">
+    <div className="flex flex-col gap-6">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Payment Applications</h1>
-          <p className="text-sm text-neutral-500 mt-0.5">Manage payment requests and prepayment settlements</p>
+          <h1 className="text-2xl font-semibold text-fg">Payment Applications</h1>
+          <p className="text-sm text-fg-muted mt-0.5">Manage payment requests and prepayment settlements</p>
         </div>
         <div className="flex items-center gap-2">
           {/* Both open the one static /pa/new tab, so each re-points it —
@@ -156,10 +155,10 @@ export default function PaListPage() {
       </div>
 
       {/* Filters */}
-      <div className="rounded-xl border border-neutral-200 bg-white shadow-sm overflow-hidden">
-        <div className="flex flex-wrap items-center gap-3 border-b border-neutral-200 px-5 py-3">
+      <Card className="overflow-hidden">
+        <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3">
           <div className="relative flex-1 min-w-48">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
             <Input
               placeholder="Search PA #, vendor, PO…"
               value={search}
@@ -167,104 +166,106 @@ export default function PaListPage() {
               className="pl-9"
             />
           </div>
-          <select
+          <Select
             value={statusFilter}
             onChange={(e) => handleFilterChange(e.target.value)}
-            className="h-10 rounded-md border border-neutral-300 bg-white px-3 text-sm text-neutral-700 focus:outline-none focus:ring-2 focus:ring-primary-600"
+           
           >
             {STATUS_FILTER_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>{o.label}</option>
             ))}
-          </select>
-          <select
+          </Select>
+          <Select
             value={deptFilter}
             onChange={(e) => { setDeptFilter(e.target.value); setPage(1) }}
-            className="h-10 rounded-md border border-neutral-300 bg-white px-3 text-sm text-neutral-700 focus:outline-none focus:ring-2 focus:ring-primary-600"
+           
           >
             <option value="all">All Departments</option>
             {departments.map((d) => (
               <option key={d.id} value={d.id}>{d.name}</option>
             ))}
-          </select>
-          <span className="text-sm text-neutral-400">
+          </Select>
+          <span className="text-sm text-fg-muted">
             {isPending ? 'Loading…' : `${total} result${total !== 1 ? 's' : ''}`}
           </span>
         </div>
 
         {isPending || (isFetching && pas.length === 0) ? (
-          <div className="flex flex-col items-center justify-center py-16 text-center">
-            <Loader2 className="h-8 w-8 text-neutral-300 mb-3 animate-spin" />
-            <p className="text-sm text-neutral-400">Loading payment applications…</p>
-          </div>
+          <LoadingState label="Loading payment applications…" />
         ) : pas.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 text-center">
-            <CreditCard className="h-10 w-10 text-neutral-200 mb-3" />
-            <p className="text-sm font-medium text-neutral-500">No payment applications found</p>
-            <p className="text-xs text-neutral-400 mt-1">
+            <CreditCard className="h-10 w-10 text-fg-faint mb-3" />
+            <p className="text-sm font-medium text-fg-muted">No payment applications found</p>
+            <p className="text-xs text-fg-muted mt-1">
               {search ? 'Try a different search term' : 'Create a new PA to get started'}
             </p>
           </div>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-neutral-100 bg-neutral-50">
+          // ISS-0322: the card hid whatever did not fit, so on a narrower window
+          // Status and View were cut off with no way to reach them. Same rules as
+          // every wide list: <Table fit>, sideways scroll inside the card, View
+          // pinned on the right, long vendor names on two lines.
+          <TableScroll scroll="x" bare>
+          <Table fit>
+            <THead>
+              <Tr>
                 {COLUMNS.map(({ label, key }) => (
                   <SortTh key={key} label={label} sortKey={key} sort={sort} onSort={onSort}
                     align={key === 'payment_amount' ? 'right' : 'left'}
-                    className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-neutral-500 whitespace-nowrap" />
+                    className="py-3 text-xs font-semibold text-fg-muted whitespace-nowrap" />
                 ))}
-                <th className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-neutral-500 whitespace-nowrap text-left" />
-              </tr>
-            </thead>
-            <tbody>
+                <Th pin="end" />
+              </Tr>
+            </THead>
+            <TBody>
               {pas.map((pa, idx) => (
-                <tr
+                <Tr
                   key={pa.id}
                   onClick={() => navigate(`/pa/${pa.id}`)}
-                  className="border-b border-neutral-100 bg-white hover:bg-primary-50/60 cursor-pointer transition-colors"
+                  className="group bg-surface hover:bg-primary-50/60 cursor-pointer transition-colors"
                 >
-                  <td className="px-4 py-3">
-                    <span className="font-mono text-xs font-semibold text-primary-700">{pa.pa_number}</span>
+                  <Td>
+                    <span className="font-mono text-xs font-semibold text-primary-700 whitespace-nowrap">{pa.pa_number}</span>
                     {pa.pa_type === 'prepayment' && pa.settlement_status === 'pending' && pa.status !== 'cancelled' && (
-                      <div className="text-[10px] text-warning-600 font-medium mt-0.5">⚠ Settlement pending</div>
+                      <div className="mt-0.5 flex items-center gap-1 text-2xs font-medium text-warning-fg"><AlertTriangle aria-hidden className="h-3 w-3" />Settlement pending</div>
                     )}
-                  </td>
-                  <td className="px-4 py-3 font-medium text-neutral-900">{pa.vendor_name}</td>
-                  <td className="px-4 py-3"><TypeBadge type={pa.pa_type} /></td>
-                  <td className="px-4 py-3">
+                  </Td>
+                  <Td className="font-medium text-fg"><ClampText className="min-w-36 max-w-56">{pa.vendor_name}</ClampText></Td>
+                  <Td><TypeBadge type={pa.pa_type} /></Td>
+                  <Td>
                     {/* A payment may settle several POs — list them all rather
                         than the header's primary one, which on its own reads as
                         though the other orders were not being paid. */}
                     {pa.source === 'freight' && (
-                      <span className="inline-flex items-center rounded-full border border-primary-200 bg-primary-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary-700">Freight</span>
+                      <Badge variant="accent" size="sm">Freight</Badge>
                     )}
                     {pa.source === 'direct' && (
                       <>
-                        <span className="inline-flex items-center rounded-full border border-warning-200 bg-warning-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-warning-700">Direct</span>
+                        <Badge variant="warning" size="sm">Direct</Badge>
                         {pa.cost_center_code && (
-                          <div className="font-mono text-[10px] text-neutral-500 mt-0.5">{pa.cost_center_code} · {pa.budget_account_code}</div>
+                          <div className="font-mono text-2xs text-fg-muted mt-0.5">{pa.cost_center_code} · {pa.budget_account_code}</div>
                         )}
                       </>
                     )}
                     {(pa.po_numbers?.length ? pa.po_numbers : (pa.po_number ? [pa.po_number] : [])).map((n) => (
-                      <div key={n} className="font-mono text-xs text-neutral-600">{n}</div>
+                      <div key={n} className="font-mono text-xs text-fg-secondary whitespace-nowrap">{n}</div>
                     ))}
                     {pa.invoice_ids.length > 0 && (
-                      <div className="text-[10px] text-neutral-400 mt-0.5">{pa.invoice_ids.length} invoice{pa.invoice_ids.length !== 1 ? 's' : ''}</div>
+                      <div className="text-2xs text-fg-muted mt-0.5">{pa.invoice_ids.length} invoice{pa.invoice_ids.length !== 1 ? 's' : ''}</div>
                     )}
-                  </td>
-                  <td className="px-4 py-3 font-mono text-xs font-semibold text-neutral-900">
+                  </Td>
+                  <Td className="font-mono text-xs font-semibold text-fg">
                     {formatAmount(pa.payment_amount, pa.currency)}
                     {pa.pa_type === 'prepayment' && pa.prepayment_pct && (
-                      <div className="text-[10px] text-neutral-400 font-normal">{pa.prepayment_pct}% prepayment</div>
+                      <div className="text-2xs text-fg-muted font-normal">{pa.prepayment_pct}% prepayment</div>
                     )}
-                  </td>
-                  <td className="px-4 py-3 text-xs text-neutral-500">{formatDate(pa.created_at)}</td>
-                  <td className="px-4 py-3">
+                  </Td>
+                  <Td className="text-xs text-fg-muted whitespace-nowrap">{formatDate(pa.created_at)}</Td>
+                  <Td>
                     <PaStatusBadge status={pa.status} />
                     <CurrentStepHint current_step={pa.current_step} />
-                  </td>
-                  <td className="px-4 py-3">
+                  </Td>
+                  <Td pin="end" className="group-hover:bg-primary-50">
                     <Link
                       to={`/pa/${pa.id}`}
                       onClick={(e) => e.stopPropagation()}
@@ -273,15 +274,16 @@ export default function PaListPage() {
                       <FileText className="h-3.5 w-3.5" />
                       View
                     </Link>
-                  </td>
-                </tr>
+                  </Td>
+                </Tr>
               ))}
-            </tbody>
-          </table>
+            </TBody>
+          </Table>
+          </TableScroll>
         )}
 
         <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1) }} />
-      </div>
+      </Card>
     </div>
   )
 }

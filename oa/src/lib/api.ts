@@ -1,5 +1,6 @@
 // In dev: Vite proxy routes /api → http://localhost:8006 (no CORS).
 // In prod: set VITE_API_URL to the absolute expense-api URL.
+import { detailText } from '@uniops/shell'
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) || ''
 const EPMS_BASE = (import.meta.env.VITE_EPMS_API_URL as string | undefined) || 'http://localhost:8000'
 const BUDGET_BASE = (import.meta.env.VITE_BUDGET_API_URL as string | undefined) || 'http://localhost:8007'
@@ -36,23 +37,11 @@ export class ApiError extends Error {
   }
 }
 
-function detailToMessage(detail: unknown, fallback: string): string {
-  if (detail == null) return fallback
-  if (typeof detail === 'string') return detail
-  if (Array.isArray(detail)) {
-    const msgs = detail.map(d => (d && typeof d === 'object' && 'msg' in d ? String((d as any).msg) : String(d)))
-    return msgs.join('; ') || fallback
-  }
-  if (typeof detail === 'object' && 'message' in (detail as any)) {
-    return String((detail as any).message)
-  }
-  try { return JSON.stringify(detail) } catch { return fallback }
-}
 
 async function toApiError(res: Response): Promise<ApiError> {
   const body = await res.json().catch(() => ({ detail: res.statusText }))
   const detail = (body as any)?.detail
-  return new ApiError(detailToMessage(detail, `HTTP ${res.status}`), res.status, detail)
+  return new ApiError(detailText(detail, `HTTP ${res.status}`), res.status, detail)
 }
 
 async function authFetch(

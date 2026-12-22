@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react'
 import {
   Search, Plus, Pencil, Trash2, X, Check,
-  Upload, Download, Filter, AlertCircle, Package, ImagePlus,
+  Upload, Download, Filter, Package, ImagePlus,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -12,15 +12,16 @@ import {
   useExportParts, useImportParts,
 } from '@/hooks/useParts'
 import type { ApiPart, CreatePartBody, UpdatePartBody } from '@/services/parts'
+import { importSummary, type ImportSummary } from '@/lib/partsImport'
 import { useUomCodes } from '@/hooks/useUoms'
 import { useAuthStore } from '@/stores/auth.store'
 import { useRolePermissions } from '@/hooks/useConfig'
-import { SortTh, useSort, sortParams } from '@uniops/shell'
+import { ActionMessage, Alert, errorText, FileInput, Radio, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Badge, ClampText, Pagination } from '@uniops/shell'
 
 type PartSortKey =
   | 'code' | 'category' | 'name' | 'supplier' | 'supplier_part_no'
   | 'unit_price' | 'unit' | 'status'
-const PART_TH = 'px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-neutral-500 whitespace-nowrap'
+const PART_TH = 'py-3 text-left text-xs font-semibold text-fg-muted whitespace-nowrap'
 
 // ─── Part form ────────────────────────────────────────────────────────────────
 
@@ -88,33 +89,33 @@ function ImageUpload({ value, onChange }: ImageUploadProps) {
 
   return (
     <div className="flex flex-col gap-2">
-      <label className="text-xs font-medium text-neutral-700">
-        Part Image <span className="text-neutral-400 font-normal">(optional)</span>
+      <label className="text-xs font-medium text-fg-secondary">
+        Part Image <span className="text-fg-muted font-normal">(optional)</span>
       </label>
 
       {value ? (
         /* Preview */
         <div className="flex items-center gap-3">
-          <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-neutral-200 bg-neutral-50">
+          <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-line bg-surface-subtle">
             <img src={value} alt="Part" className="h-full w-full object-contain p-1" />
           </div>
           <div className="flex flex-col gap-1.5">
-            <button
+            <Button variant="secondary" size="xs"
               type="button"
               onClick={() => fileRef.current?.click()}
-              className="flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs text-neutral-600 hover:bg-neutral-50"
+             
             >
               <ImagePlus className="h-3.5 w-3.5" />
               Replace
-            </button>
-            <button
+            </Button>
+            <Button variant="danger-outline" size="xs"
               type="button"
               onClick={() => onChange(null)}
-              className="flex items-center gap-1.5 rounded-lg border border-danger-200 bg-danger-50 px-3 py-1.5 text-xs text-danger-600 hover:bg-danger-100"
+             
             >
               <X className="h-3.5 w-3.5" />
               Remove
-            </button>
+            </Button>
           </div>
         </div>
       ) : (
@@ -133,17 +134,17 @@ function ImageUpload({ value, onChange }: ImageUploadProps) {
             'flex h-20 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed transition-colors',
             dragging
               ? 'border-primary-400 bg-primary-50'
-              : 'border-neutral-200 bg-neutral-50 hover:border-primary-300 hover:bg-primary-50/40'
+              : 'border-line bg-surface-subtle hover:border-primary-300 hover:bg-primary-50/40'
           )}
         >
-          <ImagePlus className={cn('h-5 w-5', dragging ? 'text-primary-500' : 'text-neutral-300')} />
-          <span className="text-[10px] text-neutral-400">Click or drag image here</span>
+          <ImagePlus className={cn('h-5 w-5', dragging ? 'text-primary-500' : 'text-fg-faint')} />
+          <span className="text-2xs text-fg-muted">Click or drag image here</span>
         </div>
       )}
 
-      <input
+      <FileInput
         ref={fileRef}
-        type="file"
+       
         accept="image/*"
         className="hidden"
         onChange={(e) => {
@@ -166,9 +167,14 @@ interface PartFormProps {
   onCancel: () => void
   title: string
   errors: Partial<Record<keyof PartFormData, string>>
+  /** Why the server refused the save; the form stays open with it (ISS-0385). */
+  saveError: string | null
+  saving: boolean
+  /** Edit form: Part Code is read-only, the server keeps the saved code (ISS-0412 ②, Cassie 15/12/2026). */
+  editing: boolean
 }
 
-function PartForm({ form, categories, onChanges, onSave, onCancel, title, errors }: PartFormProps) {
+function PartForm({ form, categories, onChanges, onSave, onCancel, title, errors, saveError, saving, editing }: PartFormProps) {
   const set = (k: keyof PartFormData, v: string | boolean | null) =>
     onChanges({ ...form, [k]: v })
 
@@ -177,19 +183,13 @@ function PartForm({ form, categories, onChanges, onSave, onCancel, title, errors
     ? [form.unit, ...uomCodes]
     : uomCodes
 
-  const inputCls = (err?: string) =>
-    cn(
-      'h-10 w-full rounded-lg border bg-neutral-100 px-3 text-sm focus:outline-none focus:bg-white focus:border-primary-600 focus:shadow-[0_0_0_3px_rgba(10,124,124,0.10)] transition-colors',
-      err ? 'border-danger-600 bg-danger-50' : 'border-neutral-200'
-    )
-
   return (
     <div className="rounded-xl border border-primary-200 bg-primary-50/60 p-5 mb-4">
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-sm font-semibold text-neutral-900">{title}</h3>
-        <button onClick={onCancel} className="text-neutral-400 hover:text-neutral-600">
+        <h3 className="text-sm font-semibold text-fg">{title}</h3>
+        <Button type="button" size="icon-xs" variant="subtle" onClick={onCancel} aria-label="Close">
           <X className="h-4 w-4" />
-        </button>
+        </Button>
       </div>
 
       <div className="flex gap-5">
@@ -205,112 +205,115 @@ function PartForm({ form, categories, onChanges, onSave, onCancel, title, errors
         <div className="flex-1 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {/* Code */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">
-              Part Code <span className="text-danger-600">*</span>
+            <label className="text-xs font-medium text-fg-secondary">
+              Part Code <span className="text-danger-fg">*</span>
             </label>
-            <input className={inputCls(errors.code)} value={form.code}
+            <Input error={!!errors.code} value={form.code} disabled={editing}
+              title={editing ? 'The Part Code cannot be changed after the part is created.' : undefined}
               onChange={(e) => set('code', e.target.value)} placeholder="PART-0001" />
-            {errors.code && <p className="text-xs text-danger-600">{errors.code}</p>}
+            {errors.code && <p className="text-xs text-danger-fg">{errors.code}</p>}
           </div>
 
           {/* Category */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">
-              Category <span className="text-danger-600">*</span>
+            <label className="text-xs font-medium text-fg-secondary">
+              Category <span className="text-danger-fg">*</span>
             </label>
-            <input
-              className={inputCls(errors.category)} list="cat-list"
+            <Input
+              error={!!errors.category} list="cat-list"
               value={form.category} onChange={(e) => set('category', e.target.value)}
               placeholder="Bearings, Seals & Gaskets…"
             />
             <datalist id="cat-list">
               {categories.map((c) => <option key={c} value={c} />)}
             </datalist>
-            {errors.category && <p className="text-xs text-danger-600">{errors.category}</p>}
+            {errors.category && <p className="text-xs text-danger-fg">{errors.category}</p>}
           </div>
 
           {/* Name */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">
-              Part Name <span className="text-danger-600">*</span>
+            <label className="text-xs font-medium text-fg-secondary">
+              Part Name <span className="text-danger-fg">*</span>
             </label>
-            <input className={inputCls(errors.name)} value={form.name}
+            <Input error={!!errors.name} value={form.name}
               onChange={(e) => set('name', e.target.value)} placeholder="Ball Bearing 6205-2RS" />
-            {errors.name && <p className="text-xs text-danger-600">{errors.name}</p>}
+            {errors.name && <p className="text-xs text-danger-fg">{errors.name}</p>}
           </div>
 
           {/* Description */}
           <div className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-3">
-            <label className="text-xs font-medium text-neutral-700">Description</label>
-            <input className={inputCls()} value={form.description}
+            <label className="text-xs font-medium text-fg-secondary">Description</label>
+            <Input value={form.description}
               onChange={(e) => set('description', e.target.value)}
               placeholder="Optional technical description" />
           </div>
 
           {/* Supplier */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">
-              Supplier <span className="text-danger-600">*</span>
+            <label className="text-xs font-medium text-fg-secondary">
+              Supplier <span className="text-danger-fg">*</span>
             </label>
-            <input className={inputCls(errors.supplier)} value={form.supplier}
+            <Input error={!!errors.supplier} value={form.supplier}
               onChange={(e) => set('supplier', e.target.value)} placeholder="SKF Canada" />
-            {errors.supplier && <p className="text-xs text-danger-600">{errors.supplier}</p>}
+            {errors.supplier && <p className="text-xs text-danger-fg">{errors.supplier}</p>}
           </div>
 
           {/* Supplier Part No */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">Supplier Part No.</label>
-            <input className={inputCls()} value={form.supplierPartNo}
+            {/* Required (PRD 3.5); was unmarked and refused by the server (ISS-0385). */}
+            <label className="text-xs font-medium text-fg-secondary">Supplier Part No. <span className="text-danger-fg">*</span></label>
+            <Input error={!!errors.supplierPartNo} value={form.supplierPartNo}
               onChange={(e) => set('supplierPartNo', e.target.value)}
               placeholder="6205-2RS/C3" />
+            {errors.supplierPartNo && <p className="text-xs text-danger-fg">{errors.supplierPartNo}</p>}
           </div>
 
           {/* Supplier Item ID */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">Supplier Item ID</label>
-            <input className={inputCls()} value={form.supplierItemId}
+            <label className="text-xs font-medium text-fg-secondary">Supplier Item ID</label>
+            <Input value={form.supplierItemId}
               onChange={(e) => set('supplierItemId', e.target.value)}
               placeholder="e.g. Amazon ASIN: B00004RFRN" />
-            <p className="text-[10px] text-neutral-400">ASIN, McMaster #, Grainger ID, etc.</p>
+            <p className="text-2xs text-fg-muted">ASIN, McMaster #, Grainger ID, etc.</p>
           </div>
 
           {/* Unit Price */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">
-              Unit Price (CAD) <span className="text-danger-600">*</span>
+            <label className="text-xs font-medium text-fg-secondary">
+              Unit Price (CAD) <span className="text-danger-fg">*</span>
             </label>
             <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-neutral-400">$</span>
-              <input
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-fg-muted">CA$</span>
+              <Input
                 type="number" min="0" step="0.01"
-                className={cn(inputCls(errors.unitPrice), 'pl-6')}
+                error={!!errors.unitPrice} className="pl-10"
                 value={form.unitPrice}
                 onChange={(e) => set('unitPrice', e.target.value)}
                 placeholder="0.00"
               />
             </div>
-            {errors.unitPrice && <p className="text-xs text-danger-600">{errors.unitPrice}</p>}
+            {errors.unitPrice && <p className="text-xs text-danger-fg">{errors.unitPrice}</p>}
           </div>
 
           {/* Unit */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">Unit (UOM)</label>
-            <select className={inputCls()} value={form.unit}
+            <label className="text-xs font-medium text-fg-secondary">Unit (UOM)</label>
+            <Select value={form.unit}
               onChange={(e) => set('unit', e.target.value)}>
               {unitOptions.map((u) => <option key={u} value={u}>{u}</option>)}
-            </select>
+            </Select>
           </div>
 
           {/* Status */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">Status</label>
+            <label className="text-xs font-medium text-fg-secondary">Status</label>
             <div className="flex items-center gap-4 h-10">
               {[true, false].map((val) => (
                 <label key={String(val)} className="flex items-center gap-2 cursor-pointer">
-                  <input type="radio" checked={form.isActive === val}
+                  <Radio checked={form.isActive === val}
                     onChange={() => set('isActive', val)}
-                    className="accent-primary-600" />
-                  <span className="text-sm text-neutral-700">{val ? 'Active' : 'Inactive'}</span>
+                    />
+                  <span className="text-sm text-fg-secondary">{val ? 'Active' : 'Inactive'}</span>
                 </label>
               ))}
             </div>
@@ -318,9 +321,11 @@ function PartForm({ form, categories, onChanges, onSave, onCancel, title, errors
         </div>
       </div>
 
-      <div className="mt-4 flex justify-end gap-2 border-t border-primary-200 pt-4">
-        <Button variant="secondary" size="sm" onClick={onCancel}>Cancel</Button>
-        <Button size="sm" onClick={onSave}>
+      {saveError && <Alert tone="danger" className="mt-4">{saveError}</Alert>}
+
+      <div data-assistant-clear className="mt-4 flex justify-end gap-2 border-t border-primary-200 pt-4">
+        <Button type="button" variant="secondary" size="sm" onClick={onCancel}>Cancel</Button>
+        <Button type="button" size="sm" onClick={onSave} disabled={saving}>
           <Check className="h-3.5 w-3.5" />
           Save Part
         </Button>
@@ -335,7 +340,7 @@ export function PartThumbnail({ src, size = 36 }: { src?: string | null; size?: 
   if (src) {
     return (
       <div
-        className="shrink-0 overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50"
+        className="shrink-0 overflow-hidden rounded-lg border border-line bg-surface-subtle"
         style={{ width: size, height: size }}
       >
         <img src={src} alt="" className="h-full w-full object-contain p-0.5" />
@@ -344,17 +349,13 @@ export function PartThumbnail({ src, size = 36 }: { src?: string | null; size?: 
   }
   return (
     <div
-      className="shrink-0 flex items-center justify-center rounded-lg bg-neutral-100"
+      className="shrink-0 flex items-center justify-center rounded-lg bg-surface-sunken"
       style={{ width: size, height: size }}
     >
-      <Package className="text-neutral-300" style={{ width: size * 0.5, height: size * 0.5 }} />
+      <Package className="text-fg-faint" style={{ width: size * 0.5, height: size * 0.5 }} />
     </div>
   )
 }
-
-// ─── CSV Import Toast ──────────────────────────────────────────────────────────
-
-interface ImportResult { imported: number; errors: number }
 
 // ─── Main page ────────────────────────────────────────────────────────────────
 
@@ -365,6 +366,8 @@ export default function PartsListPage() {
 
   const [search, setSearch] = useState('')
   const [catFilter, setCatFilter] = useState('all')
+  // §3.5 "Filter by … active status"; All by default (ISS-0420).
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   // Paged by the API, so the API sorts (null = its default, by code).
@@ -374,7 +377,8 @@ export default function PartsListPage() {
   const [formData, setFormData] = useState<PartFormData>(BLANK_FORM(''))
   const [formErrors, setFormErrors] = useState<Partial<Record<keyof PartFormData, string>>>({})
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
-  const [importResult, setImportResult] = useState<ImportResult | null>(null)
+  const [importResult, setImportResult] = useState<ImportSummary | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [importError, setImportError] = useState<string | null>(null)
 
   const csvImportRef = useRef<HTMLInputElement>(null)
@@ -382,17 +386,19 @@ export default function PartsListPage() {
   // Reset to page 1 when filters change
   const setSearchAndReset = (v: string) => { setSearch(v); setPage(1) }
   const setCatAndReset = (v: string) => { setCatFilter(v); setPage(1) }
+  const setStatusAndReset = (v: 'all' | 'active' | 'inactive') => { setStatusFilter(v); setPage(1) }
 
   const { data: partsData } = useParts({
     search: search || undefined,
     category: catFilter === 'all' ? undefined : catFilter,
+    active_only: statusFilter === 'active' ? true : undefined,
+    inactive_only: statusFilter === 'inactive' ? true : undefined,
     ...sortParams(sort),
     page,
     page_size: pageSize,
   })
   const parts = partsData?.items ?? []
   const total = partsData?.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / pageSize))
   const filtered = parts
 
   // Total count (unfiltered)
@@ -417,6 +423,7 @@ export default function PartsListPage() {
     if (!f.category.trim()) e.category = 'Required'
     if (!f.name.trim()) e.name = 'Required'
     if (!f.supplier.trim()) e.supplier = 'Required'
+    if (!f.supplierPartNo.trim()) e.supplierPartNo = 'Required'
     const price = parseFloat(f.unitPrice)
     if (isNaN(price) || price < 0) e.unitPrice = 'Must be a valid number ≥ 0'
     setFormErrors(e)
@@ -426,6 +433,7 @@ export default function PartsListPage() {
   const openAdd = () => {
     setFormData(BLANK_FORM(suggestedCode))
     setFormErrors({})
+    setSaveError(null)
     setMode('add')
     setDeleteConfirm(null)
   }
@@ -433,12 +441,21 @@ export default function PartsListPage() {
   const openEdit = (part: ApiPart) => {
     setFormData(partToForm(part))
     setFormErrors({})
+    setSaveError(null)
     setMode({ edit: part.id })
     setDeleteConfirm(null)
   }
 
+  // Closes only once the server saved it; a refusal such as a duplicate Part
+  // Code stays in the form with the input kept (ISS-0385).
+  const saveCallbacks = {
+    onSuccess: () => setMode('none'),
+    onError: (err: unknown) => setSaveError(errorText(err, 'The part could not be saved.')),
+  }
+
   const handleSave = () => {
     if (!validate(formData)) return
+    setSaveError(null)
     if (mode === 'add') {
       const body: CreatePartBody = {
         code: formData.code.trim(),
@@ -453,10 +470,9 @@ export default function PartsListPage() {
         is_active: formData.isActive,
         image_data_url: formData.imageDataUrl,
       }
-      createPart.mutate(body)
+      createPart.mutate(body, saveCallbacks)
     } else if (typeof mode === 'object' && 'edit' in mode) {
       const body: UpdatePartBody = {
-        code: formData.code.trim(),
         category: formData.category.trim(),
         name: formData.name.trim(),
         description: formData.description.trim() || undefined,
@@ -468,25 +484,24 @@ export default function PartsListPage() {
         is_active: formData.isActive,
         image_data_url: formData.imageDataUrl,
       }
-      updatePart.mutate({ id: mode.edit, body })
+      updatePart.mutate({ id: mode.edit, body }, saveCallbacks)
     }
-    setMode('none')
   }
 
   // ── CSV Import ─────────────────────────────────────────────────
   const handleCsvFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
+    // A new import replaces the previous message.
+    setImportError(null)
+    setImportResult(null)
     importParts.mutate(file, {
       onSuccess: (result) => {
-        setImportError(null)
-        setImportResult(result)
-        setTimeout(() => setImportResult(null), 5000)
+        setImportResult(importSummary(result))
       },
       onError: (err: unknown) => {
         const msg = err instanceof Error ? err.message : 'Import failed'
         setImportError(msg)
-        setTimeout(() => setImportError(null), 8000)
       },
     })
     e.target.value = ''
@@ -502,8 +517,8 @@ export default function PartsListPage() {
       {/* Page header */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Parts Catalog</h1>
-          <p className="mt-0.5 text-sm text-neutral-500">
+          <h1 className="text-2xl font-semibold text-fg">Parts Catalog</h1>
+          <p className="mt-0.5 text-sm text-fg-muted">
             {totalAll} total parts
           </p>
         </div>
@@ -518,7 +533,7 @@ export default function PartsListPage() {
                 <Upload className="h-4 w-4" />
                 Import CSV
               </Button>
-              <input ref={csvImportRef} type="file" accept=".csv,text/csv" className="hidden"
+              <FileInput ref={csvImportRef} accept=".csv,text/csv" className="hidden"
                 onChange={handleCsvFile} />
               <Button onClick={openAdd} disabled={mode !== 'none'}>
                 <Plus className="h-4 w-4" />
@@ -529,60 +544,55 @@ export default function PartsListPage() {
         </div>
       </div>
 
-      {/* Import error toast */}
+      {/* Import result: stays until closed (UI-MSG-001) */}
       {importError && (
-        <div className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm bg-danger-50 border border-danger-200 text-danger-700">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>Import failed: {importError}</span>
-          <button onClick={() => setImportError(null)} className="ml-auto">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+        <ActionMessage tone="error" onDismiss={() => setImportError(null)}>Import failed: {importError}</ActionMessage>
       )}
-
-      {/* Import result toast */}
       {importResult && (
-        <div className={cn(
-          'flex items-center gap-3 rounded-xl px-4 py-3 text-sm',
-          importResult.errors > 0
-            ? 'bg-warning-50 border border-warning-200 text-warning-700'
-            : 'bg-success-50 border border-success-200 text-success-700'
-        )}>
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>
-            Imported <strong>{importResult.imported}</strong> parts successfully.
-            {importResult.errors > 0 && ` ${importResult.errors} rows skipped (missing required fields).`}
-          </span>
-          <button onClick={() => setImportResult(null)} className="ml-auto">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+        <ActionMessage tone={importResult.tone} onDismiss={() => setImportResult(null)}>
+          {importResult.text}
+          {importResult.rows.length > 0 && (
+            <ul className="mt-1 list-disc pl-5">
+              {importResult.rows.map((r) => <li key={r}>{r}</li>)}
+            </ul>
+          )}
+        </ActionMessage>
       )}
 
       {/* CSV format hint */}
-      <div className="rounded-lg bg-neutral-50 border border-neutral-200 px-4 py-2.5 text-xs text-neutral-500">
-        <span className="font-medium text-neutral-600">CSV format: </span>
+      <div className="rounded-lg bg-surface-subtle border border-line px-4 py-2.5 text-xs text-fg-muted">
+        <span className="font-medium text-fg-secondary">CSV format: </span>
         code, category, name, description, supplier, supplierPartNo, supplierItemId, unitPrice, unit
-        <span className="ml-2 text-neutral-400">(images managed via the form only)</span>
+        <span className="ml-2 text-fg-muted">(the column names of Export CSV work too)</span>
+        <span className="ml-2 text-fg-muted">(images managed via the form only)</span>
       </div>
 
       {/* Filter bar */}
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-52">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
           <Input placeholder="Search code, name, supplier…"
             value={search} onChange={(e) => setSearchAndReset(e.target.value)} className="pl-9" />
         </div>
         <div className="flex items-center gap-2">
-          <Filter className="h-4 w-4 text-neutral-400" />
-          <select
+          <Filter className="h-4 w-4 text-fg-muted" />
+          <Select
             value={catFilter}
             onChange={(e) => setCatAndReset(e.target.value)}
-            className="h-10 rounded-lg border border-neutral-200 bg-neutral-100 px-3 text-sm text-neutral-700 focus:outline-none focus:ring-2 focus:ring-primary-600"
+           
           >
             <option value="all">All Categories</option>
             {categories.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
+          </Select>
+          <Select
+            aria-label="Status"
+            value={statusFilter}
+            onChange={(e) => setStatusAndReset(e.target.value as 'all' | 'active' | 'inactive')}
+          >
+            <option value="all">All Statuses</option>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+          </Select>
         </div>
       </div>
 
@@ -595,17 +605,21 @@ export default function PartsListPage() {
           errors={formErrors}
           onChanges={setFormData}
           onSave={handleSave}
+          saveError={saveError}
+          saving={createPart.isPending || updatePart.isPending}
+          editing={mode !== 'add'}
           onCancel={() => setMode('none')}
         />
       )}
 
       {/* Table */}
-      <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] overflow-hidden">
+      <div className="rounded-xl bg-surface shadow-sm overflow-hidden">
+        {/* ISS-0322: scrolls sideways only on a narrow window; the actions stay pinned */}
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-neutral-200 bg-neutral-50">
-                <th className="w-12 px-3 py-3" />
+          <Table fit>
+            <THead>
+              <Tr>
+                <Th className="w-12" />
                 <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className={PART_TH} />
                 <SortTh label="Category" sortKey="category" sort={sort} onSort={onSort} className={PART_TH} />
                 <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} className={PART_TH} />
@@ -614,136 +628,97 @@ export default function PartsListPage() {
                 <SortTh label="Unit Price" sortKey="unit_price" sort={sort} onSort={onSort} className={PART_TH} />
                 <SortTh label="UOM" sortKey="unit" sort={sort} onSort={onSort} className={PART_TH} />
                 <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className={PART_TH} />
-                <th className={PART_TH} />
-              </tr>
-            </thead>
-            <tbody>
+                <Th pin="end" className={PART_TH} />
+              </Tr>
+            </THead>
+            <TBody>
               {filtered.length === 0 && (
-                <tr>
-                  <td colSpan={10} className="py-16 text-center">
-                    <Package className="h-8 w-8 text-neutral-300 mx-auto mb-3" />
-                    <p className="text-sm font-medium text-neutral-500">No parts found</p>
-                    <p className="text-xs text-neutral-400 mt-1">
-                      {search || catFilter !== 'all' ? 'Try adjusting your filters' : 'Add your first part to the catalog'}
+                <Tr>
+                  <Td align="center" colSpan={10}>
+                    <Package className="h-8 w-8 text-fg-faint mx-auto mb-3" />
+                    <p className="text-sm font-medium text-fg-muted">No parts found</p>
+                    <p className="text-xs text-fg-muted mt-1">
+                      {search || catFilter !== 'all' || statusFilter !== 'all' ? 'Try adjusting your filters' : 'Add your first part to the catalog'}
                     </p>
-                  </td>
-                </tr>
+                  </Td>
+                </Tr>
               )}
               {filtered.map((part, i) => (
-                <tr
+                <Tr
                   key={part.id}
                   className={cn(
-                    'border-b border-neutral-100 hover:bg-primary-50/40 transition-colors',
-                    i % 2 === 1 ? 'bg-neutral-50/60' : 'bg-white',
+                    'group border-b border-line-subtle hover:bg-primary-50/40 transition-colors',
+                    i % 2 === 1 ? 'bg-surface-subtle/60' : 'bg-surface',
                     !part.is_active && 'opacity-60'
                   )}
                 >
                   {/* Thumbnail */}
-                  <td className="px-3 py-2.5">
+                  <Td>
                     <PartThumbnail src={part.image_data_url} size={36} />
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className="font-mono text-xs font-semibold text-primary-700 bg-primary-50 px-1.5 py-0.5 rounded">
+                  </Td>
+                  <Td>
+                    <Badge variant="accent" className="font-mono">
                       {part.code}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-neutral-500 whitespace-nowrap">{part.category}</td>
-                  <td className="px-4 py-3 text-neutral-900 font-medium max-w-52">
-                    <p className="truncate">{part.name}</p>
+                    </Badge>
+                  </Td>
+                  <Td className="text-fg-muted whitespace-nowrap">{part.category}</Td>
+                  <Td className="text-fg font-medium">
+                    <ClampText className="min-w-40 max-w-56">{part.name}</ClampText>
                     {part.description && (
-                      <p className="text-xs text-neutral-400 truncate">{part.description}</p>
+                      <p className="max-w-56 text-xs text-fg-muted truncate" title={part.description ?? undefined}>{part.description}</p>
                     )}
-                  </td>
-                  <td className="px-4 py-3 text-neutral-600 whitespace-nowrap">{part.supplier}</td>
-                  <td className="px-4 py-3 font-mono text-xs text-neutral-500">{part.supplier_part_no || '—'}</td>
-                  <td className="px-4 py-3 font-mono text-sm text-neutral-900 text-right">
+                  </Td>
+                  <Td className="text-fg-secondary"><ClampText className="min-w-28 max-w-48">{part.supplier}</ClampText></Td>
+                  <Td className="font-mono text-xs text-fg-muted">{part.supplier_part_no || '—'}</Td>
+                  <Td align="right" className="font-mono text-sm text-fg ">
                     {formatCAD(part.unit_price)}
-                  </td>
-                  <td className="px-4 py-3 text-neutral-500">{part.unit}</td>
-                  <td className="px-4 py-3">
-                    <span className={cn(
-                      'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium',
-                      part.is_active ? 'bg-success-50 text-success-700' : 'bg-neutral-100 text-neutral-500'
-                    )}>
-                      {part.is_active ? '● Active' : '○ Inactive'}
-                    </span>
-                  </td>
+                  </Td>
+                  <Td className="text-fg-muted">{part.unit}</Td>
+                  <Td>
+                    <Badge variant={part.is_active ? 'success' : 'neutral'} dot>
+                      {part.is_active ? 'Active' : 'Inactive'}
+                    </Badge>
+                  </Td>
                   {canWrite && (
-                  <td className="px-4 py-3">
+                  <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle', 'group-hover:bg-primary-50')}>
                     <div className="flex items-center justify-end gap-1">
                       {deleteConfirm === part.id ? (
                         <>
-                          <button onClick={() => { deletePart.mutate(part.id); setDeleteConfirm(null) }}
-                            className="flex h-7 w-7 items-center justify-center rounded text-danger-600 hover:bg-danger-50"
+                          <Button aria-label="Confirm delete" variant="subtle" size="icon-xs" onClick={() => { deletePart.mutate(part.id); setDeleteConfirm(null) }}
+                            className="text-danger-fg hover:bg-danger-soft"
                             title="Confirm delete">
                             <Check className="h-3.5 w-3.5" />
-                          </button>
-                          <button onClick={() => setDeleteConfirm(null)}
-                            className="flex h-7 w-7 items-center justify-center rounded text-neutral-400 hover:bg-neutral-100"
+                          </Button>
+                          <Button aria-label="Cancel" variant="subtle" size="icon-xs" onClick={() => setDeleteConfirm(null)}
+                           
                             title="Cancel">
                             <X className="h-3.5 w-3.5" />
-                          </button>
+                          </Button>
                         </>
                       ) : (
                         <>
-                          <button onClick={() => { openEdit(part); setDeleteConfirm(null) }}
-                            className="flex h-7 w-7 items-center justify-center rounded text-neutral-400 hover:bg-primary-50 hover:text-primary-600"
+                          <Button aria-label="Edit part" variant="subtle" size="icon-xs" onClick={() => { openEdit(part); setDeleteConfirm(null) }}
+                           
                             title="Edit part">
                             <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                          <button onClick={() => { setDeleteConfirm(part.id); setMode('none') }}
-                            className="flex h-7 w-7 items-center justify-center rounded text-neutral-400 hover:bg-danger-50 hover:text-danger-500"
+                          </Button>
+                          <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" onClick={() => { setDeleteConfirm(part.id); setMode('none') }}
+                           
                             title="Delete part">
                             <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          </Button>
                         </>
                       )}
                     </div>
-                  </td>
+                  </Td>
                   )}
-                </tr>
+                </Tr>
               ))}
-            </tbody>
-          </table>
+            </TBody>
+          </Table>
         </div>
-        {/* Pagination footer */}
-        <div className="flex items-center justify-between border-t border-neutral-200 bg-neutral-50 px-4 py-2.5 text-xs text-neutral-500 gap-4 flex-wrap">
-          <div className="flex items-center gap-2">
-            <span>Rows per page:</span>
-            <select
-              value={pageSize}
-              onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1) }}
-              className="h-7 rounded border border-neutral-200 bg-white px-2 text-xs"
-            >
-              {[10, 20, 50, 100].map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
-            <span>
-              {total === 0 ? '0' : `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)}`} of {total}
-            </span>
-          </div>
-          <div className="flex items-center gap-1">
-            <button onClick={() => setPage(1)} disabled={page === 1}
-              className="flex h-7 w-7 items-center justify-center rounded hover:bg-neutral-200 disabled:opacity-40">«</button>
-            <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}
-              className="flex h-7 w-7 items-center justify-center rounded hover:bg-neutral-200 disabled:opacity-40">‹</button>
-            {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-              const start = Math.max(1, Math.min(page - 2, totalPages - 4))
-              const p = start + i
-              return (
-                <button key={p} onClick={() => setPage(p)}
-                  className={cn('flex h-7 w-7 items-center justify-center rounded text-xs',
-                    p === page ? 'bg-primary-600 text-white font-semibold' : 'hover:bg-neutral-200'
-                  )}>
-                  {p}
-                </button>
-              )
-            })}
-            <button onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page === totalPages}
-              className="flex h-7 w-7 items-center justify-center rounded hover:bg-neutral-200 disabled:opacity-40">›</button>
-            <button onClick={() => setPage(totalPages)} disabled={page === totalPages}
-              className="flex h-7 w-7 items-center justify-center rounded hover:bg-neutral-200 disabled:opacity-40">»</button>
-          </div>
-        </div>
+        <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} onPageSizeChange={setPageSize}
+          className="border-t border-line bg-surface-subtle px-4 py-2.5" />
       </div>
     </div>
   )

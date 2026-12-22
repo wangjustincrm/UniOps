@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Check, Loader2 } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { api } from '@/lib/api'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 
+import { ActionMessage, Input, Button, LoadingState, FormField } from '@uniops/shell'
 interface Policy {
   id: string
   hst_rate: number
@@ -17,26 +18,16 @@ interface Policy {
   custom_forms: unknown[]
 }
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <label className="mb-1 block text-xs font-medium text-neutral-600">{label}</label>
-      {children}
-      {hint && <p className="mt-1 text-[11px] text-neutral-400">{hint}</p>}
-    </div>
-  )
-}
-
 function NumberInput({
   value, onChange, step = '0.01', min = '0',
 }: {
   value: string; onChange: (v: string) => void; step?: string; min?: string
 }) {
   return (
-    <input
+    <Input
       type="number" min={min} step={step} value={value}
       onChange={e => onChange(e.target.value)}
-      className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm text-right focus:outline-none focus:border-primary-400"
+      className="w-full text-right"
     />
   )
 }
@@ -74,7 +65,6 @@ export default function ExpenseConfigPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['expense-policy'] })
       setSaved(true)
-      setTimeout(() => setSaved(false), 2500)
     },
     onError: (e: any) => setError(e.message || 'Save failed'),
   })
@@ -95,82 +85,75 @@ export default function ExpenseConfigPage() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-16">
-        <Loader2 className="h-6 w-6 animate-spin text-neutral-400" />
-      </div>
+      <LoadingState />
     )
   }
 
   return (
     <form onSubmit={handleSave} className="flex flex-col gap-8 max-w-lg">
       <div>
-        <h1 className="text-2xl font-bold text-neutral-900">Expense Configuration</h1>
-        <p className="mt-0.5 text-sm text-neutral-500">
+        <h1 className="text-2xl font-semibold text-fg">Expense Configuration</h1>
+        <p className="mt-0.5 text-sm text-fg-muted">
           Rates and limits applied to all expense claims. Changes take effect immediately on new submissions.
         </p>
       </div>
 
       {/* Tax */}
       <section className="flex flex-col gap-4">
-        <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-500 border-b border-neutral-100 pb-2">
+        <h2 className="text-xs font-semibold text-fg-muted border-b border-line-subtle pb-2">
           Tax
         </h2>
-        <Field label="HST / GST Rate" hint="Enter as decimal — e.g. 0.13 for 13%">
+        <FormField label="HST / GST Rate" hint="Enter as decimal — e.g. 0.13 for 13%">
           <NumberInput value={hst} onChange={setHst} step="0.001" />
-        </Field>
+        </FormField>
       </section>
 
       {/* Mileage */}
       <section className="flex flex-col gap-4">
-        <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-500 border-b border-neutral-100 pb-2">
+        <h2 className="text-xs font-semibold text-fg-muted border-b border-line-subtle pb-2">
           Mileage (MIL)
         </h2>
-        <Field label="Rate per km (CAD)" hint="CRA prescribed rate; applied to all mileage claims">
+        <FormField label="Rate per km (CAD)" hint="CRA prescribed rate; applied to all mileage claims">
           <NumberInput value={milRate} onChange={setMilRate} step="0.001" />
-        </Field>
-        <Field label="Max km per claim" hint="Claims exceeding this show a warning; they are not blocked">
+        </FormField>
+        <FormField label="Max km per claim" hint="Claims exceeding this show a warning; they are not blocked">
           <NumberInput value={maxKm} onChange={setMaxKm} step="1" min="1" />
-        </Field>
+        </FormField>
       </section>
 
       {/* Travel meal limits */}
       <section className="flex flex-col gap-4">
-        <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-500 border-b border-neutral-100 pb-2">
+        <h2 className="text-xs font-semibold text-fg-muted border-b border-line-subtle pb-2">
           Travel Meal Limits per Meal (TRV) — CAD
         </h2>
-        <p className="text-xs text-neutral-400">
+        <p className="text-xs text-fg-muted">
           Meal rows exceeding these limits trigger Finance Manager approval. Each limit applies per line (one meal), not to a day's total; a date-range line is checked on its daily rate.
         </p>
         <div className="grid grid-cols-2 gap-4">
-          <Field label="Breakfast">
+          <FormField label="Breakfast">
             <NumberInput value={breakfast} onChange={setBreakfast} />
-          </Field>
-          <Field label="Lunch">
+          </FormField>
+          <FormField label="Lunch">
             <NumberInput value={lunch} onChange={setLunch} />
-          </Field>
-          <Field label="Dinner">
+          </FormField>
+          <FormField label="Dinner">
             <NumberInput value={dinner} onChange={setDinner} />
-          </Field>
-          <Field label="Incidental">
+          </FormField>
+          <FormField label="Incidental">
             <NumberInput value={incidental} onChange={setIncidental} />
-          </Field>
+          </FormField>
         </div>
       </section>
 
       {error && <ErrorBanner message={error} />}
 
       <div className="flex items-center gap-3">
-        <button type="submit" disabled={mutation.isPending}
-          className="flex items-center gap-2 rounded-lg bg-primary-700 px-4 py-2 text-sm font-medium text-white hover:bg-primary-800 disabled:opacity-50 transition-colors">
-          {mutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+        <Button size="md" type="submit" disabled={mutation.isPending} loading={mutation.isPending} icon={<Check className="h-4 w-4" />}
+         >
           Save Configuration
-        </button>
-        {saved && (
-          <span className="flex items-center gap-1.5 text-sm text-success-600">
-            <Check className="h-4 w-4" /> Saved
-          </span>
-        )}
+        </Button>
       </div>
+      {saved && <ActionMessage tone="success" onDismiss={() => setSaved(false)}>Configuration saved.</ActionMessage>}
     </form>
   )
 }

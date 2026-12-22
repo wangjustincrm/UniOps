@@ -2,15 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  Check, Loader2, CheckCircle2, AlertCircle,
+  Check,
   Gauge, ShieldAlert, Layers, ExternalLink,
   Calendar, Plus, X, Search, Pencil, Trash2, Building2,
   Wallet, Upload, Download,
 } from 'lucide-react'
-import { SortTh, useSortableRows } from '@uniops/shell'
+import { ActionMessage, SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
+import { canOpenBudgetConfig } from '@/lib/budgetConfigAccess'
 import { epmsApi, mdmApi, budgetApi, budgetUpload, EPMS_URL, encodeSession } from '@/lib/api'
-import { cn, todayISO } from '@/lib/utils'
+import { cn, formatAmount, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -71,43 +72,28 @@ function SectionCard({
   children: React.ReactNode
 }) {
   return (
-    <section className="rounded-xl border border-neutral-200 bg-white p-5">
+    <Card as="section" className="p-5">
       <div className="mb-4 flex items-start gap-3">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-600">
           <Icon className="h-4.5 w-4.5" />
         </div>
         <div>
-          <h2 className="text-sm font-semibold text-neutral-900">{title}</h2>
-          <p className="mt-0.5 text-xs text-neutral-500 leading-relaxed">{description}</p>
+          <h2 className="text-sm font-semibold text-fg">{title}</h2>
+          <p className="mt-0.5 text-xs text-fg-muted leading-relaxed">{description}</p>
         </div>
       </div>
       <div className="pl-12">{children}</div>
-    </section>
-  )
-}
-
-function Toast({ ok, msg }: { ok: boolean; msg: string }) {
-  return (
-    <div className={cn(
-      'flex items-center gap-2 rounded-lg px-3 py-2 text-sm',
-      ok ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700',
-    )}>
-      {ok ? <CheckCircle2 className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
-      {msg}
-    </div>
+    </Card>
   )
 }
 
 function SaveButton({ loading, label = 'Save Changes' }: { loading: boolean; label?: string }) {
   return (
-    <button
+    <Button size="md"
       type="submit"
-      disabled={loading}
-      className="flex items-center gap-2 rounded-lg bg-[#085E5E] px-4 py-2 text-sm font-medium text-white hover:bg-[#064A4A] disabled:opacity-60 transition-colors"
-    >
-      {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+      disabled={loading} loading={loading} icon={<Check className="h-4 w-4" />}>
       {loading ? 'Saving…' : label}
-    </button>
+    </Button>
   )
 }
 
@@ -144,7 +130,7 @@ function FiscalYearsEditor({
     <div className="flex flex-col gap-3 max-w-xl">
       {/* Chips */}
       {sorted.length === 0 ? (
-        <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+        <p className="text-xs text-warning-fg bg-warning-soft border border-warning-line rounded-md px-3 py-2">
           No fiscal years configured. Users won't be able to create budget plans until at least one year is added.
         </p>
       ) : (
@@ -152,18 +138,18 @@ function FiscalYearsEditor({
           {sorted.map((y) => (
             <span
               key={y}
-              className="inline-flex items-center gap-1.5 rounded-full border border-neutral-200 bg-neutral-50 pl-3 pr-1 py-1 text-xs font-medium text-neutral-700"
+              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-subtle pl-3 pr-1 py-1 text-xs font-medium text-fg-secondary"
             >
               FY {y}
-              <button
+              <Button variant="danger-ghost" size="icon-xs"
                 type="button"
                 onClick={() => onRemove(y)}
-                className="ml-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full text-neutral-400 hover:bg-neutral-200 hover:text-red-600"
+                className="ml-0.5"
                 aria-label={`Remove FY ${y}`}
                 title={`Remove FY ${y}`}
               >
                 <X className="h-3 w-3" />
-              </button>
+              </Button>
             </span>
           ))}
         </div>
@@ -172,27 +158,27 @@ function FiscalYearsEditor({
       {/* Add row */}
       <div className="flex items-start gap-2">
         <div className="flex flex-col gap-1">
-          <input
+          <Input inputSize="sm"
             type="number"
             min={2000} max={2100}
             placeholder="e.g. 2028"
             value={input}
             onChange={(e) => { setInput(e.target.value); setError(null) }}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submit() } }}
-            className="h-9 w-32 rounded-lg border border-neutral-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
+            className="w-32"
           />
-          {error && <p className="text-[11px] text-red-600">{error}</p>}
+          {error && <p className="text-2xs text-danger-fg">{error}</p>}
         </div>
-        <button
+        <Button variant="secondary" size="xs"
           type="button"
           onClick={submit}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 h-9 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+         
         >
           <Plus className="h-3.5 w-3.5" />
           Add Year
-        </button>
+        </Button>
       </div>
-      <p className="text-[11px] text-neutral-400">
+      <p className="text-2xs text-fg-muted">
         Removing a year only hides it from the dropdown — existing budget plans for that year remain accessible from Budget Plans.
       </p>
     </div>
@@ -209,16 +195,16 @@ function CompanyConfigSection() {
 
   useEffect(() => {
     if (!cfg?.budget_admin_config) return
-    // Merge stored partial onto defaults so legacy rows missing the new
-    // available_fiscal_years field still render a sensible editor state.
+    // Merge stored partial onto defaults. The year list is shown as stored:
+    // an empty (or missing) list is the real "no fiscal years" state that
+    // blocks plan creation (BCFG-001, ISS-0420), not a cue to show defaults.
     const stored = cfg.budget_admin_config
     setForm({
       ...DEFAULT_BUDGET_ADMIN_CONFIG,
       ...stored,
-      available_fiscal_years:
-        Array.isArray(stored.available_fiscal_years) && stored.available_fiscal_years.length > 0
-          ? [...stored.available_fiscal_years].sort((a, b) => a - b)
-          : DEFAULT_AVAILABLE_FISCAL_YEARS,
+      available_fiscal_years: Array.isArray(stored.available_fiscal_years)
+        ? [...stored.available_fiscal_years].sort((a, b) => a - b)
+        : [],
     })
   }, [cfg?.budget_admin_config])
 
@@ -264,14 +250,13 @@ function CompanyConfigSection() {
           ? `Budget Config saved. ${moved} over-budget PR(s) already in approval were updated.`
           : 'Budget Config saved.',
       })
-      setTimeout(() => setToast(null), 3500)
     } catch (err: any) {
       setToast({ ok: false, msg: err.message ?? 'Save failed' })
     }
   }
 
   if (isLoading) {
-    return <div className="py-10 text-center text-sm text-neutral-400">Loading…</div>
+    return <div className="py-10 text-center text-sm text-fg-muted">Loading…</div>
   }
 
   return (
@@ -300,33 +285,33 @@ function CompanyConfigSection() {
           {[
             {
               k: 'yellow_threshold_pct' as const, label: 'Warning threshold',
-              badge: 'bg-amber-100 text-amber-700', badgeLabel: 'Yellow',
+              tone: 'warning' as const, badgeLabel: 'Yellow',
               desc: 'Budget row highlighted amber. When budget alert emails are on: a daily digest to the Dept. Manager (Finance Manager if the department has none).',
             },
             {
               k: 'red_threshold_pct' as const, label: 'Over-budget threshold',
-              badge: 'bg-red-100 text-red-700', badgeLabel: 'Red',
+              tone: 'danger' as const, badgeLabel: 'Red',
               desc: 'Budget row highlighted red. When budget alerts are on: within the hour (NC actuals sync hourly), an email + Teams alert (for those who chose Teams) to the Dept. Manager, Finance Manager and GM/OPM.',
             },
-          ].map(({ k, label, badge, badgeLabel, desc }) => (
-            <div key={k} className="flex items-start justify-between gap-4 rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3.5">
+          ].map(({ k, label, tone, badgeLabel, desc }) => (
+            <div key={k} className="flex items-start justify-between gap-4 rounded-xl border border-line bg-surface-subtle px-4 py-3.5">
               <div className="flex-1 min-w-0">
                 <div className="mb-0.5 flex items-center gap-2">
-                  <p className="text-sm font-medium text-neutral-900">{label}</p>
-                  <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', badge)}>{badgeLabel}</span>
+                  <p className="text-sm font-medium text-fg">{label}</p>
+                  <Badge variant={tone}>{badgeLabel}</Badge>
                 </div>
-                <p className="text-xs text-neutral-500">{desc}</p>
+                <p className="text-xs text-fg-muted">{desc}</p>
               </div>
               <div className="shrink-0 flex items-center gap-2">
-                <input
+                <Input inputSize="sm"
                   type="number" min={1} max={200}
                   value={form[k]}
                   onChange={(e) =>
                     set(k, Math.min(200, Math.max(1, Number(e.target.value))))
                   }
-                  className="h-9 w-20 rounded-lg border border-neutral-300 bg-white px-2 text-center text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-primary-600"
+                  className="w-20 text-center font-semibold"
                 />
-                <span className="text-sm text-neutral-500">%</span>
+                <span className="text-sm text-fg-muted">%</span>
               </div>
             </div>
           ))}
@@ -340,7 +325,7 @@ function CompanyConfigSection() {
         description="Determines what happens when a Purchase Request would push a budget account past its annual limit."
       >
         <div className="flex flex-col gap-3 max-w-2xl">
-          <p className="text-xs text-neutral-500">
+          <p className="text-xs text-fg-muted">
             A PR keeps the mode it was submitted under. A change applies to new submissions; PRs already in
             approval only ever get lighter — an over-budget step the new mode no longer requires is skipped
             (e.g. switching to "Allow" passes a PR waiting on the Finance Manager to its next approver). A
@@ -370,18 +355,18 @@ function CompanyConfigSection() {
                 'flex cursor-pointer items-start gap-3 rounded-xl border px-4 py-3.5 transition-colors',
                 form.over_budget_mode === v
                   ? 'border-primary-300 bg-primary-50'
-                  : 'border-neutral-200 bg-white hover:bg-neutral-50',
+                  : 'border-line bg-surface hover:bg-surface-subtle',
               )}
             >
-              <input
-                type="radio"
+              <Radio
+               
                 checked={form.over_budget_mode === v}
                 onChange={() => set('over_budget_mode', v)}
-                className="mt-0.5 accent-primary-600 shrink-0"
+                className="mt-0.5"
               />
               <div>
-                <p className="text-sm font-medium text-neutral-900">{label}</p>
-                <p className="mt-0.5 text-xs text-neutral-500">{desc}</p>
+                <p className="text-sm font-medium text-fg">{label}</p>
+                <p className="mt-0.5 text-xs text-fg-muted">{desc}</p>
               </div>
             </label>
           ))}
@@ -391,7 +376,7 @@ function CompanyConfigSection() {
       {/* Save */}
       <div className="flex items-center gap-3">
         <SaveButton loading={save.isPending} />
-        {toast && <Toast {...toast} />}
+        {toast && <ActionMessage tone={toast.ok ? 'success' : 'error'} onDismiss={() => setToast(null)}>{toast.msg}</ActionMessage>}
       </div>
     </form>
   )
@@ -406,17 +391,17 @@ function DecompositionSettingsSection() {
       title="Factor Decomposition"
       description="Configuration of decomposition factors for Budget Accounts (the matrix axes used when filling monthly breakdowns)."
     >
-      <div className="flex flex-col gap-3 max-w-2xl text-sm text-neutral-700">
+      <div className="flex flex-col gap-3 max-w-2xl text-sm text-fg-secondary">
         <p>
           Each Budget Account may have up to <strong>3 decomposition factors</strong>. Factor order in the
           catalog determines the matrix layout:
         </p>
-        <ul className="ml-5 list-disc text-[13px] text-neutral-600 space-y-0.5">
+        <ul className="ml-5 list-disc text-sm text-fg-secondary space-y-0.5">
           <li><strong>Primary factor</strong> → matrix <em>rows</em></li>
           <li><strong>2nd factor</strong> → matrix <em>columns</em></li>
           <li><strong>3rd factor</strong> → <em>sub-columns</em> within each column</li>
         </ul>
-        <p className="text-[11px] text-neutral-500 leading-snug">
+        <p className="text-2xs text-fg-muted leading-snug">
           The 3-factor cap is a hard limit enforced by budget-api at factor creation. Configure factors
           on the Account Catalog page.
         </p>
@@ -427,7 +412,7 @@ function DecompositionSettingsSection() {
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
-const CC_MANAGE_ROLES = new Set(['system_admin', 'finance_manager', 'ap_clerk'])
+// Who opens the page: lib/budgetConfigAccess (shared with the Finance menu).
 
 // ── 期初 (opening balance) import section ─────────────────────────────────────
 
@@ -542,104 +527,101 @@ function OpeningBalanceSection() {
         {/* Scope selectors */}
         <div className="flex flex-wrap items-end gap-3">
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-medium text-neutral-600">Cost Center</span>
-            <select
+            <span className="text-xs font-medium text-fg-secondary">Cost Center</span>
+            <Select selectSize="sm"
               value={ccId}
               onChange={(e) => { setCcId(e.target.value); setResult(null); setError(null) }}
-              className="h-9 w-64 rounded-lg border border-neutral-300 bg-white px-3 text-sm"
+              className="w-64"
             >
               <option value="">Select a cost center…</option>
               {activeCcs.map((cc) => (
                 <option key={cc.id} value={cc.id}>{cc.code} — {cc.name}</option>
               ))}
-            </select>
+            </Select>
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-medium text-neutral-600">Fiscal Year</span>
-            <select
+            <span className="text-xs font-medium text-fg-secondary">Fiscal Year</span>
+            <Select selectSize="sm"
               value={year}
               onChange={(e) => { setYear(Number(e.target.value)); setResult(null) }}
-              className="h-9 w-32 rounded-lg border border-neutral-300 bg-white px-3 text-sm"
+              className="w-32"
             >
               {years.map((y) => <option key={y} value={y}>FY {y}</option>)}
-            </select>
+            </Select>
           </label>
         </div>
 
         {/* Actions */}
         <div className="flex flex-wrap items-center gap-2">
-          <button
+          <Button variant="secondary" size="xs"
             type="button"
             onClick={downloadTemplate}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 h-9 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+           
           >
             <Download className="h-3.5 w-3.5" />
             Download Template
-          </button>
-          <button
+          </Button>
+          <Button size="xs"
             type="button"
             disabled={!ccId || busy}
-            onClick={() => fileRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#085E5E] px-3 h-9 text-xs font-medium text-white hover:bg-[#064A4A] disabled:opacity-50"
-          >
-            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+            onClick={() => fileRef.current?.click()} loading={busy} icon={<Upload className="h-3.5 w-3.5" />}>
             {busy ? 'Importing…' : 'Import CSV'}
-          </button>
-          <input
+          </Button>
+          <FileInput
             ref={fileRef}
-            type="file"
+           
             accept=".csv,text/csv"
             className="hidden"
             onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f) }}
           />
-          <span className="text-[11px] text-neutral-400">
+          <span className="text-2xs text-fg-muted">
             Columns: Account Code + Jan…Dec. Scoped to the selected cost center + year.
           </span>
         </div>
 
-        {error && <Toast ok={false} msg={error} />}
+        {error && <ActionMessage tone="error" onDismiss={() => setError(null)}>{error}</ActionMessage>}
         {result && (
-          <Toast
-            ok={result.errors.length === 0}
-            msg={
-              `${result.rows_created} created · ${result.rows_updated} updated` +
-              (result.errors.length > 0 ? ` · ${result.errors.length} error(s): ${result.errors.slice(0, 3).join('; ')}` : '')
-            }
-          />
+          // Errors here mean the import was done in part: a warning, not a failure.
+          <ActionMessage tone={result.errors.length === 0 ? 'success' : 'warning'} onDismiss={() => setResult(null)}>
+            {`${result.rows_created} created · ${result.rows_updated} updated` +
+              (result.errors.length > 0 ? ` · ${result.errors.length} error(s): ${result.errors.slice(0, 3).join('; ')}` : '')}
+          </ActionMessage>
         )}
 
         {/* Current opening preview */}
         {ccId && openingItems.length > 0 && (
-          <div className="rounded-lg border border-neutral-200 overflow-hidden">
-            <div className="flex items-center justify-between bg-neutral-50 px-3 py-2 text-xs text-neutral-600">
+          <div className="rounded-lg border border-line overflow-hidden">
+            <div className="flex items-center justify-between bg-surface-subtle px-3 py-2 text-xs text-fg-secondary">
               <span>{openingItems.length} opening row{openingItems.length !== 1 ? 's' : ''} for this scope</span>
-              <span className="font-mono font-medium">Total: {openingTotal.toLocaleString('en-CA', { style: 'currency', currency: 'CAD' })}</span>
+              <span className="font-mono font-medium">Total: {formatAmount(openingTotal, 'CAD')}</span>
             </div>
-            <div className="max-h-56 overflow-y-auto">
-              <table className="w-full text-xs">
-                <thead className="sticky top-0 bg-white">
-                  <tr className="border-b border-neutral-100 text-neutral-500">
-                    <th className="px-3 py-1.5 text-left font-medium">Account</th>
-                    <th className="px-3 py-1.5 text-left font-medium">Month</th>
-                    <th className="px-3 py-1.5 text-right font-medium">Amount</th>
-                  </tr>
-                </thead>
-                <tbody>
+            <TableScroll bare maxHeight="max-h-56">
+              <Table density="compact" fit>
+                <THead>
+                  <Tr>
+                    <Th>Account</Th>
+                    <Th>Month</Th>
+                    <Th align="right">Amount</Th>
+                  </Tr>
+                </THead>
+                <TBody>
                   {openingItems.map((r) => (
-                    <tr key={`${r.account_id}-${r.month}`} className="border-b border-neutral-50">
-                      <td className="px-3 py-1.5">
-                        <span className="font-mono text-neutral-500 mr-1">{r.account_code}</span>
-                        <span className="text-neutral-700">{r.account_name}</span>
-                      </td>
-                      <td className="px-3 py-1.5 text-neutral-600">{OPENING_MONTHS[r.month - 1] ?? r.month}</td>
-                      <td className="px-3 py-1.5 text-right font-mono text-neutral-700">
-                        {Number(r.amount).toLocaleString('en-CA', { style: 'currency', currency: 'CAD' })}
-                      </td>
-                    </tr>
+                    <Tr key={`${r.account_id}-${r.month}`}>
+                      <Td>
+                        <ClampText className="min-w-40" title={`${r.account_code ?? ''} ${r.account_name ?? ''}`.trim()}>
+                          <span className="font-mono text-fg-muted mr-1">{r.account_code}</span>
+                          <span className="text-fg-secondary">{r.account_name}</span>
+                        </ClampText>
+                      </Td>
+                      <Td className="whitespace-nowrap text-fg-secondary">{OPENING_MONTHS[r.month - 1] ?? r.month}</Td>
+                      <Td align="right" className="whitespace-nowrap font-mono text-fg-secondary">
+                        {formatAmount(Number(r.amount), 'CAD')}
+                      </Td>
+                    </Tr>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </TBody>
+              </Table>
+            </TableScroll>
           </div>
         )}
       </div>
@@ -653,7 +635,15 @@ export default function BudgetConfigPage() {
   if (!user) return <Navigate to="/login" replace />
   // Page now hosts Cost Centers management (open to finance roles) plus the
   // existing admin-only sections (gated below at section level).
-  if (!CC_MANAGE_ROLES.has(user.role)) return <Navigate to="/" replace />
+  // Without one of those roles the page says so instead of silently sending the
+  // user elsewhere (ISS-0306); the menu already hides it from them.
+  if (!canOpenBudgetConfig(user.role)) {
+    return (
+      <PortalChromeLayout activeKey="portal:/budget/config" title="Budget Config">
+        <p className="text-sm text-fg-muted">You don't have access to Budget Config.</p>
+      </PortalChromeLayout>
+    )
+  }
   const isAdmin = user.role === 'system_admin'
 
   // Deep-link to Catalog page (Catalog CRUD lives in EPMS frontend).
@@ -683,11 +673,11 @@ export default function BudgetConfigPage() {
               <DecompositionSettingsSection />
 
               {/* Pointer to Catalog CRUD */}
-              <section className="rounded-xl border border-dashed border-neutral-300 bg-white p-5">
+              <section className="rounded-xl border border-dashed border-line-strong bg-surface p-5">
                 <div className="flex items-start justify-between gap-4">
                   <div>
-                    <h2 className="text-sm font-semibold text-neutral-900">Account Catalog (L1 / L2)</h2>
-                    <p className="mt-1 text-xs text-neutral-500 leading-relaxed">
+                    <h2 className="text-sm font-semibold text-fg">Account Catalog (L1 / L2)</h2>
+                    <p className="mt-1 text-xs text-fg-muted leading-relaxed">
                       Adding, editing, importing or exporting L1 categories and Accounts (including factor configuration)
                       is now done in the Account Catalog page. The catalog is shared across all cost centers.
                     </p>
@@ -796,14 +786,14 @@ function CostCentersSection() {
   })
 
   return (
-    <section className="rounded-xl border border-neutral-200 bg-white p-5">
+    <Card as="section" className="p-5">
       <div className="mb-4 flex items-start gap-3">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-600">
           <Layers className="h-4 w-4" />
         </div>
         <div className="flex-1">
-          <h2 className="text-sm font-semibold text-neutral-900">Cost Centers</h2>
-          <p className="mt-0.5 text-xs text-neutral-500 leading-relaxed">
+          <h2 className="text-sm font-semibold text-fg">Cost Centers</h2>
+          <p className="mt-0.5 text-xs text-fg-muted leading-relaxed">
             Cost Centers are sub-units within a Department. Each Cost Center has its own budget table.
             Budget accounts imported via CSV are linked to a Cost Center using its code.
             Managed by System Admin, Finance Manager, and AP Clerk.
@@ -811,37 +801,37 @@ function CostCentersSection() {
         </div>
       </div>
 
-      {error && <div className="mb-3"><Toast ok={false} msg={error} /></div>}
+      {error && <div className="mb-3"><ActionMessage tone="error" onDismiss={() => setError('')}>{error}</ActionMessage></div>}
 
       <div className="mb-3 flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-2 flex-1 flex-wrap">
           <div className="relative min-w-48">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
-            <input
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
+            <Input
               placeholder="Search cost centers…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="h-10 w-full rounded-lg border border-neutral-300 bg-white pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#085E5E]"
+              className="w-full pl-9 pr-3"
             />
           </div>
-          <select
+          <Select
             value={filterDeptId}
             onChange={(e) => setFilterDeptId(e.target.value)}
-            className="h-10 rounded-lg border border-neutral-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#085E5E]"
+           
           >
             <option value="">All Departments</option>
             {departments.filter((d) => d.is_active).map((d) => (
               <option key={d.id} value={d.id}>{d.name}</option>
             ))}
-          </select>
+          </Select>
         </div>
-        <button
+        <Button size="md"
           onClick={() => { setError(''); setMode('add') }}
           disabled={mode !== 'none'}
-          className="flex items-center gap-1.5 rounded-lg bg-[#085E5E] px-3 py-2 text-sm font-medium text-white hover:bg-[#064A4A] disabled:opacity-50"
+         
         >
           <Plus className="h-4 w-4" />Add Cost Center
-        </button>
+        </Button>
       </div>
 
       {mode === 'add' && (
@@ -870,66 +860,68 @@ function CostCentersSection() {
         />
       )}
 
-      <div className="rounded-lg border border-neutral-200 overflow-hidden">
+      <div className="rounded-lg border border-line overflow-hidden">
         {isLoading ? (
-          <div className="py-10 text-center text-sm text-neutral-400">Loading cost centers…</div>
+          <div className="py-10 text-center text-sm text-fg-muted">Loading cost centers…</div>
         ) : !filtered.length ? (
-          <div className="py-10 text-center text-sm text-neutral-400">No cost centers found.</div>
+          <div className="py-10 text-center text-sm text-fg-muted">No cost centers found.</div>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-neutral-200 bg-neutral-50">
-                <SortTh label="Cost Center" sortKey="name" sort={ccSort.sort} onSort={ccSort.onSort} className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-neutral-500" />
-                <SortTh label="Code" sortKey="code" sort={ccSort.sort} onSort={ccSort.onSort} className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-neutral-500" />
-                <SortTh label="Department" sortKey="department" sort={ccSort.sort} onSort={ccSort.onSort} className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-neutral-500" />
-                <SortTh label="Status" sortKey="status" sort={ccSort.sort} onSort={ccSort.onSort} className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-neutral-500 w-24" />
-                <th className="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-neutral-500 w-24" />
-              </tr>
-            </thead>
-            <tbody>
+          <TableScroll scroll="x" bare>
+          <Table density="compact" fit>
+            <THead>
+              <Tr>
+                <SortTh label="Cost Center" sortKey="name" sort={ccSort.sort} onSort={ccSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+                <SortTh label="Code" sortKey="code" sort={ccSort.sort} onSort={ccSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+                <SortTh label="Department" sortKey="department" sort={ccSort.sort} onSort={ccSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted" />
+                <SortTh label="Status" sortKey="status" sort={ccSort.sort} onSort={ccSort.onSort} className="py-2.5 text-left text-2xs font-semibold text-fg-muted w-24" />
+                <Th pin="end" className="w-24" />
+              </Tr>
+            </THead>
+            <TBody>
               {ccSort.rows.map((cc, i) => {
                 const dept = deptMap[cc.department_id]
                 return (
-                  <tr key={cc.id} className={cn('border-b border-neutral-100 last:border-b-0', i % 2 === 1 ? 'bg-neutral-50' : 'bg-white')}>
-                    <td className="px-4 py-2.5 font-medium text-neutral-800">
+                  <Tr key={cc.id} className={cn('border-b border-line-subtle last:border-b-0', i % 2 === 1 ? 'bg-surface-subtle' : 'bg-surface')}>
+                    <Td className="font-medium text-fg">
                       <div className="flex items-center gap-2.5">
                         <Building2 className="h-4 w-4 text-primary-600 shrink-0" />
-                        {cc.name}
+                        <ClampText className="min-w-40">{cc.name}</ClampText>
                       </div>
-                    </td>
-                    <td className="px-4 py-2.5"><span className="inline-flex items-center rounded-md bg-neutral-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-neutral-700">{cc.code}</span></td>
-                    <td className="px-4 py-2.5 text-xs text-neutral-600">{dept ? dept.name : cc.department_name || <span className="text-neutral-300">—</span>}</td>
-                    <td className="px-4 py-2.5">
-                      <span className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium', cc.is_active ? 'bg-green-50 text-green-700' : 'bg-neutral-100 text-neutral-500')}>
+                    </Td>
+                    <Td className="whitespace-nowrap"><Badge size="sm" className="font-mono">{cc.code}</Badge></Td>
+                    <Td className="text-xs text-fg-secondary">{dept ? <ClampText className="min-w-32">{dept.name}</ClampText> : cc.department_name ? <ClampText className="min-w-32">{cc.department_name}</ClampText> : <span className="text-fg-faint">—</span>}</Td>
+                    <Td>
+                      <Badge size="sm" variant={cc.is_active ? 'success' : 'neutral'}>
                         {cc.is_active ? 'Active' : 'Inactive'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <div className="flex items-center justify-end gap-1">
+                      </Badge>
+                    </Td>
+                    <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
+                      <TableActions align="end" className="gap-1">
                         {deleteConfirm === cc.id ? (
                           <>
-                            <button onClick={() => { deleteMut.mutate(cc.id); setDeleteConfirm(null) }} className="flex h-7 w-7 items-center justify-center rounded text-red-600 hover:bg-red-50"><Check className="h-3.5 w-3.5" /></button>
-                            <button onClick={() => setDeleteConfirm(null)} className="flex h-7 w-7 items-center justify-center rounded text-neutral-400 hover:bg-neutral-100"><X className="h-3.5 w-3.5" /></button>
+                            <Button aria-label="Confirm delete" variant="subtle" size="icon-xs" onClick={() => { deleteMut.mutate(cc.id); setDeleteConfirm(null) }} className="text-danger-fg hover:bg-danger-soft"><Check className="h-3.5 w-3.5" /></Button>
+                            <Button aria-label="Cancel delete" variant="subtle" size="icon-xs" onClick={() => setDeleteConfirm(null)}><X className="h-3.5 w-3.5" /></Button>
                           </>
                         ) : (
                           <>
-                            <button onClick={() => { setError(''); setMode({ edit: cc.id }); setDeleteConfirm(null) }} className="flex h-7 w-7 items-center justify-center rounded text-neutral-400 hover:bg-primary-50 hover:text-primary-600"><Pencil className="h-3.5 w-3.5" /></button>
-                            <button onClick={() => { setDeleteConfirm(cc.id); setMode('none') }} className="flex h-7 w-7 items-center justify-center rounded text-neutral-400 hover:bg-red-50 hover:text-red-500"><Trash2 className="h-3.5 w-3.5" /></button>
+                            <Button aria-label="Edit" variant="subtle" size="icon-xs" onClick={() => { setError(''); setMode({ edit: cc.id }); setDeleteConfirm(null) }}><Pencil className="h-3.5 w-3.5" /></Button>
+                            <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" onClick={() => { setDeleteConfirm(cc.id); setMode('none') }}><Trash2 className="h-3.5 w-3.5" /></Button>
                           </>
                         )}
-                      </div>
-                    </td>
-                  </tr>
+                      </TableActions>
+                    </Td>
+                  </Tr>
                 )
               })}
-            </tbody>
-          </table>
+            </TBody>
+          </Table>
+          </TableScroll>
         )}
-        <div className="border-t border-neutral-200 bg-neutral-50 px-4 py-2 text-[11px] text-neutral-500">
+        <div className="border-t border-line bg-surface-subtle px-4 py-2 text-2xs text-fg-muted">
           {filtered.length} of {ccs.length} cost center{ccs.length !== 1 ? 's' : ''}
         </div>
       </div>
-    </section>
+    </Card>
   )
 }
 
@@ -956,56 +948,51 @@ function CcForm({
     setErrors(e)
     return Object.keys(e).length === 0
   }
-  const fldCls = (err?: string) =>
-    cn(
-      'h-10 w-full rounded-md border bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#085E5E]',
-      err ? 'border-red-500' : 'border-neutral-300',
-    )
 
   return (
     <div className="mb-4 rounded-lg border border-primary-200 bg-primary-50 p-4">
       <div className="mb-3 flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-neutral-900">{title}</h3>
-        <button onClick={onCancel} className="text-neutral-400 hover:text-neutral-600"><X className="h-4 w-4" /></button>
+        <h3 className="text-sm font-semibold text-fg">{title}</h3>
+        <Button aria-label="Close" variant="subtle" size="icon-xs" onClick={onCancel}><X className="h-4 w-4" /></Button>
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium text-neutral-700">Code <span className="text-red-600">*</span></label>
-          <input value={form.code} onChange={(e) => set('code', e.target.value)} placeholder="e.g. CC-MKT-03" className={fldCls(errors.code)} />
-          {errors.code && <p className="text-xs text-red-600">{errors.code}</p>}
+          <label className="text-xs font-medium text-fg-secondary">Code <span className="text-danger-fg">*</span></label>
+          <Input value={form.code} onChange={(e) => set('code', e.target.value)} placeholder="e.g. CC-MKT-03" error={!!errors.code} />
+          {errors.code && <p className="text-xs text-danger-fg">{errors.code}</p>}
         </div>
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium text-neutral-700">Name <span className="text-red-600">*</span></label>
-          <input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Brand & Campaigns" className={fldCls(errors.name)} />
-          {errors.name && <p className="text-xs text-red-600">{errors.name}</p>}
+          <label className="text-xs font-medium text-fg-secondary">Name <span className="text-danger-fg">*</span></label>
+          <Input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Brand & Campaigns" error={!!errors.name} />
+          {errors.name && <p className="text-xs text-danger-fg">{errors.name}</p>}
         </div>
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium text-neutral-700">Department <span className="text-red-600">*</span></label>
-          <select value={form.department_id} onChange={(e) => set('department_id', e.target.value)} className={fldCls(errors.department_id)}>
+          <label className="text-xs font-medium text-fg-secondary">Department <span className="text-danger-fg">*</span></label>
+          <Select value={form.department_id} onChange={(e) => set('department_id', e.target.value)} className="w-full" error={!!errors.department_id}>
             <option value="">Select department…</option>
             {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </select>
-          {errors.department_id && <p className="text-xs text-red-600">{errors.department_id}</p>}
+          </Select>
+          {errors.department_id && <p className="text-xs text-danger-fg">{errors.department_id}</p>}
         </div>
         <div className="mt-5 flex items-center gap-2">
-          <input
-            type="checkbox"
+          <Checkbox
+           
             id="cc-active"
             checked={form.is_active}
             onChange={(e) => set('is_active', e.target.checked)}
-            className="h-4 w-4 rounded border-neutral-300"
+           
           />
-          <label htmlFor="cc-active" className="text-sm text-neutral-700">Active</label>
+          <label htmlFor="cc-active" className="text-sm text-fg-secondary">Active</label>
         </div>
       </div>
       <div className="mt-3 flex justify-end gap-2">
-        <button onClick={onCancel} className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700 hover:bg-neutral-50">Cancel</button>
-        <button
+        <Button variant="secondary" size="sm" onClick={onCancel}>Cancel</Button>
+        <Button size="sm"
           onClick={() => { if (validate()) onSave({ ...form, code: form.code.trim().toUpperCase() }) }}
-          className="flex items-center gap-1.5 rounded-lg bg-[#085E5E] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#064A4A]"
+         
         >
           <Check className="h-3.5 w-3.5" />Save
-        </button>
+        </Button>
       </div>
     </div>
   )

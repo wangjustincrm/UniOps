@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { DropdownPortal, useAnchorRect } from '@/components/ui/DropdownPortal'
 import { userService, type ApiUserBrief } from '@/services/users'
 
+import { Input, Button, MenuItem, usePickerKeys } from '@uniops/shell'
 /**
  * Type-to-search picker for a person, replacing a bare `<select>` of the whole
  * directory.
@@ -46,7 +47,7 @@ export function UserCombobox(props: {
 
   // `enabled: open` — the directory is not fetched until the field is actually
   // used, so a form with this on it costs nothing to render.
-  const { data } = useQuery({
+  const { data, isFetching } = useQuery({
     queryKey: ['users', 'directory', query],
     queryFn: () => userService.directory({ search: query || undefined }),
     enabled: open,
@@ -61,11 +62,21 @@ export function UserCombobox(props: {
   const selected =
     knownUsers?.find((u) => u.id === value) ?? results.find((u) => u.id === value) ?? null
 
+  // Enter picks the highlighted person, arrows move it (ISS-0336).
+  const pick = (u: ApiUserBrief) => { onChange(u.id); setOpen(false); setQuery('') }
+  const keys = usePickerKeys(results, pick, {
+    open: open && !selected && !isFetching,
+    // Nothing typed yet: Enter picks nobody (it used to take the first person).
+    arrowsFirst: !query.trim(),
+    onOpen: () => { setOpen(true); if (selected) setQuery('') },
+    onClose: () => setOpen(false),
+  })
+
   return (
     <div ref={anchorRef} className="flex flex-col gap-1.5">
       <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
-        <input
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
+        <Input
           id={inputId}
           type="text"
           autoComplete="off"
@@ -76,36 +87,38 @@ export function UserCombobox(props: {
           value={selected ? selected.full_name : query}
           onFocus={() => { setOpen(true); if (selected) setQuery('') }}
           onChange={(e) => { setQuery(e.target.value); onChange(''); setOpen(true) }}
-          className={`h-10 w-full rounded-md border bg-white pl-9 pr-9 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600 disabled:bg-neutral-100 disabled:text-neutral-400 ${
-            invalid ? 'border-danger-400' : 'border-neutral-300'
-          }`}
+          onKeyDown={keys.onKeyDown}
+          onClick={keys.onClick}
+          error={invalid}
+          className="pl-9 pr-9"
         />
         {value !== '' && !disabled && (
-          <button
+          <Button variant="subtle" size="icon-xs"
             type="button"
             aria-label="Clear selection"
             onClick={() => { onChange(''); setQuery(''); setOpen(false) }}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600"
+            className="absolute right-1.5 top-1/2 -translate-y-1/2"
           >
             <X className="h-3.5 w-3.5" />
-          </button>
+          </Button>
         )}
       </div>
       {open && !selected && rect && (
-        <DropdownPortal anchorRect={rect} onClose={() => setOpen(false)}>
-          {results.map((u) => (
-            <button
+        <DropdownPortal panelRef={keys.listRef} anchorRect={rect} onClose={() => setOpen(false)}>
+          {results.map((u, i) => (
+            <MenuItem
               key={u.id}
+              active={i === keys.active}
               type="button"
-              className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-primary-50"
-              onClick={() => { onChange(u.id); setOpen(false); setQuery('') }}
+              className="justify-between"
+              onClick={() => pick(u)}
             >
               <span>{u.full_name}</span>
-              {u.department_name && <span className="text-xs text-neutral-400">{u.department_name}</span>}
-            </button>
+              {u.department_name && <span className="text-xs text-fg-muted">{u.department_name}</span>}
+            </MenuItem>
           ))}
           {results.length === 0 && (
-            <p className="px-3 py-2 text-sm text-neutral-400">No people found</p>
+            <p className="px-3 py-2 text-sm text-fg-muted">No people found</p>
           )}
         </DropdownPortal>
       )}

@@ -2,6 +2,7 @@ import { Plus, Trash2 } from 'lucide-react'
 import { formatAmount, formatDate, formatUnitPrice } from '@/lib/utils'
 import { lineTotalOf } from '@/lib/importedPoEdit'
 
+import { Input, TBody, THead, Table, Td, Th, Tr, Button, Badge } from '@uniops/shell'
 /** One line of an NC-imported PO as the buyer-detail form sees it.
  *
  *  Two kinds share this table. On an NC-sourced line everything except
@@ -35,11 +36,6 @@ interface ImportedPoLineItemsProps {
   /** Locked because an invoice already points at this PO. */
   locked?: boolean
 }
-
-const CELL_INPUT =
-  'h-8 w-full rounded border border-neutral-300 bg-white px-2 text-sm ' +
-  'focus:outline-none focus:ring-1 focus:ring-primary-600 ' +
-  'disabled:bg-neutral-50 disabled:text-neutral-400'
 
 let addedSeq = 0
 
@@ -76,30 +72,30 @@ export function ImportedPoLineItems({
 
   return (
     <div className="space-y-2">
-      <div className="overflow-x-auto rounded-lg border border-neutral-200">
-        <table className="w-full min-w-[980px] text-sm">
-          <thead>
-            <tr className="border-b border-neutral-200 bg-neutral-50 text-left text-xs text-neutral-500">
-              <th className="w-10 px-3 py-2 font-medium">#</th>
-              <th className="px-3 py-2 font-medium">Description</th>
-              <th className="w-32 px-3 py-2 font-medium">Material ID</th>
-              <th className="w-24 px-3 py-2 text-right font-medium">Qty</th>
-              <th className="w-20 px-3 py-2 font-medium">Unit</th>
-              <th className="w-28 px-3 py-2 text-right font-medium">Unit Price</th>
-              <th className="w-28 px-3 py-2 text-right font-medium">Line Total</th>
-              <th className="w-28 px-3 py-2 font-medium">Delivery Date</th>
-              <th className="w-40 px-3 py-2 font-medium">Supplier Item ID</th>
-              <th className="w-32 px-3 py-2 font-medium">Sample (g or ea)</th>
-              <th className="w-10 px-3 py-2" />
-            </tr>
-          </thead>
-          <tbody>
+      <div className="overflow-x-auto rounded-lg border border-line">
+        <Table density="compact" className="min-w-[980px]">
+          <THead>
+            <Tr>
+              <Th className="w-10">#</Th>
+              <Th>Description</Th>
+              <Th className="w-32">Material ID</Th>
+              <Th align="right" className="w-24 ">Qty</Th>
+              <Th className="w-20">Unit</Th>
+              <Th align="right" className="w-28 ">Unit Price</Th>
+              <Th align="right" className="w-28 ">Line Total</Th>
+              <Th className="w-28">Delivery Date</Th>
+              <Th className="w-40">Supplier Item ID</Th>
+              <Th className="w-32">Sample (g or ea)</Th>
+              <Th className="w-10" />
+            </Tr>
+          </THead>
+          <TBody>
             {items.map((item, i) => (
-              <tr key={item.id} className="border-b border-neutral-100 last:border-0">
-                <td className="px-3 py-2 text-neutral-400">{i + 1}</td>
-                <td className="px-3 py-2 text-neutral-900">
+              <Tr key={item.id}>
+                <Td className="text-fg-muted">{i + 1}</Td>
+                <Td className="text-fg">
                   {item.ncSourced ? item.description : (
-                    <input
+                    <Input
                       type="text"
                       value={item.description}
                       onChange={(e) => update(i, { description: e.target.value })}
@@ -107,117 +103,117 @@ export function ImportedPoLineItems({
                       aria-label={`Description for added line ${i + 1}`}
                       maxLength={500}
                       disabled={locked}
-                      className={CELL_INPUT}
+                      inputSize="sm"
                     />
                   )}
-                </td>
-                <td className="px-3 py-2 font-mono text-xs text-neutral-500">
+                </Td>
+                <Td className="font-mono text-xs text-fg-muted">
                   {item.ncSourced ? (item.materialId || '—') : (
                     // A buyer-added line has no material code by design — that
                     // is what keeps a one-off charge out of MRP's supply.
-                    <span className="rounded bg-neutral-100 px-1.5 py-0.5 font-sans text-[11px] text-neutral-600">
+                    <Badge size="sm" className="font-sans">
                       Added
-                    </span>
+                    </Badge>
                   )}
-                </td>
-                <td className="px-3 py-2 text-right font-mono text-neutral-700">
+                </Td>
+                <Td align="right" className="font-mono text-fg-secondary">
                   {item.ncSourced ? item.qty : (
-                    <input
+                    <Input
                       type="number" step="any" min="0"
                       value={item.qty}
                       onChange={(e) => update(i, { qty: Number(e.target.value) })}
                       aria-label={`Quantity for added line ${i + 1}`}
                       disabled={locked}
-                      className={`${CELL_INPUT} text-right font-mono`}
+                      inputSize="sm" className="text-right font-mono"
                     />
                   )}
-                </td>
-                <td className="px-3 py-2 text-neutral-700">
+                </Td>
+                <Td className="text-fg-secondary">
                   {item.ncSourced ? item.unit : (
-                    <input
+                    <Input
                       type="text"
                       value={item.unit}
                       onChange={(e) => update(i, { unit: e.target.value })}
                       aria-label={`Unit for added line ${i + 1}`}
                       maxLength={30}
                       disabled={locked}
-                      className={CELL_INPUT}
+                      inputSize="sm"
                     />
                   )}
-                </td>
-                <td className="px-3 py-2 text-right font-mono text-neutral-700">
+                </Td>
+                <Td align="right" className="font-mono text-fg-secondary">
                   {item.ncSourced ? formatUnitPrice(item.unitPrice, currency) : (
-                    <input
+                    <Input
                       type="number" step="any"
                       value={item.unitPrice}
                       onChange={(e) => update(i, { unitPrice: Number(e.target.value) })}
                       aria-label={`Unit price for added line ${i + 1}`}
                       disabled={locked}
-                      className={`${CELL_INPUT} text-right font-mono`}
+                      inputSize="sm" className="text-right font-mono"
                     />
                   )}
-                </td>
-                <td className="px-3 py-2 text-right font-mono text-neutral-900">
+                </Td>
+                <Td align="right" className="font-mono text-fg">
                   {formatAmount(
                     item.ncSourced ? item.lineTotal : lineTotalOf(item),
                     currency,
                   )}
-                </td>
-                <td className="px-3 py-2 text-neutral-500">
+                </Td>
+                <Td className="text-fg-muted">
                   {item.plannedArrivalDate ? formatDate(item.plannedArrivalDate) : '—'}
-                </td>
-                <td className="px-3 py-2">
-                  <input
+                </Td>
+                <Td>
+                  <Input
                     type="text"
                     value={item.supplierItemId}
                     onChange={(e) => update(i, { supplierItemId: e.target.value })}
                     placeholder="SKU / catalog #"
                     aria-label={`Supplier item ID for line ${i + 1}`}
                     maxLength={100}
-                    className={`${CELL_INPUT} font-mono`}
+                    inputSize="sm" className="font-mono"
                   />
-                </td>
-                <td className="px-3 py-2">
-                  <input
+                </Td>
+                <Td>
+                  <Input
                     type="text"
                     value={item.sample}
                     onChange={(e) => update(i, { sample: e.target.value })}
                     placeholder="e.g. 500 g"
                     aria-label={`Sample requirement for line ${i + 1}`}
                     maxLength={100}
-                    className={CELL_INPUT}
+                    inputSize="sm"
                   />
-                </td>
-                <td className="px-3 py-2 text-right">
+                </Td>
+                <Td align="right">
                   {!item.ncSourced && editable && (
-                    <button
+                    <Button variant="danger-ghost" size="icon-xs"
                       type="button"
                       onClick={() => removeRow(i)}
                       aria-label={`Remove added line ${i + 1}`}
-                      className="text-neutral-400 hover:text-danger-600"
+                     
                     >
                       <Trash2 className="h-4 w-4" />
-                    </button>
+                    </Button>
                   )}
-                </td>
-              </tr>
+                </Td>
+              </Tr>
             ))}
-          </tbody>
-        </table>
+          </TBody>
+        </Table>
       </div>
 
       {editable && (
-        <button
+        <Button variant="link"
           type="button"
           onClick={addRow}
-          className="inline-flex items-center gap-1 text-sm text-primary-600 hover:text-primary-700"
+          className="text-sm"
         >
           <Plus className="h-4 w-4" />
           Add Row
-        </button>
+        </Button>
       )}
       {canAddLines && locked && (
-        <p className="text-xs text-neutral-500">
+        <p className="text-xs text-fg-muted">
           Added lines are locked — an invoice has been raised against this PO.
         </p>
       )}

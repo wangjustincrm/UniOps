@@ -10,13 +10,13 @@
 import { useParams } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import {
-  ArrowLeft, AlertCircle, CheckCircle2, ShieldCheck, HardHat, Loader2,
-} from 'lucide-react'
+  ArrowLeft, AlertCircle, CheckCircle2, ShieldCheck, HardHat, } from 'lucide-react'
 import {
   isComplianceFresh, useConfirmPpe, useConfirmTraining, useVisitor,
 } from '@/services/api'
 import { formatDateTime } from '@/lib/utils'
 
+import { Button, DetailBackButton, DetailHeader } from '@uniops/shell'
 export default function VisitorCompliancePage() {
   const { visitorId } = useParams<{ visitorId: string }>()
   const { data: visitor, isLoading, error } = useVisitor(visitorId)
@@ -24,15 +24,15 @@ export default function VisitorCompliancePage() {
   const confirmTraining = useConfirmTraining(visitorId ?? '')
   const confirmPpe      = useConfirmPpe(visitorId ?? '')
 
-  if (isLoading) return <p className="text-sm text-neutral-400">Loading…</p>
+  if (isLoading) return <p className="text-sm text-fg-muted">Loading…</p>
   if (error || !visitor) {
     return (
-      <div className="rounded-md border border-red-200 bg-danger-50 p-4 text-sm text-danger-600">
+      <div className="rounded-md border border-danger-line bg-danger-soft p-4 text-sm text-danger-fg">
         <p className="flex items-center gap-2 font-medium">
           <AlertCircle className="h-4 w-4" />
           {error?.message ?? 'Visitor not found'}
         </p>
-        <BackLink to="/tasks" className="mt-2 inline-flex items-center gap-1 text-xs text-danger-600 hover:underline">
+        <BackLink to="/tasks" className="mt-2 inline-flex items-center gap-1 text-xs text-danger-fg hover:underline">
           <ArrowLeft className="h-3 w-3" />
           Back to task inbox
         </BackLink>
@@ -45,15 +45,11 @@ export default function VisitorCompliancePage() {
 
   return (
     <div className="max-w-3xl">
-      <BackLink to="/tasks" className="inline-flex items-center gap-1 text-xs text-neutral-500 hover:text-neutral-700">
-        <ArrowLeft className="h-3 w-3" />
-        Back to task inbox
-      </BackLink>
-
-      <h1 className="mt-2 text-2xl font-bold text-neutral-900">
-        {visitor.first_name} {visitor.last_name}
-      </h1>
-      <p className="mt-0.5 text-sm text-neutral-500">{visitor.company_name}</p>
+      <DetailHeader
+        back={<BackLink to="/tasks"><DetailBackButton>Back to task inbox</DetailBackButton></BackLink>}
+        title={<>{visitor.first_name} {visitor.last_name}</>}
+        subtitle={visitor.company_name}
+      />
 
       <div className="mt-6 space-y-4">
         <ComplianceCard
@@ -79,7 +75,7 @@ export default function VisitorCompliancePage() {
         />
       </div>
 
-      <p className="mt-6 text-xs text-neutral-400">
+      <p className="mt-6 text-xs text-fg-muted">
         Confirmations are valid for 12 months. Returning visitors within
         the window don't need to be re-confirmed at every visit.
       </p>
@@ -102,48 +98,46 @@ function ComplianceCard({
   return (
     <div className={
       'rounded-lg border p-4 ' +
-      (fresh ? 'border-emerald-200 bg-success-50/40' : 'border-amber-200 bg-amber-50/40')
+      (fresh ? 'border-success-line bg-success-50/40' : 'border-warning-line bg-warning-soft/40')
     }>
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="flex items-center gap-1.5 text-sm font-semibold text-neutral-900">
+          <p className="flex items-center gap-1.5 text-sm font-semibold text-fg">
             {icon}
             {title}
           </p>
-          <p className="mt-0.5 text-xs text-neutral-500">Confirms: {who}</p>
+          <p className="mt-0.5 text-xs text-fg-muted">Confirms: {who}</p>
 
           {fresh && confirmedAt && (
-            <p className="mt-2 flex items-center gap-1 text-xs text-success-600">
+            <p className="mt-2 flex items-center gap-1 text-xs text-success-fg">
               <CheckCircle2 className="h-3.5 w-3.5" />
               Confirmed {formatDateTime(confirmedAt)} (valid for 12 months)
             </p>
           )}
           {!fresh && confirmedAt && (
-            <p className="mt-2 text-xs text-amber-700">
+            <p className="mt-2 text-xs text-warning-fg">
               Last confirmed {formatDateTime(confirmedAt)} — outside the 12-month window. Re-confirm to clear the gate.
             </p>
           )}
           {!fresh && !confirmedAt && (
-            <p className="mt-2 text-xs text-amber-700">No confirmation on file yet.</p>
+            <p className="mt-2 text-xs text-warning-fg">No confirmation on file yet.</p>
           )}
         </div>
 
-        <button
+        <Button size="sm"
           type="button"
           onClick={onConfirm}
           disabled={isPending || fresh}
           title={fresh ? 'Already fresh — no action needed' : undefined}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-primary-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50"
+          className="shrink-0"
+          loading={isPending} icon={<CheckCircle2 className="h-4 w-4" />}
         >
-          {isPending
-            ? <Loader2 className="h-4 w-4 animate-spin" />
-            : <CheckCircle2 className="h-4 w-4" />}
           {fresh ? 'Confirmed' : 'Confirm now'}
-        </button>
+        </Button>
       </div>
 
       {error && (
-        <p className="mt-2 flex items-center gap-1 text-xs text-danger-600">
+        <p className="mt-2 flex items-center gap-1 text-xs text-danger-fg">
           <AlertCircle className="h-3 w-3" />
           {error.message}
         </p>

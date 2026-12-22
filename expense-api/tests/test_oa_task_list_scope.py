@@ -161,11 +161,12 @@ async def test_the_assigned_manager_does_see_it(test_engine):
 
 
 async def test_a_role_pool_task_still_reaches_every_holder(test_engine):
-    """Broadcast tasks (assigned_user_id NULL) stay visible by role."""
+    """Broadcast tasks (assigned_user_id NULL) stay visible by role. (Finance BP
+    counts only as an additional role: test_finance_bp_primary_only.)"""
     claim = await _claim(test_engine)
-    await _task(claim, role="finance_bp")
+    await _task(claim, role="finance_manager")
 
-    assert str(claim) in _ids(await _inbox("finance_bp", str(uuid.uuid4())))
+    assert str(claim) in _ids(await _inbox("finance_manager", str(uuid.uuid4())))
 
 
 async def test_a_completed_task_drops_out_of_the_inbox(test_engine):

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Plus, AlertCircle } from 'lucide-react'
-import { Pagination, SortTh, useSort, sortParams } from '@uniops/shell'
+import { Pagination, SortTh, useSort, sortParams, TBody, THead, Table, Td, Tr, Card, buttonVariants, ClampText, TableScroll } from '@uniops/shell'
 import { useVisits, type Visit } from '@/services/api'
 import { StatusBadge, AccessAreaBadge, OverdueBadge, isVisitOverdue } from '@/components/StatusBadge'
 import { displayTimeZone, formatDate, formatDateTime, localToday } from '@/lib/utils'
@@ -36,75 +36,77 @@ export default function VisitListPage({ scope }: { scope: 'today' | 'all' }) {
     <div>
       <div className="flex items-start justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">{title}</h1>
-          <p className="mt-1 text-sm text-neutral-500">{subtitle}</p>
+          <h1 className="text-2xl font-semibold text-fg">{title}</h1>
+          <p className="mt-1 text-sm text-fg-muted">{subtitle}</p>
         </div>
-        <Link
-          to="/new"
-          className="inline-flex items-center gap-1.5 rounded-md bg-primary-600 px-3 py-2 text-sm font-medium text-white hover:bg-primary-700"
-        >
-          <Plus className="h-4 w-4" />
+        {/* Shared primary-button look (filled accent, ISS-0302). */}
+        <Link to="/new" className={buttonVariants()}>
+          <Plus aria-hidden className="h-4 w-4" />
           New Visit
         </Link>
       </div>
 
       {error && (
-        <div className="mt-4 flex items-center gap-2 rounded-md border border-red-200 bg-danger-50 px-3 py-2 text-sm text-danger-600">
+        <div className="mt-4 flex items-center gap-2 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
           <AlertCircle className="h-4 w-4" />
           {error.message}
         </div>
       )}
 
-      <div className="mt-6 overflow-hidden rounded-lg border border-neutral-200 bg-white">
-        <table className="min-w-full divide-y divide-neutral-200">
-          <thead className="bg-neutral-50 text-left text-xs font-semibold uppercase tracking-wider text-neutral-500">
-            <tr>
-              <SortTh label="Visitor" sortKey="visitor" sort={sort} onSort={onSort} className="px-4 py-2.5" />
-              <SortTh label="Company" sortKey="company" sort={sort} onSort={onSort} className="px-4 py-2.5 hidden md:table-cell" />
-              <SortTh label="Planned Arrival" sortKey="planned_arrival" sort={sort} onSort={onSort} className="px-4 py-2.5 hidden md:table-cell" />
-              <SortTh label="Area" sortKey="access_area" sort={sort} onSort={onSort} className="px-4 py-2.5" />
-              <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="px-4 py-2.5" />
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-neutral-100 bg-white text-sm">
+      <Card inset className="mt-6 overflow-hidden">
+        <TableScroll scroll="x" bare>
+        <Table density="compact" fit className="min-w-full divide-y divide-line">
+          <THead>
+            <Tr>
+              <SortTh label="Visitor" sortKey="visitor" sort={sort} onSort={onSort} className="py-2.5" />
+              <SortTh label="Company" sortKey="company" sort={sort} onSort={onSort} className="py-2.5 hidden md:table-cell" />
+              <SortTh label="Planned Arrival" sortKey="planned_arrival" sort={sort} onSort={onSort} className="py-2.5 hidden md:table-cell" />
+              <SortTh label="Area" sortKey="access_area" sort={sort} onSort={onSort} className="py-2.5" />
+              <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="py-2.5" />
+            </Tr>
+          </THead>
+          <TBody className="text-sm">
             {isLoading && (
-              <tr><td colSpan={5} className="px-4 py-6 text-center text-neutral-400">Loading…</td></tr>
+              <Tr><Td align="center" colSpan={5} className="text-fg-muted">Loading…</Td></Tr>
             )}
             {!isLoading && items.length === 0 && (
-              <tr>
-                <td colSpan={5} className="px-4 py-12 text-center text-neutral-400">
+              <Tr>
+                <Td align="center" colSpan={5} className="text-fg-muted">
                   No visits {scope === 'today' ? 'today' : 'on record'} yet.
-                </td>
-              </tr>
+                </Td>
+              </Tr>
             )}
             {items.map((v: Visit) => (
-              <tr key={v.id} className="hover:bg-primary-50/30">
-                <td className="px-4 py-2.5">
+              <Tr key={v.id} className="hover:bg-primary-50/30">
+                <Td>
                   <Link to={`/${v.id}`} className="text-primary-700 hover:underline">
-                    {v.visitor
-                      ? `${v.visitor.first_name} ${v.visitor.last_name}`
-                      : `Visit #${v.id.slice(0, 8)}`}
+                    <ClampText>
+                      {v.visitor
+                        ? `${v.visitor.first_name} ${v.visitor.last_name}`
+                        : `Visit #${v.id.slice(0, 8)}`}
+                    </ClampText>
                   </Link>
-                </td>
-                <td className="px-4 py-2.5 hidden md:table-cell text-neutral-600">
-                  {v.visitor?.company_name ?? '—'}
-                </td>
-                <td className="px-4 py-2.5 hidden md:table-cell text-neutral-600">
+                </Td>
+                <Td className="hidden md:table-cell text-fg-secondary">
+                  <ClampText>{v.visitor?.company_name ?? '—'}</ClampText>
+                </Td>
+                <Td className="hidden md:table-cell text-fg-secondary whitespace-nowrap">
                   {formatDateTime(v.planned_arrival)}
-                </td>
-                <td className="px-4 py-2.5">
+                </Td>
+                <Td>
                   <AccessAreaBadge area={v.access_area} />
-                </td>
-                <td className="px-4 py-2.5">
+                </Td>
+                <Td>
                   <span className="inline-flex items-center gap-1.5">
                     <StatusBadge status={v.status} />
                     {isVisitOverdue(v) && <OverdueBadge />}
                   </span>
-                </td>
-              </tr>
+                </Td>
+              </Tr>
             ))}
-          </tbody>
-        </table>
+          </TBody>
+        </Table>
+        </TableScroll>
         {total > 0 && (
           <Pagination
             page={page} pageSize={pageSize} total={total}
@@ -112,7 +114,7 @@ export default function VisitListPage({ scope }: { scope: 'today' | 'all' }) {
             onPageSizeChange={(s) => { setPageSize(s); setPage(1) }}
           />
         )}
-      </div>
+      </Card>
     </div>
   )
 }

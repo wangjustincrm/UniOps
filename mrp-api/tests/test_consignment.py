@@ -111,6 +111,8 @@ async def test_create_manual_expiry_marks_source_manual(client, admin_token, mon
     )
     assert r.status_code == 201, r.text
     body = r.json()
+    # ISS-0397: the entry and the list say which unit the quantity is in.
+    assert body["uom"] == "KG"
     assert body["expiry_date"] == "2026-12-31"
     assert body["expiry_source"] == "manual"
     assert body["wms_lookup_found"] is None

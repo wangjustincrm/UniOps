@@ -8,13 +8,27 @@ interface PaginationProps {
   pageSize: number
   total: number
   onPageChange: (page: number) => void
-  onPageSizeChange: (size: number) => void
+  /** Leave out when the page size is fixed (e.g. set by the server): the
+   *  "Per page" choice is then not shown. */
+  onPageSizeChange?: (size: number) => void
+  /** Plural noun after the count, e.g. "invoices" → "1–50 of 230 invoices". */
+  noun?: string
+  /** A page is loading: the page buttons are disabled. */
+  busy?: boolean
+  /** Replaces the outer spacing / divider (default: a table-card footer). */
+  className?: string
 }
 
-export function Pagination({ page, pageSize, total, onPageChange, onPageSizeChange }: PaginationProps) {
+/**
+ * The one pager of every module (ISS-0350): count on the left, page buttons on
+ * the right. A module does not write its own Prev / Next row (rules-guard
+ * UI-PAG-001).
+ */
+export function Pagination({ page, pageSize, total, onPageChange, onPageSizeChange, noun, busy, className }: PaginationProps) {
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
   const from = total === 0 ? 0 : (page - 1) * pageSize + 1
   const to = Math.min(page * pageSize, total)
+  const n = (v: number) => v.toLocaleString('en-US')
 
   // Build page number array: always show first, last, current ± 1, with ellipsis
   const pages: (number | '...')[] = []
@@ -29,47 +43,52 @@ export function Pagination({ page, pageSize, total, onPageChange, onPageSizeChan
   }
 
   return (
-    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-neutral-200 px-4 py-3">
+    <div className={cn('flex flex-col sm:flex-row items-center justify-between gap-3', className ?? 'border-t border-line px-4 py-3')}>
       {/* Left: count + per-page selector */}
-      <div className="flex items-center gap-3 text-sm text-neutral-500">
+      <div className="flex items-center gap-3 text-sm text-fg-muted">
         <span>
-          {total === 0 ? 'No results' : `${from}–${to} of ${total}`}
+          {total === 0 ? 'No results' : `${n(from)}–${n(to)} of ${n(total)}${noun ? ` ${noun}` : ''}`}
         </span>
-        <div className="flex items-center gap-1.5">
-          <span className="text-xs text-neutral-400">Per page:</span>
-          <select
-            value={pageSize}
-            onChange={(e) => { onPageSizeChange(Number(e.target.value)); onPageChange(1) }}
-            className="h-7 rounded border border-neutral-200 bg-white px-1.5 text-xs text-neutral-700 focus:outline-none focus:ring-1 focus:ring-primary-500"
-          >
-            {PAGE_SIZE_OPTIONS.map((s) => (
-              <option key={s} value={s}>{s}</option>
-            ))}
-          </select>
-        </div>
+        {onPageSizeChange && (
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs text-fg-muted">Per page:</span>
+            <select
+              value={pageSize}
+              onChange={(e) => { onPageSizeChange(Number(e.target.value)); onPageChange(1) }}
+              className="h-7 rounded border border-line bg-surface px-1.5 text-xs text-fg-secondary focus:outline-none focus:ring-1 focus:ring-accent"
+            >
+              {PAGE_SIZE_OPTIONS.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       {/* Right: page controls */}
       <div className="flex items-center gap-1">
-        <PageBtn onClick={() => onPageChange(1)} disabled={page === 1} title="First page">
+        <PageBtn onClick={() => onPageChange(1)} disabled={busy || page === 1} title="First page">
           <ChevronsLeft className="h-3.5 w-3.5" />
         </PageBtn>
-        <PageBtn onClick={() => onPageChange(page - 1)} disabled={page === 1} title="Previous page">
+        <PageBtn onClick={() => onPageChange(page - 1)} disabled={busy || page === 1} title="Previous page">
           <ChevronLeft className="h-3.5 w-3.5" />
         </PageBtn>
 
         {pages.map((p, i) =>
           p === '...'
-            ? <span key={`ellipsis-${i}`} className="px-1 text-xs text-neutral-400">…</span>
+            ? <span key={`ellipsis-${i}`} className="px-1 text-xs text-fg-muted">…</span>
             : (
               <button
+                type="button"
                 key={p}
                 onClick={() => onPageChange(p)}
+                disabled={busy}
+                aria-current={p === page ? 'page' : undefined}
                 className={cn(
-                  'flex h-7 w-7 items-center justify-center rounded text-xs font-medium transition-colors',
+                  'flex h-7 w-7 items-center justify-center rounded text-xs font-medium transition-colors disabled:cursor-not-allowed',
                   p === page
-                    ? 'bg-primary-600 text-white'
-                    : 'text-neutral-600 hover:bg-neutral-100',
+                    ? 'bg-accent-fill text-fg-on-accent-fill'
+                    : 'text-fg-secondary hover:bg-surface-sunken',
                 )}
               >
                 {p}
@@ -77,10 +96,10 @@ export function Pagination({ page, pageSize, total, onPageChange, onPageSizeChan
             )
         )}
 
-        <PageBtn onClick={() => onPageChange(page + 1)} disabled={page >= totalPages} title="Next page">
+        <PageBtn onClick={() => onPageChange(page + 1)} disabled={busy || page >= totalPages} title="Next page">
           <ChevronRight className="h-3.5 w-3.5" />
         </PageBtn>
-        <PageBtn onClick={() => onPageChange(totalPages)} disabled={page >= totalPages} title="Last page">
+        <PageBtn onClick={() => onPageChange(totalPages)} disabled={busy || page >= totalPages} title="Last page">
           <ChevronsRight className="h-3.5 w-3.5" />
         </PageBtn>
       </div>
@@ -96,10 +115,12 @@ function PageBtn({ onClick, disabled, title, children }: {
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       disabled={disabled}
       title={title}
-      className="flex h-7 w-7 items-center justify-center rounded text-neutral-500 transition-colors hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-30"
+      aria-label={title}
+      className="flex h-7 w-7 items-center justify-center rounded text-fg-muted transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-30"
     >
       {children}
     </button>

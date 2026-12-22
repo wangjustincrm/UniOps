@@ -7,12 +7,34 @@ same broad exclusion service._full_reload_delete uses) so the sync can never
 rewrite a document a human/payment has already acted on, even after the invoice
 has advanced matched -> partially_paid -> paid.
 
+What the lock covers is the header, the lines' price and quantity, and the
+receipts already mirrored. An arrival NC books AFTER the invoice is still
+mirrored as a new GR and the lines' received quantity follows it — see
+``_sync_locked_po_receipts``.
+
 System-user ensure mirrors scripts/import_pms/load.py (find-by-email, else
 insert a locked system_admin using app.core.security.hash_password).
 """
 from decimal import Decimal
+import json
 import secrets
 import uuid
+
+#: GR statuses whose quantities count as received on the PO line. A literal copy
+#: of crud.gr.COUNTED_GR_STATUSES: this module is psycopg2-only and importing the
+#: ORM crud layer here would drag the async stack into the sync worker.
+#: tests/test_nc_purchase_writer.py asserts the two stay equal.
+_COUNTED_GR_STATUSES = ("collected", "confirmed", "discrepancy")
+
+#: GR statuses that never stand for received goods (schemas.gr.DEAD_GR_STATUSES).
+_DEAD_GR_STATUSES = ("cancelled", "rejected")
+
+#: Invoice statuses a new receipt is linked to — the set
+#: crud.gr._autofill_gr_to_matched_invoices uses for a hand-made GR.
+_LINKABLE_INVOICE_STATUSES = ("matched", "match_review", "exception")
+
+_GR_NUMBER_MAX = 30        # goods_receipts.number is varchar(30)
+_INVOICE_GR_NUMBER_MAX = 255   # invoices.gr_number is varchar(255)
 
 
 def load_vendor_map(cur) -> dict:
@@ -200,6 +222,149 @@ def _free_number(cur, number, nc_source_pk, reserved=frozenset()) -> str | None:
     return None
 
 
+def _free_gr_number(cur, number) -> str | None:
+    """A goods_receipts.number nobody holds: ``number``, else ``number-2``…
+
+    The column is UNIQUE and the caller has already established that THIS
+    arrival is not mirrored yet, so any row holding the number is some other
+    document: a hand-made GR, or another NC arrival. That second case is real —
+    an arrival spanning two orders is numbered ``<vbillcode>-1`` / ``-2`` only
+    when both orders are in the batch (transform), so two incremental runs that
+    each bring one of them both ask for the bare ``vbillcode``. An INSERT that
+    collides aborts the transaction and with it the whole run, for every order
+    in it; a suffix costs nothing, and ``title`` keeps the ERP number.
+
+    None when nothing is free within ``_MAX_NUMBER_SUFFIX`` or the suffixed
+    number would not fit the column — the caller skips that one arrival.
+    """
+    candidates = [number] + [f"{number}-{n}" for n in range(2, _MAX_NUMBER_SUFFIX + 1)]
+    for candidate in candidates:
+        if len(candidate) > _GR_NUMBER_MAX:
+            return None
+        cur.execute("select 1 from goods_receipts where number=%s limit 1", (candidate,))
+        if cur.fetchone() is None:
+            return candidate
+    return None
+
+
+def _hand_made_receipts_on(cur, po_id, po_line_ids) -> list:
+    """Numbers of the live receipts a PERSON recorded on this PO that cover any
+    of ``po_line_ids`` (or carry a line routed to no PO line, which could be any
+    of them).
+
+    The arrival about to be mirrored may be the same delivery: somebody who
+    could not see it here — the lock used to keep it out — had every reason to
+    record the goods by hand. Both receipts would then count toward the line's
+    received quantity. The sync cannot tell a duplicate from a second delivery,
+    so it does not guess; the caller holds the arrival and reports it.
+    """
+    cur.execute(
+        "select distinct g.number from goods_receipts g "
+        "join gr_line_items l on l.gr_id = g.id "
+        "where g.po_id = %s and g.source is distinct from 'nc' "
+        "and not (g.status = any(%s)) "
+        "and (l.po_line_id is null or l.po_line_id = any(%s)) "
+        "order by g.number",
+        (po_id, list(_DEAD_GR_STATUSES), list(po_line_ids)))
+    return [r[0] for r in cur.fetchall()]
+
+
+def _recount_received_qty(cur, po_id) -> None:
+    """Set every line's received_qty on ``po_id`` from the receipts that count.
+
+    The same sum as crud.gr.resync_po_received_qty — GR lines of this PO's
+    receipts in a counted status, ``actual_qty`` before ``qty_received`` — so the
+    figure this writes is the one any later GR action on the PO would arrive at.
+    NC's own received figure is not used: it also counts arrivals NC has not
+    approved, which are never mirrored.
+
+    The PO status is deliberately left alone (resync also moves it to
+    partially / fully received): a mirrored PO's status is NC's, and the header
+    of an invoiced PO is locked.
+    """
+    cur.execute(
+        "update po_line_items pl set received_qty = coalesce(("
+        "  select sum(coalesce(l.actual_qty, l.qty_received)) "
+        "  from gr_line_items l join goods_receipts g on g.id = l.gr_id "
+        "  where l.po_line_id = pl.id and g.po_id = pl.po_id "
+        "  and g.status = any(%s)), 0) "
+        "where pl.po_id = %s",
+        (list(_COUNTED_GR_STATUSES), po_id))
+
+
+def _link_receipt_to_invoices(cur, po_id, gr_id, po_line_ids) -> int:
+    """Attach a newly mirrored receipt to the invoices already matched against
+    what it received. Returns the number of invoices touched.
+
+    The psycopg2 twin of crud.gr._autofill_gr_to_matched_invoices, which a
+    hand-made GR gets on creation and a mirrored one never did. It matters only
+    now that a receipt can arrive on a PO that HAS an invoice:
+
+    * the read-side create_pa backfill (crud.task._backfill_create_pa_tasks)
+      admits a header-linked invoice only with ``gr_id`` set, so without the
+      link an invoice matched before its goods arrived never produces a Create
+      PA task — the PA gate itself would pass (core.po_facts.three_way_matched
+      accepts any live GR on the PO), but nothing would ask anyone to pay;
+    * the invoice's 3-Way Match tab reads gr_ids / gr_number / gr_value.
+
+    Same routing as the original: invoices allocating to the PO lines this
+    receipt covers; invoices whose allocations on this PO are all header-level;
+    and invoices linked on the header with no allocation rows at all. Only
+    invoices still in matching (``_LINKABLE_INVOICE_STATUSES``) — a paid one is
+    settled history. Idempotent per receipt.
+    """
+    cur.execute(
+        "select i.id, i.gr_id, i.gr_ids from invoices i "
+        "where i.status = any(%(st)s) and ("
+        "  i.id in (select a.invoice_id from invoice_po_allocations a "
+        "           where a.po_line_id = any(%(lines)s)) "
+        "  or i.id in (select a.invoice_id from invoice_po_allocations a "
+        "              where a.po_id = %(po)s group by a.invoice_id "
+        "              having count(a.po_line_id) = 0) "
+        "  or (i.po_id = %(po)s and not exists ("
+        "        select 1 from invoice_po_allocations a where a.invoice_id = i.id)))",
+        {"st": list(_LINKABLE_INVOICE_STATUSES), "lines": list(po_line_ids), "po": po_id})
+    touched = 0
+    for inv_id, first_gr, gr_ids in cur.fetchall():
+        linked = [str(g) for g in (gr_ids or ([first_gr] if first_gr else []))]
+        if str(gr_id) in linked:
+            continue
+        linked.append(str(gr_id))
+        cur.execute("select id::text, number from goods_receipts where id::text = any(%s)",
+                    (linked,))
+        number_by_id = dict(cur.fetchall())
+        cur.execute("select coalesce(sum(line_total), 0) from gr_line_items "
+                    "where gr_id::text = any(%s)", (linked,))
+        value = cur.fetchone()[0]
+        numbers = ", ".join(number_by_id.get(g, "") for g in linked)
+        cur.execute(
+            "update invoices set gr_ids=%s::jsonb, gr_id=%s, gr_number=%s, gr_value=%s, "
+            "updated_at=now() where id=%s",
+            (json.dumps(linked), uuid.UUID(linked[0]),
+             numbers[:_INVOICE_GR_NUMBER_MAX], value, inv_id))
+        touched += 1
+    return touched
+
+
+def _sync_locked_po_receipts(cur, po_id, new_receipts) -> None:
+    """Everything a new arrival changes on an invoiced PO, after its GR rows are
+    in: the received quantity, the invoice links, and the "please confirm
+    receipt" task the invoice match raised while there was nothing received.
+
+    ``new_receipts`` is [(gr_id, {po_line_id, ...}), ...] for the receipts this
+    run inserted on the PO. Create PA is not raised here: with the invoice link
+    in place the Task Inbox's own backfill raises it for the ERP PA Officers, on
+    the same conditions as for any other PO (no live PA, not dismissed).
+    """
+    _recount_received_qty(cur, po_id)
+    for gr_id, po_line_ids in new_receipts:
+        _link_receipt_to_invoices(cur, po_id, gr_id, po_line_ids)
+    cur.execute(
+        "update tasks set is_completed=true, completed_at=now() "
+        "where type='confirm_receipt' and document_type='po' and document_id=%s "
+        "and is_completed = false", (po_id,))
+
+
 #: Appended to the notes of a mirrored pending PO that NC stopped listing, so
 #: the cancellation carries its own reason on the document.
 _WITHDRAWN_TAG = "[NC Pending Withdrawn]"
@@ -262,17 +427,107 @@ def reconcile_pending(cur, in_scope_pks) -> int:
     return len(cancelled)
 
 
+#: Appended to the notes of a mirrored PO whose order NC has deleted.
+_DELETED_TAG = "[NC Deleted]"
+
+#: A PA in one of these pays nothing (crud.pa_links.RELEASED_PA_STATUSES).
+_RELEASED_PA_STATUSES = ("cancelled", "rejected")
+
+
+def reconcile_deleted(cur, live_pks) -> dict:
+    """Mark mirrored POs whose order NC has deleted, and cancel them.
+
+    ``live_pks`` is every PO_ORDER pk NC still holds undeleted
+    (reader._LIVE_PKS_SQL) — not the sync's scope set: being out of scope is not
+    being deleted. ``reconcile_pending`` already retires an ``nc_pending`` mirror
+    NC stopped listing; this covers the order that was APPROVED first and
+    deleted afterwards, whose mirror used to stay 'issued' indefinitely
+    (PO-034-2612-01, PO-022-2612-02).
+
+    Every such PO gets ``_DELETED_TAG`` on its notes. It is cancelled too —
+    unless an invoice or a live payment application points at it. That is money
+    a person has recorded here against the order: the tag says what happened in
+    NC, and what to do about the invoice or the payment is theirs to decide,
+    not something a status flip should bury. Those are returned under ``kept``.
+
+    Cancelling closes the PO's open tasks and its sign-off, as
+    ``reconcile_pending`` does. Mirrored receipts are left as they are.
+
+    Returns {"cancelled": [numbers], "kept": [numbers]}.
+    """
+    blocked = (
+        "(exists (select 1 from invoices i where i.po_id = po.id) "
+        " or exists (select 1 from invoice_po_allocations a where a.po_id = po.id) "
+        " or exists (select 1 from payment_applications pa "
+        "            where not (pa.status = any(%(released)s)) "
+        "            and (pa.po_id = po.id or exists ("
+        "                 select 1 from pa_po_links l "
+        "                 where l.pa_id = pa.id and l.po_id = po.id))))")
+    params = {"live": list(live_pks), "tag": _DELETED_TAG,
+              "released": list(_RELEASED_PA_STATUSES)}
+    cur.execute(
+        "select po.id, po.number, " + blocked + " from purchase_orders po "
+        "where po.source='nc' and po.nc_source_pk is not null "
+        "and po.status <> 'cancelled' "
+        "and not (po.nc_source_pk = any(%(live)s)) "
+        "order by po.number", params)
+    rows = cur.fetchall()
+    if not rows:
+        return {"cancelled": [], "kept": []}
+    everyone = [r[0] for r in rows]
+    to_cancel = [r[0] for r in rows if not r[2]]
+    cur.execute(
+        "update purchase_orders set "
+        "notes = case when notes is null or notes = '' then %(tag)s "
+        "             when position(%(tag)s in notes) > 0 then notes "
+        "             else notes || ' ' || %(tag)s end, "
+        "updated_at = now() where id = any(%(ids)s)",
+        {"tag": _DELETED_TAG, "ids": everyone})
+    if to_cancel:
+        cur.execute("update purchase_orders set status='cancelled', updated_at=now() "
+                    "where id = any(%s)", (to_cancel,))
+        cur.execute(
+            "update purchase_orders set signoff_status='cancelled', updated_at=now() "
+            "where id = any(%s) "
+            "and signoff_status in ('submitted','in_review','returned')",
+            (to_cancel,))
+        cur.execute(
+            "update tasks set is_completed=true, completed_at=now() "
+            "where document_type in ('po','posign') and document_id = any(%s) "
+            "and is_completed = false",
+            (to_cancel,))
+    result = {"cancelled": [r[1] for r in rows if not r[2]],
+              "kept": [r[1] for r in rows if r[2]]}
+    if result["cancelled"]:
+        print(f"[nc_purchase_sync] cancelled {len(result['cancelled'])} PO(s) NC has "
+              f"deleted: {result['cancelled'][:20]}", flush=True)
+    if result["kept"]:
+        print(f"[nc_purchase_sync] {len(result['kept'])} PO(s) NC has deleted carry an "
+              f"invoice or a live PA — tagged, NOT cancelled: {result['kept'][:20]}",
+              flush=True)
+    return result
+
+
 def upsert(cur, payload: dict, system_user_id, heartbeat=None) -> dict:
     """Idempotent mirror write. ``heartbeat`` (optional) is a zero-arg callable
     invoked every ~500 processed rows so a long-running full load can refresh its
     run row's updated_at and not be swept as stale mid-flight."""
     counts = dict(pos_upserted=0, po_lines_upserted=0, grs_upserted=0,
                   gr_lines_upserted=0, skipped_consumed=0, skipped_number_collision=0,
-                  renamed_number_collision=0)
+                  renamed_number_collision=0, skipped_gr_number_collision=0)
     collisions: list = []
     renames: list = []
     po_id_by_ncpk, po_line_id_by_ncpk, gr_id_by_ncpk = {}, {}, {}
     consumed_pks: set = set()
+    # Invoiced POs in this batch: nc pk -> (po id, number). Header and line
+    # money stay locked; their NEW arrivals are still mirrored below.
+    locked_po_by_ncpk: dict = {}
+    # po id -> [(gr id, {po line ids})] for the receipts this run adds to them.
+    new_receipts_by_locked_po: dict = {}
+    held_arrivals: list = []
+    held_po_pks: set = set()
+    gr_renames: list = []
+    gr_collisions: list = []
 
     _processed = 0
 
@@ -309,10 +564,14 @@ def upsert(cur, payload: dict, system_user_id, heartbeat=None) -> dict:
                     (po["nc_source_pk"],))
         row = cur.fetchone()
         if row and _po_consumed(cur, row[0]):
-            # A consumed PO and ALL its children are left untouched: record its
-            # nc_source_pk but DON'T map it — the line/GR loops below skip it, so
-            # the data the 3-way match relied on is never rewritten.
+            # A consumed PO's header, lines and existing receipts are left
+            # untouched: record its nc_source_pk but DON'T put it in
+            # po_id_by_ncpk — the line loop below then writes nothing for it, so
+            # the data the 3-way match relied on is never rewritten. It goes in
+            # locked_po_by_ncpk instead, which only the GR loop reads, and only
+            # to ADD an arrival that is not mirrored yet.
             consumed_pks.add(po["nc_source_pk"])
+            locked_po_by_ncpk[po["nc_source_pk"]] = (row[0], row[1])
             counts["skipped_consumed"] += 1
             continue
         if row:
@@ -391,6 +650,16 @@ def upsert(cur, payload: dict, system_user_id, heartbeat=None) -> dict:
     for ln in payload["order_lines"]:
         _beat()
         if ln["po_nc_pk"] in consumed_pks:   # consumed parent — never touch its lines
+            locked = locked_po_by_ncpk.get(ln["po_nc_pk"])
+            if locked is not None:
+                # Read-only: a new arrival's lines need the PO line they belong
+                # to. A line NC added after the invoice is not mirrored (the
+                # lines are locked), so its arrival lines carry no po_line_id.
+                cur.execute("select id from po_line_items where nc_source_pk=%s "
+                            "and po_id=%s", (ln["nc_source_pk"], locked[0]))
+                found = cur.fetchone()
+                if found:
+                    po_line_id_by_ncpk[ln["nc_source_pk"]] = found[0]
             continue
         pid = po_id_by_ncpk.get(ln["po_nc_pk"])
         if pid is None:      # parent skipped (no-vendor / not in this batch)
@@ -422,19 +691,48 @@ def upsert(cur, payload: dict, system_user_id, heartbeat=None) -> dict:
         po_line_id_by_ncpk[ln["nc_source_pk"]] = lid
         counts["po_lines_upserted"] += 1
 
+    # The PO lines each arrival covers, for the hand-made-receipt check and the
+    # invoice link on an invoiced PO.
+    po_line_pks_by_gr: dict = {}
+    for gl in payload["gr_lines"]:
+        po_line_pks_by_gr.setdefault(gl["gr_nc_pk"], set()).add(gl["po_line_nc_pk"])
+
     for gr in payload["grs"]:
         _beat()
-        if gr["po_nc_pk"] in consumed_pks:   # consumed parent — don't insert GRs
-            continue
-        pid = po_id_by_ncpk.get(gr["po_nc_pk"])
+        locked = locked_po_by_ncpk.get(gr["po_nc_pk"])
+        if locked is None and gr["po_nc_pk"] in consumed_pks:
+            continue        # parent skipped for want of a free document number
+        pid = locked[0] if locked is not None else po_id_by_ncpk.get(gr["po_nc_pk"])
         if pid is None:
             continue
         cur.execute("select id from goods_receipts where nc_source_pk=%s and source='nc'",
                     (gr["nc_source_pk"],))
         row = cur.fetchone()
         if row:
+            if locked is not None:
+                # Already mirrored on an invoiced PO: the receipt stays exactly
+                # as it is. Not mapped, so the line loop adds nothing to it.
+                continue
             gid = row[0]
         else:
+            covered = {po_line_id_by_ncpk[pk]
+                       for pk in po_line_pks_by_gr.get(gr["nc_source_pk"], ())
+                       if pk in po_line_id_by_ncpk}
+            if locked is not None:
+                hand_made = _hand_made_receipts_on(cur, pid, covered)
+                if hand_made:
+                    held_arrivals.append({
+                        "po_number": locked[1], "po_nc_pk": gr["po_nc_pk"],
+                        "arrival": gr["title"], "hand_made": hand_made})
+                    held_po_pks.add(gr["po_nc_pk"])
+                    continue
+            gr_number = _free_gr_number(cur, gr["number"])
+            if gr_number is None:
+                counts["skipped_gr_number_collision"] += 1
+                gr_collisions.append(gr["number"])
+                continue
+            if gr_number != gr["number"]:
+                gr_renames.append(f"{gr['number']} -> {gr_number}")
             gid = uuid.uuid4()
             cur.execute("select number, vendor_id, vendor_name, currency from purchase_orders where id=%s", (pid,))
             _num, vid, vname, ccy = cur.fetchone()
@@ -449,9 +747,11 @@ def upsert(cur, payload: dict, system_user_id, heartbeat=None) -> dict:
                 "created_by,source,nc_source_pk,created_at,updated_at) "
                 "values (%s,%s,%s,%s,%s,NULL,%s,%s,'physical',1,%s,%s,%s,"
                 "%s,'NC ERP',%s,'NC ERP',%s,'NC ERP',%s,'nc',%s,coalesce(%s::timestamptz, now()),now())",
-                (gid, gr["number"], gr["title"], pid, _num, vid, vname, ccy, gr["status"],
+                (gid, gr_number, gr["title"], pid, _num, vid, vname, ccy, gr["status"],
                  gr.get("notes"), rat, rat, rat, system_user_id, gr["nc_source_pk"], rat))
             counts["grs_upserted"] += 1
+            if locked is not None:
+                new_receipts_by_locked_po.setdefault(pid, []).append((gid, covered))
         gr_id_by_ncpk[gr["nc_source_pk"]] = gid
 
     for gl in payload["gr_lines"]:
@@ -472,6 +772,22 @@ def upsert(cur, payload: dict, system_user_id, heartbeat=None) -> dict:
              gl["line_total"], gl["sort_order"],
              gl["nc_source_pk"]))
         counts["gr_lines_upserted"] += 1
+
+    # After the lines are in: the recount and the invoice value both read them.
+    for locked_po_id, new_receipts in new_receipts_by_locked_po.items():
+        _sync_locked_po_receipts(cur, locked_po_id, new_receipts)
+
+    if gr_renames:
+        print(f"[nc_purchase_sync] mirrored {len(gr_renames)} arrival(s) under a "
+              f"suffixed GR number (the number was already held): {gr_renames[:20]}",
+              flush=True)
+    if gr_collisions:
+        print(f"[nc_purchase_sync] skipped {len(gr_collisions)} arrival(s): no free "
+              f"GR number: {gr_collisions[:20]}", flush=True)
+    if held_arrivals:
+        print(f"[nc_purchase_sync] held {len(held_arrivals)} arrival(s) on invoiced "
+              f"PO(s) that already carry a hand-made receipt for the same line: "
+              f"{[(h['po_number'], h['arrival']) for h in held_arrivals[:20]]}", flush=True)
     if renames:
         print(f"[nc_purchase_sync] mirrored {len(renames)} PO(s) under a suffixed "
               f"number (the ERP number was already held): {renames[:20]}", flush=True)
@@ -486,4 +802,13 @@ def upsert(cur, payload: dict, system_user_id, heartbeat=None) -> dict:
     # dropped on the way in (no vendor, no free number) has not come back, and
     # its request has to survive to the next run.
     counts["upserted_po_pks"] = list(po_id_by_ncpk)
+    # Arrivals this run would not mirror onto an invoiced PO because a hand-made
+    # receipt already covers the same line — for the Admin task and the standing
+    # re-fetch request that keeps the order in front of the sync until then.
+    counts["held_arrivals"] = held_arrivals
+    # The invoiced POs whose arrivals this run has brought fully up to date.
+    # They are never in upserted_po_pks (nothing on the PO itself is written),
+    # so a re-fetch request naming one needs this to be settled.
+    counts["arrivals_synced_po_pks"] = sorted(
+        pk for pk in locked_po_by_ncpk if pk not in held_po_pks)
     return counts

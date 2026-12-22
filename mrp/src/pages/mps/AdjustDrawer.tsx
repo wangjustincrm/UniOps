@@ -49,18 +49,13 @@
 // recalculate). This mirrors mps.py's `recalculate_run` comment at the
 // `locked_manual_adjusted` OR-not-overwrite line almost verbatim: "two
 // locked rows can share a slot only if a planner moved one onto another".
-import { useMemo, useState, type FormEvent } from 'react'
-import { createPortal } from 'react-dom'
-import { AlertTriangle, CheckCircle2, Loader2, X as XIcon } from 'lucide-react'
-import { Button, Input, FormField } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { useId, useMemo, useState, type FormEvent } from 'react'
+import { AlertTriangle, CheckCircle2 } from 'lucide-react'
+import { Button, Input, FormField, Checkbox, Select, Drawer, errorText } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { todayISO } from '@/lib/utils'
 import { mpsApi, type MpsLine, type WeekGridEntry } from './mpsApi'
 import { currentGridWeekStart } from './weekColumns'
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
-}
 
 interface FormErrors {
   qty?: string
@@ -80,7 +75,7 @@ function weekOptionLabel(w: WeekGridEntry): string {
 }
 
 export function AdjustDrawer({
-  runId, line, weekGrid, allLines, onClose, onSaved, notifySuccess, notifyError,
+  runId, line, weekGrid, allLines, onClose, onSaved, notifySuccess,
 }: {
   runId: string
   line: MpsLine
@@ -103,8 +98,8 @@ export function AdjustDrawer({
    *  drawer itself, same split RuleDrawer.tsx uses. */
   onSaved: () => void
   notifySuccess: (message: string) => void
-  notifyError: (message: string) => void
 }) {
+  const formId = useId()
   const [qty, setQty] = useState(line.qty)
   const [weekStart, setWeekStart] = useState(line.plan_week_start)
   const [locked, setLocked] = useState(line.locked_by_planner)
@@ -216,9 +211,8 @@ export function AdjustDrawer({
         { isWeekChange: weekStart !== line.plan_week_start, action: 'moved' },
       )
     } catch (err) {
-      const msg = errMsg(err, 'Could not save this adjustment — please retry.')
+      const msg = errorText(err, 'Could not save this adjustment — please retry.', isApiError)
       setSubmitError(msg)
-      notifyError(msg)
     } finally {
       setSubmitting(false)
     }
@@ -249,32 +243,32 @@ export function AdjustDrawer({
         { isWeekChange: true, action: 'merged' },
       )
     } catch (err) {
-      const msg = errMsg(err, 'Could not merge into that week — please retry.')
+      const msg = errorText(err, 'Could not merge into that week — please retry.', isApiError)
       setSubmitError(msg)
-      notifyError(msg)
     } finally {
       setMergingDirection(null)
     }
   }
 
-  return createPortal(
-    <div className="fixed inset-0 z-[90] flex justify-end bg-black/40">
-      <div role="dialog" aria-modal="true" aria-label={`Adjust ${line.material_code}`} className="flex h-full w-full max-w-md flex-col bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-neutral-200 px-5 py-4">
-          <div>
-            <h2 className="text-base font-semibold text-neutral-900">Adjust Line</h2>
-            <p className="font-mono text-xs text-neutral-500">{line.material_code} · demand {line.demand_month}</p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center text-neutral-400 hover:text-neutral-600"
-          >
-            <XIcon className="h-5 w-5" />
-          </button>
-        </div>
-
+  return (
+    <Drawer
+      open
+      onClose={onClose}
+      title="Adjust Line"
+      description={<span className="font-mono text-xs">{line.material_code} · demand {line.demand_month}</span>}
+      closeOnBackdrop={false}
+      closeOnEscape={false}
+      className="max-w-md"
+      bodyClassName="flex min-h-0 flex-col overflow-hidden p-0"
+      footer={saveResult ? (
+        <Button type="button" size="sm" onClick={onClose}>Done</Button>
+      ) : <>
+        <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={submitting}>Cancel</Button>
+        <Button type="submit" form={formId} size="sm" loading={submitting} disabled={submitting || mergingDirection !== null}>
+          Save Changes
+        </Button>
+      </>}
+    >
         {saveResult ? (
           // Post-save shelf-life result panel (design §5.2: "保存后显示保质期
           // 校验结果") — replaces the form once a week MOVE has succeeded,
@@ -283,7 +277,7 @@ export function AdjustDrawer({
           // away.
           <div className="flex flex-1 flex-col overflow-hidden">
             <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
-              <div role="status" className="flex items-start gap-1.5 rounded-md border border-success-200 bg-success-50 px-3 py-2 text-sm text-success-800">
+              <div role="status" className="flex items-start gap-1.5 rounded-md border border-success-line bg-success-soft px-3 py-2 text-sm text-success-fg">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
                   Shelf life check passed — now planned for <strong>{saveResult.week_label}</strong>
@@ -291,17 +285,14 @@ export function AdjustDrawer({
                 </span>
               </div>
               {saveResult.is_prebuild && saveResult.prebuild_reason && (
-                <p className="rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-xs text-warning-800">
+                <p className="rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-xs text-warning-fg">
                   {saveResult.prebuild_reason}
                 </p>
               )}
             </div>
-            <div className="flex justify-end gap-2 border-t border-neutral-200 px-5 py-4">
-              <Button type="button" size="sm" className="min-h-[44px]" onClick={onClose}>Done</Button>
-            </div>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
+          <form id={formId} onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
             <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
               <FormField label="Quantity" required htmlFor="adjust-qty" error={errors.qty}>
                 <Input
@@ -331,40 +322,42 @@ export function AdjustDrawer({
                     : '')
                 }
               >
-                <select
+                <Select
                   id="adjust-plan-week"
                   value={weekStart}
                   onChange={(e) => { setWeekStart(e.target.value); setErrors((er) => ({ ...er, week: undefined })) }}
                   disabled={submitting}
-                  className="flex h-10 w-full rounded-lg border border-neutral-200 bg-white px-3 text-sm focus:outline-none focus:ring-1 focus:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="flex w-full"
                 >
                   {selectableWeeks.map((w) => (
                     <option key={w.week_start} value={w.week_start}>{weekOptionLabel(w)}</option>
                   ))}
-                </select>
+                </Select>
               </FormField>
 
               <div>
-                <p className="mb-1.5 text-[11px] font-medium text-neutral-500">Merge into adjacent week</p>
-                <div className="flex gap-2">
+                <p className="mb-1.5 text-2xs font-medium text-fg-muted">Merge into adjacent week</p>
+                {/* One under the other: side by side the two week labels are wider
+                    than the drawer and it scrolled sideways (ISS-0351). */}
+                <div className="flex flex-col gap-2">
                   <Button
-                    type="button" variant="secondary" size="sm" className="min-h-[44px] flex-1"
+                    type="button" variant="secondary" size="sm" className="w-full"
                     onClick={() => handleMerge('prev')}
                     disabled={!canMerge || !prevWeek || qtyDirty || submitting || mergingDirection !== null}
+                    loading={mergingDirection === 'prev'}
                   >
-                    {mergingDirection === 'prev' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                     &larr; Previous{prevWeek ? ` (${weekOptionLabel(prevWeek)})` : ''}
                   </Button>
                   <Button
-                    type="button" variant="secondary" size="sm" className="min-h-[44px] flex-1"
+                    type="button" variant="secondary" size="sm" className="w-full"
                     onClick={() => handleMerge('next')}
                     disabled={!canMerge || !nextWeek || qtyDirty || submitting || mergingDirection !== null}
+                    loading={mergingDirection === 'next'}
                   >
-                    {mergingDirection === 'next' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                     Next{nextWeek ? ` (${weekOptionLabel(nextWeek)})` : ''} &rarr;
                   </Button>
                 </div>
-                <p className="mt-1 text-[11px] text-neutral-400">
+                <p className="mt-1 text-2xs text-fg-muted">
                   {!canMerge
                     ? 'A capacity-gap line is unmet demand, not committed production, and cannot be merged.'
                     : qtyDirty
@@ -375,35 +368,25 @@ export function AdjustDrawer({
                 </p>
               </div>
 
-              <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-neutral-700">
-                <input
-                  type="checkbox"
+              <label className="flex cursor-pointer items-center gap-2 text-sm text-fg-secondary">
+                <Checkbox
+                 
                   checked={locked}
                   onChange={(e) => setLocked(e.target.checked)}
                   disabled={submitting}
-                  className="h-4 w-4 rounded border-neutral-300 text-primary-600 focus:ring-primary-500"
+                 
                 />
                 Locked (excluded from the next Recalculate)
               </label>
 
               {submitError && (
-                <p role="alert" className="flex items-center gap-1.5 rounded-md border border-danger-200 bg-danger-50 px-3 py-2 text-sm text-danger-700">
+                <p role="alert" className="flex items-center gap-1.5 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
                   <AlertTriangle className="h-4 w-4 shrink-0" /> {submitError}
                 </p>
               )}
             </div>
-
-            <div className="flex justify-end gap-2 border-t border-neutral-200 px-5 py-4">
-              <Button type="button" variant="secondary" size="sm" className="min-h-[44px]" onClick={onClose} disabled={submitting}>Cancel</Button>
-              <Button type="submit" size="sm" className="min-h-[44px]" disabled={submitting || mergingDirection !== null}>
-                {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Save Changes
-              </Button>
-            </div>
           </form>
         )}
-      </div>
-    </div>,
-    document.body,
+    </Drawer>
   )
 }

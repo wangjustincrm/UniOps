@@ -39,6 +39,10 @@ class WorkflowDef(BaseModel):
     # PR only: the over-budget rule. Not in `steps` because it does not apply to
     # every PR — only to one whose total exceeds what is left on its budget.
     over_budget: OverBudgetRule | None = None
+    # A custom form's chain (cfm_<code>) only: True when the form has its own
+    # chain, False when the engine runs the default Custom Form chain for it
+    # (OA CFM-003; PRD draft AST-OI-12).
+    own_chain: bool | None = None
 
 
 class AllWorkflowDefs(BaseModel):

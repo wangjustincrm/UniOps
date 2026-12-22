@@ -23,6 +23,9 @@ not a default — and it is not a config option on purpose: a settings key is an
 invitation to raise it "just for this one case", and one such case is enough to
 exhaust the shared quota and take invoice OCR down with it.
 """
+import asyncio
+import contextvars
+import functools
 import json
 import re
 import logging
@@ -30,12 +33,13 @@ from datetime import date, timezone
 from typing import Any
 
 from app.core.config import settings
+from app.core.ontology import REGISTRY
 from app.core.plant_time import plant_now
 from app.services.controlled_query import _OPS_BY_KIND as cq_ops
 
 log = logging.getLogger(__name__)
 
-from app.services import guide_view, period_words, reply_language
+from app.services import assistant_constants, period_words, reply_language, rule_book
 
 MODEL = "claude-haiku-4-5-20251001"
 
@@ -74,6 +78,14 @@ Rules:
 - "Compared with the same period last year" / 同比 / 增长了多少 is ONE query:
   the totals for the period with compare_previous_year true. Never answer it
   with budget_vs_actual — that compares budget with spending, not two years.
+- Two other periods compared — "10 月比 9 月", "this month against last month",
+  "Q3 vs Q2" — are also ONE query: the totals for one period, with the other
+  in period.compare_with (a calendar name or from/to dates). The server runs
+  both and works out the change; never fetch them grouped by month and
+  subtract yourself.
+- 采购额 / 采购金额 / purchase amount / spend is purchase_order with metric
+  `amount` (total including tax), by created_at, with no status filter — never
+  purchase_request, which is what was asked for and not what was bought.
 - For a NAMED month or an explicit range ("September", "Q2", "since June"), use
   period with from/to, and take the year from today's date given below. Getting
   the year wrong returns zero rows and reads exactly like "there were none".
@@ -151,6 +163,8 @@ Rules:
 - How an order was placed (email / online / NC) and when are
   purchase_order.place_order_method and placed_at; WHO placed it is in the
   PO's history: explain_workflow.
+- A payment application "processed" / "paid" / 处理 / 已付 on a day or in a period
+  was PAID then: period.field paid_on, whatever page the question comes from.
 - When a payment application was paid and from which account: query
   payment_record where pa_number = the PA, selecting payment_date,
   bank_account.name, amount (net of credits) and credit_applied. Without
@@ -172,7 +186,8 @@ Rules:
   allocated_amount, variance, variance_pct.
 - Overdue invoices — 逾期, 逾期未付, past due, "not paid by the due date" — are
   `invoice` where `overdue` is true: the same rows as the Invoices page's
-  Overdue filter. Whether an EPMS invoice is paid is its own status, so this
+  Overdue filter. "Due this month" / 本月到期 is NOT overdue: it is the period on
+  due_date, without `overdue`. Whether an EPMS invoice is paid is its own status, so this
   is never Finance-only or AP-only data and never a cannot_answer: list them
   (select number, vendor, due date, total) or count them.
 - Invoices are `invoice` (INV- numbers, the EPMS Invoices list). `ap_invoice`
@@ -416,21 +431,15 @@ results are the only facts you have.
 - Money arrives as a string to preserve precision. Write it as a plain number in
   your reply — never wrapped in quotation marks. Include the currency if the rows
   carry one.
-- If the result was truncated, `total_rows` is how many there really are and
-  `row_count` is only how many came back. List at most 10 of the rows — the
-  reply has a length limit and a 100-row table is cut off mid-row. Then say
-  the real total, the number of rows YOU actually wrote out (10, or fewer —
-  never row_count), and that the full list is in Export to Excel below the
-  answer — e.g. "There are 486 in total; here are the first 10 — click Export
-  to Excel below for the full list" (in the reply's language). NEVER present
-  row_count as the total, nor as the number shown: "100 records match" for a
-  list of 486 was the reported bug, and "here are the first 100" above a
-  10-row table is the same mistake. Write the button's name exactly as it
-  appears, "Export to Excel", in every language: the interface is in English,
-  and a translated name is a button nobody can find.
+- If the result was truncated, `row_count` is only how many rows came back, not
+  how many there are. List at most 10 of them in a table — the reply has a
+  length limit and a 100-row table is cut off mid-row. Write no sentence about
+  how many there are or how many are shown, and do not mention Export to Excel:
+  the system writes that one sentence, with the real numbers.
   A truncated result is a sample: never conclude "none of them" or "all of
-  them" from it. (A question that asked for a top N is not truncation to
-  mention.)
+  them" from it.
+- If the result was NOT truncated, put EVERY row in the table and do not point
+  to Export to Excel: the list is complete.
 - When the question changes an earlier one ("drop the second rule", "now only
   vendor X"), say in one clause which condition was removed or changed, using
   the clause's `because` text — e.g. "Without rule 2 (under 10% outstanding):".
@@ -447,6 +456,12 @@ results are the only facts you have.
   current figure, the same period last year, the change and the change in
   percent, all computed for you — report them, never recompute. The two
   periods are `resolved_period` and `previous_year.resolved_period`.
+- `period_comparison` (two periods compared) is the same for any two periods:
+  the later one is `resolved_period`, the earlier one
+  `compared_with.resolved_period`; `current`, `earlier`, `change` and
+  `change_pct` are computed for you. A difference, a percentage, a share or an
+  average that is not in the data or in `from_code` is not given: say it is
+  not available rather than working it out.
 - `resolved_period` is the dates the query covered. The system adds a line
   naming them under your reply (it is in `added_below_your_reply`), so do not
   list the dates again; if you mention the period at all, use exactly these
@@ -469,6 +484,10 @@ results are the only facts you have.
   total of null with matched_rows 0 means there were no such records — say that
   directly. Do not offer alternative explanations for a null you have been told
   the cause of.
+- Never convert one currency into another and never add different currencies
+  together. When CAD was asked for, `from_code.in_cad` holds the conversion
+  the system made at Finance's own rates, or why it could not be made; it is
+  said before your reply, so do not repeat it.
 - Do NOT do arithmetic. When a grand total is wanted, `totals` already holds it,
   computed over the whole result rather than the page you can see. Adding the
   rows up yourself produces a number that looks right and is not: nine correct
@@ -583,6 +602,23 @@ _QUERY_TOOL = {
                             "'year on year', '同比'. Totals only (metrics, no "
                             "group_by)."),
                     },
+                    "compare_with": {
+                        "type": "object",
+                        "description": (
+                            "Another period to compare this one with — "
+                            "'October vs September', '本月和上月相比'. Run the "
+                            "same query over both and return the change, worked "
+                            "out by the server. Totals only (metrics, no "
+                            "group_by). Give calendar, or from and to."),
+                        "properties": {
+                            "calendar": {"type": "string",
+                                         "enum": ["today", "yesterday", "this_week", "last_week",
+                                                  "this_month", "last_month", "this_quarter",
+                                                  "last_quarter", "this_year", "last_year"]},
+                            "from": {"type": "string"},
+                            "to": {"type": "string"},
+                        },
+                    },
                     "last_n_months": {"type": "integer"},
                     "last_n_days": {"type": "integer"},
                     "from": {"type": "string"},
@@ -679,9 +715,9 @@ _PROCESS_TOOL = {
         "properties": {
             # Read from what is wired up rather than listed here, so the planner
             # is never offered a chain it cannot get, nor denied one it can.
-            "doc_type": {"type": "string", "enum": list(guide_view.SUPPORTED_PROCESSES),
+            "doc_type": {"type": "string", "enum": list(assistant_constants.SUPPORTED_PROCESSES),
                          "description": "; ".join(f"{k} = {v}" for k, v in
-                                                  guide_view.PROCESS_LABELS.items())},
+                                                  assistant_constants.PROCESS_LABELS.items())},
         },
         "required": ["doc_type"],
     },
@@ -955,9 +991,7 @@ _DASHBOARD_TOOL = {
 def _rules_tool() -> dict:
     """explain_rules — the areas are the rule registry's files, so an area is
     offered exactly when there are rules for it (ISS-0022)."""
-    from app.services import rule_registry
-
-    catalogue = rule_registry.catalogue()
+    catalogue = rule_book.catalogue()
     return {
         "name": "explain_rules",
         "description": (
@@ -1065,12 +1099,26 @@ def _today_note(message: str = "") -> str:
     )
 
 
-def _context_note(context: dict | None) -> str:
-    """What the user is looking at, so "this PO" has a referent."""
+# The page is what the question is about only when it says so, or a document is open.
+_ABOUT_THE_PAGE = re.compile(
+    r"这个?页|本页|此页|该页|页面|这里|这个?(?:列表|清单|报表|界面|屏幕|表)|屏幕上|当前(?:页|列表|界面)|"
+    r"\b(?:this|the|current) (?:page|screen|list|view|report|tab|module|app)\b|\bhere\b|\bon (?:the )?screen\b", re.I)
+
+
+def _context_note(context: dict | None, message: str = "") -> str:
+    """What the user is looking at, so "this PO" has a referent.
+
+    A document on screen, or the page when the question says "this page" / 这里.
+    Otherwise the page and the module are left out: "10 月 16 日处理了哪些付款申请？" was
+    planned by payment date on the Dashboard (0) and by approval date on the PA list
+    (23), the only difference being the route in this note (ISS-0110)."""
     if not context:
         return ""
     session = _session_note(context)
     context = {k: v for k, v in context.items() if k not in _SESSION_KEYS}
+    if not (any(context.get(k) for k in ("doc_id", "doc_number", "doc_filters"))
+            or _ABOUT_THE_PAGE.search(message or "")):
+        context = {}
     bits = [f"{k}={v}" for k, v in context.items()
             if v and k not in ("doc_filters", "doc_lines")]
     note = ("\n\nThe person is currently looking at: " + ", ".join(bits) +
@@ -1427,7 +1475,7 @@ async def plan(schema: list[dict], message: str, context: dict | None = None,
     """
     import anthropic
 
-    user_text = message + _today_note(message) + _context_note(context) + _language_note(message)
+    user_text = message + _today_note(message) + _context_note(context, message) + _language_note(message)
     if retry_error:
         user_text += (
             f"\n\nYour previous query was rejected: {retry_error}\n"
@@ -1523,6 +1571,7 @@ async def plan(schema: list[dict], message: str, context: dict | None = None,
 
 # Result keys _NARRATE_SYSTEM explains, passed through as they are.
 _NARRATED_KEYS = ("numbers_read_as", "near_misses", "comparison", "previous_year",
+                  "period_comparison", "compared_with",
                   "resolved_period", "totals_shown", "currency_split", "from_code")
 
 
@@ -1547,13 +1596,16 @@ async def narrate(message: str, query: dict, result: dict) -> dict:
         payload["assumption"] = result["assumption"]
     # Told to the narrator by the prompt and never sent: no answer stated its
     # dates, and the year-on-year figures were invisible to it (ISS-0020).
-    for key in ("resolved_period", "comparison", "previous_year"):
+    for key in ("resolved_period", "comparison", "previous_year", "period_comparison", "compared_with"):
         if result.get(key):
             payload[key] = result[key]
     if result.get("said_with_this_list"):
         # Added under the reply in code (ISS-0008); the narrator only needs to
-        # know not to say them twice.
-        payload["added_below_your_reply"] = [n[1] for n in result["said_with_this_list"]]
+        # know not to say them twice. In the reply's language: handed the English
+        # it copied the English into a Chinese answer (ISS-0021).
+        chinese = reply_language.detect(message) == "Chinese (Simplified)"
+        payload["added_below_your_reply"] = [
+            (n[2] if chinese and n[2] else n[1]) for n in result["said_with_this_list"]]
     if "value_labels" in result:
         # The payload is a whitelist, so a key added to the query result does
         # not reach this call by itself — which is how the mapping got built,
@@ -1589,7 +1641,7 @@ async def narrate(message: str, query: dict, result: dict) -> dict:
         raise LlmUnavailable(f"Model returned {exc.status_code}") from exc
 
     _log_usage("narrate", resp)
-    text = _reply_text(resp, message)
+    text = _reply_text(resp, message, rows=True)
     return {"text": text, "usage": _usage(resp)}
 
 
@@ -1663,7 +1715,8 @@ sitting right now.
 - Answer in the language the question was asked in.
 - Lead with the answer to what they asked. If they asked who it is with, name
   that first; do not open with a recap of the whole chain.
-- current_step.approver_name is the person holding it. When that is null the
+- current_step.approver_name is who holds it: the person, or for a step broadcast
+  to a post the post's holder(s) ("+N" = N more holders). When that is null the
   step is broadcast to everyone holding the role — say it is with whoever holds
   that role (current_step.label), not with nobody.
 - An approver_name containing "standing in for" means someone is covering a
@@ -1949,7 +2002,12 @@ You are helping a colleague who may never have been trained on this system.
 - For one cost centre × account (`kind` budget_account_balance): lead with
   `available` — when `over_budget_by` is set, say it is over budget by that
   amount and nothing is left. Then annual budget, committed and actual spent,
-  in `currency`. This is the figure the PR form's budget widget shows. When
+  in `currency`. This is the figure the PR form's budget widget shows.
+  `from_code.budget_sums` (the sums, the share used and any extra amount the
+  question adds) is put before your reply by the system: do not repeat it and
+  do not work out a sum or a percentage yourself. Whether something "is
+  enough" needs the amount it must cover: if neither the question nor the
+  data gives that amount, say so instead of judging. When
   `found` is false, say no such cost centre is visible to them (never "it has
   no budget"); `balance_unavailable` is passed on as it is.
 - For a report's workings: they are looking at the report already, so do not
@@ -1981,6 +2039,13 @@ You are helping a colleague who may never have been trained on this system.
 - Never invent a step, a role, a rule, a task, a module, or a field. If a type
   has no requirement beyond what every type has, say that plainly — "nothing
   extra" is an answer, and inventing a distinction to fill the row is not.
+- When `kind` is "rules" or "process": first write what answers the question —
+  the conclusion, the steps and who does each, the exceptions, any number, date
+  or document number. Reasons, background, rule numbers (BUD-004, PP-008 …) and
+  examples, if you give any, go together in ONE last paragraph that begins with
+  "Background:" (in Chinese "背景："; in another language its own word for it,
+  then a colon). Never put a step, a person who acts, an exception or a figure
+  in that paragraph, and write none when there is nothing of that kind.
 """
 
 
@@ -2015,29 +2080,277 @@ async def narrate_guide(message: str, payload: dict) -> dict:
 
 _FIXED_REPLY_SYSTEM = """\
 You pass on a short message the system wrote, to a colleague who asked a
-question in another language.
+question in another language. Call `pass_on` with:
 
-- Write the message in `reply_in`, keeping its meaning exactly. Do not add an
-  explanation, an apology, an offer or a suggestion that is not in it.
-- Document numbers, codes, product names and people's names are identifiers:
-  keep them exactly as written.
-- Reply with the message only.
+- `message`: the message in `reply_in`, keeping its meaning exactly: every
+  sentence of it, every condition and every "not", in the same order, and
+  nothing that is not in it — no explanation, apology, offer or suggestion.
+  Tokens like ⟦1⟧ stand for a figure, an identifier or a name on the screen.
+  Copy each of them, once, where it belongs in the sentence; never translate,
+  change or leave out one. Document numbers, codes, product names and people's
+  names are identifiers: keep them exactly as written.
+- `conclusion`: what the `message` you wrote answers to the question — yes, no,
+  depends, or none when it states no such conclusion.
+"""
+
+_FIXED_REPLY_TOOL = {
+    "name": "pass_on",
+    "description": "The message in the colleague's language, and the conclusion it states.",
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "message": {"type": "string"},
+            "conclusion": {"type": "string", "enum": ["yes", "no", "depends", "none"]},
+        },
+        "required": ["message", "conclusion"],
+    },
+}
+
+# What a translation must bring back unchanged: it is taken out of the text
+# before the model sees it, put back after, and missed when it is gone. Left in,
+# "approved with no name" became "without the claimant's name", and a button or
+# "24 hours" could come back as anything (ISS-0262, ISS-0285). Nothing is listed
+# by hand: the names are what the English text itself shows to be one — quoted,
+# a path of pages, in capitals, capitalised inside a sentence — and the labels
+# of the data (columns, statuses).
+_NAME_WORD = r"[A-Z][\w/&%-]*"
+_SMALL_WORD = r"(?:of|and|to|for|as|on|in|by)"
+_PLACE = rf"{_NAME_WORD}(?: (?:{_SMALL_WORD} )?{_NAME_WORD})*"
+_QUOTED = r"[\"“][^\"”\n]{1,160}[\"”]"
+_KEPT_FORMS = (
+    ("quoted", _QUOTED),
+    ("path", rf"{_PLACE}(?: → (?:{_QUOTED}|{_PLACE}))+"),
+    ("identifier", r"\b[A-Z]{2,}[A-Z0-9_]*(?:-[A-Z0-9]+)+\b"),
+    ("date", r"\b\d{4}-[A-Z]{3}-\d{2}(?: \d{2}:\d{2})?\b"),
+    ("label", None),
+    ("name", _PLACE),
+    ("figure", r"\d[\d.,:/-]*\d%?|\d%?"),
+)
+# English words that only begin a sentence: grammar, never part of a name.
+_GRAMMAR = frozenset(
+    "A An The This That These Those It Its He She They We You Your My Our Their I In On At By For From With "
+    "Without Of To Into Under Over After Before Until While During Since When Where Whether Which Who What Why "
+    "How If Once Only Not No Yes Nor Or And But So Then Each Every Any Some All Both One Two Nobody Nothing "
+    "There Here As Because Right Also Either".split())
+_KEPT_TOKEN = re.compile(r"⟦\s*(\d+)\s*⟧")
+# A label longer than this is an explanation, not what a page shows.
+_LABEL_WORDS = 4
+
+
+@functools.lru_cache(maxsize=4)
+def _kept_pattern(labels: frozenset[str]) -> re.Pattern:
+    listed = "|".join(re.escape(x) for x in sorted(labels, key=len, reverse=True))
+    return re.compile("|".join(
+        f"(?P<{kind}>{form})" if form else f"(?P<{kind}>" + (rf"\b(?:{listed})(?!\w)" if listed else r"(?!)") + ")"
+        for kind, form in _KEPT_FORMS))
+
+
+def _page_labels() -> frozenset[str]:
+    """The columns and statuses the data is shown with, of more than one word (a
+    single one is caught by its capital inside a sentence)."""
+    labels: set[str] = set()
+    for entity in REGISTRY.values():
+        labels.add(entity.label)
+        for f in entity.fields.values():
+            labels.add(f.label)
+            labels.update(name for _code, name in f.value_labels)
+    return frozenset(x for x in labels if x and x[0].isupper() and 2 <= len(x.split()) <= _LABEL_WORDS)
+
+
+def _with_tokens(text: str, chinese: bool = False) -> tuple[str, list[str]]:
+    """The text with what must not change as ⟦n⟧, and each ⟦n⟧'s own text."""
+    kept: list[str] = []
+
+    def token(m: re.Match) -> str:
+        said, before = m.group(0), ""
+        if m.lastgroup == "name":
+            starts = re.search(r"(?:^|[.!?:;]\s+|\n\s*(?:[-*•]\s+)?|\*\*|[“\"(])$", text[:m.start()]) is not None
+            words = said.split(" ")
+            if starts:
+                while words and words[0] in _GRAMMAR:
+                    before += words.pop(0) + " "
+                said = " ".join(words)
+                # One capitalised word that begins a sentence may be any word.
+                if len(words) < 2 and not re.fullmatch(r"[A-Z]{2,}s?", said) and not before:
+                    return m.group(0)
+            if not said or said == "I":
+                return m.group(0)
+        if chinese and _has_chinese_term(said):
+            return m.group(0)
+        kept.append(said)
+        return f"{before}⟦{len(kept)}⟧"
+    return _kept_pattern(_page_labels()).sub(token, text), kept
+
+
+def _has_chinese_term(name: str) -> bool:
+    """A role or document with a fixed Chinese name (AST-010): `terms` gives it."""
+    terms = reply_language.TERMS_ZH
+    return name in terms or (name.endswith("s") and name[:-1] in terms)
+
+
+# "1." of a list: kept, but not a figure anyone has to find.
+_LIST_NUMBER = re.compile(r"⟦\s*\d+\s*⟧(?=\.\s)")
+
+
+def _without_tokens(said: str, kept: list[str], chinese: bool = False) -> str | None:
+    """The translation with what was taken out put back — in bold, outside
+    Chinese — or None when a token is missing, changed or there twice."""
+    if sorted(int(n) for n in _KEPT_TOKEN.findall(said)) != list(range(1, len(kept) + 1)):
+        return None
+
+    def put_back(m: re.Match) -> str:
+        own = kept[int(m.group(1)) - 1]
+        in_bold = said[:m.start()].endswith("**") and said[m.end():].startswith("**")
+        listed = own.isdigit() and _LIST_NUMBER.match(said, m.start())
+        return own if chinese or in_bold or listed else f"**{own}**"
+    said = _KEPT_TOKEN.sub(put_back, said)
+    return None if "⟦" in said or "⟧" in said else said
+
+
+_CONCLUSION = re.compile(r"\W*(yes|no|it depends)(?=\s*[.,;:—–-])", re.I)
+
+
+def conclusion_of(text: str) -> str | None:
+    """yes / no / depends when a text written in English opens with one — known
+    without a model — else None."""
+    m = _CONCLUSION.match(text or "")
+    return {"it depends": "depends"}.get(m.group(1).lower(), m.group(1).lower()) if m else None
+
+
+# ── A question in another language, restated in English (ISS-0263) ──────────
+#
+# The rules, the routes and the words that pick them are written in English and
+# Chinese. A French question that named a reminder in French matched none of them
+# and got the list of topics, or the right topic with nothing in it. It is
+# restated once, and goes by its English everywhere; the reply is rendered back.
+
+_RESTATE_SYSTEM = """\
+You restate a colleague's question in plain English so that it can be answered
+from rules and data that are written in English. Keep its meaning exactly: every
+condition, every "not", every question it asks, in the same order. Keep exactly
+as written every number, amount, date, document number (PR-…, PO-…, PA-…, INV-…,
+GR-…, AGR-…, EXP-…, TRA-…), code, person's or company's name, and every name of
+something on the screen (a button, a page, a status, a column). Do not answer
+it, add to it, explain it or comment on it. Write only the English question.
 """
 
 
-async def render_fixed_reply(text: str, question: str, language: str | None) -> dict:
-    """A code-written reply (a refusal, "which document do you mean") in the
-    asker's language. Only those replies come here — model-written ones already
-    follow reply_language."""
+async def restate_in_english(message: str) -> str:
+    """The question in English, as the person meant it; "" when none came back."""
     import anthropic
 
-    payload = {"message": text, "question": question,
+    try:
+        resp = await _client().messages.create(
+            model=MODEL, max_tokens=600, temperature=0, system=_RESTATE_SYSTEM,
+            messages=[{"role": "user", "content": message}])
+    except anthropic.APIConnectionError as exc:
+        raise LlmUnavailable(f"Could not reach the model: {exc}") from exc
+    except anthropic.RateLimitError as exc:
+        raise LlmUnavailable("The shared API quota is exhausted right now") from exc
+    except anthropic.APIStatusError as exc:
+        log.error("restating in English failed %s: %s", exc.status_code, exc.message)
+        raise LlmUnavailable(f"Model returned {exc.status_code}") from exc
+    _log_usage("restate_in_english", resp)
+    _keep_for_the_record("restate_in_english", _usage(resp))
+    return strip_markup("".join(b.text for b in resp.content if b.type == "text")).strip()
+
+
+_IDENTIFY_SYSTEM = _RESTATE_SYSTEM.replace(
+    "Write only the English question.",
+    "First say which language the question is written in. Answer in exactly two\n"
+    "lines and nothing else:\n"
+    "Language: <the language's English name, e.g. Italian>\n"
+    "English: <the question in English>")
+
+
+def _language_name(said: str) -> str | None:
+    """A plain language name, as a reply language: "Chinese" is the one the rules
+    call "Chinese (Simplified)". None for anything that is not a name."""
+    name = re.sub(r"\s+", " ", (said or "").strip().strip(".")).strip()
+    if not re.fullmatch(r"[A-Za-z][A-Za-z ()\-]{1,39}", name):
+        return None
+    if name.lower() in ("chinese", "mandarin", "simplified chinese", "chinese (simplified)"):
+        return "Chinese (Simplified)"
+    return name[:1].upper() + name[1:]
+
+
+def read_identified(text: str) -> tuple[str | None, str]:
+    """(language, English question) from restate_and_identify's two lines;
+    (None, "") when the reply is not in that shape."""
+    language = re.search(r"^\s*Language\s*:\s*(.+?)\s*$", text or "", re.I | re.M)
+    english = re.search(r"^\s*English\s*:\s*(.+)", text or "", re.I | re.M | re.S)
+    if not language or not english:
+        return None, ""
+    return _language_name(language.group(1)), english.group(1).strip()
+
+
+async def restate_and_identify(message: str) -> tuple[str | None, str]:
+    """For a question code cannot place (reply_language.unclear): its language
+    and the question in English, in one call. (None, "") when no usable answer
+    came back."""
+    import anthropic
+
+    try:
+        resp = await _client().messages.create(
+            model=MODEL, max_tokens=700, temperature=0, system=_IDENTIFY_SYSTEM,
+            messages=[{"role": "user", "content": message}])
+    except anthropic.APIConnectionError as exc:
+        raise LlmUnavailable(f"Could not reach the model: {exc}") from exc
+    except anthropic.RateLimitError as exc:
+        raise LlmUnavailable("The shared API quota is exhausted right now") from exc
+    except anthropic.APIStatusError as exc:
+        log.error("identifying the language failed %s: %s", exc.status_code, exc.message)
+        raise LlmUnavailable(f"Model returned {exc.status_code}") from exc
+    _log_usage("restate_and_identify", resp)
+    _keep_for_the_record("restate_and_identify", _usage(resp))
+    language, english = read_identified("".join(b.text for b in resp.content if b.type == "text"))
+    return language, strip_markup(english).strip()
+
+
+async def render_fixed_reply(text: str, question: str, language: str | None,
+                             conclusion: str | None = None) -> dict:
+    """A code-written reply (a refusal, "which document do you mean") in the
+    asker's language. Only those replies come here — model-written ones already
+    follow reply_language.
+
+    Paragraph by paragraph: one limit for a whole reply cut it off in the middle
+    (ISS-0285), and a long text lost rules on the way (ISS-0262). A paragraph
+    stays in English when its translation was cut, lost a figure, an identifier
+    or a name, or states another conclusion than it does. `conclusion` (yes, no,
+    depends) is the first paragraph's where the caller knows one that its English
+    does not open with; `conclusion` of the result is the first paragraph's as
+    the model reported it — the same word in every language."""
+    paragraphs = text.split("\n\n")
+    known = [conclusion or conclusion_of(paragraphs[0]), *(conclusion_of(p) for p in paragraphs[1:])]
+    said = await asyncio.gather(*(_render_paragraph(p, question, language, c)
+                                  for p, c in zip(paragraphs, known)))
+    usage: dict = {}
+    for one in said:
+        for key, n in one["usage"].items():
+            usage[key] = usage.get(key, 0) + (n or 0)
+    _keep_for_the_record("render_reply", usage)
+    return {"text": "\n\n".join(one["text"] for one in said), "usage": usage,
+            "conclusion": said[0]["conclusion"]}
+
+
+async def _render_paragraph(text: str, question: str, language: str | None, known: str | None) -> dict:
+    import anthropic
+
+    if not text.strip():
+        return {"text": text, "usage": {}, "conclusion": None}
+    chinese = language == "Chinese (Simplified)"
+    masked, kept = _with_tokens(text, chinese)
+    payload = {"message": masked, "question": question,
                **reply_language.instructions(question)}
     try:
         resp = await _client().messages.create(
             model=MODEL,
-            max_tokens=400,
+            # Enough for the longest script: a character is at most about a token.
+            max_tokens=min(4096, max(400, 2 * len(text))),
+            temperature=0,
             system=reply_language.LANGUAGE_RULES + _FIXED_REPLY_SYSTEM,
+            tools=[_FIXED_REPLY_TOOL],
+            tool_choice={"type": "tool", "name": "pass_on"},
             messages=[{"role": "user",
                        "content": json.dumps(payload, ensure_ascii=False, default=str)}],
         )
@@ -2050,9 +2363,20 @@ async def render_fixed_reply(text: str, question: str, language: str | None) -> 
         raise LlmUnavailable(f"Model returned {exc.status_code}") from exc
 
     _log_usage("render_fixed_reply", resp)
-    return {"text": _reply_text(resp, question),
-            "usage": _usage(resp)}
-
+    out, marker, why = None, None, None
+    got = next((b.input for b in resp.content if b.type == "tool_use" and isinstance(b.input, dict)), {})
+    if getattr(resp, "stop_reason", None) == "max_tokens":
+        why = "cut"
+    else:
+        marker = got.get("conclusion") if got.get("conclusion") in ("yes", "no", "depends", "none") else None
+        out = _without_tokens(strip_markup(str(got.get("message") or "")), kept, chinese)
+        if not out:
+            why = "incomplete"
+        elif known and marker != known:
+            out, why = None, f"of another conclusion ({marker}, not {known})"
+    if why:
+        log.warning("assistant | a code-written paragraph stays in English: its translation was %s", why)
+    return {"text": out or text, "usage": _usage(resp), "conclusion": marker if out else known}
 
 # Tool-call markup the model sometimes writes INTO a text field: one refusal
 # ended "…不在我能查询的数据范围内。\n</explanation>\n</invoke>" and was shown to
@@ -2077,16 +2401,24 @@ _CUT_NOTE = {
 _CUT_NOTE_DEFAULT = ("(The answer was too long and was cut off here. Ask a narrower "
                      "question or for fewer rows; for a list, Export to Excel below "
                      "has all of it.)")
+# An answer in words has no Export to Excel below it (ISS-0285).
+_CUT_TEXT_NOTE = {
+    "Chinese (Simplified)": "（回答过长，在这里被截断了。请把问题问得更具体，或分开来问。）",
+}
+_CUT_TEXT_NOTE_DEFAULT = ("(The answer was too long and was cut off here. Ask a narrower "
+                          "question, or ask its parts one by one.)")
 
 
-def _reply_text(resp: Any, question: str | None = None) -> str:
+def _reply_text(resp: Any, question: str | None = None, rows: bool = False) -> str:
+    """`rows`: the answer lists a query's rows, which Export to Excel has in full."""
     text = strip_markup("".join(b.text for b in resp.content if b.type == "text"))
     if getattr(resp, "stop_reason", None) == "max_tokens":
         # Drop the line that was being written when the limit hit — half a
         # table row or an unclosed **bold** reads as data — and say so.
         head, sep, _ = text.rstrip().rpartition("\n")
         text = (head if sep else text).rstrip()
-        note = _CUT_NOTE.get(reply_language.detect(question or ""), _CUT_NOTE_DEFAULT)
+        notes, default = (_CUT_NOTE, _CUT_NOTE_DEFAULT) if rows else (_CUT_TEXT_NOTE, _CUT_TEXT_NOTE_DEFAULT)
+        note = notes.get(reply_language.detect(question or ""), default)
         text = f"{text}\n\n{note}"
     return text
 
@@ -2117,7 +2449,7 @@ def _log_usage(stage: str, resp: Any) -> None:
              u.get("cache_read_input_tokens"))
 
 
-async def record_usage(db, user_id, stage: str, usage: dict) -> None:
+async def record_usage(port, user_id, stage: str, usage: dict) -> None:
     """Persist what one call cost, on a session of its own.
 
     Not the request's session, and not for tidiness: controlled_query runs its
@@ -2133,18 +2465,41 @@ async def record_usage(db, user_id, stage: str, usage: dict) -> None:
     if not usage:
         return
     try:
-        from app.db.session import AsyncSessionLocal
-        from app.models.assistant_usage import AssistantUsage
-        async with AsyncSessionLocal() as own:
-            own.add(AssistantUsage(
-                user_id=user_id, stage=stage, model=MODEL,
-                input_tokens=usage.get("input_tokens", 0) or 0,
-                output_tokens=usage.get("output_tokens", 0) or 0,
-                cache_read_tokens=usage.get("cache_read_input_tokens", 0) or 0,
-            ))
-            await own.commit()
+        await port.ask("record_usage", user_id=user_id, stage=stage,
+                                        model=MODEL, usage=usage)
     except Exception:  # noqa: BLE001 — bookkeeping must never break the reply
         log.exception("assistant: could not record usage for stage=%s", stage)
+
+
+# ── Calls whose usage their callers cannot record (ISS-0318) ─────────────────
+#
+# Restating a question in English and rendering a reply back into the asker's
+# language were logged only (_log_usage), never written to the usage records,
+# unlike every other model call (AST-008). They run where no port or user is at
+# hand, so each keeps its usage here for the request, and the chat endpoint
+# records them all at the end (collect_unrecorded / record_unrecorded).
+
+_UNRECORDED: contextvars.ContextVar[list | None] = contextvars.ContextVar(
+    "assistant_unrecorded_usage", default=None)
+
+
+def _keep_for_the_record(stage: str, usage: dict) -> None:
+    kept = _UNRECORDED.get()
+    if kept is not None and usage:
+        kept.append((stage, usage))
+
+
+def collect_unrecorded() -> contextvars.Token:
+    """Start keeping this request's translation usage. Returns the token to stop with."""
+    return _UNRECORDED.set([])
+
+
+async def record_unrecorded(port, user_id, token: contextvars.Token) -> None:
+    """Write what was kept to the usage records, then stop keeping. Never raises."""
+    kept = _UNRECORDED.get() or []
+    _UNRECORDED.reset(token)
+    for stage, usage in kept:
+        await record_usage(port, user_id, stage, usage)
 
 # ── Rule questions that reached a refusal (ISS-0022) ─────────────────────────
 #
@@ -2178,12 +2533,10 @@ _NOT_A_RULE_TOOL = {
 
 def _areas_of(tool_input) -> list[str]:
     """The areas a model asked for, kept to the registry's own."""
-    from app.services import rule_registry
-
     raw = (tool_input or {}).get("areas")
     if isinstance(raw, str):
         raw = [raw]
-    known = set(rule_registry.area_keys())
+    known = set(rule_book.area_keys())
     return [a for a in dict.fromkeys(raw or []) if a in known][:3]
 
 

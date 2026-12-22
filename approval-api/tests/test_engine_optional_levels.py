@@ -65,6 +65,46 @@ async def test_resolve_supervisor_requires_enabled_dept_and_active_user(engine_d
     assert await _resolve_supervisor(db, req.id, {}) is None
 
 
+@pytest.mark.asyncio
+async def test_supervisor_setup_reads_the_requesters_own_department(engine_db_session):
+    """ISS-0420 A9: the skip reason follows the requester's own department
+    (EPMS §3.2.6), the same one _resolve_supervisor decides from."""
+    from app.crud.engine import _supervisor_setup
+    db = engine_db_session
+    on, off = uuid.uuid4(), uuid.uuid4()
+    sup = User(full_name="Sup", id=uuid.uuid4(), role="requester", is_active=True)
+    with_sup = User(full_name="A", id=uuid.uuid4(), role="requester", department_id=on, is_active=True, supervisor_id=sup.id)
+    without_sup = User(full_name="B", id=uuid.uuid4(), role="requester", department_id=on, is_active=True)
+    in_off_dept = User(full_name="C", id=uuid.uuid4(), role="requester", department_id=off, is_active=True, supervisor_id=sup.id)
+    no_dept = User(full_name="D", id=uuid.uuid4(), role="requester", department_id=None, is_active=True)
+    db.add_all([sup, with_sup, without_sup, in_off_dept, no_dept])
+    await db.flush()
+    enabled = {str(on): True, str(off): False}
+    assert await _supervisor_setup(db, with_sup.id, enabled) == "assigned"
+    assert await _supervisor_setup(db, without_sup.id, enabled) == "unassigned"
+    assert await _supervisor_setup(db, in_off_dept.id, enabled) == "off"
+    assert await _supervisor_setup(db, no_dept.id, enabled) == "off"
+    assert await _supervisor_setup(db, uuid.uuid4(), enabled) == "off"
+
+
+def test_supervisor_skip_reason_says_why():
+    """ISS-0420 A9: "no Supervisor assigned" only when the person really has none."""
+    from app.crud.engine import _should_skip_step
+
+    def reason(setup):
+        skip, why = _should_skip_step("supervisor", "pr", None, None, None,
+                                      dept_has_director=False, dept_has_supervisor=setup)
+        assert skip is True
+        return why
+
+    assert reason("off") == "Auto-skipped (requester's department has no Supervisor level)"
+    assert reason("unassigned") == "Auto-skipped (no Supervisor assigned)"
+    assert reason("assigned") == "Auto-skipped ⚠ configured Supervisor is inactive/missing"
+    # older callers still pass a bool
+    assert reason(True) == "Auto-skipped ⚠ configured Supervisor is inactive/missing"
+    assert reason(False) == "Auto-skipped (requester's department has no Supervisor level)"
+
+
 # ── Routed / authorized / skippable supervisor & director steps (Task 6+7) ──────
 #
 # The PR default workflow is [supervisor, dept_manager, director, gm_or_opm].

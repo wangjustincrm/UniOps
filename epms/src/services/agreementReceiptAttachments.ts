@@ -1,4 +1,5 @@
 import { api } from '@/lib/api'
+import { attachmentFailure } from '@/lib/attachmentRequest'
 import { useAuthStore } from '@/stores/auth.store'
 
 // The one query key for a receipt's attachment list, shared by every reader
@@ -49,7 +50,7 @@ export const agreementReceiptAttachmentService = {
       headers: token() ? { Authorization: `Bearer ${token()}` } : {},
       body: form,
     })
-    if (!res.ok) throw new Error(`Upload failed: ${res.status}`)
+    if (!res.ok) throw await attachmentFailure(res, 'upload', file.name)
     return res.json()
   },
 
@@ -84,6 +85,6 @@ export const agreementReceiptAttachmentService = {
       method: 'DELETE',
       headers: token() ? { Authorization: `Bearer ${token()}` } : {},
     })
-    if (!res.ok) throw new Error(`Delete failed: ${res.status}`)
+    if (!res.ok) throw await attachmentFailure(res, 'delete')
   },
 }

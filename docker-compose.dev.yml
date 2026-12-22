@@ -81,7 +81,11 @@ services:
     volumes:
       - ./epms-api:/app
       - ./packages/authz:/packages/authz
+      - ./packages/assistant-query:/packages/assistant-query
+      - ./packages/numbering:/packages/numbering
     environment:
+      ASSISTANT_ANSWERS_ENABLED: ${ASSISTANT_ANSWERS_ENABLED:-false}
+      ASSISTANT_API_URL: ${ASSISTANT_API_URL:-}
       DATABASE_URL: postgresql+asyncpg://epms:${DB_PASSWORD}@postgres:5432/epms
       POSTGRES_HOST: postgres
       # epms-api computes its connection string from POSTGRES_* as a @property
@@ -130,6 +134,8 @@ services:
       IDENTITY_API_URL: http://identity-api:8009
       MDM_API_URL: http://mdm-api:8002
       MDM_API_TIMEOUT_SECONDS: "30"
+      # PDF of an OA claim approved by an Approval Workflows save (ISS-0420).
+      EXPENSE_API_URL: http://expense-api:8006
       # NC65 read-only connection for the NC Purchase Sync page — same NC65_*
       # root-.env values finance-api uses. Missing = feature hidden.
       NC_HOST: ${NC65_HOST:-}
@@ -191,6 +197,7 @@ services:
     volumes:
       - ./mdm-api:/app
       - ./packages/authz:/packages/authz
+      - ./packages/assistant-query:/packages/assistant-query
     environment:
       DATABASE_URL: postgresql+asyncpg://epms:${DB_PASSWORD}@postgres:5432/epms
       POSTGRES_HOST: postgres
@@ -277,12 +284,15 @@ services:
     volumes:
       - ./finance-api:/app
       - ./packages/authz:/packages/authz
+      - ./packages/assistant-query:/packages/assistant-query
+      - ./packages/numbering:/packages/numbering
       # QBO credentials (gitignored, outside the repo). Mounted read-WRITE so the
       # containerized finance-api can read them AND persist the rotated refresh
       # token back (QBO rotates it every ~24-26h). QBO_CONN_ENV below points the
       # client at this in-container path.
       - ${QBO_CONN_ENV_HOST:-/dev/null}:/run/qbo_conn.env
     environment:
+      ASSISTANT_ANSWERS_ENABLED: ${ASSISTANT_ANSWERS_ENABLED:-false}
       DATABASE_URL: postgresql+asyncpg://epms:${DB_PASSWORD}@postgres:5432/epms
       POSTGRES_HOST: postgres
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
@@ -352,14 +362,17 @@ services:
   expense-api:
     <<: *python-base
     build:
-      context: ./expense-api
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: expense-api/Dockerfile
     container_name: ${STACK_PREFIX:-uniops}_expense_api
     ports:
       - "${EXPENSE_API_PORT:-8006}:8006"
     volumes:
       - ./expense-api:/app
+      - ./packages/assistant-query:/packages/assistant-query
+      - ./packages/numbering:/packages/numbering
     environment:
+      ASSISTANT_ANSWERS_ENABLED: ${ASSISTANT_ANSWERS_ENABLED:-false}
       DATABASE_URL: postgresql+asyncpg://epms:${DB_PASSWORD}@postgres:5432/epms
       POSTGRES_HOST: postgres
       REDIS_HOST: redis
@@ -398,7 +411,9 @@ services:
     volumes:
       - ./budget-api:/app
       - ./packages/authz:/packages/authz
+      - ./packages/assistant-query:/packages/assistant-query
     environment:
+      ASSISTANT_ANSWERS_ENABLED: ${ASSISTANT_ANSWERS_ENABLED:-false}
       DATABASE_URL: postgresql+asyncpg://epms:${DB_PASSWORD}@postgres:5432/epms
       POSTGRES_HOST: postgres
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
@@ -421,6 +436,40 @@ services:
       retries: 5
       start_period: 15s
 
+  # The AI Assistant of every module (assistant split, step 3.8). Reached only by the
+  # other services, so no port on the host. In use only where ASSISTANT_API_URL is set
+  # for epms-api, with the modules' answers on (ASSISTANT_ANSWERS_ENABLED) — per stack,
+  # in its .env.
+  assistant-api:
+    <<: *python-base
+    build:
+      context: .
+      dockerfile: assistant-api/Dockerfile
+    container_name: ${STACK_PREFIX:-uniops}_assistant_api
+    volumes:
+      - ./assistant-api:/app
+      - ./packages/assistant-query:/packages/assistant-query
+    environment:
+      DATABASE_URL: postgresql+asyncpg://epms:${DB_PASSWORD}@postgres:5432/epms
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      JWT_ALGORITHM: HS256
+      ENVIRONMENT: development
+      ALLOWED_ORIGINS: '["http://${LAN_HOST:-localhost}:${EPMS_PORT:-5173}","http://${LAN_HOST:-localhost}:${PORTAL_PORT:-5174}","http://${LAN_HOST:-localhost}:${OA_PORT:-5175}","http://${LAN_HOST:-localhost}:${VMS_PORT:-5176}","http://${LAN_HOST:-localhost}:${FINANCE_PORT:-5177}","http://${LAN_HOST:-localhost}:${BOOKING_PORT:-5178}","http://${LAN_HOST:-localhost}:${MRP_PORT:-5179}","http://${LAN_HOST:-localhost}:${INVENTORY_PORT:-5181}"]'
+      # Its own key only: a stack without one answers what needs no model, 503 the rest.
+      ANTHROPIC_API_KEY: ${ASSISTANT_ANTHROPIC_API_KEY:-}
+      EPMS_API_URL: http://epms-api:8000
+      BUDGET_API_URL: http://budget-api:8007
+      FINANCE_API_URL: http://finance-api:8004
+      MRP_API_URL: http://mrp-api:8011
+      MDM_API_URL: http://mdm-api:8002
+      EXPENSE_API_URL: http://expense-api:8006
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8014 --reload
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8014/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
   mrp-api:
     <<: *python-base
     build:
@@ -432,7 +481,9 @@ services:
     volumes:
       - ./mrp-api:/app
       - ./packages/authz:/packages/authz
+      - ./packages/assistant-query:/packages/assistant-query
     environment:
+      ASSISTANT_ANSWERS_ENABLED: ${ASSISTANT_ANSWERS_ENABLED:-false}
       DATABASE_URL: postgresql+asyncpg://epms:${DB_PASSWORD}@postgres:5432/epms
       POSTGRES_HOST: postgres
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}

@@ -109,10 +109,8 @@ class PlanImportResult(BaseModel):
     """Outcome of a CSV plan import."""
     lines_updated: int = 0
     accounts_touched: int = 0
+    # Decomposition-enabled accounts in the file: never imported (BPIE-004).
     accounts_skipped: int = 0
-    # Count of (account, month) cells where an imported direct total replaced
-    # existing factor breakdowns on a decomposition-enabled account.
-    breakdowns_cleared: int = 0
     errors: list[str] = Field(default_factory=list)
 
 

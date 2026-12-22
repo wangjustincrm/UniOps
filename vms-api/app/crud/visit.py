@@ -133,7 +133,9 @@ async def list_visits(
     dir: str = "asc",
 ) -> tuple[list[Visit], int]:
     q = apply_sort(select(Visit), sort, dir, VISIT_SORTABLE, tiebreak=Visit.id,
-                   default=(Visit.visit_date.desc(), Visit.planned_arrival.desc()))
+                   # Visit.id: many visits share a date and time; without a unique
+                   # last key a row can be on two pages or on none (ISS-0394).
+                   default=(Visit.visit_date.desc(), Visit.planned_arrival.desc(), Visit.id))
     q = apply_visibility_scope(
         q, user_id=user_id, role=role, department_id=department_id
     )

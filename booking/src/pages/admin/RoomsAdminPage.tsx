@@ -12,10 +12,8 @@
  * 409 duplicate code → inline error in RoomFormModal.
  */
 import { useState } from 'react'
-import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import {
-  Loader2,
   AlertCircle,
   Plus,
   Upload,
@@ -24,7 +22,7 @@ import {
   X as XIcon,
   CheckCircle2,
 } from 'lucide-react'
-import { SortTh, useSortableRows } from '@uniops/shell'
+import { SortTh, useSortableRows, Input, LoadingState, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Button, Modal, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 import {
   useAdminRoomList,
@@ -38,19 +36,19 @@ import type { RoomType } from '@/lib/types'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-const STATUS_STYLE: Record<string, string> = {
-  available:   'bg-emerald-50 text-emerald-700 ring-emerald-200',
-  disabled:    'bg-neutral-100 text-neutral-500 ring-neutral-200',
-  maintenance: 'bg-amber-50 text-amber-700 ring-amber-200',
+const STATUS_TONE: Record<string, BadgeTone> = {
+  available:   'success',
+  disabled:    'neutral',
+  maintenance: 'warning',
 }
 
 function RoomStatusBadge({ status }: { status: string }) {
-  const style = STATUS_STYLE[status] ?? 'bg-neutral-100 text-neutral-500 ring-neutral-200'
+  const tone = STATUS_TONE[status] ?? 'neutral'
   const label = status.charAt(0).toUpperCase() + status.slice(1)
   return (
-    <span className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset', style)}>
+    <Badge variant={tone}>
       {label}
-    </span>
+    </Badge>
   )
 }
 
@@ -70,13 +68,14 @@ interface StatusChangeDialogProps {
 function StatusChangeDialog({ room, onClose }: StatusChangeDialogProps) {
   const navigate = useNavigate()
   const [status, setStatus] = useState<string>(room.status)
-  const [notes, setNotes] = useState('')
+  // Starts from the note the room has now: what is applied replaces it (ISS-0407).
+  const [notes, setNotes] = useState(room.notes ?? '')
   const [affectedWarning, setAffectedWarning] = useState<number | null>(null)
   const mut = useAdminSetRoomStatus(room.id)
 
   async function handleApply() {
     try {
-      const res = await mut.mutateAsync({ status, notes: notes || undefined })
+      const res = await mut.mutateAsync({ status, notes: notes.trim() })
       if (res.affected_future_bookings > 0) {
         setAffectedWarning(res.affected_future_bookings)
       } else {
@@ -88,107 +87,101 @@ function StatusChangeDialog({ room, onClose }: StatusChangeDialogProps) {
   }
 
   const modal = (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-sm rounded-xl border border-neutral-200 bg-white shadow-xl p-6 space-y-4">
-        <h2 className="text-base font-semibold text-neutral-900">Change Room Status</h2>
-        <p className="text-sm text-neutral-600">
+    <Modal
+      open
+      onClose={onClose}
+      busy={mut.isPending}
+      title="Change Room Status"
+      // Closes by Close / Cancel / the close button only, as before.
+      closeOnEscape={false}
+      size="full"
+      className="max-w-sm"
+      footer={affectedWarning !== null ? (
+        <>
+          <Button variant="secondary" size="sm" type="button" onClick={onClose}>
+            Close
+          </Button>
+          <Button size="sm" type="button" onClick={() => navigate(`/admin/bookings?room_id=${room.id}`)}>
+            View Bookings
+          </Button>
+        </>
+      ) : (
+        <>
+          <Button variant="secondary" size="sm" type="button" onClick={onClose} disabled={mut.isPending}>
+            Cancel
+          </Button>
+          <Button size="sm" type="button" onClick={handleApply}
+            disabled={mut.isPending || (status === 'maintenance' && !notes.trim())}
+            loading={mut.isPending}
+          >
+            Apply
+          </Button>
+        </>
+      )}
+    >
+      <div className="space-y-4">
+        <p className="text-sm text-fg-secondary">
           Room: <span className="font-medium">{room.name}</span> ({room.code})
         </p>
 
         {affectedWarning !== null ? (
           <div className="space-y-3">
-            <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+            <div className="flex items-start gap-2 rounded-md border border-warning-line bg-warning-soft p-3 text-sm text-warning-fg">
               <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
               <span>
                 <strong>{affectedWarning}</strong> future booking{affectedWarning !== 1 ? 's' : ''} are affected.
                 Review them in{' '}
-                <button
+                <Button variant="link"
                   type="button"
                   onClick={() => navigate(`/admin/bookings?room_id=${room.id}`)}
-                  className="underline text-amber-900 hover:text-amber-700 font-medium"
+                 
                 >
                   All Bookings
-                </button>.
+                </Button>.
               </span>
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm text-neutral-700 hover:bg-neutral-50"
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate(`/admin/bookings?room_id=${room.id}`)}
-                className="rounded-md bg-[#085E5E] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#085E5E]/90"
-              >
-                View Bookings
-              </button>
             </div>
           </div>
         ) : (
           <>
             <div>
-              <label className="block text-xs font-medium text-neutral-700 mb-1">New Status</label>
-              <select
+              <label className="block text-xs font-medium text-fg-secondary mb-1">New Status</label>
+              <Select
                 value={status}
                 onChange={(e) => setStatus(e.target.value)}
-                className="w-full rounded-md border border-neutral-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#085E5E]/40"
+                className="w-full"
               >
                 <option value="available">Available</option>
                 <option value="disabled">Disabled</option>
                 <option value="maintenance">Maintenance</option>
-              </select>
+              </Select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-neutral-700 mb-1">
-                Notes {status === 'maintenance' && <span className="text-red-500">*</span>}
+              <label className="block text-xs font-medium text-fg-secondary mb-1">
+                Notes {status === 'maintenance' && <span className="text-danger-fg">*</span>}
               </label>
-              <textarea
+              <Textarea
                 rows={2}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 required={status === 'maintenance'}
-                className="w-full rounded-md border border-neutral-300 px-3 py-1.5 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-[#085E5E]/40"
+                className="w-full resize-none"
                 placeholder={status === 'maintenance' ? 'Describe the maintenance work' : 'Optional reason'}
               />
             </div>
 
             {mut.error && (
-              <p className="text-xs text-red-600 flex items-center gap-1">
+              <p className="text-xs text-danger-fg flex items-center gap-1">
                 <AlertCircle className="h-3.5 w-3.5" />
                 {mut.error.message}
               </p>
             )}
-
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                disabled={mut.isPending}
-                className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm text-neutral-700 hover:bg-neutral-50 disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleApply}
-                disabled={mut.isPending || (status === 'maintenance' && !notes.trim())}
-                className="inline-flex items-center gap-1.5 rounded-md bg-[#085E5E] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#085E5E]/90 disabled:opacity-50"
-              >
-                {mut.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Apply
-              </button>
-            </div>
           </>
         )}
       </div>
-    </div>
+    </Modal>
   )
 
-  return createPortal(modal, document.body)
+  return modal
 }
 
 // ── Main page ─────────────────────────────────────────────────────────────────
@@ -224,163 +217,162 @@ export default function RoomsAdminPage() {
     void refetch()
   }
 
-  const thCls = 'px-4 py-3 text-xs font-semibold uppercase tracking-wider text-neutral-500 text-left'
-  const tdCls = 'px-4 py-3 text-sm'
+  const thCls = 'py-3 text-xs font-semibold text-fg-muted text-left'
+  const tdCls = 'py-3 text-sm'
 
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-4">
         {/* Header */}
         <div className="flex items-center justify-between">
-          <h1 className="text-2xl font-bold text-neutral-900">Rooms</h1>
+          <h1 className="text-2xl font-semibold text-fg">Rooms Admin</h1>
           <div className="flex items-center gap-2">
-            <button
+            <Button variant="secondary" size="sm"
               type="button"
               onClick={() => setShowImport(true)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700 hover:bg-neutral-50"
+             
             >
               <Upload className="h-4 w-4" />
               Import
-            </button>
-            <button
+            </Button>
+            <Button size="sm"
               type="button"
               onClick={() => setFormTarget(null)}
-              className="inline-flex items-center gap-1.5 rounded-md bg-[#085E5E] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#085E5E]/90"
+             
             >
               <Plus className="h-4 w-4" />
               New Room
-            </button>
+            </Button>
           </div>
         </div>
 
         {/* Success note */}
         {successNote && (
-          <div className="flex items-center justify-between rounded-md border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-700">
+          <div className="flex items-center justify-between rounded-md border border-success-line bg-success-soft px-4 py-2.5 text-sm text-success-fg">
             <div className="flex items-center gap-2">
               <CheckCircle2 className="h-4 w-4" />
               {successNote}
             </div>
-            <button type="button" onClick={() => setSuccessNote(null)}>
-              <XIcon className="h-4 w-4 text-emerald-500" />
-            </button>
+            <Button variant="subtle" size="icon-xs" aria-label="Clear" type="button" onClick={() => setSuccessNote(null)}>
+              <XIcon className="h-4 w-4 text-success-fg" />
+            </Button>
           </div>
         )}
 
         {/* Filter bar */}
         <div className="flex flex-wrap gap-3">
-          <input
+          <Input
             value={filters.floor}
             onChange={(e) => setFilters((f) => ({ ...f, floor: e.target.value }))}
             placeholder="Floor…"
-            className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#085E5E]/40 w-32"
+            className="w-32"
           />
-          <input
+          <Input
             value={filters.area}
             onChange={(e) => setFilters((f) => ({ ...f, area: e.target.value }))}
             placeholder="Area…"
-            className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#085E5E]/40 w-36"
+            className="w-36"
           />
-          <select
+          <Select
             value={filters.status}
             onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))}
-            className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#085E5E]/40"
+           
           >
             <option value="">All Statuses</option>
             <option value="available">Available</option>
             <option value="disabled">Disabled</option>
             <option value="maintenance">Maintenance</option>
-          </select>
+          </Select>
           {(filters.floor || filters.area || filters.status) && (
-            <button
+            <Button variant="subtle" size="xs"
               type="button"
               onClick={() => setFilters({ floor: '', area: '', status: '' })}
-              className="text-xs text-neutral-500 hover:text-neutral-700 underline"
+             
             >
               Clear filters
-            </button>
+            </Button>
           )}
         </div>
 
         {/* Content */}
         {isLoading && (
-          <div className="flex items-center justify-center py-16 text-sm text-neutral-500">
-            <Loader2 className="h-5 w-5 animate-spin mr-2" />
-            Loading rooms…
-          </div>
+          <LoadingState label="Loading rooms…" />
         )}
 
         {!isLoading && error && (
-          <div className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
+          <div className="flex items-center gap-2 rounded-md border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-fg">
             <AlertCircle className="h-4 w-4 shrink-0" />
             Failed to load rooms. Please refresh.
           </div>
         )}
 
         {!isLoading && !error && (
-          <div className="overflow-x-auto rounded-xl border border-neutral-200 bg-white shadow-sm">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-neutral-200 bg-neutral-50">
-                <tr>
+          <Card className="overflow-hidden">
+            <TableScroll scroll="x" bare>
+            <Table fit className="text-left">
+              <THead>
+                <Tr>
                   <SortTh label="Code" sortKey="code" sort={sorted.sort} onSort={sorted.onSort} className={thCls} />
                   <SortTh label="Name" sortKey="name" sort={sorted.sort} onSort={sorted.onSort} className={thCls} />
                   <SortTh label="Location" sortKey="location" sort={sorted.sort} onSort={sorted.onSort} className={thCls} />
                   <SortTh label="Cap." sortKey="capacity" sort={sorted.sort} onSort={sorted.onSort} className={thCls} />
                   <SortTh label="Type" sortKey="type" sort={sorted.sort} onSort={sorted.onSort} className={thCls} />
                   <SortTh label="Status" sortKey="status" sort={sorted.sort} onSort={sorted.onSort} className={thCls} />
-                  <th className={thCls}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
+                  <Th pin="end" align="right" className="py-3 text-xs font-semibold text-fg-muted">Actions</Th>
+                </Tr>
+              </THead>
+              <TBody>
                 {(rooms ?? []).length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-12 text-center text-sm text-neutral-400">
+                  <Tr>
+                    <Td align="center" colSpan={7} className="text-sm text-fg-muted">
                       No rooms found. Add one or adjust filters.
-                    </td>
-                  </tr>
+                    </Td>
+                  </Tr>
                 ) : (
                   sorted.rows.map((room) => (
-                    <tr
+                    <Tr
                       key={room.id}
-                      className="border-b border-neutral-100 last:border-0 hover:bg-neutral-50 transition-colors"
+                      className="group hover:bg-surface-subtle transition-colors"
                     >
-                      <td className={cn(tdCls, 'font-mono text-xs text-neutral-600')}>{room.code}</td>
-                      <td className={cn(tdCls, 'font-medium text-neutral-900')}>{room.name}</td>
-                      <td className={cn(tdCls, 'text-neutral-500 max-w-[180px] truncate')} title={locationStr(room)}>
-                        {locationStr(room) || '—'}
-                      </td>
-                      <td className={tdCls}>{room.capacity}</td>
-                      <td className={tdCls}>
+                      <Td className={cn(tdCls, 'font-mono text-xs text-fg-secondary whitespace-nowrap')}>{room.code}</Td>
+                      <Td className={cn(tdCls, 'font-medium text-fg')}><ClampText>{room.name}</ClampText></Td>
+                      <Td className={cn(tdCls, 'text-fg-muted max-w-[180px]')}>
+                        <ClampText title={locationStr(room)}>{locationStr(room) || '—'}</ClampText>
+                      </Td>
+                      <Td className={tdCls}>{room.capacity}</Td>
+                      <Td className={tdCls}>
                         {ROOM_TYPE_LABELS[room.room_type as RoomType] ?? room.room_type}
-                      </td>
-                      <td className={tdCls}>
+                      </Td>
+                      <Td className={tdCls}>
                         <RoomStatusBadge status={room.status} />
-                      </td>
-                      <td className={tdCls}>
-                        <div className="flex items-center gap-1.5">
-                          <button
+                      </Td>
+                      <Td pin="end" className={cn(tdCls, 'group-hover:bg-surface-subtle')}>
+                        <TableActions align="end" className="gap-1.5">
+                          <Button variant="outline" size="xs"
                             type="button"
                             onClick={() => setFormTarget(room)}
-                            className="inline-flex items-center gap-1 rounded-md border border-[#085E5E]/30 bg-white px-2.5 py-1 text-xs font-medium text-[#085E5E] hover:bg-[#085E5E]/5"
+                           
                           >
                             <Pencil className="h-3 w-3" />
                             Edit
-                          </button>
-                          <button
+                          </Button>
+                          <Button variant="warning-outline" size="xs"
                             type="button"
                             onClick={() => setStatusTarget(room)}
-                            className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-white px-2.5 py-1 text-xs font-medium text-amber-700 hover:bg-amber-50"
+                           
                           >
                             <ShieldAlert className="h-3 w-3" />
                             Status
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
+                          </Button>
+                        </TableActions>
+                      </Td>
+                    </Tr>
                   ))
                 )}
-              </tbody>
-            </table>
-          </div>
+              </TBody>
+            </Table>
+            </TableScroll>
+          </Card>
         )}
       </div>
 

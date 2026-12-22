@@ -1,29 +1,39 @@
 import { useState, useEffect, useRef } from 'react'
 import { useParams } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { useReplaceTab } from '@uniops/shell'
+import { Checkbox, Input, MenuItem, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Badge, Card } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, AlertTriangle, CreditCard, Info, Package, FileText, CircleDot } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn, formatAmount, formatDate, formatQty } from '@/lib/utils'
+import { invoiceStatusCfg } from '@/lib/invoiceStatus'
 import { usePa, usePas, usePasForPos, useUpdatePa } from '@/hooks/usePas'
 import { usePaAttachments, useUploadPaAttachment, useDeletePaAttachment } from '@/hooks/usePaAttachments'
 import { paAttachmentService } from '@/services/paAttachments'
 import { AttachmentsEditor } from '@/components/shared/AttachmentsEditor'
 import { paService } from '@/services/pa'
+import { useAuthStore } from '@/stores/auth.store'
+import { canSubmitDocument } from '@/lib/documentActions'
+import { useNotEditableRedirect } from '@/hooks/useNotEditable'
 import { usePos, usePosByIds } from '@/hooks/usePos'
 import { useAgreement } from '@/hooks/useAgreements'
 import { useInvoices, useInvoicesForPos } from '@/hooks/useInvoices'
 import { useGrsForPos } from '@/hooks/useGrs'
 import type { ApiPo } from '@/services/po'
 import { DueWindowNotice } from './DueWindowNotice'
+import { UnmatchedInvoiceNotice } from './UnmatchedInvoiceNotice'
 import { DerivedPaLinesTable } from './DerivedPaLinesTable'
+import { OverInvoiceNotice } from './OverInvoiceNotice'
 import { FreightPaEditForm } from './FreightPaEditForm'
 import { DirectPaEditForm } from './DirectPaEditForm'
+import { DepositPaEditForm } from './DepositPaEditForm'
+import { isDepositPa } from '@/components/agreements/DepositPanel'
 import { derivePaLines, derivedLinesTotal, invoiceOwnLines } from '@/lib/paLinesFromInvoices'
+import { afterPoRemoved, paEditAutoAmounts } from './paEditAmounts'
 import { dueWindowViolation } from './invoiceDueWindow'
 import { invoiceClaims, poLinesSubtotal } from './invoiceClaims'
+import { receivedQtyByPoLine } from './receivedQty'
 
 /**
  * A Freight PA takes its amounts, invoices and cost split from the Freight page
@@ -35,15 +45,21 @@ import { invoiceClaims, poLinesSubtotal } from './invoiceClaims'
 export default function PaEditPage() {
   const { id } = useParams<{ id: string }>()
   const { data: pa, isLoading } = usePa(id ?? '')
-  if (isLoading) {
+  const replaceTab = useReplaceTab(epmsRoutes)
+  // Not draft / returned → back to the PA, which says why (PA-EDIT-001). Checked
+  // once here for every kind of PA, before the kind's own form is chosen.
+  const leaving = useNotEditableRedirect(pa?.status, `/pa/${id}`, replaceTab)
+  if (isLoading || leaving) {
     return (
       <div className="flex items-center justify-center py-24">
-        <p className="text-neutral-400 text-sm">Loading…</p>
+        <p className="text-fg-muted text-sm">Loading…</p>
       </div>
     )
   }
   if (pa?.source === 'freight') return <FreightPaEditForm pa={pa} />
   if (pa?.source === 'direct') return <DirectPaEditForm pa={pa} />
+  // A deposit agreement's deposit PA: amount locked to the deposit, no invoice.
+  if (pa && isDepositPa(pa)) return <DepositPaEditForm pa={pa} />
   return <PoPaEditPage />
 }
 
@@ -92,6 +108,9 @@ function PoPaEditPage() {
   const [paType, setPaType]                         = useState<'regular' | 'prepayment'>('regular')
   const [prepaymentPct, setPrepaymentPct]           = useState('50')
   const [expectedSettlement, setExpectedSettlement] = useState('')
+  // The date box lets a 5-digit year through (03/01/22026); the server then
+  // answered with its parser's text and the field name (ISS-0251).
+  const settlementDateInvalid = expectedSettlement !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(expectedSettlement)
 
   // ── Step 3 — Charge breakdown & details ───────────────────────────────────
   const [title, setTitle]               = useState('')
@@ -101,6 +120,11 @@ function PoPaEditPage() {
   // Set once the user ticks or unticks an invoice. Until then the saved
   // amounts stand; from then on they follow the selection (ISS-0113).
   const [invoicesTouched, setInvoicesTouched] = useState(false)
+  // Same for the PO lines: once one is ticked or unticked, a PA with no
+  // invoice ticked takes its Pre-tax from the ticked lines (ISS-0261).
+  const [linesTouched, setLinesTouched] = useState(false)
+  // Same for the prepayment %: the saved tax stands until the % is changed.
+  const [pctTouched, setPctTouched] = useState(false)
   const [shippingAmount, setShipping]   = useState('')
   const [otherCharges, setOther]        = useState('')
   const [otherChargesNote, setOtherNote]= useState('')
@@ -111,6 +135,8 @@ function PoPaEditPage() {
   const [submitError, setSubmitError]   = useState<string | null>(null)
   const [submitting, setSubmitting]     = useState(false)
   const [initialized, setInitialized]   = useState(false)
+  // Save & Resubmit only for the creator or a System Admin (ISS-0245).
+  const { user } = useAuthStore()
 
   const { data: agreementInvoicesData } = useInvoices(
     isAgreementMode && pa?.agreement_id ? { agreement_id: pa.agreement_id } : undefined,
@@ -154,6 +180,9 @@ function PoPaEditPage() {
     if (!pa || initialized) return
     setEditPoIds(pa.po_ids?.length ? [...pa.po_ids] : (pa.po_id ? [pa.po_id] : []))
     setSelectedInvoiceIds(new Set(pa.invoice_ids))
+    // The GRs already linked. Left empty they showed unticked and Save sent
+    // gr_ids: [], unlinking them (ISS-0238; PA-EDIT-004).
+    setSelectedGrIds(new Set(pa.gr_ids ?? []))
     setSelectedLineIds(new Set(pa.line_items.flatMap((l) => (l.po_line_id ? [l.po_line_id] : []))))
     setPrepaymentPct(pa.prepayment_pct?.toString() ?? '50')
     setExpectedSettlement(pa.expected_settlement_date ?? '')
@@ -218,35 +247,24 @@ function PoPaEditPage() {
     const remaining = poIds.filter((p) => p !== poId)
     setEditPoIds(remaining)
     const dropped = pos.find((p) => p.id === poId)
-    if (dropped) {
-      const droppedLineIds = new Set(dropped.line_items.map((l) => l.id))
-      setSelectedLineIds((prev) => new Set([...prev].filter((lid) => !droppedLineIds.has(lid))))
-      const droppedGrIds = new Set(poGrs.filter((g) => g.po_id === poId).map((g) => g.id))
-      setSelectedGrIds((prev) => new Set([...prev].filter((gid) => !droppedGrIds.has(gid))))
-    }
-    // Untick any invoice that no longer has a home on this payment. An invoice
-    // belongs to a PO by header link OR by line allocation (a single invoice can
-    // be split across POs), so both are consulted before dropping one — an
-    // invoice header-linked to the removed PO but allocated to one that stays is
-    // still payable here and must survive. The backend rejects the stragglers
-    // this cannot see (epms-api pa.py::_assert_invoices_belong_to_pos); doing it
-    // here keeps the operator from meeting that 422 for something the screen
-    // already knew.
-    const stillCovered = (inv: (typeof poInvoices)[number]) =>
-      (inv.po_id != null && remaining.includes(inv.po_id)) ||
-      (inv.allocations ?? []).some((a) => remaining.includes(a.po_id))
-    const droppedInvoiceIds = new Set(
-      poInvoices.filter((inv) => !stillCovered(inv)).map((inv) => inv.id)
-    )
-    setSelectedInvoiceIds((prev) => new Set([...prev].filter((iid) => !droppedInvoiceIds.has(iid))))
+    const next = afterPoRemoved({
+      remainingPoIds: remaining,
+      removedLineIds: dropped?.line_items.map((l) => l.id) ?? [],
+      removedGrIds: poGrs.filter((g) => g.po_id === poId).map((g) => g.id),
+      invoices: poInvoices,
+      selectedInvoiceIds, selectedLineIds, selectedGrIds,
+    })
+    setSelectedLineIds(next.lineIds)
+    setSelectedGrIds(next.grIds)
+    setSelectedInvoiceIds(next.invoiceIds)
+    // The saved amounts were for the old set of POs (ISS-0374).
+    if (next.amountsFollow === 'invoices') setInvoicesTouched(true)
+    else setLinesTouched(true)
+    setTaxManuallyEdited(false)
   }
 
-  const receivedQtyByPoLineId: Record<string, number> = {}
-  for (const gr of poGrs) {
-    for (const line of gr.line_items) {
-      receivedQtyByPoLineId[line.po_line_id] = (receivedQtyByPoLineId[line.po_line_id] ?? 0) + line.qty_received
-    }
-  }
+  // Summed as numbers: the API sends "4.0000", which was joined into "04.0000" (ISS-0272).
+  const receivedQtyByPoLineId = receivedQtyByPoLine(poGrs)
 
   const subtotalNum  = parseFloat(subtotal)  || 0
   const taxNum       = parseFloat(taxAmount) || 0
@@ -279,7 +297,10 @@ function PoPaEditPage() {
 
   // After a change to the invoice selection, Pre-tax and Tax follow the ticked
   // invoices, as on New PA (PRD §3.15.2). Tax a user types afterwards sticks.
-  // The saved tax is kept until the % changes; then it follows, unless typed.
+  // The saved tax is kept until the % changes; then it follows, unless typed
+  // on this page. The saved tax counts as "edited" only until then — it was
+  // for the old %, and keeping it left Tax at 30% while Pre-tax moved to 40%
+  // (ISS-0133).
   const prepayPctRef = useRef<string | null>(null)
   useEffect(() => {
     if (!isPrepayment || !initialized) return
@@ -291,18 +312,26 @@ function PoPaEditPage() {
 
   useEffect(() => {
     // A prepayment's amount follows its %, not the invoices (ISS-0133).
-    if (!invoicesTouched || isPrepayment) return
-    const linked = selectedInvoices.length > 0
-    const auto = linked ? (derivedTotal ?? invoiceSubtotal) : (isAgreementMode ? 0 : autoSubtotal)
-    setSubtotal(auto > 0 ? String(Number(auto.toFixed(2))) : '')
-    if (!taxManuallyEdited && linked) setTaxAmount(invoiceTax.toFixed(2))
-    else if (!taxManuallyEdited && isAgreementMode) setTaxAmount('')
-  }, [invoicesTouched, invoiceSubtotal, invoiceTax, derivedTotal, selectedInvoices.length]) // eslint-disable-line react-hooks/exhaustive-deps
+    // A line ticked beside ticked invoices changes nothing: they set the amount.
+    const linesDecide = linesTouched && selectedInvoices.length === 0
+    if (!(invoicesTouched || linesDecide) || isPrepayment) return
+    // With no invoice ticked, Pre-tax follows the ticked PO lines and Tax the
+    // pre-tax at the PO's rate (CAD only), as on New PA; with no line either,
+    // both are empty. Unticking a line used to change nothing (ISS-0261).
+    const auto = paEditAutoAmounts({
+      invoiceCount: selectedInvoices.length, derivedTotal, invoiceSubtotal, invoiceTax,
+      poLinesSubtotal: autoSubtotal, isAgreementMode, currency: po?.currency, taxRate: paTaxRate,
+    })
+    setSubtotal(auto.subtotal)
+    if (!taxManuallyEdited) setTaxAmount(auto.tax)
+  }, [invoicesTouched, linesTouched, invoiceSubtotal, invoiceTax, derivedTotal, selectedInvoices.length, autoSubtotal]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (isPrepayment || taxManuallyEdited || (invoicesTouched && selectedInvoices.length > 0)) return
     if (po?.currency === 'CAD' && subtotalNum > 0) {
       setTaxAmount((subtotalNum * paTaxRate).toFixed(2))
+    } else if (invoicesTouched || linesTouched) {
+      setTaxAmount('')   // Pre-tax cleared → no tax left on its own (ISS-0261)
     }
   }, [subtotalNum, po?.currency, paTaxRate, taxManuallyEdited])  // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -317,6 +346,8 @@ function PoPaEditPage() {
       errors.push('Prepayment percentage must be between 1 and 100')
     if (paType === 'prepayment' && !expectedSettlement)
       errors.push('Expected settlement date is required for prepayment')
+    if (paType === 'prepayment' && settlementDateInvalid)
+      errors.push('Expected Settlement Date is not a valid date')
     if (paymentTotal <= 0)
       errors.push('Total payment amount must be greater than zero')
   }
@@ -325,7 +356,7 @@ function PoPaEditPage() {
     setSelectedInvoiceIds((prev) => { const n = new Set(prev); if (n.has(invId)) n.delete(invId); else n.add(invId); return n })
     if (!invoicesTouched) {
       setInvoicesTouched(true)
-      setTaxManuallyEdited(false)   // the saved tax was for the old selection
+      if (!linesTouched) setTaxManuallyEdited(false)   // the saved tax was for the old selection
     }
   }
   const toggleGr = (grId: string) => {
@@ -333,6 +364,10 @@ function PoPaEditPage() {
   }
   const toggleLine = (lineId: string) => {
     setSelectedLineIds((prev) => { const n = new Set(prev); if (n.has(lineId)) n.delete(lineId); else n.add(lineId); return n })
+    if (!linesTouched && selectedInvoices.length === 0) {
+      setLinesTouched(true)
+      if (!invoicesTouched) setTaxManuallyEdited(false)   // the saved tax was for the old selection
+    }
   }
 
   const handleSave = async (andSubmit: boolean) => {
@@ -346,7 +381,7 @@ function PoPaEditPage() {
     if (!title.trim() || subtotalNum <= 0 || taxNum < 0 || taxMissing || paymentTotal <= 0) return
     // Same bounds as the on-page message above (ISS-0115: 120% reached the
     // server and came back as a raw pop-up).
-    if (paType === 'prepayment' && (!prepaymentPct || !expectedSettlement || prepayPctNum <= 0 || prepayPctNum > 100)) return
+    if (paType === 'prepayment' && (!prepaymentPct || !expectedSettlement || settlementDateInvalid || prepayPctNum <= 0 || prepayPctNum > 100)) return
     // PO route only — agreement PAs are exempt. The notice under the invoice
     // list already names the two ends.
     if (!isAgreementMode && dueWindowViolation(poInvoices.filter((inv) => selectedInvoiceIds.has(inv.id)))) return
@@ -385,6 +420,8 @@ function PoPaEditPage() {
           // clearing a charge back to 0 would silently keep the old amount.
           shipping_amount: shippingNum,
           other_charges: otherNum,
+          // null clears it; a left-out field keeps the old text (PA-EDIT-004, ISS-0383).
+          other_charges_note: otherNum > 0 ? otherChargesNote.trim() || null : null,
           invoice_ids: Array.from(selectedInvoiceIds),
           // Omitted entirely on the agreement route rather than sent empty:
           // there is no PO line and no goods receipt to carry, and `[]` is a
@@ -393,7 +430,7 @@ function PoPaEditPage() {
           prepayment_pct: paType === 'prepayment' ? parseFloat(prepaymentPct) : undefined,
           expected_settlement_date: paType === 'prepayment' ? expectedSettlement : undefined,
           line_items: isAgreementMode ? undefined : paLineItems,
-          notes: notes.trim() || undefined,
+          notes: notes.trim() || null,
         },
       })
 
@@ -427,7 +464,7 @@ function PoPaEditPage() {
   if (isLoading || !initialized) {
     return (
       <div className="flex items-center justify-center py-24">
-        <p className="text-neutral-400 text-sm">Loading…</p>
+        <p className="text-fg-muted text-sm">Loading…</p>
       </div>
     )
   }
@@ -435,22 +472,22 @@ function PoPaEditPage() {
   if (!pa || !['draft', 'returned'].includes(pa.status)) {
     return (
       <div className="flex flex-col items-center justify-center py-24">
-        <p className="text-neutral-500">This PA cannot be edited.</p>
+        <p className="text-fg-muted">This PA cannot be edited.</p>
         <BackLink to={`/pa/${id}`} className="mt-4"><Button variant="secondary">Back</Button></BackLink>
       </div>
     )
   }
 
   return (
-    <div className="flex flex-col gap-6 p-6 max-w-4xl mx-auto">
+    <div className="flex flex-col gap-6 max-w-4xl">
       {/* Header */}
       <div className="flex items-center gap-3">
-        <button onClick={() => replaceTab(`/pa/${id}`)} className="p-2 rounded-lg hover:bg-neutral-100 text-neutral-500">
+        <Button aria-label="Back" variant="subtle" size="icon-sm" onClick={() => replaceTab(`/pa/${id}`)}>
           <ArrowLeft className="h-5 w-5" />
-        </button>
+        </Button>
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Edit Payment Application</h1>
-          <p className="text-sm text-neutral-500 mt-0.5">
+          <h1 className="text-2xl font-semibold text-fg">Edit Payment Application</h1>
+          <p className="text-sm text-fg-muted mt-0.5">
             {pa.pa_number} · {pa.status === 'returned' ? 'Returned — revise and resubmit' : 'Draft'}
           </p>
         </div>
@@ -461,75 +498,75 @@ function PoPaEditPage() {
         <div className="col-span-2 flex flex-col gap-5">
 
           {/* ── PO / Agreement (locked) ────────────────────────────────────── */}
-          <div className="rounded-xl border border-neutral-200 bg-white p-5 shadow-sm flex flex-col gap-3">
-            <h2 className="text-sm font-semibold text-neutral-800 flex items-center gap-2">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-white text-[10px] font-bold">1</span>
+          <Card className="p-5 flex flex-col gap-3">
+            <h2 className="text-sm font-semibold text-fg flex items-center gap-2">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent-fill text-fg-on-accent-fill text-2xs font-semibold">1</span>
               {isAgreementMode ? 'Purchase Agreement' : (isMultiPo ? 'Purchase Orders' : 'Purchase Order')}
             </h2>
             {isAgreementMode ? (
-              <div className="rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 flex items-center justify-between">
+              <div className="rounded-lg border border-line bg-surface-subtle px-4 py-3 flex items-center justify-between">
                 <div>
                   <p className="font-mono text-xs font-semibold text-primary-700">{pa.agreement_number}</p>
-                  <p className="text-xs text-neutral-500 mt-0.5">
+                  <p className="text-xs text-fg-muted mt-0.5">
                     {`${agreement?.vendor_name ?? pa.vendor_name}${agreement?.title ? ` · ${agreement.title}` : ''}`}
                   </p>
                 </div>
-                <span className="text-xs text-neutral-400 italic">Locked</span>
+                <span className="text-xs text-fg-muted italic">Locked</span>
               </div>
             ) : (
               <div className="flex flex-col gap-2">
                 {pos.map((p, i) => (
-                  <div key={p.id} className="rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 flex items-center justify-between gap-3">
+                  <div key={p.id} className="rounded-lg border border-line bg-surface-subtle px-4 py-3 flex items-center justify-between gap-3">
                     <div className="min-w-0">
                       <p className="font-mono text-xs font-semibold text-primary-700">
                         {p.number}
                         {i === 0 && isMultiPo && (
-                          <span className="ml-2 inline-flex items-center rounded-full bg-primary-100 px-1.5 py-0.5 text-[10px] font-medium text-primary-700">
+                          <Badge variant="accent" size="sm" className="ml-2">
                             Primary
-                          </span>
+                          </Badge>
                         )}
                       </p>
-                      <p className="text-xs text-neutral-500 mt-0.5">{p.vendor_name} · {p.title}</p>
+                      <p className="text-xs text-fg-muted mt-0.5">{p.vendor_name} · {p.title}</p>
                     </div>
                     {/* The last PO cannot be removed — a PO-route payment with no
                         purchase order is not a document this app has a place for
                         (the backend refuses an empty set for the same reason). */}
                     {pos.length > 1 && (
-                      <button
+                      <Button variant="link"
                         type="button"
                         onClick={() => removePo(p.id)}
-                        className="shrink-0 text-[11px] font-medium text-neutral-500 hover:text-danger-600 hover:underline"
+                        className="shrink-0 text-2xs text-fg-muted"
                       >
                         Remove
-                      </button>
+                      </Button>
                     )}
                   </div>
                 ))}
                 {addingPo ? (
-                  <div className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-3">
+                  <div className="flex flex-col gap-2 rounded-lg border border-line p-3">
                     <div className="flex items-center gap-2">
-                      <input
+                      <Input inputSize="sm"
                         value={poSearch}
                         onChange={(e) => setPoSearch(e.target.value)}
                         placeholder="Search PO # or vendor…"
-                        className="h-9 flex-1 px-3 rounded-lg border border-neutral-300 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
+                        className="flex-1"
                       />
-                      <button
+                      <Button variant="link"
                         type="button"
                         onClick={() => { setAddingPo(false); setPoSearch('') }}
-                        className="text-[11px] font-medium text-neutral-500 hover:underline"
+                        className="text-2xs text-fg-muted"
                       >
                         Cancel
-                      </button>
+                      </Button>
                     </div>
-                    <div className="rounded-lg border border-neutral-200 max-h-48 overflow-y-auto">
+                    <div className="rounded-lg border border-line max-h-48 overflow-y-auto">
                       {addablePos.length === 0 ? (
-                        <p className="px-3 py-4 text-xs text-neutral-400 text-center">No other POs found</p>
+                        <p className="px-3 py-4 text-xs text-fg-muted text-center">No other POs found</p>
                       ) : (
                         addablePos.map((candidate) => {
                           const blockedReason = poJoinBlockedReason(candidate)
                           return (
-                            <button
+                            <MenuItem className="block border-b border-line-subtle px-4 py-2.5 last:border-0"
                               key={candidate.id}
                               type="button"
                               disabled={Boolean(blockedReason)}
@@ -537,67 +574,62 @@ function PoPaEditPage() {
                                 setEditPoIds([...poIds, candidate.id])
                                 setAddingPo(false)
                                 setPoSearch('')
-                              }}
-                              className={cn(
-                                'w-full px-4 py-2.5 text-left border-b border-neutral-100 last:border-0 transition-colors',
-                                blockedReason ? 'cursor-not-allowed bg-neutral-50 opacity-60' : 'hover:bg-primary-50',
-                              )}
-                            >
+                              }}>
                               <div className="flex items-center justify-between gap-2">
                                 <span className="flex items-center gap-2 min-w-0">
                                   <span className="font-mono text-xs font-semibold text-primary-700">{candidate.number}</span>
                                   {blockedReason && (
-                                    <span className="shrink-0 inline-flex items-center rounded-full bg-neutral-200 px-1.5 py-0.5 text-[10px] font-medium text-neutral-600">
+                                    <Badge size="sm" className="shrink-0">
                                       {blockedReason}
-                                    </span>
+                                    </Badge>
                                   )}
                                 </span>
-                                <span className="font-mono text-xs text-neutral-900">{formatAmount(candidate.total, candidate.currency)}</span>
+                                <span className="font-mono text-xs text-fg">{formatAmount(candidate.total, candidate.currency)}</span>
                               </div>
-                              <div className="text-xs text-neutral-400 mt-0.5">{candidate.vendor_name} · {candidate.title}</div>
-                            </button>
+                              <div className="text-xs text-fg-muted mt-0.5">{candidate.vendor_name} · {candidate.title}</div>
+                            </MenuItem>
                           )
                         })
                       )}
                     </div>
                   </div>
                 ) : (
-                  <button
+                  <Button variant="link"
                     type="button"
                     onClick={() => setAddingPo(true)}
-                    className="self-start text-[11px] font-medium text-primary-600 hover:text-primary-700 hover:underline"
+                    className="self-start text-2xs"
                   >
                     + Add another PO to this payment
-                  </button>
+                  </Button>
                 )}
               </div>
             )}
-          </div>
+          </Card>
 
           {/* ── Step 2 — Link Invoices / GRs + PA Type ─────────────────────── */}
-          <div className="rounded-xl border border-neutral-200 bg-white p-5 shadow-sm flex flex-col gap-5">
-            <h2 className="text-sm font-semibold text-neutral-800 flex items-center gap-2">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-white text-[10px] font-bold">2</span>
+          <Card className="p-5 flex flex-col gap-5">
+            <h2 className="text-sm font-semibold text-fg flex items-center gap-2">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent-fill text-fg-on-accent-fill text-2xs font-semibold">2</span>
               {isAgreementMode ? 'Link Invoices' : 'Link Invoices & Goods Receipts'}
             </h2>
 
             {/* Invoices multi-select */}
             <div className="flex flex-col gap-2">
-              <p className="text-xs font-medium text-neutral-600 flex items-center gap-1.5">
+              <p className="text-xs font-medium text-fg-secondary flex items-center gap-1.5">
                 <FileText className="h-3.5 w-3.5" />
                 {isAgreementMode
                   ? 'Invoices matched to this agreement'
                   : (isMultiPo ? 'Invoices for these POs' : 'Invoices for this PO')}
-                <span className="text-neutral-400 font-normal">(select all that apply)</span>
+                <span className="text-fg-muted font-normal">(select all that apply)</span>
               </p>
               {invoiceChoices.length === 0 ? (
-                <p className="text-xs text-neutral-400 italic px-3 py-2 border border-neutral-200 rounded-lg bg-neutral-50">
+                <p className="text-xs text-fg-muted italic px-3 py-2 border border-line rounded-lg bg-surface-subtle">
                   {hiddenClaimedNote
                     ? `Nothing left to pay — ${hiddenClaimedNote}`
                     : (isAgreementMode ? 'No invoices matched to this agreement yet' : 'No invoices found for the selected PO(s) yet')}
                 </p>
               ) : (
-                <div className="rounded-lg border border-neutral-200 divide-y divide-neutral-100">
+                <div className="rounded-lg border border-line divide-y divide-line-subtle">
                   {invoiceChoices.map((inv) => (
                     <label
                       key={inv.id}
@@ -606,27 +638,27 @@ function PoPaEditPage() {
                         selectedInvoiceIds.has(inv.id) && 'bg-primary-50'
                       )}
                     >
-                      <input
-                        type="checkbox"
+                      <Checkbox
+                       
                         checked={selectedInvoiceIds.has(inv.id)}
                         onChange={() => toggleInvoice(inv.id)}
-                        className="h-4 w-4 rounded border-neutral-300 text-primary-600 focus:ring-primary-600"
+                       
                       />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-mono text-xs font-semibold text-primary-700">{inv.internal_ref}</span>
-                          <span className="font-mono text-xs font-semibold text-neutral-900">{formatAmount(inv.total_amount, inv.currency)}</span>
+                          <span className="font-mono text-xs font-semibold text-fg">{formatAmount(inv.total_amount, inv.currency)}</span>
                         </div>
-                        <div className="text-xs text-neutral-500 mt-0.5">
-                          #{inv.vendor_invoice_number} · {formatDate(inv.invoice_date)} · Due {formatDate(inv.due_date)} · <span className="capitalize">{inv.status}</span>
+                        <div className="text-xs text-fg-muted mt-0.5">
+                          #{inv.vendor_invoice_number} · {formatDate(inv.invoice_date)} · Due {formatDate(inv.due_date)} · <span>{invoiceStatusCfg(inv.status).label}</span>
                         </div>
-                        <div className="flex items-center gap-3 mt-1 text-[11px] text-neutral-400">
-                          <span>Pre-tax <span className="font-mono text-neutral-600">{formatAmount(inv.amount, inv.currency)}</span></span>
-                          <span className="text-neutral-200">·</span>
-                          <span>Tax <span className="font-mono text-neutral-600">{formatAmount(inv.tax_amount, inv.currency)}</span></span>
+                        <div className="flex items-center gap-3 mt-1 text-2xs text-fg-muted">
+                          <span>Pre-tax <span className="font-mono text-fg-secondary">{formatAmount(inv.amount, inv.currency)}</span></span>
+                          <span className="text-fg-faint">·</span>
+                          <span>Tax <span className="font-mono text-fg-secondary">{formatAmount(inv.tax_amount, inv.currency)}</span></span>
                         </div>
                         {claimedByPaNumber.has(inv.id) && (
-                          <p className="mt-1 text-[11px] text-danger-600">
+                          <p className="mt-1 text-2xs text-danger-fg">
                             Also on {claimedByPaNumber.get(inv.id)} — untick it; one invoice cannot be paid twice.
                           </p>
                         )}
@@ -636,26 +668,29 @@ function PoPaEditPage() {
                 </div>
               )}
               {invoiceChoices.length > 0 && hiddenClaimedNote && (
-                <p className="text-[11px] text-neutral-400">{hiddenClaimedNote}</p>
+                <p className="text-2xs text-fg-muted">{hiddenClaimedNote}</p>
               )}
               {!isAgreementMode && (
                 <DueWindowNotice invoices={poInvoices.filter((inv) => selectedInvoiceIds.has(inv.id))} />
+              )}
+              {!isAgreementMode && (
+                <UnmatchedInvoiceNotice invoices={poInvoices.filter((inv) => selectedInvoiceIds.has(inv.id))} />
               )}
             </div>
 
             {/* GRs multi-select — PO route only; the agreement route never has one */}
             {!isAgreementMode && (
             <div className="flex flex-col gap-2">
-              <p className="text-xs font-medium text-neutral-600 flex items-center gap-1.5">
+              <p className="text-xs font-medium text-fg-secondary flex items-center gap-1.5">
                 <Package className="h-3.5 w-3.5" /> Goods / Service Receipts for this PO
-                <span className="text-neutral-400 font-normal">(select all that apply)</span>
+                <span className="text-fg-muted font-normal">(select all that apply)</span>
               </p>
               {poGrs.length === 0 ? (
-                <p className="text-xs text-neutral-400 italic px-3 py-2 border border-neutral-200 rounded-lg bg-neutral-50">
+                <p className="text-xs text-fg-muted italic px-3 py-2 border border-line rounded-lg bg-surface-subtle">
                   No goods receipts found for this PO yet
                 </p>
               ) : (
-                <div className="rounded-lg border border-neutral-200 divide-y divide-neutral-100">
+                <div className="rounded-lg border border-line divide-y divide-line-subtle">
                   {poGrs.map((gr) => (
                     <label
                       key={gr.id}
@@ -664,18 +699,18 @@ function PoPaEditPage() {
                         selectedGrIds.has(gr.id) && 'bg-primary-50'
                       )}
                     >
-                      <input
-                        type="checkbox"
+                      <Checkbox
+                       
                         checked={selectedGrIds.has(gr.id)}
                         onChange={() => toggleGr(gr.id)}
-                        className="h-4 w-4 rounded border-neutral-300 text-primary-600 focus:ring-primary-600"
+                       
                       />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-mono text-xs font-semibold text-primary-700">{gr.number}</span>
-                          <span className="text-xs capitalize text-neutral-600">{gr.status.replace(/_/g, ' ')}</span>
+                          <span className="text-xs capitalize text-fg-secondary">{gr.status.replace(/_/g, ' ')}</span>
                         </div>
-                        <div className="text-xs text-neutral-500 mt-0.5">
+                        <div className="text-xs text-fg-muted mt-0.5">
                           {gr.gr_type === 'physical' ? 'Physical' : 'Service'} · Received {formatDate(gr.received_at)}
                         </div>
                       </div>
@@ -697,83 +732,83 @@ function PoPaEditPage() {
             )}
             {!isAgreementMode && po && !derivedLines && (
               <div className="flex flex-col gap-2">
-                <p className="text-xs font-medium text-neutral-600 flex items-center gap-1.5">
+                <p className="text-xs font-medium text-fg-secondary flex items-center gap-1.5">
                   <CircleDot className="h-3.5 w-3.5" /> PO Line Items
-                  <span className="text-neutral-400 font-normal">(select items covered by this PA)</span>
+                  <span className="text-fg-muted font-normal">(select items covered by this PA)</span>
                 </p>
-                <div className="rounded-lg border border-neutral-200 overflow-hidden">
-                  <table className="w-full text-xs">
-                    <thead>
-                      <tr className="border-b border-neutral-200 bg-neutral-50">
-                        <th className="w-8 px-3 py-2"></th>
-                        <th className="px-3 py-2 text-left font-semibold text-neutral-500 uppercase tracking-wide">Description</th>
-                        <th className="px-3 py-2 text-right font-semibold text-neutral-500 uppercase tracking-wide w-20">Ordered</th>
-                        <th className="px-3 py-2 text-right font-semibold text-neutral-500 uppercase tracking-wide w-20">Received</th>
-                        <th className="px-3 py-2 text-right font-semibold text-neutral-500 uppercase tracking-wide w-28">Line Total</th>
-                      </tr>
-                    </thead>
-                    <tbody>
+                <div className="rounded-lg border border-line overflow-hidden">
+                  <Table density="compact">
+                    <THead>
+                      <Tr>
+                        <Th className="w-8"></Th>
+                        <Th>Description</Th>
+                        <Th align="right" className="w-20">Ordered</Th>
+                        <Th align="right" className="w-20">Received</Th>
+                        <Th align="right" className="w-28">Line Total</Th>
+                      </Tr>
+                    </THead>
+                    <TBody>
                       {pos.flatMap((linePo) => [
                         // With more than one PO on the payment the lines must say
                         // which order they belong to, otherwise removing a PO
                         // gives no clue which rows are about to disappear.
                         ...(isMultiPo ? [(
-                          <tr key={`hdr-${linePo.id}`} className="bg-neutral-100/70">
-                            <td colSpan={5} className="px-3 py-1.5">
-                              <span className="font-mono text-[11px] font-semibold text-primary-700">{linePo.number}</span>
-                              <span className="ml-2 text-[11px] text-neutral-500">{linePo.title}</span>
-                            </td>
-                          </tr>
+                          <Tr key={`hdr-${linePo.id}`} className="bg-surface-sunken/70">
+                            <Td colSpan={5}>
+                              <span className="font-mono text-2xs font-semibold text-primary-700">{linePo.number}</span>
+                              <span className="ml-2 text-2xs text-fg-muted">{linePo.title}</span>
+                            </Td>
+                          </Tr>
                         )] : []),
                         ...linePo.line_items.map((line, idx) => {
                         const receivedQty = receivedQtyByPoLineId[line.id] ?? 0
                         const isReceived  = receivedQty > 0
                         const isSelected  = selectedLineIds.has(line.id)
                         return (
-                          <tr
+                          <Tr
                             key={line.id}
                             className={cn(
-                              'border-b border-neutral-100 last:border-0 cursor-pointer hover:bg-primary-50 transition-colors',
+                              'border-b border-line-subtle last:border-0 cursor-pointer hover:bg-primary-50 transition-colors',
                               isSelected && 'bg-primary-50',
-                              idx % 2 === 1 && !isSelected && 'bg-neutral-50/50'
+                              idx % 2 === 1 && !isSelected && 'bg-surface-subtle/50'
                             )}
                             onClick={() => toggleLine(line.id)}
                           >
-                            <td className="px-3 py-2.5 text-center">
-                              <input
-                                type="checkbox"
+                            <Td align="center">
+                              <Checkbox
+                               
                                 checked={isSelected}
                                 onChange={() => toggleLine(line.id)}
                                 onClick={(e) => e.stopPropagation()}
-                                className="h-3.5 w-3.5 rounded border-neutral-300 text-primary-600 focus:ring-primary-600"
+                                className="h-3.5 w-3.5"
                               />
-                            </td>
-                            <td className="px-3 py-2.5">
-                              <div className="text-neutral-800 font-medium">{line.description}</div>
-                              {line.material_id && <div className="text-neutral-400 font-mono mt-0.5">{line.material_id}</div>}
+                            </Td>
+                            <Td>
+                              <div className="text-fg font-medium">{line.description}</div>
+                              {line.material_id && <div className="text-fg-muted font-mono mt-0.5">{line.material_id}</div>}
                               <div className={cn(
-                                'inline-flex items-center gap-1 mt-0.5 text-[10px] font-medium',
-                                isReceived ? 'text-success-600' : 'text-neutral-400'
+                                'inline-flex items-center gap-1 mt-0.5 text-2xs font-medium',
+                                isReceived ? 'text-success-fg' : 'text-fg-muted'
                               )}>
-                                <span className={cn('h-1.5 w-1.5 rounded-full', isReceived ? 'bg-success-500' : 'bg-neutral-300')} />
-                                {isReceived ? `Received (${receivedQty} ${line.unit})` : 'Not yet received'}
+                                <span className={cn('h-1.5 w-1.5 rounded-full', isReceived ? 'bg-success-solid' : 'bg-line-strong')} />
+                                {isReceived ? `Received (${formatQty(receivedQty)} ${line.unit})` : 'Not yet received'}
                               </div>
-                            </td>
-                            <td className="px-3 py-2.5 text-right font-mono text-neutral-500">{formatQty(line.qty)} {line.unit}</td>
-                            <td className="px-3 py-2.5 text-right font-mono font-medium text-neutral-700">
-                              {receivedQty > 0 ? `${receivedQty} ${line.unit}` : '—'}
-                            </td>
-                            <td className="px-3 py-2.5 text-right font-mono font-semibold text-neutral-900">
+                            </Td>
+                            <Td align="right" className="font-mono text-fg-muted">{formatQty(line.qty)} {line.unit}</Td>
+                            <Td align="right" className="font-mono font-medium text-fg-secondary">
+                              {receivedQty > 0 ? `${formatQty(receivedQty)} ${line.unit}` : '—'}
+                            </Td>
+                            <Td align="right" className="font-mono font-semibold text-fg">
                               {formatAmount(line.line_total, linePo.currency)}
-                            </td>
-                          </tr>
+                            </Td>
+                          </Tr>
                         )
                         }),
                       ])}
-                    </tbody>
-                  </table>
+                    </TBody>
+                  </Table>
                   {selectedLineIds.size > 0 && (
-                    <div className="flex items-center justify-between px-4 py-2 border-t border-neutral-200 bg-primary-50">
+                    <div className="flex items-center justify-between px-4 py-2 border-t border-line bg-primary-50">
                       <span className="text-xs text-primary-700 font-medium">{selectedLineIds.size} line{selectedLineIds.size !== 1 ? 's' : ''} selected</span>
                       <span className="text-xs font-mono font-semibold text-primary-700">
                         {formatAmount(autoSubtotal, po.currency)}
@@ -790,214 +825,211 @@ function PoPaEditPage() {
                 against), so there is nothing here to show or choose. */}
             {!isAgreementMode && (
             <div className="flex flex-col gap-2">
-              <p className="text-xs font-medium text-neutral-600">Payment Type</p>
-              <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-3 flex items-center justify-between">
+              <p className="text-xs font-medium text-fg-secondary">Payment Type</p>
+              <div className="rounded-xl border border-line bg-surface-subtle p-3 flex items-center justify-between">
                 <div>
-                  <p className="text-sm font-semibold text-neutral-800">
+                  <p className="text-sm font-semibold text-fg">
                     {paType === 'prepayment' ? 'Prepayment' : 'Regular Payment'}
                   </p>
-                  <p className="text-xs text-neutral-500 mt-0.5">
+                  <p className="text-xs text-fg-muted mt-0.5">
                     {paType === 'prepayment'
                       ? 'Advance payment before full GR/invoice'
                       : 'Standard payment against invoice / GR'}
                   </p>
                 </div>
-                <span className="text-xs text-neutral-400 italic">Derived from PO</span>
+                <span className="text-xs text-fg-muted italic">Derived from PO</span>
               </div>
 
               {paType === 'prepayment' && (
-                <div className="flex flex-col gap-3 rounded-lg border border-info-200 bg-info-50 p-4 mt-1">
-                  <div className="flex items-start gap-2 text-xs text-info-700">
+                <div className="flex flex-col gap-3 rounded-lg border border-info-line bg-info-soft p-4 mt-1">
+                  <div className="flex items-start gap-2 text-xs text-info-fg">
                     <Info className="h-3.5 w-3.5 mt-0.5 shrink-0" />
                     Prepayment requires settlement after goods/services are received and the final invoice is matched.
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="flex flex-col gap-1">
-                      <label className="text-xs font-medium text-neutral-700">
-                        Prepayment % <span className="text-danger-600">*</span>
+                      <label className="text-xs font-medium text-fg-secondary">
+                        Prepayment % <span className="text-danger-fg">*</span>
                       </label>
                       <div className="relative">
-                        <input
+                        <Input
                           type="number" min={1} max={100} step={1}
                           value={prepaymentPct}
-                          onChange={(e) => setPrepaymentPct(e.target.value)}
-                          className={cn(
-                            'h-9 w-full pl-3 pr-8 rounded-lg border text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary-600',
-                            submitted && (!prepaymentPct || parseFloat(prepaymentPct) <= 0 || parseFloat(prepaymentPct) > 100) ? 'border-danger-400' : 'border-neutral-300'
-                          )}
+                          onChange={(e) => {
+                            setPrepaymentPct(e.target.value)
+                            if (!pctTouched) {
+                              setPctTouched(true)
+                              setTaxManuallyEdited(false)   // the saved tax was for the old %
+                            }
+                          }}
+                          error={!!(submitted && (!prepaymentPct || parseFloat(prepaymentPct) <= 0 || parseFloat(prepaymentPct) > 100))} className="pl-3 pr-8 font-mono"
                         />
-                        <span className="absolute right-3 top-2 text-sm text-neutral-400">%</span>
+                        <span className="absolute right-3 top-2 text-sm text-fg-muted">%</span>
                       </div>
                     </div>
                     <div className="flex flex-col gap-1">
-                      <label className="text-xs font-medium text-neutral-700">
-                        Expected Settlement Date <span className="text-danger-600">*</span>
+                      <label className="text-xs font-medium text-fg-secondary">
+                        Expected Settlement Date <span className="text-danger-fg">*</span>
                       </label>
-                      <input
+                      <Input
                         type="date"
+                        max="9999-12-31"
                         value={expectedSettlement}
                         onChange={(e) => setExpectedSettlement(e.target.value)}
-                        className={cn(
-                          'h-9 px-3 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-primary-600',
-                          submitted && !expectedSettlement ? 'border-danger-400' : 'border-neutral-300'
-                        )}
+                        error={!!(submitted && (!expectedSettlement || settlementDateInvalid))}
                       />
+                      {submitted && settlementDateInvalid && (
+                        <p className="text-xs text-danger-fg">Expected Settlement Date is not a valid date</p>
+                      )}
                     </div>
                   </div>
                 </div>
               )}
             </div>
             )}
-          </div>
+          </Card>
 
           {/* ── Step 3 — Charge Breakdown & Details ────────────────────────── */}
-          <div className="rounded-xl border border-neutral-200 bg-white p-5 shadow-sm flex flex-col gap-5">
-            <h2 className="text-sm font-semibold text-neutral-800 flex items-center gap-2">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-white text-[10px] font-bold">3</span>
+          <Card className="p-5 flex flex-col gap-5">
+            <h2 className="text-sm font-semibold text-fg flex items-center gap-2">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent-fill text-fg-on-accent-fill text-2xs font-semibold">3</span>
               Charge Breakdown & Details
             </h2>
 
             {/* Title */}
             <div className="flex flex-col gap-1">
-              <label className="text-xs font-medium text-neutral-700">
-                PA Title <span className="text-danger-600">*</span>
+              <label className="text-xs font-medium text-fg-secondary">
+                PA Title <span className="text-danger-fg">*</span>
               </label>
-              <input
+              <Input
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="e.g. Monthly Cleaning Services — April 2026"
-                className={cn(
-                  'h-10 px-3 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-primary-600',
-                  submitted && !title.trim() ? 'border-danger-400' : 'border-neutral-300'
-                )}
+                error={!!(submitted && !title.trim())}
               />
               {submitted && !title.trim() && (
-                <p className="text-xs text-danger-600">PA Title is required</p>
+                <p className="text-xs text-danger-fg">PA Title is required</p>
               )}
             </div>
 
             {/* Charge breakdown */}
             <div className="flex flex-col gap-3">
-              <p className="text-xs font-semibold text-neutral-600 uppercase tracking-wide">Charge Breakdown ({paCurrency})</p>
+              <p className="text-xs font-semibold text-fg-secondary">Charge Breakdown ({paCurrency})</p>
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="flex flex-col gap-1">
-                  <label className="text-xs font-medium text-neutral-700">
-                    Pre-tax Amount <span className="text-danger-600">*</span>
+                  <label className="text-xs font-medium text-fg-secondary">
+                    Pre-tax Amount <span className="text-danger-fg">*</span>
                   </label>
-                  <input
+                  <Input
                     type="number" min={0} step={0.01}
                     value={subtotal}
                     onChange={(e) => setSubtotal(e.target.value)}
                     readOnly={isPrepayment}
                     placeholder="0.00"
-                    className={cn(
-                      'h-10 px-3 rounded-lg border text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary-600',
-                      isPrepayment && 'bg-neutral-50 text-neutral-600',
-                      submitted && subtotalNum <= 0 ? 'border-danger-400' : 'border-neutral-300'
-                    )}
+                    error={!!(submitted && subtotalNum <= 0)} className="font-mono"
                   />
                   {isPrepayment && po && (
-                    <p className="text-[11px] text-neutral-400">
+                    <p className="text-2xs text-fg-muted">
                       {prepayPctNum || 0}% × PO pre-tax {formatAmount(prepayBase, po.currency)} — change the % to change it
                     </p>
                   )}
                   {submitted && subtotalNum <= 0 && (
-                    <p className="text-xs text-danger-600">Pre-tax amount is required</p>
+                    <p className="text-xs text-danger-fg">Pre-tax amount is required</p>
                   )}
                 </div>
 
                 <div className="flex flex-col gap-1">
-                  <label className="text-xs font-medium text-neutral-700">
-                    Tax Amount <span className="text-danger-600">*</span>
+                  <label className="text-xs font-medium text-fg-secondary">
+                    Tax Amount <span className="text-danger-fg">*</span>
                     {isPrepayment && !taxManuallyEdited && (
-                      <span className="ml-1.5 text-[10px] font-normal text-neutral-400">same share of the PO's tax</span>
+                      <span className="ml-1.5 text-2xs font-normal text-fg-muted">same share of the PO's tax</span>
                     )}
                     {!isPrepayment && !taxManuallyEdited && po?.currency === 'CAD' && subtotalNum > 0 && (
-                      <span className="ml-1.5 text-[10px] font-normal text-neutral-400">13% HST</span>
+                      <span className="ml-1.5 text-2xs font-normal text-fg-muted">13% HST</span>
                     )}
                   </label>
-                  <input
+                  <Input
                     type="number" min={0} step={0.01}
                     value={taxAmount}
                     onChange={(e) => { setTaxAmount(e.target.value); setTaxManuallyEdited(true) }}
                     placeholder="0.00"
-                    className={cn(
-                      'h-10 px-3 rounded-lg border text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary-600',
-                      submitted && (taxNum < 0 || taxMissing) ? 'border-danger-400' : 'border-neutral-300'
-                    )}
+                    error={!!(submitted && (taxNum < 0 || taxMissing))} className="font-mono"
                   />
                 </div>
 
                 <div className="flex flex-col gap-1">
-                  <label className="text-xs font-medium text-neutral-700">
-                    Shipping / Freight <span className="text-neutral-400 font-normal ml-1">(optional)</span>
+                  <label className="text-xs font-medium text-fg-secondary">
+                    Shipping / Freight <span className="text-fg-muted font-normal ml-1">(optional)</span>
                   </label>
-                  <input
+                  <Input
                     type="number" min={0} step={0.01}
                     value={shippingAmount}
                     onChange={(e) => setShipping(e.target.value)}
                     placeholder="0.00"
-                    className="h-10 px-3 rounded-lg border border-neutral-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary-600"
+                    className="font-mono"
                   />
                 </div>
 
                 <div className="flex flex-col gap-1">
-                  <label className="text-xs font-medium text-neutral-700">
-                    Other Charges <span className="text-neutral-400 font-normal ml-1">(optional)</span>
+                  <label className="text-xs font-medium text-fg-secondary">
+                    Other Charges <span className="text-fg-muted font-normal ml-1">(optional)</span>
                   </label>
-                  <input
+                  <Input
                     type="number" min={0} step={0.01}
                     value={otherCharges}
                     onChange={(e) => setOther(e.target.value)}
                     placeholder="0.00"
-                    className="h-10 px-3 rounded-lg border border-neutral-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary-600"
+                    className="font-mono"
                   />
                 </div>
               </div>
 
               {otherNum > 0 && (
                 <div className="flex flex-col gap-1">
-                  <label className="text-xs font-medium text-neutral-700">Other Charges Description</label>
-                  <input
+                  <label className="text-xs font-medium text-fg-secondary">Other Charges Description</label>
+                  <Input inputSize="sm"
                     type="text"
                     value={otherChargesNote}
                     onChange={(e) => setOtherNote(e.target.value)}
                     placeholder="Describe the other charges…"
-                    className="h-9 px-3 rounded-lg border border-neutral-300 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
+                   
                   />
                 </div>
               )}
 
               <div className="flex items-center justify-between rounded-xl border-2 border-primary-200 bg-primary-50 px-5 py-3">
-                <span className="text-sm font-semibold text-neutral-700">Total Payment Amount</span>
-                <span className={cn('font-mono font-bold text-xl', paymentTotal > 0 ? 'text-primary-700' : 'text-neutral-300')}>
+                <span className="text-sm font-semibold text-fg-secondary">Total Payment Amount</span>
+                <span className={cn('font-mono font-semibold text-xl', paymentTotal > 0 ? 'text-primary-700' : 'text-fg-faint')}>
                   {paymentTotal > 0 ? formatAmount(paymentTotal, paCurrency) : '—'}
                 </span>
               </div>
+              {!isPrepayment && (
+                <OverInvoiceNotice total={paymentTotal} invoices={selectedInvoices} currency={paCurrency} />
+              )}
             </div>
 
             {/* Notes */}
             <div className="flex flex-col gap-1">
-              <label className="text-xs font-medium text-neutral-700">
-                Notes <span className="text-neutral-400 font-normal">(optional)</span>
+              <label className="text-xs font-medium text-fg-secondary">
+                Notes <span className="text-fg-muted font-normal">(optional)</span>
               </label>
-              <textarea
+              <Textarea
                 rows={3}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Add any payment instructions or notes for the finance team…"
-                className="px-3 py-2 rounded-lg border border-neutral-300 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600 resize-none"
+                className="resize-none"
               />
             </div>
-          </div>
+          </Card>
 
           {/* Attachments */}
-          <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-6 flex flex-col gap-4">
+          <div className="rounded-xl bg-surface shadow-sm p-6 flex flex-col gap-4">
             <div>
-              <h2 className="text-base font-semibold text-neutral-900">Attachments</h2>
-              <p className="text-xs text-neutral-400 mt-1">Uploads and removals are saved immediately.</p>
+              <h2 className="text-base font-semibold text-fg">Attachments</h2>
+              <p className="text-xs text-fg-muted mt-1">Uploads and removals are saved immediately.</p>
             </div>
             <AttachmentsEditor
               inputId="pa-edit-file-upload"
@@ -1005,7 +1037,7 @@ function PoPaEditPage() {
               isUploading={uploadAttachment.isPending}
               isDeleting={deleteAttachment.isPending}
               onUpload={(file) => uploadAttachment.mutateAsync(file)}
-              onDelete={(attId) => deleteAttachment.mutate(attId)}
+              onDelete={(attId) => deleteAttachment.mutateAsync(attId)}
               onDownload={(att) => { void paAttachmentService.download(id!, att.id, att.filename).catch(() => {}) }}
             />
           </div>
@@ -1013,9 +1045,9 @@ function PoPaEditPage() {
           {/* Errors — the form's own checks, then the server's refusal of the
               last save (shown here, not as a browser pop-up — ISS-0188) */}
           {shownErrors.length > 0 && (
-            <div role="alert" className="rounded-lg border border-danger-200 bg-danger-50 px-4 py-3 flex flex-col gap-1">
+            <div role="alert" className="rounded-lg border border-danger-line bg-danger-soft px-4 py-3 flex flex-col gap-1">
               {shownErrors.map((e) => (
-                <p key={e} className="text-xs text-danger-700 flex items-center gap-1.5">
+                <p key={e} className="text-xs text-danger-fg flex items-center gap-1.5">
                   <AlertTriangle className="h-3 w-3 shrink-0" /> {e}
                 </p>
               ))}
@@ -1023,18 +1055,25 @@ function PoPaEditPage() {
           )}
 
           {/* Actions */}
-          <div className="flex justify-end gap-3">
+          <div data-assistant-clear className="flex justify-end gap-3">
             <Button variant="secondary" onClick={() => replaceTab(`/pa/${id}`)}>Cancel</Button>
             <Button variant="secondary" onClick={() => handleSave(false)} disabled={updatePa.isPending}>
               Save Draft
             </Button>
-            <Button onClick={() => handleSave(true)} disabled={updatePa.isPending || submitting} className="gap-2">
-              <CreditCard className="h-4 w-4" />
-              {submitting ? 'Submitting…' : 'Save & Resubmit'}
-            </Button>
+            {canSubmitDocument(pa, user ?? {}) && (
+              <Button onClick={() => handleSave(true)} disabled={updatePa.isPending || submitting} className="gap-2">
+                <CreditCard className="h-4 w-4" />
+                {submitting ? 'Submitting…' : 'Save & Resubmit'}
+              </Button>
+            )}
           </div>
+          {!canSubmitDocument(pa, user ?? {}) && (
+            <p className="text-right text-xs text-fg-muted">
+              Only {pa.created_by_name ?? 'the creator'} or a System Admin can submit this PA.
+            </p>
+          )}
           {submitError && (
-            <p role="alert" className="text-right text-sm text-danger-600">
+            <p role="alert" className="text-right text-sm text-danger-fg">
               Saved as a draft but not submitted: {submitError}
             </p>
           )}
@@ -1042,79 +1081,79 @@ function PoPaEditPage() {
 
         {/* ── Sidebar — Summary ───────────────────────────────────────────────── */}
         <div className="flex flex-col gap-4">
-          <div className="rounded-xl border border-neutral-200 bg-white p-4 shadow-sm sticky top-6">
-            <p className="text-xs font-semibold text-neutral-600 uppercase tracking-wide mb-3">Payment Summary</p>
+          <Card className="p-4 sticky top-6">
+            <p className="text-xs font-semibold text-fg-secondary mb-3">Payment Summary</p>
             <div className="flex flex-col gap-3">
               <div className="flex flex-col gap-1.5 text-xs">
                 <div className="flex justify-between">
-                  <span className="text-neutral-500">Vendor</span>
-                  <span className="text-neutral-800 font-medium text-right max-w-[60%]">{pa.vendor_name}</span>
+                  <span className="text-fg-muted">Vendor</span>
+                  <span className="text-fg font-medium text-right max-w-[60%]">{pa.vendor_name}</span>
                 </div>
                 {isMultiPo && (
                   <div className="flex justify-between">
-                    <span className="text-neutral-500">POs</span>
-                    <span className="font-mono text-[11px] text-neutral-800 text-right max-w-[60%]">
+                    <span className="text-fg-muted">POs</span>
+                    <span className="font-mono text-2xs text-fg text-right max-w-[60%]">
                       {pos.map((p) => p.number).join(', ')}
                     </span>
                   </div>
                 )}
                 {po && (
                   <div className="flex justify-between">
-                    <span className="text-neutral-500">PO Total</span>
+                    <span className="text-fg-muted">PO Total</span>
                     {/* Across every PO on the payment — see PaCreatePage. */}
-                    <span className="font-mono font-semibold text-neutral-900">
+                    <span className="font-mono font-semibold text-fg">
                       {formatAmount(pos.reduce((s, p) => s + Number(p.total), 0), po.currency)}
                     </span>
                   </div>
                 )}
                 <div className="flex justify-between">
-                  <span className="text-neutral-500">Invoices linked</span>
-                  <span className="text-neutral-700">{selectedInvoiceIds.size}</span>
+                  <span className="text-fg-muted">Invoices linked</span>
+                  <span className="text-fg-secondary">{selectedInvoiceIds.size}</span>
                 </div>
                 {!isAgreementMode && (
                   <>
                     <div className="flex justify-between">
-                      <span className="text-neutral-500">GRs linked</span>
-                      <span className="text-neutral-700">{selectedGrIds.size}</span>
+                      <span className="text-fg-muted">GRs linked</span>
+                      <span className="text-fg-secondary">{selectedGrIds.size}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-neutral-500">Type</span>
-                      <span className="text-neutral-700 capitalize">{paType}</span>
+                      <span className="text-fg-muted">Type</span>
+                      <span className="text-fg-secondary capitalize">{paType}</span>
                     </div>
                   </>
                 )}
               </div>
 
               {subtotalNum > 0 && (
-                <div className="border-t border-neutral-200 pt-3 flex flex-col gap-1.5 text-xs">
-                  <div className="flex justify-between text-neutral-500">
+                <div className="border-t border-line pt-3 flex flex-col gap-1.5 text-xs">
+                  <div className="flex justify-between text-fg-muted">
                     <span>Pre-tax</span>
                     <span className="font-mono">{formatAmount(subtotalNum, paCurrency)}</span>
                   </div>
-                  <div className="flex justify-between text-neutral-500">
+                  <div className="flex justify-between text-fg-muted">
                     <span>Tax</span>
                     <span className="font-mono">{formatAmount(taxNum, paCurrency)}</span>
                   </div>
                   {shippingNum > 0 && (
-                    <div className="flex justify-between text-neutral-500">
+                    <div className="flex justify-between text-fg-muted">
                       <span>Shipping</span>
                       <span className="font-mono">{formatAmount(shippingNum, paCurrency)}</span>
                     </div>
                   )}
                   {otherNum > 0 && (
-                    <div className="flex justify-between text-neutral-500">
+                    <div className="flex justify-between text-fg-muted">
                       <span>Other</span>
                       <span className="font-mono">{formatAmount(otherNum, paCurrency)}</span>
                     </div>
                   )}
-                  <div className="flex justify-between font-semibold text-neutral-800 border-t border-neutral-200 pt-1.5 mt-0.5">
+                  <div className="flex justify-between font-semibold text-fg border-t border-line pt-1.5 mt-0.5">
                     <span>Total</span>
                     <span className="font-mono">{formatAmount(paymentTotal, paCurrency)}</span>
                   </div>
                 </div>
               )}
             </div>
-          </div>
+          </Card>
         </div>
       </div>
     </div>

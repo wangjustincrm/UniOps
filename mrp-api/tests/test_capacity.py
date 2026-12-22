@@ -105,6 +105,12 @@ async def test_min_output_above_max_output_is_rejected(client, auth_headers):
     })
     assert r.status_code == 422
     assert "min" in r.json()["detail"].lower()
+    # Plain words and page-format dates, no field names (ISS-0420).
+    detail = r.json()["detail"]
+    assert detail.startswith("Factory: the minimum lot size 50,000")
+    assert "Max output / week of 40,000" in detail
+    assert "2026-JAN-01" in detail
+    assert "min_output_qty" not in detail and "scope_type" not in detail
 
 
 @pytest.mark.anyio
@@ -230,6 +236,23 @@ async def test_exception_create_rejects_unknown_constraint_type(client, auth_hea
     assert "bogus_type" in r.json()["detail"]
 
 
+@pytest.mark.anyio
+async def test_duplicate_exception_message_is_plain_words(client, auth_headers):
+    """ISS-0420: the 409 names the week as 2026-AUG-10 and the scope and
+    constraint as the page does, not as field=value pairs."""
+    body = {
+        "week_start": "2026-08-10", "scope_type": "factory",
+        "constraint_type": "max_output_qty", "limit_value": "0", "uom": "KG",
+    }
+    r1 = await client.post("/api/v1/capacity/exceptions", headers=auth_headers, json=body)
+    assert r1.status_code == 201, r1.text
+    r2 = await client.post("/api/v1/capacity/exceptions", headers=auth_headers, json=body)
+    assert r2.status_code == 409, r2.text
+    assert r2.json()["detail"] == (
+        "An exception already exists for the week of 2026-AUG-10 (Factory, Max output / week)."
+    )
+
+
 # ── 产品级最小生产批量 ────────────────────────────────────────────────────
 #
 # 「开一次工最少产这么多」这个数每个产品不同，用同一张规则表的 scope_type
@@ -289,7 +312,11 @@ async def test_product_min_lot_above_the_factory_max_is_rejected(client, admin_t
         "effective_from": "2026-01-01",
     }, headers=headers)
     assert r.status_code == 422, r.text
-    assert "max_output_qty" in r.text
+    # Plain words and page-format dates, no field names (ISS-0420).
+    detail = r.json()["detail"]
+    assert "Max output / week of 40,000" in detail
+    assert "from 2026-JAN-01, no end date" in detail
+    assert "max_output_qty" not in detail
 
     # 等于上限是允许的（正好一周产满）
     ok = await client.post("/api/v1/capacity/rules", json={

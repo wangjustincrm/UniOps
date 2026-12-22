@@ -6,11 +6,12 @@
  * Submit → 201 success toast + navigate /my | 400 conflict SuggestionPanel | 422 error.
  */
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { ArrowLeft, CheckCircle2, AlertCircle, Loader2, Info } from 'lucide-react'
-import { cn, todayISO } from '@/lib/utils'
+import { ArrowLeft, CheckCircle2, AlertCircle, Info } from 'lucide-react'
+import { cn, formatTime, isoDateInZone, todayISO, wallClockToISO } from '@/lib/utils'
 import { ApiError } from '@/lib/api'
+import { bookingFormProblem, useCarriedDraft } from '@/lib/bookingForm'
 import { useRoomDetail, usePrecheckBooking, useCreateBooking } from '@/services/api'
 import type { DirectoryUserOut, SeriesSpec } from '@/lib/types'
 import type { PrecheckOut } from '@/services/api'
@@ -19,8 +20,8 @@ import { RecurrencePicker } from '@/components/RecurrencePicker'
 import { SuggestionPanel } from '@/components/SuggestionPanel'
 import type { RoomWithStatusOut } from '@/lib/types'
 import { useBookingAuth } from '@/store/auth'
-import { isoToHMInZone, isoToDateInZone, zonedToISO } from '@/lib/tz'
 
+import { Button, Checkbox, FormField, Input, LoadingState, Section, Select, Spinner, Textarea, cardClass, useTabSaved } from '@uniops/shell'
 // ── Time options (15-min steps, 06:00–23:00) ──────────────────────────────────
 
 function buildTimeOptions(startHour: number, endHour: number): string[] {
@@ -37,76 +38,31 @@ function buildTimeOptions(startHour: number, endHour: number): string[] {
 const TIME_OPTIONS = buildTimeOptions(6, 23)
 
 /** Date+time (plant wall clock) → UTC ISO string */
-const toISO = (date: string, time: string) => zonedToISO(date, time)
+const toISO = (date: string, time: string) => wallClockToISO(date, time)
 
 /** UTC ISO → "HH:MM" in the plant time zone */
-const isoToHM = (iso: string) => isoToHMInZone(iso)
+const isoToHM = (iso: string) => formatTime(iso)
 
 /** UTC ISO → "YYYY-MM-DD" in the plant time zone */
-const isoToDate = (iso: string) => isoToDateInZone(iso)
+const isoToDate = (iso: string) => isoDateInZone(new Date(iso))
 
 // ── Toast (simple inline) ─────────────────────────────────────────────────────
 
 interface ToastState { message: string; type: 'success' | 'error' }
-
-// ── Form state from location (room swap preserving form state) ────────────────
-
-interface FormState {
-  title?: string
-  description?: string
-  date?: string
-  startTime?: string
-  endTime?: string
-  attendees?: DirectoryUserOut[]
-  needsVideoConf?: boolean
-  series?: SeriesSpec | null
-}
-
-// ── Form field helpers ────────────────────────────────────────────────────────
-
-const inputCls =
-  'w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm ' +
-  'outline-none focus:border-[#085E5E]/60 focus:ring-1 focus:ring-[#085E5E]/30'
-
-function Field({ label, required, children, hint }: {
-  label: string
-  required?: boolean
-  children: React.ReactNode
-  hint?: string
-}) {
-  return (
-    <div>
-      <label className="block text-sm font-medium text-neutral-700">
-        {label}{required && <span className="text-red-500 ml-0.5">*</span>}
-      </label>
-      <div className="mt-1">{children}</div>
-      {hint && <p className="mt-1 text-xs text-neutral-500">{hint}</p>}
-    </div>
-  )
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section>
-      <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-neutral-500">{title}</h2>
-      <div className="space-y-4">{children}</div>
-    </section>
-  )
-}
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export default function BookingCreatePage() {
   const { id: roomId } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  // This tab stays open when the page moves on: drop its unsaved mark
+  // (UI-TAB-002, ISS-0392) once the booking is made, handed to another room
+  // or given up.
+  const markSaved = useTabSaved()
   const [searchParams] = useSearchParams()
-  const location = useLocation()
 
   // Current user id — used to exclude organizer from the attendee picker
   const currentUserId = useBookingAuth((s) => s.user?.id)
-
-  // Restore form state when navigating from "pick alternative room"
-  const locationState = (location.state as FormState | null) ?? {}
 
   const { data: room, isLoading: roomLoading } = useRoomDetail(roomId)
   useDocTabTitle(room?.name && `Book ${room.name}`)
@@ -114,53 +70,48 @@ export default function BookingCreatePage() {
   // ── Form state ──────────────────────────────────────────────────────────────
   const today = todayISO()
 
-  // Prefill from query params (from RoomsPage/RoomDetailPage) or location state
+  // Prefill from query params (from RoomsPage/RoomDetailPage)
   const startParam = searchParams.get('start')
   const endParam   = searchParams.get('end')
 
-  const [title, setTitle]       = useState(locationState.title ?? '')
-  const [description, setDesc]  = useState(locationState.description ?? '')
+  const [title, setTitle]       = useState('')
+  const [description, setDesc]  = useState('')
   const [date, setDate]         = useState(() => {
-    if (locationState.date) return locationState.date
     if (startParam) return isoToDate(startParam)
     return today
   })
   const [startTime, setStart]   = useState(() => {
-    if (locationState.startTime) return locationState.startTime
     if (startParam) return isoToHM(startParam)
     return '09:00'
   })
   const [endTime, setEnd]       = useState(() => {
-    if (locationState.endTime) return locationState.endTime
     if (endParam) return isoToHM(endParam)
     return '10:00'
   })
-  const [attendees, setAttendees]   = useState<DirectoryUserOut[]>(locationState.attendees ?? [])
-  const [needsVideo, setNeedsVideo] = useState(locationState.needsVideoConf ?? false)
-  const [series, setSeries]         = useState<SeriesSpec | null>(locationState.series ?? null)
+  const [attendees, setAttendees]   = useState<DirectoryUserOut[]>([])
+  const [needsVideo, setNeedsVideo] = useState(false)
+  const [series, setSeries]         = useState<SeriesSpec | null>(null)
 
-  // B5: When the same component instance is kept alive (tab already open) and a new
-  // room or location.state arrives (e.g. user picked an alternative room from a conflict
-  // flow), apply the carried form snapshot explicitly — useState initialisers don't rerun.
-  const prevRoomIdRef = useRef<string | undefined>(undefined)
-  const prevStateRef  = useRef<FormState>({})
+  // Take over the form of the page this room was picked on (BK-SUG-04). An
+  // effect, not initial values: the tab of this room may be open already.
+  const carried = useCarriedDraft((s) => s.carried)
+  const dropCarried = useCarriedDraft((s) => s.drop)
+  const carryDraft = useCarriedDraft((s) => s.carry)
+  const [formVersion, setFormVersion] = useState(0)  // remounts RecurrencePicker (own state)
   useEffect(() => {
-    const stateChanged = location.state !== null && location.state !== prevStateRef.current
-    const roomChanged  = roomId !== prevRoomIdRef.current
-    if ((stateChanged || roomChanged) && location.state) {
-      const s = location.state as FormState
-      if (s.title        !== undefined) setTitle(s.title)
-      if (s.description  !== undefined) setDesc(s.description)
-      if (s.date         !== undefined) setDate(s.date)
-      if (s.startTime    !== undefined) setStart(s.startTime)
-      if (s.endTime      !== undefined) setEnd(s.endTime)
-      if (s.attendees    !== undefined) setAttendees(s.attendees)
-      if (s.needsVideoConf !== undefined) setNeedsVideo(s.needsVideoConf)
-      if (s.series       !== undefined) setSeries(s.series)
-    }
-    prevRoomIdRef.current  = roomId
-    prevStateRef.current   = (location.state as FormState) ?? {}
-  }, [roomId, location.state])
+    if (!carried || carried.roomId !== roomId) return
+    const d = carried.draft
+    setTitle(d.title)
+    setDesc(d.description)
+    setDate(d.date)
+    setStart(d.startTime)
+    setEnd(d.endTime)
+    setAttendees(d.attendees)
+    setNeedsVideo(d.needsVideoConf)
+    setSeries(d.series)
+    setFormVersion((n) => n + 1)
+    dropCarried()
+  }, [carried, roomId, dropCarried])
 
   // ── Precheck ────────────────────────────────────────────────────────────────
   const [precheckResult, setPrecheckResult] = useState<PrecheckOut | null>(null)
@@ -216,14 +167,21 @@ export default function BookingCreatePage() {
     }, 400)
   }, [roomId, date, startTime, endTime, attendees.length, series, hasWindow, precheck])
 
-  // Trigger precheck on relevant field changes
+  // Trigger precheck on relevant field changes. The number of attendees is one:
+  // the rooms are sorted for it (BK-SUG-03, ISS-0395).
   useEffect(() => {
+    // The answer to an earlier Book Room was about the earlier values (BK-BOOK-09).
+    if (conflictResult) {
+      setConflictResult(null)
+      setPrecheckResult(null)
+      setPrecheckAvailable(false)
+    }
     runPrecheck()
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [date, startTime, endTime, series, roomId])
+  }, [date, startTime, endTime, series, roomId, attendees.length])
 
   // ── Video conf guard ────────────────────────────────────────────────────────
   const roomHasVideo = room?.equipment.includes('video_conf') ?? false
@@ -242,7 +200,9 @@ export default function BookingCreatePage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!canSubmit || !roomId) return
-    setFormError(null)
+    const problem = bookingFormProblem(title, series)
+    setFormError(problem)
+    if (problem) return
     setConflictResult(null)
     setTruncatedNotice(false)
 
@@ -261,6 +221,7 @@ export default function BookingCreatePage() {
         onSuccess: (data) => {
           if (data.series_truncated) setTruncatedNotice(true)
           setToast({ message: `Booked! ${data.bookings.length} booking${data.bookings.length !== 1 ? 's' : ''} created.`, type: 'success' })
+          markSaved()
           setTimeout(() => navigate('/my'), 1500)
         },
         onError: (err) => {
@@ -291,11 +252,12 @@ export default function BookingCreatePage() {
   }
 
   function handlePickRoom(altRoom: RoomWithStatusOut) {
-    // Navigate to that room's booking page, preserving form state
-    const state: FormState = {
+    // To that room's booking page, with this form
+    carryDraft(altRoom.id, {
       title, description, date, startTime, endTime, attendees, needsVideoConf: needsVideo, series,
-    }
-    navigate(`/rooms/${altRoom.id}/book`, { state })
+    })
+    markSaved()
+    navigate(`/rooms/${altRoom.id}/book`)
   }
 
   // ── Derived display state ───────────────────────────────────────────────────
@@ -306,21 +268,20 @@ export default function BookingCreatePage() {
   // ── Render: loading / error for room ───────────────────────────────────────
   if (roomLoading) {
     return (
-      <div className="flex h-full items-center justify-center text-sm text-neutral-500">
-        <Loader2 className="h-4 w-4 animate-spin mr-2" />
-        Loading room…
-      </div>
+      <LoadingState label="Loading room…" className="h-full" />
     )
   }
 
   if (!room) {
     return (
       <div className="h-full overflow-y-auto">
-        <div className="mx-auto max-w-2xl px-4 py-6">
-          <div className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
+        <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+        <div className="max-w-2xl">
+          <div className="flex items-center gap-2 rounded-md border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-fg">
             <AlertCircle className="h-4 w-4" />
             Room not found.
           </div>
+        </div>
         </div>
       </div>
     )
@@ -328,10 +289,11 @@ export default function BookingCreatePage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-2xl px-4 py-6 sm:px-6 space-y-6">
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+      <div className="max-w-2xl space-y-6">
         {/* Back nav */}
         <BackLink to={`/rooms/${roomId}`}
-          className="flex items-center gap-1.5 text-sm text-neutral-500 hover:text-neutral-700 transition-colors"
+          className="flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg-secondary transition-colors"
         >
           <ArrowLeft className="h-4 w-4" />
           Back to {room.name}
@@ -342,8 +304,8 @@ export default function BookingCreatePage() {
           <div className={cn(
             'flex items-center gap-2 rounded-md border px-4 py-3 text-sm',
             toast.type === 'success'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-              : 'border-red-200 bg-red-50 text-red-600',
+              ? 'border-success-line bg-success-soft text-success-fg'
+              : 'border-danger-line bg-danger-soft text-danger-fg',
           )}>
             {toast.type === 'success'
               ? <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -354,7 +316,7 @@ export default function BookingCreatePage() {
 
         {/* Truncated series notice */}
         {truncatedNotice && (
-          <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700">
+          <div className="flex items-start gap-2 rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-sm text-warning-fg">
             <Info className="h-4 w-4 shrink-0 mt-0.5" />
             Series shortened to fit the booking window.
           </div>
@@ -362,72 +324,70 @@ export default function BookingCreatePage() {
 
         {/* Page title */}
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Book {room.name}</h1>
-          <p className="mt-1 text-sm text-neutral-500">
+          <h1 className="text-2xl font-semibold text-fg">Book {room.name}</h1>
+          <p className="mt-1 text-sm text-fg-muted">
             {[room.floor, room.area].filter(Boolean).join(' · ')}
             {room.capacity > 0 && ` · Capacity: ${room.capacity}`}
           </p>
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="rounded-xl border border-neutral-200 bg-white p-6 shadow-sm space-y-6">
-          <Section title="Details">
-            <Field label="Title" required>
-              <input
+        <form onSubmit={handleSubmit} className={cn(cardClass(), 'p-6 space-y-6')}>
+          <Section title="Details" className="gap-4">
+            <FormField label="Title" required>
+              <Input
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Meeting title…"
-                className={inputCls}
                 autoFocus
               />
-            </Field>
+            </FormField>
 
-            <Field label="Description">
-              <textarea
+            <FormField label="Description">
+              <Textarea
                 value={description}
                 onChange={(e) => setDesc(e.target.value)}
                 rows={3}
                 placeholder="Optional agenda or notes…"
-                className={cn(inputCls, 'resize-y')}
+                className="resize-y"
               />
-            </Field>
+            </FormField>
           </Section>
 
-          <Section title="Time">
-            <Field label="Date" required>
-              <input
+          <Section title="Time" className="gap-4">
+            <FormField label="Date" required>
+              <Input
                 type="date"
                 value={date}
                 min={today}
                 onChange={(e) => setDate(e.target.value)}
-                className={inputCls}
               />
-            </Field>
+            </FormField>
 
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Start time" required>
-                <select
+              <FormField label="Start time" required>
+                <Select
                   value={startTime}
                   onChange={(e) => setStart(e.target.value)}
-                  className={inputCls}
+                  className="w-full"
                 >
                   {TIME_OPTIONS.map((t) => (
                     <option key={t} value={t}>{t}</option>
                   ))}
-                </select>
-              </Field>
-              <Field label="End time" required>
-                <select
+                </Select>
+              </FormField>
+              <FormField label="End time" required>
+                <Select
                   value={endTime}
                   onChange={(e) => setEnd(e.target.value)}
-                  className={inputCls}
+                  className="w-full"
                 >
                   {TIME_OPTIONS.filter((t) => t > startTime).map((t) => (
                     <option key={t} value={t}>{t}</option>
                   ))}
-                </select>
-              </Field>
+                </Select>
+              </FormField>
             </div>
           </Section>
 
@@ -435,13 +395,13 @@ export default function BookingCreatePage() {
           {hasWindow && (
             <div>
               {precheck.isPending && (
-                <div className="flex items-center gap-2 text-xs text-neutral-500">
-                  <Loader2 className="h-3 w-3 animate-spin" />
+                <div className="flex items-center gap-2 text-xs text-fg-muted">
+                  <Spinner className="h-3 w-3" />
                   Checking availability…
                 </div>
               )}
               {!precheck.isPending && precheckAvailable && !conflictResult && (
-                <div className="flex items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+                <div className="flex items-center gap-2 rounded-md border border-success-line bg-success-soft px-3 py-2 text-sm text-success-fg">
                   <CheckCircle2 className="h-4 w-4 shrink-0" />
                   Room is available for the selected time.
                 </div>
@@ -458,45 +418,45 @@ export default function BookingCreatePage() {
             </div>
           )}
 
-          <Section title="Attendees">
+          <Section title="Attendees" className="gap-4">
             {/* B6: exclude organizer (current user) — they are auto-included server-side */}
             <AttendeePicker value={attendees} onChange={setAttendees} excludeUserId={currentUserId} />
           </Section>
 
-          <Section title="Options">
+          <Section title="Options" className="gap-4">
             {/* Video conference */}
             <label className="flex items-start gap-3 cursor-pointer">
-              <input
-                type="checkbox"
+              <Checkbox
+               
                 checked={needsVideo}
                 disabled={!roomHasVideo && !needsVideo}
                 onChange={(e) => setNeedsVideo(e.target.checked)}
-                className="mt-0.5 accent-[#085E5E] h-4 w-4 rounded"
+                className="mt-0.5"
               />
               <span>
-                <span className={cn('text-sm font-medium', !roomHasVideo ? 'text-neutral-400' : 'text-neutral-700')}>
+                <span className={cn('text-sm font-medium', !roomHasVideo ? 'text-fg-muted' : 'text-fg-secondary')}>
                   Needs video conference
                 </span>
                 {!roomHasVideo && (
-                  <span className="ml-2 text-xs text-neutral-400">(room has no video equipment)</span>
+                  <span className="ml-2 text-xs text-fg-muted">(room has no video equipment)</span>
                 )}
               </span>
             </label>
             {videoConflict && (
-              <div className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-600">
+              <div className="flex items-center gap-2 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg">
                 <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                 This room does not have video conferencing. Please uncheck or choose a room with video equipment.
               </div>
             )}
           </Section>
 
-          <Section title="Recurrence">
-            <RecurrencePicker value={series} onChange={setSeries} />
+          <Section title="Recurrence" className="gap-4">
+            <RecurrencePicker key={formVersion} value={series} onChange={setSeries} />
           </Section>
 
           {/* Form-level error */}
           {formError && (
-            <div className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-600">
+            <div className="flex items-center gap-2 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
               <AlertCircle className="h-4 w-4 shrink-0" />
               {formError}
             </div>
@@ -504,28 +464,24 @@ export default function BookingCreatePage() {
 
           {/* Submit */}
           <div className="flex justify-end gap-2 pt-2">
-            <button
+            <Button variant="secondary" size="md"
               type="button"
-              onClick={() => navigate(`/rooms/${roomId}`)}
-              className="rounded-md border border-neutral-300 px-4 py-2 text-sm text-neutral-700 hover:bg-neutral-50"
+              onClick={() => { markSaved(); navigate(`/rooms/${roomId}`) }}
+             
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
+              size="md"
               disabled={!canSubmit}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-md px-4 py-2 text-sm font-semibold transition-colors',
-                canSubmit
-                  ? 'bg-[#085E5E] text-white hover:bg-[#074f4f]'
-                  : 'bg-neutral-100 text-neutral-400 cursor-not-allowed',
-              )}
+              loading={create.isPending}
             >
-              {create.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
               {series ? 'Book Series' : 'Book Room'}
-            </button>
+            </Button>
           </div>
         </form>
+      </div>
       </div>
     </div>
   )

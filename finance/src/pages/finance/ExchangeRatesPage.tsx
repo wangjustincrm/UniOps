@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, RefreshCw, Pencil, Trash2, X } from 'lucide-react'
+import { RefreshCw, Pencil, Trash2, X } from 'lucide-react'
 import { financeApi } from '@/lib/api'
-import { cn, formatDate, formatDateTime, todayISO } from '@/lib/utils'
+import { cn, formatAmount, formatDate, formatDateTime, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
+import { Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, Card, ClampText, TableActions, TableScroll, useConfirmDialog, LoadingState, Pagination } from '@uniops/shell'
 /**
  * Exchange Rates — Finance's one history of FX rates (finance-api /fx).
  *
@@ -31,9 +32,11 @@ interface Status {
   currencies: { currency: string; latest_date: string; rows: number }[]
   fetch_currencies: string[]
 }
+/** A foreign currency posting booked at rate 1 because no rate was found (FIN-FX-05). */
+interface NoRate { id: string; date: string; document: string; kind: string; currency: string; amount: string }
 
-const inputCls = 'h-9 rounded-lg border border-neutral-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600'
 const PAGE_SIZE = 100
+const NO_RATE_PAGE_SIZE = 50
 
 /** Today at the plant (company time zone), YYYY-MM-DD. */
 function todayLocal(): string {
@@ -45,6 +48,7 @@ function fmtTs(iso: string | null): string {
 
 export default function ExchangeRatesPage() {
   const qc = useQueryClient()
+  const dlg = useConfirmDialog()
   const [currency, setCurrency] = useState('USD')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
@@ -78,9 +82,14 @@ export default function ExchangeRatesPage() {
       `/fx/rate?currency=${encodeURIComponent(probe.currency)}&on=${probe.on}`),
     enabled: !!probe.currency && /^\d{4}-\d{2}-\d{2}$/.test(probe.on),
   })
+  const [noRatePage, setNoRatePage] = useState(0)
+  const { data: noRate, error: noRateError } = useQuery({
+    queryKey: ['fx-no-rate', noRatePage],
+    queryFn: () => financeApi.get<{ total: number; items: NoRate[] }>(
+      `/fx/postings-without-rate?limit=${NO_RATE_PAGE_SIZE}&offset=${noRatePage * NO_RATE_PAGE_SIZE}`),
+  })
   const rows = data?.items ?? []
   const total = data?.total ?? 0
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const currencies = Array.from(new Set([...(status?.fetch_currencies ?? []),
                                          ...(status?.currencies ?? []).map((c) => c.currency)])).sort()
 
@@ -108,8 +117,10 @@ export default function ExchangeRatesPage() {
     if (!edit || saving) return
     setSaving(true); setBanner(null)
     try {
-      await financeApi.put('/fx/rates', edit)
-      setBanner({ kind: 'ok', text: `Saved ${edit.from_currency} ${formatDate(edit.effective_date)} = ${edit.rate} (manual).` })
+      // The server keeps RMB as CNY (FIN-FX-01): name the currency it saved.
+      const saved = await financeApi.put<Rate>('/fx/rates', edit)
+      setBanner({ kind: 'ok', text: `Saved ${saved.from_currency} ${formatDate(edit.effective_date)} = ${edit.rate} (manual).`
+        + (saved.from_currency === edit.from_currency.trim() ? '' : ` ${edit.from_currency.trim()} rates are kept as ${saved.from_currency}.`) })
       setEdit(null)
       refresh()
     } catch (e) {
@@ -117,176 +128,213 @@ export default function ExchangeRatesPage() {
     } finally { setSaving(false) }
   }
 
-  const removeOverride = async (r: Rate) => {
-    if (!window.confirm(`Remove the manual ${r.from_currency} rate of ${formatDate(r.effective_date)}? The next fetch brings the Bank of Canada rate back.`)) return
-    try {
+  // A failure stays in the dialog (ISS-0339: was window.confirm()).
+  const removeOverride = (r: Rate) => dlg.ask({
+    title: 'Remove manual rate', tone: 'danger',
+    message: `Remove the manual ${r.from_currency} rate of ${formatDate(r.effective_date)}? The next fetch brings the Bank of Canada rate back.`,
+    confirmLabel: 'Remove',
+    failureFallback: 'Could not remove the rate',
+    onConfirm: async () => {
       await financeApi.delete(`/fx/rates/${r.id}`)
       refresh()
-    } catch (e) {
-      setBanner({ kind: 'err', text: (e as Error).message })
-    }
-  }
+    },
+  })
 
   const last = status?.last_run
   return (
     <PortalChromeLayout activeKey="portal:/finance/fx-rates" title="Exchange Rates"
                         subtitle="Bank of Canada daily rates — a document takes its own date's rate; a weekend or holiday takes the previous business day">
-      <div className="mx-auto max-w-6xl space-y-4">
+      <div className="mx-auto max-w-7xl space-y-4">
+        {dlg.dialog}
         <div className="grid gap-3 md:grid-cols-3">
-          <div className="rounded-lg border border-neutral-200 bg-white p-3 text-sm">
-            <div className="text-xs font-medium uppercase text-neutral-500">Last fetch</div>
+          <Card inset className="p-3 text-sm">
+            <div className="text-xs font-medium text-fg-muted">Last fetch</div>
             {last ? (
               <div className="mt-1">
-                <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium',
-                  last.ok ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700')}>
-                  {last.ok ? 'OK' : 'Problem'}</span>
-                <span className="ml-2 text-neutral-600">{fmtTs(last.started_at)} · {last.trigger}</span>
-                {last.message && <div className="mt-1 text-xs text-red-600">{last.message}</div>}
+                <Badge variant={last.ok ? 'success' : 'danger'}>
+                  {last.ok ? 'OK' : 'Problem'}</Badge>
+                <span className="ml-2 text-fg-secondary">{fmtTs(last.started_at)} · {last.trigger}</span>
+                {last.message && <div className="mt-1 text-xs text-danger-fg">{last.message}</div>}
               </div>
-            ) : <div className="mt-1 text-neutral-400">Never</div>}
-          </div>
-          <div className="rounded-lg border border-neutral-200 bg-white p-3 text-sm">
-            <div className="text-xs font-medium uppercase text-neutral-500">Latest rate per currency</div>
+            ) : <div className="mt-1 text-fg-muted">Never</div>}
+          </Card>
+          <Card inset className="p-3 text-sm">
+            <div className="text-xs font-medium text-fg-muted">Latest rate per currency</div>
             <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
               {(status?.currencies ?? []).map((c) => (
-                <span key={c.currency} className="text-neutral-700"><b>{c.currency}</b> {formatDate(c.latest_date)}</span>
+                <span key={c.currency} className="text-fg-secondary"><b>{c.currency}</b> {formatDate(c.latest_date)}</span>
               ))}
-              {(status?.currencies ?? []).length === 0 && <span className="text-neutral-400">No rates yet</span>}
+              {(status?.currencies ?? []).length === 0 && <span className="text-fg-muted">No rates yet</span>}
             </div>
-          </div>
-          <div className="rounded-lg border border-neutral-200 bg-white p-3 text-sm">
-            <div className="text-xs font-medium uppercase text-neutral-500">Rate for a document dated</div>
+          </Card>
+          <Card inset className="p-3 text-sm">
+            <div className="text-xs font-medium text-fg-muted">Rate for a document dated</div>
             <div className="mt-1 flex items-center gap-2">
-              <select value={probe.currency} onChange={(e) => setProbe({ ...probe, currency: e.target.value })}
-                      className={cn(inputCls, 'h-8 w-24')}>
+              <Select value={probe.currency} onChange={(e) => setProbe({ ...probe, currency: e.target.value })}
+                      className="w-24" selectSize="sm">
                 {currencies.map((c) => <option key={c}>{c}</option>)}
-              </select>
-              <input type="date" value={probe.on} onChange={(e) => setProbe({ ...probe, on: e.target.value })}
-                     className={cn(inputCls, 'h-8 w-40')} />
+              </Select>
+              <Input type="date" value={probe.on} onChange={(e) => setProbe({ ...probe, on: e.target.value })}
+                     inputSize="sm" className="w-40" />
             </div>
-            <div className="mt-1 font-mono text-neutral-800">
+            <div className="mt-1 font-mono text-fg">
               {probing ? '…' : probeHit?.rate
-                ? <>{probeHit.rate} <span className="text-xs text-neutral-500">({formatDate(probeHit.effective_date)}, {probeHit.source})</span></>
-                : <span className="text-red-600">No rate — Push to NC would refuse</span>}
+                ? <>{probeHit.rate} <span className="text-xs text-fg-muted">({formatDate(probeHit.effective_date)}, {probeHit.source})</span></>
+                : <span className="text-danger-fg">No rate — Push to NC would refuse</span>}
             </div>
-          </div>
+          </Card>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <select value={currency} onChange={(e) => { setCurrency(e.target.value); setPage(0) }} className={cn(inputCls, 'w-32')}>
+          <Select value={currency} onChange={(e) => { setCurrency(e.target.value); setPage(0) }} className="w-32">
             <option value="">All currencies</option>
             {currencies.map((c) => <option key={c}>{c}</option>)}
-          </select>
-          <input type="date" value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); setPage(0) }} className={cn(inputCls, 'w-40')} />
-          <span className="text-neutral-400">→</span>
-          <input type="date" value={dateTo} onChange={(e) => { setDateTo(e.target.value); setPage(0) }} className={cn(inputCls, 'w-40')} />
+          </Select>
+          <Input type="date" value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); setPage(0) }} className="w-40" />
+          <span className="text-fg-muted">→</span>
+          <Input type="date" value={dateTo} onChange={(e) => { setDateTo(e.target.value); setPage(0) }} className="w-40" />
           <div className="ml-auto flex items-center gap-2">
-            <span className="text-sm text-neutral-600">Fetch from</span>
-            <input type="date" value={fetchFrom} onChange={(e) => setFetchFrom(e.target.value)} className={cn(inputCls, 'w-40')} />
-            <button onClick={runFetch} disabled={fetching || !fetchFrom}
-                    title="Bring in Bank of Canada rates from this date to today"
-                    className="flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-700 hover:bg-neutral-50 disabled:opacity-50">
-              {fetching ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+            <span className="text-sm text-fg-secondary">Fetch from</span>
+            <Input type="date" value={fetchFrom} onChange={(e) => setFetchFrom(e.target.value)} className="w-40" />
+            <Button variant="secondary" size="md" onClick={runFetch} disabled={fetching || !fetchFrom}
+                    title="Bring in Bank of Canada rates from this date to today" loading={fetching} icon={<RefreshCw className="h-4 w-4" />}>
               Fetch from Bank of Canada
-            </button>
+            </Button>
             {canManage && (
-              <button onClick={() => setEdit({ from_currency: currency || 'USD', effective_date: todayLocal(), rate: '', note: '' })}
-                      className="flex items-center gap-1.5 rounded-lg bg-[#085E5E] px-3 py-2 text-sm font-medium text-white hover:bg-[#064A4A]">
+              <Button size="md" onClick={() => setEdit({ from_currency: currency || 'USD', effective_date: todayLocal(), rate: '', note: '' })}
+                     >
                 <Pencil className="h-4 w-4" /> Set a rate
-              </button>
+              </Button>
             )}
           </div>
         </div>
 
         {banner && (
           <div className={cn('rounded-md px-3 py-2 text-sm',
-            banner.kind === 'err' ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700')}>{banner.text}</div>
+            banner.kind === 'err' ? 'bg-danger-soft text-danger-fg' : 'bg-success-soft text-success-fg')}>{banner.text}</div>
         )}
 
         {edit && (
-          <div className="rounded-lg border border-neutral-200 bg-white p-4">
+          <Card inset className="p-4">
             <div className="mb-3 flex items-center justify-between">
-              <div className="text-sm font-medium text-neutral-800">Set a rate by hand (kept as manual; the daily fetch will not overwrite it)</div>
-              <button onClick={() => setEdit(null)} className="text-neutral-400 hover:text-neutral-600"><X className="h-4 w-4" /></button>
+              <div className="text-sm font-medium text-fg">Set a rate by hand (kept as manual; the daily fetch will not overwrite it)</div>
+              <Button aria-label="Close" variant="subtle" size="icon-xs" onClick={() => setEdit(null)}><X className="h-4 w-4" /></Button>
             </div>
             <div className="flex flex-wrap items-end gap-3">
-              <label className="text-xs text-neutral-500">Currency
-                <input value={edit.from_currency} onChange={(e) => setEdit({ ...edit, from_currency: e.target.value.toUpperCase() })}
-                       className={cn(inputCls, 'mt-1 block w-24')} /></label>
-              <label className="text-xs text-neutral-500">Date
-                <input type="date" value={edit.effective_date} onChange={(e) => setEdit({ ...edit, effective_date: e.target.value })}
-                       className={cn(inputCls, 'mt-1 block w-40')} /></label>
-              <label className="text-xs text-neutral-500">CAD per 1 unit
-                <input value={edit.rate} onChange={(e) => setEdit({ ...edit, rate: e.target.value })} inputMode="decimal"
-                       className={cn(inputCls, 'mt-1 block w-32 font-mono')} /></label>
-              <label className="flex-1 text-xs text-neutral-500">Note (required)
-                <input value={edit.note} onChange={(e) => setEdit({ ...edit, note: e.target.value })}
-                       placeholder="Why this rate" className={cn(inputCls, 'mt-1 block w-full')} /></label>
-              <button onClick={saveOverride}
-                      disabled={saving || !edit.rate || !(Number(edit.rate) > 0) || !edit.note.trim() || !edit.effective_date}
-                      className="rounded-lg bg-[#085E5E] px-4 py-2 text-sm font-medium text-white hover:bg-[#064A4A] disabled:opacity-50">
-                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Save'}
-              </button>
+              <label className="text-xs text-fg-muted">Currency
+                <Input value={edit.from_currency} onChange={(e) => setEdit({ ...edit, from_currency: e.target.value.toUpperCase() })}
+                       className="mt-1 block w-24" /></label>
+              <label className="text-xs text-fg-muted">Date
+                <Input type="date" value={edit.effective_date} onChange={(e) => setEdit({ ...edit, effective_date: e.target.value })}
+                       className="mt-1 block w-40" /></label>
+              <label className="text-xs text-fg-muted">CAD per 1 unit
+                <Input value={edit.rate} onChange={(e) => setEdit({ ...edit, rate: e.target.value })} inputMode="decimal"
+                       className="mt-1 block w-32 font-mono" /></label>
+              <label className="flex-1 text-xs text-fg-muted">Note (required)
+                <Input value={edit.note} onChange={(e) => setEdit({ ...edit, note: e.target.value })}
+                       placeholder="Why this rate" className="mt-1 block" /></label>
+              <Button size="md" onClick={saveOverride}
+                      disabled={saving || !edit.rate || !(Number(edit.rate) > 0) || !edit.note.trim() || !edit.effective_date} loading={saving}>
+                Save
+              </Button>
             </div>
-          </div>
+          </Card>
         )}
 
-        <div className="overflow-hidden rounded-lg border border-neutral-200">
-          <table className="w-full text-sm">
-            <thead className="bg-neutral-50 text-left text-xs text-neutral-500">
-              <tr>
-                <th className="px-3 py-2 w-32">Date</th>
-                <th className="px-3 py-2 w-28">Currency</th>
-                <th className="px-3 py-2 w-36 text-right">CAD per unit</th>
-                <th className="px-3 py-2 w-40">Source</th>
-                <th className="px-3 py-2">Note</th>
-                <th className="px-3 py-2 w-16" />
-              </tr>
-            </thead>
-            <tbody>
+        {/* ISS-0322: scrolls sideways only on a narrow window; the actions stay pinned */}
+        <TableScroll scroll="x" bare className="rounded-lg border border-line">
+          <Table density="compact" fit>
+            <THead>
+              <Tr>
+                <Th className="w-32">Date</Th>
+                <Th className="w-28">Currency</Th>
+                <Th align="right" className="w-36 ">CAD per unit</Th>
+                <Th className="w-40">Source</Th>
+                <Th>Note</Th>
+                <Th pin="end" className="w-16" />
+              </Tr>
+            </THead>
+            <TBody>
               {isFetching && (
-                <tr><td colSpan={6} className="px-3 py-6 text-center text-neutral-400"><Loader2 className="mx-auto h-5 w-5 animate-spin" /></td></tr>
+                <Tr><Td align="center" colSpan={6} className="text-fg-muted"><LoadingState className="py-0" /></Td></Tr>
               )}
               {!isFetching && rows.length === 0 && (
-                <tr><td colSpan={6} className="px-3 py-6 text-center text-neutral-400">No rates. Use “Fetch from Bank of Canada”.</td></tr>
+                <Tr><Td align="center" colSpan={6} className="text-fg-muted">No rates. Use “Fetch from Bank of Canada”.</Td></Tr>
               )}
               {!isFetching && rows.map((r, i) => (
-                <tr key={r.id} className={cn('border-t border-neutral-100', i % 2 && 'bg-neutral-50/40')}>
-                  <td className="px-3 py-2 font-mono text-xs">{formatDate(r.effective_date)}</td>
-                  <td className="px-3 py-2">{r.from_currency} → {r.to_currency}</td>
-                  <td className="px-3 py-2 text-right font-mono">{Number(r.rate).toFixed(4)}</td>
-                  <td className="px-3 py-2">
-                    <span className={cn('whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium',
-                      r.source === 'manual' ? 'bg-amber-50 text-amber-700' : 'bg-blue-50 text-blue-700')}>
-                      {r.source === 'manual' ? 'Manual' : 'Bank of Canada'}</span>
-                  </td>
-                  <td className="px-3 py-2 text-xs text-neutral-600">{r.note ?? ''}</td>
-                  <td className="px-3 py-2 text-right">
+                <Tr key={r.id} className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
+                  <Td className="font-mono text-xs whitespace-nowrap">{formatDate(r.effective_date)}</Td>
+                  <Td className="whitespace-nowrap">{r.from_currency} → {r.to_currency}</Td>
+                  <Td align="right" className="font-mono whitespace-nowrap">{Number(r.rate).toFixed(4)}</Td>
+                  <Td>
+                    <Badge variant={r.source === 'manual' ? 'warning' : 'blue'}>
+                      {r.source === 'manual' ? 'Manual' : 'Bank of Canada'}</Badge>
+                  </Td>
+                  <Td className="text-xs text-fg-secondary"><ClampText>{r.note ?? ''}</ClampText></Td>
+                  <Td align="right" pin="end" className={cn(i % 2 && 'bg-surface-subtle')}>
                     {canManage && (
-                      <span className="flex justify-end gap-2">
-                        <button title="Set this day by hand" onClick={() => setEdit({ from_currency: r.from_currency, effective_date: r.effective_date, rate: r.rate, note: r.note ?? '' })}
-                                className="text-neutral-400 hover:text-neutral-700"><Pencil className="h-3.5 w-3.5" /></button>
+                      <TableActions align="end">
+                        <Button aria-label="Set this day by hand" variant="subtle" size="icon-xs" title="Set this day by hand" onClick={() => setEdit({ from_currency: r.from_currency, effective_date: r.effective_date, rate: r.rate, note: r.note ?? '' })}
+                               ><Pencil className="h-3.5 w-3.5" /></Button>
                         {r.source === 'manual' && (
-                          <button title="Remove the manual rate" onClick={() => removeOverride(r)}
-                                  className="text-neutral-400 hover:text-red-600"><Trash2 className="h-3.5 w-3.5" /></button>
+                          <Button variant="danger-ghost" size="icon-xs" aria-label="Remove" title="Remove the manual rate" onClick={() => removeOverride(r)}
+                                 ><Trash2 className="h-3.5 w-3.5" /></Button>
                         )}
-                      </span>
+                      </TableActions>
                     )}
-                  </td>
-                </tr>
+                  </Td>
+                </Tr>
               ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="flex items-center justify-between text-sm text-neutral-500">
-          <span>{total.toLocaleString()} rate{total === 1 ? '' : 's'}</span>
-          <div className="flex items-center gap-2">
-            <button onClick={() => setPage(Math.max(0, page - 1))} disabled={page === 0}
-                    className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm text-neutral-700 hover:bg-neutral-50 disabled:opacity-50">Prev</button>
-            <span>Page {page + 1} / {pageCount}</span>
-            <button onClick={() => setPage(Math.min(pageCount - 1, page + 1))} disabled={page >= pageCount - 1}
-                    className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm text-neutral-700 hover:bg-neutral-50 disabled:opacity-50">Next</button>
-          </div>
+            </TBody>
+          </Table>
+        </TableScroll>
+        <Pagination page={page + 1} pageSize={PAGE_SIZE} total={total} noun={total === 1 ? 'rate' : 'rates'}
+                    onPageChange={(p) => setPage(p - 1)} className="" />
+
+        {/* ISS-0377: the list FIN-FX-05 refers to, read from the posting lines */}
+        <div className="pt-4">
+          <h2 className="text-sm font-medium text-fg">Postings without a rate</h2>
+          <p className="mt-1 max-w-3xl text-xs leading-relaxed text-fg-muted">
+            Payments and invoices in a foreign currency that were posted at rate 1 because no rate was found
+            for their date, so their CAD amount in UniOps is not right. Setting a rate now does not change them.
+          </p>
+          <TableScroll scroll="x" bare className="mt-3 rounded-lg border border-line">
+            <Table density="compact" fit>
+              <THead>
+                <Tr>
+                  <Th className="w-32">Date</Th>
+                  <Th>Document</Th>
+                  <Th className="w-48">Type</Th>
+                  <Th className="w-28">Currency</Th>
+                  <Th align="right" className="w-40">Amount</Th>
+                </Tr>
+              </THead>
+              <TBody>
+                {noRateError ? (
+                  <Tr><Td align="center" colSpan={5} className="text-danger-fg">
+                    Could not load this list: {(noRateError as Error).message}
+                  </Td></Tr>
+                ) : !noRate ? (
+                  <Tr><Td align="center" colSpan={5}><LoadingState className="py-0" /></Td></Tr>
+                ) : noRate.items.length === 0 ? (
+                  <Tr><Td align="center" colSpan={5} className="text-fg-muted">
+                    None. Every posting in a foreign currency has a rate.
+                  </Td></Tr>
+                ) : noRate.items.map((r) => (
+                  <Tr key={r.id} className="border-t border-line-subtle">
+                    <Td className="whitespace-nowrap font-mono text-xs">{formatDate(r.date)}</Td>
+                    <Td className="whitespace-nowrap font-mono text-xs">{r.document}</Td>
+                    <Td className="whitespace-nowrap">{r.kind}</Td>
+                    <Td className="whitespace-nowrap">{r.currency}</Td>
+                    <Td align="right" className="whitespace-nowrap font-mono tabular-nums">{formatAmount(r.amount, r.currency)}</Td>
+                  </Tr>
+                ))}
+              </TBody>
+            </Table>
+          </TableScroll>
+          <Pagination page={noRatePage + 1} pageSize={NO_RATE_PAGE_SIZE} total={noRate?.total ?? 0}
+                      noun={noRate?.total === 1 ? 'posting' : 'postings'}
+                      onPageChange={(p) => setNoRatePage(p - 1)} className="mt-3" />
         </div>
       </div>
     </PortalChromeLayout>

@@ -1,13 +1,13 @@
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
-import { Plus, ChevronDown, Receipt, Car, Plane, FileText } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Plus, ChevronDown, Receipt, Car, Plane, FileText, Ban } from 'lucide-react'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { api } from '@/lib/api'
-import { STATUS } from '@/lib/status'
+import { ACTION, STATUS } from '@/lib/status'
 import { Pagination } from '@/components/ui/Pagination'
 import { StatusBadge } from '@/components/ui/badge'
-import { SortTh, useSort } from '@uniops/shell'
+import { Button, ConfirmDialog, DropdownPortal, MenuItem, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useAnchorRect, useSort, Badge, type BadgeTone, Card, ClampText, TableScroll, errorText } from '@uniops/shell'
 
 type ExpenseSortKey = 'claim_number' | 'claim_type' | 'employee_name' | 'net_amount' | 'status' | 'date'
 
@@ -27,6 +27,8 @@ interface ExpenseClaim {
   is_over_budget: boolean
   submitted_at: string | null
   created_at: string
+  // Server-computed (draft / returned, creator or System Admin) — ISS-0327.
+  can_cancel?: boolean
 }
 
 interface ExpenseList { items: ExpenseClaim[]; total: number }
@@ -35,25 +37,30 @@ interface CustomFormSummary { code: string; name: string; is_active: boolean }
 
 // ── Badges ────────────────────────────────────────────────────────────────────
 
-const TYPE_CONFIG: Record<string, { label: string; class: string }> = {
-  EXP: { label: 'EXP',     class: 'bg-primary-50 text-primary-700' },
-  MIL: { label: 'MIL',     class: 'bg-warning-50 text-warning-700' },
-  TRV: { label: 'TRV',     class: 'bg-info-50 text-info-700' },
+const TYPE_CONFIG: Record<string, { label: string; tone: BadgeTone }> = {
+  EXP: { label: 'EXP',     tone: 'accent' },
+  MIL: { label: 'MIL',     tone: 'warning' },
+  TRV: { label: 'TRV',     tone: 'blue' },
 }
 
 function TypeBadge({ type }: { type: string }) {
-  const cfg = TYPE_CONFIG[type] ?? { label: type, class: 'bg-neutral-100 text-neutral-500' }
-  return (
-    <span className={cn('inline-flex rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide', cfg.class)}>
-      {cfg.label}
-    </span>
-  )
+  const cfg = TYPE_CONFIG[type] ?? { label: type, tone: 'neutral' as const }
+  return <Badge size="sm" variant={cfg.tone}>{cfg.label}</Badge>
 }
 
 
 // ── Filter tabs ───────────────────────────────────────────────────────────────
 
-const TABS = ['all', STATUS.DRAFT, STATUS.SUBMITTED, STATUS.IN_REVIEW, STATUS.APPROVED, STATUS.PAID] as const
+// In life-cycle order. Returned / Rejected / Cancelled were missing: those
+// claims could only be found by paging through All (ISS-0329).
+const TABS = [
+  'all', STATUS.DRAFT, STATUS.SUBMITTED, STATUS.IN_REVIEW, STATUS.RETURNED,
+  STATUS.APPROVED, STATUS.REJECTED, STATUS.PAID, STATUS.CANCELLED,
+] as const
+
+export const CANCEL_MESSAGE =
+  'This will cancel the claim: it can no longer be edited or submitted. This cannot be undone. '
+  + 'The claim, its approval history and attachments are kept.'
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
@@ -63,10 +70,14 @@ export default function ExpenseListPage() {
   const activeStatus = params.get('status') ?? 'all'
   const activeType = params.get('type') ?? ''
   const [newMenuOpen, setNewMenuOpen] = useState(false)
+  const newMenuAnchorRef = useRef<HTMLDivElement>(null)
+  const newMenuRect = useAnchorRect(newMenuOpen, newMenuAnchorRef)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   // Paged by expense-api, so the API sorts (null = its default, newest first).
   const [sort, onSort] = useSort<ExpenseSortKey>(null, () => setPage(1))
+  const qc = useQueryClient()
+  const [pendingCancel, setPendingCancel] = useState<ExpenseClaim | null>(null)
 
   const { data, isLoading } = useQuery<ExpenseList>({
     queryKey: ['expense-list', activeStatus, activeType, page, pageSize, sort],
@@ -85,6 +96,20 @@ export default function ExpenseListPage() {
     },
   })
 
+  // Withdraw (= cancel, as EPMS PR / PO / PA call it) a draft / returned
+  // claim (ISS-0327): status cancelled, final; the claim is kept.
+  const cancelClaim = useMutation({
+    mutationFn: (id: string) => api.post(`/api/v1/expenses/${id}/action`, { action: ACTION.CANCEL, comment: null }),
+    onSuccess: () => {
+      // On a status tab the row leaves the page; do not strand the user on an
+      // empty trailing page (same as the Travel Applications list).
+      if (activeStatus !== 'all' && (data?.items.length ?? 0) === 1 && page > 1) setPage(page - 1)
+      qc.invalidateQueries({ queryKey: ['expense-list'] })
+      qc.invalidateQueries({ queryKey: ['oa-tasks'] })
+      setPendingCancel(null)
+    },
+  })
+
   // Active custom forms power the "New Claim" dropdown's CFM entries.
   const { data: customForms } = useQuery<CustomFormSummary[]>({
     queryKey: ['custom-forms-active'],
@@ -96,132 +121,134 @@ export default function ExpenseListPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Expense Claims</h1>
-          <p className="mt-0.5 text-sm text-neutral-500">Expense, mileage, travel and custom-form reimbursements</p>
+          <h1 className="text-2xl font-semibold text-fg">Expense Claims</h1>
+          <p className="mt-0.5 text-sm text-fg-muted">Expense, mileage, travel and custom-form reimbursements</p>
         </div>
 
         {/* New claim dropdown */}
-        <div className="relative">
-          <button
+        <div className="relative" ref={newMenuAnchorRef}>
+          <Button size="md"
+            aria-haspopup="menu"
+            aria-expanded={newMenuOpen}
             onClick={() => setNewMenuOpen((v) => !v)}
-            className="inline-flex items-center gap-2 rounded-lg bg-primary-700 px-4 py-2 text-sm font-medium text-white hover:bg-primary-800 transition-colors"
+           
           >
             <Plus className="h-4 w-4" />
             New Claim
             <ChevronDown className="h-3.5 w-3.5" />
-          </button>
-          {newMenuOpen && (
-            <>
-              <div className="fixed inset-0 z-10" onClick={() => setNewMenuOpen(false)} />
-              <div className="absolute right-0 top-full mt-1 z-20 w-52 rounded-lg border border-neutral-200 bg-white py-1 shadow-lg">
-                <button
+          </Button>
+          {newMenuOpen && newMenuRect && (
+            <DropdownPortal anchorRect={newMenuRect} onClose={() => setNewMenuOpen(false)} align="end" width={208} className="py-1">
+                <MenuItem
                   onClick={() => { setNewMenuOpen(false); navigate('/expenses/new/exp') }}
-                  className="flex w-full items-center gap-3 px-3 py-2 text-sm text-neutral-700 hover:bg-neutral-50"
+                 
                 >
                   <Receipt className="h-4 w-4 text-primary-600" />
                   <span>General Expense (EXP)</span>
-                </button>
-                <button
+                </MenuItem>
+                <MenuItem
                   onClick={() => { setNewMenuOpen(false); navigate('/expenses/new/mil') }}
-                  className="flex w-full items-center gap-3 px-3 py-2 text-sm text-neutral-700 hover:bg-neutral-50"
+                 
                 >
-                  <Car className="h-4 w-4 text-warning-600" />
+                  <Car className="h-4 w-4 text-warning-fg" />
                   <span>Mileage Claim (MIL)</span>
-                </button>
-                <button
+                </MenuItem>
+                <MenuItem
                   onClick={() => { setNewMenuOpen(false); navigate('/expenses/new/trv') }}
-                  className="flex w-full items-center gap-3 px-3 py-2 text-sm text-neutral-700 hover:bg-neutral-50"
+                 
                 >
-                  <Plane className="h-4 w-4 text-info-600" />
+                  <Plane className="h-4 w-4 text-info-fg" />
                   <span>Travel Expense (TRV)</span>
-                </button>
+                </MenuItem>
                 {(customForms?.length ?? 0) > 0 && (
                   <>
-                    <div className="my-1 border-t border-neutral-100" />
+                    <div className="my-1 border-t border-line-subtle" />
                     {customForms!.map((cf) => (
-                      <button
+                      <MenuItem
                         key={cf.code}
                         onClick={() => { setNewMenuOpen(false); navigate(`/expenses/new/cfm/${cf.code}`) }}
-                        className="flex w-full items-center gap-3 px-3 py-2 text-sm text-neutral-700 hover:bg-neutral-50"
+                       
                       >
-                        <FileText className="h-4 w-4 text-neutral-500" />
+                        <FileText className="h-4 w-4 text-fg-muted" />
                         <span>{cf.name} (CFM)</span>
-                      </button>
+                      </MenuItem>
                     ))}
                   </>
                 )}
-              </div>
-            </>
+            </DropdownPortal>
           )}
         </div>
       </div>
 
       {/* Filter tabs */}
-      <div className="flex gap-1 border-b border-neutral-200">
-        {TABS.map((s) => (
-          <button
-            key={s}
-            onClick={() => { setParams(s === 'all' ? {} : { status: s }); setPage(1) }}
-            className={cn(
-              'px-4 py-2 text-sm font-medium transition-colors border-b-2 -mb-px',
-              activeStatus === s
-                ? 'border-primary-700 text-primary-700'
-                : 'border-transparent text-neutral-500 hover:text-neutral-700',
-            )}
-          >
-            {s === 'all' ? 'All' : s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        items={TABS.map((s) => ({ key: s, label: s === 'all' ? 'All' : s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) }))}
+        value={activeStatus}
+        onChange={(s) => { setParams(s === 'all' ? {} : { status: s }); setPage(1) }}
+      />
 
       {/* Table */}
-      <div className="rounded-xl border border-neutral-200 bg-white overflow-hidden">
+      <Card className="overflow-hidden">
         {isLoading ? (
-          <div className="flex items-center justify-center py-16 text-sm text-neutral-400">Loading…</div>
+          <div className="flex items-center justify-center py-16 text-sm text-fg-muted">Loading…</div>
         ) : !data?.items.length ? (
           <div className="flex flex-col items-center justify-center py-16 text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-neutral-100">
-              <Receipt className="h-6 w-6 text-neutral-400" />
+            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-surface-sunken">
+              <Receipt className="h-6 w-6 text-fg-muted" />
             </div>
-            <p className="mt-3 font-medium text-neutral-700">No expense claims</p>
-            <p className="mt-1 text-sm text-neutral-400">Click "New Claim" to submit a reimbursement.</p>
+            <p className="mt-3 font-medium text-fg-secondary">No expense claims</p>
+            <p className="mt-1 text-sm text-fg-muted">Click "New Claim" to submit a reimbursement.</p>
           </div>
         ) : (
-          <table className="w-full text-sm">
-            <thead className="border-b border-neutral-100 bg-neutral-50">
-              <tr>
-                <SortTh label="Claim #" sortKey="claim_number" sort={sort} onSort={onSort} className="px-4 py-3 text-left font-medium text-neutral-500 text-xs uppercase tracking-wide" />
-                <SortTh label="Type" sortKey="claim_type" sort={sort} onSort={onSort} className="px-4 py-3 text-left font-medium text-neutral-500 text-xs uppercase tracking-wide" />
-                <SortTh label="Employee" sortKey="employee_name" sort={sort} onSort={onSort} className="px-4 py-3 text-left font-medium text-neutral-500 text-xs uppercase tracking-wide" />
-                <SortTh label="Net Amount" sortKey="net_amount" sort={sort} onSort={onSort} align="right" className="px-4 py-3 font-medium text-neutral-500 text-xs uppercase tracking-wide" />
-                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="px-4 py-3 text-left font-medium text-neutral-500 text-xs uppercase tracking-wide" />
-                <SortTh label="Date" sortKey="date" sort={sort} onSort={onSort} className="px-4 py-3 text-left font-medium text-neutral-500 text-xs uppercase tracking-wide" />
-              </tr>
-            </thead>
-            <tbody>
+          <TableScroll scroll="x" bare>
+          <Table fit>
+            <THead>
+              <Tr>
+                <SortTh label="Claim #" sortKey="claim_number" sort={sort} onSort={onSort} className="py-3 text-left font-medium text-fg-muted text-xs" />
+                <SortTh label="Type" sortKey="claim_type" sort={sort} onSort={onSort} className="py-3 text-left font-medium text-fg-muted text-xs" />
+                <SortTh label="Employee" sortKey="employee_name" sort={sort} onSort={onSort} className="py-3 text-left font-medium text-fg-muted text-xs" />
+                <SortTh label="Net Amount" sortKey="net_amount" sort={sort} onSort={onSort} align="right" className="py-3 font-medium text-fg-muted text-xs" />
+                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="py-3 text-left font-medium text-fg-muted text-xs" />
+                <SortTh label="Date" sortKey="date" sort={sort} onSort={onSort} className="py-3 text-left font-medium text-fg-muted text-xs" />
+                <Th align="right" pin="end">Actions</Th>
+              </Tr>
+            </THead>
+            <TBody>
               {data.items.map((c, i) => (
-                <tr
+                <Tr
                   key={c.id}
-                  className={cn('border-b border-neutral-100 hover:bg-neutral-50 cursor-pointer', i === data.items.length - 1 && 'border-b-0')}
+                  className={cn('border-b border-line-subtle hover:bg-surface-subtle cursor-pointer', i === data.items.length - 1 && 'border-b-0')}
                   onClick={() => navigate(`/expenses/${c.id}`)}
                 >
-                  <td className="px-4 py-3 font-mono text-xs text-primary-600 font-medium">{c.claim_number}</td>
-                  <td className="px-4 py-3"><TypeBadge type={c.claim_type} /></td>
-                  <td className="px-4 py-3 text-neutral-700">{c.employee_name}</td>
-                  <td className="px-4 py-3 text-right font-mono text-neutral-900">{formatAmount(c.net_amount, c.currency)}</td>
-                  <td className="px-4 py-3">
+                  <Td className="font-mono text-xs text-primary-600 font-medium whitespace-nowrap">{c.claim_number}</Td>
+                  <Td><TypeBadge type={c.claim_type} /></Td>
+                  <Td className="text-fg-secondary"><ClampText>{c.employee_name}</ClampText></Td>
+                  <Td align="right" className="font-mono text-fg whitespace-nowrap">{formatAmount(c.net_amount, c.currency)}</Td>
+                  <Td>
                     <div className="flex items-center gap-1.5">
                       <StatusBadge status={c.status} />
                       {c.is_over_budget && (
-                        <span className="text-[10px] font-medium text-warning-600 bg-warning-50 rounded px-1 py-0.5">Over Budget</span>
+                        <Badge variant="warning" size="sm">Over Budget</Badge>
                       )}
                     </div>
-                  </td>
-                  <td className="px-4 py-3 text-neutral-500">{formatDate(c.submitted_at ?? c.created_at)}</td>
-                </tr>
+                  </Td>
+                  <Td className="text-fg-muted whitespace-nowrap">{formatDate(c.submitted_at ?? c.created_at)}</Td>
+                  <Td align="right" pin="end">
+                    {c.can_cancel && (
+                      <Button type="button" variant="danger-ghost" size="icon-sm" aria-label="Withdraw claim"
+                        // The row itself navigates to the detail page.
+                        onClick={(e) => { e.stopPropagation(); setPendingCancel(c) }}
+                        title="Withdraw this claim"
+                      >
+                        <Ban className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </Td>
+                </Tr>
               ))}
-            </tbody>
-          </table>
+            </TBody>
+          </Table>
+          </TableScroll>
         )}
         {(data?.total ?? 0) > 0 && (
           <Pagination
@@ -232,7 +259,19 @@ export default function ExpenseListPage() {
             onPageSizeChange={(s) => { setPageSize(s); setPage(1) }}
           />
         )}
-      </div>
+      </Card>
+
+      {pendingCancel && (
+        <ConfirmDialog
+          title={`Withdraw ${pendingCancel.claim_number}?`}
+          message={CANCEL_MESSAGE}
+          confirmLabel="Withdraw"
+          onConfirm={() => cancelClaim.mutateAsync(pendingCancel.id)}
+          onClose={() => setPendingCancel(null)}
+          failureFallback="Withdraw failed"
+          formatError={(e, fallback) => errorText(e, fallback, (x) => x instanceof Error)}
+        />
+      )}
     </div>
   )
 }

@@ -10,10 +10,11 @@
  */
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Clock, Loader2 } from 'lucide-react'
+import { Clock } from 'lucide-react'
 import { epmsApi, financeApi, mdmApi } from '@/lib/api'
-import { cn, formatDateTime } from '@/lib/utils'
+import { formatDateTime } from '@/lib/utils'
 
+import { Button, Checkbox, Input, Select, Card } from '@uniops/shell'
 export interface ScheduleState {
   interval_minutes: number
   next_due_at: string | null
@@ -112,9 +113,9 @@ export function ScheduleCard({ endpoint, title, maxMinutes = DEFAULT_MAX_MINUTES
 
   if (isLoading) {
     return (
-      <div className="rounded-xl border border-neutral-200 bg-white px-4 py-6 text-center text-sm text-neutral-400">
+      <Card className="px-4 py-6 text-center text-sm text-fg-muted">
         Loading schedule…
-      </div>
+      </Card>
     )
   }
 
@@ -126,55 +127,52 @@ export function ScheduleCard({ endpoint, title, maxMinutes = DEFAULT_MAX_MINUTES
   // `minutes: 0`, actually disabling a schedule that was still running.
   if (isError || data === undefined) {
     return (
-      <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-6 text-center text-sm text-red-700">
+      <div className="rounded-xl border border-danger-line bg-danger-soft px-4 py-6 text-center text-sm text-danger-fg">
         Failed to load schedule. Try refreshing the page.
       </div>
     )
   }
 
   return (
-    <div className="rounded-xl border border-neutral-200 bg-white p-4">
+    <Card className="p-4">
       <div className="mb-3 flex items-center gap-2">
-        <Clock className="h-4 w-4 text-neutral-500" />
-        <h3 className="text-sm font-semibold text-neutral-900">{title}</h3>
+        <Clock className="h-4 w-4 text-fg-muted" />
+        <h3 className="text-sm font-semibold text-fg">{title}</h3>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-2 text-sm text-neutral-700">
-          <input type="checkbox" checked={enabled}
-                 onChange={(e) => setEnabled(e.target.checked)} className="h-4 w-4" />
+        <label className="flex items-center gap-2 text-sm text-fg-secondary">
+          <Checkbox checked={enabled}
+                 onChange={(e) => setEnabled(e.target.checked)} />
           Run automatically
         </label>
 
-        <span className="text-sm text-neutral-500">every</span>
-        <input type="number" min={1} value={amount} disabled={!enabled}
+        <span className="text-sm text-fg-muted">every</span>
+        <Input inputSize="sm" type="number" min={1} value={amount} disabled={!enabled}
                onChange={(e) => setAmount(e.target.value)}
-               className="h-9 w-20 rounded-lg border border-neutral-300 bg-white px-2 text-sm disabled:bg-neutral-50 disabled:text-neutral-400" />
-        <select value={unit} disabled={!enabled}
+               className="w-20" />
+        <Select selectSize="sm" value={unit} disabled={!enabled}
                 onChange={(e) => setUnit(e.target.value as 'minutes' | 'hours')}
-                className="h-9 rounded-lg border border-neutral-300 bg-white px-2 text-sm disabled:bg-neutral-50 disabled:text-neutral-400">
+               >
           <option value="minutes">Minutes</option>
           <option value="hours">Hours</option>
-        </select>
+        </Select>
 
-        <button type="button" disabled={save.isPending}
-                onClick={() => { if (!save.isPending) save.mutate() }}
-                className={cn('ml-auto flex items-center gap-1.5 rounded-lg bg-[#085E5E] px-3 py-2',
-                              'text-sm font-medium text-white hover:bg-[#064A4A] disabled:opacity-50')}>
-          {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+        <Button type="button" size="md" disabled={save.isPending} className="ml-auto"
+                onClick={() => { if (!save.isPending) save.mutate() }} loading={save.isPending}>
           Save
-        </button>
+        </Button>
       </div>
 
-      <div className="mt-3 border-t border-neutral-100 pt-3 text-xs text-neutral-500">
+      <div className="mt-3 border-t border-line-subtle pt-3 text-xs text-fg-muted">
         Next run: {enabled ? formatWhen(data?.next_due_at ?? null) : 'Disabled'}
       </div>
 
-      <p className="mt-2 text-[11px] text-neutral-400">
+      <p className="mt-2 text-2xs text-fg-muted">
         Scheduled runs are always incremental. A full reload must be started manually.
       </p>
 
-      {err && <div className="mt-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{err}</div>}
-    </div>
+      {err && <div className="mt-2 rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-fg">{err}</div>}
+    </Card>
   )
 }

@@ -1,7 +1,7 @@
-import { cn } from '@/lib/utils'
 import { useAreaRules, type VisitStatus, type AccessArea, type AreaRule } from '@/services/api'
 import { zoneName } from '@/lib/visitOptions'
 
+import { Badge, type BadgeTone } from '@uniops/shell'
 const STATUS_LABEL: Record<VisitStatus, string> = {
   pending_approval: 'Pending Approval',
   confirmed:        'Confirmed',
@@ -11,23 +11,20 @@ const STATUS_LABEL: Record<VisitStatus, string> = {
   no_show:          'No Show',
 }
 
-const STATUS_STYLE: Record<VisitStatus, string> = {
-  pending_approval: 'bg-amber-50 text-amber-700 ring-amber-200',
-  confirmed:        'bg-primary-50 text-primary-700 ring-primary-200',
-  checked_in:       'bg-success-50 text-success-600 ring-emerald-200',
-  checked_out:      'bg-neutral-100 text-neutral-600 ring-neutral-200',
-  cancelled:        'bg-neutral-100 text-neutral-400 ring-neutral-200',
-  no_show:          'bg-danger-50 text-danger-600 ring-red-200',
+const STATUS_TONE: Record<VisitStatus, BadgeTone> = {
+  pending_approval: 'warning',
+  confirmed:        'accent',
+  checked_in:       'success',
+  checked_out:      'neutral',
+  cancelled:        'outline',
+  no_show:          'danger',
 }
 
 export function StatusBadge({ status }: { status: VisitStatus }) {
   return (
-    <span className={cn(
-      'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset',
-      STATUS_STYLE[status],
-    )}>
+    <Badge variant={STATUS_TONE[status]}>
       {STATUS_LABEL[status]}
-    </span>
+    </Badge>
   )
 }
 
@@ -46,24 +43,22 @@ export function isVisitOverdue(visit: {
 
 export function OverdueBadge() {
   return (
-    <span className="inline-flex items-center rounded-full bg-danger-50 px-2 py-0.5 text-xs font-medium text-danger-600 ring-1 ring-inset ring-red-200">
+    <Badge variant="danger">
       Overdue
-    </span>
+    </Badge>
   )
 }
 
 // The six original zones keep their colours; zones added in VMS Admin are red
 // when GMP-grade, slate otherwise.
-const ACCESS_AREA_STYLE: Record<string, string> = {
-  office:              'bg-success-50 text-success-600 ring-emerald-200',
-  warehouse:           'bg-warning-50 text-warning-500 ring-amber-200',
-  production_non_gmp:  'bg-orange-50 text-orange-600 ring-orange-200',
-  production_gmp:      'bg-danger-50 text-danger-600 ring-red-200',
-  laboratory:          'bg-danger-50 text-danger-600 ring-red-200',
-  all:                 'bg-danger-50 text-danger-600 ring-red-200',
+const ACCESS_AREA_TONE: Record<string, BadgeTone> = {
+  office:              'success',
+  warehouse:           'warning',
+  production_non_gmp:  'cat7',
+  production_gmp:      'danger',
+  laboratory:          'danger',
+  all:                 'danger',
 }
-const GMP_STYLE = 'bg-danger-50 text-danger-600 ring-red-200'
-const OTHER_STYLE = 'bg-neutral-100 text-neutral-600 ring-neutral-200'
 
 /** The label AccessAreaBadge shows — sort by this, not the code. */
 export function accessAreaLabel(area: AccessArea, rules: Record<string, AreaRule> | undefined): string {
@@ -74,11 +69,8 @@ export function AccessAreaBadge({ area }: { area: AccessArea }) {
   const { data: rules } = useAreaRules()
   const rule = rules?.[area]
   return (
-    <span className={cn(
-      'inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-medium ring-1 ring-inset',
-      ACCESS_AREA_STYLE[area] ?? (rule?.gmp_grade ? GMP_STYLE : OTHER_STYLE),
-    )}>
+    <Badge size="sm" variant={ACCESS_AREA_TONE[area] ?? (rule?.gmp_grade ? 'danger' : 'neutral')}>
       {zoneName(rules, area)}
-    </span>
+    </Badge>
   )
 }

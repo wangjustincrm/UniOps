@@ -12,12 +12,13 @@ Three blocks:
     code that does what the card says (expense-api, approval-api, the OA
     pages) and skips when that tree is not mounted.
 """
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from app.services import assistant_llm, guide_view, oa_guide, rule_facts, rule_registry
+from app.services import assistant_llm, assistant_port, guide_view, oa_guide, rule_facts, rule_registry
 
 EPMS_API = Path(__file__).resolve().parents[1]
 REPO = EPMS_API.parent
@@ -56,8 +57,8 @@ TESTER_QUESTIONS = [
     # C2
     ("oa", "I forgot a receipt after submitting. What can I do?",
      ["oa_attachments_only_while_editable"]),
-    ("oa", "I paid in USD on a trip. How do I claim?",
-     ["oa_travel_expense_needs_an_approved_travel_application", "oa_currency"]),
+    # Not the Travel Application gate in front of it (ISS-0262).
+    ("oa", "I paid in USD on a trip. How do I claim?", ["oa_currency"]),
     ("oa", "Why can't I see my Travel Application when I create a Travel Expense?",
      ["oa_travel_application_picker"]),
     ("oa", "Can I claim a refund or a negative amount?", ["oa_negative_lines"]),
@@ -248,9 +249,9 @@ async def test_an_oa_chain_carries_the_claimant_skip_written_by_code(admin_clien
     answer = r.json()["answer"]
     assert answer.startswith("Travel Expense approval chain, as configured now: "
                              "1. Department Manager; 2. Finance BP.")
-    assert "that step is skipped and the claim goes straight on to the next step" in answer
-    assert "Auto-approved (same approver holds both roles)" in answer
-    assert "OA has no Recall or Cancel button" in answer
+    # One sentence, not three whole rules (ISS-0285).
+    assert "Steps that do not apply are skipped, and so is a step only the claimant holds." in answer
+    assert "Auto-approved" not in answer and "Recall" not in answer
     assert "must still approve" not in answer and "always runs;" not in answer
     assert calls == {"plan": 0, "narrate_guide": 0}
 
@@ -268,10 +269,10 @@ async def test_the_planners_oa_process_route_gets_the_same_answer(admin_client, 
                                    ("gm", "General Manager")])
     monkeypatch.setattr(guide_view, "process_steps", steps)
     out = await assistant_chat._answer_process(
-        None, {}, "t", SimpleNamespace(message="TRA flow?"), {"doc_type": "tra"}, None)
+        assistant_port.of(None, token="t"), {}, SimpleNamespace(message="TRA flow?"), {"doc_type": "tra"}, None)
     assert out["answer"].startswith("Travel Application approval chain")
-    assert "nobody approves their own claim or Travel Application" in out["answer"]
-    assert "OA has no Recall" in out["answer"]
+    assert "so is a step only the claimant holds" in out["answer"]
+    assert "OA has no Recall" not in out["answer"]          # not asked (ISS-0285)
 
 
 async def test_the_oa_rules_area_is_said_by_code(admin_client, monkeypatch):
@@ -279,7 +280,7 @@ async def test_the_oa_rules_area_is_said_by_code(admin_client, monkeypatch):
 
     calls = _uncooperative(monkeypatch)
     out = await assistant_chat._answer_rules(
-        None, "t", SimpleNamespace(message="Can I delete a draft expense claim?"), ["oa"], None)
+        assistant_port.of(None, token="t"), SimpleNamespace(message="Can I delete a draft expense claim?"), ["oa"], None)
     assert out["answer"].startswith("Only a Travel Application can be deleted")
     assert calls["narrate_guide"] == 0
 
@@ -312,7 +313,7 @@ async def test_oa_policy_is_read_from_the_policy_row():
 
 
 async def test_an_unreadable_policy_says_the_fallback_not_a_number():
-    cards = await oa_guide.cards(_Db(None), ["oa_meal_limits"])
+    cards = await oa_guide.cards(assistant_port.of(_Db(None)), ["oa_meal_limits"])
     assert "could not be read just now" in cards[0]["answer"]
     assert "{" not in cards[0]["answer"]
 
@@ -387,18 +388,28 @@ def test_only_an_unapproved_travel_application_can_be_deleted():
     assert 'if claim.claim_type != "TRA":\n        return False' in src
 
 
-def test_oa_pages_offer_no_recall_or_cancel():
-    """OA.md OI-08: the engine supports recall and cancel, OA offers neither.
-    Only the retired Direct PA pages ever did."""
+def test_oa_pages_offer_withdraw_but_no_recall():
+    """OA.md OI-08: the engine supports recall, OA has no button for it. A
+    draft or returned claim other than a Travel Application can be withdrawn
+    (= cancelled) since ISS-0327. "Recalled" may be named in the Approval
+    Timeline, so only sending the action counts."""
+    src = _src("expense-api/app/api/v1/expenses.py")
+    body = src.split("def can_cancel_claim", 1)[1].split("\ndef ", 1)[0]
+    assert '_CANCELLABLE_STATUSES = ("draft", "returned")' in src
+    assert '"TRA"' in body and "_CANCELLABLE_STATUSES" in body
     pages = REPO / "oa" / "src"
     if not pages.exists():
         pytest.skip("oa is not mounted in this container")
+    detail = (pages / "pages/expenses/ExpenseDetailPage.tsx").read_text(encoding="utf-8")
+    assert "{canCancel && (" in detail and '<DocAction action="withdraw"' in detail
+    listed = (pages / "pages/expenses/ExpenseListPage.tsx").read_text(encoding="utf-8")
+    assert "{c.can_cancel && (" in listed and "Withdraw this claim" in listed
     for path in pages.rglob("*.tsx"):
         if "_retired" in path.parts:
             continue
         text = path.read_text(encoding="utf-8")
-        assert "ACTION.RECALL" not in text and "'recall'" not in text, path
-        assert "ACTION.CANCEL" not in text and "action: 'cancel'" not in text, path
+        assert not re.search(r"""action: *(ACTION\.RECALL|['"]recall['"])|action="recall"|"""
+                             r"""setActiveAction\(ACTION\.RECALL""", text), path
 
 
 def test_meal_limits_flag_single_day_lines_and_refuse_date_range_lines():

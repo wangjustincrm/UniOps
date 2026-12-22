@@ -18,7 +18,7 @@ from app.models.invoice import Invoice
 from app.models.pa import PaymentApplication
 from app.models.part import Part
 from app.models.po import PurchaseOrder
-from app.services import answer_facts, assistant_llm, rule_verdicts, workflow_view
+from app.services import answer_facts, assistant_llm, assistant_port, rule_verdicts, workflow_view
 from tests.test_assistant_asst2_b import (_ask, _factory, _paid_pa, _po_535, _stub, _tag,
                                           _vendor)
 from tests.test_assistant_iss_batch2 import _uid
@@ -67,7 +67,9 @@ async def test_issued_is_said_first_and_sent_to_the_vendor_is_taken_out(
     assert answer.startswith(f"{po.number}：状态为已下单（Issued）只表示订单已下达（在 NC 下单）")
     assert "是的" not in answer and "已经发给供应商了" not in answer
     assert "供应商已收到订单" not in answer
-    assert "状态为已下单（Issued）。" in answer, "the narrator's other sentence is kept"
+    # ISS-0013 (25/11): the Chinese question is answered whole from the placement
+    # record, so no sentence of the narrator's is left in it.
+    assert answer.endswith("EPMS 没有发送给供应商或供应商已收到的记录。")
 
     _stub(monkeypatch, {"entity": "purchase_order", "select": ["number", "status"],
                         "where": [{"field": "number", "op": "eq", "value": po.number,
@@ -136,7 +138,7 @@ async def test_partially_paid_is_not_blamed_when_none_is_a_prepayment(
     assert "部分已付" not in answer and "可能是数据不一致" not in answer
     assert "这 1 张都不是预付款 PA 的发票。" in answer
     # Counted over the invoices this query matched, not the whole system.
-    assert "1 张在普通 PA 上（应为 Paid），0 张在预付款 PA 上" in answer
+    assert "其中 1 张应为 Paid，0 张在 Prepayment PA 上" in answer
 
 
 # ── ISS-0036 / ISS-0016: match result and difference ─────────────────────────
@@ -312,7 +314,7 @@ async def test_a_zero_system_cap_turns_the_verdict_round(monkeypatch):
     import app.api.v1.pa as pa_api
     monkeypatch.setattr(pa_api, "_get_prepayment_config", zero)
     v = rule_verdicts.match("没有设置 Max Prepayment % 的供应商，能不能建预付款 PA？")
-    said = await rule_verdicts.sentences(v, object())
+    said = await rule_verdicts.sentences(v, assistant_port.of(object()))
     assert said["zh"].startswith("不能。") and "目前为 0%" in said["zh"]
     assert said["drops"] == list(rule_facts._CAN_PREPAY)
     assert rule_verdicts.place("可以预付。别的。", said["zh"], "first", said["drops"]) == \

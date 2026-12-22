@@ -477,8 +477,12 @@ def test_document_ref_and_brand():
     assert _document_ref("po", "CRM0120261103") == "PO CRM0120261103"
     for dt in ("exp", "mil", "trv", "tra", "cfm", "cfm_testcf", "pa_dir"):
         assert _email_brand(dt) == "OA", dt
-    for dt in ("pr", "po", "pa", "gr", "agr", "invoice", None):
+    for dt in ("pr", "po", "pa", "gr", "agr", "invoice", "posign", None):
         assert _email_brand(dt) == "EPMS", dt
+    # ISS-0352: VMS and budget plan task emails said "EPMS"
+    for dt in ("vms_visit", "vms_train", "vms_ppe", "VMS_VISIT"):
+        assert _email_brand(dt) == "VMS", dt
+    assert _email_brand("budget_plan") == "Finance"
 
 
 async def test_unedited_old_reminder_template_upgrades_in_place():

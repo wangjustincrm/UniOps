@@ -95,7 +95,7 @@ async def preflight(
     doc_id: uuid.UUID,
     action: str = "submit",
     db: AsyncSession = Depends(get_db),
-    _: CurrentUser = ...,
+    user: CurrentUser = ...,
 ) -> dict:
     """Would this action go through, and if not, everything standing in the way.
 
@@ -119,7 +119,12 @@ async def preflight(
         raise HTTPException(status_code=400, detail=f"Unknown doc_type '{doc_type}'")
 
     try:
-        checks = await preflight_submit(db, doc_type, doc_id)
+        # The caller is the would-be submitter (budget plans route by them, BPAPR-002).
+        try:
+            submitter = uuid.UUID(str(user.get("sub", "")))
+        except ValueError:
+            submitter = None
+        checks = await preflight_submit(db, doc_type, doc_id, submitter_id=submitter)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 

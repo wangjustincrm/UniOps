@@ -2,16 +2,18 @@ import { useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useParams, Link } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { useReplaceTab } from '@uniops/shell'
+import { useReplaceTab, Alert, Checkbox, Select, Textarea, MenuItem, Badge, Card, usePickerKeys, errorText } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
-import { ArrowLeft, X, Calendar, Search } from 'lucide-react'
+import { ArrowLeft, X, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { FormField } from '@/components/ui/form-field'
 import { DropdownPortal, useAnchorRect } from '@/components/ui/DropdownPortal'
 import { PrLineItems, lineItemsTotal, validateLineItems } from '@/components/pr/PrLineItems'
+import { NO_PRICE_AT_ALL, draftLineErrors, lineErrorsSummary } from '@/components/pr/linePrice'
 import { budgetAccountError } from '@/lib/prBudget'
-import { clearSubmitFailure, errorMessage, peekSubmitFailure } from '@/lib/submitFailure'
+import { clearSubmitFailure, peekSubmitFailure } from '@/lib/submitFailure'
+import { useNotEditableRedirect } from '@/hooks/useNotEditable'
 import { BudgetBalanceWidget, OverBudgetWarning } from '@/components/pr/BudgetBalanceWidget'
 import { useConfig } from '@/hooks/useConfig'
 import { useBudgetOverview, useBalance, useFactors } from '@/hooks/useBudget'
@@ -54,6 +56,8 @@ export default function PrEditPage() {
   const { user } = useAuthStore()
   const { data: config } = useConfig()
   const { data: pr, isLoading } = usePr(id ?? '')
+  // Not draft / returned → back to the PR, which says why (PRD §3.2.2 Guard).
+  const leaving = useNotEditableRedirect(pr?.status, `/pr/${id}`, replaceTab)
   useDocTabTitle(pr?.number && `Edit ${pr.number}`)
   const { data: budgetData } = useBudgetOverview()
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string | undefined>(undefined)
@@ -94,6 +98,8 @@ export default function PrEditPage() {
   // vendor
   const [vendorQuery, setVendorQuery] = useState('')
   const [vendorOpen, setVendorOpen] = useState(false)
+  const vendorAnchorRef = useRef<HTMLDivElement>(null)
+  const vendorRect = useAnchorRect(vendorOpen, vendorAnchorRef)
   const [selectedVendor, setSelectedVendor] = useState<ApiVendor | null>(null)
 
   // service/project owner — mirrors PrCreatePage's picker
@@ -102,7 +108,7 @@ export default function PrEditPage() {
   const ownerRect = useAnchorRect(ownerOpen, ownerAnchorRef)
   const [ownerQuery, setOwnerQuery] = useState('')
   const [selectedOwner, setSelectedOwner] = useState<ApiUserBrief | null>(null)
-  const { data: ownersData } = useQuery({
+  const { data: ownersData, isFetching: ownersFetching } = useQuery({
     queryKey: ['users', 'directory', ownerQuery],
     queryFn: () => userService.directory({ search: ownerQuery || undefined }),
     enabled: ownerOpen,
@@ -138,7 +144,10 @@ export default function PrEditPage() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   // Why the last Submit was refused — here, or on New PR before it brought
   // the saved draft here (ISS-0166). It used to be shown nowhere.
-  const [submitError, setSubmitError] = useState<string | null>(() => peekSubmitFailure(id))
+  const [submitError, setSubmitError] = useState<string | null>(null)
+  // Why New PR landed here instead of finishing: shown at the top, where it is
+  // seen on arrival — it used to sit in the action bar at the bottom (ISS-0410).
+  const [arrivalNotice] = useState<string | null>(() => peekSubmitFailure(id))
   useEffect(() => { clearSubmitFailure(id) }, [id])
   const [initialized, setInitialized] = useState(false)
 
@@ -149,12 +158,35 @@ export default function PrEditPage() {
   // Only active accounts are selectable; keep the current selection even if it went inactive.
   const ccL2Accounts = (selectedL1Obj?.accounts ?? []).filter((a) => a.is_active || a.code === selectedL2)
 
-  const { data: vendorsData } = useVendors({
+  const { data: vendorsData, isFetching: vendorsFetching } = useVendors({
     active_only: true,
     search: vendorQuery || undefined,
     page_size: 50,
   })
   const vendors = vendorsData?.items ?? []
+
+  // Enter in the vendor / owner search picks the highlighted match, arrows move
+  // it (ISS-0336). Nothing is picked while a search is still loading.
+  const vendorKeys = usePickerKeys(vendors, (v) => {
+    setSelectedVendor(v); setVendorOpen(false); setVendorQuery('')
+  }, {
+    open: vendorOpen && !selectedVendor && !vendorsFetching,
+    // Nothing typed yet: Enter closes the list and picks nothing, so an empty
+    // field never silently takes the first vendor of the whole list.
+    arrowsFirst: !vendorQuery.trim(),
+    onOpen: () => { setVendorOpen(true); if (selectedVendor) setVendorQuery('') },
+    onClose: () => setVendorOpen(false),
+  })
+  const ownerKeys = usePickerKeys(owners, (u) => {
+    setSelectedOwner(u); setOwnerOpen(false); setOwnerQuery('')
+  }, {
+    open: ownerOpen && !ownersFetching,
+    // Nothing typed yet: Enter keeps the current owner instead of replacing it
+    // with the first person in the directory.
+    arrowsFirst: !ownerQuery.trim(),
+    onOpen: () => { setOwnerOpen(true); setOwnerQuery('') },
+    onClose: () => { setOwnerOpen(false); setOwnerQuery('') },
+  })
 
   // ── initialize from PR ─────────────────────────────────────────────────────
   useEffect(() => {
@@ -292,10 +324,16 @@ export default function PrEditPage() {
 
   const handleSaveDraft = async () => {
     if (!title.trim() || !id) return
+    const draftErrs = draftLineErrors(lineItems)
+    if (Object.keys(draftErrs).length > 0) { setLineErrors(draftErrs); return }
+    setSubmitError(null)
     setIsSubmitting(true)
     try {
       await updatePr.mutateAsync({ id, body: buildPayload() })
       replaceTab(`/pr/${id}`)
+    } catch (err) {
+      // A refused save used to say nothing (ISS-0410).
+      setSubmitError(errorText(err, 'The draft could not be saved', (e) => e instanceof Error))
     } finally {
       setIsSubmitting(false)
     }
@@ -309,7 +347,7 @@ export default function PrEditPage() {
     if (procurementType === 6 && !projectCode.trim()) return
     const errs = validateLineItems(lineItems)
     if (Object.keys(errs).length > 0) { setLineErrors(errs); return }
-    if (estimatedAmount === 0) { setLineErrors({ '0': { unitPrice: 'At least one line must have a price' } }); return }
+    if (estimatedAmount === 0) { setLineErrors({ '0': { unitPrice: NO_PRICE_AT_ALL } }); return }
     // Hard-block guard — Submit button is already disabled, but guard the
     // programmatic path in case it's invoked some other way.
     if (isHardBlock) return
@@ -350,20 +388,20 @@ export default function PrEditPage() {
       await prAction.mutateAsync({ action: 'submit' })
       replaceTab(`/pr/${id}`)
     } catch (err) {
-      setSubmitError(errorMessage(err, 'The purchase request could not be submitted'))
+      setSubmitError(errorText(err, 'The purchase request could not be submitted', (e) => e instanceof Error))
     } finally {
       setIsSubmitting(false)
     }
   }
 
-  if (isLoading) {
-    return <div className="flex items-center justify-center py-24 text-sm text-neutral-400">Loading…</div>
+  if (isLoading || leaving) {
+    return <div className="flex items-center justify-center py-24 text-sm text-fg-muted">Loading…</div>
   }
 
   if (!pr || !['draft', 'returned'].includes(pr.status)) {
     return (
       <div className="flex flex-col items-center justify-center py-24 text-center">
-        <p className="text-sm text-neutral-400">This PR cannot be edited.</p>
+        <p className="text-sm text-fg-muted">This PR cannot be edited.</p>
         <BackLink to={`/pr/${id}`} className="mt-4">
           <Button variant="secondary">Back to PR</Button>
         </BackLink>
@@ -376,23 +414,24 @@ export default function PrEditPage() {
       {/* Header */}
       <div className="flex items-center gap-3">
         <Link to={`/pr/${id}`}>
-          <Button variant="ghost" size="icon-sm">
+          <Button aria-label="Back" variant="ghost" size="icon-sm">
             <ArrowLeft className="h-4 w-4" />
           </Button>
         </Link>
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Edit PR</h1>
-          <p className="text-sm text-neutral-500">{pr.number} — Type {pr.type}: {TYPE_LABELS[pr.type]}</p>
+          <h1 className="text-2xl font-semibold text-fg">Edit PR</h1>
+          <p className="text-sm text-fg-muted">{pr.number} — Type {pr.type}: {TYPE_LABELS[pr.type]}</p>
         </div>
       </div>
+      {arrivalNotice && <Alert tone="danger">{arrivalNotice}</Alert>}
 
       <form onSubmit={handleSubmit} noValidate>
         {/* Same two columns as New PR, so the budget panel sits beside the form
             and follows every change before saving (OBG-001; ISS-0142). */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="lg:col-span-9 flex flex-col gap-6">
-          <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-6 flex flex-col gap-5">
-            <h2 className="text-base font-semibold text-neutral-900">Requisition Details</h2>
+          <div className="rounded-xl bg-surface shadow-sm p-6 flex flex-col gap-5">
+            <h2 className="text-base font-semibold text-fg">Requisition Details</h2>
 
             {/* Title */}
             <FormField label="PR Title / Description" required htmlFor="title">
@@ -406,43 +445,44 @@ export default function PrEditPage() {
 
             {/* Vendor */}
             <div className="flex flex-col gap-1.5">
-              <label className="text-sm font-medium text-neutral-700">Preferred Vendor</label>
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
-                <input
+              <label className="text-sm font-medium text-fg-secondary">Preferred Vendor</label>
+              <div className="relative" ref={vendorAnchorRef}>
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
+                <Input
                   type="text"
                   placeholder="Search vendor by name…"
                   value={selectedVendor ? selectedVendor.name : vendorQuery}
                   onFocus={() => { setVendorOpen(true); if (selectedVendor) setVendorQuery('') }}
                   onChange={(e) => { setVendorQuery(e.target.value); setSelectedVendor(null); setVendorOpen(true) }}
-                  className="h-10 w-full rounded-md border border-neutral-300 bg-white pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
+                  onKeyDown={vendorKeys.onKeyDown}
+                  onClick={vendorKeys.onClick}
+                  className="w-full pl-9 pr-3"
                 />
                 {selectedVendor && (
-                  <button
+                  <Button variant="subtle" size="icon-xs" aria-label="Clear"
                     type="button"
                     onClick={() => { setSelectedVendor(null); setVendorQuery('') }}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2"
                   >
                     <X className="h-3.5 w-3.5" />
-                  </button>
+                  </Button>
                 )}
-                {vendorOpen && !selectedVendor && (
+                {vendorOpen && !selectedVendor && vendorRect && (
                   <>
-                    <div className="fixed inset-0 z-10" onClick={() => setVendorOpen(false)} />
-                    <div className="absolute z-20 mt-1 w-full rounded-lg border border-neutral-200 bg-white py-1 shadow-lg max-h-56 overflow-y-auto">
-                      {vendors.map((v) => (
-                        <button
+                    <DropdownPortal panelRef={vendorKeys.listRef} anchorRect={vendorRect} onClose={() => setVendorOpen(false)} className="max-h-56 overflow-y-auto">
+                      {vendors.map((v, i) => (
+                        <MenuItem
                           key={v.id}
+                          active={i === vendorKeys.active}
                           type="button"
-                          className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-primary-50 text-left"
                           onClick={() => { setSelectedVendor(v); setVendorOpen(false); setVendorQuery('') }}
                         >
-                          <span className="font-mono text-xs rounded bg-neutral-100 px-1.5 py-0.5 text-neutral-600">{v.code}</span>
+                          <Badge className="font-mono">{v.code}</Badge>
                           {v.name}
-                        </button>
+                        </MenuItem>
                       ))}
-                      {vendors.length === 0 && <p className="px-3 py-2 text-sm text-neutral-400">No vendors found</p>}
-                    </div>
+                      {vendors.length === 0 && <p className="px-3 py-2 text-sm text-fg-muted">No vendors found</p>}
+                    </DropdownPortal>
                   </>
                 )}
               </div>
@@ -450,10 +490,10 @@ export default function PrEditPage() {
 
             {/* Department — drives cost center / budget filtering and approval routing */}
             <div className="flex flex-col gap-1.5">
-              <label className="text-sm font-medium text-neutral-700">
-                Department <span className="text-danger-600">*</span>
+              <label className="text-sm font-medium text-fg-secondary">
+                Department <span className="text-danger-fg">*</span>
               </label>
-              <select
+              <Select
                 value={selectedDepartmentId ?? ''}
                 onChange={(e) => {
                   setSelectedDepartmentId(e.target.value || undefined)
@@ -463,22 +503,21 @@ export default function PrEditPage() {
                   setSelectedL1(''); setSelectedL1Obj(null); setSelectedL2('')
                   setFactorCombo({}); setFactorComboError(null)
                 }}
-                className="h-10 rounded-md border border-neutral-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
               >
                 <option value="">Select Department…</option>
                 {departments.map((d) => (
                   <option key={d.id} value={d.id}>{d.name}</option>
                 ))}
-              </select>
+              </Select>
               {departmentError && (
-                <p className="text-xs text-danger-600">{departmentError}</p>
+                <p className="text-xs text-danger-fg">{departmentError}</p>
               )}
             </div>
 
             {/* Cost Center + Budget */}
             <div className="flex flex-col gap-2">
-              <label className="text-sm font-medium text-neutral-700">Budget Account</label>
-              <select
+              <label className="text-sm font-medium text-fg-secondary">Budget Account</label>
+              <Select
                 value={selectedCostCenter}
                 onChange={(e) => {
                   const code = e.target.value
@@ -487,14 +526,13 @@ export default function PrEditPage() {
                   setSelectedL1(''); setSelectedL1Obj(null); setSelectedL2('')
                   setFactorCombo({}); setFactorComboError(null)
                 }}
-                className="h-10 rounded-md border border-neutral-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
               >
                 <option value="">Select Cost Center…</option>
                 {costCenters.map((cc) => (
                   <option key={cc.id} value={cc.code}>{cc.name}</option>
                 ))}
-              </select>
-              <select
+              </Select>
+              <Select
                 value={selectedL1}
                 onChange={(e) => {
                   const code = e.target.value
@@ -504,26 +542,24 @@ export default function PrEditPage() {
                   setFactorCombo({}); setFactorComboError(null)
                 }}
                 disabled={ccL1Groups.length === 0}
-                className="h-10 rounded-md border border-neutral-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600 disabled:bg-neutral-100 disabled:text-neutral-400"
               >
                 <option value="">Select L1 Category…</option>
                 {ccL1Groups.map((l1) => (
                   <option key={l1.id} value={l1.code}>{l1.name}</option>
                 ))}
-              </select>
-              <select
+              </Select>
+              <Select
                 value={selectedL2}
                 onChange={(e) => { setSelectedL2(e.target.value); setFactorCombo({}); setFactorComboError(null); setBudgetError(null) }}
                 disabled={ccL2Accounts.length === 0}
-                className="h-10 rounded-md border border-neutral-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600 disabled:bg-neutral-100 disabled:text-neutral-400"
               >
                 <option value="">Select L2 Sub-account…</option>
                 {ccL2Accounts.map((l2) => (
                   <option key={l2.id} value={l2.code}>{l2.code} — {l2.name}</option>
                 ))}
-              </select>
+              </Select>
               {budgetError && (
-                <p className="text-xs text-danger-600">{budgetError}</p>
+                <p className="text-xs text-danger-fg">{budgetError}</p>
               )}
             </div>
 
@@ -534,7 +570,7 @@ export default function PrEditPage() {
                   <p className="text-xs font-semibold text-primary-800">
                     Decomposition Factors — required
                   </p>
-                  <p className="text-[11px] text-primary-700/80">
+                  <p className="text-2xs text-primary-700/80">
                     Pick a value for each factor so this PR's budget impact maps to the right breakdown line.
                   </p>
                 </div>
@@ -544,11 +580,11 @@ export default function PrEditPage() {
                     const current = factorCombo[f.factor_code] ?? ''
                     return (
                       <div key={f.id} className="flex flex-col gap-1">
-                        <label className="text-[11px] font-medium text-neutral-700">
+                        <label className="text-2xs font-medium text-fg-secondary">
                           {f.factor_name}
-                          <span className="ml-1 font-mono text-neutral-400">({f.factor_code})</span>
+                          <span className="ml-1 font-mono text-fg-muted">({f.factor_code})</span>
                         </label>
-                        <select
+                        <Select selectSize="sm"
                           value={current}
                           onChange={(e) => {
                             const v = e.target.value
@@ -560,7 +596,6 @@ export default function PrEditPage() {
                             })
                             setFactorComboError(null)
                           }}
-                          className="h-9 rounded-md border border-neutral-300 bg-white px-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
                         >
                           <option value="">Select…</option>
                           {activeValues.map((v) => (
@@ -568,13 +603,13 @@ export default function PrEditPage() {
                               {v.value_code} — {v.value_name}
                             </option>
                           ))}
-                        </select>
+                        </Select>
                       </div>
                     )
                   })}
                 </div>
                 {factorComboError && (
-                  <p className="mt-2 text-xs text-danger-600">{factorComboError}</p>
+                  <p className="mt-2 text-xs text-danger-fg">{factorComboError}</p>
                 )}
               </div>
             )}
@@ -591,9 +626,9 @@ export default function PrEditPage() {
 
             {/* Hard-block notice — replaces justification when Budget Config = hard_block */}
             {isHardBlock && (
-              <div className="rounded-md border border-danger-300 bg-danger-50 px-4 py-3 text-sm text-danger-700">
+              <div className="rounded-md border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-fg">
                 <p className="font-medium">Submission blocked — over budget</p>
-                <p className="mt-1 text-danger-600">
+                <p className="mt-1 text-danger-fg">
                   Budget Config is set to <strong>Hard block</strong>. This PR cannot be submitted while it exceeds the available budget for account {selectedL2}. Reduce the budget code's commitment or split the PR into smaller items.
                 </p>
               </div>
@@ -602,28 +637,28 @@ export default function PrEditPage() {
             {/* Justification — required when over-budget AND mode is not hard_block (fm_gm_opm / fm_only / allow) */}
             {isOverBudget && !isHardBlock && (
               <FormField label="Over-Budget Justification" required htmlFor="justification-edit" error={justificationError ?? undefined}>
-                <textarea
+                <Textarea
                   id="justification-edit"
                   value={justification}
                   onChange={(e) => { setJustification(e.target.value); if (justificationError) setJustificationError(null) }}
                   placeholder="Explain why this expenditure is necessary despite exceeding budget…"
-                  className="min-h-20 w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
+                  className="min-h-20 w-full"
                 />
               </FormField>
             )}
 
             {/* Currency */}
             <FormField label="Currency" required htmlFor="currency">
-              <select
+              <Select
                 id="currency"
                 value={currency}
                 onChange={(e) => setCurrency(e.target.value as Currency)}
-                className="h-10 w-full rounded-md border border-neutral-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
+                className="w-full"
               >
                 {enabledCurrencyOptions(config, currency).map((c) => (
                   <option key={c.value} value={c.value}>{c.value} — {c.label}</option>
                 ))}
-              </select>
+              </Select>
             </FormField>
 
             {/* Delivery address */}
@@ -638,15 +673,13 @@ export default function PrEditPage() {
 
             {/* Required By */}
             <FormField label="Required By Date" required htmlFor="requiredBy">
-              <div className="relative">
-                <Input
-                  id="requiredBy"
-                  type="date"
-                  value={requiredBy}
-                  onChange={(e) => setRequiredBy(e.target.value)}
-                />
-                <Calendar className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
-              </div>
+              {/* The browser's own date control has its icon (ISS-0400). */}
+              <Input
+                id="requiredBy"
+                type="date"
+                value={requiredBy}
+                onChange={(e) => setRequiredBy(e.target.value)}
+              />
             </FormField>
 
             {/* Service/Project Expected Completion Date — Types 4 and 6.
@@ -655,15 +688,12 @@ export default function PrEditPage() {
             {(procurementType === 4 || procurementType === 6) && (
               <div id="completion-date">
               <FormField label="Service/Project Expected Completion Date" required htmlFor="serviceCompletionDate">
-                <div className="relative">
-                  <Input
-                    id="serviceCompletionDate"
-                    type="date"
-                    value={serviceCompletionDate}
-                    onChange={(e) => setServiceCompletionDate(e.target.value)}
-                  />
-                  <Calendar className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
-                </div>
+                <Input
+                  id="serviceCompletionDate"
+                  type="date"
+                  value={serviceCompletionDate}
+                  onChange={(e) => setServiceCompletionDate(e.target.value)}
+                />
               </FormField>
               </div>
             )}
@@ -675,13 +705,13 @@ export default function PrEditPage() {
             {procurementType === 5 && (
               <div id="fixed-asset-id">
                 <FormField label="Fixed Asset ID" required htmlFor="fixedAssetId">
-                  <input
+                  <Input inputSize="sm"
                     id="fixedAssetId"
                     type="text"
                     value={fixedAssetId}
                     onChange={(e) => setFixedAssetId(e.target.value)}
                     placeholder="e.g. FA-2026-0001"
-                    className="h-9 w-full rounded-md border border-neutral-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
+                    className="w-full"
                   />
                 </FormField>
               </div>
@@ -692,40 +722,43 @@ export default function PrEditPage() {
                 completion date passes, instead of the requester. */}
             {(procurementType === 4 || procurementType === 6) && (
               <div ref={ownerAnchorRef} className="flex flex-col gap-1.5">
-                <label className="text-sm font-medium text-neutral-700" htmlFor="serviceOwner">
-                  Service/Project Owner <span className="text-danger-600">*</span>
+                <label className="text-sm font-medium text-fg-secondary" htmlFor="serviceOwner">
+                  Service/Project Owner <span className="text-danger-fg">*</span>
                 </label>
                 <div className="relative">
-                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
-                  <input
+                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
+                  <Input
                     id="serviceOwner"
                     type="text"
                     placeholder="Search people by name…"
                     value={ownerOpen ? ownerQuery : (selectedOwner?.full_name ?? '')}
                     onFocus={() => { setOwnerOpen(true); setOwnerQuery('') }}
                     onChange={(e) => { setOwnerQuery(e.target.value); setOwnerOpen(true) }}
-                    className="h-10 w-full rounded-md border border-neutral-300 bg-white pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
+                    onKeyDown={ownerKeys.onKeyDown}
+                    onClick={ownerKeys.onClick}
+                    className="w-full pl-9 pr-3"
                   />
                 </div>
                 {ownerOpen && ownerRect && (
-                  <DropdownPortal anchorRect={ownerRect} onClose={() => { setOwnerOpen(false); setOwnerQuery('') }}>
-                    {owners.map((u) => (
-                      <button
+                  <DropdownPortal panelRef={ownerKeys.listRef} anchorRect={ownerRect} onClose={() => { setOwnerOpen(false); setOwnerQuery('') }}>
+                    {owners.map((u, i) => (
+                      <MenuItem
                         key={u.id}
+                        active={i === ownerKeys.active}
                         type="button"
-                        className="flex w-full items-center justify-between px-3 py-2 text-sm hover:bg-primary-50 text-left"
+                        className="justify-between"
                         onClick={() => { setSelectedOwner(u); setOwnerOpen(false); setOwnerQuery('') }}
                       >
                         <span>{u.full_name}</span>
-                        {u.department_name && <span className="text-xs text-neutral-400">{u.department_name}</span>}
-                      </button>
+                        {u.department_name && <span className="text-xs text-fg-muted">{u.department_name}</span>}
+                      </MenuItem>
                     ))}
                     {owners.length === 0 && (
-                      <p className="px-3 py-2 text-sm text-neutral-400">No people found</p>
+                      <p className="px-3 py-2 text-sm text-fg-muted">No people found</p>
                     )}
                   </DropdownPortal>
                 )}
-                <p className="text-xs text-neutral-400">
+                <p className="text-xs text-fg-muted">
                   Receives the task and email to confirm the service was delivered.
                 </p>
               </div>
@@ -735,13 +768,13 @@ export default function PrEditPage() {
             {procurementType === 6 && (
               <div id="project-code">
                 <FormField label="Project No." required htmlFor="projectCode">
-                  <input
+                  <Input inputSize="sm"
                     id="projectCode"
                     type="text"
                     value={projectCode}
                     onChange={(e) => setProjectCode(e.target.value)}
                     placeholder="e.g. PROJ-2026-001"
-                    className="h-9 w-full rounded-md border border-neutral-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
+                    className="w-full"
                   />
                 </FormField>
               </div>
@@ -749,48 +782,51 @@ export default function PrEditPage() {
 
             {/* Notes */}
             <FormField label="Requester Notes" htmlFor="notes">
-              <textarea
+              <Textarea
                 id="notes"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Any additional context for the approver…"
-                className="min-h-20 w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
+                className="min-h-20 w-full"
               />
             </FormField>
 
             {/* Prepayment Required */}
             <div className="flex items-center gap-2">
-              <input
-                type="checkbox"
+              <Checkbox
                 id="prepayment-edit"
                 checked={isPrepaid}
                 onChange={(e) => setIsPrepaid(e.target.checked)}
-                className="h-4 w-4 rounded border-neutral-300 text-primary-600 focus:ring-primary-600"
               />
-              <label htmlFor="prepayment-edit" className="text-sm text-neutral-700 cursor-pointer">
+              <label htmlFor="prepayment-edit" className="text-sm text-fg-secondary cursor-pointer">
                 Prepayment Required
               </label>
             </div>
           </div>
+        </div>
 
-          {/* Line Items */}
-          <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-6">
-            <PrLineItems
-              procurementType={procurementType ?? 2}
-              items={lineItems}
-              onChange={(items) => { setLineItems(items); setLineErrors({}) }}
-              errors={lineErrors}
-            />
-            {Object.keys(lineErrors).length > 0 && (
-              <p className="mt-2 text-xs text-danger-600">Please fix the errors in the line items above.</p>
-            )}
-          </div>
+        {/* Line Items — across the full page width (under the sidebar too) so
+            its columns are not squeezed and the placeholders are not cut, as
+            on New PR (ISS-0306). */}
+        <div className="lg:col-span-12 rounded-xl bg-surface shadow-sm p-6">
+          <PrLineItems
+            procurementType={procurementType ?? 2}
+            items={lineItems}
+            onChange={(items) => { setLineItems(items); setLineErrors({}) }}
+            errors={lineErrors}
+            currency={currency}
+          />
+          {lineErrorsSummary(lineErrors) && (
+            <p className="mt-2 text-xs text-danger-fg">{lineErrorsSummary(lineErrors)}</p>
+          )}
+        </div>
 
+        <div className="lg:col-span-9 flex flex-col gap-6">
           {/* Attachments */}
-          <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-6 flex flex-col gap-3">
+          <div className="rounded-xl bg-surface shadow-sm p-6 flex flex-col gap-3">
             <div>
-              <h2 className="text-base font-semibold text-neutral-900">Attachments</h2>
-              <p className="text-xs text-neutral-400 mt-1">Uploads and removals are saved immediately.</p>
+              <h2 className="text-base font-semibold text-fg">Attachments</h2>
+              <p className="text-xs text-fg-muted mt-1">Uploads and removals are saved immediately.</p>
             </div>
             <AttachmentsEditor
               inputId="pr-edit-file-upload"
@@ -798,20 +834,20 @@ export default function PrEditPage() {
               isUploading={uploadAttachment.isPending}
               isDeleting={deleteAttachment.isPending}
               onUpload={(file) => uploadAttachment.mutateAsync(file)}
-              onDelete={(attId) => deleteAttachment.mutate(attId)}
+              onDelete={(attId) => deleteAttachment.mutateAsync(attId)}
               onDownload={(att) => { void prAttachmentService.download(id!, att.id, att.filename).catch(() => {}) }}
             />
           </div>
 
           {/* Action bar */}
-          <div className="flex items-center justify-between rounded-lg border border-neutral-200 bg-white px-6 py-4">
+          <Card inset className="flex items-center justify-between px-6 py-4">
             <Link to={`/pr/${id}`}>
-              <Button variant="secondary">Cancel</Button>
+              <Button type="button" variant="secondary">Cancel</Button>
             </Link>
             {submitError && (
-              <p role="alert" className="flex-1 mx-4 text-sm text-danger-600">{submitError}</p>
+              <p role="alert" className="flex-1 mx-4 text-sm text-danger-fg">{submitError}</p>
             )}
-            <div className="flex items-center gap-3">
+            <div data-assistant-clear className="flex items-center gap-3">
               <Button type="button" variant="secondary" disabled={isSubmitting || !title.trim()} onClick={handleSaveDraft}>
                 Save as Draft
               </Button>
@@ -819,10 +855,12 @@ export default function PrEditPage() {
                 {isSubmitting ? 'Submitting…' : 'Submit for Approval'}
               </Button>
             </div>
-          </div>
+          </Card>
         </div>
 
-        <div className="lg:col-span-3 flex flex-col gap-4">
+        {/* Budget panel — in the first row beside the main column, so the
+            full-width Line Items card can run under it. */}
+        <div className="lg:col-span-3 lg:col-start-10 lg:row-start-1 flex flex-col gap-4">
           {selectedL2 && selectedBudgetAccount && (
             <BudgetBalanceWidget
               data={{

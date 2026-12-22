@@ -3,17 +3,21 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Upload, Search, AlertTriangle, CheckCircle2, Clock,
-  X, FileText, ChevronDown, ChevronUp, ExternalLink, Loader2, Plus, Trash2, UserPlus,
+  X, FileText, ChevronDown, ChevronUp, ExternalLink, Plus, Trash2, UserPlus,
 } from 'lucide-react'
-import { SortTh, useSort, sortParams } from '@uniops/shell'
+import { Checkbox, Chip, ChipGroup, DropdownPortal, FileInput, Input, MenuItem, Modal, Radio, Select, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useAnchorRect, useSort, type BadgeTone, Card, ClampText, TableActions, TableScroll, Spinner } from '@uniops/shell'
 import { parseInvoiceFile, type ParseFailureKind, type ParsedTotalCheck } from '@/lib/invoice-parser'
 import { EXPENSE_BASE } from '@/lib/api'
-import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Pagination } from '@/components/ui/Pagination'
 import { AiBadge } from '@/components/ui/AiBadge'
 import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
+import { invoiceDateWarnings } from '@/lib/invoiceDateCheck'
+import { invoiceStatusCfg } from '@/lib/invoiceStatus'
+import { exceptionVariance, mayResolveException } from '@/lib/invoiceExceptions'
+import { withinOneCent } from '@/lib/money'
+import { sameCurrency } from '@/lib/currencies'
 import { dueInfo, type DueTone } from '@/lib/dueDate'
 import { computeSla, type InvoiceStatus } from '@/stores/invoice.store'
 import { useInvoices, useInvoiceStatusCounts, useCreateInvoice, useMatchInvoice, useDeleteInvoice, useMarkInvoiceDirect } from '@/hooks/useInvoices'
@@ -39,6 +43,7 @@ import { CourierInvoiceReview } from './CourierInvoiceReview'
 import { DirectRouteBadge, FreightRouteBadge } from '@/pages/freight/freightUi'
 import { useFreightAccess, useFreightCarriers } from '@/hooks/useFreight'
 import { InvoiceChainDrawer } from './InvoiceChainDrawer'
+import { useNoticeDialog } from '@uniops/shell'
 
 // Roles allowed to run the 3-way match (mirrors epms-api invoices.py _AP_ROLES,
 // which gates POST /invoices/{id}/match). Users without one of these must not be
@@ -52,20 +57,10 @@ const MATCHABLE_PO_STATUSES = ['issued', 'approved', 'partially_received', 'full
 
 // ─── Status badge ─────────────────────────────────────────────────────────────
 
-const STATUS_CFG: Record<InvoiceStatus, { label: string; variant: 'neutral' | 'warning' | 'info' | 'success' | 'danger'; dot: string }> = {
-  unmatched:    { label: 'Unmatched',       variant: 'warning', dot: 'bg-warning-500'  },
-  matched:      { label: 'Matched',         variant: 'success', dot: 'bg-success-600'  },
-  exception:    { label: 'Exception',       variant: 'danger',  dot: 'bg-danger-600'   },
-  match_review: { label: 'Pending Review',  variant: 'info',    dot: 'bg-primary-500'  },
-  approved:     { label: 'Approved',        variant: 'success', dot: 'bg-success-600'  },
-  paid:         { label: 'Paid',            variant: 'neutral', dot: 'bg-neutral-400'  },
-}
-
 function InvoiceStatusBadge({ status }: { status: InvoiceStatus }) {
-  const c = STATUS_CFG[status]
+  const c = invoiceStatusCfg(status)
   return (
-    <Badge variant={c.variant}>
-      <span className={cn('size-1.5 rounded-full', c.dot)} />
+    <Badge variant={c.variant} dot>
       {c.label}
     </Badge>
   )
@@ -77,20 +72,20 @@ function SlaBadge({ uploadedAt }: { uploadedAt: string }) {
   const { days, status } = computeSla(uploadedAt)
   if (status === 'overdue')
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-danger-50 px-2 py-0.5 text-xs font-medium text-danger-700">
-        <AlertTriangle className="h-3 w-3" /> {days}d overdue
-      </span>
+      <Badge variant="danger">
+        <AlertTriangle className="h-3 w-3" /> Unmatched {days}d
+      </Badge>
     )
   if (status === 'warning')
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-warning-50 px-2 py-0.5 text-xs font-medium text-warning-700">
-        <Clock className="h-3 w-3" /> Due today
-      </span>
+      <Badge variant="warning">
+        <Clock className="h-3 w-3" /> Match due soon
+      </Badge>
     )
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-success-50 px-2 py-0.5 text-xs font-medium text-success-700">
+    <Badge variant="success">
       <CheckCircle2 className="h-3 w-3" /> On time
-    </span>
+    </Badge>
   )
 }
 
@@ -171,6 +166,8 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
   const createVendorCredit = useCreateVendorCredit()
   const matchInvoiceMutation = useMatchInvoice()
   const markDirect = useMarkInvoiceDirect()
+  // "Saved, but…" that was a browser alert; the queue still waits for OK.
+  const notice = useNoticeDialog()
   const fileRef = useRef<HTMLInputElement>(null)
 
   const [dragging, setDragging] = useState(false)
@@ -180,6 +177,8 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
   const [selectedVendor, setSelectedVendor] = useState<{ id: string; name: string; code: string } | null>(null)
   const [vendorQuery, setVendorQuery] = useState('')
   const [vendorOpen, setVendorOpen] = useState(false)
+  const vendorAnchorRef = useRef<HTMLDivElement>(null)
+  const vendorRect = useAnchorRect(vendorOpen, vendorAnchorRef)
 
   const { data: vendorsData } = useVendors({ search: vendorQuery || undefined, active_only: true, page_size: 50 })
   const vendorOptions = vendorsData?.items ?? []
@@ -512,12 +511,15 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
   const showCreditNoteBanner = docTypeAutoDetected && docType === 'credit_note'
 
   // Live PO lookup by PO number
-  const matchedPo: ApiPo | undefined = poNumber.trim()
+  const foundPo: ApiPo | undefined = poNumber.trim()
     ? pos.find((p) =>
         p.number.toLowerCase() === poNumber.trim().toLowerCase() &&
         MATCHABLE_PO_STATUSES.includes(p.status)
       )
     : undefined
+  // An invoice is matched only to a PO in its own currency (PA-002, ISS-0376);
+  // the server refuses any other.
+  const matchedPo = foundPo && sameCurrency(foundPo.currency, currency) ? foundPo : undefined
 
   // Duplicate check (PRD INV-004): asked of the server, which compares against
   // EVERY invoice. It used to compare against this user's own invoice list —
@@ -561,7 +563,7 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
       allocs.push({ invoice_line_id: l.id, po_id: po.id, po_line_id: target.id, allocated_amount: amt, allocated_tax: 0 })
     }
     const sum = allocs.reduce((s, a) => s + a.allocated_amount, 0)
-    if (Math.abs(sum - Number(inv.amount)) > 0.01) return null
+    if (!withinOneCent(sum, Number(inv.amount))) return null
     return allocs
   }
 
@@ -570,10 +572,14 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
     setSubmitError(null)
     if (!selectedVendor || !vendorInvoiceNumber.trim() || !invoiceDate || !amount) return
     if (amtNum <= 0) {
+      // INV-003c: an invoice needs a pre-tax amount above zero. Only a
+      // negative one suggests a credit note; zero is just not an amount.
       setSubmitError(
         docType === 'credit_note'
           ? 'Credit amount must be greater than zero.'
-          : 'Negative total — this looks like a Credit Note. Switch the document type above.',
+          : amtNum < 0
+            ? 'Negative total — this looks like a Credit Note. Switch the document type above.'
+            : 'Amount must be greater than zero.',
       )
       return
     }
@@ -691,9 +697,12 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
         try {
           await markDirect.mutateAsync(inv.id)
         } catch (e) {
-          alert(`Invoice ${inv.vendor_invoice_number} was saved but could not be matched for a Direct PA: `
-            + (e instanceof Error ? e.message : 'unknown error')
-            + '. Open it on the Invoices page and use Match → Direct PA.')
+          await notice.show({
+            title: 'Not matched for a Direct PA',
+            message: `Invoice ${inv.vendor_invoice_number} was saved but could not be matched for a Direct PA: `
+              + (e instanceof Error ? e.message : 'unknown error')
+              + '. Open it on the Invoices page and use Match → Direct PA.',
+          })
         }
         finishOne(inv.id)
         return
@@ -720,7 +729,7 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
     }
   }
 
-  const fieldErr = (val: string) => submitted && !val.trim() ? 'border-danger-400' : 'border-neutral-300'
+  const fieldErr = (val: string) => submitted && !val.trim()
 
   // ── Courier invoice: the vendor is a carrier's ─────────────────────────────
   // Rule (2026-10-20): a carrier's invoice is always a courier invoice. Its
@@ -737,6 +746,7 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
       ...pos.filter((p) =>
         p.id !== matchedPo?.id &&
         p.vendor_id === createdInv.vendor_id &&
+        sameCurrency(p.currency, createdInv.currency) &&
         MATCHABLE_PO_STATUSES.includes(p.status)),
     ]
 
@@ -781,27 +791,18 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
 
     return (
       <>
-        {createPortal(
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 backdrop-blur-sm p-4">
-            <div className="w-full max-w-3xl max-h-[92vh] rounded-2xl bg-white shadow-2xl flex flex-col">
-              <div className="flex items-center justify-between border-b border-neutral-100 px-6 py-4 shrink-0">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-full bg-success-50">
-                    <CheckCircle2 className="h-5 w-5 text-success-600" />
-                  </div>
-                  <div>
-                    <h2 className="text-sm font-semibold text-neutral-900">Allocate to Purchase Order</h2>
-                    <p className="text-xs text-neutral-400">
-                      Invoice {createdInv.vendor_invoice_number} uploaded — confirm line allocations to complete the match
-                    </p>
-                  </div>
-                </div>
-                <button onClick={finishUnmatched} className="rounded-lg p-1.5 text-neutral-400 hover:bg-neutral-100">
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="flex-1 min-h-0 overflow-y-auto px-6 py-5 flex flex-col gap-4">
+        <Modal
+          open
+          onClose={finishUnmatched}
+          // Closed only by its buttons, as before; closing leaves the invoice unmatched.
+          closeOnEscape={false}
+          size="lg"
+          className="max-w-3xl"
+          icon={<CheckCircle2 className="text-success-fg" />}
+          title="Allocate to Purchase Order"
+          description={`Invoice ${createdInv.vendor_invoice_number} uploaded — confirm line allocations to complete the match`}
+          bodyClassName="flex flex-col gap-4"
+        >
                 <InvoiceAllocationPanel
                   invoice={createdInv}
                   pos={allocPos}
@@ -810,7 +811,7 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
                   onSubmit={handleAllocSubmit}
                 />
                 {matchInvoiceMutation.isError && (
-                  <div className="flex items-center gap-2 rounded-lg border border-danger-200 bg-danger-50 px-3 py-2 text-xs text-danger-700">
+                  <div className="flex items-center gap-2 rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg">
                     <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                     {matchInvoiceMutation.error instanceof Error ? matchInvoiceMutation.error.message : 'Match failed'}
                   </div>
@@ -824,11 +825,7 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
                     Assign to someone instead
                   </Button>
                 </div>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
+        </Modal>
         {showAssignDialog && (
           <AssignMatchDialog
             invoiceId={createdInv.id}
@@ -840,39 +837,57 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
     )
   }
 
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 backdrop-blur-sm p-4">
-      <div className={cn(
-        'w-full rounded-2xl bg-white shadow-2xl flex flex-col',
-        file ? 'max-w-[90rem] h-[92vh]' : 'max-w-xl max-h-[92vh]'
-      )}>
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-neutral-100 px-6 py-4 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary-50">
-              <Upload className="h-5 w-5 text-primary-600" />
+  return (
+    <>
+      <Modal
+        open
+        onClose={onClose}
+        // Closed only by its buttons, as before.
+        closeOnEscape={false}
+        size="full"
+        className={cn(file ? 'h-[92vh] max-w-[90rem]' : 'max-w-xl')}
+        icon={<Upload />}
+        title={<>
+          {queueTotal > 1 ? `Upload Invoice ${queueIndex + 1} of ${queueTotal}` : 'Upload Invoice'}
+          {courierCarrier && <Badge variant="info" className="ml-2 align-middle">Courier invoice</Badge>}
+          {forDirectPa && !courierCarrier && <Badge variant="warning" className="ml-2 align-middle">Direct PA</Badge>}
+        </>}
+        description={queueTotal > 1
+          ? `${file?.name ?? ''} · ${createdIds.length} of ${queueTotal} created so far`
+          : courierCarrier ? 'Each line is matched to a registered tracking number and cost center after saving'
+          : forDirectPa ? 'For a Direct PA — saved and matched to no PO or agreement'
+          : 'New invoice will be queued for PO matching'}
+        bodyClassName={cn('flex flex-col gap-4', file && 'overflow-hidden')}
+        // Hidden while splitting a PDF and for courier invoices, as before.
+        footer={pendingSplit || courierCarrier ? undefined : <div className="flex w-full flex-col gap-2">
+          {queueRemaining > 0 && (
+            <p className="text-xs text-fg-muted">
+              {queueRemaining} more {queueRemaining === 1 ? 'invoice' : 'invoices'} from this file after
+              this one. Each is created as you confirm it — closing now keeps what is already created.
+            </p>
+          )}
+          {submitError && (
+            <div className="flex items-center gap-2 rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              {submitError}
             </div>
-            <div>
-              <h2 className="text-sm font-semibold text-neutral-900">
-                {queueTotal > 1 ? `Upload Invoice ${queueIndex + 1} of ${queueTotal}` : 'Upload Invoice'}
-                {courierCarrier && <span className="ml-2 rounded-full bg-primary-50 px-2 py-0.5 text-[11px] font-medium text-primary-700">Courier invoice</span>}
-                {forDirectPa && !courierCarrier && <span className="ml-2 rounded-full bg-warning-50 px-2 py-0.5 text-[11px] font-medium text-warning-700">Direct PA</span>}
-              </h2>
-              <p className="text-xs text-neutral-400">
-                {queueTotal > 1
-                  ? `${file?.name ?? ''} · ${createdIds.length} of ${queueTotal} created so far`
-                  : courierCarrier ? 'Each line is matched to a registered tracking number and cost center after saving'
-                  : forDirectPa ? 'For a Direct PA — saved and matched to no PO or agreement'
-                  : 'New invoice will be queued for PO matching'}
-              </p>
-            </div>
+          )}
+          <div className="flex justify-end gap-3">
+            <Button variant="secondary" onClick={onClose}>Cancel</Button>
+            {/* Held while the duplicate check is in flight (ISS-0130) — the
+                first click used to be refused with "Still checking…". */}
+            <Button onClick={handleSubmit} disabled={createInvoice.isPending || createVendorCredit.isPending || matchInvoiceMutation.isPending || (docType === 'invoice' && dup.checking)} className="gap-2">
+              <Upload className="h-4 w-4" />
+              {createInvoice.isPending || createVendorCredit.isPending || matchInvoiceMutation.isPending
+                ? 'Uploading…'
+                : docType === 'invoice' && dup.checking ? 'Checking…'
+                : docType === 'credit_note' ? 'Upload Credit Note'
+                : queueRemaining > 0 ? 'Upload & next'
+                : 'Upload Invoice'}
+            </Button>
           </div>
-          <button onClick={onClose} className="rounded-lg p-1.5 text-neutral-400 hover:bg-neutral-100">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className={cn('flex-1 min-h-0 px-6 py-5 flex flex-col gap-4', !file && 'overflow-y-auto')}>
+        </div>}
+      >
           {/* File drop zone */}
           <div
             onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
@@ -881,48 +896,47 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
             onClick={() => fileRef.current?.click()}
             className={cn(
               'flex flex-col items-center gap-2 rounded-xl border-2 border-dashed py-6 cursor-pointer transition-colors shrink-0',
-              dragging ? 'border-primary-400 bg-primary-50' : 'border-neutral-200 hover:border-primary-300 hover:bg-neutral-50'
+              dragging ? 'border-primary-400 bg-primary-50' : 'border-line hover:border-primary-300 hover:bg-surface-subtle'
             )}
           >
             {file ? (
-              <div className="flex items-center gap-2 text-sm text-neutral-700">
+              <div className="flex items-center gap-2 text-sm text-fg-secondary">
                 <FileText className="h-5 w-5 text-primary-600" />
                 <span className="font-medium">{file.name}</span>
-                <span className="text-neutral-400">{file.size}</span>
+                <span className="text-fg-muted">{file.size}</span>
                 {parsing && (
                   <span className="inline-flex items-center gap-1 text-xs text-primary-600">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <Spinner className="h-3.5 w-3.5 text-current" />
                     Parsing…
                   </span>
                 )}
-                <button
+                <Button variant="danger-ghost" size="icon-xs" aria-label="Remove"
                   onClick={(e) => { e.stopPropagation(); setFile(null); setAiFields(new Set()); setVendorHint(null); setParseError(null) }}
-                  className="text-neutral-300 hover:text-danger-500"
                 >
                   <X className="h-4 w-4" />
-                </button>
+                </Button>
               </div>
             ) : (
               <>
-                <Upload className={cn('h-8 w-8', dragging ? 'text-primary-500' : 'text-neutral-300')} />
-                <p className="text-sm text-neutral-500">
+                <Upload className={cn('h-8 w-8', dragging ? 'text-primary-500' : 'text-fg-faint')} />
+                <p className="text-sm text-fg-muted">
                   <span className="font-medium text-primary-600">Click to upload</span> or drag & drop
                 </p>
-                <p className="text-xs text-neutral-400">{INVOICE_FILE_RULE.hint}</p>
+                <p className="text-xs text-fg-muted">{INVOICE_FILE_RULE.hint}</p>
               </>
             )}
-            <input ref={fileRef} type="file" accept={INVOICE_FILE_RULE.accept} className="hidden"
+            <FileInput ref={fileRef} accept={INVOICE_FILE_RULE.accept} className="hidden"
               onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void handleFile(f) }} />
           </div>
           {fileError && (
-            <p role="alert" className="flex shrink-0 items-center gap-1.5 text-xs text-danger-600">
+            <p role="alert" className="flex shrink-0 items-center gap-1.5 text-xs text-danger-fg">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" />{fileError}
             </p>
           )}
 
           {/* AI parse error */}
           {parseError && (
-            <div className="flex shrink-0 items-start gap-2 rounded-lg border border-warning-200 bg-warning-50 px-3 py-2 text-xs text-warning-700">
+            <div className="flex shrink-0 items-start gap-2 rounded-lg border border-warning-line bg-warning-soft px-3 py-2 text-xs text-warning-fg">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>
                 {parseErrKind === 'service'
@@ -971,8 +985,8 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
           <>
           {/* Document type */}
           {showCreditNoteBanner ? (
-            <div className="mb-4 rounded-lg border border-warning-300 bg-warning-50 p-3">
-              <p className="text-sm font-medium text-warning-800">
+            <div className="mb-4 rounded-lg border border-warning-line bg-warning-soft p-3">
+              <p className="text-sm font-medium text-warning-fg">
                 This looks like a Credit Note — the document total is negative.
               </p>
               <div className="mt-2 flex gap-4 text-sm">
@@ -982,25 +996,25 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
                       makes a direct `docType === 'invoice'` comparison a no-overlap
                       type error. Widen back to compare; always evaluates false here,
                       same as the unnarrowed comparison would. */}
-                  <input type="radio" checked={(docType as string) === 'invoice'}
+                  <Radio checked={(docType as string) === 'invoice'}
                          onChange={() => changeDocType('invoice')} />
                   Regular Invoice
                 </label>
                 <label className="flex items-center gap-1.5">
-                  <input type="radio" checked={docType === 'credit_note'}
+                  <Radio checked={docType === 'credit_note'}
                          onChange={() => changeDocType('credit_note')} />
                   Credit Note
                 </label>
               </div>
             </div>
           ) : (
-            <p className="mb-4 text-xs text-neutral-500">
+            <p className="mb-4 text-xs text-fg-muted">
               Document type: {docType === 'credit_note' ? 'Credit Note' : 'Invoice'}
               {' · '}
-              <button type="button" className="text-primary-600 underline"
+              <Button variant="link" type="button" className="underline"
                       onClick={() => changeDocType(docType === 'invoice' ? 'credit_note' : 'invoice')}>
                 Change
-              </button>
+              </Button>
             </p>
           )}
 
@@ -1009,76 +1023,72 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
             <div className="grid grid-cols-2 gap-3">
               {/* Vendor search */}
               <div className="flex flex-col gap-1 relative">
-                <label className="text-xs font-medium text-neutral-700 flex items-center">
-                  Vendor <span className="text-danger-600 ml-0.5">*</span>
+                <label className="text-xs font-medium text-fg-secondary flex items-center">
+                  Vendor <span className="text-danger-fg ml-0.5">*</span>
                   {aiFields.has('vendorName') && <AiBadge />}
                 </label>
-                <div className="relative">
-                  <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
-                  <input
+                <div className="relative" ref={vendorAnchorRef}>
+                  <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-muted" />
+                  {/* One field height in this window: all sm (ISS-0401). */}
+                  <Input inputSize="sm"
                     type="text"
                     placeholder="Search vendor by name or code…"
                     value={selectedVendor ? selectedVendor.name : vendorQuery}
                     onFocus={() => { setVendorOpen(true); if (selectedVendor) setVendorQuery('') }}
                     onChange={(e) => { setVendorQuery(e.target.value); setSelectedVendor(null); setVendorOpen(true) }}
-                    className={cn(
-                      'h-9 w-full rounded-lg border pl-8 pr-8 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600',
-                      isDuplicate ? 'border-danger-400' : submitted && !selectedVendor ? 'border-danger-400' : 'border-neutral-300'
-                    )}
+                    error={isDuplicate || (submitted && !selectedVendor)}
+                    className="pl-8 pr-8"
                   />
                   {selectedVendor && (
-                    <button
+                    <Button variant="subtle" size="icon-xs" aria-label="Clear"
                       type="button"
                       onClick={() => { setSelectedVendor(null); setVendorQuery(''); setVendorHint(null) }}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600"
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2"
                     >
                       <X className="h-3.5 w-3.5" />
-                    </button>
+                    </Button>
                   )}
                 </div>
                 {vendorHint && !selectedVendor && (
                   <p className="text-xs text-primary-500 mt-0.5">{vendorHint}</p>
                 )}
-                {submitted && !selectedVendor && <p className="text-xs text-danger-600">Select a vendor</p>}
-                {vendorOpen && !selectedVendor && (
+                {submitted && !selectedVendor && <p className="text-xs text-danger-fg">Select a vendor</p>}
+                {vendorOpen && !selectedVendor && vendorRect && (
                   <>
-                    <div className="fixed inset-0 z-10" onClick={() => setVendorOpen(false)} />
-                    <div className="absolute top-full left-0 z-20 mt-1 w-full rounded-lg border border-neutral-200 bg-white py-1 shadow-lg max-h-44 overflow-y-auto">
+                    <DropdownPortal anchorRect={vendorRect} onClose={() => setVendorOpen(false)} className="max-h-44 overflow-y-auto">
                       {vendorOptions.map((v) => (
-                        <button
+                        <MenuItem
                           key={v.id}
                           type="button"
                           onClick={() => { setSelectedVendor({ id: v.id, name: v.name, code: v.code }); setVendorOpen(false); setVendorQuery(''); setVendorHint(null); setAiFields((prev) => { const n = new Set(prev); n.delete('vendorName'); return n }) }}
-                          className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-primary-50 text-left"
                         >
-                          <span className="font-mono text-xs rounded bg-neutral-100 px-1.5 py-0.5 text-neutral-600">{v.code}</span>
+                          <Badge className="font-mono">{v.code}</Badge>
                           {v.name}
-                        </button>
+                        </MenuItem>
                       ))}
                       {vendorOptions.length === 0 && (
-                        <p className="px-3 py-2 text-xs text-neutral-400">No vendors found</p>
+                        <p className="px-3 py-2 text-xs text-fg-muted">No vendors found</p>
                       )}
-                    </div>
+                    </DropdownPortal>
                   </>
                 )}
               </div>
               <div className="flex flex-col gap-1">
-                <label className="text-xs font-medium text-neutral-700 flex items-center">
-                  {docType === 'credit_note' ? 'Credit Note #' : 'Vendor Invoice #'} <span className="text-danger-600 ml-0.5">*</span>
+                <label className="text-xs font-medium text-fg-secondary flex items-center">
+                  {docType === 'credit_note' ? 'Credit Note #' : 'Vendor Invoice #'} <span className="text-danger-fg ml-0.5">*</span>
                   {aiFields.has('vendorInvoiceNumber') && <AiBadge />}
                 </label>
-                <input value={vendorInvoiceNumber}
+                <Input inputSize="sm" value={vendorInvoiceNumber}
                   onChange={(e) => {
                     setVendorInvoiceNumber(e.target.value)
                     setAiFields((prev) => { const n = new Set(prev); n.delete('vendorInvoiceNumber'); return n })
                   }}
                   placeholder="e.g. INV-2026-001"
-                  className={cn('h-9 px-3 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-primary-600',
-                    isDuplicate ? 'border-danger-400' : fieldErr(vendorInvoiceNumber))} />
+                  error={isDuplicate || fieldErr(vendorInvoiceNumber)} />
               </div>
             </div>
             {isDuplicate && (
-              <div className="flex items-center gap-2 rounded-lg border border-danger-300 bg-danger-50 px-3 py-2 text-xs text-danger-700">
+              <div className="flex items-center gap-2 rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg">
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                 <span>{dup.detail}</span>
               </div>
@@ -1087,28 +1097,27 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
 
           {/* PO Number */}
           <div className="flex flex-col gap-1">
-            <label className="text-xs font-medium text-neutral-700 flex items-center">
+            <label className="text-xs font-medium text-fg-secondary flex items-center">
               PO Number
-              <span className="ml-1 text-xs font-normal text-neutral-400">(optional — enter to auto-match)</span>
+              <span className="ml-1 text-xs font-normal text-fg-muted">(optional — enter to auto-match)</span>
               {aiFields.has('poNumber') && <AiBadge />}
             </label>
-            <input
+            <Input inputSize="sm"
               value={poNumber}
               onChange={(e) => {
                 setPoNumber(e.target.value)
                 setAiFields((prev) => { const n = new Set(prev); n.delete('poNumber'); return n })
               }}
               placeholder="e.g. PO-ABC-2603-01"
-              className="h-9 px-3 rounded-lg border border-neutral-300 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
             />
             {docType === 'credit_note' && (
-              <p className="mt-1 text-xs text-neutral-500">
+              <p className="mt-1 text-xs text-fg-muted">
                 Optional — reference only. Credit notes are not 3-way matched.
               </p>
             )}
             {docType === 'invoice' && poNumber.trim() && (
               matchedPo ? (
-                <div className="flex items-center gap-2 rounded-lg border border-success-300 bg-success-50 px-3 py-2 text-xs text-success-700">
+                <div className="flex items-center gap-2 rounded-lg border border-success-line bg-success-soft px-3 py-2 text-xs text-success-fg">
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                   <span>
                     <span className="font-semibold">{matchedPo.number}</span>
@@ -1118,9 +1127,11 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
                   </span>
                 </div>
               ) : (
-                <p className="text-xs text-warning-600 flex items-center gap-1">
-                  <AlertTriangle className="h-3 w-3" />
-                  PO not found or not in an issued/approved state — invoice will be queued as unmatched
+                <p className="text-xs text-warning-fg flex items-start gap-1">
+                  <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                  {foundPo
+                    ? `${foundPo.number} is in ${foundPo.currency}, this invoice is in ${currency}. An invoice can only be matched to a PO in its own currency, so it will be queued as unmatched. Check the currency.`
+                    : 'PO not found or not in an issued/approved state — invoice will be queued as unmatched'}
                 </p>
               )
             )}
@@ -1129,30 +1140,41 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
           {/* Dates */}
           <div className="grid grid-cols-2 gap-3">
             <div className="flex flex-col gap-1">
-              <label className="text-xs font-medium text-neutral-700 flex items-center">
-                Invoice Date <span className="text-danger-600 ml-0.5">*</span>
+              <label className="text-xs font-medium text-fg-secondary flex items-center">
+                Invoice Date <span className="text-danger-fg ml-0.5">*</span>
                 {aiFields.has('invoiceDate') && <AiBadge />}
               </label>
-              <input type="date" value={invoiceDate}
+              <Input inputSize="sm" type="date" value={invoiceDate}
                 onChange={(e) => {
                   setInvoiceDate(e.target.value)
                   setAiFields((prev) => { const n = new Set(prev); n.delete('invoiceDate'); return n })
                 }}
-                className="h-9 px-3 rounded-lg border border-neutral-300 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600" />
+                />
+              {/* ISS-0260: a read date that could be day- or month-first, or that
+                  makes this new invoice already overdue, is pointed out. */}
+              {aiFields.has('invoiceDate') && invoiceDateWarnings(
+                invoiceDate,
+                docType === 'invoice'
+                  ? dueDate || (invoiceDate ? new Date(new Date(invoiceDate).getTime() + 30 * 86400000).toISOString().slice(0, 10) : '')
+                  : '',
+                todayISO(),
+              ).map((w) => (
+                <p key={w} className="text-2xs text-warning-fg flex gap-1"><AlertTriangle className="h-3 w-3 shrink-0 mt-px" />{w}</p>
+              ))}
             </div>
             {docType === 'invoice' && (
               <div className="flex flex-col gap-1">
-                <label className="text-xs font-medium text-neutral-700 flex items-center">
+                <label className="text-xs font-medium text-fg-secondary flex items-center">
                   Due Date
                   {aiFields.has('dueDate') && <AiBadge />}
                 </label>
-                <input type="date" value={dueDate}
+                <Input inputSize="sm" type="date" value={dueDate}
                   onChange={(e) => {
                     setDueDate(e.target.value)
                     setNetTermsHint(null)
                     setAiFields((prev) => { const n = new Set(prev); n.delete('dueDate'); return n })
                   }}
-                  className="h-9 px-3 rounded-lg border border-neutral-300 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600" />
+                  />
                 {netTermsHint && (
                   <p className="text-xs text-primary-500 mt-0.5">{netTermsHint}</p>
                 )}
@@ -1163,11 +1185,11 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
           {/* Amounts */}
           <div className="grid grid-cols-3 gap-3">
             <div className="flex flex-col gap-1">
-              <label className="text-xs font-medium text-neutral-700 flex items-center">
-                {docType === 'credit_note' ? 'Credit Amount (pre-tax)' : 'Amount (pre-tax)'} <span className="text-danger-600 ml-0.5">*</span>
+              <label className="text-xs font-medium text-fg-secondary flex items-center">
+                {docType === 'credit_note' ? 'Credit Amount (pre-tax)' : 'Amount (pre-tax)'} <span className="text-danger-fg ml-0.5">*</span>
                 {aiFields.has('amount') && <AiBadge />}
               </label>
-              <input type="number" min={0} step={0.01} value={amount}
+              <Input inputSize="sm" type="number" min={0} step={0.01} value={amount}
                 onChange={(e) => {
                   setAmount(e.target.value)
                   // "these figures are correct" was given about the figures that
@@ -1176,36 +1198,35 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
                   setAiFields((prev) => { const n = new Set(prev); n.delete('amount'); return n })
                 }}
                 placeholder="0.00"
-                className={cn('h-9 px-3 rounded-lg border text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary-600',
-                  submitted && amtNum <= 0 ? 'border-danger-400' : 'border-neutral-300')} />
+                error={!!(submitted && amtNum <= 0)} className="font-mono" />
             </div>
             <div className="flex flex-col gap-1">
-              <label className="text-xs font-medium text-neutral-700 flex items-center">
+              <label className="text-xs font-medium text-fg-secondary flex items-center">
                 {docType === 'credit_note' ? 'Credit Tax' : 'Tax Amount'}
                 {aiFields.has('taxAmount') && <AiBadge />}
               </label>
-              <input type="number" min={0} step={0.01} value={taxAmount}
+              <Input inputSize="sm" type="number" min={0} step={0.01} value={taxAmount}
                 onChange={(e) => {
                   setTaxAmount(e.target.value)
                   setTotalOverride(false)
                   setAiFields((prev) => { const n = new Set(prev); n.delete('taxAmount'); return n })
                 }}
                 placeholder="0.00"
-                className="h-9 px-3 rounded-lg border border-neutral-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary-600" />
+                className="font-mono" />
             </div>
             <div className="flex flex-col gap-1">
-              <label className="text-xs font-medium text-neutral-700 flex items-center">
+              <label className="text-xs font-medium text-fg-secondary flex items-center">
                 Currency
                 {aiFields.has('currency') && <AiBadge />}
               </label>
-              <select value={currency}
+              <Select selectSize="sm" value={currency}
                 onChange={(e) => {
                   setCurrency(e.target.value)
                   setAiFields((prev) => { const n = new Set(prev); n.delete('currency'); return n })
                 }}
-                className="h-9 px-3 rounded-lg border border-neutral-300 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600">
+               >
                 {['CAD','USD','EUR','RMB'].map((c) => <option key={c}>{c}</option>)}
-              </select>
+              </Select>
             </div>
           </div>
 
@@ -1214,25 +1235,25 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
           {(total > 0 || docTotal !== null || totalRepairs.length > 0 || totalNotes.length > 0) && (
             <div className={cn(
               'rounded-lg border px-4 py-2.5 text-sm',
-              totalMismatch ? 'border-danger-300 bg-danger-50' : 'border-neutral-200 bg-neutral-50',
+              totalMismatch ? 'border-danger-line bg-danger-soft' : 'border-line bg-surface-subtle',
             )}>
               <div className="flex justify-between">
-                <span className="text-neutral-500">Total Amount</span>
-                <span className="font-mono font-semibold text-neutral-900">{formatAmount(total, currency)}</span>
+                <span className="text-fg-muted">Total Amount</span>
+                <span className="font-mono font-semibold text-fg">{formatAmount(total, currency)}</span>
               </div>
 
               {docTotal !== null && (
                 <div className="mt-1 flex justify-between text-xs">
-                  <span className="text-neutral-500">Total printed on the document</span>
-                  <span className={cn('font-mono', totalMismatch ? 'font-semibold text-danger-700' : 'text-neutral-500')}>
+                  <span className="text-fg-muted">Total printed on the document</span>
+                  <span className={cn('font-mono', totalMismatch ? 'font-semibold text-danger-fg' : 'text-fg-muted')}>
                     {formatAmount(docTotal, currency)}
                   </span>
                 </div>
               )}
 
               {totalMismatch && (
-                <div className="mt-2 border-t border-danger-200 pt-2">
-                  <p className="flex items-start gap-1.5 text-xs text-danger-700">
+                <div className="mt-2 border-t border-danger-line pt-2">
+                  <p className="flex items-start gap-1.5 text-xs text-danger-fg">
                     <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                     <span>
                       Off by <span className="font-mono font-semibold">{formatAmount(Math.abs(totalDiff ?? 0), currency)}</span>
@@ -1241,15 +1262,15 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
                     </span>
                   </p>
                   <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                    <button
+                    <Button variant="link"
                       type="button"
                       onClick={useDocumentTotal}
-                      className="text-xs font-medium text-primary-600 underline hover:text-primary-700"
+                      className="text-xs underline"
                     >
                       Set Amount so the total matches
-                    </button>
-                    <label className="flex items-center gap-1.5 text-xs text-neutral-600">
-                      <input type="checkbox" checked={totalOverride}
+                    </Button>
+                    <label className="flex items-center gap-1.5 text-xs text-fg-secondary">
+                      <Checkbox checked={totalOverride}
                              onChange={(e) => setTotalOverride(e.target.checked)} />
                       The amounts above are correct — upload anyway
                     </label>
@@ -1258,19 +1279,19 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
               )}
 
               {!totalMismatch && totalRepairs.length > 0 && (
-                <div className="mt-2 border-t border-neutral-200 pt-2">
-                  <p className="text-xs font-medium text-neutral-600">
+                <div className="mt-2 border-t border-line pt-2">
+                  <p className="text-xs font-medium text-fg-secondary">
                     Adjusted so the total matches the document:
                   </p>
-                  <ul className="mt-1 list-disc pl-4 text-xs text-neutral-500">
+                  <ul className="mt-1 list-disc pl-4 text-xs text-fg-muted">
                     {totalRepairs.map((r, i) => <li key={i}>{r}</li>)}
                   </ul>
                 </div>
               )}
 
               {totalNotes.length > 0 && (
-                <div className="mt-2 border-t border-warning-200 pt-2">
-                  <ul className="list-disc pl-4 text-xs text-warning-700">
+                <div className="mt-2 border-t border-warning-line pt-2">
+                  <ul className="list-disc pl-4 text-xs text-warning-fg">
                     {totalNotes.map((n, i) => <li key={i}>{n}</li>)}
                   </ul>
                 </div>
@@ -1281,89 +1302,88 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
           {/* Line Items */}
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-medium text-neutral-700 flex items-center">
+              <label className="text-xs font-medium text-fg-secondary flex items-center">
                 Line Items
-                <span className="ml-1 text-xs font-normal text-neutral-400">(optional)</span>
+                <span className="ml-1 text-xs font-normal text-fg-muted">(optional)</span>
                 {aiFields.has('lineItems') && <AiBadge />}
               </label>
-              <button
+              <Button variant="link"
                 type="button"
                 onClick={() => setLineItems((prev) => [...prev, { description: '', quantity: 1, unit: null, unit_price: 0, line_total: 0 }])}
-                className="inline-flex items-center gap-1 text-xs text-primary-600 hover:text-primary-700 font-medium"
+                className="gap-1 text-xs"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Add Row
-              </button>
+              </Button>
             </div>
             {lineItems.length > 0 ? (
-              <div className="rounded-lg border border-neutral-200 overflow-hidden">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="bg-neutral-50 border-b border-neutral-200">
-                      <th className="px-2 py-2 text-left font-semibold text-neutral-500">Description</th>
-                      <th className="px-2 py-2 text-right font-semibold text-neutral-500 w-14">Qty</th>
-                      <th className="px-2 py-2 text-left font-semibold text-neutral-500 w-16">Unit</th>
-                      <th className="px-2 py-2 text-right font-semibold text-neutral-500 w-20">Unit Price</th>
-                      <th className="px-2 py-2 text-right font-semibold text-neutral-500 w-20">Total</th>
-                      <th className="w-8" />
-                    </tr>
-                  </thead>
-                  <tbody>
+              <div className="rounded-lg border border-line overflow-hidden">
+                <Table density="compact">
+                  <THead>
+                    <Tr>
+                      <Th>Description</Th>
+                      <Th align="right" className="w-14">Qty</Th>
+                      <Th className="w-16">Unit</Th>
+                      <Th align="right" className="w-20">Unit Price</Th>
+                      <Th align="right" className="w-20">Total</Th>
+                      <Th className="w-8" />
+                    </Tr>
+                  </THead>
+                  <TBody>
                     {lineItems.map((item, idx) => (
-                      <tr key={idx} className="border-b border-neutral-100 last:border-0">
-                        <td className="px-2 py-1.5">
-                          <input
+                      <Tr key={idx}>
+                        <Td>
+                          <Input inputSize="sm"
                             value={item.description}
                             onChange={(e) => setLineItems((prev) => prev.map((it, i) => i === idx ? { ...it, description: e.target.value } : it))}
-                            className="w-full h-7 px-2 rounded border border-neutral-200 text-xs focus:outline-none focus:ring-1 focus:ring-primary-500"
+                            className="w-full"
                             placeholder="Description"
                           />
-                        </td>
-                        <td className="px-2 py-1.5">
-                          <input
+                        </Td>
+                        <Td>
+                          <Input inputSize="sm"
                             type="number" min={0} step={0.001} value={item.quantity}
                             onChange={(e) => setLineItems((prev) => prev.map((it, i) => i === idx ? withLineTotal({ ...it, quantity: parseFloat(e.target.value) || 0 }) : it))}
-                            className="w-full h-7 px-2 rounded border border-neutral-200 text-xs text-right font-mono focus:outline-none focus:ring-1 focus:ring-primary-500"
+                            className="w-full text-right font-mono"
                           />
-                        </td>
-                        <td className="px-2 py-1.5">
-                          <input
+                        </Td>
+                        <Td>
+                          <Input inputSize="sm"
                             value={item.unit ?? ''}
                             onChange={(e) => setLineItems((prev) => prev.map((it, i) => i === idx ? { ...it, unit: e.target.value || null } : it))}
-                            className="w-full h-7 px-2 rounded border border-neutral-200 text-xs focus:outline-none focus:ring-1 focus:ring-primary-500"
-                            placeholder="pcs"
+                            className="w-full"
+                            placeholder="unit"
                           />
-                        </td>
-                        <td className="px-2 py-1.5">
-                          <input
+                        </Td>
+                        <Td>
+                          <Input inputSize="sm"
                             type="number" min={0} step={0.01} value={item.unit_price}
                             onChange={(e) => setLineItems((prev) => prev.map((it, i) => i === idx ? withLineTotal({ ...it, unit_price: parseFloat(e.target.value) || 0 }) : it))}
-                            className="w-full h-7 px-2 rounded border border-neutral-200 text-xs text-right font-mono focus:outline-none focus:ring-1 focus:ring-primary-500"
+                            className="w-full text-right font-mono"
                           />
-                        </td>
-                        <td className="px-2 py-1.5">
-                          <input
+                        </Td>
+                        <Td>
+                          <Input inputSize="sm"
                             type="number" min={0} step={0.01} value={item.line_total}
                             onChange={(e) => setLineItems((prev) => prev.map((it, i) => i === idx ? { ...it, line_total: parseFloat(e.target.value) || 0 } : it))}
-                            className="w-full h-7 px-2 rounded border border-neutral-200 text-xs text-right font-mono focus:outline-none focus:ring-1 focus:ring-primary-500"
+                            className="w-full text-right font-mono"
                           />
-                        </td>
-                        <td className="px-2 py-1.5 text-center">
-                          <button
+                        </Td>
+                        <Td align="center">
+                          <Button variant="danger-ghost" size="icon-xs" aria-label="Remove"
                             type="button"
                             onClick={() => setLineItems((prev) => prev.filter((_, i) => i !== idx))}
-                            className="text-neutral-300 hover:text-danger-500"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </td>
-                      </tr>
+                          </Button>
+                        </Td>
+                      </Tr>
                     ))}
-                  </tbody>
-                </table>
+                  </TBody>
+                </Table>
               </div>
             ) : (
-              <div className="rounded-lg border border-dashed border-neutral-200 px-4 py-3 text-xs text-neutral-400 text-center">
+              <div className="rounded-lg border border-dashed border-line px-4 py-3 text-xs text-fg-muted text-center">
                 No line items · AI will extract them from the invoice, or add manually
               </div>
             )}
@@ -1371,10 +1391,10 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
 
           {/* Notes */}
           <div className="flex flex-col gap-1">
-            <label className="text-xs font-medium text-neutral-700">Notes (optional)</label>
-            <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)}
+            <label className="text-xs font-medium text-fg-secondary">Notes (optional)</label>
+            <Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)}
               placeholder="Any additional notes..."
-              className="px-3 py-2 rounded-lg border border-neutral-300 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600 resize-none" />
+              className="resize-none" />
           </div>
           </>
           )}
@@ -1383,41 +1403,9 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
           </div>
           </>
           )}
-        </div>
-
-        {/* Footer */}
-        <div className={cn('border-t border-neutral-100 px-6 py-4 flex-col gap-2 shrink-0',
-                           pendingSplit || courierCarrier ? 'hidden' : 'flex')}>
-          {queueRemaining > 0 && (
-            <p className="text-xs text-neutral-500">
-              {queueRemaining} more {queueRemaining === 1 ? 'invoice' : 'invoices'} from this file after
-              this one. Each is created as you confirm it — closing now keeps what is already created.
-            </p>
-          )}
-          {submitError && (
-            <div className="flex items-center gap-2 rounded-lg border border-danger-200 bg-danger-50 px-3 py-2 text-xs text-danger-700">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-              {submitError}
-            </div>
-          )}
-          <div className="flex justify-end gap-3">
-            <Button variant="secondary" onClick={onClose}>Cancel</Button>
-            {/* Held while the duplicate check is in flight (ISS-0130) — the
-                first click used to be refused with "Still checking…". */}
-            <Button onClick={handleSubmit} disabled={createInvoice.isPending || createVendorCredit.isPending || matchInvoiceMutation.isPending || (docType === 'invoice' && dup.checking)} className="gap-2">
-              <Upload className="h-4 w-4" />
-              {createInvoice.isPending || createVendorCredit.isPending || matchInvoiceMutation.isPending
-                ? 'Uploading…'
-                : docType === 'invoice' && dup.checking ? 'Checking…'
-                : docType === 'credit_note' ? 'Upload Credit Note'
-                : queueRemaining > 0 ? 'Upload & next'
-                : 'Upload Invoice'}
-            </Button>
-          </div>
-        </div>
-      </div>
-    </div>,
-    document.body
+      </Modal>
+      {notice.dialog}
+    </>
   )
 }
 
@@ -1427,7 +1415,7 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
 // Header-cell classes shared by the four list tabs. Every tab is paged by the
 // API, so sorting is server-side (epms-api crud/invoice.py INVOICE_SORTABLE)
 // and a sort change goes back to page 1.
-const TH = 'px-4 py-3 text-xs font-semibold uppercase tracking-wide text-neutral-500 whitespace-nowrap'
+const TH = 'py-3 text-xs font-semibold text-fg-muted whitespace-nowrap'
 type InvoiceSortKey =
   | 'internal_ref' | 'vendor_name' | 'vendor_invoice_number' | 'total_amount'
   | 'invoice_date' | 'due_date' | 'uploaded_at' | 'sla' | 'status'
@@ -1461,153 +1449,152 @@ function UnmatchedTab() {
     return (
       <div className="flex flex-col items-center justify-center py-16 text-center">
         <CheckCircle2 className="h-10 w-10 text-success-300 mb-3" />
-        <p className="text-sm font-medium text-neutral-500">No unmatched invoices</p>
-        <p className="text-xs text-neutral-400 mt-1">All invoices have been matched to a PO</p>
+        <p className="text-sm font-medium text-fg-muted">No unmatched invoices</p>
+        <p className="text-xs text-fg-muted mt-1">All invoices have been matched to a PO</p>
       </div>
     )
   }
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="rounded-lg border border-warning-200 bg-warning-50 px-4 py-2.5 flex items-center gap-2">
-        <Clock className="h-4 w-4 text-warning-500 flex-shrink-0" />
-        <p className="text-xs text-warning-700">
-          <span className="font-semibold">SLA: 2 business days</span> to match each invoice to a PO.
-          Overdue items are escalated to the Finance Manager.
+      <div className="rounded-lg border border-warning-line bg-warning-soft px-4 py-2.5 flex items-center gap-2">
+        <Clock className="h-4 w-4 text-warning-fg flex-shrink-0" />
+        <p className="text-xs text-warning-fg">
+          {/* ISS-0274: nothing escalates overdue items; the count is calendar days since upload */}
+          <span className="font-semibold">Target: match each invoice to a PO within 2 days of upload.</span>{' '}
+          The SLA badge shows how long an invoice has been waiting; it is not the payment due date.
         </p>
       </div>
 
-      <div className="rounded-xl border border-neutral-200 bg-white overflow-hidden">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-neutral-200 bg-neutral-50">
+      <Card className="overflow-hidden">
+        {/* ISS-0322: scrolls sideways only on a narrow window; Action stays pinned */}
+        <TableScroll scroll="x" bare>
+        <Table fit>
+          <THead>
+            <Tr>
               <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className={`${TH} text-left`} />
               <SortTh label="Invoice #" sortKey="internal_ref" sort={sort} onSort={onSort} className={`${TH} text-left`} />
               <SortTh label="Amount" sortKey="total_amount" sort={sort} onSort={onSort} align="right" className={TH} />
               <SortTh label="Invoice Date" sortKey="invoice_date" sort={sort} onSort={onSort} className={`${TH} text-left`} />
               <SortTh label="Upload Date" sortKey="uploaded_at" sort={sort} onSort={onSort} className={`${TH} text-left`} />
               <SortTh label="SLA" sortKey="sla" sort={sort} onSort={onSort} className={`${TH} text-left`} />
-              <th className={`${TH} text-left`}>Action</th>
-            </tr>
-          </thead>
-          <tbody>
+              <Th pin="end" className={`${TH} text-left`}>Action</Th>
+            </Tr>
+          </THead>
+          <TBody>
             {unmatched.map((inv, idx) => (
               <Fragment key={inv.id}>
-                <tr className="border-b border-neutral-100 bg-white hover:bg-primary-50/60 transition-colors">
-                  <td className="px-4 py-3 font-medium text-neutral-900">
-                    {inv.vendor_name}
+                <Tr className="group bg-surface hover:bg-primary-50/60 transition-colors">
+                  <Td className="font-medium text-fg">
+                    <ClampText className="min-w-36 max-w-56">{inv.vendor_name}</ClampText>
                     {inv.match_route === 'freight' && <FreightRouteBadge className="ml-2" />}
-                  </td>
-                  <td className="px-4 py-3">
-                    <Link to={`/invoices/${inv.id}`} className="font-mono text-xs text-primary-600 hover:underline">
+                  </Td>
+                  <Td>
+                    <Link to={`/invoices/${inv.id}`} className="font-mono text-xs text-primary-600 hover:underline whitespace-nowrap">
                       {inv.internal_ref}
                     </Link>
-                    <div className="text-xs text-neutral-400 mt-0.5">{inv.vendor_invoice_number}</div>
-                  </td>
-                  <td className="px-4 py-3 font-mono text-xs font-semibold text-neutral-900">
+                    <div className="text-xs text-fg-muted mt-0.5">{inv.vendor_invoice_number}</div>
+                  </Td>
+                  <Td className="font-mono text-xs font-semibold text-fg">
                     {formatAmount(inv.total_amount, inv.currency)}
-                  </td>
-                  <td className="px-4 py-3 text-neutral-600 text-xs">{formatDate(inv.invoice_date)}</td>
-                  <td className="px-4 py-3 text-neutral-500 text-xs">{formatDate(inv.uploaded_at)}</td>
-                  <td className="px-4 py-3"><SlaBadge uploadedAt={inv.uploaded_at} /></td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-2">
+                  </Td>
+                  <Td className="text-fg-secondary text-xs whitespace-nowrap">{formatDate(inv.invoice_date)}</Td>
+                  <Td className="text-fg-muted text-xs whitespace-nowrap">{formatDate(inv.uploaded_at)}</Td>
+                  <Td><SlaBadge uploadedAt={inv.uploaded_at} /></Td>
+                  <Td pin="end" className="group-hover:bg-primary-50">
+                    {/* side by side at full width, stacked while the list scrolls sideways */}
+                    <TableActions>
                       {inv.match_route === 'freight' ? (
                         // Courier invoices are matched to shipments on their own
                         // page (PO matching and delete here refuse them); AP can
                         // still assign the matching to someone, like any invoice.
                         <>
                           {inv.match_assignee_name && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-primary-50 border border-primary-200 px-2 py-0.5 text-[11px] font-medium text-primary-700">
+                            <Badge variant="accent" size="sm">
                               <UserPlus className="h-3 w-3" />
                               {inv.match_assignee_name}
-                            </span>
+                            </Badge>
                           )}
                           <Link to={`/invoices/${inv.id}`}
                             className="inline-flex items-center gap-1.5 rounded-lg border border-primary-300 bg-primary-50 px-2.5 py-1 text-xs font-medium text-primary-700 hover:bg-primary-100 transition-colors">
                             Match shipments
                           </Link>
                           {isAp && (
-                            <button
+                            <Button variant="secondary" size="xs"
                               onClick={() => { setExpandedId(null); setDeletingId(null); setAssigningInv(inv) }}
-                              className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-2.5 py-1 text-xs font-medium text-neutral-600 hover:bg-neutral-50 transition-colors"
                               title="Assign to someone"
                             >
                               <UserPlus className="h-3.5 w-3.5" />
                               {inv.match_assignee_name ? 'Reassign' : 'Assign'}
-                            </button>
+                            </Button>
                           )}
                         </>
                       ) : deletingId === inv.id ? (
                         <>
-                          <span className="text-xs text-danger-600 font-medium">Delete?</span>
-                          <button
+                          <span className="text-xs text-danger-fg font-medium">Delete?</span>
+                          <Button variant="danger-outline" size="xs"
                             onClick={() => deleteInvoice.mutate(inv.id, { onSuccess: () => setDeletingId(null) })}
                             disabled={deleteInvoice.isPending}
-                            className="inline-flex items-center rounded-lg border border-danger-300 bg-danger-50 px-2.5 py-1 text-xs font-medium text-danger-700 hover:bg-danger-100 transition-colors disabled:opacity-50"
                           >
                             {deleteInvoice.isPending ? 'Deleting…' : 'Confirm'}
-                          </button>
-                          <button
+                          </Button>
+                          <Button variant="subtle" size="xs"
                             onClick={() => setDeletingId(null)}
-                            className="text-xs text-neutral-500 hover:text-neutral-700"
                           >
                             Cancel
-                          </button>
+                          </Button>
                         </>
                       ) : (
                         <>
                           {inv.match_assignee_name && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-primary-50 border border-primary-200 px-2 py-0.5 text-[11px] font-medium text-primary-700">
+                            <Badge variant="accent" size="sm">
                               <UserPlus className="h-3 w-3" />
                               {inv.match_assignee_name}
-                            </span>
+                            </Badge>
                           )}
                           {canMatchInvoice(inv) && (
-                            <button
+                            <Button variant="outline" size="xs"
                               onClick={() => { setDeletingId(null); setExpandedId(expandedId === inv.id ? null : inv.id) }}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-primary-300 bg-primary-50 px-2.5 py-1 text-xs font-medium text-primary-700 hover:bg-primary-100 transition-colors"
                             >
                               Match Invoice
                               {expandedId === inv.id ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                            </button>
+                            </Button>
                           )}
                           {isAp && (
-                            <button
+                            <Button variant="secondary" size="xs"
                               onClick={() => { setExpandedId(null); setDeletingId(null); setAssigningInv(inv) }}
-                              className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-2.5 py-1 text-xs font-medium text-neutral-600 hover:bg-neutral-50 transition-colors"
                               title="Assign to someone"
                             >
                               <UserPlus className="h-3.5 w-3.5" />
                               {inv.match_assignee_name ? 'Reassign' : 'Assign'}
-                            </button>
+                            </Button>
                           )}
                           {canDelete && (
-                            <button
+                            <Button variant="danger-ghost" size="icon-xs" aria-label="Remove"
                               onClick={() => { setExpandedId(null); setDeletingId(inv.id) }}
-                              className="rounded-lg p-1 text-neutral-300 hover:text-danger-500 hover:bg-danger-50 transition-colors"
                               title="Delete invoice"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            </Button>
                           )}
                         </>
                       )}
-                    </div>
-                  </td>
-                </tr>
+                    </TableActions>
+                  </Td>
+                </Tr>
                 {expandedId === inv.id && (
-                  <tr className="border-b border-neutral-100">
-                    <td colSpan={7} className="px-4 pb-3">
+                  <Tr>
+                    <Td colSpan={7}>
                       <MatchPanel inv={inv} onClose={() => setExpandedId(null)} />
-                    </td>
-                  </tr>
+                    </Td>
+                  </Tr>
                 )}
               </Fragment>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </TBody>
+        </Table>
+        </TableScroll>
+      </Card>
       <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1) }} />
       {assigningInv && (
         <AssignMatchDialog
@@ -1629,6 +1616,8 @@ function ExceptionsTab() {
   const { data } = useInvoices({ status: 'exception', ...sortParams(sort), page, page_size: pageSize })
   const matchTolerancePct = useConfig().data?.invoice_match_tolerance_pct ?? 5
   const [expandedId, setExpandedId] = useState<string | null>(null)
+  const { user } = useAuthStore()
+  const canResolve = mayResolveException(user?.role, useRolePermissions().data?.permissions)
 
   const exceptions = data?.items ?? []
   const total = data?.total ?? 0
@@ -1637,26 +1626,27 @@ function ExceptionsTab() {
     return (
       <div className="flex flex-col items-center justify-center py-16 text-center">
         <CheckCircle2 className="h-10 w-10 text-success-300 mb-3" />
-        <p className="text-sm font-medium text-neutral-500">No exceptions</p>
-        <p className="text-xs text-neutral-400 mt-1">All matched invoices are within tolerance</p>
+        <p className="text-sm font-medium text-fg-muted">No exceptions</p>
+        <p className="text-xs text-fg-muted mt-1">All matched invoices are within tolerance</p>
       </div>
     )
   }
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="rounded-lg border border-danger-200 bg-danger-50 px-4 py-2.5 flex items-center gap-2">
-        <AlertTriangle className="h-4 w-4 text-danger-600 flex-shrink-0" />
-        <p className="text-xs text-danger-700">
+      <div className="rounded-lg border border-danger-line bg-danger-soft px-4 py-2.5 flex items-center gap-2">
+        <AlertTriangle className="h-4 w-4 text-danger-fg flex-shrink-0" />
+        <p className="text-xs text-danger-fg">
           <span className="font-semibold">{exceptions.length} invoice(s)</span> have a variance exceeding {matchTolerancePct}% vs the linked PO.
           Each exception must be resolved before a Payment Application can be created.
         </p>
       </div>
 
-      <div className="rounded-xl border border-neutral-200 bg-white overflow-hidden">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-neutral-200 bg-neutral-50">
+      <Card className="overflow-hidden">
+        <TableScroll scroll="x" bare>
+        <Table fit>
+          <THead>
+            <Tr>
               <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className={`${TH} text-left`} />
               <SortTh label="Invoice #" sortKey="internal_ref" sort={sort} onSort={onSort} className={`${TH} text-left`} />
               <SortTh label="Invoice Amount" sortKey="total_amount" sort={sort} onSort={onSort} align="right" className={TH} />
@@ -1664,62 +1654,66 @@ function ExceptionsTab() {
               <SortTh label="Variance" sortKey="variance" sort={sort} onSort={onSort} align="right" className={TH} />
               <SortTh label="Variance %" sortKey="variance_pct" sort={sort} onSort={onSort} align="right" className={TH} />
               <SortTh label="PO" sortKey="po_number" sort={sort} onSort={onSort} className={`${TH} text-left`} />
-              <th className={`${TH} text-left`}>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {exceptions.map((inv, idx) => (
+              <Th pin="end" className={`${TH} text-left`}>Action</Th>
+            </Tr>
+          </THead>
+          <TBody>
+            {exceptions.map((inv, idx) => { const v = exceptionVariance(inv); return (
               <>
-                <tr key={inv.id} className="border-b border-neutral-100 bg-white hover:bg-danger-50/30 transition-colors">
-                  <td className="px-4 py-3 font-medium text-neutral-900">{inv.vendor_name}</td>
-                  <td className="px-4 py-3">
-                    <Link to={`/invoices/${inv.id}`} className="font-mono text-xs text-primary-600 hover:underline">
+                <Tr key={inv.id} className="group bg-surface hover:bg-danger-50/30 transition-colors">
+                  <Td className="font-medium text-fg"><ClampText className="min-w-36 max-w-56">{inv.vendor_name}</ClampText></Td>
+                  <Td>
+                    <Link to={`/invoices/${inv.id}`} className="font-mono text-xs text-primary-600 hover:underline whitespace-nowrap">
                       {inv.internal_ref}
                     </Link>
-                    <div className="text-xs text-neutral-400 mt-0.5">{inv.vendor_invoice_number}</div>
-                  </td>
-                  <td className="px-4 py-3 font-mono text-xs font-semibold text-neutral-900">
+                    <div className="text-xs text-fg-muted mt-0.5">{inv.vendor_invoice_number}</div>
+                  </Td>
+                  <Td className="font-mono text-xs font-semibold text-fg">
                     {formatAmount(inv.total_amount, inv.currency)}
-                  </td>
-                  <td className="px-4 py-3 font-mono text-xs text-neutral-600">
+                  </Td>
+                  <Td className="font-mono text-xs text-fg-secondary">
                     {inv.po_total != null ? formatAmount(inv.po_total, inv.currency) : '—'}
-                  </td>
-                  <td className={cn('px-4 py-3 font-mono text-xs font-semibold', Number(inv.variance ?? 0) > 0 ? 'text-danger-600' : 'text-success-600')}>
-                    {inv.variance != null ? `${Number(inv.variance) > 0 ? '+' : ''}${formatAmount(Number(inv.variance), inv.currency)}` : '—'}
-                  </td>
-                  <td className={cn('px-4 py-3 text-xs font-semibold', Math.abs(Number(inv.variance_pct) ?? 0) > matchTolerancePct ? 'text-danger-600' : 'text-success-600')}>
-                    {inv.variance_pct != null ? `${Number(inv.variance_pct) > 0 ? '+' : ''}${Number(inv.variance_pct).toFixed(1)}%` : '—'}
-                  </td>
-                  <td className="px-4 py-3">
+                  </Td>
+                  {/* The invoice page's cumulative figure (ISS-0401). */}
+                  <Td className={cn('font-mono text-xs font-semibold', (v.amount ?? 0) > 0 ? 'text-danger-fg' : 'text-success-fg')}>
+                    {v.amount != null ? `${v.amount > 0 ? '+' : ''}${formatAmount(v.amount, inv.currency)}` : '—'}
+                  </Td>
+                  <Td className={cn('text-xs font-semibold', Math.abs(v.pct ?? 0) > matchTolerancePct ? 'text-danger-fg' : 'text-success-fg')}>
+                    {v.pct != null ? `${v.pct > 0 ? '+' : ''}${v.pct.toFixed(1)}%` : '—'}
+                  </Td>
+                  <Td>
                     {inv.po_number
-                      ? <Link to={`/po/${inv.po_id}`} className="font-mono text-xs text-primary-600 hover:underline inline-flex items-center gap-1">
+                      ? <Link to={`/po/${inv.po_id}`} className="font-mono text-xs text-primary-600 hover:underline inline-flex items-center gap-1 whitespace-nowrap">
                           {inv.po_number} <ExternalLink className="h-3 w-3" />
                         </Link>
-                      : <span className="text-neutral-400">—</span>
+                      : <span className="text-fg-muted">—</span>
                     }
-                  </td>
-                  <td className="px-4 py-3">
-                    <button
+                  </Td>
+                  <Td pin="end" className="group-hover:bg-danger-50">
+                    {/* Only for those the server lets resolve (E2). */}
+                    {canResolve ? (
+                    <Button variant="warning-outline" size="xs"
                       onClick={() => setExpandedId(expandedId === inv.id ? null : inv.id)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-warning-300 bg-warning-50 px-2.5 py-1 text-xs font-medium text-warning-700 hover:bg-warning-100 transition-colors"
                     >
                       Resolve
                       {expandedId === inv.id ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                    </button>
-                  </td>
-                </tr>
-                {expandedId === inv.id && (
-                  <tr key={`${inv.id}-expand`} className="border-b border-neutral-100">
-                    <td colSpan={8} className="px-4 pb-3">
+                    </Button>
+                    ) : <span className="text-fg-muted">—</span>}
+                  </Td>
+                </Tr>
+                {canResolve && expandedId === inv.id && (
+                  <Tr key={`${inv.id}-expand`}>
+                    <Td colSpan={8}>
                       <ResolveExceptionPanel inv={inv} onClose={() => setExpandedId(null)} />
-                    </td>
-                  </tr>
+                    </Td>
+                  </Tr>
                 )}
               </>
-            ))}
-          </tbody>
-        </table>
-      </div>
+           )})}
+          </TBody>
+        </Table>
+        </TableScroll>
+      </Card>
       <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1) }} />
     </div>
   )
@@ -1728,30 +1722,28 @@ function ExceptionsTab() {
 // Due-date colouring for the list cell. Kept beside the table rather than in
 // lib/dueDate.ts so the helper stays free of presentation and testable on its
 // own; dueInfo() decides WHICH tone, this decides what the tone looks like.
-const DUE_CELL: Record<DueTone, { date: string; badge: string }> = {
-  overdue: { date: 'text-danger-700 font-semibold', badge: 'bg-danger-50 text-danger-700' },
-  soon:    { date: 'text-warning-800 font-semibold', badge: 'bg-warning-50 text-warning-800' },
-  normal:  { date: 'text-neutral-600', badge: '' },
-  settled: { date: 'text-neutral-400', badge: '' },
+const DUE_CELL: Record<DueTone, { date: string; badge: 'danger' | 'warning' | null }> = {
+  overdue: { date: 'text-danger-fg font-semibold', badge: 'danger' },
+  soon:    { date: 'text-warning-fg font-semibold', badge: 'warning' },
+  normal:  { date: 'text-fg-secondary', badge: null },
+  settled: { date: 'text-fg-muted', badge: null },
 }
 
 function DueDateCell({ invoice, onOpen }: { invoice: ApiInvoice; onOpen: () => void }) {
   const info = dueInfo(invoice.due_date, invoice.status)
   const style = DUE_CELL[info.tone]
   return (
-    <button
+    <Button variant="subtle"
       type="button"
       onClick={onOpen}
       title="Show this invoice's status"
-      className="-mx-1.5 flex flex-col items-start rounded px-1.5 py-1 text-left transition-colors hover:bg-neutral-100 focus:outline-none focus:ring-2 focus:ring-primary-600"
+      className="-mx-1.5 h-auto flex-col items-start gap-0 whitespace-normal rounded px-1.5 py-1 text-left font-normal"
     >
-      <span className={cn('text-xs', style.date)}>{formatDate(invoice.due_date)}</span>
-      {info.label && (
-        <span className={cn('mt-0.5 rounded px-1 py-0.5 text-[11px] font-semibold', style.badge)}>
-          {info.label}
-        </span>
-      )}
-    </button>
+      <span className={cn('text-xs whitespace-nowrap', style.date)}>{formatDate(invoice.due_date)}</span>
+      {info.label && (style.badge
+        ? <Badge variant={style.badge} size="sm" className="mt-0.5">{info.label}</Badge>
+        : <span className="mt-0.5 text-2xs font-semibold">{info.label}</span>)}
+    </Button>
   )
 }
 
@@ -1789,50 +1781,51 @@ function AllInvoicesTab() {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-neutral-400" />
-          <input type="text" placeholder="Search by ref, vendor, PO#..." value={search}
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-60">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-muted" />
+          <Input inputSize="sm" type="text" placeholder="Search by ref, vendor, PO#..." value={search}
             onChange={(e) => { setSearch(e.target.value); setPage(1) }}
-            className="w-full h-9 pl-9 pr-3 rounded-lg border border-neutral-300 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600" />
+            className="w-full pl-9 pr-3" />
         </div>
-        <select value={route} aria-label="Route"
+        <Select selectSize="sm" value={route} aria-label="Route"
           onChange={(e) => { setRoute(e.target.value as typeof route); setPage(1) }}
-          className="h-9 rounded-lg border border-neutral-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600">
+         >
           <option value="">All routes</option>
           <option value="po">PO</option>
           <option value="agreement">Agreement</option>
           <option value="freight">Freight</option>
           <option value="direct">Direct PA</option>
-        </select>
+        </Select>
         <div className="flex flex-wrap gap-1.5">
-          {(['all', 'unmatched', 'matched', 'match_review', 'exception', 'approved', 'paid'] as const).map((s) => (
-            <button key={s} onClick={() => { setStatusFilter(s); setPage(1) }}
-              className={cn('px-3 py-1 rounded-full text-xs font-medium transition-colors capitalize',
-                statusFilter === s ? 'bg-primary-600 text-white' : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200')}>
-              {s === 'all' ? 'All' : s === 'match_review' ? 'Pending Review' : s}
-            </button>
-          ))}
+          <ChipGroup
+            label="Status"
+            items={(['all', 'unmatched', 'matched', 'match_review', 'exception', 'approved', 'partially_paid', 'paid'] as const).map((st) => ({
+              key: st,
+              label: st === 'all' ? 'All' : invoiceStatusCfg(st).label,
+            }))}
+            value={statusFilter}
+            onChange={(k) => { setStatusFilter(k); setPage(1) }}
+          />
           {/* Separate axis from the status chips: "overdue" is about the due
               date, and it already excludes paid invoices server-side. */}
-          <button onClick={() => { setOverdueOnly((v) => !v); setPage(1) }}
-            className={cn('px-3 py-1 rounded-full text-xs font-medium transition-colors',
-              overdueOnly ? 'bg-danger-600 text-white' : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200')}>
+          <Chip tone="danger" pressed={overdueOnly} onClick={() => { setOverdueOnly((v) => !v); setPage(1) }}>
             Overdue
-          </button>
+          </Chip>
         </div>
       </div>
 
-      <div className="rounded-xl border border-neutral-200 bg-white overflow-hidden">
+      <Card className="overflow-hidden">
         {filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16">
-            <FileText className="h-8 w-8 text-neutral-300 mb-2" />
-            <p className="text-sm text-neutral-400">No invoices found</p>
+            <FileText className="h-8 w-8 text-fg-faint mb-2" />
+            <p className="text-sm text-fg-muted">No invoices found</p>
           </div>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-neutral-200 bg-neutral-50">
+          <TableScroll scroll="x" bare>
+          <Table fit>
+            <THead>
+              <Tr>
                 <SortTh label="Ref" sortKey="internal_ref" sort={sort} onSort={onSort} className={`${TH} text-left`} />
                 <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className={`${TH} text-left`} />
                 <SortTh label="Invoice #" sortKey="vendor_invoice_number" sort={sort} onSort={onSort} className={`${TH} text-left`} />
@@ -1842,71 +1835,71 @@ function AllInvoicesTab() {
                 <SortTh label="Upload Date" sortKey="uploaded_at" sort={sort} onSort={onSort} className={`${TH} text-left`} />
                 <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className={`${TH} text-left`} />
                 <SortTh label="PO" sortKey="po_number" sort={sort} onSort={onSort} className={`${TH} text-left`} />
-                <th className={`${TH} text-left`} />
-              </tr>
-            </thead>
-            <tbody>
+                <Th pin="end" className={`${TH} text-left`} />
+              </Tr>
+            </THead>
+            <TBody>
               {filtered.map((inv) => (
-                <tr key={inv.id} className="border-b border-neutral-100 bg-white hover:bg-primary-50/60 transition-colors">
-                  <td className="px-4 py-3">
-                    <Link to={`/invoices/${inv.id}`} className="font-mono text-xs text-primary-600 hover:underline">
+                <Tr key={inv.id} className="group bg-surface hover:bg-primary-50/60 transition-colors">
+                  <Td>
+                    <Link to={`/invoices/${inv.id}`} className="font-mono text-xs text-primary-600 hover:underline whitespace-nowrap">
                       {inv.internal_ref}
                     </Link>
-                  </td>
-                  <td className="px-4 py-3 text-neutral-700">
-                    {inv.vendor_name}
+                  </Td>
+                  <Td className="text-fg-secondary">
+                    <ClampText className="min-w-36 max-w-56">{inv.vendor_name}</ClampText>
                     {inv.match_route === 'freight' && <FreightRouteBadge className="ml-2" />}
                     {inv.match_route === 'direct' && <DirectRouteBadge className="ml-2" />}
-                  </td>
-                  <td className="px-4 py-3 font-mono text-xs text-neutral-500">{inv.vendor_invoice_number}</td>
-                  <td className="px-4 py-3 font-mono text-xs font-semibold text-neutral-900">
+                  </Td>
+                  <Td className="font-mono text-xs text-fg-muted">{inv.vendor_invoice_number}</Td>
+                  <Td className="font-mono text-xs font-semibold text-fg">
                     {formatAmount(inv.total_amount, inv.currency)}
-                  </td>
-                  <td className="px-4 py-3 text-neutral-600 text-xs">{formatDate(inv.invoice_date)}</td>
-                  <td className="px-4 py-3">
+                  </Td>
+                  <Td className="text-fg-secondary text-xs whitespace-nowrap">{formatDate(inv.invoice_date)}</Td>
+                  <Td>
                     <DueDateCell invoice={inv} onOpen={() => setChainInvoiceId(inv.id)} />
-                  </td>
-                  <td className="px-4 py-3 text-neutral-500 text-xs">{formatDate(inv.uploaded_at)}</td>
-                  <td className="px-4 py-3"><InvoiceStatusBadge status={inv.status} /></td>
-                  <td className="px-4 py-3">
+                  </Td>
+                  <Td className="text-fg-muted text-xs whitespace-nowrap">{formatDate(inv.uploaded_at)}</Td>
+                  <Td><InvoiceStatusBadge status={inv.status} /></Td>
+                  <Td>
                     {inv.po_number
-                      ? <Link to={`/po/${inv.po_id}`} className="font-mono text-xs text-primary-600 hover:underline">{inv.po_number}</Link>
-                      : <span className="text-neutral-300">—</span>
+                      ? <Link to={`/po/${inv.po_id}`} className="font-mono text-xs text-primary-600 hover:underline whitespace-nowrap">{inv.po_number}</Link>
+                      : <span className="text-fg-faint">—</span>
                     }
-                  </td>
-                  <td className="px-4 py-3 text-right">
+                  </Td>
+                  <Td align="right" pin="end" className="group-hover:bg-primary-50">
                     {canDelete && inv.match_route !== 'freight' && (inv.status === 'unmatched' || inv.status === 'exception') && (
                       deletingId === inv.id ? (
                         <div className="flex items-center justify-end gap-2">
-                          <span className="text-xs text-danger-600 font-medium">Delete?</span>
-                          <button
+                          <span className="text-xs text-danger-fg font-medium">Delete?</span>
+                          <Button variant="link"
                             onClick={() => deleteInvoice.mutate(inv.id, { onSuccess: () => setDeletingId(null) })}
                             disabled={deleteInvoice.isPending}
-                            className="text-xs font-medium text-danger-600 hover:text-danger-800 disabled:opacity-50"
+                            className="text-xs text-danger-fg"
                           >
                             {deleteInvoice.isPending ? 'Deleting…' : 'Confirm'}
-                          </button>
-                          <button onClick={() => setDeletingId(null)} className="text-xs text-neutral-400 hover:text-neutral-600">
+                          </Button>
+                          <Button variant="subtle" size="xs" onClick={() => setDeletingId(null)}>
                             Cancel
-                          </button>
+                          </Button>
                         </div>
                       ) : (
-                        <button
+                        <Button variant="danger-ghost" size="icon-xs" aria-label="Remove"
                           onClick={() => setDeletingId(inv.id)}
-                          className="rounded p-1 text-neutral-300 hover:text-danger-500 hover:bg-danger-50 transition-colors"
                           title="Delete invoice"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        </Button>
                       )
                     )}
-                  </td>
-                </tr>
+                  </Td>
+                </Tr>
               ))}
-            </tbody>
-          </table>
+            </TBody>
+          </Table>
+          </TableScroll>
         )}
-      </div>
+      </Card>
       <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1) }} />
 
       {chainInvoiceId && (
@@ -1932,7 +1925,7 @@ interface OaInvoiceItem {
 type OaInvoiceSortKey =
   | 'invoice_number' | 'vendor_name' | 'total_amount' | 'status'
   | 'pa_number' | 'attachment_count' | 'created_at'
-const OA_TH = 'px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-neutral-500'
+const OA_TH = 'py-3 whitespace-nowrap text-left text-xs font-medium text-fg-muted'
 
 function OaInvoicesTab() {
   const { token } = useAuthStore()
@@ -1955,30 +1948,35 @@ function OaInvoicesTab() {
     },
   })
 
-  const OA_STATUS_COLORS: Record<string, string> = {
-    uploaded: 'bg-neutral-100 text-neutral-600',
-    reviewed: 'bg-blue-50 text-blue-700',
-    used:     'bg-green-50 text-green-700',
+  // The words the OA module shows for its invoice statuses (oa/src/components/
+  // ui/badge.tsx), not the raw value (ISS-0307).
+  const OA_STATUS: Record<string, { label: string; variant: BadgeTone }> = {
+    uploaded: { label: 'Uploaded', variant: 'neutral' },
+    reviewed: { label: 'Reviewed', variant: 'info' },
+    used:     { label: 'Used',     variant: 'success' },
   }
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2 max-w-xs">
-        <Search className="h-4 w-4 text-neutral-400 shrink-0" />
-        <input className="flex-1 text-sm focus:outline-none" placeholder="Search vendor or invoice #…"
-          value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} />
-        {search && <button onClick={() => { setSearch(''); setPage(1) }} className="text-neutral-300 hover:text-neutral-500"><X className="h-3.5 w-3.5" /></button>}
+      {/* One search field, as on the All tab: no box drawn around the box (ISS-0304 pattern). */}
+      <div className="relative max-w-xs">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-muted" />
+        <Input inputSize="sm" type="text" placeholder="Search vendor or invoice #…"
+          value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }}
+          className="w-full pl-9 pr-9" />
+        {search && <Button variant="subtle" size="icon-xs" aria-label="Clear search" type="button" className="absolute right-1.5 top-1/2 -translate-y-1/2" onClick={() => { setSearch(''); setPage(1) }}><X className="h-3.5 w-3.5" /></Button>}
       </div>
 
-      <div className="rounded-xl border border-neutral-200 bg-white overflow-hidden">
+      <Card className="overflow-hidden">
         {isLoading ? (
-          <div className="py-10 text-center text-sm text-neutral-400">Loading OA invoices…</div>
+          <div className="py-10 text-center text-sm text-fg-muted">Loading OA invoices…</div>
         ) : !data?.items.length ? (
-          <div className="py-10 text-center text-sm text-neutral-400">No OA invoices found.</div>
+          <div className="py-10 text-center text-sm text-fg-muted">No OA invoices found.</div>
         ) : (
-          <table className="w-full text-sm">
-            <thead className="border-b border-neutral-100 bg-neutral-50">
-              <tr>
+          <TableScroll scroll="x" bare>
+          <Table fit>
+            <THead>
+              <Tr>
                 <SortTh label="Invoice #" sortKey="invoice_number" sort={sort} onSort={onSort} className={OA_TH} />
                 <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className={OA_TH} />
                 <SortTh label="Amount" sortKey="total_amount" sort={sort} onSort={onSort} className={OA_TH} />
@@ -1986,31 +1984,32 @@ function OaInvoicesTab() {
                 <SortTh label="PA" sortKey="pa_number" sort={sort} onSort={onSort} className={OA_TH} />
                 <SortTh label="Attachments" sortKey="attachment_count" sort={sort} onSort={onSort} className={OA_TH} />
                 <SortTh label="Date" sortKey="created_at" sort={sort} onSort={onSort} className={OA_TH} />
-              </tr>
-            </thead>
-            <tbody>
+              </Tr>
+            </THead>
+            <TBody>
               {data.items.map((inv, i) => (
-                <tr key={inv.id} className={cn('border-b border-neutral-100', i === data.items.length - 1 && 'border-b-0')}>
-                  <td className="px-4 py-3 font-mono text-xs text-primary-600">{inv.invoice_number ?? '—'}</td>
-                  <td className="px-4 py-3 text-neutral-800 max-w-[180px] truncate">{inv.vendor_name ?? '—'}</td>
-                  <td className="px-4 py-3 font-mono">{formatAmount(inv.total_amount, inv.currency)}</td>
-                  <td className="px-4 py-3">
-                    <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-medium', OA_STATUS_COLORS[inv.status] ?? 'bg-neutral-100 text-neutral-600')}>
-                      {inv.status}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 font-mono text-xs text-neutral-500">{inv.pa_number ?? '—'}</td>
-                  <td className="px-4 py-3 text-xs text-neutral-500 text-center">
+                <Tr key={inv.id} className={cn('border-b border-line-subtle', i === data.items.length - 1 && 'border-b-0')}>
+                  <Td className="font-mono text-xs text-primary-600 whitespace-nowrap">{inv.invoice_number ?? '—'}</Td>
+                  <Td className="text-fg"><ClampText className="min-w-36 max-w-56">{inv.vendor_name ?? '—'}</ClampText></Td>
+                  <Td className="font-mono">{formatAmount(inv.total_amount, inv.currency)}</Td>
+                  <Td>
+                    <Badge size="sm" variant={OA_STATUS[inv.status]?.variant ?? 'neutral'}>
+                      {OA_STATUS[inv.status]?.label ?? inv.status}
+                    </Badge>
+                  </Td>
+                  <Td className="font-mono text-xs text-fg-muted whitespace-nowrap">{inv.pa_number ?? '—'}</Td>
+                  <Td align="center" className="text-xs text-fg-muted ">
                     {inv.attachment_count > 0
                       ? <span className="inline-flex items-center gap-1 text-primary-600 font-medium"><FileText className="h-3.5 w-3.5" />{inv.attachment_count}</span>
                       : '—'
                     }
-                  </td>
-                  <td className="px-4 py-3 text-neutral-500">{formatDate(inv.created_at)}</td>
-                </tr>
+                  </Td>
+                  <Td className="text-fg-muted whitespace-nowrap">{formatDate(inv.created_at)}</Td>
+                </Tr>
               ))}
-            </tbody>
-          </table>
+            </TBody>
+          </Table>
+          </TableScroll>
         )}
         {(data?.total ?? 0) > 0 && (
           <Pagination
@@ -2021,7 +2020,7 @@ function OaInvoicesTab() {
             onPageSizeChange={(s) => { setPageSize(s); setPage(1) }}
           />
         )}
-      </div>
+      </Card>
     </div>
   )
 }
@@ -2068,8 +2067,8 @@ export default function InvoiceListPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Invoice Management</h1>
-          <p className="mt-1 text-sm text-neutral-500">
+          <h1 className="text-2xl font-semibold text-fg">Invoice Management</h1>
+          <p className="mt-1 text-sm text-fg-muted">
             {unmatchedCount > 0
               ? `${unmatchedCount} invoice${unmatchedCount > 1 ? 's' : ''} awaiting PO match`
               : 'All invoices are matched'}
@@ -2087,41 +2086,22 @@ export default function InvoiceListPage() {
       {/* Stats */}
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-5">
         {[
-          { label: 'Total Invoices',  value: counts.all,                                            color: 'text-neutral-900' },
-          { label: 'Unmatched',       value: unmatchedCount,                                        color: unmatchedCount > 0 ? 'text-warning-600' : 'text-neutral-900' },
-          { label: 'Exceptions',      value: exceptionCount,                                        color: exceptionCount > 0 ? 'text-danger-600'  : 'text-neutral-900' },
-          { label: 'Matched / Ready', value: counts.matched,                                        color: 'text-success-600' },
+          { label: 'Total Invoices',  value: counts.all,                                            color: 'text-fg' },
+          { label: 'Unmatched',       value: unmatchedCount,                                        color: unmatchedCount > 0 ? 'text-warning-fg' : 'text-fg' },
+          { label: 'Exceptions',      value: exceptionCount,                                        color: exceptionCount > 0 ? 'text-danger-fg'  : 'text-fg' },
+          { label: 'Matched / Ready', value: counts.matched,                                        color: 'text-success-fg' },
           { label: 'Paid',            value: counts.paid,                                           color: 'text-primary-600' },
         ].map((s) => (
-          <div key={s.label} className="rounded-xl border border-neutral-200 bg-white p-4">
-            <p className="text-xs text-neutral-400">{s.label}</p>
-            <p className={cn('text-2xl font-bold mt-1', s.color)}>{s.value}</p>
-          </div>
+          <Card className="p-4" key={s.label}>
+            <p className="text-xs text-fg-muted">{s.label}</p>
+            <p className={cn('text-2xl font-semibold mt-1', s.color)}>{s.value}</p>
+          </Card>
         ))}
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1 border-b border-neutral-200">
-        {tabs.map((t) => (
-          <button
-            key={t.key}
-            onClick={() => setActiveTab(t.key)}
-            className={cn(
-              'flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors',
-              activeTab === t.key
-                ? 'border-primary-600 text-primary-600'
-                : 'border-transparent text-neutral-500 hover:text-neutral-700'
-            )}
-          >
-            {t.label}
-            {t.count !== undefined && t.count > 0 && (
-              <span className={cn('inline-flex items-center justify-center rounded-full min-w-[18px] h-[18px] px-1 text-xs font-bold',
-                t.danger ? 'bg-danger-100 text-danger-700' : 'bg-neutral-100 text-neutral-600')}>
-                {t.count}
-              </span>
-            )}
-          </button>
-        ))}
+      <div>
+        <Tabs items={tabs.map((t) => ({ key: t.key, label: t.label, count: t.count && t.count > 0 ? t.count : undefined, countTone: t.danger ? 'danger' as const : undefined }))} value={activeTab} onChange={(k) => setActiveTab(k as typeof activeTab)} />
       </div>
 
       {/* Tab content */}

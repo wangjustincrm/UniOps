@@ -7,18 +7,15 @@
 import { Fragment, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Loader2, Scale, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, Scale } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
-import { cn, currentMonthISO } from '@/lib/utils'
+import { cn, currentMonthISO, formatAmount } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { AccountVouchersModal } from './AccountVouchersModal'
 import { JvDetailModal } from './JvDetailModal'
 
-const inputCls = 'h-9 rounded-lg border border-neutral-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600'
-const primaryBtn = 'flex items-center gap-1.5 rounded-lg bg-[#085E5E] px-3 py-2 text-sm font-medium text-white hover:bg-[#064A4A] disabled:opacity-50'
-const secondaryBtn = 'flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-50'
-const linkBtn = 'text-xs font-medium text-[#085E5E] hover:underline'
+import { Checkbox, Input, TBody, TFoot, THead, Table, Td, Th, Tr, Button, Modal as ShellModal, Badge, ClampText, TableScroll, LoadingState } from '@uniops/shell'
 
 interface AbRow {
   account_code: string; account_name: string; account_type: string | null
@@ -37,9 +34,10 @@ interface ExpandResp {
   rows: { keys: ExpandKey[]; opening: string; period_debit: string; period_credit: string; closing: string }[]
 }
 
+// Book (local) currency, CAD; shown as "CA$1,234.00" (ISS-0307).
 function money(v: string) {
   const n = Number(v)
-  return n ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'
+  return n ? formatAmount(n, 'CAD') : '—'
 }
 function thisMonth() { return currentMonthISO() }   // the plant's month, not UTC
 
@@ -94,71 +92,71 @@ export default function AccountBalancePage() {
         ? 'Opening / period movement / closing per account, including vouchers not yet posted (CAD)'
         : 'Opening / period movement / closing per account over posted journal vouchers (CAD)'}
     >
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-7xl">
         <div className="mb-4 flex items-center gap-2">
-          <input type="month" value={period}
+          <Input type="month" value={period}
                  onChange={(e) => { setPeriod(e.target.value); setExpanded({}) }}
-                 className={cn(inputCls, 'w-40')} />
-          <label className="flex items-center gap-1.5 text-sm text-neutral-700"
+                 className="w-40" />
+          <label className="flex items-center gap-1.5 text-sm text-fg-secondary"
                  title="Fold in vouchers NC has not tallied yet, and UniOps JVs not yet posted">
-            <input type="checkbox" checked={includeUnposted}
+            <Checkbox checked={includeUnposted}
                    onChange={(e) => { setIncludeUnposted(e.target.checked); setExpanded({}) }} />
             Include unposted
           </label>
           {data && (
-            <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium',
-              data.balanced ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700')}>
+            <Badge variant={data.balanced ? 'success' : 'danger'}>
               <Scale className="h-3 w-3" /> {data.balanced ? 'Balanced' : 'Out of balance'}
-            </span>
+            </Badge>
           )}
         </div>
 
         {isFetching && !data ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-neutral-400" /></div>
+          <LoadingState className="py-10" />
         ) : data && (
-          <div className="overflow-hidden rounded-lg border border-neutral-200">
-            <table className="w-full text-sm">
-              <thead className="bg-neutral-50 text-left text-xs text-neutral-500">
-                <tr>
-                  <th className="w-8 px-2 py-2" />
-                  <th className="px-3 py-2 w-24">Code</th>
-                  <th className="px-3 py-2">Account</th>
-                  <th className="px-3 py-2 w-28 text-right">Opening</th>
-                  <th className="px-3 py-2 w-28 text-right">Period Dr</th>
-                  <th className="px-3 py-2 w-28 text-right">Period Cr</th>
-                  <th className="px-3 py-2 w-28 text-right">Closing</th>
-                  <th className="px-3 py-2 w-24" />
-                </tr>
-              </thead>
-              <tbody>
+          // ISS-0322: scrolls sideways only on a narrow window; Vouchers stays pinned
+          <TableScroll scroll="x" bare className="rounded-lg border border-line">
+            <Table density="compact" fit>
+              <THead>
+                <Tr>
+                  <Th className="w-8" />
+                  <Th className="w-24">Code</Th>
+                  <Th>Account</Th>
+                  <Th align="right" className="w-28 ">Opening</Th>
+                  <Th align="right" className="w-28 ">Period Dr</Th>
+                  <Th align="right" className="w-28 ">Period Cr</Th>
+                  <Th align="right" className="w-28 ">Closing</Th>
+                  <Th pin="end" className="w-24" />
+                </Tr>
+              </THead>
+              <TBody>
                 {data.rows.length === 0 && (
-                  <tr><td colSpan={8} className="px-3 py-6 text-center text-neutral-400">
-                    No {includeUnposted ? '' : 'posted '}activity up to {data.period}.</td></tr>
+                  <Tr><Td align="center" colSpan={8} className="text-fg-muted">
+                    No {includeUnposted ? '' : 'posted '}activity up to {data.period}.</Td></Tr>
                 )}
                 {data.rows.map((r, i) => (
                   <Fragment key={r.account_code}>
-                    <tr className={cn('border-t border-neutral-100 hover:bg-primary-50/40', i % 2 && 'bg-neutral-50/40')}>
-                      <td className="px-2 py-2">
-                        <button onClick={() => toggle(r.account_code)}
-                                className="rounded p-0.5 text-neutral-400 hover:text-neutral-700"
+                    <Tr className={cn('group border-t border-line-subtle hover:bg-primary-50/40', i % 2 && 'bg-surface-subtle/40')}>
+                      <Td>
+                        <Button variant="subtle" size="xs" onClick={() => toggle(r.account_code)}
+                               
                                 title="Expand by auxiliary dimensions">
                           {expanded[r.account_code] ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                        </button>
-                      </td>
-                      <td className={cn('px-3 py-2 font-mono text-xs', !r.is_postable && 'font-semibold')}>{r.account_code}</td>
-                      <td className={cn('px-3 py-2', !r.is_postable && 'font-semibold')}
-                          style={{ paddingLeft: `${12 + r.level * 18}px` }}>{r.account_name}</td>
-                      <td className="px-3 py-2 text-right font-mono text-neutral-500">{money(r.opening)}</td>
-                      <td className="px-3 py-2 text-right font-mono">{money(r.period_debit)}</td>
-                      <td className="px-3 py-2 text-right font-mono">{money(r.period_credit)}</td>
-                      <td className="px-3 py-2 text-right font-mono font-semibold">{money(r.closing)}</td>
-                      <td className="px-3 py-2 text-right">
-                        <button className={linkBtn}
+                        </Button>
+                      </Td>
+                      <Td className={cn('px-3 py-2 whitespace-nowrap font-mono text-xs', !r.is_postable && 'font-semibold')}>{r.account_code}</Td>
+                      <Td className={cn('px-3 py-2', !r.is_postable && 'font-semibold')}
+                          style={{ paddingLeft: `${12 + r.level * 18}px` }}><ClampText className="min-w-40">{r.account_name}</ClampText></Td>
+                      <Td align="right" className="font-mono text-fg-muted">{money(r.opening)}</Td>
+                      <Td align="right" className="font-mono">{money(r.period_debit)}</Td>
+                      <Td align="right" className="font-mono">{money(r.period_credit)}</Td>
+                      <Td align="right" className="font-mono font-semibold">{money(r.closing)}</Td>
+                      <Td align="right" pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle', 'group-hover:bg-primary-50')}>
+                        <Button variant="link" size="xs"
                                 onClick={() => setDrill({ accountCode: r.account_code, title: `Vouchers — ${r.account_code} ${r.account_name} · ${period}` })}>
                           Vouchers
-                        </button>
-                      </td>
-                    </tr>
+                        </Button>
+                      </Td>
+                    </Tr>
                     {expanded[r.account_code] && (
                       <DimExpansion accountCode={r.account_code} accountName={r.account_name}
                                     period={period} dims={expanded[r.account_code]}
@@ -166,18 +164,18 @@ export default function AccountBalancePage() {
                     )}
                   </Fragment>
                 ))}
-              </tbody>
-              <tfoot>
-                <tr className="border-t-2 border-neutral-200 bg-neutral-50 font-semibold">
-                  <td className="px-3 py-2" colSpan={4}>Totals</td>
-                  <td className="px-3 py-2 text-right font-mono">{money(data.totals.period_debit)}</td>
-                  <td className="px-3 py-2 text-right font-mono">{money(data.totals.period_credit)}</td>
-                  <td className="px-3 py-2 text-right font-mono">{money(data.totals.closing)}</td>
-                  <td />
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+              </TBody>
+              <TFoot>
+                <Tr className="border-t-2 bg-surface-subtle font-semibold">
+                  <Td colSpan={4}>Totals</Td>
+                  <Td align="right" className="font-mono">{money(data.totals.period_debit)}</Td>
+                  <Td align="right" className="font-mono">{money(data.totals.period_credit)}</Td>
+                  <Td align="right" className="font-mono">{money(data.totals.closing)}</Td>
+                  <Td pin="end" className="bg-surface-subtle" />
+                </Tr>
+              </TFoot>
+            </Table>
+          </TableScroll>
         )}
       </div>
 
@@ -218,40 +216,32 @@ function DimPickerModal({ accountCode, onClose, onApply }: {
   const chosenSupported = chosen.filter((c) => options.some((o) => o.dim_code === c && o.supported))
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
-      <div className="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-base font-semibold text-neutral-800">Expand {accountCode} by…</h2>
-          <button onClick={onClose} className="rounded p-1 text-neutral-400 hover:text-neutral-700">
-            <X className="h-5 w-5" />
-          </button>
+    <ShellModal open onClose={onClose} title={<>Expand {accountCode} by…</>} closeOnEscape={false} size="full" className="max-w-sm"
+      footer={<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="md" onClick={() => onApply(chosenSupported)}
+                disabled={chosenSupported.length === 0}>
+          Expand
+        </Button>
+      </>}>
+      {isLoading ? (
+        <LoadingState className="py-6" />
+      ) : (
+        <div className="space-y-2">
+          {options.map((o) => (
+            <label key={o.dim_code}
+                   className={cn('flex items-center gap-2 text-sm',
+                     o.supported ? 'text-fg-secondary' : 'cursor-not-allowed text-fg-muted')}>
+              <Checkbox disabled={!o.supported}
+                     checked={chosen.includes(o.dim_code)}
+                     onChange={() => flip(o.dim_code)} />
+              {o.label}
+              {!o.supported && <span className="text-2xs">(no data yet)</span>}
+            </label>
+          ))}
         </div>
-        {isLoading ? (
-          <div className="py-6 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-neutral-400" /></div>
-        ) : (
-          <div className="space-y-2">
-            {options.map((o) => (
-              <label key={o.dim_code}
-                     className={cn('flex items-center gap-2 text-sm',
-                       o.supported ? 'text-neutral-700' : 'cursor-not-allowed text-neutral-400')}>
-                <input type="checkbox" disabled={!o.supported}
-                       checked={chosen.includes(o.dim_code)}
-                       onChange={() => flip(o.dim_code)} />
-                {o.label}
-                {!o.supported && <span className="text-[11px]">(no data yet)</span>}
-              </label>
-            ))}
-          </div>
-        )}
-        <div className="mt-4 flex justify-end gap-2 border-t border-neutral-100 pt-3">
-          <button onClick={onClose} className={secondaryBtn}>Cancel</button>
-          <button onClick={() => onApply(chosenSupported)}
-                  disabled={chosenSupported.length === 0} className={primaryBtn}>
-            Expand
-          </button>
-        </div>
-      </div>
-    </div>
+      )}
+    </ShellModal>
   )
 }
 
@@ -268,17 +258,17 @@ function DimExpansion({ accountCode, accountName, period, dims, includeUnposted,
   })
   if (isLoading) {
     return (
-      <tr className="border-t border-neutral-100 bg-neutral-50/60">
-        <td colSpan={8} className="px-3 py-3 text-center"><Loader2 className="mx-auto h-4 w-4 animate-spin text-neutral-400" /></td>
-      </tr>
+      <Tr className="bg-surface-subtle/60">
+        <Td align="center" colSpan={8}><LoadingState className="py-0" /></Td>
+      </Tr>
     )
   }
   const rows = data?.rows ?? []
   if (rows.length === 0) {
     return (
-      <tr className="border-t border-neutral-100 bg-neutral-50/60">
-        <td colSpan={8} className="px-3 py-2 pl-12 text-xs text-neutral-400">No movement this period.</td>
-      </tr>
+      <Tr className="bg-surface-subtle/60">
+        <Td colSpan={8} className="pl-12 text-xs text-fg-muted">No movement this period.</Td>
+      </Tr>
     )
   }
   return (
@@ -289,25 +279,25 @@ function DimExpansion({ accountCode, accountName, period, dims, includeUnposted,
                  : k.id ? '(unknown)' : '(none)').join('  |  ')
         const dv = row.keys.map((k) => `${k.dim_code}:${k.id ?? 'none'}`).join(',')
         return (
-          <tr key={ri} className="border-t border-neutral-100 bg-neutral-50/60 text-xs">
-            <td />
-            <td colSpan={2} className="px-3 py-1.5 pl-8 text-neutral-600">{label}</td>
-            <td className="px-3 py-1.5 text-right font-mono">{money(row.opening)}</td>
-            <td className="px-3 py-1.5 text-right font-mono">{money(row.period_debit)}</td>
-            <td className="px-3 py-1.5 text-right font-mono">{money(row.period_credit)}</td>
-            <td className="px-3 py-1.5 text-right font-mono">
-              {Number(row.closing) === 0 ? <span className="text-neutral-400">Balanced</span> : money(row.closing)}
-            </td>
-            <td className="px-3 py-1.5 text-right">
-              <button className={linkBtn}
+          <Tr key={ri} className="bg-surface-subtle/60 text-xs">
+            <Td />
+            <Td colSpan={2} className="pl-8 text-fg-secondary"><ClampText>{label}</ClampText></Td>
+            <Td align="right" className="font-mono">{money(row.opening)}</Td>
+            <Td align="right" className="font-mono">{money(row.period_debit)}</Td>
+            <Td align="right" className="font-mono">{money(row.period_credit)}</Td>
+            <Td align="right" className="font-mono">
+              {Number(row.closing) === 0 ? <span className="text-fg-muted">Balanced</span> : money(row.closing)}
+            </Td>
+            <Td align="right" pin="end" className="bg-surface-subtle">
+              <Button variant="link" size="xs"
                       onClick={() => onDrill({
                         accountCode, dimsValues: dv,
                         title: `Vouchers — ${accountCode} ${accountName} · ${label} · ${period}`,
                       })}>
                 Vouchers
-              </button>
-            </td>
-          </tr>
+              </Button>
+            </Td>
+          </Tr>
         )
       })}
     </>

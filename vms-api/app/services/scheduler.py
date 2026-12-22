@@ -5,11 +5,18 @@ jobs (`app.services.scheduled_jobs.run_all`) every
 `settings.SCHEDULER_INTERVAL_SECONDS`. No external dependency — the monorepo
 has no scheduler infrastructure and vms-api runs single-worker uvicorn.
 
-Multi-worker / multi-container safety: each tick takes a Postgres
-**session-level advisory lock** (`pg_try_advisory_lock`) before doing any work
-and releases it after. If another worker already holds it, this tick is a
-no-op. So even if the service is scaled to N replicas, only one runs the jobs
-per tick — no double-emails.
+Multi-worker / multi-container safety: a run only happens while it holds a
+Postgres advisory lock. If another run holds it, this tick is skipped with a
+warning. So even if the service is scaled to N replicas, only one runs the jobs
+at a time — no double-emails.
+
+The lock lives on a connection of its own, in a transaction that stays open for
+the whole run (ISS-0372). A session-level lock taken on the working session is
+not safe: the session gives its connection back to the pool at every commit, so
+the unlock can go to another connection, where it does nothing, and the next
+runs are skipped. Here there is no unlock to miss: Postgres releases the lock
+when the transaction ends, also after an error, a cancelled task or a lost
+connection.
 
 A failing tick is logged and swallowed; the loop keeps running so one bad
 tick (e.g. transient DB blip) doesn't kill the scheduler for the process
@@ -19,6 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import asynccontextmanager
 
 from sqlalchemy import text
 
@@ -34,28 +42,33 @@ log = logging.getLogger(__name__)
 _ADVISORY_LOCK_KEY = 0x564D_5343_4845_4400  # "VMSCHED\0"
 
 
+@asynccontextmanager
+async def _run_lock(db):
+    """Yield whether this run got the lock; hold it until the block ends,
+    whatever `db` commits or rolls back meanwhile. Never waits."""
+    async with db.bind.connect() as conn:
+        got = (await conn.execute(
+            text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": _ADVISORY_LOCK_KEY}
+        )).scalar_one()
+        yield bool(got)
+
+
 async def run_locked(db) -> dict | None:
     """Run the jobs once under the advisory lock and commit. Returns the
     summary, or None when another run (a tick on any replica, or a manual
     run) holds the lock. Both the background tick and the admin's
     "run now" go through here, so they can never overlap and double-send."""
-    got = (await db.execute(
-        text("SELECT pg_try_advisory_lock(:k)"), {"k": _ADVISORY_LOCK_KEY}
-    )).scalar_one()
-    if not got:
-        return None
-    try:
-        summary = await scheduled_jobs.run_all(db)
-        await db.commit()
-        return summary
-    except Exception:
-        await db.rollback()
-        raise
-    finally:
-        await db.execute(
-            text("SELECT pg_advisory_unlock(:k)"), {"k": _ADVISORY_LOCK_KEY}
-        )
-        await db.commit()
+    async with _run_lock(db) as got:
+        if not got:
+            log.warning("VMS scheduled jobs skipped: another run is still in progress")
+            return None
+        try:
+            summary = await scheduled_jobs.run_all(db)
+            await db.commit()
+            return summary
+        except BaseException:  # also a cancelled task: undo before the lock goes
+            await db.rollback()
+            raise
 
 
 async def _run_tick() -> None:
@@ -67,9 +80,7 @@ async def _run_tick() -> None:
         except Exception:
             log.exception("Scheduler tick failed")
             return
-        if summary is None:
-            log.debug("Scheduler tick skipped — advisory lock held elsewhere")
-        elif any(summary.values()):
+        if summary is not None and any(summary.values()):
             log.info("Scheduler tick: %s", summary)
 
 

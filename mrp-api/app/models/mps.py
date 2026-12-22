@@ -18,6 +18,7 @@ from sqlalchemy import (
     Boolean, CHAR, Date, DateTime, ForeignKey, Numeric, SmallInteger, String, Text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKey
@@ -138,3 +139,18 @@ class MrpMpsLine(Base, UUIDPrimaryKey, TimestampMixin):
     # single week, so capacity won and this week runs below the floor. The
     # one sanctioned exception to the minimum-lot rule.
     below_min_lot: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+    # ── For the Assistant's ontology (app/ontology/mrp.yaml) ──────────────────
+    # Planned quantity minus the forecast demand snapshot; empty if either is
+    # empty (pre-mrp07 lines have no demand_forecast). Counted by the database,
+    # never by the Assistant's model (PRD draft AST-055). Query-side only.
+    @hybrid_property
+    def plan_vs_forecast_qty(self):
+        if self.qty is None or self.demand_forecast is None:
+            return None
+        return self.qty - self.demand_forecast
+
+    @plan_vs_forecast_qty.inplace.expression
+    @classmethod
+    def _plan_vs_forecast_qty_expression(cls):
+        return cls.qty - cls.demand_forecast

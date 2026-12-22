@@ -7,8 +7,7 @@ import { api } from '@/lib/api'
 import { STATUS } from '@/lib/status'
 import { Pagination } from '@/components/ui/Pagination'
 import { StatusBadge } from '@/components/ui/badge'
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
-import { SortTh, useSort } from '@uniops/shell'
+import { Button, ConfirmDialog, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useSort, Card, ClampText, TableScroll, errorText } from '@uniops/shell'
 
 type TravelSortKey = 'claim_number' | 'employee_name' | 'department_name' | 'travel_destination' | 'submission_date' | 'status'
 
@@ -46,7 +45,6 @@ export default function TravelApplicationsListPage() {
 
   const qc = useQueryClient()
   const [pendingDelete, setPendingDelete] = useState<TravelApp | null>(null)
-  const [deleteError, setDeleteError] = useState('')
 
   const { data, isLoading } = useQuery<TravelAppList>({
     queryKey: ['travel-list', activeStatus, page, pageSize, sort],
@@ -67,7 +65,6 @@ export default function TravelApplicationsListPage() {
       qc.invalidateQueries({ queryKey: ['travel-list'] })
       setPendingDelete(null)
     },
-    onError: (e: unknown) => setDeleteError(e instanceof Error ? e.message : 'Delete failed'),
   })
 
   return (
@@ -75,94 +72,85 @@ export default function TravelApplicationsListPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900 flex items-center gap-2">
+          <h1 className="text-2xl font-semibold text-fg flex items-center gap-2">
             <Plane className="h-6 w-6 text-primary-700" />
             Travel Applications
           </h1>
-          <p className="mt-0.5 text-sm text-neutral-500">Pre-trip travel authorization requests</p>
+          <p className="mt-0.5 text-sm text-fg-muted">Pre-trip travel authorization requests</p>
         </div>
 
-        <button
+        <Button size="md"
           onClick={() => navigate('/travel/new')}
-          className="inline-flex items-center gap-2 rounded-lg bg-primary-700 px-4 py-2 text-sm font-medium text-white hover:bg-primary-800 transition-colors"
+         
         >
           <Plus className="h-4 w-4" />
           New Travel Application
-        </button>
+        </Button>
       </div>
 
       {/* Filter tabs */}
-      <div className="flex gap-1 border-b border-neutral-200">
-        {TABS.map((s) => (
-          <button
-            key={s}
-            onClick={() => { setParams(s === 'all' ? {} : { status: s }); setPage(1) }}
-            className={cn(
-              'px-4 py-2 text-sm font-medium transition-colors border-b-2 -mb-px',
-              activeStatus === s
-                ? 'border-primary-700 text-primary-700'
-                : 'border-transparent text-neutral-500 hover:text-neutral-700',
-            )}
-          >
-            {s === 'all' ? 'All' : s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        items={TABS.map((s) => ({ key: s, label: s === 'all' ? 'All' : s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) }))}
+        value={activeStatus}
+        onChange={(s) => { setParams(s === 'all' ? {} : { status: s }); setPage(1) }}
+      />
 
       {/* Table */}
-      <div className="rounded-xl border border-neutral-200 bg-white overflow-hidden">
+      <Card className="overflow-hidden">
         {isLoading ? (
-          <div className="flex items-center justify-center py-16 text-sm text-neutral-400">Loading…</div>
+          <div className="flex items-center justify-center py-16 text-sm text-fg-muted">Loading…</div>
         ) : !data?.items.length ? (
           <div className="flex flex-col items-center justify-center py-16 text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-neutral-100">
-              <Plane className="h-6 w-6 text-neutral-400" />
+            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-surface-sunken">
+              <Plane className="h-6 w-6 text-fg-muted" />
             </div>
-            <p className="mt-3 font-medium text-neutral-700">No travel applications</p>
-            <p className="mt-1 text-sm text-neutral-400">Click "New Travel Application" to request travel authorization.</p>
+            <p className="mt-3 font-medium text-fg-secondary">No travel applications</p>
+            <p className="mt-1 text-sm text-fg-muted">Click "New Travel Application" to request travel authorization.</p>
           </div>
         ) : (
-          <table className="w-full text-sm">
-            <thead className="border-b border-neutral-100 bg-neutral-50">
-              <tr>
-                <SortTh label="Application #" sortKey="claim_number" sort={sort} onSort={onSort} className="px-4 py-3 text-left font-medium text-neutral-500 text-xs uppercase tracking-wide" />
-                <SortTh label="Applicant" sortKey="employee_name" sort={sort} onSort={onSort} className="px-4 py-3 text-left font-medium text-neutral-500 text-xs uppercase tracking-wide" />
-                <SortTh label="Department" sortKey="department_name" sort={sort} onSort={onSort} className="px-4 py-3 text-left font-medium text-neutral-500 text-xs uppercase tracking-wide" />
-                <SortTh label="Destination" sortKey="travel_destination" sort={sort} onSort={onSort} className="px-4 py-3 text-left font-medium text-neutral-500 text-xs uppercase tracking-wide" />
-                <SortTh label="Date" sortKey="submission_date" sort={sort} onSort={onSort} className="px-4 py-3 text-left font-medium text-neutral-500 text-xs uppercase tracking-wide" />
-                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="px-4 py-3 text-left font-medium text-neutral-500 text-xs uppercase tracking-wide" />
-                <th className="px-4 py-3 text-right font-medium text-neutral-500 text-xs uppercase tracking-wide">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
+          <TableScroll scroll="x" bare>
+          <Table fit>
+            <THead>
+              <Tr>
+                <SortTh label="Application #" sortKey="claim_number" sort={sort} onSort={onSort} className="py-3 text-left font-medium text-fg-muted text-xs" />
+                <SortTh label="Applicant" sortKey="employee_name" sort={sort} onSort={onSort} className="py-3 text-left font-medium text-fg-muted text-xs" />
+                <SortTh label="Department" sortKey="department_name" sort={sort} onSort={onSort} className="py-3 text-left font-medium text-fg-muted text-xs" />
+                <SortTh label="Destination" sortKey="travel_destination" sort={sort} onSort={onSort} className="py-3 text-left font-medium text-fg-muted text-xs" />
+                <SortTh label="Date" sortKey="submission_date" sort={sort} onSort={onSort} className="py-3 text-left font-medium text-fg-muted text-xs" />
+                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="py-3 text-left font-medium text-fg-muted text-xs" />
+                <Th align="right" pin="end">Actions</Th>
+              </Tr>
+            </THead>
+            <TBody>
               {data.items.map((a, i) => (
-                <tr
+                <Tr
                   key={a.id}
-                  className={cn('border-b border-neutral-100 hover:bg-neutral-50 cursor-pointer', i === data.items.length - 1 && 'border-b-0')}
+                  className={cn('border-b border-line-subtle hover:bg-surface-subtle cursor-pointer', i === data.items.length - 1 && 'border-b-0')}
                   onClick={() => navigate(`/travel/${a.id}`)}
                 >
-                  <td className="px-4 py-3 font-mono text-xs text-primary-600 font-medium">{a.claim_number}</td>
-                  <td className="px-4 py-3 text-neutral-700">{a.employee_name}</td>
-                  <td className="px-4 py-3 text-neutral-500">{a.department_name}</td>
-                  <td className="px-4 py-3 text-neutral-700">{a.travel_destination || '—'}</td>
-                  <td className="px-4 py-3 text-neutral-500">{formatDate(a.submission_date)}</td>
-                  <td className="px-4 py-3"><StatusBadge status={a.status} /></td>
-                  <td className="px-4 py-3 text-right">
+                  <Td className="font-mono text-xs text-primary-600 font-medium whitespace-nowrap">{a.claim_number}</Td>
+                  <Td className="text-fg-secondary"><ClampText>{a.employee_name}</ClampText></Td>
+                  <Td className="text-fg-muted"><ClampText>{a.department_name}</ClampText></Td>
+                  <Td className="text-fg-secondary"><ClampText>{a.travel_destination || '—'}</ClampText></Td>
+                  <Td className="text-fg-muted whitespace-nowrap">{formatDate(a.submission_date)}</Td>
+                  <Td><StatusBadge status={a.status} /></Td>
+                  <Td align="right" pin="end">
                     {a.can_delete && (
-                      <button
+                      <Button variant="danger-ghost" size="icon-sm" aria-label="Remove"
                         // The row itself navigates to the detail page.
-                        onClick={(e) => { e.stopPropagation(); setDeleteError(''); setPendingDelete(a) }}
+                        onClick={(e) => { e.stopPropagation(); setPendingDelete(a) }}
                         title="Delete this travel application"
-                        className="rounded-lg p-1.5 text-neutral-400 hover:bg-danger-50 hover:text-danger-600"
+                       
                       >
                         <Trash2 className="h-4 w-4" />
-                      </button>
+                      </Button>
                     )}
-                  </td>
-                </tr>
+                  </Td>
+                </Tr>
               ))}
-            </tbody>
-          </table>
+            </TBody>
+          </Table>
+          </TableScroll>
         )}
         {(data?.total ?? 0) > 0 && (
           <Pagination
@@ -173,16 +161,17 @@ export default function TravelApplicationsListPage() {
             onPageSizeChange={(s) => { setPageSize(s); setPage(1) }}
           />
         )}
-      </div>
+      </Card>
 
       {pendingDelete && (
         <ConfirmDialog
           title={`Delete ${pendingDelete.claim_number}?`}
           message="This travel application and its approval history will be permanently deleted. This cannot be undone."
-          onConfirm={() => del.mutate(pendingDelete.id)}
+          confirmLabel="Delete"
+          onConfirm={() => del.mutateAsync(pendingDelete.id)}
           onClose={() => setPendingDelete(null)}
-          loading={del.isPending}
-          error={deleteError}
+          failureFallback="Delete failed"
+          formatError={(e, fallback) => errorText(e, fallback, (x) => x instanceof Error)}
         />
       )}
     </div>

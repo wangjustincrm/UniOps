@@ -6,6 +6,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import select
 
+from app.core.access_scope import build_scope, is_gr_visible
 from app.core.config import settings
 from app.core.deps import BearerToken, CurrentUserPayload, SessionDep
 from app.crud.gr import _attach_gr_pdf, get_by_id as get_gr
@@ -42,8 +43,20 @@ def _meta(att: GrAttachment) -> AttachmentMeta:
     )
 
 
+async def _gr_in_scope(db, user: dict, gr_id: uuid.UUID):
+    """The GR, when the caller may open it — the row scope GET /gr/{id} applies
+    (is_gr_visible over build_scope). EPMS.md §1.3: outside it is 404, never
+    403, so existence cannot be inferred (ISS-0309). Nobody who can open the GR
+    loses anything. (New GR sends its files inside POST /gr, not here.)"""
+    gr = await get_gr(db, gr_id)
+    if gr is None or not await is_gr_visible(db, gr, await build_scope(db, user)):
+        raise HTTPException(status_code=404, detail="GR not found")
+    return gr
+
+
 @router.get("", response_model=list[AttachmentMeta])
-async def list_attachments(gr_id: uuid.UUID, db: SessionDep, _: CurrentUserPayload):
+async def list_attachments(gr_id: uuid.UUID, db: SessionDep, user: CurrentUserPayload):
+    await _gr_in_scope(db, user, gr_id)
     result = await db.execute(
         select(GrAttachment).where(GrAttachment.gr_id == gr_id).order_by(GrAttachment.created_at)
     )
@@ -55,9 +68,7 @@ async def upload_attachment(
     gr_id: uuid.UUID, file: UploadFile,
     db: SessionDep, user: CurrentUserPayload, token: BearerToken,
 ):
-    gr = await get_gr(db, gr_id)
-    if gr is None:
-        raise HTTPException(status_code=404, detail="GR not found")
+    await _gr_in_scope(db, user, gr_id)
     data = await file.read()
     if len(data) > MAX_FILE_SIZE:
         raise HTTPException(status_code=413, detail="File exceeds 25 MB limit")
@@ -95,9 +106,7 @@ async def regenerate_pdf(
     ``_attach_gr_pdf``, which replaces any existing ``<number>.pdf`` attachment
     so there is exactly one auto-PDF.
     """
-    gr = await get_gr(db, gr_id)
-    if gr is None:
-        raise HTTPException(status_code=404, detail="GR not found")
+    gr = await _gr_in_scope(db, user, gr_id)
     if gr.status not in _PDF_STATUSES:
         raise HTTPException(status_code=409, detail="PDF is only available once the GR has been acknowledged")
 
@@ -122,8 +131,9 @@ async def regenerate_pdf(
 @router.get("/{att_id}/download")
 async def download_attachment(
     gr_id: uuid.UUID, att_id: uuid.UUID,
-    db: SessionDep, _: CurrentUserPayload, token: BearerToken,
+    db: SessionDep, user: CurrentUserPayload, token: BearerToken,
 ):
+    await _gr_in_scope(db, user, gr_id)
     result = await db.execute(
         select(GrAttachment).where(GrAttachment.id == att_id, GrAttachment.gr_id == gr_id)
     )
@@ -143,8 +153,9 @@ async def download_attachment(
 @router.delete("/{att_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_attachment(
     gr_id: uuid.UUID, att_id: uuid.UUID,
-    db: SessionDep, _: CurrentUserPayload, token: BearerToken,
+    db: SessionDep, user: CurrentUserPayload, token: BearerToken,
 ):
+    await _gr_in_scope(db, user, gr_id)
     result = await db.execute(
         select(GrAttachment).where(GrAttachment.id == att_id, GrAttachment.gr_id == gr_id)
     )

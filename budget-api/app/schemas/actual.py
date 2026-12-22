@@ -30,7 +30,8 @@ class AccountSummary(BaseModel):
     committed: Decimal
     actual_spent: Decimal
     available: Decimal
-    utilisation_pct: float
+    # None when the annual budget is 0 (BBVA-002: blank, not 0%).
+    utilisation_pct: float | None
 
 
 class ActualsSummaryResponse(BaseModel):
@@ -58,6 +59,9 @@ class MonthlyActualsSummaryResponse(BaseModel):
     cost_center_id: uuid.UUID | None
     fiscal_year: int
     accounts: list[MonthlyAccountSummary]
+    # BDASH-007 (ISS-0403): False when no current approved plan exists for the
+    # year in this scope, so the dashboard can say so instead of an empty grid.
+    has_approved_plan: bool = True
 
 
 # ── Scope (Budget Dashboard department scoping) ────────────────────────────────

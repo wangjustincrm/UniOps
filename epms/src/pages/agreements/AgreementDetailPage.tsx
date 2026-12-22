@@ -1,17 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useCloseOnEscape } from '@/hooks/useCloseOnEscape'
+import { ApprovalButtonIcon } from '@/components/shared/ApprovalButtonIcon'
+import { useEffect, useRef, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { createPortal } from 'react-dom'
-import {
-  ArrowLeft, CheckCircle2, RotateCcw, XCircle, MessageSquare, X, FileText, AlertTriangle, ExternalLink, Pencil,
-  CreditCard, Upload, Paperclip, Info, Plus,
-} from 'lucide-react'
-import { SortTh, useSortableRows } from '@uniops/shell'
+import { CheckCircle2, ChevronDown, RotateCcw, XCircle, MessageSquare, X, FileText, AlertTriangle, ExternalLink, Upload, Paperclip, Info, Plus, SearchX } from 'lucide-react'
+import { Alert, FileInput, FormField, MenuItem, Modal, SortTh, TBody, THead, Table, Td, Textarea, Tr, useSortableRows, DetailHeader, DetailBackButton, DocAction, errorText } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Badge, StatusBadge } from '@/components/ui/badge'
 import { ApprovalTimeline } from '@/components/pr/ApprovalTimeline'
 import { ScheduleTable } from '@/components/agreements/ScheduleTable'
 import { ReceiptTable } from '@/components/agreements/ReceiptTable'
+import { DepositCard } from '@/components/agreements/DepositPanel'
 import { formatAmount, formatDate, formatDateTime, formatBytes, cn } from '@/lib/utils'
 import type { ApprovalStep, CurrentStep, DocumentStatus } from '@/types'
 import { useAuthStore } from '@/stores/auth.store'
@@ -31,15 +30,18 @@ import type { AgreementStatus, AgreementType } from '@/services/agreement'
 import type { ApiEvent } from '@/services/pr'
 import { historyLine } from '@/lib/approvalHistory'
 import { buildApprovalNodes } from '@/lib/approvalTimeline'
-import type { InvoiceStatus } from '@/services/invoices'
 import { isAgreementAdmissible } from '@/lib/agreements'
-import { canRecallDocument, canWithdrawDocument } from '@/lib/documentActions'
+import { invoiceStatusCfg } from '@/lib/invoiceStatus'
+import { canRecallDocument, canSubmitDocument, canWithdrawDocument } from '@/lib/documentActions'
 import { clearSubmitFailure, peekSubmitFailure } from '@/lib/submitFailure'
+import { useConfirmDialog } from '@uniops/shell'
+import { ATTACHMENT_RULE, uploadProblem } from '@/lib/uploadLimits'
 
 const TYPE_LABELS: Record<AgreementType, string> = {
   house_account: 'House Account',
   recurring: 'Recurring',
   milestone: 'Milestone',
+  deposit: 'OneTime (Deposit)',
 }
 
 // Statuses in which the agreement is still awaiting the current approver's
@@ -59,15 +61,6 @@ const DEFAULT_AGR_WORKFLOW: { id: string; label: string }[] = [
   { id: 'procurement_manager', label: 'Procurement Manager' },
   { id: 'finance_manager', label: 'Finance Manager' },
 ]
-
-const INVOICE_STATUS_CFG: Record<InvoiceStatus, { label: string; variant: 'neutral' | 'warning' | 'info' | 'success' | 'danger' }> = {
-  unmatched: { label: 'Unmatched', variant: 'warning' },
-  matched: { label: 'Matched', variant: 'success' },
-  exception: { label: 'Exception', variant: 'danger' },
-  match_review: { label: 'Pending Review', variant: 'info' },
-  approved: { label: 'Approved', variant: 'success' },
-  paid: { label: 'Paid', variant: 'neutral' },
-}
 
 // Approval-step timeline, adapted from PoDetailPage::buildWorkflowSteps. It
 // draws the workflow's steps and, from the events below, who acted on each.
@@ -115,30 +108,30 @@ function NteBar({ consumedAmount, notToExceed, currency }: { consumedAmount: str
   const overCeiling = ceiling !== null && consumed > ceiling
 
   return (
-    <div className="rounded-lg border border-neutral-200 bg-neutral-50 px-5 py-4 flex flex-col gap-2 max-w-sm">
+    <div className="rounded-lg border border-line bg-surface-subtle px-5 py-4 flex flex-col gap-2 max-w-sm">
       <div className="flex justify-between text-sm">
-        <span className="text-neutral-700">Consumed (pre-tax)</span>
-        <span className={cn('amount font-semibold', overCeiling ? 'text-danger-600' : 'text-neutral-900')}>
+        <span className="text-fg-secondary">Consumed (pre-tax)</span>
+        <span className={cn('amount font-semibold', overCeiling ? 'text-danger-fg' : 'text-fg')}>
           {formatAmount(consumed, currency)}
         </span>
       </div>
       <div className="flex justify-between text-sm">
-        <span className="text-neutral-700">Not to Exceed (pre-tax)</span>
-        <span className="amount text-neutral-900">{ceiling !== null ? formatAmount(ceiling, currency) : 'No ceiling'}</span>
+        <span className="text-fg-secondary">Not to Exceed (pre-tax)</span>
+        <span className="amount text-fg">{ceiling !== null ? formatAmount(ceiling, currency) : 'No ceiling'}</span>
       </div>
       {ceiling !== null && (
-        <div className="h-2 w-full rounded-full bg-neutral-200 mt-1">
+        <div className="h-2 w-full rounded-full bg-surface-strong mt-1">
           <div
             style={{ width: `${pct ?? 0}%` }}
             className={cn(
               'h-full rounded-full transition-all',
-              overCeiling ? 'bg-danger-500' : (pct ?? 0) >= 90 ? 'bg-warning-500' : 'bg-primary-500'
+              overCeiling ? 'bg-danger-solid' : (pct ?? 0) >= 90 ? 'bg-warning-solid' : 'bg-primary-500'
             )}
           />
         </div>
       )}
       {overCeiling && (
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-danger-600 mt-0.5">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-danger-fg mt-0.5">
           <AlertTriangle className="h-3.5 w-3.5" />
           Over ceiling — this is a warning only, no action is blocked.
         </div>
@@ -168,83 +161,68 @@ function ApprovalModal({ action, agreementNumber, onConfirm, onClose, isPending,
     approve: {
       title: 'Approve Agreement',
       label: 'Approve',
-      icon: <CheckCircle2 className="h-5 w-5 text-success-600" />,
-      bgIcon: 'bg-success-50',
-      btn: 'bg-success-600 hover:bg-success-700 text-white',
+      icon: <CheckCircle2 className="h-5 w-5 text-success-fg" />,
+      bgIcon: 'bg-success-soft',
+      variant: 'success' as const,
       commentLabel: 'Comment (optional)',
       placeholder: 'Add an optional comment…',
     },
     return: {
       title: 'Return for Revision',
       label: 'Return',
-      icon: <RotateCcw className="h-5 w-5 text-warning-600" />,
-      bgIcon: 'bg-warning-50',
-      btn: 'bg-warning-500 hover:bg-warning-600 text-white',
+      icon: <RotateCcw className="h-5 w-5 text-warning-fg" />,
+      bgIcon: 'bg-warning-soft',
+      variant: 'warning' as const,
       commentLabel: 'Revision instructions *',
       placeholder: 'Describe what needs to be revised…',
     },
     reject: {
       title: 'Reject Agreement',
       label: 'Reject',
-      icon: <XCircle className="h-5 w-5 text-danger-600" />,
-      bgIcon: 'bg-danger-50',
-      btn: 'bg-danger-600 hover:bg-danger-700 text-white',
+      icon: <XCircle className="h-5 w-5 text-danger-fg" />,
+      bgIcon: 'bg-danger-soft',
+      variant: 'danger' as const,
       commentLabel: 'Reason for rejection *',
       placeholder: 'Explain why this agreement is being rejected…',
     },
   }[action]
 
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 backdrop-blur-sm p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-neutral-100 px-6 py-4">
-          <div className="flex items-center gap-3">
-            <div className={cn('flex h-9 w-9 items-center justify-center rounded-full', config.bgIcon)}>
-              {config.icon}
-            </div>
-            <div>
-              <h2 className="text-sm font-semibold text-neutral-900">{config.title}</h2>
-              <p className="text-xs text-neutral-500">{agreementNumber}</p>
-            </div>
-          </div>
-          <button onClick={onClose} className="rounded-lg p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-600">
-            <X className="h-4 w-4" />
-          </button>
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      busy={isPending}
+      // Closed only by its buttons, as before: Escape must not drop the comment.
+      closeOnEscape={false}
+      size="sm"
+      icon={config.icon}
+      title={config.title}
+      description={agreementNumber}
+      bodyClassName="flex flex-col gap-4"
+      footer={<>
+        <Button variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
+        <Button variant={config.variant} size="sm" disabled={!canSubmit || isPending} onClick={() => onConfirm(comment)}>
+          <ApprovalButtonIcon action={action} />
+          {isPending ? 'Working…' : config.label}
+        </Button>
+      </>}
+    >
+      <FormField label={config.commentLabel} htmlFor="agr-action-comment">
+        <div className="relative">
+          <MessageSquare className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-fg-muted" />
+          <Textarea
+            id="agr-action-comment"
+            rows={3}
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            placeholder={config.placeholder}
+            autoFocus
+            className="resize-none pl-8"
+          />
         </div>
-        <div className="px-6 py-5 flex flex-col gap-4">
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">{config.commentLabel}</label>
-            <div className="relative">
-              <MessageSquare className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-neutral-400" />
-              <textarea
-                rows={3}
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-                placeholder={config.placeholder}
-                autoFocus
-                className="w-full resize-none rounded-lg border border-neutral-300 bg-white pl-8 pr-3 pt-2 pb-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600"
-              />
-            </div>
-          </div>
-          {error && <p className="text-xs text-danger-600">{error}</p>}
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
-            <button
-              disabled={!canSubmit || isPending}
-              onClick={() => onConfirm(comment)}
-              className={cn(
-                'inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed',
-                config.btn
-              )}
-            >
-              {config.icon}
-              {isPending ? 'Working…' : config.label}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>,
-    document.body
+      </FormField>
+      {error && <Alert tone="danger">{error}</Alert>}
+    </Modal>
   )
 }
 
@@ -259,17 +237,40 @@ export default function AgreementDetailPage() {
   const departments = deptData?.items ?? []
   // Submit / Cancel refusals are shown in the banner below, not in a browser
   // pop-up (ISS-0090 follow-up: the draft page's Submit only alerted).
-  const agreementAction = useAgreementAction(id ?? '', { alertOnError: false })
+  const agreementAction = useAgreementAction(id ?? '')
   // The approval dialog and Recall show the server's refusal on the page
   // instead of in an alert().
-  const agreementDecision = useAgreementAction(id ?? '', { alertOnError: false })
-  const agreementRecall = useAgreementAction(id ?? '', { alertOnError: false })
+  const agreementDecision = useAgreementAction(id ?? '')
+  const agreementRecall = useAgreementAction(id ?? '')
   const { user } = useAuthStore()
   const [pendingAction, setPendingAction] = useState<ApprovalAction | null>(null)
+  // Return / Reject sit in a "More" menu as on PR / PO / PA: three buttons in a
+  // row pushed Approve off a 360 px screen (MOB-001, ISS-0387).
+  const [moreOpen, setMoreOpen] = useState(false)
+  useCloseOnEscape(moreOpen, () => setMoreOpen(false))
   // Why New Agreement's Submit for Approval was refused, when it brought the
   // saved draft here instead (ISS-0090).
-  const [createSubmitError] = useState<string | null>(() => peekSubmitFailure(id))
+  const [createSubmitError, setCreateSubmitError] = useState<string | null>(() => peekSubmitFailure(id))
   useEffect(() => { clearSubmitFailure(id) }, [id])
+  // A refusal describes the agreement as it was when it was refused. This
+  // page stays mounted while the user fixes it on Edit (Save & Submit) or
+  // acts on it elsewhere, so once the agreement itself changes — status or
+  // any saved edit — the old red banner no longer applies and is cleared
+  // (ISS-0090 retest: "Add at least one milestone stage…" stayed after a
+  // successful Save & Submit, and after Recall).
+  const changeKey = agreement ? `${agreement.status}|${agreement.updated_at}` : ''
+  const lastChangeKey = useRef(changeKey)
+  const resetAction = agreementAction.reset
+  const resetRecall = agreementRecall.reset
+  useEffect(() => {
+    if (!changeKey) return
+    if (lastChangeKey.current && lastChangeKey.current !== changeKey) {
+      resetAction()
+      resetRecall()
+      setCreateSubmitError(null)
+    }
+    lastChangeKey.current = changeKey
+  }, [changeKey, resetAction, resetRecall])
 
   const { data: invoicesData, isLoading: invoicesLoading } = useInvoices(
     agreement ? { agreement_id: agreement.id } : undefined,
@@ -283,7 +284,7 @@ export default function AgreementDetailPage() {
     vendor_invoice_number: (inv) => inv.vendor_invoice_number,
     total_amount: (inv) => Number(inv.total_amount),
     invoice_date: (inv) => inv.invoice_date,
-    status: (inv) => (INVOICE_STATUS_CFG[inv.status]?.label ?? inv.status),
+    status: (inv) => invoiceStatusCfg(inv.status).label,
     receipt: (inv) => (inv.legacy_settlement ? 'Settled without receipt' : null),
   })
   const legacySettlementCount = invoices.filter((inv) => inv.legacy_settlement).length
@@ -339,8 +340,11 @@ export default function AgreementDetailPage() {
   // window, at least one matched invoice), so the button isn't offered when
   // clicking it would just 422.
   const canCreatePaPerm = user?.role === 'system_admin' || !!perms?.['epms.pa.write']
+  // A deposit agreement takes no invoices — its one PA is the deposit, raised
+  // from the Deposit card below.
+  const isDeposit = agreement?.agreement_type === 'deposit'
   const canCreatePa =
-    canCreatePaPerm && !!agreement && isAgreementAdmissible(agreement) && payableInvoiceCount > 0
+    !isDeposit && canCreatePaPerm && !!agreement && isAgreementAdmissible(agreement) && payableInvoiceCount > 0
   // Gates the pickup-receipt AP Approve/Reject buttons — mirrors the backend's
   // ApDep = require_permission("epms.invoice.match") on POST .../ap-review
   // (epms-api/app/api/v1/agreement_receipts.py), the same permission that gates
@@ -359,7 +363,11 @@ export default function AgreementDetailPage() {
   // both are submit-able AND edit-able. 'returned' must have both, or the
   // Return action is a permanent dead end: the creator can neither fix nor
   // resubmit what came back.
-  const canSubmit = canWrite && !!agreement && ['draft', 'returned'].includes(agreement.status)
+  // Since ISS-0228 only the creator or a System Admin submits (§3.3.3) — not
+  // the Owner or another editor, who may still Edit and save.
+  const canSubmit = canWrite && !!agreement && canSubmitDocument(agreement, user ?? {})
+  const submitLeftToCreator = canWrite && !!agreement
+    && ['draft', 'returned'].includes(agreement.status) && !canSubmit
   // epms-api rejects a submit with no owner (agreements.py::agreement_action):
   // the owner is who gets each period's confirm task, and owner_id is frozen
   // once the agreement leaves EDITABLE_STATUSES, so draft is the last chance to
@@ -435,7 +443,18 @@ export default function AgreementDetailPage() {
 
   const { data: attachmentsData, isLoading: attachmentsLoading } = useAgreementAttachments(agreement?.id ?? '')
   const attachments = attachmentsData ?? []
+  // OneTime (Deposit): the attachments are the deposit's only evidence —
+  // required to submit, and the last one cannot be removed once submitted
+  // (agreements.py / agreement_attachments.py enforce both).
+  const missingDepositAttachment =
+    isDeposit && !attachmentsLoading && attachments.length === 0
+  const lockLastDepositAttachment =
+    isDeposit && !!agreement && !['draft', 'returned', 'cancelled'].includes(agreement.status)
+    && attachments.length === 1
   const uploadAttachment = useUploadAgreementAttachment(agreement?.id ?? '')
+  const confirmDlg = useConfirmDialog()
+  // A picked file the upload rule refuses (ISS-0093), shown under the button.
+  const [attachmentProblem, setAttachmentProblem] = useState<string | null>(null)
   const deleteAttachment = useDeleteAgreementAttachment(agreement?.id ?? '')
 
   const handleConfirm = (action: ApprovalAction, comment: string) => {
@@ -445,14 +464,14 @@ export default function AgreementDetailPage() {
     )
   }
 
-  if (isLoading) return <div className="p-8 text-center text-neutral-400">Loading…</div>
+  if (isLoading) return <div className="p-8 text-center text-fg-muted">Loading…</div>
 
   if (!agreement) {
     return (
       <div className="flex flex-col items-center justify-center py-24 text-center">
-        <div className="text-5xl mb-4">🔍</div>
-        <h2 className="text-xl font-semibold text-neutral-700">Agreement Not Found</h2>
-        <p className="mt-2 text-sm text-neutral-400">The agreement you're looking for doesn't exist.</p>
+        <SearchX aria-hidden className="mb-4 h-10 w-10 stroke-[1.5] text-fg-faint" />
+        <h2 className="text-xl font-semibold text-fg-secondary">Agreement Not Found</h2>
+        <p className="mt-2 text-sm text-fg-muted">The agreement you're looking for doesn't exist.</p>
         <BackLink to="/agreements" className="mt-4">
           <Button variant="secondary">Back to Agreements</Button>
         </BackLink>
@@ -474,126 +493,126 @@ export default function AgreementDetailPage() {
   return (
     <div className={cn('flex flex-col gap-6', canApprove && 'pb-16')}>
       {/* Page header */}
-      <div className="rounded-lg border border-neutral-200 bg-white px-6 py-4">
-        <div className="flex items-center gap-3 mb-3">
+      <DetailHeader
+        back={
           <BackLink to="/agreements">
-            <Button variant="ghost" size="sm">
-              <ArrowLeft className="h-4 w-4" />
-              Back to Agreements
-            </Button>
+            <DetailBackButton>Back to Agreements</DetailBackButton>
           </BackLink>
-        </div>
-        <div className="flex items-start justify-between flex-wrap gap-4">
-          <div>
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-xl font-bold text-neutral-900">{agreement.number}</h1>
-              <StatusBadge status={agreement.status as DocumentStatus} />
-              <Badge variant="neutral">{TYPE_LABELS[agreement.agreement_type]}</Badge>
-              {legacySettlementCount > 0 && (
-                <span title="Invoices settled against this agreement with no receipt evidence — recorded deliberately, with a stated reason, when no receipt exists to reconcile against.">
-                  <Badge variant="warning">{legacySettlementCount} settled without receipt</Badge>
-                </span>
-              )}
-            </div>
-            <p className="mt-1 text-neutral-600">{agreement.title} — {agreement.vendor_name}</p>
-          </div>
-
-          <div className="flex items-center gap-2 flex-wrap">
+        }
+        title={agreement.number}
+        status={
+          <>
+            <StatusBadge status={agreement.status as DocumentStatus} />
+            <Badge variant="neutral">{TYPE_LABELS[agreement.agreement_type]}</Badge>
+            {legacySettlementCount > 0 && (
+              <span title="Invoices settled against this agreement with no receipt evidence — recorded deliberately, with a stated reason, when no receipt exists to reconcile against.">
+                <Badge variant="warning">{legacySettlementCount} settled without receipt</Badge>
+              </span>
+            )}
+          </>
+        }
+        subtitle={<p>{agreement.title} — {agreement.vendor_name}</p>}
+        // Refusals of the header actions (Submit / Cancel / Recall), one per line.
+        error={[
+          agreementRecall.isError
+            ? (agreementRecall.error instanceof Error ? agreementRecall.error.message : 'Could not recall the agreement')
+            : null,
+          agreementAction.isError
+            ? (agreementAction.error instanceof Error ? agreementAction.error.message : 'The agreement action failed')
+            : (createSubmitError && agreement.status === 'draft' ? createSubmitError : null),
+        ].filter(Boolean).join('\n') || null}
+        actions={
+          <>
             {canEdit && (
               <Link to={`/agreements/${agreement.id}/edit`}>
-                <Button variant="secondary" size="sm">
-                  <Pencil className="h-3.5 w-3.5" />
+                <DocAction action="edit">
                   Edit
-                </Button>
+                </DocAction>
               </Link>
             )}
             {canSubmit && (
               <>
-                <Button
-                  variant="secondary"
-                  size="sm"
+                <DocAction
+                  action="submit"
                   onClick={() => { agreementAction.reset(); agreementAction.mutate({ action: 'submit' }) }}
-                  disabled={agreementAction.isPending || missingOwner}
-                  title={missingOwner ? 'Set an Owner on this agreement before submitting it' : undefined}
+                  disabled={agreementAction.isPending || missingOwner || missingDepositAttachment}
+                  title={missingOwner ? 'Set an Owner on this agreement before submitting it'
+                    : missingDepositAttachment ? 'Upload the signed agreement or deposit request under Attachments first'
+                    : undefined}
                 >
                   Submit for Approval
-                </Button>
+                </DocAction>
                 {missingOwner && (
-                  <span className="text-xs text-danger-600">
+                  <span className="text-xs text-danger-fg">
                     Set an Owner (Edit) before submitting — the owner confirms each period.
+                  </span>
+                )}
+                {!missingOwner && missingDepositAttachment && (
+                  <span className="text-xs text-danger-fg">
+                    Upload the signed agreement or deposit request under Attachments before submitting — it is the deposit’s only evidence.
                   </span>
                 )}
               </>
             )}
-            {canRecall && (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  if (confirm(`Recall ${agreement.number}? It will be moved back to Draft; the next submit starts from the first approval step.`)) {
-                    agreementRecall.mutate({ action: 'recall' })
-                  }
-                }}
-                disabled={agreementRecall.isPending}
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Recall
-              </Button>
-            )}
-            {agreementRecall.isError && (
-              <span className="text-xs text-danger-600">
-                {agreementRecall.error instanceof Error ? agreementRecall.error.message : 'Could not recall the agreement'}
+            {submitLeftToCreator && (
+              <span className="self-center text-xs text-fg-muted">
+                Only the person who created this agreement or a System Admin can submit it.
               </span>
             )}
+            {canRecall && (
+              <DocAction
+                action="recall"
+                onClick={() => confirmDlg.ask({
+                  title: 'Recall Agreement',
+                  subtitle: agreement.number,
+                  message: `Recall ${agreement.number}? It will be moved back to Draft; the next submit starts from the first approval step.`,
+                  confirmLabel: 'Recall',
+                  tone: 'primary',
+                  // Closes at once; a refusal shows under the header.
+                  onConfirm: () => agreementRecall.mutate({ action: 'recall' }),
+                })}
+                disabled={agreementRecall.isPending}
+              >
+                Recall
+              </DocAction>
+            )}
             {canCancel && (
-              <Button
-                variant="secondary"
-                size="sm"
+              <DocAction
+                action="cancel"
                 onClick={() => { agreementAction.reset(); agreementAction.mutate({ action: 'cancel' }) }}
                 disabled={agreementAction.isPending}
               >
-                <XCircle className="h-3.5 w-3.5" />
                 Cancel
-              </Button>
+              </DocAction>
             )}
             {canCreatePa && (
               <Link to={`/pa/new?agreement_id=${agreement.id}`}>
-                <Button size="sm">
-                  <CreditCard className="h-3.5 w-3.5" />
+                <DocAction action="create" variant="primary">
                   Create PA
-                </Button>
+                </DocAction>
               </Link>
             )}
             {/* Shown disabled rather than hidden when something is matched but
                 not yet payable — the tooltip is the only place that says what
                 is missing. */}
-            {!canCreatePa && canCreatePaPerm && blockedReason && (
+            {!isDeposit && !canCreatePa && canCreatePaPerm && blockedReason && (
               <span title={blockedReason}>
-                <Button size="sm" disabled>
-                  <CreditCard className="h-3.5 w-3.5" />
+                <DocAction action="create" variant="primary" disabled>
                   Create PA
-                </Button>
+                </DocAction>
               </span>
             )}
-          </div>
-        </div>
-      </div>
-
-      {(agreementAction.isError || (createSubmitError && agreement.status === 'draft')) && (
-        <p role="alert" className="rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm text-danger-700">
-          {agreementAction.isError
-            ? (agreementAction.error instanceof Error ? agreementAction.error.message : 'The agreement action failed')
-            : createSubmitError}
-        </p>
-      )}
+          </>
+        }
+      />
 
       {/* Main content + timeline */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left: details */}
         <div className="lg:col-span-8 flex flex-col gap-6">
-          <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-6 flex flex-col gap-6">
+          <div className="rounded-xl bg-surface shadow-sm p-6 flex flex-col gap-6">
             <section>
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-3">Terms</h2>
+              <h2 className="text-sm font-semibold text-fg-muted mb-3">Terms</h2>
               <dl className="grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2 text-sm">
                 {([
                   ['Vendor', agreement.vendor_name],
@@ -611,40 +630,50 @@ export default function AgreementDetailPage() {
                   ['Created', formatDate(agreement.created_at)],
                 ] as [string, string][]).map(([label, value]) => (
                   <div key={label} className="flex flex-col gap-0.5">
-                    <dt className="text-xs font-medium text-neutral-500">{label}</dt>
-                    <dd className="text-neutral-900">{value}</dd>
+                    <dt className="text-xs font-medium text-fg-muted">{label}</dt>
+                    <dd className="text-fg">{value}</dd>
                   </div>
                 ))}
                 <div className="flex flex-col gap-0.5 sm:col-span-2">
-                  <dt className="text-xs font-medium text-neutral-500">Notes</dt>
-                  <dd className="whitespace-pre-wrap break-words text-neutral-900">{agreement.notes || '—'}</dd>
+                  <dt className="text-xs font-medium text-fg-muted">Notes</dt>
+                  <dd className="whitespace-pre-wrap break-words text-fg">{agreement.notes || '—'}</dd>
                 </div>
               </dl>
             </section>
 
+            {!isDeposit && (
             <section>
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-3">Consumed / Not to Exceed (pre-tax)</h2>
+              <h2 className="text-sm font-semibold text-fg-muted mb-3">Consumed / Not to Exceed (pre-tax)</h2>
               <NteBar consumedAmount={agreement.consumed_amount} notToExceed={agreement.not_to_exceed} currency={agreement.currency} />
             </section>
+            )}
           </div>
+
+          {isDeposit && (
+            <DepositCard
+              agreement={agreement}
+              attachmentCount={attachments.length}
+              canCreatePaPerm={canCreatePaPerm}
+            />
+          )}
 
           {/* Payment schedule — recurring (periods) or milestone (stages).
               house_account has no schedule rows at all (crud/agreement_schedule.py
               ensure_period_rows only fires for recurring_type; milestone rows are
               never generated for house_account either), so nothing renders here. */}
           {agreement.agreement_type === 'recurring' && (
-            <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-6">
+            <div className="rounded-xl bg-surface shadow-sm p-6">
               <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-                <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">
-                  Payment Schedule <span className="normal-case font-normal text-neutral-400">({periodRows.length})</span>
+                <h2 className="text-sm font-semibold text-fg-muted">
+                  Payment Schedule <span className="normal-case font-normal text-fg-muted">({periodRows.length})</span>
                 </h2>
                 <div className="flex items-center gap-2 text-xs">
-                  <span className="text-neutral-500">{periodReceived} of {periodRows.length} periods received</span>
+                  <span className="text-fg-muted">{periodReceived} of {periodRows.length} periods received</span>
                   {periodOverdue > 0 && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-danger-50 border border-danger-200 px-2 py-0.5 font-semibold text-danger-700">
+                    <Badge variant="danger">
                       <AlertTriangle className="h-3 w-3" />
                       {periodOverdue} overdue
-                    </span>
+                    </Badge>
                   )}
                 </div>
               </div>
@@ -661,12 +690,12 @@ export default function AgreementDetailPage() {
           )}
 
           {agreement.agreement_type === 'milestone' && (
-            <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-6">
+            <div className="rounded-xl bg-surface shadow-sm p-6">
               <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-                <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">
-                  Payment Schedule <span className="normal-case font-normal text-neutral-400">({milestoneRows.length})</span>
+                <h2 className="text-sm font-semibold text-fg-muted">
+                  Payment Schedule <span className="normal-case font-normal text-fg-muted">({milestoneRows.length})</span>
                 </h2>
-                <div className="text-xs text-neutral-500">
+                <div className="text-xs text-fg-muted">
                   {milestoneInvoiced} of {milestoneRows.length} stages invoiced — {formatAmount(milestoneAmountSum, agreement.currency)}
                   {agreement.not_to_exceed !== null && <> of {formatAmount(Number(agreement.not_to_exceed), agreement.currency)} NTE</>}
                 </div>
@@ -700,11 +729,11 @@ export default function AgreementDetailPage() {
               Task 10: display-only here, mirroring how a PO shows its GRs but
               creating one is a separate page — recording now happens on the
               standalone /receipts/new page (linked below), not inline. */}
-          {(receipts.length > 0 || (canRecordReceipt && isAgreementAdmissible(agreement))) && (
-            <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-6 flex flex-col gap-5">
+          {!isDeposit && (receipts.length > 0 || (canRecordReceipt && isAgreementAdmissible(agreement))) && (
+            <div className="rounded-xl bg-surface shadow-sm p-6 flex flex-col gap-5">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">
-                  Agreement Receipts <span className="normal-case font-normal text-neutral-400">({receipts.length})</span>
+                <h2 className="text-sm font-semibold text-fg-muted">
+                  Agreement Receipts <span className="normal-case font-normal text-fg-muted">({receipts.length})</span>
                 </h2>
                 {/* Same admissibility gate the old inline form used (isAgreementAdmissible,
                     defined above) — status alone (agreement_type check above) isn't enough:
@@ -732,14 +761,15 @@ export default function AgreementDetailPage() {
             </div>
           )}
 
-          {/* Invoices matched to this agreement */}
-          <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-6">
+          {/* Invoices matched to this agreement — none on a deposit agreement */}
+          {!isDeposit && (
+          <div className="rounded-xl bg-surface shadow-sm p-6">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">
-                Matched Invoices <span className="normal-case font-normal text-neutral-400">({invoices.length})</span>
+              <h2 className="text-sm font-semibold text-fg-muted">
+                Matched Invoices <span className="normal-case font-normal text-fg-muted">({invoices.length})</span>
               </h2>
               {legacySettlementCount > 0 && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-warning-50 border border-warning-200 px-2.5 py-1 text-xs font-semibold text-warning-700">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-warning-soft border border-warning-line px-2.5 py-1 text-xs font-semibold text-warning-fg">
                   <AlertTriangle className="h-3.5 w-3.5" />
                   {legacySettlementCount} settled without receipt
                 </span>
@@ -747,68 +777,69 @@ export default function AgreementDetailPage() {
             </div>
 
             {invoicesLoading ? (
-              <div className="py-8 text-center text-sm text-neutral-400">Loading…</div>
+              <div className="py-8 text-center text-sm text-fg-muted">Loading…</div>
             ) : invoices.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 text-center">
-                <FileText className="h-8 w-8 text-neutral-300 mb-2" />
-                <p className="text-sm text-neutral-400">No invoices matched to this agreement yet.</p>
+                <FileText className="h-8 w-8 text-fg-faint mb-2" />
+                <p className="text-sm text-fg-muted">No invoices matched to this agreement yet.</p>
               </div>
             ) : (
-              <div className="rounded-lg border border-neutral-200 overflow-hidden">
+              <div className="rounded-lg border border-line overflow-hidden">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b border-neutral-200 bg-neutral-50">
-                        <SortTh label="Invoice" sortKey="internal_ref" sort={invSort} onSort={onInvSort} className="px-4 py-2.5 text-left text-xs font-semibold text-neutral-500" />
-                        <SortTh label="Vendor Invoice #" sortKey="vendor_invoice_number" sort={invSort} onSort={onInvSort} className="px-4 py-2.5 text-left text-xs font-semibold text-neutral-500" />
+                  <Table density="compact">
+                    <THead>
+                      <Tr>
+                        <SortTh label="Invoice" sortKey="internal_ref" sort={invSort} onSort={onInvSort} className="px-4 py-2.5 text-left text-xs font-semibold text-fg-muted" />
+                        <SortTh label="Vendor Invoice #" sortKey="vendor_invoice_number" sort={invSort} onSort={onInvSort} className="px-4 py-2.5 text-left text-xs font-semibold text-fg-muted" />
                         <SortTh label="Amount" sortKey="total_amount" sort={invSort} onSort={onInvSort} align="right"
-                          className="px-4 py-2.5 text-right text-xs font-semibold text-neutral-500" />
-                        <SortTh label="Date" sortKey="invoice_date" sort={invSort} onSort={onInvSort} className="px-4 py-2.5 text-left text-xs font-semibold text-neutral-500" />
-                        <SortTh label="Status" sortKey="status" sort={invSort} onSort={onInvSort} className="px-4 py-2.5 text-left text-xs font-semibold text-neutral-500" />
-                        <SortTh label="Receipt" sortKey="receipt" sort={invSort} onSort={onInvSort} className="px-4 py-2.5 text-left text-xs font-semibold text-neutral-500" />
-                      </tr>
-                    </thead>
-                    <tbody>
+                          className="px-4 py-2.5 text-right text-xs font-semibold text-fg-muted" />
+                        <SortTh label="Date" sortKey="invoice_date" sort={invSort} onSort={onInvSort} className="px-4 py-2.5 text-left text-xs font-semibold text-fg-muted" />
+                        <SortTh label="Status" sortKey="status" sort={invSort} onSort={onInvSort} className="px-4 py-2.5 text-left text-xs font-semibold text-fg-muted" />
+                        <SortTh label="Receipt" sortKey="receipt" sort={invSort} onSort={onInvSort} className="px-4 py-2.5 text-left text-xs font-semibold text-fg-muted" />
+                      </Tr>
+                    </THead>
+                    <TBody>
                       {sortedInvoices.map((inv) => {
-                        const invStatusCfg = INVOICE_STATUS_CFG[inv.status] ?? { label: inv.status, variant: 'neutral' as const }
+                        const invStatusCfg = invoiceStatusCfg(inv.status)
                         return (
-                          <tr key={inv.id} className="border-b border-neutral-100 last:border-0 bg-white hover:bg-primary-50/60 transition-colors">
-                            <td className="px-4 py-2.5">
+                          <Tr key={inv.id} className="bg-surface hover:bg-primary-50/60 transition-colors">
+                            <Td>
                               <Link to={`/invoices/${inv.id}`} className="inline-flex items-center gap-1 font-mono text-xs font-medium text-primary-700 hover:text-primary-900">
                                 {inv.internal_ref}
                                 <ExternalLink className="h-3 w-3" />
                               </Link>
-                            </td>
-                            <td className="px-4 py-2.5 text-neutral-600">{inv.vendor_invoice_number}</td>
-                            <td className="px-4 py-2.5 text-right amount font-medium text-neutral-900">{formatAmount(inv.total_amount, inv.currency)}</td>
-                            <td className="px-4 py-2.5 text-xs text-neutral-500">{formatDate(inv.invoice_date)}</td>
-                            <td className="px-4 py-2.5">
+                            </Td>
+                            <Td className="text-fg-secondary">{inv.vendor_invoice_number}</Td>
+                            <Td align="right" className="amount font-medium text-fg">{formatAmount(inv.total_amount, inv.currency)}</Td>
+                            <Td className="text-xs text-fg-muted">{formatDate(inv.invoice_date)}</Td>
+                            <Td>
                               <Badge variant={invStatusCfg.variant}>{invStatusCfg.label}</Badge>
-                            </td>
-                            <td className="px-4 py-2.5">
+                            </Td>
+                            <Td>
                               {inv.legacy_settlement ? (
                                 <span title={inv.legacy_settlement_reason ?? undefined}>
                                   <Badge variant="warning">Settled without receipt</Badge>
                                 </span>
                               ) : (
-                                <span className="text-neutral-300">—</span>
+                                <span className="text-fg-faint">—</span>
                               )}
-                            </td>
-                          </tr>
+                            </Td>
+                          </Tr>
                         )
                       })}
-                    </tbody>
-                  </table>
+                    </TBody>
+                  </Table>
                 </div>
               </div>
             )}
           </div>
+          )}
 
           {/* Attachments */}
-          <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-6">
+          <div className="rounded-xl bg-surface shadow-sm p-6">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">
-                Attachments <span className="normal-case font-normal text-neutral-400">({attachments.length})</span>
+              <h2 className="text-sm font-semibold text-fg-muted">
+                Attachments <span className="normal-case font-normal text-fg-muted">({attachments.length})</span>
               </h2>
               {canWrite && (
                 <label
@@ -820,50 +851,82 @@ export default function AgreementDetailPage() {
                 >
                   <Upload className="h-3.5 w-3.5" />
                   {uploadAttachment.isPending ? 'Uploading…' : 'Upload'}
-                  <input
+                  <FileInput
                     id="agreement-attachment-upload"
-                    type="file"
+                   
+                    accept={ATTACHMENT_RULE.accept}
                     className="sr-only"
                     disabled={uploadAttachment.isPending}
                     onChange={(e) => {
                       const file = e.target.files?.[0]
-                      if (file) uploadAttachment.mutate(file)
                       e.target.value = ''
+                      if (!file) return
+                      // Same rule as the other upload areas (ISS-0093).
+                      const problem = uploadProblem(file, ATTACHMENT_RULE)
+                      setAttachmentProblem(problem)
+                      deleteAttachment.reset()
+                      if (!problem) uploadAttachment.mutate(file)
                     }}
                   />
                 </label>
               )}
             </div>
+            {canWrite && <p className="-mt-2 mb-3 text-xs text-fg-muted">{ATTACHMENT_RULE.hint}</p>}
+            {attachmentProblem && <p role="alert" className="mb-3 text-xs text-danger-fg">{attachmentProblem}</p>}
+            {(uploadAttachment.isError || deleteAttachment.isError) && (
+              <p role="alert" className="mb-3 text-xs text-danger-fg">
+                {uploadAttachment.isError
+                  ? errorText(uploadAttachment.error, 'Failed to upload attachment', (e) => e instanceof Error)
+                  : errorText(deleteAttachment.error, 'Failed to delete attachment', (e) => e instanceof Error)}
+              </p>
+            )}
             {attachmentsLoading ? (
-              <div className="py-8 text-center text-sm text-neutral-400">Loading…</div>
+              <div className="py-8 text-center text-sm text-fg-muted">Loading…</div>
             ) : attachments.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 text-center">
-                <Paperclip className="h-8 w-8 text-neutral-300 mb-3" />
-                <p className="text-sm text-neutral-400">No attachments uploaded</p>
+                <Paperclip className="h-8 w-8 text-fg-faint mb-3" />
+                <p className="text-sm text-fg-muted">No attachments uploaded</p>
               </div>
             ) : (
               <div className="flex flex-col gap-2">
                 {attachments.map((att) => (
-                  <div key={att.id} className="flex items-center gap-3 rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3">
-                    <Paperclip className="h-4 w-4 shrink-0 text-neutral-400" />
-                    <span className="flex-1 truncate text-sm text-neutral-700">{att.filename}</span>
-                    <span className="text-xs text-neutral-400">{formatBytes(att.file_size)}</span>
-                    <button
+                  <div key={att.id} className="flex items-center gap-3 rounded-lg border border-line bg-surface-subtle px-4 py-3">
+                    <Paperclip className="h-4 w-4 shrink-0 text-fg-muted" />
+                    <span className="flex-1 truncate text-sm text-fg-secondary">{att.filename}</span>
+                    <span className="text-xs text-fg-muted">{formatBytes(att.file_size)}</span>
+                    <Button variant="link"
                       type="button"
                       onClick={() => agreementAttachmentService.download(agreement.id, att.id, att.filename)}
-                      className="text-xs text-primary-600 hover:underline"
+                      className="text-xs"
                     >
                       Download
-                    </button>
-                    {canWrite && (
-                      <button
+                    </Button>
+                    {canWrite && !lockLastDepositAttachment && (
+                      <Button variant="danger-ghost" size="icon-xs" aria-label="Remove"
                         type="button"
-                        onClick={() => deleteAttachment.mutate(att.id)}
+                        // A deposit agreement's attachments are the deposit's
+                        // only evidence (AGR-090): Remove asks first there
+                        // (ISS-0276). Other types delete at once, as every
+                        // other EPMS attachment list does. A refusal shows
+                        // under the Attachments heading, as before.
+                        onClick={() => {
+                          const remove = () => { uploadAttachment.reset(); deleteAttachment.mutate(att.id) }
+                          if (!isDeposit) { remove(); return }
+                          confirmDlg.ask({
+                            title: 'Remove Attachment',
+                            subtitle: agreement.number,
+                            message: `Remove ${att.filename}? The file is deleted and cannot be restored. `
+                              + 'It is part of the deposit’s evidence — the removal is recorded in Audit History.',
+                            confirmLabel: 'Remove',
+                            tone: 'danger',
+                            onConfirm: remove,
+                          })
+                        }}
                         disabled={deleteAttachment.isPending}
-                        className="text-neutral-300 hover:text-danger-500 disabled:opacity-40"
+                       
                       >
                         <X className="h-3.5 w-3.5" />
-                      </button>
+                      </Button>
                     )}
                   </div>
                 ))}
@@ -879,35 +942,35 @@ export default function AgreementDetailPage() {
               not just the date (PO's History tab shows the date alone) — submit
               and cancel are routinely seconds apart, and a date alone puts them
               on the same line with no order. */}
-          <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-6">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-4">Audit History</h2>
+          <div className="rounded-xl bg-surface shadow-sm p-6">
+            <h2 className="text-sm font-semibold text-fg-muted mb-4">Audit History</h2>
             {events && events.length > 0 ? (
               <ul className="flex flex-col gap-3">
                 {events.map((e) => {
                   const line = historyLine(e, workflowNodes)
                   return (
                     <li key={e.id} className="flex gap-3 text-sm">
-                      <span className="text-xs text-neutral-400 whitespace-nowrap pt-0.5">{formatDateTime(e.created_at)}</span>
+                      <span className="text-xs text-fg-muted whitespace-nowrap pt-0.5">{formatDateTime(e.created_at)}</span>
                       <div>
-                        <span className="font-medium text-neutral-800 capitalize">{line.action}</span>
-                        <span className="text-neutral-500 ml-1">{line.role}</span>
-                        {line.actorName && <span className="text-neutral-400 ml-1">— {line.actorName}</span>}
-                        {line.note && <p className="text-neutral-400 text-xs mt-0.5 italic">{line.note}</p>}
+                        <span className="font-medium text-fg capitalize">{line.action}</span>
+                        <span className="text-fg-muted ml-1">{line.role}</span>
+                        {line.actorName && <span className="text-fg-muted ml-1">— {line.actorName}</span>}
+                        {line.note && <p className="text-fg-muted text-xs mt-0.5 italic">{line.note}</p>}
                       </div>
                     </li>
                   )
                 })}
               </ul>
             ) : (
-              <div className="text-sm text-neutral-400 text-center py-8">No history yet</div>
+              <div className="text-sm text-fg-muted text-center py-8">No history yet</div>
             )}
           </div>
         </div>
 
         {/* Right: approval timeline */}
         <div className="lg:col-span-4">
-          <div className="rounded-xl bg-white shadow-[0_1px_3px_rgba(10,124,124,0.08)] p-5 sticky top-6">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500 mb-4">Approval Timeline</h2>
+          <div className="rounded-xl bg-surface shadow-sm p-5 sticky top-6">
+            <h2 className="text-sm font-semibold text-fg-muted mb-4">Approval Timeline</h2>
             <ApprovalTimeline steps={approvalSteps} />
 
             {/* Document Chain */}
@@ -918,31 +981,37 @@ export default function AgreementDetailPage() {
 
       {/* Fixed bottom approver action bar */}
       {canApprove && (
-        <div className="fixed bottom-0 left-60 right-0 z-10 bg-white border-t border-neutral-200 px-6 py-3 flex items-center justify-between shadow-[0_-1px_8px_rgba(0,0,0,0.06)] max-md:left-0">
-          <p className="text-sm text-neutral-500">
-            Reviewing <span className="font-medium text-neutral-900">{agreement.number}</span>
+        <div className="fixed bottom-0 left-60 right-0 z-10 bg-surface border-t border-line px-6 py-3 flex items-center justify-between shadow-up max-md:left-0">
+          <p className="min-w-0 truncate text-sm text-fg-muted">
+            Reviewing <span className="font-medium text-fg">{agreement.number}</span>
           </p>
-          <div className="flex items-center gap-2">
-            <Button variant="secondary" size="sm" onClick={() => setPendingAction('return')} className="gap-1.5">
-              <RotateCcw className="h-3.5 w-3.5" /> Return for Revision
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setPendingAction('reject')}
-              className="gap-1.5 border-danger-200 text-danger-600 hover:bg-danger-50"
-            >
-              <XCircle className="h-3.5 w-3.5" /> Reject
-            </Button>
-            <button
+          <div className="flex shrink-0 items-center gap-2">
+            <div className="relative">
+              <Button variant="secondary" size="sm" onClick={() => setMoreOpen((v) => !v)} className="gap-1">
+                More <ChevronDown className="h-3.5 w-3.5" />
+              </Button>
+              {moreOpen && (
+                <div className="absolute right-0 bottom-full mb-1 w-44 rounded-lg border border-line bg-surface py-1 shadow-lg z-20">
+                  <MenuItem tone="warning" onClick={() => { setPendingAction('return'); setMoreOpen(false) }}>
+                    <RotateCcw className="h-4 w-4" /> Return for Revision
+                  </MenuItem>
+                  <MenuItem tone="danger" onClick={() => { setPendingAction('reject'); setMoreOpen(false) }}>
+                    <XCircle className="h-4 w-4" /> Reject
+                  </MenuItem>
+                </div>
+              )}
+            </div>
+            <Button variant="success"
               onClick={() => setPendingAction('approve')}
-              className="inline-flex items-center gap-2 h-9 px-5 rounded-lg bg-success-600 text-white text-sm font-semibold hover:bg-success-700 transition-colors"
+             
             >
               <CheckCircle2 className="h-4 w-4" /> Approve
-            </button>
+            </Button>
           </div>
         </div>
       )}
+
+      {confirmDlg.dialog}
 
       {/* Approval modal */}
       {pendingAction && (

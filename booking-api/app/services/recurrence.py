@@ -3,6 +3,7 @@
 Produces:
   SeriesSpec      — Pydantic model describing a recurrence rule.
   expand_series   — Expand a series into (starts_at, ends_at) occurrence tuples.
+  keep_end_after_start — Repair a local window a clock change made empty.
   build_rrule_string — Build an iCal-compatible RRULE string for storage.
 
 Consumed by:
@@ -12,7 +13,7 @@ Consumed by:
 """
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 from zoneinfo import ZoneInfo
 
@@ -57,6 +58,23 @@ class SeriesSpec(BaseModel):
 # expand_series
 # ─────────────────────────────────────────────────────────────────────────────
 
+def keep_end_after_start(
+    start: datetime, end: datetime, duration: timedelta,
+) -> tuple[datetime, datetime]:
+    """Return (start, end) unless the end is not after the start, as real time.
+
+    That only happens on the day the clocks change, around the change itself:
+    02:30-03:30 on the March Sunday starts and ends at the same instant, because
+    02:30 does not exist and is read as 03:30. The meeting then keeps its
+    ``duration``. Compared in UTC: two datetimes of the same ZoneInfo compare by
+    what the clock shows, not by the instant.
+    """
+    start_utc = start.astimezone(timezone.utc)
+    if end.astimezone(timezone.utc) > start_utc:
+        return start, end
+    return start, (start_utc + duration).astimezone(start.tzinfo)
+
+
 def expand_series(
     starts_at: datetime,
     ends_at: datetime,
@@ -71,6 +89,11 @@ def expand_series(
     - First occurrence = given starts_at / ends_at (preserved as-is).
     - ``weekly`` recurs on the same weekday as starts_at, every ``interval`` weeks.
     - ``daily`` recurs every ``interval`` days.
+    - Every occurrence keeps the first one's local start and end time in ``tz``,
+      also when the clocks change in between (ISS-0373). A local time skipped by
+      the change is read with the offset before it (02:30 becomes 03:30), one
+      that occurs twice is the first of the two: the zoneinfo default, and what
+      RFC 5545 prescribes for the invitation's RRULE.
     - ``until`` is inclusive (local date in ``tz``): include occurrence if its
       local date <= until.
     - Occurrences beyond now + advance_days are silently dropped AFTER the
@@ -83,7 +106,7 @@ def expand_series(
         ends_at:      First occurrence end (timezone-aware).
         spec:         SeriesSpec describing freq/interval/count/until.
         advance_days: Maximum days into the future; occurrences beyond are dropped.
-        tz:           Display timezone (used for date comparisons against until).
+        tz:           Company time zone: the local times and dates are in it.
 
     Returns:
         Tuple of (occurrences, truncated) where:
@@ -91,33 +114,41 @@ def expand_series(
         - truncated: True when the advance-window cap dropped at least one
           occurrence (i.e. the series was shortened relative to count/until).
     """
-    duration = ends_at - starts_at
+    duration = ends_at.astimezone(timezone.utc) - starts_at.astimezone(timezone.utc)
+    local_start = starts_at.astimezone(tz)
+    local_end = ends_at.astimezone(tz)
     now = datetime.now(tz)
     cutoff = now + timedelta(days=advance_days)
 
-    step = (
-        timedelta(weeks=spec.interval)
-        if spec.freq == "weekly"
-        else timedelta(days=spec.interval)
-    )
+    step_days = spec.interval * (7 if spec.freq == "weekly" else 1)
 
     # First pass: generate all candidate occurrences (ignoring advance-window).
     # This is used to enforce the >60 guard BEFORE any advance-window trimming.
     candidates: list[tuple[datetime, datetime]] = []
-    current_start = starts_at
 
     while True:
+        # Days are added to the local time, not to the UTC instant: the local
+        # day of a clock change is 23 or 25 hours long.
+        offset = timedelta(days=len(candidates) * step_days)
+
         # until: check local date (inclusive)
-        if spec.until is not None:
-            local_date = current_start.astimezone(tz).date()
-            if local_date > spec.until:
-                break
+        if spec.until is not None and (local_start + offset).date() > spec.until:
+            break
 
         # count: check iteration limit
         if spec.count is not None and len(candidates) >= spec.count:
             break
 
-        candidates.append((current_start, current_start + duration))
+        if not candidates:
+            candidates.append((starts_at, ends_at))
+        else:
+            occ_start, occ_end = keep_end_after_start(
+                local_start + offset, local_end + offset, duration,
+            )
+            # Back to the zone the request came in, as the first occurrence.
+            candidates.append((
+                occ_start.astimezone(starts_at.tzinfo), occ_end.astimezone(starts_at.tzinfo),
+            ))
 
         # Guard: >60 candidates → raise
         if len(candidates) > 60:
@@ -125,8 +156,6 @@ def expand_series(
                 "Recurring series would generate more than 60 occurrences. "
                 "Reduce count or shorten the until date."
             )
-
-        current_start = current_start + step
 
     # Second pass: apply advance-window cap (silently drop beyond now+advance_days).
     # truncated=True signals to the caller that the series was shortened; the

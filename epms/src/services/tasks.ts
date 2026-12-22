@@ -40,10 +40,14 @@ export interface ApiTask {
   document_id: string
   document_number: string
   assigned_role: string
+  // Set when the step went to one person; null = a role pool.
+  assigned_user_id?: string | null
   title: string
   description?: string
   due_date?: string
   amount?: number
+  // The document's currency (ISS-0315); null for non-EPMS documents = CAD.
+  currency?: string | null
   vendor?: string
   is_completed: boolean
   created_at: string

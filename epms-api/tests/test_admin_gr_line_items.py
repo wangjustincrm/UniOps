@@ -238,3 +238,47 @@ async def test_lines_on_an_uncounted_gr_do_not_count_toward_the_po(test_engine):
     assert pol[s["pol_a"]].received_qty == Decimal("0")
     assert pol[s["pol_b"]].received_qty == Decimal("0")
     assert inv.gr_value == Decimal("60.00")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field,value,named", [
+    ("qty_received", "-2", "Qty Received"),
+    ("qty_received", "-0.5", "Qty Received"),
+    ("qty_received", "NaN", "Qty Received"),
+    ("actual_qty", "-1", "Actual Qty"),
+    ("qty_ordered", "-10", "Qty Ordered"),
+])
+async def test_negative_gr_quantities_are_refused_with_a_message(test_engine, field, value, named):
+    """GR-L-001 (ISS-0381): Qty Received must be 0 or more — the rule POST /gr
+    applies (schemas/gr.py GrLineItemIn) holds in Data Maintenance too."""
+    from app.admin import service
+
+    f = _factory(test_engine)
+    s = await _seed(f)
+    bad = {**_line(s["grl_b"], "b", "4"), field: value}
+    async with f() as db:
+        with pytest.raises(ValueError, match=rf"Line 2 \(b\): {named} must be 0 or more"):
+            await service.edit_record(db, "gr", s["gr_id"], {"line_items": [
+                _line(s["grl_a"], "a", "10"), bad,
+            ]}, actor_id=s["uid"], actor_email="admin@x.com")
+        await db.rollback()
+    _, pol, grl, inv = await _state(f, s)
+    assert grl[s["grl_b"]].qty_received == Decimal("4")
+    assert pol[s["pol_b"]].received_qty == Decimal("4") and inv.gr_value == Decimal("140")
+
+
+@pytest.mark.asyncio
+async def test_zero_received_and_a_discount_price_stay_allowed(test_engine):
+    """GR-L-001: 0 is a valid Qty Received and a unit price may be negative."""
+    from app.admin import service
+
+    f = _factory(test_engine)
+    s = await _seed(f)
+    async with f() as db:
+        await service.edit_record(db, "gr", s["gr_id"], {"line_items": [
+            _line(s["grl_a"], "a", "10", unit_price="-1"), _line(s["grl_b"], "b", "0"),
+        ]}, actor_id=s["uid"], actor_email="admin@x.com")
+        await db.commit()
+    _, _, grl, _ = await _state(f, s)
+    assert grl[s["grl_b"]].qty_received == Decimal("0")
+    assert grl[s["grl_a"]].line_total == Decimal("-10.00")

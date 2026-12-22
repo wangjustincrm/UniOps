@@ -7,9 +7,10 @@
  */
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertCircle, Loader2, Percent, Plus, Trash2 } from 'lucide-react'
+import { AlertCircle, Percent, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn, formatAmount } from '@/lib/utils'
+import { Checkbox, Input, Select, Card, LoadingState } from '@uniops/shell'
 import {
   getTaxCodes, getTaxLines, saveTaxLines, type TaxLine,
 } from '@/services/invoiceTax'
@@ -99,12 +100,12 @@ export function InvoiceTaxSection({ invoiceId, currency, pretaxAmount, headerTax
   const canSave = dirty && rows.every((r) => r.tax_code && Number(r.tax_amount) >= 0)
 
   return (
-    <div className="rounded-lg border border-neutral-200 bg-white">
-      <div className="flex items-center justify-between border-b border-neutral-100 px-4 py-2.5">
-        <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+    <Card inset>
+      <div className="flex items-center justify-between border-b border-line-subtle px-4 py-2.5">
+        <h3 className="flex items-center gap-2 text-xs font-semibold text-fg-muted">
           <Percent className="h-3.5 w-3.5" />
           Tax Lines
-          <span className="normal-case font-normal text-neutral-300">
+          <span className="normal-case font-normal text-fg-faint">
             (split the pre-tax amount by tax code — tax is computed per line; header tax updates on save)
           </span>
         </h3>
@@ -117,27 +118,29 @@ export function InvoiceTaxSection({ invoiceId, currency, pretaxAmount, headerTax
 
       <div className="p-4">
         {isLoading ? (
-          <div className="flex justify-center py-4 text-neutral-300">
-            <Loader2 className="h-5 w-5 animate-spin" />
-          </div>
+          <LoadingState className="py-4" />
         ) : rows.length === 0 ? (
-          <p className="text-sm text-neutral-400">
+          <p className="text-sm text-fg-muted">
             No tax split yet — the header tax of {formatAmount(headerTax, currency)} will show
             as uncoded on the ITC return exception list.
             {editable && ' Click "Add Line" to allocate the pre-tax amount across tax codes.'}
           </p>
         ) : (
           <div className="flex flex-col gap-2">
-            <div className="flex items-center gap-2 text-xs uppercase tracking-wide text-neutral-400">
+            {/* Column labels line up with the inputs only on the one-row (sm+)
+                layout; below that each input carries its own label (MOB-001,
+                ISS-0178: the row was ~640 px wide and pushed a 360 px page sideways). */}
+            <div className="hidden sm:flex items-center gap-2 text-xs text-fg-muted">
               <span className="w-64">Tax code</span>
               <span className="w-32 text-right">Taxable base</span>
               <span className="w-28 text-right">Tax</span>
             </div>
             {rows.map((row, i) => (
-              <div key={row.id ?? `new-${i}`} className="flex items-center gap-2 text-sm">
-                <select value={row.tax_code} disabled={!editable}
+              <div key={row.id ?? `new-${i}`} className="flex flex-wrap sm:flex-nowrap items-end sm:items-center gap-2 text-sm border-b border-line-subtle pb-2 sm:border-0 sm:pb-0">
+                <Select value={row.tax_code} disabled={!editable}
                         onChange={(e) => pickCode(i, e.target.value)}
-                        className="w-64 rounded-md border border-neutral-200 px-2 py-1.5 disabled:bg-neutral-50">
+                        aria-label="Tax code"
+                        className="w-full sm:w-64">
                   <option value="">— Tax code —</option>
                   {codes.map((c) => (
                     <option key={`${c.code}-${c.rate}`} value={c.code}>
@@ -145,49 +148,55 @@ export function InvoiceTaxSection({ invoiceId, currency, pretaxAmount, headerTax
                       {c.recoverable ? '' : ' (non-recoverable)'}
                     </option>
                   ))}
-                </select>
-                <input type="number" step="0.01" min="0"
-                       value={row.taxable_amount ?? ''} disabled={!editable}
-                       onChange={(e) => setBase(i, e.target.value)}
-                       className="w-32 rounded-md border border-neutral-200 px-2 py-1.5 text-right disabled:bg-neutral-50" />
-                <input type="number" step="0.01" min="0"
-                       value={row.tax_amount} disabled={!editable}
-                       title="Computed from base × rate — editable for rounding"
-                       onChange={(e) => update(i, { tax_amount: e.target.value })}
-                       className="w-28 rounded-md border border-neutral-200 px-2 py-1.5 text-right text-neutral-600 disabled:bg-neutral-50" />
-                <label className={cn('flex items-center gap-1.5 text-xs',
-                                     row.recoverable ? 'text-emerald-600' : 'text-neutral-400')}>
-                  <input type="checkbox" checked={row.recoverable} disabled={!editable}
+                </Select>
+                <label className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-none">
+                  <span className="text-2xs text-fg-muted sm:hidden">Taxable base</span>
+                  <Input type="number" step="0.01" min="0"
+                         value={row.taxable_amount ?? ''} disabled={!editable}
+                         onChange={(e) => setBase(i, e.target.value)}
+                         className="w-full sm:w-32 text-right" />
+                </label>
+                <label className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-none">
+                  <span className="text-2xs text-fg-muted sm:hidden">Tax</span>
+                  <Input type="number" step="0.01" min="0"
+                         value={row.tax_amount} disabled={!editable}
+                         title="Computed from base × rate — editable for rounding"
+                         onChange={(e) => update(i, { tax_amount: e.target.value })}
+                         className="w-full sm:w-28 text-right" />
+                </label>
+                <label className={cn('flex items-center gap-1.5 py-1.5 text-xs sm:py-0',
+                                     row.recoverable ? 'text-success-fg' : 'text-fg-muted')}>
+                  <Checkbox checked={row.recoverable} disabled={!editable}
                          onChange={(e) => update(i, { recoverable: e.target.checked })} />
                   ITC recoverable
                 </label>
                 {editable && (
-                  <button onClick={() => removeRow(i)}
-                          className="text-neutral-300 hover:text-red-500">
+                  <Button variant="danger-ghost" size="icon-xs" onClick={() => removeRow(i)} aria-label="Remove tax line"
+                         >
                     <Trash2 className="h-4 w-4" />
-                  </button>
+                  </Button>
                 )}
               </div>
             ))}
-            <div className="mt-1 flex items-center gap-4 border-t border-neutral-100 pt-2 text-sm">
-              <span className="text-neutral-500">Base total</span>
-              <span className={cn('font-medium', baseMismatch && 'text-amber-600')}>
+            <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line-subtle pt-2 text-sm">
+              <span className="text-fg-muted">Base total</span>
+              <span className={cn('font-medium', baseMismatch && 'text-warning-fg')}>
                 {formatAmount(baseTotal, currency)}
               </span>
               {baseMismatch && (
-                <span className="flex items-center gap-1 text-xs text-amber-600">
+                <span className="flex items-center gap-1 text-xs text-warning-fg">
                   <AlertCircle className="h-3.5 w-3.5" />
                   pre-tax amount is {formatAmount(pretaxAmount, currency)} — allocate the difference
                 </span>
               )}
-              <span className="ml-4 text-neutral-500">Tax total</span>
+              <span className="sm:ml-4 text-fg-muted">Tax total</span>
               <span className="font-medium">{formatAmount(taxTotal, currency)}</span>
             </div>
           </div>
         )}
 
         {error && (
-          <div className="mt-3 flex items-center gap-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+          <div className="mt-3 flex items-center gap-2 rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-fg">
             <AlertCircle className="h-4 w-4" /> {error}
           </div>
         )}
@@ -198,14 +207,13 @@ export function InvoiceTaxSection({ invoiceId, currency, pretaxAmount, headerTax
                     onClick={() => { setRows(existing?.lines ?? []); setDirty(false); setError(null) }}>
               Reset
             </Button>
-            <Button size="sm" disabled={!canSave || save.isPending}
+            <Button size="sm" disabled={!canSave || save.isPending} loading={save.isPending}
                     onClick={() => save.mutate()}>
-              {save.isPending && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
               Save Tax Lines
             </Button>
           </div>
         )}
       </div>
-    </div>
+    </Card>
   )
 }

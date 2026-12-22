@@ -12,26 +12,31 @@
 //
 // The lot number is still searchable — somebody reading a Flux screen may paste
 // one, and finding nothing would be worse than a match they cannot see.
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
-  AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, MapPin,
+  AlertTriangle, ChevronDown, ChevronUp, MapPin,
   Search, X,
 } from 'lucide-react'
-import { SortTh, sortParams, useSort } from '@uniops/shell'
-import { ApiError } from '@/lib/api'
+import { SortTh, sortParams, useSort, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, ClampText, type BadgeTone, Pagination, errorText } from '@uniops/shell'
+import { isApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import {
   formatDateOnly, inventoryApi, qty,
   type AgingBucketKey, type BatchFilters, type BatchSortKey,
 } from './inventoryApi'
 import { InventorySummary } from './InventorySummary'
-import { ScrollTable, stickyHeadCls } from '@/components/ScrollTable'
+import { useUrlParams, useUrlSearch } from '@/hooks/useUrlFilters'
+import { ScrollTable } from '@/components/ScrollTable'
 
 const PAGE_SIZE = 25
 
-const thL = 'px-3 py-2 text-left'
-const thR = 'px-3 py-2'
+const STATUSES = ['available', 'hold', 'expired']
+const EXPIRING = /^(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/
+
+// ISS-0322: no own px — the fit table's header padding lines up with its cells
+const thL = 'py-2 text-left'
+const thR = 'py-2'
 
 // `inbound_date` is deliberately NOT a column here any more: a batch's lots
 // arrive on different days, so one date on the summary row describes only part
@@ -41,34 +46,30 @@ const thR = 'px-3 py-2'
 /** Tint per shelf-life band. Expired and under-30 are the two that need an
  *  action today, so only those two carry colour — if everything is coloured,
  *  nothing is. */
-const BUCKET_STYLE: Record<AgingBucketKey, string> = {
-  expired: 'bg-danger-50 text-danger-700 border-danger-200',
-  under_30: 'bg-warning-50 text-warning-800 border-warning-200',
-  '30_to_60': 'bg-neutral-50 text-neutral-600 border-neutral-200',
-  '60_to_90': 'bg-neutral-50 text-neutral-600 border-neutral-200',
-  '90_to_180': 'bg-neutral-50 text-neutral-600 border-neutral-200',
-  over_180: 'bg-neutral-50 text-neutral-500 border-neutral-200',
+const BUCKET_TONE: Record<AgingBucketKey, BadgeTone> = {
+  expired: 'danger',
+  under_30: 'warning',
+  '30_to_60': 'outline',
+  '60_to_90': 'outline',
+  '90_to_180': 'outline',
+  over_180: 'outline',
 }
 
-const STATUS_STYLE: Record<string, string> = {
-  available: 'bg-success-50 text-success-700 border-success-200',
-  hold: 'bg-warning-50 text-warning-800 border-warning-200',
-  expired: 'bg-danger-50 text-danger-700 border-danger-200',
-  mixed: 'bg-neutral-100 text-neutral-700 border-neutral-300',
+const STATUS_TONE: Record<string, BadgeTone> = {
+  available: 'success',
+  hold: 'warning',
+  expired: 'danger',
+  mixed: 'neutral',
 }
 
 /** The WAREHOUSE's own quality status (Flux QLT_STS), shown ALONGSIDE the
  *  derived one rather than instead of it: 278 lots are "Release" in the
  *  warehouse and expired by date, and one column cannot say which is which. */
-const QUALITY_STYLE: Record<string, string> = {
-  Release: 'bg-success-50 text-success-700 border-success-200',
-  Block: 'bg-danger-50 text-danger-700 border-danger-200',
-  'Under Inspection': 'bg-warning-50 text-warning-800 border-warning-200',
-  Mixed: 'bg-neutral-100 text-neutral-700 border-neutral-300',
-}
-
-function errMsg(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback
+const QUALITY_TONE: Record<string, BadgeTone> = {
+  Release: 'success',
+  Block: 'danger',
+  'Under Inspection': 'warning',
+  Mixed: 'neutral',
 }
 
 /** Where one batch physically sits — the expander under a batch row.
@@ -90,13 +91,13 @@ function BatchLocations({
   })
 
   if (query.isLoading) {
-    return <p className="px-3 py-2 text-xs text-neutral-400">Loading locations…</p>
+    return <p className="px-3 py-2 text-xs text-fg-muted">Loading locations…</p>
   }
   if (query.isError) {
     return (
-      <p role="alert" className="flex items-start gap-1.5 px-3 py-2 text-xs text-danger-700">
+      <p role="alert" className="flex items-start gap-1.5 px-3 py-2 text-xs text-danger-fg">
         <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-        {errMsg(query.error, 'Could not load where this batch is stored.')}
+        {errorText(query.error, 'Could not load where this batch is stored.', isApiError)}
       </p>
     )
   }
@@ -105,53 +106,53 @@ function BatchLocations({
     // Distinct from an error, and distinct from zero stock: the batch exists,
     // the warehouse just has not told us where it is.
     return (
-      <p className="px-3 py-2 text-xs text-neutral-400">
+      <p className="px-3 py-2 text-xs text-fg-muted">
         No location recorded for this batch.
       </p>
     )
   }
 
   return (
-    <table className="min-w-full text-xs">
-      <thead className="text-[11px] uppercase tracking-wide text-neutral-400">
-        <tr>
-          <th className="px-3 py-1.5 text-left">Location</th>
-          <th className="px-3 py-1.5 text-left">Zone</th>
-          <th className="px-3 py-1.5 text-left">Tracking ID</th>
-          <th className="px-3 py-1.5 text-right">Qty</th>
-          <th className="px-3 py-1.5 text-left">Produced</th>
-          <th className="px-3 py-1.5 text-left"
-            title="Dates before 2025-02-03 were carried over by WMS's opening-stock import — WMS has no movements before that day.">
+    <Table fit density="compact" className="min-w-full">
+      <THead>
+        <Tr>
+          <Th>Location</Th>
+          <Th>Zone</Th>
+          <Th>Tracking ID</Th>
+          <Th align="right">Qty</Th>
+          <Th>Produced</Th>
+          <Th
+            title="Dates before 2025-FEB-03 were carried over by WMS's opening-stock import — WMS has no movements before that day.">
             Received
-          </th>
-          <th className="px-3 py-1.5 text-left">Expiry</th>
-          <th className="px-3 py-1.5 text-left">Quality</th>
-        </tr>
-      </thead>
-      <tbody>
+          </Th>
+          <Th>Expiry</Th>
+          <Th>Quality</Th>
+        </Tr>
+      </THead>
+      <TBody>
         {rows.map((row) => (
-          <tr key={`${row.location_id}|${row.trace_id ?? ''}|${row.lot_no}`}
-            className="border-t border-neutral-100">
-            <td className="px-3 py-1.5">
-              <span className="inline-flex items-center gap-1 font-mono">
-                <MapPin aria-hidden className="h-3 w-3 text-neutral-400" />
+          <Tr key={`${row.location_id}|${row.trace_id ?? ''}|${row.lot_no}`}
+           >
+            <Td>
+              <span className="inline-flex items-center gap-1 whitespace-nowrap font-mono">
+                <MapPin aria-hidden className="h-3 w-3 text-fg-muted" />
                 {row.location_id}
               </span>
-            </td>
-            <td className="px-3 py-1.5 text-neutral-500">{row.zone_id ?? '—'}</td>
-            <td className="px-3 py-1.5 font-mono text-neutral-500">{row.trace_id ?? '—'}</td>
-            <td className="px-3 py-1.5 text-right font-mono font-medium">
+            </Td>
+            <Td className="text-fg-muted">{row.zone_id ?? '—'}</Td>
+            <Td className="whitespace-nowrap font-mono text-fg-muted">{row.trace_id ?? '—'}</Td>
+            <Td align="right" className="whitespace-nowrap font-mono font-medium">
               {qty(row.qty)}
-              {uom && <span className="ml-1 font-sans text-neutral-400">{uom}</span>}
-            </td>
-            <td className="px-3 py-1.5 text-neutral-600">{formatDateOnly(row.production_date)}</td>
-            <td className="px-3 py-1.5 text-neutral-600">{formatDateOnly(row.inbound_date)}</td>
-            <td className="px-3 py-1.5 text-neutral-600">{formatDateOnly(row.expiry_date)}</td>
-            <td className="px-3 py-1.5 text-neutral-600">{row.quality_status_label ?? '—'}</td>
-          </tr>
+              {uom && <span className="ml-1 font-sans text-fg-muted">{uom}</span>}
+            </Td>
+            <Td className="whitespace-nowrap text-fg-secondary">{formatDateOnly(row.production_date)}</Td>
+            <Td className="whitespace-nowrap text-fg-secondary">{formatDateOnly(row.inbound_date)}</Td>
+            <Td className="whitespace-nowrap text-fg-secondary">{formatDateOnly(row.expiry_date)}</Td>
+            <Td className="text-fg-secondary">{row.quality_status_label ?? '—'}</Td>
+          </Tr>
         ))}
-      </tbody>
-    </table>
+      </TBody>
+    </Table>
   )
 }
 
@@ -161,9 +162,10 @@ export function BatchesTab({
   erpClassCode: string
   includeByproducts: boolean
 }) {
-  const [searchInput, setSearchInput] = useState('')
-  const [search, setSearch] = useState('')
-  const [status, setStatus] = useState('')
+  const { input: searchInput, setInput: setSearchInput, search } = useUrlSearch()
+  const [searchParams, setParams] = useUrlParams()
+  const rawStatus = searchParams.get('status') ?? ''
+  const status = STATUSES.includes(rawStatus) ? rawStatus : ''
   const [page, setPage] = useState(1)
   // Earliest expiry first is the API's default; shown as the active sort.
   const [sort, onSort] = useSort<BatchSortKey>({ key: 'expiry_date', dir: 'asc' })
@@ -171,19 +173,11 @@ export function BatchesTab({
   // Set by clicking the "expiring soon" tile. Held as the exact window the
   // server used rather than as a flag, so the rows shown are the same set the
   // tile counted rather than a window rebuilt here.
-  const [expiringWindow, setExpiringWindow] =
-    useState<{ after: string; before: string } | null>(null)
-
-  // Debounced: the box drives a server-side query, and one request per
-  // keystroke would have the table flickering through half-typed answers.
-  useEffect(() => {
-    const timer = setTimeout(() => { setSearch(searchInput); setPage(1) }, 300)
-    return () => clearTimeout(timer)
-  }, [searchInput])
+  const [, expiringAfter, expiringBefore] = EXPIRING.exec(searchParams.get('expiring') ?? '') ?? []
 
   // Back to page 1 when the filters change — adjusted during render (React's
   // "storing information from previous renders"), not in an effect.
-  const resetKey = JSON.stringify([erpClassCode, status, sort, expiringWindow, includeByproducts])
+  const resetKey = JSON.stringify([search, erpClassCode, status, sort, expiringAfter, expiringBefore, includeByproducts])
   const [prevResetKey, setPrevResetKey] = useState(resetKey)
   if (prevResetKey !== resetKey) {
     setPrevResetKey(resetKey)
@@ -195,10 +189,10 @@ export function BatchesTab({
     mapped_status: status || undefined,
     erp_class_code: erpClassCode || undefined,
     include_byproducts: includeByproducts,
-    expiring_after: expiringWindow?.after,
-    expiring_before: expiringWindow?.before,
+    expiring_after: expiringAfter,
+    expiring_before: expiringBefore,
     ...sortParams(sort),
-  }), [search, status, erpClassCode, sort, expiringWindow,
+  }), [search, status, erpClassCode, sort, expiringAfter, expiringBefore,
        includeByproducts])
 
   const batchQuery = useQuery({
@@ -210,9 +204,6 @@ export function BatchesTab({
   const items = batchQuery.data?.items ?? []
   const total = batchQuery.data?.total ?? 0
   const totalLots = batchQuery.data?.total_lots ?? 0
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
-  const from = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1
-  const to = Math.min(page * PAGE_SIZE, total)
 
   return (
     <div className="flex flex-col gap-3">
@@ -221,64 +212,64 @@ export function BatchesTab({
         asOf={batchQuery.data?.as_of}
         warningDays={batchQuery.data?.expiry_warning_days ?? 90}
         isLoading={batchQuery.isLoading}
-        expiringFilterActive={expiringWindow !== null}
-        onToggleExpiring={setExpiringWindow}
+        expiringFilterActive={expiringAfter !== undefined}
+        onToggleExpiring={(w) => setParams({ expiring: w ? `${w.after}..${w.before}` : '' })}
       />
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex h-10 flex-1 items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3 sm:max-w-md">
-          <Search aria-hidden className="h-4 w-4 shrink-0 text-neutral-400" />
-          <input
+        <div className="flex h-10 flex-1 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 sm:max-w-md transition-colors duration-150 focus-within:border-accent focus-within:shadow-focus">
+          <Search aria-hidden className="h-4 w-4 shrink-0 text-fg-muted" />
+          <Input bare
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Search material, name, supplier batch or NC QC batch…"
             aria-label="Search inventory stock"
-            className="w-full text-sm focus:outline-none"
+            className="w-full"
           />
           {searchInput && (
-            <button type="button" onClick={() => setSearchInput('')} aria-label="Clear search"
-              className="shrink-0 text-neutral-400 hover:text-neutral-700">
+            <Button variant="subtle" size="icon-xs" type="button" onClick={() => setSearchInput('')} aria-label="Clear search"
+              className="shrink-0">
               <X className="h-4 w-4" />
-            </button>
+            </Button>
           )}
         </div>
 
-        <label className="flex items-center gap-1.5 text-xs text-neutral-600">
+        <label className="flex items-center gap-1.5 text-xs text-fg-secondary">
           Status
-          <select
+          <Select selectSize="sm"
             value={status}
-            onChange={(e) => setStatus(e.target.value)}
+            onChange={(e) => setParams({ status: e.target.value })}
             aria-label="Filter by stock status"
-            className="h-9 rounded-lg border border-neutral-300 bg-white px-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+           
           >
             <option value="">Any</option>
             <option value="available">Available</option>
             <option value="hold">On hold</option>
             <option value="expired">Expired</option>
-          </select>
+          </Select>
         </label>
 
-        <span className="text-xs text-neutral-500">
+        <span className="text-xs text-fg-muted">
           {/* Both numbers, because both are true: somebody who knows the
               warehouse holds 543 lots would otherwise think rows went missing. */}
           {total.toLocaleString('en-US')} batch(es)
-          <span className="text-neutral-400"> · {totalLots.toLocaleString('en-US')} lot(s)</span>
+          <span className="text-fg-muted"> · {totalLots.toLocaleString('en-US')} lot(s)</span>
         </span>
       </div>
 
       {batchQuery.isError && (
         // An empty table and a failed request must never look the same — the
         // single most repeated bug in this project.
-        <p role="alert" className="flex items-start gap-1.5 rounded-md border border-danger-200 bg-danger-50 px-3 py-2 text-xs text-danger-700">
+        <p role="alert" className="flex items-start gap-1.5 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg">
           <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          {errMsg(batchQuery.error, 'Could not load inventory.')}
+          {errorText(batchQuery.error, 'Could not load inventory.', isApiError)}
         </p>
       )}
 
       <ScrollTable>
-        <table className="min-w-full text-sm">
-          <thead className={stickyHeadCls}>
-            <tr>
+        <Table fit density="compact" className="min-w-full">
+          <THead>
+            <Tr>
               <SortTh label="Material" sortKey="material_code" sort={sort} onSort={onSort} className={thL} />
               <SortTh label="Supplier batch" sortKey="supplier_batch" sort={sort} onSort={onSort} className={thL} />
               <SortTh label="NC QC batch" sortKey="qc_batches" sort={sort} onSort={onSort} className={thL}
@@ -292,161 +283,138 @@ export function BatchesTab({
               <SortTh label="Shelf life" sortKey="days_to_expiry" sort={sort} onSort={onSort} className={thL} />
               <SortTh label="Quality" sortKey="quality_status" sort={sort} onSort={onSort} className={thL} />
               <SortTh label="Status" sortKey="mapped_status" sort={sort} onSort={onSort} className={thL} />
-            </tr>
-          </thead>
-          <tbody>
+            </Tr>
+          </THead>
+          <TBody>
             {batchQuery.isLoading && (
-              <tr><td colSpan={10} className="px-3 py-8 text-center text-neutral-400">Loading stock…</td></tr>
+              <Tr><Td align="center" colSpan={10} className="text-fg-muted">Loading stock…</Td></Tr>
             )}
             {!batchQuery.isLoading && items.length === 0 && !batchQuery.isError && (
-              <tr><td colSpan={10} className="px-3 py-8 text-center text-sm text-neutral-400">
+              <Tr><Td align="center" colSpan={10} className="text-sm text-fg-muted">
                 {search
                   ? `Nothing matches "${search}".`
                   : 'No stock for these filters.'}
-              </td></tr>
+              </Td></Tr>
             )}
             {items.map((lot) => {
               const key = `${lot.warehouse_id}|${lot.material_code}|${lot.supplier_batch ?? ''}`
               const isOpen = expanded === key
               return [
-              <tr key={key} className={cn(
-                'border-t border-neutral-100',
+              <Tr key={key} className={cn(
+                'border-t border-line-subtle',
                 lot.aging_bucket === 'expired' && 'bg-danger-50/40',
               )}>
-                <td className="px-3 py-2">
-                  <span className="font-mono text-xs">{lot.material_code}</span>
-                  {lot.material_name && (
-                    <span className="ml-1.5 text-xs text-neutral-500">{lot.material_name}</span>
-                  )}
-                </td>
-                <td className="px-3 py-2 text-xs">
-                  <button
+                <Td>
+                  <ClampText className="min-w-40"
+                    title={lot.material_name ? `${lot.material_code} ${lot.material_name}` : lot.material_code}>
+                    <span className="whitespace-nowrap font-mono text-xs">{lot.material_code}</span>
+                    {lot.material_name && (
+                      <span className="ml-1.5 text-xs text-fg-muted">{lot.material_name}</span>
+                    )}
+                  </ClampText>
+                </Td>
+                <Td className="text-xs">
+                  <Button variant="link"
                     type="button"
                     onClick={() => setExpanded(isOpen ? null : key)}
                     aria-expanded={isOpen}
-                    className="inline-flex items-center gap-1 font-mono hover:text-primary-700 hover:underline"
+                    className="font-mono"
                     title="Show where this batch is stored"
                   >
                     {lot.supplier_batch ?? (
                       // Not blank: some lots genuinely carry no supplier batch,
                       // and an empty cell reads as a rendering fault.
-                      <span className="font-sans text-neutral-400">no supplier batch</span>
+                      <span className="font-sans text-fg-muted">no supplier batch</span>
                     )}
                     {isOpen ? <ChevronUp aria-hidden className="h-3 w-3 shrink-0" />
                             : <ChevronDown aria-hidden className="h-3 w-3 shrink-0" />}
-                  </button>
-                </td>
-                <td className="px-3 py-2 font-mono text-xs text-neutral-600">
-                  {lot.qc_batches || <span className="font-sans text-neutral-400">—</span>}
-                </td>
-                <td className="px-3 py-2 text-right font-mono">
+                  </Button>
+                </Td>
+                <Td className="font-mono text-xs text-fg-secondary">
+                  {lot.qc_batches || <span className="font-sans text-fg-muted">—</span>}
+                </Td>
+                <Td align="right" className="whitespace-nowrap font-mono">
                   {qty(lot.qty)}
                   {lot.base_uom && (
-                    <span className="ml-1 font-sans text-xs text-neutral-400">{lot.base_uom}</span>
+                    <span className="ml-1 font-sans text-xs text-fg-muted">{lot.base_uom}</span>
                   )}
-                </td>
-                <td className="px-3 py-2 text-xs text-neutral-600">
+                </Td>
+                <Td className="whitespace-nowrap text-xs text-fg-secondary">
                   {formatDateOnly(lot.production_date)}
                   {lot.production_spans_dates && (
                     <span
-                      className="ml-1 cursor-help text-neutral-400"
+                      className="ml-1 cursor-help text-fg-muted"
                       title="This batch's lots have different production dates — the earliest is shown"
                     >+</span>
                   )}
-                </td>
-                <td className="px-3 py-2 text-xs text-neutral-600">
+                </Td>
+                <Td className="whitespace-nowrap text-xs text-fg-secondary">
                   {formatDateOnly(lot.expiry_date)}
                   {lot.expiry_spans_dates && (
                     // The batch's lots do not share one date, so the date shown
                     // describes only part of the quantity. Saying so beats
                     // presenting the earliest as if it were the whole batch.
                     <span
-                      className="ml-1 cursor-help text-neutral-400"
+                      className="ml-1 cursor-help text-fg-muted"
                       title="This batch's lots have different expiry dates — the earliest is shown"
                     >+</span>
                   )}
-                </td>
-                <td className="px-3 py-2 text-right font-mono text-xs text-neutral-500">{lot.lots}</td>
-                <td className="px-3 py-2">
+                </Td>
+                <Td align="right" className="font-mono text-xs text-fg-muted">{lot.lots}</Td>
+                <Td>
                   {lot.aging_bucket === null ? (
                     // Not a band, and not rendered as one. Packaging has no
                     // expiry because it does not expire.
-                    <span className="text-xs text-neutral-400" title="This material has no shelf life on file">
+                    <span className="text-xs text-fg-muted" title="This material has no shelf life on file">
                       no expiry
                     </span>
                   ) : (
-                    <span className={cn(
-                      'rounded-full border px-2 py-0.5 text-[11px] font-medium',
-                      BUCKET_STYLE[lot.aging_bucket],
-                    )}>
+                    <Badge size="sm" variant={BUCKET_TONE[lot.aging_bucket]}>
                       {lot.days_to_expiry !== null && lot.days_to_expiry < 0
                         ? `${Math.abs(lot.days_to_expiry)} d past`
                         : `${lot.days_to_expiry} d left`}
-                    </span>
+                    </Badge>
                   )}
-                </td>
-                <td className="px-3 py-2">
+                </Td>
+                <Td>
                   {lot.quality_status_label && (
-                    <span
-                      className={cn(
-                        'rounded-full border px-2 py-0.5 text-[11px] font-medium',
-                        QUALITY_STYLE[lot.quality_status_label]
-                          ?? 'bg-neutral-50 text-neutral-600 border-neutral-200',
-                      )}
+                    <Badge size="sm" variant={QUALITY_TONE[lot.quality_status_label] ?? 'outline'}
                       title={`Warehouse quality status — Flux QLT_STS ${lot.quality_status}`}
                     >
                       {lot.quality_status_label}
-                    </span>
+                    </Badge>
                   )}
-                </td>
-                <td className="px-3 py-2">
-                  <span
-                    className={cn(
-                      'rounded-full border px-2 py-0.5 text-[11px] font-medium',
-                      STATUS_STYLE[lot.mapped_status] ?? 'bg-neutral-50 text-neutral-600 border-neutral-200',
-                    )}
+                </Td>
+                <Td>
+                  <Badge size="sm" variant={STATUS_TONE[lot.mapped_status] ?? 'outline'}
                     title="Warehouse status with shelf life applied — what planning uses"
                   >
                     {lot.mapped_status}
-                  </span>
-                </td>
-              </tr>,
+                  </Badge>
+                </Td>
+              </Tr>,
               isOpen && (
-                <tr key={`${key}-locations`} className="border-t border-neutral-100 bg-neutral-50/60">
-                  <td colSpan={10} className="p-0">
+                <Tr key={`${key}-locations`} className="bg-surface-subtle/60">
+                  <Td colSpan={10}>
                     <BatchLocations
                       materialCode={lot.material_code}
                       supplierBatch={lot.supplier_batch}
                       uom={lot.base_uom}
                     />
-                  </td>
-                </tr>
+                  </Td>
+                </Tr>
               ),
               ]
             })}
-          </tbody>
-        </table>
+          </TBody>
+        </Table>
       </ScrollTable>
 
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] text-neutral-500">
-          {from}–{to} of {total.toLocaleString('en-US')}
-          {batchQuery.data && <> · expiry checked against {formatDateOnly(batchQuery.data.as_of)}</>}
-        </span>
-        <div className="flex items-center gap-1">
-          <button type="button" onClick={() => setPage((p) => Math.max(1, p - 1))}
-            disabled={page <= 1 || batchQuery.isFetching} aria-label="Previous page"
-            className="rounded p-1.5 text-neutral-500 hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40">
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-          <span className="text-[11px] text-neutral-500">Page {page} of {pageCount}</span>
-          <button type="button" onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
-            disabled={page >= pageCount || batchQuery.isFetching} aria-label="Next page"
-            className="rounded p-1.5 text-neutral-500 hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40">
-            <ChevronRight className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
+      {batchQuery.data && (
+        <p className="text-2xs text-fg-muted">Expiry checked against {formatDateOnly(batchQuery.data.as_of)}</p>
+      )}
+      <Pagination page={page} pageSize={PAGE_SIZE} total={total} busy={batchQuery.isFetching}
+        onPageChange={setPage} className="" />
     </div>
   )
 }

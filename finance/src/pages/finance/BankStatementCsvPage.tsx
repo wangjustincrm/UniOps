@@ -22,19 +22,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  Ban, Check, Landmark, Link2, Loader2, Plus, RefreshCw,
-  Undo2, Upload, X,
-} from 'lucide-react'
-import { SortTh, useSortableRows } from '@uniops/shell'
+import { Ban, Check, Landmark, Link2, Plus, RefreshCw, Undo2, Upload } from 'lucide-react'
+import { ActionMessage, SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button , Modal, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, financeUploadFields } from '@/lib/api'
-import { cn, formatDate } from '@/lib/utils'
+import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
-
-const inputCls = 'h-9 rounded-lg border border-neutral-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600'
-const primaryBtn = 'flex items-center gap-1.5 rounded-lg bg-[#085E5E] px-3 py-2 text-sm font-medium text-white hover:bg-[#064A4A] disabled:opacity-50'
-const secondaryBtn = 'flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-50'
 
 interface Account {
   id: string; name: string; bank_name: string; account_masked: string | null
@@ -71,18 +64,18 @@ const DATE_FORMATS: { value: string; label: string }[] = [
   { value: '%d/%m/%Y', label: 'DD/MM/YYYY (06/05/2026)' },
 ]
 
-function fmtMoney(v: string, ccy?: string): string {
-  const n = Number(v)
-  const s = n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-  return ccy ? `${s} ${ccy}` : s
+// On screen an amount carries its currency before the number, "CA$1,234.00"
+// (ISS-0307); no currency given = the company currency, CAD.
+function fmtMoney(v: string, ccy?: string | null): string {
+  return formatAmount(Number(v), ccy || 'CAD')
 }
 
 function StatusPill({ status }: { status: string }) {
-  const map: Record<string, string> = {
-    matched: 'bg-green-50 text-green-700', unmatched: 'bg-amber-50 text-amber-700',
-    excluded: 'bg-neutral-100 text-neutral-500',
+  const tone: Record<string, BadgeTone> = {
+    matched: 'success', unmatched: 'warning',
+    excluded: 'neutral',
   }
-  return <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', map[status] ?? 'bg-neutral-100 text-neutral-600')}>{status}</span>
+  return <Badge variant={tone[status] ?? 'neutral'}>{status}</Badge>
 }
 
 // ── header-row parse (tolerant of quoted commas) ─────────────────────────────────
@@ -151,7 +144,7 @@ export default function BankStatementCsvPage() {
     qc.invalidateQueries({ queryKey: ['bank-recon', accountId] })
   }
   const flash = (kind: 'ok' | 'err', text: string) => {
-    setBanner({ kind, text }); setTimeout(() => setBanner(null), 5000)
+    setBanner({ kind, text })
   }
 
   const autoMatch = useMutation({
@@ -185,21 +178,20 @@ export default function BankStatementCsvPage() {
     <PortalChromeLayout
       activeKey="portal:/finance/bank"
       title="Statement Import (CSV)"
-      subtitle="Map a bank\u2019s CSV export once, then reuse it — for accounts whose PDF statement cannot be read yet"
+      subtitle="Map a bank's CSV export once, then reuse it — for accounts whose PDF statement cannot be read yet"
     >
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-7xl">
         {banner && (
-          <div className={cn('mb-3 rounded-md px-3 py-2 text-sm',
-            banner.kind === 'err' ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700')}>
+          <ActionMessage tone={banner.kind === 'err' ? 'error' : 'success'} onDismiss={() => setBanner(null)} className="mb-3">
             {banner.text}
-          </div>
+          </ActionMessage>
         )}
 
         {/* account bar */}
         <div className="mb-4 flex flex-wrap items-center gap-3">
-          <Landmark className="h-5 w-5 text-neutral-400" />
-          <select value={accountId} onChange={(e) => setAccountId(e.target.value)}
-                  className={cn(inputCls, 'w-80')}>
+          <Landmark className="h-5 w-5 text-fg-muted" />
+          <Select value={accountId} onChange={(e) => setAccountId(e.target.value)}
+                  className="w-80">
             <option value="">Select a bank account…</option>
             {Object.entries(byBank).map(([bank, accts]) => (
               <optgroup key={bank} label={bank}>
@@ -210,29 +202,29 @@ export default function BankStatementCsvPage() {
                 ))}
               </optgroup>
             ))}
-          </select>
+          </Select>
           {account && (
-            <span className="text-xs text-neutral-500">
+            <span className="text-xs text-fg-muted">
               GL: {account.ledger_account_code || '— not mapped —'}
             </span>
           )}
           <div className="ml-auto flex gap-2">
             {canManage && (
-              <button onClick={() => setEditAccount({ currency: 'CAD', is_active: true })}
-                      className={secondaryBtn}>
+              <Button variant="secondary" size="md" onClick={() => setEditAccount({ currency: 'CAD', is_active: true })}
+                      >
                 <Plus className="h-4 w-4" /> New Account
-              </button>
+              </Button>
             )}
             {account && canManage && (
-              <button onClick={() => setEditAccount(account)} className={secondaryBtn}>
+              <Button variant="secondary" size="md" onClick={() => setEditAccount(account)}>
                 Edit
-              </button>
+              </Button>
             )}
           </div>
         </div>
 
         {!account ? (
-          <div className="rounded-lg border border-dashed border-neutral-300 p-10 text-center text-sm text-neutral-500">
+          <div className="rounded-lg border border-dashed border-line-strong p-10 text-center text-sm text-fg-muted">
             Select a bank account to view statement lines and reconciliation.
           </div>
         ) : (
@@ -250,124 +242,122 @@ export default function BankStatementCsvPage() {
 
             {/* toolbar */}
             <div className="mb-3 flex flex-wrap items-center gap-3">
-              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
-                      className={cn(inputCls, 'w-40')}>
+              <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
+                      className="w-40">
                 <option value="">All statuses</option>
                 <option value="unmatched">Unmatched</option>
                 <option value="matched">Matched</option>
                 <option value="excluded">Excluded</option>
-              </select>
+              </Select>
               <div className="ml-auto flex gap-2">
                 {canManage && (
                   <>
-                    <button onClick={() => autoMatch.mutate()} disabled={autoMatch.isPending}
-                            className={secondaryBtn}>
-                      {autoMatch.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+                    <Button variant="secondary" size="md" onClick={() => autoMatch.mutate()} disabled={autoMatch.isPending} loading={autoMatch.isPending} icon={<RefreshCw className="h-4 w-4" />}>
                       Auto-match
-                    </button>
-                    <input ref={fileInput} type="file" accept=".csv,text/csv" className="hidden"
+                    </Button>
+                    <FileInput ref={fileInput} accept=".csv,text/csv" className="hidden"
                            onChange={(e) => e.target.files?.[0] && setImportFile(e.target.files[0])} />
-                    <button onClick={() => fileInput.current?.click()} className={primaryBtn}>
+                    <Button size="md" onClick={() => fileInput.current?.click()}>
                       <Upload className="h-4 w-4" /> Import Statement
-                    </button>
+                    </Button>
                   </>
                 )}
               </div>
             </div>
 
             {/* transactions */}
-            <div className="overflow-hidden rounded-lg border border-neutral-200">
-              <table className="w-full text-sm">
-                <thead className="bg-neutral-50 text-left text-xs text-neutral-500">
-                  <tr>
+            <TableScroll scroll="x" bare className="rounded-lg border border-line">
+              <Table density="compact" fit>
+                <THead>
+                  <Tr>
                     <SortTh label="Date" sortKey="date" sort={txnSort.sort} onSort={txnSort.onSort} className="px-3 py-2 w-28" />
                     <SortTh label="Description" sortKey="description" sort={txnSort.sort} onSort={txnSort.onSort} className="px-3 py-2" />
                     <SortTh label="Reference" sortKey="reference" sort={txnSort.sort} onSort={txnSort.onSort} className="px-3 py-2 w-40" />
                     <SortTh label="Amount" sortKey="amount" sort={txnSort.sort} onSort={txnSort.onSort} align="right" className="px-3 py-2 w-36" />
                     <SortTh label="Status" sortKey="status" sort={txnSort.sort} onSort={txnSort.onSort} className="px-3 py-2 w-24" />
-                    <th className="px-3 py-2 w-44" />
-                  </tr>
-                </thead>
-                <tbody>
+                    <Th pin="end" className="w-44" />
+                  </Tr>
+                </THead>
+                <TBody>
                   {txnsLoading && (
-                    <tr><td colSpan={6} className="px-3 py-6 text-center text-neutral-400">
-                      <Loader2 className="mx-auto h-5 w-5 animate-spin" /></td></tr>
+                    <Tr><Td align="center" colSpan={6} className="text-fg-muted">
+                      <LoadingState className="py-0" /></Td></Tr>
                   )}
                   {!txnsLoading && txns.length === 0 && (
-                    <tr><td colSpan={6} className="px-3 py-6 text-center text-neutral-400">
-                      No statement lines. Import a statement to begin.</td></tr>
+                    <Tr><Td align="center" colSpan={6} className="text-fg-muted">
+                      No statement lines. Import a statement to begin.</Td></Tr>
                   )}
                   {txnSort.rows.map((t, i) => {
                     const amt = Number(t.amount)
                     return (
-                      <tr key={t.id} className={cn('border-t border-neutral-100', i % 2 && 'bg-neutral-50/40')}>
-                        <td className="px-3 py-2 font-mono text-xs text-neutral-600">{formatDate(t.txn_date)}</td>
-                        <td className="px-3 py-2">{t.description}</td>
-                        <td className="px-3 py-2 text-xs text-neutral-500">{t.reference || '—'}</td>
-                        <td className={cn('px-3 py-2 text-right font-mono', amt < 0 ? 'text-red-600' : 'text-green-700')}>
-                          {fmtMoney(t.amount)}
-                        </td>
-                        <td className="px-3 py-2"><StatusPill status={t.status} /></td>
-                        <td className="px-3 py-2">
+                      <Tr key={t.id} className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
+                        <Td className="whitespace-nowrap font-mono text-xs text-fg-secondary">{formatDate(t.txn_date)}</Td>
+                        <Td><ClampText className="min-w-40">{t.description}</ClampText></Td>
+                        <Td className="whitespace-nowrap text-xs text-fg-muted">{t.reference || '—'}</Td>
+                        <Td className={cn('px-3 py-2 text-right font-mono', amt < 0 ? 'text-danger-fg' : 'text-success-fg')}>
+                          {fmtMoney(t.amount, t.currency)}
+                        </Td>
+                        <Td><StatusPill status={t.status} /></Td>
+                        <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
                           {canManage && (
-                            <div className="flex justify-end gap-1.5">
+                            <TableActions align="end" className="gap-1.5">
                               {t.status === 'matched' ? (
-                                <button onClick={() => unmatch.mutate(t.id)} title="Unmatch"
-                                        className="rounded p-1 text-neutral-400 hover:text-amber-600">
-                                  <Undo2 className="h-4 w-4" /></button>
+                                <Button aria-label="Unmatch" variant="subtle" size="icon-xs" onClick={() => unmatch.mutate(t.id)} title="Unmatch"
+                                       >
+                                  <Undo2 className="h-4 w-4" /></Button>
                               ) : t.status === 'excluded' ? (
-                                <button onClick={() => exclude.mutate({ id: t.id, excluded: false })}
-                                        title="Re-include" className="rounded p-1 text-neutral-400 hover:text-[#085E5E]">
-                                  <Undo2 className="h-4 w-4" /></button>
+                                <Button aria-label="Re-include" variant="subtle" size="icon-xs" onClick={() => exclude.mutate({ id: t.id, excluded: false })}
+                                        title="Re-include">
+                                  <Undo2 className="h-4 w-4" /></Button>
                               ) : (
                                 <>
                                   {amt < 0 && (
-                                    <button onClick={() => setMatchFor(t)} title="Match to payment"
-                                            className="rounded p-1 text-neutral-400 hover:text-[#085E5E]">
-                                      <Link2 className="h-4 w-4" /></button>
+                                    <Button aria-label="Match to payment" variant="subtle" size="icon-xs" onClick={() => setMatchFor(t)} title="Match to payment"
+                                           >
+                                      <Link2 className="h-4 w-4" /></Button>
                                   )}
-                                  <button onClick={() => exclude.mutate({ id: t.id, excluded: true })}
+                                  <Button aria-label="Exclude (fee / interest / internal transfer)" variant="subtle" size="icon-xs" onClick={() => exclude.mutate({ id: t.id, excluded: true })}
                                           title="Exclude (fee / interest / internal transfer)"
-                                          className="rounded p-1 text-neutral-400 hover:text-neutral-700">
-                                    <Ban className="h-4 w-4" /></button>
+                                         >
+                                    <Ban className="h-4 w-4" /></Button>
                                 </>
                               )}
-                            </div>
+                            </TableActions>
                           )}
-                        </td>
-                      </tr>
+                        </Td>
+                      </Tr>
                     )
                   })}
-                </tbody>
-              </table>
-            </div>
+                </TBody>
+              </Table>
+            </TableScroll>
 
             {/* discrepancy: payments not seen on the bank */}
             {recon && recon.unreconciled_payments.length > 0 && (
               <div className="mt-6">
-                <h3 className="mb-2 text-sm font-semibold text-neutral-700">
+                <h3 className="mb-2 text-sm font-semibold text-fg-secondary">
                   Payments not yet seen on any statement ({recon.unreconciled_payments.length})
                 </h3>
-                <div className="overflow-hidden rounded-lg border border-neutral-200">
-                  <table className="w-full text-sm">
-                    <thead className="bg-neutral-50 text-left text-xs text-neutral-500">
-                      <tr>
+                <TableScroll scroll="x" bare className="rounded-lg border border-line">
+                  <Table density="compact" fit>
+                    <THead>
+                      <Tr>
                         <SortTh label="Date" sortKey="date" sort={unrecSort.sort} onSort={unrecSort.onSort} className="px-3 py-2 w-28" />
                         <SortTh label="Document" sortKey="document" sort={unrecSort.sort} onSort={unrecSort.onSort} className="px-3 py-2" />
                         <SortTh label="Amount" sortKey="amount" sort={unrecSort.sort} onSort={unrecSort.onSort} align="right" className="px-3 py-2 w-36" />
-                      </tr>
-                    </thead>
-                    <tbody>
+                      </Tr>
+                    </THead>
+                    <TBody>
                       {unrecSort.rows.map((p) => (
-                        <tr key={p.payment_record_id} className="border-t border-neutral-100">
-                          <td className="px-3 py-2 font-mono text-xs text-neutral-600">{formatDate(p.payment_date)}</td>
-                          <td className="px-3 py-2">{p.doc_number || p.payment_record_id.slice(0, 8)}</td>
-                          <td className="px-3 py-2 text-right font-mono">{fmtMoney(p.amount, p.currency)}</td>
-                        </tr>
+                        <Tr key={p.payment_record_id}>
+                          <Td className="whitespace-nowrap font-mono text-xs text-fg-secondary">{formatDate(p.payment_date)}</Td>
+                          <Td className="whitespace-nowrap">{p.doc_number || p.payment_record_id.slice(0, 8)}</Td>
+                          <Td align="right" className="font-mono">{fmtMoney(p.amount, p.currency)}</Td>
+                        </Tr>
                       ))}
-                    </tbody>
-                  </table>
-                </div>
+                    </TBody>
+                  </Table>
+                </TableScroll>
               </div>
             )}
           </>
@@ -410,12 +400,12 @@ export default function BankStatementCsvPage() {
 }
 
 function SummaryCard({ label, value, tone }: { label: string; value: string; tone?: 'pos' | 'neg' | 'warn' }) {
-  const c = tone === 'pos' ? 'text-green-700' : tone === 'neg' ? 'text-red-600' : tone === 'warn' ? 'text-amber-600' : 'text-neutral-800'
+  const c = tone === 'pos' ? 'text-success-fg' : tone === 'neg' ? 'text-danger-fg' : tone === 'warn' ? 'text-warning-fg' : 'text-fg'
   return (
-    <div className="rounded-lg border border-neutral-200 bg-white px-4 py-3">
-      <div className="text-xs text-neutral-500">{label}</div>
+    <Card inset className="px-4 py-3">
+      <div className="text-xs text-fg-muted">{label}</div>
       <div className={cn('mt-0.5 font-mono text-lg', c)}>{value}</div>
-    </div>
+    </Card>
   )
 }
 
@@ -442,12 +432,12 @@ function ImportMappingModal({ account, file, onClose, onDone, onError }: {
   const set = (patch: Partial<ColumnMapping>) => setM((p) => ({ ...p, ...patch }))
   const colSelect = (key: keyof ColumnMapping, label: string, required = false) => (
     <label className="flex flex-col gap-1 text-sm">
-      <span className="text-neutral-600">{label}{required && <span className="text-red-500"> *</span>}</span>
-      <select value={(m[key] as string) ?? ''} onChange={(e) => set({ [key]: e.target.value || undefined } as Partial<ColumnMapping>)}
-              className={inputCls}>
+      <span className="text-fg-secondary">{label}{required && <span className="text-danger-fg"> *</span>}</span>
+      <Select value={(m[key] as string) ?? ''} onChange={(e) => set({ [key]: e.target.value || undefined } as Partial<ColumnMapping>)}
+             >
         <option value="">— none —</option>
         {headers.map((h) => <option key={h} value={h}>{h}</option>)}
-      </select>
+      </Select>
     </label>
   )
 
@@ -473,8 +463,16 @@ function ImportMappingModal({ account, file, onClose, onDone, onError }: {
   }
 
   return (
-    <Modal title={`Import statement — ${account.name}`} onClose={onClose} wide>
-      <p className="mb-3 text-xs text-neutral-500">
+    // A form: closes by its buttons only, no backdrop, no Escape (ISS-0348).
+    <Modal open onClose={onClose} title={`Import statement — ${account.name}`} closeOnEscape={false}
+      size="full" className="max-w-2xl"
+      footer={<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="md" onClick={submit} disabled={busy || headers.length === 0} loading={busy} icon={<Upload className="h-4 w-4" />}>
+          Import
+        </Button>
+      </>}>
+      <p className="mb-3 text-xs text-fg-muted">
         File: <span className="font-mono">{file.name}</span> · map the columns from this bank's export.
         {saved && ' Pre-filled from this account’s saved mapping.'}
       </p>
@@ -483,30 +481,29 @@ function ImportMappingModal({ account, file, onClose, onDone, onError }: {
         {colSelect('description', 'Description column', true)}
         {colSelect('reference', 'Reference column')}
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-neutral-600">Date format</span>
-          <select value={m.date_format ?? ''} onChange={(e) => set({ date_format: e.target.value || undefined })}
-                  className={inputCls}>
+          <span className="text-fg-secondary">Date format</span>
+          <Select value={m.date_format ?? ''} onChange={(e) => set({ date_format: e.target.value || undefined })}
+                 >
             {DATE_FORMATS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
-          </select>
+          </Select>
         </label>
         {m.date_format === '%d %b' && (
           <label className="flex flex-col gap-1 text-sm">
-            <span className="text-neutral-600">Statement year (date has no year)</span>
-            <input type="number" value={m.default_year ?? ''} placeholder="2026"
-                   onChange={(e) => set({ default_year: e.target.value ? Number(e.target.value) : undefined })}
-                   className={inputCls} />
+            <span className="text-fg-secondary">Statement year (date has no year)</span>
+            <Input type="number" value={m.default_year ?? ''} placeholder="2026"
+                   onChange={(e) => set({ default_year: e.target.value ? Number(e.target.value) : undefined })} />
           </label>
         )}
       </div>
 
-      <div className="mt-4 rounded-lg border border-neutral-200 p-3">
+      <div className="mt-4 rounded-lg border border-line p-3">
         <div className="mb-2 flex gap-4 text-sm">
           <label className="flex items-center gap-1.5">
-            <input type="radio" checked={amountMode === 'signed'} onChange={() => setAmountMode('signed')} />
+            <Radio checked={amountMode === 'signed'} onChange={() => setAmountMode('signed')} />
             One signed amount column
           </label>
           <label className="flex items-center gap-1.5">
-            <input type="radio" checked={amountMode === 'split'} onChange={() => setAmountMode('split')} />
+            <Radio checked={amountMode === 'split'} onChange={() => setAmountMode('split')} />
             Separate debit / credit columns
           </label>
         </div>
@@ -518,13 +515,6 @@ function ImportMappingModal({ account, file, onClose, onDone, onError }: {
             {colSelect('credit', 'Credit column (inflow)')}
           </div>
         )}
-      </div>
-
-      <div className="mt-5 flex justify-end gap-2">
-        <button onClick={onClose} className={secondaryBtn}>Cancel</button>
-        <button onClick={submit} disabled={busy || headers.length === 0} className={primaryBtn}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />} Import
-        </button>
       </div>
     </Modal>
   )
@@ -555,43 +545,45 @@ function AccountModal({ initial, onClose, onSaved, onError }: {
   }
 
   return (
-    <Modal title={isNew ? 'New bank account' : 'Edit bank account'} onClose={onClose}>
+    // A form: closes by its buttons only, no backdrop, no Escape (ISS-0348).
+    <Modal open onClose={onClose} title={isNew ? 'New bank account' : 'Edit bank account'} closeOnEscape={false}
+      size="full" className="max-w-md"
+      footer={<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="md" onClick={save} disabled={busy} loading={busy} icon={<Check className="h-4 w-4" />}>
+          Save
+        </Button>
+      </>}>
       <div className="grid gap-3">
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-neutral-600">Name</span>
-          <input value={f.name ?? ''} onChange={(e) => set({ name: e.target.value })} className={inputCls} />
+          <span className="text-fg-secondary">Name</span>
+          <Input value={f.name ?? ''} onChange={(e) => set({ name: e.target.value })} />
         </label>
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-neutral-600">Bank</span>
-          <input value={f.bank_name ?? ''} onChange={(e) => set({ bank_name: e.target.value })} className={inputCls} />
+          <span className="text-fg-secondary">Bank</span>
+          <Input value={f.bank_name ?? ''} onChange={(e) => set({ bank_name: e.target.value })} />
         </label>
         <div className="grid grid-cols-2 gap-3">
           <label className="flex flex-col gap-1 text-sm">
-            <span className="text-neutral-600">Account (last 4)</span>
-            <input value={f.account_masked ?? ''} onChange={(e) => set({ account_masked: e.target.value })} className={inputCls} />
+            <span className="text-fg-secondary">Account (last 4)</span>
+            <Input value={f.account_masked ?? ''} onChange={(e) => set({ account_masked: e.target.value })} />
           </label>
           <label className="flex flex-col gap-1 text-sm">
-            <span className="text-neutral-600">Currency</span>
-            <select value={f.currency ?? 'CAD'} onChange={(e) => set({ currency: e.target.value })} className={inputCls}>
+            <span className="text-fg-secondary">Currency</span>
+            <Select value={f.currency ?? 'CAD'} onChange={(e) => set({ currency: e.target.value })}>
               {['CAD', 'USD', 'CNY', 'EUR'].map((c) => <option key={c}>{c}</option>)}
-            </select>
+            </Select>
           </label>
         </div>
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-neutral-600">GL account code (COA bank account)</span>
-          <input value={f.ledger_account_code ?? ''} onChange={(e) => set({ ledger_account_code: e.target.value })}
-                 placeholder="e.g. 1010" className={inputCls} />
+          <span className="text-fg-secondary">GL account code (COA bank account)</span>
+          <Input value={f.ledger_account_code ?? ''} onChange={(e) => set({ ledger_account_code: e.target.value })}
+                 placeholder="e.g. 1010" />
         </label>
-        <label className="flex items-center gap-1.5 text-sm text-neutral-600">
-          <input type="checkbox" checked={f.is_active ?? true} onChange={(e) => set({ is_active: e.target.checked })} />
+        <label className="flex items-center gap-1.5 text-sm text-fg-secondary">
+          <Checkbox checked={f.is_active ?? true} onChange={(e) => set({ is_active: e.target.checked })} />
           Active
         </label>
-      </div>
-      <div className="mt-5 flex justify-end gap-2">
-        <button onClick={onClose} className={secondaryBtn}>Cancel</button>
-        <button onClick={save} disabled={busy} className={primaryBtn}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Save
-        </button>
       </div>
     </Modal>
   )
@@ -617,66 +609,46 @@ function ManualMatchModal({ txn, candidates, onClose, onMatched, onError }: {
   }
 
   return (
-    <Modal title="Match statement line to a payment" onClose={onClose} wide>
-      <div className="mb-3 rounded-md bg-neutral-50 px-3 py-2 text-sm">
-        <span className="font-mono text-xs text-neutral-500">{formatDate(txn.txn_date)}</span> · {txn.description} ·
-        <span className="ml-1 font-mono text-red-600">{fmtMoney(txn.amount)} {txn.currency}</span>
+    // A pick list, nothing typed: closes on Escape (ISS-0347).
+    <Modal open onClose={onClose} title="Match statement line to a payment" size="full" className="max-w-2xl">
+      <div className="mb-3 rounded-md bg-surface-subtle px-3 py-2 text-sm">
+        <span className="font-mono text-xs text-fg-muted">{formatDate(txn.txn_date)}</span> · {txn.description} ·
+        <span className="ml-1 font-mono text-danger-fg">{fmtMoney(txn.amount, txn.currency)}</span>
       </div>
       {sorted.length === 0 ? (
-        <p className="py-6 text-center text-sm text-neutral-400">
+        <p className="py-6 text-center text-sm text-fg-muted">
           No unreconciled {txn.currency} payments to match. Use Exclude if this is a fee or internal transfer.
         </p>
       ) : (
-        <div className="max-h-80 overflow-y-auto rounded-lg border border-neutral-200">
-          <table className="w-full text-sm">
-            <tbody>
+        <TableScroll bare maxHeight="max-h-80" className="rounded-lg border border-line">
+          <Table density="compact" fit>
+            <TBody>
               {sorted.map((c) => {
                 const exact = Math.abs(Number(c.amount) - target) < 0.005
                 return (
-                  <tr key={c.payment_record_id} className="border-t border-neutral-100 first:border-t-0">
-                    <td className="px-3 py-2 font-mono text-xs text-neutral-500">{formatDate(c.payment_date)}</td>
-                    <td className="px-3 py-2">{c.doc_number || c.payment_record_id.slice(0, 8)}</td>
-                    <td className="px-3 py-2 text-right font-mono">
+                  <Tr key={c.payment_record_id} className="first:border-t-0">
+                    <Td className="whitespace-nowrap font-mono text-xs text-fg-muted">{formatDate(c.payment_date)}</Td>
+                    <Td className="whitespace-nowrap">{c.doc_number || c.payment_record_id.slice(0, 8)}</Td>
+                    <Td align="right" className="font-mono">
                       {fmtMoney(c.amount, c.currency)}
-                      {exact && <span className="ml-2 rounded bg-green-50 px-1.5 py-0.5 text-xs text-green-700">exact</span>}
-                    </td>
-                    <td className="px-3 py-2 text-right">
-                      <button onClick={() => match(c.payment_record_id)} disabled={!!busy}
-                              className={cn(secondaryBtn, 'ml-auto')}>
-                        {busy === c.payment_record_id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
+                      {exact && <Badge variant="success" className="ml-2">exact</Badge>}
+                    </Td>
+                    <Td align="right" pin="end">
+                      <Button variant="secondary" size="md" onClick={() => match(c.payment_record_id)} disabled={!!busy}
+                              className={cn('ml-auto')} loading={busy === c.payment_record_id} icon={<Link2 className="h-4 w-4" />}>
                         Match
-                      </button>
-                    </td>
-                  </tr>
+                      </Button>
+                    </Td>
+                  </Tr>
                 )
               })}
-            </tbody>
-          </table>
-        </div>
+            </TBody>
+          </Table>
+        </TableScroll>
       )}
-      <p className="mt-3 text-xs text-neutral-400">
+      <p className="mt-3 text-xs text-fg-muted">
         Amount mismatches are allowed (bank fees etc.) — the actor is recorded on the match.
       </p>
     </Modal>
-  )
-}
-
-// ── shared modal shell ───────────────────────────────────────────────────────────
-function Modal({ title, children, onClose, wide }: {
-  title: string; children: React.ReactNode; onClose: () => void; wide?: boolean
-}) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
-      <div className={cn('w-full rounded-xl bg-white p-5 shadow-xl', wide ? 'max-w-2xl' : 'max-w-md')}
-           onClick={(e) => e.stopPropagation()}>
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-base font-semibold text-neutral-800">{title}</h2>
-          <button onClick={onClose} className="rounded p-1 text-neutral-400 hover:text-neutral-700">
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
   )
 }

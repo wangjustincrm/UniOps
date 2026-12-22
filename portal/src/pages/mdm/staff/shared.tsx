@@ -3,7 +3,8 @@ import { Link, Navigate, useLocation } from 'react-router-dom'
 import { useAuthStore } from '@/store/auth'
 import { useRolePermissions } from '@/hooks/useRolePermissions'
 import { PortalPageLayout } from '@/components/layout/PortalPageLayout'
-import { cn } from '@/lib/utils'
+import { cn, formatDate } from '@/lib/utils'
+import { Badge } from '@uniops/shell'
 
 export interface StaffRow {
   id: string
@@ -22,7 +23,15 @@ export interface StaffRow {
   user: { id: string; email: string; full_name: string; is_active: boolean } | null
   nc_state: string
   open_todos: number
+  hire_date: string | null
+  pay_type: 'hourly' | 'salaried' | null
+  is_manager: boolean
+  /** IMP-016: where the latest ADP roster differs, waiting for Follow ADP / Keep Current. */
+  adp_pending: AdpDifference[] | null
+  adp_pending_since: string | null
 }
+
+export interface AdpDifference { field: string; current: string | null; adp: string | null }
 
 export interface NcTodoRow {
   id: string
@@ -37,6 +46,8 @@ export interface NcTodoRow {
   }
   from_import: boolean
   created_at: string
+  /** The import, the user's name, or "NC check" for what the read-back found (NCT-001). */
+  created_by: string | null
   closed_at: string | null
   closed_how: string | null
   close_reason: string | null
@@ -47,6 +58,25 @@ export interface Department { id: string; code: string; name: string; is_active:
 
 export const STATUS_LABEL: Record<string, string> = { active: 'Active', on_leave: 'On Leave', left: 'Left' }
 export const SOURCE_LABEL: Record<string, string> = { adp: 'ADP', non_adp: 'Non-ADP' }
+export const PAY_TYPE_LABEL: Record<string, string> = { hourly: 'Hourly', salaried: 'Salaried' }
+export const FIELD_LABEL: Record<string, string> = {
+  payroll_name: 'Payroll name', display_name: 'Name', work_email: 'Email', job_title: 'Job title',
+  adp_department: 'ADP department', status: 'Status', hire_date: 'Hire date', pay_type: 'Pay type',
+  // History only:
+  created: 'Created', employee_number: 'Employee number', left_on: 'Left on', department_id: 'Department',
+  is_manager: 'Manager', notes: 'Notes', source: 'Source', reports_to: 'Reports to',
+}
+
+/** A field value as people read it: labels for codes, the site's date format for dates. */
+export function fieldValue(field: string, value: string | null): string {
+  if (value === null || value === '') return '—'
+  if (field === 'status') return STATUS_LABEL[value] ?? value
+  if (field === 'pay_type') return PAY_TYPE_LABEL[value] ?? value
+  if (field === 'source') return SOURCE_LABEL[value] ?? value
+  if (field === 'is_manager') return value === 'True' ? 'Yes' : value === 'False' ? 'No' : value
+  if (field === 'hire_date' || field === 'left_on') return formatDate(value)
+  return value
+}
 export const NC_STATE_LABEL: Record<string, string> = {
   unknown: 'Not checked',
   in_step: 'In step',
@@ -63,11 +93,6 @@ export const TODO_LABEL: Record<string, string> = {
   fix_mismatch: 'Fix mismatch',
 }
 
-export const TH = 'sticky top-0 z-10 bg-neutral-50 px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-neutral-500 whitespace-nowrap'
-export const TD = 'px-4 py-2.5 text-sm text-neutral-700'
-export const PRIMARY_BTN = 'inline-flex items-center gap-1.5 rounded-lg bg-[#085E5E] px-3 py-2 text-sm font-medium text-white hover:bg-[#064A4A] transition-colors disabled:opacity-50'
-export const SECONDARY_BTN = 'inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50 transition-colors disabled:opacity-50'
-export const INPUT = 'rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm focus:outline-none focus:border-primary-400 focus:ring-1 focus:ring-primary-200'
 
 /** Effective permission check. system_admin holds every key. */
 export function useStaffPerm() {
@@ -94,21 +119,17 @@ export { targetText }
 
 export function StatusPill({ status }: { status: string }) {
   return (
-    <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium',
-      status === 'active' ? 'bg-green-50 text-green-700'
-        : status === 'on_leave' ? 'bg-amber-50 text-amber-700' : 'bg-neutral-100 text-neutral-500')}>
+    <Badge variant={status === 'active' ? 'success' : status === 'on_leave' ? 'warning' : 'neutral'}>
       {STATUS_LABEL[status] ?? status}
-    </span>
+    </Badge>
   )
 }
 
 export function NcPill({ state }: { state: string }) {
   return (
-    <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap',
-      state === 'in_step' ? 'bg-green-50 text-green-700'
-        : state === 'unknown' ? 'bg-neutral-100 text-neutral-500' : 'bg-amber-50 text-amber-700')}>
+    <Badge variant={state === 'in_step' ? 'success' : state === 'unknown' ? 'neutral' : 'warning'}>
       {NC_STATE_LABEL[state] ?? state}
-    </span>
+    </Badge>
   )
 }
 
@@ -128,12 +149,20 @@ export function StaffShell({ permission, children }: { permission: string; child
   const current = [...TABS].reverse().find((t) => pathname.startsWith(t.to))?.to
   return (
     <PortalPageLayout activeKey="portal:/mdm/staff">
-      <div className="p-6">
-        <div className="mb-5 flex gap-1 border-b border-neutral-200">
+      {/* No own padding: PortalPageLayout's <main> already pads, like Departments / Users / Access Control (ISS-0306, 30/11). */}
+      <div>
+        {/* Page title and description, like the other MDM / admin pages (ISS-0306 point 8). */}
+        <div className="mb-4">
+          <h1 className="text-lg font-semibold">Staff</h1>
+          <p className="text-sm text-fg-muted">
+            The employee master: everyone on the ADP roster and non-ADP staff, with their department, user account and NC status.
+          </p>
+        </div>
+        <div className="mb-5 flex gap-1 border-b border-line">
           {TABS.filter((t) => can(t.permission)).map((t) => (
             <Link key={t.to} to={t.to}
               className={cn('-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors',
-                current === t.to ? 'border-[#085E5E] text-[#085E5E]' : 'border-transparent text-neutral-500 hover:text-neutral-800')}>
+                current === t.to ? 'border-primary-700 text-primary-700' : 'border-transparent text-fg-muted hover:text-fg')}>
               {t.label}
             </Link>
           ))}

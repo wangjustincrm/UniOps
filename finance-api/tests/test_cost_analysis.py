@@ -335,7 +335,7 @@ def fake_extract():
 # ── fixtures ─────────────────────────────────────────────────────────────────
 
 def _h(role="finance_manager", uid=None):
-    tok = jwt.encode({"sub": str(uid or uuid.uuid4()), "role": role, "name": "FA Test",
+    tok = jwt.encode({"type": "access", "sub": str(uid or uuid.uuid4()), "role": role, "name": "FA Test",
                       "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                      settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     return {"Authorization": f"Bearer {tok}"}

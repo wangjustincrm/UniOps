@@ -9,13 +9,14 @@
 import { useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 import { AccessMessage, num, qty, SyncBar, thisMonth, traceLink } from '@/lib/costAnalysis'
 
+import { Input, TBody, THead, Table, Td, Th, Tr, Button, Card, ClampText, TableScroll, LoadingState, Spinner } from '@uniops/shell'
 interface Node {
   material_code: string; material_name: string | null; period: string; made_in_house: boolean
   qty?: number; amount?: number; unit?: number | null; abnormal?: boolean
@@ -42,7 +43,7 @@ interface Composition {
 }
 
 const GROUP_CLS: Record<string, string> = {
-  materials: 'bg-[#085E5E]', conversion: 'bg-sky-500', adjustments: 'bg-amber-500', unattributable: 'bg-neutral-400',
+  materials: 'bg-primary-700', conversion: 'bg-info-solid', adjustments: 'bg-warning-solid', unattributable: 'bg-fg-faint',
 }
 
 function CompositionSection({ material, period }: { material: string; period: string }) {
@@ -51,17 +52,17 @@ function CompositionSection({ material, period }: { material: string; period: st
     queryFn: () => financeApi.get<Composition>(`/cost-analysis/composition?material=${encodeURIComponent(material)}&period=${period}`),
   })
   if (error) return <AccessMessage error={error} />
-  if (!data) return <p className="flex items-center gap-1 py-3 text-xs text-neutral-500"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Drilling the cost down…</p>
-  if (!data.available) return <p className="mb-6 text-sm text-neutral-500">{data.headline}</p>
+  if (!data) return <p className="flex items-center gap-1 py-3 text-xs text-fg-muted"><Spinner className="h-3.5 w-3.5" /> Drilling the cost down…</p>
+  if (!data.available) return <p className="mb-6 text-sm text-fg-muted">{data.headline}</p>
   const pos = (data.buckets ?? []).filter((b) => b.amount > 0)
   const posTotal = pos.reduce((s, b) => s + b.amount, 0)
   return (
     <div className="mb-6">
-      <p className="mb-2 text-sm font-semibold text-neutral-800">What a unit of {data.material} is made of ({data.period}) — down to purchased materials</p>
-      <div className="mb-3 rounded-lg border border-neutral-200 bg-white p-3">
-        <p className="text-sm font-semibold text-neutral-900">{data.headline}</p>
+      <p className="mb-2 text-sm font-semibold text-fg">What a unit of {data.material} is made of ({data.period}) — down to purchased materials</p>
+      <Card inset className="mb-3 p-3">
+        <p className="text-sm font-semibold text-fg">{data.headline}</p>
         {(data.because ?? []).length > 0 && (
-          <ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm leading-relaxed text-neutral-700">
+          <ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm leading-relaxed text-fg-secondary">
             {data.because!.map((b, i) => <li key={i}>{b}</li>)}
           </ul>
         )}
@@ -70,54 +71,58 @@ function CompositionSection({ material, period }: { material: string; period: st
             {pos.map((b) => <div key={b.bucket} className={GROUP_CLS[b.group]} style={{ width: `${(b.amount / posTotal) * 100}%`, opacity: 0.45 + 0.55 * (b.amount / posTotal) }} title={`${b.bucket} ${num(b.per_unit, 4)}/unit`} />)}
           </div>
         )}
-      </div>
+      </Card>
       <div className="grid gap-4 lg:grid-cols-2">
-        <div className="overflow-x-auto rounded-lg border border-neutral-200">
-          <table className="w-full text-xs">
-            <thead className="bg-neutral-50 text-left text-neutral-500"><tr>
-              <th className="px-2 py-1.5 font-medium">Component</th>
-              <th className="px-2 py-1.5 text-right font-medium">Per unit</th>
-              <th className="px-2 py-1.5 text-right font-medium">Share</th>
-              <th className="px-2 py-1.5 text-right font-medium">{data.compare ? `Per unit ${data.compare.period}` : ''}</th>
-            </tr></thead>
-            <tbody>
+        <TableScroll scroll="x" bare className="rounded-lg border border-line">
+          <Table density="compact" fit>
+            <THead><Tr>
+              <Th>Component</Th>
+              <Th align="right">Per unit</Th>
+              <Th align="right">Share</Th>
+              <Th align="right">{data.compare ? `Per unit ${data.compare.period}` : ''}</Th>
+            </Tr></THead>
+            <TBody>
               {(data.buckets ?? []).map((b) => (
-                <tr key={b.bucket} className="border-t border-neutral-100">
-                  <td className="px-2 py-1.5"><span className={cn('mr-1.5 inline-block h-2 w-2 rounded-sm', GROUP_CLS[b.group])} />{b.bucket}</td>
-                  <td className={cn('px-2 py-1.5 text-right font-mono tabular-nums', b.amount < 0 && 'text-red-700')}>{num(b.per_unit, 4)}</td>
-                  <td className="px-2 py-1.5 text-right font-mono tabular-nums text-neutral-500">{b.share != null ? `${(b.share * 100).toFixed(1)}%` : ''}</td>
-                  <td className="px-2 py-1.5 text-right font-mono tabular-nums text-neutral-500">{data.compare ? num(data.compare.per_unit[b.bucket] ?? 0, 4) : ''}</td>
-                </tr>
+                <Tr key={b.bucket}>
+                  <Td><span className={cn('mr-1.5 inline-block h-2 w-2 rounded-sm', GROUP_CLS[b.group])} />{b.bucket}</Td>
+                  <Td className={cn('px-2 py-1.5 text-right font-mono tabular-nums', b.amount < 0 && 'text-danger-fg')}>{num(b.per_unit, 4)}</Td>
+                  <Td align="right" className="font-mono tabular-nums text-fg-muted">{b.share != null ? `${(b.share * 100).toFixed(1)}%` : ''}</Td>
+                  <Td align="right" className="font-mono tabular-nums text-fg-muted">{data.compare ? num(data.compare.per_unit[b.bucket] ?? 0, 4) : ''}</Td>
+                </Tr>
               ))}
-              <tr className="border-t border-neutral-200 font-semibold">
-                <td className="px-2 py-1.5">NC unit cost</td>
-                <td className="px-2 py-1.5 text-right font-mono tabular-nums">{num(data.unit, 4)}</td>
-                <td />
-                <td className="px-2 py-1.5 text-right font-mono tabular-nums">{data.compare ? num(data.compare.unit, 4) : ''}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div className="overflow-x-auto rounded-lg border border-neutral-200">
-          <table className="w-full text-xs">
-            <thead className="bg-neutral-50 text-left text-neutral-500"><tr>
-              <th className="px-2 py-1.5 font-medium">Purchased material (all levels)</th>
-              <th className="px-2 py-1.5 font-medium">Component</th>
-              <th className="px-2 py-1.5 text-right font-medium">Per unit of {data.material}</th>
-            </tr></thead>
-            <tbody>
+              <Tr className="font-semibold">
+                <Td>NC unit cost</Td>
+                <Td align="right" className="font-mono tabular-nums">{num(data.unit, 4)}</Td>
+                <Td />
+                <Td align="right" className="font-mono tabular-nums">{data.compare ? num(data.compare.unit, 4) : ''}</Td>
+              </Tr>
+            </TBody>
+          </Table>
+        </TableScroll>
+        <TableScroll scroll="x" bare className="rounded-lg border border-line">
+          <Table density="compact" fit>
+            <THead><Tr>
+              <Th>Purchased material (all levels)</Th>
+              <Th>Component</Th>
+              <Th align="right">Per unit of {data.material}</Th>
+            </Tr></THead>
+            <TBody>
               {(data.leaves ?? []).slice(0, 12).map((l) => (
-                <tr key={l.material_code} className="border-t border-neutral-100">
-                  <td className="px-2 py-1.5"><span className="font-mono">{l.material_code}</span> <span className="text-neutral-500">{l.material_name}</span></td>
-                  <td className="px-2 py-1.5 text-neutral-500">{l.bucket}</td>
-                  <td className="px-2 py-1.5 text-right font-mono tabular-nums">{num(l.per_unit_of_product, 4)}</td>
-                </tr>
+                <Tr key={l.material_code}>
+                  <Td>
+                    <ClampText className="min-w-40" title={`${l.material_code} ${l.material_name ?? ''}`.trim()}>
+                      <span className="font-mono">{l.material_code}</span> <span className="text-fg-muted">{l.material_name}</span>
+                    </ClampText>
+                  </Td>
+                  <Td className="text-fg-muted">{l.bucket}</Td>
+                  <Td align="right" className="font-mono tabular-nums">{num(l.per_unit_of_product, 4)}</Td>
+                </Tr>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </TBody>
+          </Table>
+        </TableScroll>
       </div>
-      <p className="mt-2 text-[11px] text-neutral-500">{data.note} Ties out to NC within {num(Math.abs(data.tie_out ?? 0), 2)}.{data.a9 ? ' A9: part of the cost could not be traced (see above).' : ''}</p>
+      <p className="mt-2 text-2xs text-fg-muted">{data.note} Ties out to NC within {num(Math.abs(data.tie_out ?? 0), 2)}.{data.a9 ? ' A9: part of the cost could not be traced (see above).' : ''}</p>
     </div>
   )
 }
@@ -133,38 +138,38 @@ function TreeNode({ n, depth, onPath }: { n: Node; depth: number; onPath: Set<st
   const kids = n.children.length > 0
   return (
     <>
-      <tr className={cn('border-t border-neutral-100', n.abnormal && 'bg-red-50/60')}>
-        <td className="py-1.5 pr-2" style={{ paddingLeft: 8 + depth * 18 }}>
+      <Tr className={cn('border-t border-line-subtle', n.abnormal && 'bg-danger-soft/60')}>
+        <Td className="pr-2" style={{ paddingLeft: 8 + depth * 18 }}>
           <span className="inline-flex items-center gap-1">
             {kids ? (
-              <button onClick={() => setOpen(!open)} className="text-neutral-400">
+              <Button variant="subtle" size="xs" onClick={() => setOpen(!open)}>
                 {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-              </button>
+              </Button>
             ) : <span className="inline-block w-3.5" />}
-            <Link to={traceLink(n.material_code, prevMonth(n.period), n.period)} className="font-mono text-[#085E5E] underline">{n.material_code}</Link>
-            <span className="text-neutral-500">{n.material_name}</span>
-            {n.abnormal && <span className="rounded border border-red-200 bg-white px-1 text-[10px] font-medium text-red-700">abnormal</span>}
-            {!n.made_in_house && <span className="text-[10px] text-neutral-400">purchased</span>}
+            <Link to={traceLink(n.material_code, prevMonth(n.period), n.period)} className="font-mono text-primary-700 underline">{n.material_code}</Link>
+            {n.material_name && <ClampText className="min-w-32 text-fg-muted">{n.material_name}</ClampText>}
+            {n.abnormal && <span className="rounded border border-danger-line bg-surface px-1 text-2xs font-medium text-danger-fg">abnormal</span>}
+            {!n.made_in_house && <span className="text-2xs text-fg-muted">purchased</span>}
           </span>
-        </td>
-        <td className="px-2 py-1.5 font-mono text-neutral-500">{n.made_in_house ? n.period : ''}</td>
-        <td className="px-2 py-1.5 text-right font-mono tabular-nums">{c ? qty(c.qty) : ''}</td>
-        <td className={cn('px-2 py-1.5 text-right font-mono tabular-nums', (c?.amount ?? 0) < 0 && 'text-red-700')}>{c ? num(c.amount) : ''}</td>
-        <td className={cn('px-2 py-1.5 text-right font-mono tabular-nums', (c?.unit ?? 0) < 0 && 'text-red-700')}>{c ? num(c.unit, 4) : ''}</td>
-        <td className={cn('px-2 py-1.5 text-right font-mono tabular-nums', (c?.effective_unit ?? 0) < 0 && 'text-red-700',
+        </Td>
+        <Td className="whitespace-nowrap font-mono text-fg-muted">{n.made_in_house ? n.period : ''}</Td>
+        <Td align="right" className="font-mono tabular-nums">{c ? qty(c.qty) : ''}</Td>
+        <Td className={cn('px-2 py-1.5 text-right font-mono tabular-nums', (c?.amount ?? 0) < 0 && 'text-danger-fg')}>{c ? num(c.amount) : ''}</Td>
+        <Td className={cn('px-2 py-1.5 text-right font-mono tabular-nums', (c?.unit ?? 0) < 0 && 'text-danger-fg')}>{c ? num(c.unit, 4) : ''}</Td>
+        <Td className={cn('px-2 py-1.5 text-right font-mono tabular-nums', (c?.effective_unit ?? 0) < 0 && 'text-danger-fg',
                           c && c.effective_unit != null && c.unit != null && Math.abs(c.effective_unit - c.unit) > 0.0001 && 'font-semibold')}>
           {c ? num(c.effective_unit, 4) : ''}
-        </td>
-        <td className={cn('px-2 py-1.5 text-right font-mono tabular-nums font-semibold', (n.unit ?? 0) <= 0 && n.unit != null && 'text-red-700')}>
+        </Td>
+        <Td className={cn('px-2 py-1.5 text-right font-mono tabular-nums font-semibold', (n.unit ?? 0) <= 0 && n.unit != null && 'text-danger-fg')}>
           {n.unit != null ? num(n.unit, 4) : ''}
-        </td>
-        <td className="px-2 py-1.5 text-right font-mono text-neutral-500">{n.previous_unit != null ? `${num(n.previous_unit, 4)} (${n.previous_period})` : ''}</td>
-        <td className="px-2 py-1.5 text-[11px] text-neutral-500">
+        </Td>
+        <Td align="right" className="whitespace-nowrap font-mono text-fg-muted">{n.previous_unit != null ? `${num(n.previous_unit, 4)} (${n.previous_period})` : ''}</Td>
+        <Td className="text-2xs text-fg-muted">
           {n.breakdown && Object.entries(n.breakdown).filter(([, v]) => Math.abs(v) >= 0.5).map(([k, v]) => (
-            <span key={k} className={cn('mr-2', v < 0 && 'text-red-700')}>{BREAK_LABELS[k]} {num(v, 0)}</span>
+            <span key={k} className={cn('mr-2', v < 0 && 'text-danger-fg')}>{BREAK_LABELS[k]} {num(v, 0)}</span>
           ))}
-        </td>
-      </tr>
+        </Td>
+      </Tr>
       {open && n.children.map((ch, i) => <TreeNode key={`${ch.material_code}-${i}`} n={ch} depth={depth + 1} onPath={onPath} />)}
     </>
   )
@@ -194,45 +199,45 @@ export default function CostChainPage() {
                         subtitle="AI Financial Analysis · a product's cost, level by level, down to purchased materials">
       <div className="mx-auto max-w-7xl">
         <SyncBar />
-        <form className="mb-5 flex flex-wrap items-center gap-2 text-sm"
+        <form role="search" className="mb-5 flex flex-wrap items-center gap-2 text-sm"
               onSubmit={(e) => { e.preventDefault(); const c = draft.trim().toUpperCase(); if (c) navigate(`/finance/analysis/chain/${encodeURIComponent(c)}?period=${dPeriod}`) }}>
-          <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Finished good, e.g. S0104"
-                 className="w-56 rounded-lg border border-neutral-300 px-2.5 py-1 font-mono" />
-          <input type="month" value={dPeriod} onChange={(e) => setDPeriod(e.target.value)} className="rounded-lg border border-neutral-300 px-2 py-1" />
-          <button type="submit" disabled={!draft.trim()} className="rounded-lg bg-[#085E5E] px-3 py-1 text-white disabled:opacity-40">Show chain</button>
-          {isFetching && <Loader2 className="h-4 w-4 animate-spin text-neutral-400" />}
+          <Input inputSize="sm" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Finished good, e.g. S0104"
+                 className="w-56 font-mono" />
+          <Input inputSize="sm" type="month" value={dPeriod} onChange={(e) => setDPeriod(e.target.value)} className="w-40" />
+          <Button size="xs" type="submit" disabled={!draft.trim()}>Show chain</Button>
+          {isFetching && <Spinner className="h-4 w-4 text-fg-muted" />}
         </form>
 
         {!material ? (
-          <div className="rounded-lg border border-neutral-200 px-4 py-10 text-center text-sm text-neutral-500">Pick a product and a month.</div>
+          <div className="rounded-lg border border-line px-4 py-10 text-center text-sm text-fg-muted">Pick a product and a month.</div>
         ) : error ? <AccessMessage error={error} /> : !data ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-neutral-400" /></div>
+          <LoadingState className="py-10" />
         ) : (
           <>
-            <div className={cn('mb-6 rounded-lg border p-4', data.abnormal.length ? 'border-[#085E5E]/30 bg-primary-50/40' : 'border-neutral-200 bg-neutral-50')}>
-              <p className="text-xs font-semibold uppercase tracking-wide text-[#085E5E]">Summary</p>
-              <p className="mt-1 text-sm font-semibold leading-relaxed text-neutral-900">{data.headline}</p>
+            <div className={cn('mb-6 rounded-lg border p-4', data.abnormal.length ? 'border-primary-700/30 bg-primary-50/40' : 'border-line bg-surface-subtle')}>
+              <p className="text-xs font-semibold text-primary-700">Summary</p>
+              <p className="mt-1 text-sm font-semibold leading-relaxed text-fg">{data.headline}</p>
             </div>
-            <h2 className="mb-3 border-b border-neutral-200 pb-1 text-xs font-semibold uppercase tracking-wide text-neutral-500">Supporting data</h2>
+            <h2 className="mb-3 border-b border-line pb-1 text-xs font-semibold text-fg-muted">Supporting Data</h2>
             <CompositionSection material={material} period={period} />
-            <p className="mb-2 text-sm font-semibold text-neutral-800">The chain, level by level</p>
-            <div className="overflow-x-auto rounded-lg border border-neutral-200">
-              <table className="w-full text-xs">
-                <thead className="bg-neutral-50 text-left text-neutral-500"><tr>
-                  <th className="px-2 py-1.5 font-medium">Material</th>
-                  <th className="px-2 py-1.5 font-medium">Made in</th>
-                  <th className="px-2 py-1.5 text-right font-medium">Qty used</th>
-                  <th className="px-2 py-1.5 text-right font-medium">Value used</th>
-                  <th className="px-2 py-1.5 text-right font-medium">Unit on issue</th>
-                  <th className="px-2 py-1.5 text-right font-medium" title="Issue plus the settlement / tail adjustments NC posted onto it">Unit incl. adj.</th>
-                  <th className="px-2 py-1.5 text-right font-medium">Own unit cost</th>
-                  <th className="px-2 py-1.5 text-right font-medium">Previous normal</th>
-                  <th className="px-2 py-1.5 font-medium">Own cost made of</th>
-                </tr></thead>
-                <tbody><TreeNode n={data.tree} depth={0} onPath={onPath} /></tbody>
-              </table>
-            </div>
-            <p className="mt-2 text-[11px] text-neutral-500">{data.note}</p>
+            <p className="mb-2 text-sm font-semibold text-fg">The chain, level by level</p>
+            <TableScroll scroll="x" bare className="rounded-lg border border-line">
+              <Table density="compact" fit>
+                <THead><Tr>
+                  <Th>Material</Th>
+                  <Th>Made in</Th>
+                  <Th align="right">Qty used</Th>
+                  <Th align="right">Value used</Th>
+                  <Th align="right">Unit on issue</Th>
+                  <Th align="right" title="Issue plus the settlement / tail adjustments NC posted onto it">Unit incl. adj.</Th>
+                  <Th align="right">Own unit cost</Th>
+                  <Th align="right">Previous normal</Th>
+                  <Th>Own cost made of</Th>
+                </Tr></THead>
+                <TBody><TreeNode n={data.tree} depth={0} onPath={onPath} /></TBody>
+              </Table>
+            </TableScroll>
+            <p className="mt-2 text-2xs text-fg-muted">{data.note}</p>
           </>
         )}
       </div>

@@ -3,10 +3,10 @@
 // readable detail, which is shown as-is.
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2 } from 'lucide-react'
-import { Button, Card, CardContent, CardHeader, CardTitle, Input, Label } from '@uniops/shell'
+import {
+  ActionMessages, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select, useActionMessages,
+} from '@uniops/shell'
 import { ApiError } from '@/lib/api'
-import type { useToasts } from '@/hooks/useToasts'
 import {
   settingsApi, PARAM_AMOUNT_TOLERANCE, PARAM_NC_TIME_ZONE, PARAM_QTY_TOLERANCE, PARAM_SYNC_INTERVAL,
   type ParamValues,
@@ -42,13 +42,11 @@ function asNumber(s: string): number | string {
   return t !== '' && Number.isFinite(n) ? n : t
 }
 
-const selectCls =
-  'h-10 w-full rounded-lg border border-neutral-200 bg-neutral-100 px-3 text-sm text-neutral-900 focus:outline-none focus:bg-white focus:border-primary-600 disabled:cursor-not-allowed disabled:text-neutral-500'
 
-export function ParametersCard({ canAdmin, toasts }: {
+export function ParametersCard({ canAdmin }: {
   canAdmin: boolean
-  toasts: ReturnType<typeof useToasts>
 }) {
+  const msgs = useActionMessages()
   const queryClient = useQueryClient()
   const q = useQuery({ queryKey: ['inv-params'], queryFn: settingsApi.params })
   // null = untouched: the form shows the server values. Edits create a draft;
@@ -74,7 +72,7 @@ export function ParametersCard({ canAdmin, toasts }: {
     onMutate: () => setError(null),
     onSuccess: (n) => {
       setEdited(null)
-      toasts.success(n === 0 ? 'Nothing to save.' : 'Parameters saved.')
+      msgs.success(n === 0 ? 'Nothing to save.' : 'Parameters saved.')
     },
     onError: (err) => {
       setError(err instanceof ApiError || err instanceof Error ? err.message : 'Save failed.')
@@ -96,8 +94,8 @@ export function ParametersCard({ canAdmin, toasts }: {
         <CardTitle>Parameters</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        {q.isLoading && <p className="text-sm text-neutral-500">Loading…</p>}
-        {q.isError && <p className="text-sm text-danger-600">Could not load parameters: {(q.error as Error).message}</p>}
+        {q.isLoading && <p className="text-sm text-fg-muted">Loading…</p>}
+        {q.isError && <p className="text-sm text-danger-fg">Could not load parameters: {(q.error as Error).message}</p>}
         {draft && (
           <form
             className="space-y-4"
@@ -110,19 +108,19 @@ export function ParametersCard({ canAdmin, toasts }: {
                   id="p-interval" inputMode="numeric" value={draft.interval} disabled={!canAdmin}
                   onChange={(e) => setDraft({ ...draft, interval: e.target.value })}
                 />
-                <p className="text-xs text-neutral-500">
+                <p className="text-xs text-fg-muted">
                   0 = automatic sync off.{defaults && ` Default ${defaults[PARAM_SYNC_INTERVAL]}.`}
                 </p>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="p-tz">NC time zone</Label>
-                <select
-                  id="p-tz" className={selectCls} value={draft.timeZone} disabled={!canAdmin}
+                <Select
+                  id="p-tz" className="w-full" value={draft.timeZone} disabled={!canAdmin}
                   onChange={(e) => setDraft({ ...draft, timeZone: e.target.value })}
                 >
                   {zones.map((z) => <option key={z} value={z}>{TIME_ZONE_LABELS[z] ?? z}</option>)}
-                </select>
-                <p className="text-xs text-neutral-500">The clock NC writes business times in.</p>
+                </Select>
+                <p className="text-xs text-fg-muted">The clock NC writes business times in.</p>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="p-qty">Quantity tolerance</Label>
@@ -130,7 +128,7 @@ export function ParametersCard({ canAdmin, toasts }: {
                   id="p-qty" inputMode="decimal" value={draft.qtyTol} disabled={!canAdmin}
                   onChange={(e) => setDraft({ ...draft, qtyTol: e.target.value })}
                 />
-                <p className="text-xs text-neutral-500">
+                <p className="text-xs text-fg-muted">
                   Differences at or below this are treated as equal.{defaults && ` Default ${defaults[PARAM_QTY_TOLERANCE]}.`}
                 </p>
               </div>
@@ -140,16 +138,17 @@ export function ParametersCard({ canAdmin, toasts }: {
                   id="p-amt" inputMode="decimal" value={draft.amountTol} disabled={!canAdmin}
                   onChange={(e) => setDraft({ ...draft, amountTol: e.target.value })}
                 />
-                <p className="text-xs text-neutral-500">
+                <p className="text-xs text-fg-muted">
                   Same, for amounts.{defaults && ` Default ${defaults[PARAM_AMOUNT_TOLERANCE]}.`}
                 </p>
               </div>
             </div>
             {error && (
-              <p role="alert" className="rounded-lg border border-danger-200 bg-danger-50 px-3 py-2 text-sm text-danger-700">
+              <p role="alert" className="rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger-fg">
                 {error}
               </p>
             )}
+            <ActionMessages {...msgs.props} />
             {canAdmin && (
               <div className="flex justify-end gap-2">
                 <Button
@@ -159,8 +158,7 @@ export function ParametersCard({ canAdmin, toasts }: {
                 >
                   Discard
                 </Button>
-                <Button type="submit" size="sm" disabled={!dirty || save.isPending}>
-                  {save.isPending && <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />}
+                <Button type="submit" size="sm" disabled={!dirty || save.isPending} loading={save.isPending}>
                   Save
                 </Button>
               </div>

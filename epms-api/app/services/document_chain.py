@@ -76,6 +76,7 @@ STATUS_LABELS: dict[str, dict[str, str]] = {
         "exception": "Exception",
         "match_review": "Pending Review",
         "approved": "Approved",
+        "partially_paid": "Partially Paid",
         "paid": "Paid",
     },
     "pa": {
@@ -207,6 +208,8 @@ def _pa(pa, invoice_refs: list[str]) -> dict:
                         else "none"),
             "paid_on": (pa.paid_at.astimezone(timezone.utc).date().isoformat()
                         if pa.paid_at else None),
+            # A prepayment is paid before it is settled: where that stands.
+            **({"settlement_status": pa.settlement_status} if pa.pa_type == "prepayment" else {}),
             "pays_invoices": invoice_refs, "waiting_on": _step(pa)}
 
 
@@ -243,6 +246,30 @@ async def _pas_with_invoices(db, scope, pa_condition):
     return pas, by_invoice
 
 
+async def _prepayment(db, po_id: uuid.UUID, pas: list | None) -> dict | None:
+    """The PO's live prepayments and whether they still have to be settled
+    (PRD §3.15.4, PP-013, PP-016): after PA-20261103-0006, a paid prepayment, the
+    next steps named the remittance advice and not the settlement (ISS-0030).
+    None when the PO has no prepayment the caller may see. A deposit agreement's
+    PA is a prepayment too, refunded rather than settled; it is never on a PO.
+
+    Whether a settlement exists is asked of the whole PO — the settlement may be
+    out of the caller's scope — and only yes or no is said."""
+    from app.api.v1.pa import live_settlement_pa_number
+
+    live = [p for p in pas or [] if p.pa_type == "prepayment" and p.agreement_id is None
+            and p.status not in ("cancelled", "rejected")]
+    if not live:
+        return None
+    return {
+        "unpaid": [{"number": p.pa_number, "status": p.status} for p in live
+                   if p.status != "processed"],
+        "paid_not_settled": [p.pa_number for p in live if p.status == "processed"
+                             and p.settlement_status in ("pending", "disputed")],
+        "settlement_raised": await live_settlement_pa_number(db, po_id) is not None,
+    }
+
+
 async def _po_branch(db, scope: dict, po_id: uuid.UUID) -> dict:
     """One PO and everything hanging off it."""
     pos = await _visible(db, scope, "po", PurchaseOrder.id == po_id)
@@ -261,6 +288,7 @@ async def _po_branch(db, scope: dict, po_id: uuid.UUID) -> dict:
     facts = (await _po_facts(db, [po_id])).get(po_id) if po is not None else None
     if po is not None:
         await _waiting_on(db, "po", [po])
+    prepayment = await _prepayment(db, po_id, pas)
     return {
         # Out of the caller's scope reads as not visible, never as "no PO": a
         # receipt or invoice they can see already names it.
@@ -269,6 +297,7 @@ async def _po_branch(db, scope: dict, po_id: uuid.UUID) -> dict:
         "invoices": _layer(invoices, lambda i: _invoice(i, pas_by_invoice.get(str(i.id), []))),
         "payment_applications": _layer(
             pas, lambda p: _pa(p, [refs[str(i)] for i in p.invoice_ids or [] if str(i) in refs])),
+        **({"prepayment": prepayment} if prepayment else {}),
     }
 
 

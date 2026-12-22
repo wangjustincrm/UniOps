@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import {
-  Loader2, Scissors, AlertTriangle, X, ChevronLeft, ChevronRight, Maximize2, Minimize2,
+  Scissors, AlertTriangle, X, ChevronLeft, ChevronRight, Maximize2, Minimize2,
 } from 'lucide-react'
 import { pdfjsLib, type PDFDocumentProxy, type RenderTask } from '@/lib/pdfjs'
 import {
   MAX_SPLITTABLE_PAGES, describeGroup, groupsFromCuts, type PageGroup,
 } from '@/lib/pdf-split'
 import { Button } from '@/components/ui/button'
+import { ChoiceCard, Overlay, LoadingState, Spinner } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 
 // Where a multi-page PDF is cut into one file per invoice — by a person,
@@ -105,72 +105,68 @@ function PagePreview({ pdf, page, pageCount, groupIndex, startsInvoice, onToggle
     return () => window.removeEventListener('keydown', onKey)
   }, [page, pageCount, onGo, onClose])
 
-  return createPortal(
+  return (
     // z-60: this opens from inside the upload modal, which is z-50.
     // Absolute bands rather than a flex column: the viewport box needs a
     // definite height for both the scroll and the fit measurement above.
-    <div className="fixed inset-0 z-[60] bg-neutral-900/80 backdrop-blur-sm" onClick={onClose}>
-      <div className="absolute inset-x-0 top-0 flex h-14 items-center justify-between gap-3 px-5 text-sm text-neutral-100"
+    // Escape / arrows are handled by the effect above, so the Overlay's own Escape is off.
+    <Overlay onClose={onClose} closeOnEscape={false} label={`Page ${page}`} className="z-[60] bg-inverse-sunken/80 backdrop-blur-sm">
+      <div className="absolute inset-x-0 top-0 flex h-14 items-center justify-between gap-3 px-5 text-sm text-fg-on-inverse"
            onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-3">
           <span className="font-medium">Page {page} of {pageCount}</span>
-          <span className="rounded bg-neutral-700 px-2 py-0.5 text-xs">Invoice #{groupIndex + 1}</span>
+          <span className="rounded bg-inverse-raised px-2 py-0.5 text-xs">Invoice #{groupIndex + 1}</span>
         </div>
         <div className="flex items-center gap-2">
-          <button
+          <Button
             type="button"
             onClick={onToggleStart}
             disabled={page === 1}
             title={page === 1 ? 'The first page always starts the first invoice' : undefined}
-            className={cn(
-              'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
-              page === 1 ? 'cursor-not-allowed bg-neutral-700 text-neutral-500'
-                : startsInvoice ? 'bg-primary-600 text-white hover:bg-primary-700'
-                : 'bg-neutral-700 text-neutral-100 hover:bg-neutral-600',
-            )}
+            variant={page !== 1 && startsInvoice ? 'primary' : 'inverse'}
+            size="xs"
           >
             <Scissors className="h-3.5 w-3.5" />
             {startsInvoice ? 'Starts a new invoice' : 'Start a new invoice here'}
-          </button>
-          <button type="button" onClick={() => setFit((f) => !f)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-700 px-3 py-1.5 text-xs font-medium text-neutral-100 hover:bg-neutral-600">
+          </Button>
+          <Button variant="inverse" size="xs" type="button" onClick={() => setFit((f) => !f)}
+                 >
             {fit ? <><Maximize2 className="h-3.5 w-3.5" /> Actual size</>
                  : <><Minimize2 className="h-3.5 w-3.5" /> Fit to window</>}
-          </button>
-          <button type="button" onClick={onClose}
-                  className="rounded-lg bg-neutral-700 p-1.5 text-neutral-100 hover:bg-neutral-600">
+          </Button>
+          <Button aria-label="Close" variant="inverse" size="icon-sm" type="button" onClick={onClose}
+                 >
             <X className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
       </div>
 
       <div ref={boxRef}
-           className="absolute inset-x-14 bottom-4 top-14 overflow-auto rounded-lg bg-neutral-800 p-3"
+           className="absolute inset-x-14 bottom-4 top-14 overflow-auto rounded-lg bg-inverse p-3"
            onClick={(e) => e.stopPropagation()}>
         {rendering && (
-          <div className="flex h-full items-center justify-center gap-2 text-sm text-neutral-400">
-            <Loader2 className="h-4 w-4 animate-spin" /> Rendering…
+          <div className="flex h-full items-center justify-center gap-2 text-sm text-fg-on-inverse-muted">
+            <Spinner className="text-current" /> Rendering…
           </div>
         )}
         {/* mx-auto, not a centring flex parent: a centred flex item that
             overflows its scroll container has its top-left cut off and
             unreachable, which is exactly the state "actual size" produces. */}
         <canvas ref={canvasRef}
-                className={cn('mx-auto block rounded bg-white shadow-lg', rendering && 'hidden')} />
+                className={cn('mx-auto block rounded bg-surface shadow-lg', rendering && 'hidden')} />
       </div>
 
-      <button type="button" disabled={page === 1}
+      <Button variant="inverse" size="icon" aria-label="Previous page" type="button" disabled={page === 1}
               onClick={(e) => { e.stopPropagation(); onGo(page - 1) }}
-              className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full bg-neutral-700/90 p-2 text-white hover:bg-neutral-600 disabled:opacity-20">
+              className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full disabled:opacity-20">
         <ChevronLeft className="h-5 w-5" />
-      </button>
-      <button type="button" disabled={page === pageCount}
+      </Button>
+      <Button variant="inverse" size="icon" aria-label="Next page" type="button" disabled={page === pageCount}
               onClick={(e) => { e.stopPropagation(); onGo(page + 1) }}
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-neutral-700/90 p-2 text-white hover:bg-neutral-600 disabled:opacity-20">
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full disabled:opacity-20">
         <ChevronRight className="h-5 w-5" />
-      </button>
-    </div>,
-    document.body,
+      </Button>
+    </Overlay>
   )
 }
 
@@ -253,7 +249,7 @@ export function PdfSplitPanel({ file, onConfirm, onCancel, busy = false }: Props
   const tooManyPages = pageCount > MAX_SPLITTABLE_PAGES
 
   if (failed) return (
-    <div className="flex flex-1 items-center justify-center gap-2 text-sm text-neutral-500">
+    <div className="flex flex-1 items-center justify-center gap-2 text-sm text-fg-muted">
       <AlertTriangle className="h-4 w-4" />
       This PDF could not be read for splitting — continue and it uploads as one invoice.
       <Button size="sm" variant="secondary" onClick={onCancel}>Continue</Button>
@@ -261,18 +257,16 @@ export function PdfSplitPanel({ file, onConfirm, onCancel, busy = false }: Props
   )
 
   if (!pageCount) return (
-    <div className="flex flex-1 items-center justify-center gap-2 text-sm text-neutral-400">
-      <Loader2 className="h-4 w-4 animate-spin" /> Reading pages…
-    </div>
+    <LoadingState label="Reading pages…" className="flex-1 py-0" />
   )
 
   return (
     <div className="flex flex-1 min-h-0 flex-col gap-4">
       <div>
-        <h3 className="text-sm font-semibold text-neutral-900">
+        <h3 className="text-sm font-semibold text-fg">
           This PDF has {pageCount} pages — how many invoices is it?
         </h3>
-        <p className="mt-1 text-xs text-neutral-500">
+        <p className="mt-1 text-xs text-fg-muted">
           Click a page to see it full size. Click the scissors between two pages
           to start a new invoice there. Each invoice is then read, checked and
           created on its own, with its own pages attached.
@@ -280,7 +274,7 @@ export function PdfSplitPanel({ file, onConfirm, onCancel, busy = false }: Props
       </div>
 
       {tooManyPages ? (
-        <div className="flex items-start gap-2 rounded-lg border border-warning-200 bg-warning-50 px-3 py-2 text-xs text-warning-700">
+        <div className="flex items-start gap-2 rounded-lg border border-warning-line bg-warning-soft px-3 py-2 text-xs text-warning-fg">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>
             {pageCount} pages is more than this can show at once (limit {MAX_SPLITTABLE_PAGES}).
@@ -290,7 +284,7 @@ export function PdfSplitPanel({ file, onConfirm, onCancel, busy = false }: Props
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-neutral-500">Quick set:</span>
+            <span className="text-xs font-medium text-fg-muted">Quick set:</span>
             <Button size="sm" variant="secondary" onClick={() => applyEvery(1)}>Every page</Button>
             <Button size="sm" variant="secondary" onClick={() => applyEvery(2)}>Every 2 pages</Button>
             <Button size="sm" variant="secondary" onClick={() => setCutsAfter(new Set())}>
@@ -298,7 +292,7 @@ export function PdfSplitPanel({ file, onConfirm, onCancel, busy = false }: Props
             </Button>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto rounded-xl border border-neutral-200 bg-neutral-50 p-3">
+          <div className="flex-1 min-h-0 overflow-y-auto rounded-xl border border-line bg-surface-subtle p-3">
             <div className="flex flex-wrap items-stretch gap-y-4">
               {Array.from({ length: pageCount }, (_, i) => i + 1).map((page) => {
                 const groupIndex = groups.findIndex((g) => g.includes(page))
@@ -306,41 +300,39 @@ export function PdfSplitPanel({ file, onConfirm, onCancel, busy = false }: Props
                 return (
                   <div key={page} className="flex items-stretch">
                     <div className="flex w-[104px] flex-col items-center gap-1">
-                      <button
-                        type="button"
+                      <ChoiceCard
                         onClick={() => setPreviewPage(page)}
                         title={`Open page ${page} full size`}
+                        aria-label={`Open page ${page} full size`}
                         className={cn(
-                          'group relative flex h-[134px] w-[100px] items-center justify-center overflow-hidden rounded border bg-white',
-                          'transition hover:ring-2 hover:ring-primary-500',
-                          groupIndex % 2 === 0 ? 'border-primary-200' : 'border-neutral-300',
+                          // Alternate border = which invoice the page belongs to.
+                          'group relative h-[134px] w-[100px] items-center justify-center overflow-hidden rounded p-0',
+                          groupIndex % 2 === 0 ? 'border-accent-line' : 'border-line-strong',
                         )}
                       >
                         {thumbs[page - 1]
                           ? <img src={thumbs[page - 1]} alt={`Page ${page}`} className="max-h-full max-w-full" />
-                          : <Loader2 className="h-4 w-4 animate-spin text-neutral-300" />}
-                        <span className="pointer-events-none absolute inset-0 hidden items-center justify-center bg-neutral-900/50 group-hover:flex">
+                          : <Spinner className="text-fg-faint" />}
+                        <span className="pointer-events-none absolute inset-0 hidden items-center justify-center bg-inverse/50 group-hover:flex">
                           <Maximize2 className="h-4 w-4 text-white" />
                         </span>
-                      </button>
-                      <span className="text-[11px] text-neutral-500">
-                        p{page} · <span className="font-medium text-neutral-700">#{groupIndex + 1}</span>
+                      </ChoiceCard>
+                      <span className="text-2xs text-fg-muted">
+                        p{page} · <span className="font-medium text-fg-secondary">#{groupIndex + 1}</span>
                       </span>
                     </div>
                     {page < pageCount && (
-                      <button
+                      <Button
                         type="button"
+                        variant={isCut ? 'primary' : 'subtle'}
                         onClick={() => toggleCut(page)}
                         title={isCut ? `Join page ${page} and ${page + 1}` : `Start a new invoice at page ${page + 1}`}
-                        className={cn(
-                          'mx-0.5 flex w-6 shrink-0 items-center justify-center rounded transition-colors',
-                          isCut
-                            ? 'bg-primary-600 text-white hover:bg-primary-700'
-                            : 'text-neutral-300 hover:bg-neutral-200 hover:text-neutral-600',
-                        )}
+                        aria-label={isCut ? `Join page ${page} and ${page + 1}` : `Start a new invoice at page ${page + 1}`}
+                        aria-pressed={isCut}
+                        className="mx-0.5 h-auto w-6 shrink-0 self-stretch px-0"
                       >
                         <Scissors className="h-3.5 w-3.5" />
-                      </button>
+                      </Button>
                     )}
                   </div>
                 )
@@ -363,17 +355,16 @@ export function PdfSplitPanel({ file, onConfirm, onCancel, busy = false }: Props
         />
       )}
 
-      <div className="flex items-center justify-between gap-3 border-t border-neutral-100 pt-3">
-        <p className="text-xs text-neutral-600">
+      <div className="flex items-center justify-between gap-3 border-t border-line-subtle pt-3">
+        <p className="text-xs text-fg-secondary">
           {groups.length === 1
             ? 'Uploads as one invoice.'
             : <>
-                <span className="font-semibold text-neutral-900">{groups.length} invoices</span>
+                <span className="font-semibold text-fg">{groups.length} invoices</span>
                 {' — '}{groups.map(describeGroup).join(' · ')}
               </>}
         </p>
-        <Button onClick={() => onConfirm(groups)} disabled={busy} className="gap-2">
-          {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+        <Button onClick={() => onConfirm(groups)} disabled={busy} loading={busy} className="gap-2">
           {groups.length === 1 ? 'Continue as one invoice' : `Continue with ${groups.length} invoices`}
         </Button>
       </div>

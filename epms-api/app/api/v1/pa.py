@@ -1,17 +1,21 @@
 """Payment Application endpoints."""
 import uuid
+from datetime import timedelta
 from decimal import Decimal
 from typing import Annotated, Literal
+from pydantic import BaseModel, Field
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 
 from sqlalchemy import func, select
 
+from app.core.currency import same_currency
 from app.core.plant_time import fmt_date
 from app.core.authz import require_permission
 from app.core.deps import BearerToken, CurrentUserPayload, SessionDep
 from app.core.access_scope import (
     build_scope,
+    scope_is_requester,
     is_agreement_visible,
     is_pr_in_departments,
     _effective_role_codes,
@@ -20,6 +24,7 @@ from app.core.access_scope import (
 from app.services import approval_client as approval_client
 from app.services.approval_client import delegate_action
 from app.services import finance_client
+from app.services.submit_rules import assert_creator_submits
 from app.crud import agreement as agr_crud
 from app.crud import pa as pa_crud
 from app.crud._list_order import sort_clauses
@@ -264,6 +269,33 @@ async def _assert_invoices_belong_to_pos(
         )
 
 
+async def _invoices_in_other_currency(
+    db: SessionDep, invoice_ids: list, currency: str | None,
+) -> str | None:
+    """A PO-based PA pays in one currency, so every invoice on it must be in
+    that currency (PA-002, ISS-0376). Matching checks it too; this also catches
+    invoices matched before it did. Run on create, on edit and on submit."""
+    if not invoice_ids:
+        return None
+    rows = (await db.execute(
+        select(Invoice.internal_ref, Invoice.vendor_invoice_number, Invoice.currency)
+        .where(Invoice.id.in_([uuid.UUID(str(i)) for i in invoice_ids]))
+        .order_by(Invoice.internal_ref)
+    )).all()
+    other = [f"{r.internal_ref} ({r.vendor_invoice_number}) is in {r.currency or 'CAD'}"
+             for r in rows if not same_currency(r.currency, currency)]
+    if not other:
+        return None
+    return (f"This payment application pays in {currency or 'CAD'}, but {', '.join(other)}. "
+            "Take the invoice off this payment application. If its currency was entered "
+            "wrongly, correct it on the invoice first.")
+
+
+async def _assert_invoice_currency(db: SessionDep, invoice_ids: list, currency: str | None) -> None:
+    if reason := await _invoices_in_other_currency(db, invoice_ids, currency):
+        raise HTTPException(status_code=422, detail=reason)
+
+
 # The latest due date on one PO-based PA may be at most this many days after the
 # earliest. One PA is one transfer on one payment date, so bundling invoices
 # that fall due weeks apart either pays the late ones early or the early ones
@@ -421,6 +453,46 @@ def _not_epms_pa(pa) -> bool:
                           and pa.source not in EPMS_PO_LESS_SOURCES)
 
 
+async def _require_pa_in_scope(db, user: dict, pa) -> None:
+    """The row scope GET /pa/{id} applies, on an edit of the PA (ISS-0295).
+
+    EPMS.md §1.3: a document outside the caller's scope answers 404, never 403,
+    so its existence cannot be inferred. Without this a holder of the write
+    permission could change a PA that the detail endpoint hides from them.
+    Same check as get_pa (is_pa_visible over build_scope) — nobody who can
+    open the PA loses anything. Who INSIDE the scope may change someone
+    else's draft is a separate rule and is not decided here."""
+    from app.core.access_scope import is_pa_visible
+    if not await is_pa_visible(db, pa, await build_scope(db, user)):
+        raise HTTPException(status_code=404, detail="PA not found")
+
+
+async def _assert_settlement_applied(
+    db, orig: PaymentApplication, applied: Decimal, gross: Decimal,
+) -> None:
+    """PP-012 for a settlement / balance PA (create, and an edit of a draft):
+    "Prepayment applied may not exceed the total actually prepaid on the PO —
+    the referenced prepayment plus every other processed, settlement-pending
+    prepayment on the PO — and the net payable may not be negative (a credit
+    note is required instead)." `gross` is the PA's total before the deduction."""
+    pool = await pa_crud.settlement_prepayment_pool(db, orig)
+    prepaid_total = sum((p.payment_amount for p in pool), Decimal("0"))
+    if applied > prepaid_total:
+        numbers = ", ".join(p.pa_number for p in pool)
+        raise HTTPException(
+            status_code=422,
+            detail=f"prepayment_applied ({applied}) exceeds the amount actually "
+                   f"prepaid on {numbers} ({prepaid_total}). "
+                   "You cannot apply more prepayment than was paid.",
+        )
+    if gross - applied < Decimal("0"):
+        raise HTTPException(
+            status_code=422,
+            detail="Net payable is negative — prepayment exceeds the final amount. "
+                   "A credit note is required; settle with prepayment_applied ≤ total.",
+        )
+
+
 async def _assert_prepayment_cap(
     db, po: PurchaseOrder, pct: Decimal | None, exclude_id: uuid.UUID | None = None,
 ) -> None:
@@ -486,7 +558,7 @@ async def list_pas(
     # Access Control Matrix gate — return empty when view_pa is disabled.
     if not scope["perms"].get("view_pa", False):
         return {"items": [], "total": 0}
-    created_by = scope["user_id"] if scope["restrict"] and scope["role"] == "requester" else (
+    created_by = scope["user_id"] if scope["restrict"] and scope_is_requester(scope) else (  # ISS-0282: primary or additional Requester
         uuid.UUID(user["sub"]) if mine else None
     )
     from app.core.access_scope import sees_all_freight_pas
@@ -576,14 +648,47 @@ async def _may_create_pa_on_behalf(
     # Without this the matrix and the code disagree: ticking "Create / Edit PAs"
     # for dept_admin in the Access Control Matrix grants nothing at all to the
     # normal shape of that role (dept_admin layered on a `requester` login), as
-    # every colleague's PO is rejected right here — while the SAME permission
-    # set held with dept_admin as the PRIMARY role skips this branch entirely
-    # and pays company-wide. Neither outcome was intended by anyone ticking that
-    # box.
+    # every colleague's PO is rejected right here. The same boundary holds when
+    # dept_admin is the PRIMARY role (ISS-0292, _assert_may_pay_pos below).
     if "dept_admin" in roles and po.pr_id is not None:
         own_dept = await _user_dept_id(db, user_id)
         return await is_pr_in_departments(db, po.pr_id, {own_dept} if own_dept else set())
     return False
+
+
+# Primary (JWT base) roles whose PA right is bounded by the requisition behind
+# each PO. EPMS PRD §1.3 / §3.15.2: a Requester pays only POs from PRs they
+# raised; a Department Admin only POs whose PR is in their own department —
+# whether dept_admin is the primary role or an additional one (ISS-0292: as the
+# primary role it used to skip the check and could raise a PA on any PO, which
+# it then could not open). Every other primary role is unchanged.
+_PA_OWNERSHIP_REFUSAL = {
+    "requester": "You can only create payments for purchase orders linked to your own requisitions.",
+    "dept_admin": "You can only create payments for purchase orders linked to your own "
+                  "department's requisitions.",
+}
+
+
+async def _assert_may_pay_pos(db: SessionDep, user: dict, pos: list[PurchaseOrder]) -> None:
+    """403 unless the caller may raise a PA on every PO in `pos` (create and
+    PATCH of the PO set run the same check, EPMS §3.15.2)."""
+    base_role = user.get("role")
+    detail = _PA_OWNERSHIP_REFUSAL.get(base_role)
+    if detail is None:
+        return
+    uid = uuid.UUID(user["sub"])
+    roles = await _effective_role_codes(db, base_role, uid)
+    # Checked for EVERY PO on the payment: passing on the primary alone would
+    # let anyone staple someone else's order onto their own PA and pay it.
+    for p in pos:
+        pr_requester_id = None
+        if p.pr_id is not None:
+            pr_requester_id = (await db.execute(
+                select(PurchaseRequest.created_by).where(PurchaseRequest.id == p.pr_id)
+            )).scalar_one_or_none()
+        if pr_requester_id != uid:
+            if not await _may_create_pa_on_behalf(db, roles, p, uid):
+                raise HTTPException(status_code=403, detail=detail)
 
 
 @router.get("/direct/candidates", response_model=DirectPaCandidatesResponse)
@@ -644,6 +749,109 @@ async def create_direct_pa(body: DirectPaCreate, db: SessionDep, user: PaWriteDe
     return pa
 
 
+# PA statuses that no longer hold an agreement's one deposit: a deposit PA that
+# was cancelled or rejected frees the agreement for a fresh one.
+_DEAD_PA_STATUSES = ("cancelled", "rejected")
+
+
+async def _agreement_has_attachment(db, agreement_id: uuid.UUID) -> bool:
+    from app.models.agreement_attachment import AgreementAttachment
+    return (await db.execute(
+        select(AgreementAttachment.id)
+        .where(AgreementAttachment.agreement_id == agreement_id).limit(1)
+    )).scalar_one_or_none() is not None
+
+
+def _not_admissible_detail(agr) -> str:
+    """The refusal for a PA on an agreement that agr_crud.is_admissible turned
+    down, naming the condition that actually failed (AGR-012: approved —
+    `active` or `expired` — AND today ≤ valid-to + grace days).
+
+    It used to read "is not active (status=active) or is past its grace
+    window" for an agreement whose status was fine and whose dates were not:
+    the status stays `active` until the daily sweep (AGR-011), so the date is
+    the reason there, and it is the date that is named (ISS-0275)."""
+    if agr.status not in ("active", "expired"):
+        return (f"Agreement {agr.number} is {agr.status}, not approved — a PA can be "
+                "raised only against an approved (active) agreement.")
+    grace = agr.grace_days or 0
+    last_day = agr.valid_to + timedelta(days=grace)
+    return (f"Agreement {agr.number} ended on {fmt_date(agr.valid_to)} (grace "
+            f"{grace} {'day' if grace == 1 else 'days'}, last day {fmt_date(last_day)}) "
+            "— a PA can no longer be raised against it.")
+
+
+async def live_deposit_pa_number(
+    db, agreement_id: uuid.UUID, exclude_id: uuid.UUID | None = None,
+) -> str | None:
+    """The agreement's deposit PA, if one is alive (anything but cancelled /
+    rejected). A deposit agreement pays its deposit exactly once."""
+    q = select(PaymentApplication.pa_number).where(
+        PaymentApplication.agreement_id == agreement_id,
+        PaymentApplication.pa_type == "prepayment",
+        PaymentApplication.status.not_in(_DEAD_PA_STATUSES),
+    )
+    if exclude_id is not None:
+        q = q.where(PaymentApplication.id != exclude_id)
+    return (await db.execute(q.limit(1))).scalar_one_or_none()
+
+
+async def _apply_deposit_pa_rules(db, agr, body: PaCreate) -> None:
+    """Gates and amounts for the deposit PA of a OneTime (Deposit) agreement
+    (user decisions 2026-11-17):
+
+    * only a prepayment — the refund is recorded through
+      POST /pa/{deposit}/deposit-refund, never as a hand-made settlement;
+    * no invoice: the agreement's attachments are the evidence, so at least one
+      must exist;
+    * the agreement must be admissible (approved, inside its window + grace);
+    * one deposit per agreement;
+    * the amount is the agreement's deposit_amount, whatever the client sent —
+      no tax, freight or other charges, in the agreement's currency.
+    """
+    if body.pa_type != "prepayment":
+        raise HTTPException(
+            status_code=422,
+            detail=f"Agreement {agr.number} is a deposit agreement — only its deposit "
+                   "(pa_type='prepayment') can be raised against it. Record the refund "
+                   "from the deposit PA.")
+    if body.invoice_ids:
+        raise HTTPException(
+            status_code=422,
+            detail="A deposit PA takes no invoices — the agreement's attachments are its evidence.")
+    if not await agr_crud.is_admissible(db, agr):
+        raise HTTPException(status_code=422, detail=_not_admissible_detail(agr))
+    if not await _agreement_has_attachment(db, agr.id):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Agreement {agr.number} has no attachment. Upload the signed "
+                   "agreement (or the deposit request) on the agreement first — it is "
+                   "the deposit PA's only evidence.")
+    existing = await live_deposit_pa_number(db, agr.id)
+    if existing:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Deposit PA {existing} already exists for agreement {agr.number}. "
+                   "A deposit agreement pays its deposit once.")
+    if agr.deposit_amount is None or agr.deposit_amount <= 0:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Agreement {agr.number} has no deposit amount.")
+    body.subtotal = agr.deposit_amount
+    body.tax_amount = Decimal("0")
+    body.tax_code = None
+    body.tax_rate = None
+    body.shipping_amount = Decimal("0")
+    body.other_charges = Decimal("0")
+    body.other_charges_note = None
+    body.currency = agr.currency
+    body.prepayment_pct = None
+    body.prepayment_pa_id = None
+    body.prepayment_applied = None
+    body.line_items = []
+    body.gr_ids = []
+
+
 @router.post("", response_model=PaResponse, status_code=201)
 async def create_pa(body: PaCreate, db: SessionDep, user: PaWriteDep, token: BearerToken):
     # ── Agreement route: no PO, no GR, no receipt gate ─────────────────────────
@@ -660,6 +868,25 @@ async def create_pa(body: PaCreate, db: SessionDep, user: PaWriteDep, token: Bea
         # whether you can see it decides whether you can spend it.
         if not await is_agreement_visible(db, agr.id, await build_scope(db, user)):
             raise HTTPException(status_code=404, detail="Agreement not found")
+        # ── OneTime (Deposit) agreement: one deposit PA, no invoice ──────────
+        if agr.agreement_type == "deposit":
+            await _apply_deposit_pa_rules(db, agr, body)
+            created = await pa_crud.create(
+                db, body,
+                po_number=None,
+                agreement_number=agr.number,
+                vendor_id=agr.vendor_id,
+                vendor_name=agr.vendor_name,
+                created_by=uuid.UUID(user["sub"]),
+            )
+            # The agreement's Audit History names the deposit PA raised on it
+            # (ISS-0276).
+            await agr_crud.record_deposit_event(
+                db, agr, agr_crud.DEPOSIT_EVENT_PA_CREATED, user,
+                f"{created.pa_number} — {created.payment_amount} {created.currency}")
+            await db.flush()
+            return created
+
         # No PO on this route means none of the PO-scoped prepayment/settlement/
         # balance guards below (vendor cap, ownership-of-prepayment-PA, applied ≤
         # prepaid) ever run — allowing pa_type through here would let a caller
@@ -670,17 +897,14 @@ async def create_pa(body: PaCreate, db: SessionDep, user: PaWriteDep, token: Bea
             raise HTTPException(
                 status_code=422,
                 detail="Only pa_type='regular' can be raised against an agreement "
-                       "(prepayment/settlement/balance require a PO).",
+                       "(prepayment/settlement/balance require a PO; a deposit "
+                       "agreement takes a prepayment).",
             )
         # The agreement itself is the PA's authorisation — it must actually be
         # approved (or still inside its post-expiry grace window) before it can
         # back a payment. Same admission rule invoices are matched under.
         if not await agr_crud.is_admissible(db, agr):
-            raise HTTPException(
-                status_code=422,
-                detail=f"Agreement {agr.number} is not active (status={agr.status}) "
-                       "or is past its grace window — a PA cannot be raised against it.",
-            )
+            raise HTTPException(status_code=422, detail=_not_admissible_detail(agr))
         # There is no receipt gate on this route (never any GR) — the linked
         # invoice(s) are the ONLY evidence this PA pays real, already-billed
         # spend rather than an arbitrary amount against an approved ceiling.
@@ -723,22 +947,10 @@ async def create_pa(body: PaCreate, db: SessionDep, user: PaWriteDep, token: Bea
     # PA write role list includes 'requester', and a requester carrying a special
     # role assignment (e.g. finance_bp) would otherwise have unrestricted PO scope,
     # so enforce ownership here on the JWT base role regardless of that widening.
-    # Checked for EVERY PO on the payment: passing on the primary alone would let
-    # anyone staple someone else's order onto their own PA and pay it.
-    if user.get("role") == "requester":
-        roles = await _effective_role_codes(db, "requester", uuid.UUID(user["sub"]))
-        for p in pos:
-            pr_requester_id = None
-            if p.pr_id is not None:
-                pr_requester_id = (await db.execute(
-                    select(PurchaseRequest.created_by).where(PurchaseRequest.id == p.pr_id)
-                )).scalar_one_or_none()
-            if pr_requester_id != uuid.UUID(user["sub"]):
-                if not await _may_create_pa_on_behalf(db, roles, p, uuid.UUID(user["sub"])):
-                    raise HTTPException(
-                        status_code=403,
-                        detail="You can only create payments for purchase orders linked to your own requisitions.",
-                    )
+    # A primary Department Admin is held to their own department (ISS-0292).
+    # Runs before the type-specific guards, so regular, prepayment and
+    # settlement PAs and a receipt override are all covered.
+    await _assert_may_pay_pos(db, user, pos)
 
     # ── Prepayment-specific guards ─────────────────────────────────────────────
     if body.pa_type == "prepayment":
@@ -790,30 +1002,12 @@ async def create_pa(body: PaCreate, db: SessionDep, user: PaWriteDep, token: Bea
                 detail=f"Prepayment PA {in_flight} on this PO is not paid yet. "
                        "Wait until it is paid, or cancel it, before settling.",
             )
-        pool = await pa_crud.settlement_prepayment_pool(db, orig)
-
         # Net payable = full charge − prepayment applied. Must be ≥ 0:
-        # an overpaid prepayment is a credit-note situation, not a negative payment.
-        from decimal import Decimal as _D
-        applied = body.prepayment_applied or _D("0")
-        # Cannot apply more prepayment than was actually prepaid on the PO.
-        prepaid_total = sum((p.payment_amount for p in pool), _D("0"))
-        if applied > prepaid_total:
-            numbers = ", ".join(p.pa_number for p in pool)
-            raise HTTPException(
-                status_code=422,
-                detail=f"prepayment_applied ({applied}) exceeds the amount actually "
-                       f"prepaid on {numbers} ({prepaid_total}). "
-                       "You cannot apply more prepayment than was paid.",
-            )
-        net = (body.subtotal + body.tax_amount + body.shipping_amount
-               + body.other_charges - applied)
-        if net < _D("0"):
-            raise HTTPException(
-                status_code=422,
-                detail="Net payable is negative — prepayment exceeds the final amount. "
-                       "A credit note is required; settle with prepayment_applied ≤ total.",
-            )
+        # an overpaid prepayment is a credit-note situation, not a negative
+        # payment; and no more than was actually prepaid may be applied (PP-012).
+        await _assert_settlement_applied(
+            db, orig, body.prepayment_applied or Decimal("0"),
+            body.subtotal + body.tax_amount + body.shipping_amount + body.other_charges)
 
     else:
         # PP-008: for regular PAs, block if any open prepayment PA exists on this PO
@@ -829,6 +1023,7 @@ async def create_pa(body: PaCreate, db: SessionDep, user: PaWriteDep, token: Bea
 
     # ── Invoice validation ─────────────────────────────────────────────────────
     await _assert_invoices_belong_to_pos(db, pos, body.invoice_ids)
+    await _assert_invoice_currency(db, body.invoice_ids, po.currency)
     await _assert_invoice_due_dates_within_window(db, body.invoice_ids)
     await _assert_invoices_not_on_other_live_pa(
         db, body.invoice_ids, settled_po_id=_settled_po_id(body.pa_type, po.id))
@@ -839,9 +1034,13 @@ async def create_pa(body: PaCreate, db: SessionDep, user: PaWriteDep, token: Bea
     # 具体是哪几张 PO 没有凭证。
     scope = await build_scope(db, user)
     if body.pa_type != "prepayment":
+        # A settlement or balance PA pays the rest of an invoice its prepayment
+        # already paid part of (PA-012), so that invoice's receipt counts (ISS-0383).
+        statuses = (("matched", "partially_paid") if body.pa_type in ("settlement", "balance")
+                    else ("matched",))
         ungated = [
             p for p in pos
-            if not await po_crud.po_has_three_way_matched_invoice(db, p.id)
+            if not await po_crud.po_has_three_way_matched_invoice(db, p.id, statuses)
         ]
         # Admin → Collection Config "Collection Confirmation Required" (ISS-0146):
         # a physical PO's goods must also have been collected. Same override.
@@ -929,6 +1128,18 @@ async def get_pa(pa_id: uuid.UUID, db: SessionDep, user: CurrentUserPayload, tok
     await pa_crud.attach_direct_labels(db, [pa])
     # Who the current approval step is waiting on — see get_pr (ISS-0085).
     await enrich_current_step(db, "pa", [pa], token)
+    # A submitted settlement / deposit refund waits on Finance BP Confirmation
+    # (an open confirm_settlement task): name its holders as the approval
+    # steps do (ISS-0273).
+    pa.settlement_waiting_on = None
+    if pa.status == "submitted":
+        from app.crud.current_step import task_waiting_on
+        from app.models.task import Task
+        task = (await db.execute(select(Task).where(
+            Task.document_type == "pa", Task.document_id == pa.id,
+            Task.type == "confirm_settlement", Task.is_completed.is_(False),
+        ).order_by(Task.created_at.asc()).limit(1))).scalar_one_or_none()
+        pa.settlement_waiting_on = await task_waiting_on(db, task)
     return pa
 
 
@@ -938,6 +1149,12 @@ async def update_pa(pa_id: uuid.UUID, body: PaUpdate, db: SessionDep, user: Curr
     pa = await pa_crud.get_by_id(db, pa_id)
     if _not_epms_pa(pa):
         raise HTTPException(status_code=404, detail="PA not found")
+    if pa.source != "freight":
+        # A Freight PA is left as it was: its title may be edited by a freight
+        # manager who holds epms.freight.manage without the PA keys (and so
+        # possibly without View PAs, which GET requires) —
+        # test_freight_manager_without_pa_write_can_edit_title.
+        await _require_pa_in_scope(db, user, pa)
     # epms.pa.write, or — for a Freight PA — the freight manager who raised it
     # from the Freight page and may not hold the general PA key.
     from uniops_authz import has_permission
@@ -970,6 +1187,16 @@ async def update_pa(pa_id: uuid.UUID, body: PaUpdate, db: SessionDep, user: Curr
                 status_code=422,
                 detail="A Freight PA takes its amounts and invoices from the Freight page; "
                        "only the title and notes can be edited here.")
+    if pa.agreement_id is not None and pa.pa_type in ("prepayment", "settlement"):
+        # Deposit agreement: the deposit PA's amount is the agreement's deposit,
+        # and a refund settlement's figures are fixed when it is recorded (and
+        # it is never a draft). Only the wording may change.
+        changed = body.model_fields_set - {"title", "notes", "expected_settlement_date"}
+        if changed:
+            raise HTTPException(
+                status_code=422,
+                detail="A deposit PA takes its amount from the agreement's deposit; "
+                       "only the title, notes and expected refund date can be edited.")
     if pa.source == "direct":
         # Amounts and invoices come from the invoices it pays (crud.pa.
         # create_direct) — to change them, cancel and raise a new one. What it
@@ -1009,9 +1236,35 @@ async def update_pa(pa_id: uuid.UUID, body: PaUpdate, db: SessionDep, user: Curr
         await _validate_agreement_pa_invoices(db, agr, body.invoice_ids)
     if pa.agreement_id is None and body.invoice_ids is not None:
         await _assert_invoice_due_dates_within_window(db, body.invoice_ids)
+        if pa.po_id is not None:
+            await _assert_invoice_currency(db, body.invoice_ids, pa.currency)
     if body.invoice_ids is not None and pa.source not in ("direct", "freight"):
         await _assert_invoices_not_on_other_live_pa(
             db, body.invoice_ids, pa.id, _settled_po_id(pa.pa_type, pa.po_id))
+
+    # ── Settlement / balance: the same PP-012 limits as on create (ISS-0430) ──
+    # Before, an edit could apply more than was prepaid, or leave a negative
+    # net that crud.update quietly saved as 0. Checked when a figure actually
+    # changes, so re-saving an old PA unchanged (e.g. a new title) still works.
+    if (pa.pa_type in ("settlement", "balance") and pa.prepayment_pa_id is not None
+            and pa.agreement_id is None):
+        def _new(field: str) -> Decimal:
+            if field == "prepayment_applied":
+                if field in body.model_fields_set:
+                    return body.prepayment_applied or Decimal("0")
+                return pa.prepayment_applied or Decimal("0")
+            val = getattr(body, field)
+            return val if val is not None else getattr(pa, field)
+
+        money = ("subtotal", "tax_amount", "shipping_amount", "other_charges", "prepayment_applied")
+        old_vals = {f: (getattr(pa, f) or Decimal("0")) for f in money}
+        new_vals = {f: _new(f) for f in money}
+        if new_vals != old_vals:
+            orig = await db.get(PaymentApplication, pa.prepayment_pa_id)
+            if orig is not None:
+                await _assert_settlement_applied(
+                    db, orig, new_vals["prepayment_applied"],
+                    sum((new_vals[f] for f in money[:4]), Decimal("0")))
 
     # ── Prepayment: the pre-tax amount follows the % (ISS-0133) ───────────────
     # The pre-tax amount and the single line are recomputed from the % and the
@@ -1067,20 +1320,7 @@ async def update_pa(pa_id: uuid.UUID, body: PaUpdate, db: SessionDep, user: Curr
             else [uuid.UUID(i) for i in (pa.invoice_ids or [])]
         )
         await _assert_invoices_belong_to_pos(db, pos, invoice_ids_after)
-        if user.get("role") == "requester":
-            roles = await _effective_role_codes(db, "requester", uuid.UUID(user["sub"]))
-            for p in pos:
-                pr_requester_id = None
-                if p.pr_id is not None:
-                    pr_requester_id = (await db.execute(
-                        select(PurchaseRequest.created_by).where(PurchaseRequest.id == p.pr_id)
-                    )).scalar_one_or_none()
-                if pr_requester_id != uuid.UUID(user["sub"]):
-                    if not await _may_create_pa_on_behalf(db, roles, p, uuid.UUID(user["sub"])):
-                        raise HTTPException(
-                            status_code=403,
-                            detail="You can only create payments for purchase orders linked to your own requisitions.",
-                        )
+        await _assert_may_pay_pos(db, user, pos)
         # A PO dropped from the PA is no longer being paid by it. If nothing
         # else pays it, its "Create Payment Application" prompt has to come
         # back — otherwise removing a PO here strands it exactly the way a
@@ -1145,6 +1385,62 @@ def _assert_invoice_link_on_submit(pa) -> None:
     )
 
 
+async def on_pa_approved(db, pa, actor_id: uuid.UUID, token: str) -> None:
+    """What EPMS does once a PA is fully approved: tell the requester, close the
+    prepayment a settlement PA settles, file the PA PDF. Called by the approve
+    action, and by an Approval Workflows save that left a PA with every step of
+    its new chain already given (approval-api approves it in the realignment)."""
+    # ISS-0137: email the requester, if Notification Settings say so.
+    from app.services import notification as notification_service
+    notification_service.fire_and_forget_pa_approved(pa.id)
+    # 统一 settlement：settlement PA 一旦 approved，回填来源预付为 settled
+    if pa.pa_type == "settlement":
+        await pa_crud.mark_prepayment_settled(
+            db, pa, actor_id=actor_id
+        )
+    from app.services.pdf_pa import generate_pa_pdf
+    from app.models.pa_attachment import PaAttachment
+    from app.models.config import CompanyConfig
+    from app.services.attachment_helper import upload_to_file_server
+    from sqlalchemy import select as sa_select
+    import asyncio
+    cfg_r = await db.execute(sa_select(CompanyConfig).limit(1))
+    cfg = cfg_r.scalar_one_or_none()
+    company_name = cfg.name if cfg else "EPMS"
+    from app.crud.signatories import approval_signatories
+    requester_name, approvals = await approval_signatories(
+        db, "pa", pa.id, pa.created_by, token=token
+    )
+    if getattr(pa, "source", None) == "freight":
+        from app.crud.freight import cost_allocations as _cost_allocations
+        pa.cost_allocations = await _cost_allocations(db, pa.id)
+    await pa_crud.attach_direct_labels(db, [pa])
+    loop = asyncio.get_event_loop()
+    pdf_bytes = await loop.run_in_executor(
+        None, generate_pa_pdf, pa, company_name,
+        cfg.pdf_templates if cfg else None,
+        cfg.logo_data_url if cfg else None,
+        requester_name, approvals,
+    )
+    existing = await db.execute(
+        sa_select(PaAttachment).where(
+            PaAttachment.pa_id == pa.id,
+            PaAttachment.filename == f"{pa.pa_number}.pdf",
+        )
+    )
+    if not existing.scalar_one_or_none():
+        filename = f"{pa.pa_number}.pdf"
+        storage_key = await upload_to_file_server(
+            pdf_bytes, filename, "application/pdf", "pa", pa.id, token,
+        )
+        db.add(PaAttachment(
+            pa_id=pa.id, filename=filename,
+            content_type="application/pdf",
+            file_size=len(pdf_bytes), storage_key=storage_key,
+        ))
+        await db.flush()
+
+
 @router.post("/{pa_id}/action", response_model=PaResponse)
 async def pa_action(
     pa_id: uuid.UUID,
@@ -1157,6 +1453,8 @@ async def pa_action(
     if _not_epms_pa(pa):
         raise HTTPException(status_code=404, detail="PA not found")
     if body.action == "submit":
+        # Only the creator or a System Admin (§3.3.3; ISS-0245).
+        assert_creator_submits(pa.created_by, user, "payment application")
         _assert_invoice_link_on_submit(pa)
         # Also catches a draft saved before this check existed.
         await _assert_invoices_not_on_other_live_pa(
@@ -1172,6 +1470,9 @@ async def pa_action(
                     detail="An invoice on this payment application has been deleted. Edit "
                            "the payment application, link the invoice(s) it really pays, "
                            "and submit again.")
+        if pa.po_id is not None and (
+                reason := await _invoices_in_other_currency(db, pa.invoice_ids, pa.currency)):
+            raise HTTPException(status_code=409, detail=reason)
     try:
         if body.action == "process":
             # Payment is not a workflow action (Phase 0-B1.5): forward to
@@ -1207,55 +1508,7 @@ async def pa_action(
                 await pa_crud.reopen_create_pa_tasks_if_unpaid(db, pid)
     # Generate PDF when PA transitions to approved
     if result.get("new_status") == "approved":
-        # ISS-0137: email the requester, if Notification Settings say so.
-        from app.services import notification as notification_service
-        notification_service.fire_and_forget_pa_approved(pa.id)
-        # 统一 settlement：settlement PA 一旦 approved，回填来源预付为 settled
-        if pa.pa_type == "settlement":
-            await pa_crud.mark_prepayment_settled(
-                db, pa, actor_id=uuid.UUID(user["sub"])
-            )
-        from app.services.pdf_pa import generate_pa_pdf
-        from app.models.pa_attachment import PaAttachment
-        from app.models.config import CompanyConfig
-        from app.services.attachment_helper import upload_to_file_server
-        from sqlalchemy import select as sa_select
-        import asyncio
-        cfg_r = await db.execute(sa_select(CompanyConfig).limit(1))
-        cfg = cfg_r.scalar_one_or_none()
-        company_name = cfg.name if cfg else "EPMS"
-        from app.crud.signatories import approval_signatories
-        requester_name, approvals = await approval_signatories(
-            db, "pa", pa_id, pa.created_by, token=token
-        )
-        if getattr(pa, "source", None) == "freight":
-            from app.crud.freight import cost_allocations as _cost_allocations
-            pa.cost_allocations = await _cost_allocations(db, pa.id)
-        await pa_crud.attach_direct_labels(db, [pa])
-        loop = asyncio.get_event_loop()
-        pdf_bytes = await loop.run_in_executor(
-            None, generate_pa_pdf, pa, company_name,
-            cfg.pdf_templates if cfg else None,
-            cfg.logo_data_url if cfg else None,
-            requester_name, approvals,
-        )
-        existing = await db.execute(
-            sa_select(PaAttachment).where(
-                PaAttachment.pa_id == pa_id,
-                PaAttachment.filename == f"{pa.pa_number}.pdf",
-            )
-        )
-        if not existing.scalar_one_or_none():
-            filename = f"{pa.pa_number}.pdf"
-            storage_key = await upload_to_file_server(
-                pdf_bytes, filename, "application/pdf", "pa", pa_id, token,
-            )
-            db.add(PaAttachment(
-                pa_id=pa_id, filename=filename,
-                content_type="application/pdf",
-                file_size=len(pdf_bytes), storage_key=storage_key,
-            ))
-            await db.flush()
+        await on_pa_approved(db, pa, uuid.UUID(user["sub"]), token)
 
     return pa
 
@@ -1279,22 +1532,226 @@ async def confirm_settlement(
         )
     if pa.status == "processed":
         return pa  # idempotent
+    if pa.deposit_refund_amount is not None:
+        # Deposit refund: Finance confirms the money is back (2026-11-17).
+        await _require_finance_role(db, user)
+        if pa.status != "submitted":
+            raise HTTPException(
+                status_code=409,
+                detail=f"This deposit refund is {pa.status} — only a submitted one can be confirmed.")
     await pa_crud.finalize_settlement_reconciliation(db, pa, uuid.UUID(user["sub"]))
+    if pa.deposit_refund_amount is not None:
+        # Who confirmed it and when — the refund PA's own Finance step
+        # (ISS-0270).
+        await _record_refund_event(
+            db, pa, DEPOSIT_REFUND_CONFIRMED, user,
+            f"Refund of {pa.deposit_refund_amount} {pa.currency} confirmed as received.")
+        await db.flush()
     inv_ids = [uuid.UUID(i) for i in pa.invoice_ids]
     await finance_client.mark_ap_settled(invoice_ids=inv_ids, bearer_token=token)
     return pa
 
 
+# ── OneTime (Deposit) agreement: recording and confirming the refund ─────────
+# Who signs off a deposit refund. The confirm task goes to finance_bp; any
+# finance role (or an admin) may act on it, nobody else — the confirmation is
+# the statement that the money has actually come back.
+_DEPOSIT_REFUND_CONFIRMERS = {"finance_bp", "finance_manager", "finance_director", "system_admin"}
+_MAX_REFUND_FILE = 25 * 1024 * 1024
+
+
+async def _require_finance_role(db, user: dict) -> None:
+    roles = await _effective_role_codes(db, user.get("role") or "", uuid.UUID(user["sub"]))
+    if not roles & _DEPOSIT_REFUND_CONFIRMERS:
+        raise HTTPException(
+            status_code=403,
+            detail="Only Finance can confirm or return a deposit refund.")
+
+
+# Finance's decision on a deposit refund, kept in the PA's approval trail so
+# its Approval Progress and History show who acted, when and why (ISS-0270).
+# Deliberately not "approve" / "return" / "reject": a refund PA never enters the
+# approval engine, and those actions carry engine meaning (resume step, run
+# end) and are drawn against the configured PA chain.
+DEPOSIT_REFUND_CONFIRMED = "refund_confirmed"
+DEPOSIT_REFUND_RETURNED = "refund_returned"
+
+
+async def _record_refund_event(db, pa, action: str, user: dict, comment: str | None) -> None:
+    from app.models.approval import ApprovalEvent
+
+    db.add(ApprovalEvent(
+        document_type="pa",
+        document_id=pa.id,
+        document_number=pa.pa_number,
+        step_idx=0,
+        action=action,
+        actor_id=uuid.UUID(user["sub"]),
+        actor_role=user.get("role") or "",
+        comment=comment,
+    ))
+
+
+@router.post("/{pa_id}/deposit-refund", response_model=PaResponse, status_code=201)
+async def record_deposit_refund(
+    pa_id: uuid.UUID,
+    db: SessionDep,
+    user: PaWriteDep,
+    token: BearerToken,
+    refund_amount: Annotated[Decimal, Form(ge=0)],
+    files: Annotated[list[UploadFile], File()],
+    retained_reason: Annotated[str | None, Form()] = None,
+    notes: Annotated[str | None, Form()] = None,
+):
+    """Record the refund of a paid deposit (OneTime (Deposit) agreement).
+
+    `pa_id` is the DEPOSIT PA. Creates its settlement PA in one step —
+    amount refunded (0 .. deposit), the reason when less than the deposit came
+    back, and the refund evidence (at least one file) — and hands it to Finance
+    to confirm. No payment is made (payment_amount 0); on confirmation the
+    deposit PA is marked settled with variance = refunded − deposit.
+
+    Deliberately NOT gated on the agreement being admissible: a deposit is
+    refunded after the agreement has ended, usually well past its grace window.
+    """
+    from app.core.access_scope import is_pa_visible
+    from app.models.pa_attachment import PaAttachment
+    from app.services.attachment_helper import upload_to_file_server
+
+    deposit = await pa_crud.get_by_id(db, pa_id)
+    if _not_epms_pa(deposit) or not await is_pa_visible(db, deposit, await build_scope(db, user)):
+        raise HTTPException(status_code=404, detail="PA not found")
+    agr = (await agr_crud.get_by_id(db, deposit.agreement_id)
+           if deposit.agreement_id is not None else None)
+    if agr is None or agr.agreement_type != "deposit" or deposit.pa_type != "prepayment":
+        raise HTTPException(
+            status_code=409, detail="Only the deposit PA of a deposit agreement takes a refund.")
+    if deposit.status != "processed":
+        raise HTTPException(
+            status_code=409,
+            detail=f"Deposit PA {deposit.pa_number} has not been paid yet (status={deposit.status}) "
+                   "— there is nothing to refund.")
+    if deposit.settlement_status == "settled":
+        raise HTTPException(
+            status_code=409, detail=f"The refund of {deposit.pa_number} has already been confirmed.")
+    live = (await db.execute(
+        select(PaymentApplication.pa_number).where(
+            PaymentApplication.prepayment_pa_id == deposit.id,
+            PaymentApplication.status.not_in(_RELEASED_PA_STATUSES),
+        ).limit(1)
+    )).scalar_one_or_none()
+    if live:
+        raise HTTPException(
+            status_code=409,
+            detail=f"A refund is already recorded for {deposit.pa_number} ({live}).")
+
+    refund = refund_amount.quantize(Decimal("0.01"))
+    if refund > deposit.payment_amount:
+        raise HTTPException(
+            status_code=422,
+            detail=f"The refund ({refund}) cannot exceed the deposit paid "
+                   f"({deposit.payment_amount} {deposit.currency}).")
+    reason = (retained_reason or "").strip() or None
+    if refund < deposit.payment_amount and not reason:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{deposit.payment_amount - refund} {deposit.currency} of the deposit was "
+                   "not refunded — give the reason it was retained.")
+    blobs: list[tuple[UploadFile, bytes]] = []
+    for f in files:
+        data = await f.read()
+        if not data:
+            continue
+        if len(data) > _MAX_REFUND_FILE:
+            raise HTTPException(status_code=413, detail=f"{f.filename} exceeds 25 MB")
+        blobs.append((f, data))
+    if not blobs:
+        raise HTTPException(
+            status_code=422,
+            detail="Attach the refund evidence (bank receipt, vendor's refund letter, …).")
+
+    payload = PaCreate(
+        agreement_id=agr.id,
+        title=f"Deposit refund — {agr.number} {agr.title}"[:255],
+        pa_type="settlement",
+        prepayment_pa_id=deposit.id,
+        subtotal=Decimal("0"),
+        currency=deposit.currency,
+        notes=notes,
+    )
+    created = await pa_crud.create(
+        db, payload,
+        po_number=None,
+        agreement_number=agr.number,
+        vendor_id=deposit.vendor_id,
+        vendor_name=deposit.vendor_name,
+        created_by=uuid.UUID(user["sub"]),
+    )
+    created.deposit_refund_amount = refund
+    created.deposit_retained_reason = reason
+    created.status = "submitted"
+    for f, data in blobs:
+        name = f.filename or "refund-evidence"
+        ctype = f.content_type or "application/octet-stream"
+        key = await upload_to_file_server(data, name, ctype, "pa", created.id, token)
+        db.add(PaAttachment(pa_id=created.id, filename=name, content_type=ctype,
+                            file_size=len(data), storage_key=key))
+    await db.flush()
+    await pa_crud.create_deposit_refund_confirm_task(db, created, deposit)
+    await db.refresh(created)
+    return created
+
+
+class _ReturnDepositRefund(BaseModel):
+    comment: str = Field(min_length=1, max_length=1000)
+
+
+@router.post("/{pa_id}/return-deposit-refund", response_model=PaResponse)
+async def return_deposit_refund(
+    pa_id: uuid.UUID, body: _ReturnDepositRefund, db: SessionDep, user: PaWriteDep,
+):
+    """Finance sends a recorded deposit refund back — the money has not
+    arrived, or the amount / evidence is wrong. The refund PA is closed as
+    rejected (with the reason in its notes); the deposit stays pending and the
+    refund can be recorded again from the deposit PA."""
+    pa = await pa_crud.get_by_id(db, pa_id)
+    if _not_epms_pa(pa) or pa.deposit_refund_amount is None:
+        raise HTTPException(status_code=404, detail="Deposit refund not found")
+    await _require_finance_role(db, user)
+    if pa.status != "submitted":
+        raise HTTPException(
+            status_code=409,
+            detail=f"This deposit refund is {pa.status} — only a submitted one can be returned.")
+    pa.status = "rejected"
+    stamp = f"Returned by Finance: {body.comment.strip()}"
+    pa.notes = f"{pa.notes}\n{stamp}" if pa.notes else stamp
+    await _record_refund_event(db, pa, DEPOSIT_REFUND_RETURNED, user, body.comment.strip())
+    await pa_crud._complete_tasks(db, "pa", pa.id)
+    await db.flush()
+    await db.refresh(pa)
+    return pa
+
+
 @router.get("/{pa_id}/events", response_model=list[ApprovalEventResponse])
-async def pa_approval_events(pa_id: uuid.UUID, db: SessionDep, _: CurrentUserPayload):
+async def pa_approval_events(pa_id: uuid.UUID, db: SessionDep, user: CurrentUserPayload):
     pa = await pa_crud.get_by_id(db, pa_id)
     if _not_epms_pa(pa):
         raise HTTPException(status_code=404, detail="PA not found")
+    # The approval history belongs to the PA: same scope as GET /pa/{id}
+    # (ISS-0309, EPMS.md §1.3 — outside it 404, never 403).
+    await _require_pa_in_scope(db, user, pa)
     return await pa_crud.get_approval_events(db, pa_id)
 
 
 @router.get("/{pa_id}/workflow-steps")
-async def pa_workflow_steps(pa_id: uuid.UUID, user: CurrentUserPayload, token: BearerToken):
+async def pa_workflow_steps(pa_id: uuid.UUID, db: SessionDep, user: CurrentUserPayload,
+                            token: BearerToken):
+    # Same two checks as GET /pa/{id} before asking the approval engine
+    # (ISS-0309): a PA the caller cannot open answers 404 here too.
+    pa = await pa_crud.get_by_id(db, pa_id)
+    if _not_epms_pa(pa):
+        raise HTTPException(status_code=404, detail="PA not found")
+    await _require_pa_in_scope(db, user, pa)
     try:
         return await approval_client.get_workflow_steps("pa", str(pa_id), token)
     except LookupError as exc:

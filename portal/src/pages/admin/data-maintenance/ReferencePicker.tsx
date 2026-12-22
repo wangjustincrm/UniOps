@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { adminApi, type RefHit } from '@/services/adminApi'
 
+import { Button, Input, MenuItem } from '@uniops/shell'
 interface Props {
   system: string
   source: string
@@ -43,23 +44,22 @@ export function ReferencePicker({ system, source, valueLabel, onPick }: Props) {
 
   return (
     <>
-      <button ref={triggerRef} type="button" onClick={toggle}
-        className="h-9 truncate rounded-lg border border-neutral-300 px-3 text-left text-sm hover:bg-neutral-50">
-        {valueLabel || <span className="text-neutral-400">Select…</span>}
-      </button>
+      <Button variant="secondary" size="md" ref={triggerRef} type="button" onClick={toggle}
+        className="truncate">
+        {valueLabel || <span className="text-fg-muted">Select…</span>}
+      </Button>
       {open && rect && createPortal(
         <div ref={popRef} style={{ position: 'fixed', top: rect.bottom + 4, left: rect.left, width: Math.max(rect.width, 260) }}
-          className="z-[60] rounded-lg border border-neutral-200 bg-white shadow-lg">
-          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…"
-            className="m-2 h-8 w-[calc(100%-1rem)] rounded border border-neutral-300 px-2 text-sm" />
+          className="z-[60] rounded-lg border border-line bg-surface shadow-lg">
+          <Input inputSize="sm" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…"
+            className="m-2 w-[calc(100%-1rem)]" />
           <ul className="max-h-64 overflow-y-auto pb-1">
             {hits.map((h) => (
               <li key={h.id}>
-                <button type="button" onClick={() => { onPick(h); setOpen(false) }}
-                  className="block w-full truncate px-3 py-1.5 text-left text-sm hover:bg-primary-50">{h.label}</button>
+                <MenuItem onClick={() => { onPick(h); setOpen(false) }} className="block truncate py-1.5">{h.label}</MenuItem>
               </li>
             ))}
-            {hits.length === 0 && <li className="px-3 py-2 text-xs text-neutral-400">No matches</li>}
+            {hits.length === 0 && <li className="px-3 py-2 text-xs text-fg-muted">No matches</li>}
           </ul>
         </div>, document.body)}
     </>

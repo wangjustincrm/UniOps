@@ -29,7 +29,7 @@ from app.core.deps import SessionDep
 from app.core.list_sort import apply_sort, check_sort
 from app.core.permissions import AdminUser, CurrentUser, is_booking_admin
 from app.crud.booking import create_booking_records
-from app.crud.config import get_or_create_config
+from app.crud.config import effective_rules, get_or_create_config
 from app.models.audit import BookingAuditLog
 from app.models.booking import Booking
 from app.models.room import MeetingRoom
@@ -39,7 +39,9 @@ from app.schemas.booking import (
     DaySummaryOut, DaySummaryRoom, DaySummaryBookingOut, MyBookingPageOut, SeriesUpdate,
 )
 from app.services.notifications import enqueue
-from app.services.recurrence import SeriesSpec, build_rrule_string, expand_series
+from app.services.recurrence import (
+    SeriesSpec, build_rrule_string, expand_series, keep_end_after_start,
+)
 from app.services.recommend import find_conflicts, suggest
 
 logger = logging.getLogger(__name__)
@@ -149,9 +151,9 @@ async def _build_conflict_response(
     conflicts: list[Booking],
     cfg_rules: dict,
     needs_video_conf: bool = False,
+    attendee_count: int | None = None,
 ) -> JSONResponse:
     """Build a flat 400 conflict JSON response with suggestions."""
-    attendee_count = None
     suggest_result = await suggest(
         db,
         room=room,
@@ -286,7 +288,7 @@ async def create_booking(
 
     # Duration check
     config = await get_or_create_config(db)
-    cfg_rules: dict = config.rules or {}
+    cfg_rules: dict = effective_rules(config.rules)
     min_dur = cfg_rules.get("min_duration_minutes", 15)
     max_dur = cfg_rules.get("max_duration_minutes", 240)
     advance_days = cfg_rules.get("advance_days", 30)
@@ -685,6 +687,30 @@ async def get_my_bookings_paged(
 # GET /bookings/day
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _day_view_hours(
+    open_start: str,
+    open_end: str,
+    rooms: list[MeetingRoom],
+    bookings: list[Booking],
+    day_start: datetime,
+) -> tuple[str, str]:
+    """Hours the day grid covers, "HH:MM": the default opening hours, widened to
+    every shown room's own hours and to whole hours around every meeting, so no
+    confirmed meeting of the day is left out (BK-SUM-01, ISS-0395).
+    `day_start` is the day's midnight in the plant time zone."""
+    starts = [_parse_time(open_start)] + [r.open_time_start for r in rooms if r.open_time_start]
+    ends = [_parse_time(open_end)] + [r.open_time_end for r in rooms if r.open_time_end]
+    first = min(t.hour * 60 + t.minute for t in starts)
+    last = max(t.hour * 60 + t.minute for t in ends)
+    for b in bookings:
+        s = b.starts_at.astimezone(day_start.tzinfo)
+        e = b.ends_at.astimezone(day_start.tzinfo)
+        first = min(first, s.hour * 60 if s.date() == day_start.date() else 0)
+        ends_today = e.date() == day_start.date()
+        last = max(last, -(-(e.hour * 60 + e.minute) // 60) * 60 if ends_today else 24 * 60)
+    return f"{first // 60:02d}:{first % 60:02d}", f"{last // 60:02d}:{last % 60:02d}"
+
+
 @router.get("/day", response_model=DaySummaryOut)
 async def get_day_summary(
     db: SessionDep,
@@ -724,7 +750,7 @@ async def get_day_summary(
 
     # Config defaults for open hours
     config = await get_or_create_config(db)
-    cfg_rules: dict = config.rules or {}
+    cfg_rules: dict = effective_rules(config.rules)
     open_start = cfg_rules.get("default_open_start", "08:00")
     open_end = cfg_rules.get("default_open_end", "20:00")
 
@@ -751,6 +777,9 @@ async def get_day_summary(
         )
     )
     booking_rows = bookings_result.all()
+    open_start, open_end = _day_view_hours(
+        open_start, open_end, rooms, [b for b, _ in booking_rows], day_start_local,
+    )
 
     return DaySummaryOut(
         date=parsed_date.isoformat(),
@@ -901,7 +930,7 @@ async def update_booking_series(
 
     # ── Time validation (if times provided) ──────────────────────────────────
     config = await get_or_create_config(db)
-    cfg_rules: dict = config.rules or {}
+    cfg_rules: dict = effective_rules(config.rules)
     min_dur = cfg_rules.get("min_duration_minutes", 15)
     max_dur = cfg_rules.get("max_duration_minutes", 240)
     default_open_start = cfg_rules.get("default_open_start", "08:00")
@@ -975,13 +1004,13 @@ async def update_booking_series(
         if body.start_time is None:
             return (b, b.starts_at, b.ends_at)
         local_date = b.starts_at.astimezone(tz).date()
-        return (
-            b,
+        return (b, *keep_end_after_start(
             datetime(local_date.year, local_date.month, local_date.day,
                      new_start_h, new_start_m, tzinfo=tz),
             datetime(local_date.year, local_date.month, local_date.day,
                      new_end_h, new_end_m, tzinfo=tz),
-        )
+            timedelta(hours=new_end_h - new_start_h, minutes=new_end_m - new_start_m),
+        ))
 
     occurrence_windows = [_new_window(b) for b in future_bookings]
     # Cancelled occurrences are deliberately absent from the conflict check
@@ -1257,7 +1286,7 @@ async def update_booking(
     if time_or_room_changed:
         # Load config
         config = await get_or_create_config(db)
-        cfg_rules: dict = config.rules or {}
+        cfg_rules: dict = effective_rules(config.rules)
         min_dur = cfg_rules.get("min_duration_minutes", 15)
         max_dur = cfg_rules.get("max_duration_minutes", 240)
         advance_days = cfg_rules.get("advance_days", 30)
@@ -1281,6 +1310,10 @@ async def update_booking(
             return await _build_conflict_response(
                 db, new_room, new_starts_at, new_ends_at, conflicts,
                 cfg_rules,
+                # Rooms of a fitting size first (BK-SUG-03, ISS-0395).
+                attendee_count=len(
+                    booking.attendee_ids if body.attendee_ids is None else body.attendee_ids
+                ) or None,
             )
     else:
         cfg_rules = {}
@@ -1303,7 +1336,8 @@ async def update_booking(
     # Apply updates
     if body.title is not None:
         booking.title = body.title
-    if body.description is not None:
+    # Sent as null = the description was emptied (BK-CHG-02, ISS-0395).
+    if "description" in body.model_fields_set:
         booking.description = body.description
     if body.attendee_ids is not None:
         booking.attendee_ids = [str(aid) for aid in body.attendee_ids]

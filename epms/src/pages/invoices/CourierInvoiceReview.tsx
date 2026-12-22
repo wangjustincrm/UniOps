@@ -1,18 +1,18 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { Loader2, Plus, Trash2, AlertTriangle, CheckCircle2, ArrowLeft } from 'lucide-react'
+import { Plus, Trash2, AlertTriangle, CheckCircle2, ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { cn, formatAmount, formatBytes } from '@/lib/utils'
+import { cn, formatAmount, formatBytes, todayISO } from '@/lib/utils'
+import { invoiceDateWarnings } from '@/lib/invoiceDateCheck'
 import { useCreateFreightInvoice, useUploadFreightAttachment } from '@/hooks/useFreight'
 import {
   freightService, readFreightInvoice,
   type ChargeType, type FreightCarrier, type FreightOcrResult,
 } from '@/services/freight'
-import {
-  CHARGE_TYPE_LABEL, INPUT_SM_CLS, Modal, SELECT_SM_CLS, TH_CLS,
-  addDaysISO, cents, errorMessage, isDateOnly, num,
-} from '@/pages/freight/freightUi'
+import { CHARGE_TYPE_LABEL, addDaysISO, cents, isDateOnly, num } from '@/pages/freight/freightUi'
+import { useNoticeDialog, Spinner, errorText } from '@uniops/shell'
 
+import { Modal, Select, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, Card } from '@uniops/shell'
 interface LineDraft {
   key: number
   charge_type: ChargeType
@@ -56,6 +56,8 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
   onCreated: (id: string) => void
 }) {
   const carrierId = carrier.id
+  // "Saved, but the PDF did not attach" — was a browser alert; still waits for OK.
+  const notice = useNoticeDialog()
   const [step, setStep] = useState<Step>(file ? 'reading' : 'review')
   const [ocrError, setOcrError] = useState<{ msg: string; kind: 'file' | 'service' } | null>(null)
   const [ocr, setOcr] = useState<FreightOcrResult | null>(null)
@@ -65,6 +67,8 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
   const [invoiceDate, setInvoiceDate] = useState('')
   const [dueDate, setDueDate] = useState('')
   const [dueTouched, setDueTouched] = useState(false)
+  // ISS-0260: the read date is checked until the user sets it themselves.
+  const [invDateFromAi, setInvDateFromAi] = useState(false)
   const [currency, setCurrency] = useState('CAD')
   const [amount, setAmount] = useState('')
   const [tax, setTax] = useState('0')
@@ -101,6 +105,7 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
     setInvoiceNo(r.invoice_number ?? '')
     const inv = isDateOnly(r.invoice_date) ? r.invoice_date : ''
     setInvoiceDate(inv)
+    setInvDateFromAi(Boolean(inv))
     setDueDate(isDateOnly(r.due_date) ? r.due_date : (inv ? addDaysISO(inv, 30) : ''))
     setDueTouched(isDateOnly(r.due_date))
     setCurrency(r.currency || 'CAD')
@@ -156,6 +161,7 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
 
   const changeInvoiceDate = (v: string) => {
     setInvoiceDate(v)
+    setInvDateFromAi(false)
     if (!dueTouched && isDateOnly(v)) setDueDate(addDaysISO(v, 30))
   }
 
@@ -211,7 +217,7 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
         })),
       })
     } catch (e) {
-      setSaveError(errorMessage(e, 'Could not save the invoice'))
+      setSaveError(errorText(e, 'Could not save the invoice', (e) => e instanceof Error))
       return
     }
     if (file) {
@@ -220,7 +226,10 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
       } catch (e) {
         // The invoice exists; only the PDF is missing. Say so and carry on —
         // the invoice page can attach it again.
-        alert(`The invoice was saved, but the PDF did not attach: ${errorMessage(e)}. Attach it again from the invoice page.`)
+        await notice.show({
+          title: 'PDF not attached',
+          message: `The invoice was saved, but the PDF did not attach: ${errorText(e, 'Something went wrong', (e) => e instanceof Error)}. Attach it again from the invoice page.`,
+        })
       }
     }
     onCreated(created.id)
@@ -230,16 +239,18 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
   if (step === 'reading' && embedded) {
     return (
       <div className="flex items-center gap-2 rounded-lg border border-primary-100 bg-primary-50 px-3 py-2.5 text-sm text-primary-700">
-        <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+        <Spinner className="shrink-0 text-current" />
         {carrier.vendor_name ?? carrier.name} is a courier — reading the invoice shipment by shipment. A long bill can take up to a minute…
       </div>
     )
   }
   if (step === 'reading') {
     return (
-      <Modal title="Courier invoice" subtitle={`${carrier.name}${file ? ` · ${file.name}` : ''}`} onClose={onClose}>
+      // A step in progress: no Escape (ISS-0345).
+      <Modal open onClose={onClose} title="Courier invoice" description={`${carrier.name}${file ? ` · ${file.name}` : ''}`}
+        closeOnEscape={false} size="full" className="max-w-lg">
         <div className="flex items-center gap-2 rounded-lg border border-primary-100 bg-primary-50 px-3 py-2.5 text-sm text-primary-700">
-          <Loader2 className="h-4 w-4 animate-spin" />
+          <Spinner className="text-current" />
           {carrier.vendor_name ?? carrier.name} is a courier — reading the invoice shipment by shipment. A long bill can take up to a minute…
         </div>
       </Modal>
@@ -254,19 +265,19 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
             courier invoice: check one line per shipment, pickup or fee below. After saving, each line is matched to a
             registered tracking number and cost center.
           </p>
-          <button type="button" onClick={onBack} disabled={saving}
-            className="inline-flex shrink-0 items-center gap-1 font-medium text-primary-700 hover:underline disabled:opacity-40">
+          <Button variant="link" type="button" onClick={onBack} disabled={saving}
+            className="shrink-0 gap-1">
             <ArrowLeft className="h-3.5 w-3.5" /> Different vendor
-          </button>
+          </Button>
         </div>
         {ocrError && (
           <div className={cn('rounded-lg border px-3 py-2.5 text-xs',
-            ocrError.kind === 'service' ? 'border-warning-200 bg-warning-50 text-warning-700' : 'border-danger-200 bg-danger-50 text-danger-600')}>
+            ocrError.kind === 'service' ? 'border-warning-line bg-warning-soft text-warning-fg' : 'border-danger-line bg-danger-soft text-danger-fg')}>
             {ocrError.msg}
           </div>
         )}
         {(ocr?.warnings.length ?? 0) > 0 && (
-          <div className="rounded-lg border border-warning-200 bg-warning-50 px-3 py-2.5 text-xs text-warning-700">
+          <div className="rounded-lg border border-warning-line bg-warning-soft px-3 py-2.5 text-xs text-warning-fg">
             <p className="font-semibold mb-1 flex items-center gap-1.5"><AlertTriangle className="h-3.5 w-3.5" /> Check these before saving</p>
             <ul className="list-disc pl-5 space-y-0.5">
               {ocr!.warnings.map((w, i) => <li key={i}>{w}</li>)}
@@ -274,7 +285,7 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
           </div>
         )}
         {ocrCarrierMismatch && (
-          <div className="rounded-lg border border-warning-200 bg-warning-50 px-3 py-2 text-xs text-warning-700">
+          <div className="rounded-lg border border-warning-line bg-warning-soft px-3 py-2 text-xs text-warning-fg">
             This reads like a {ocr!.carrier} invoice, but the vendor is {carrier.vendor_name ?? carrier.name}'s ({carrier.name}). Check the vendor.
           </div>
         )}
@@ -282,46 +293,49 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
         {/* Header */}
         <div className={cn('grid grid-cols-2 gap-3', !embedded && 'md:grid-cols-4')}>
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">Carrier</label>
-            <div className="flex h-10 items-center rounded-lg border border-neutral-200 bg-neutral-50 px-3 text-sm font-medium text-neutral-800">
+            <label className="text-xs font-medium text-fg-secondary">Carrier</label>
+            <div className="flex h-10 items-center rounded-lg border border-line bg-surface-subtle px-3 text-sm font-medium text-fg">
               {carrier.name}
             </div>
           </div>
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">Invoice number *</label>
+            <label className="text-xs font-medium text-fg-secondary">Invoice number *</label>
             <Input value={invoiceNo} onChange={(e: ChangeEvent<HTMLInputElement>) => setInvoiceNo(e.target.value)}
               className="font-mono" error={dup.duplicate} />
           </div>
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">Invoice date *</label>
+            <label className="text-xs font-medium text-fg-secondary">Invoice date *</label>
             <Input type="date" value={invoiceDate} onChange={(e: ChangeEvent<HTMLInputElement>) => changeInvoiceDate(e.target.value)} />
+            {invDateFromAi && invoiceDateWarnings(invoiceDate, dueDate, todayISO()).map((w) => (
+              <p key={w} className="text-2xs text-warning-fg flex gap-1"><AlertTriangle className="h-3 w-3 shrink-0 mt-px" />{w}</p>
+            ))}
           </div>
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">Due date *</label>
+            <label className="text-xs font-medium text-fg-secondary">Due date *</label>
             <Input type="date" value={dueDate} onChange={(e: ChangeEvent<HTMLInputElement>) => { setDueDate(e.target.value); setDueTouched(true) }} />
-            {!dueTouched && dueDate && <p className="text-[10px] text-neutral-400">Not printed — invoice date + 30 days</p>}
+            {!dueTouched && dueDate && <p className="text-2xs text-fg-muted">Not printed — invoice date + 30 days</p>}
           </div>
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">Currency</label>
+            <label className="text-xs font-medium text-fg-secondary">Currency</label>
             <Input value={currency} onChange={(e: ChangeEvent<HTMLInputElement>) => setCurrency(e.target.value)} maxLength={3} className="uppercase" />
           </div>
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">Amount before tax *</label>
+            <label className="text-xs font-medium text-fg-secondary">Amount before tax *</label>
             <Input type="number" step="0.01" value={amount} onChange={(e: ChangeEvent<HTMLInputElement>) => setAmount(e.target.value)} className="font-mono" />
           </div>
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">Tax</label>
+            <label className="text-xs font-medium text-fg-secondary">Tax</label>
             <Input type="number" step="0.01" value={tax} onChange={(e: ChangeEvent<HTMLInputElement>) => setTax(e.target.value)} className="font-mono" />
           </div>
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-neutral-700">Total</label>
-            <div className="flex h-10 items-center rounded-lg border border-neutral-200 bg-neutral-50 px-3 font-mono text-sm font-semibold text-neutral-800">
+            <label className="text-xs font-medium text-fg-secondary">Total</label>
+            <div className="flex h-10 items-center rounded-lg border border-line bg-surface-subtle px-3 font-mono text-sm font-semibold text-fg">
               {formatAmount(cents(headerAmount + headerTax), currency || 'CAD')}
             </div>
           </div>
         </div>
         {dup.duplicate && (
-          <p className="-mt-3 text-xs font-medium text-danger-600">
+          <p className="-mt-3 text-xs font-medium text-danger-fg">
             Invoice {invoiceNo.trim()} from {carrier.name} is already recorded{dup.detail ? ` (${dup.detail})` : ''}. It cannot be saved twice.
           </p>
         )}
@@ -340,129 +354,133 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
         {embedded ? (
           <div className="flex flex-col gap-2">
             {lines.map((l, i) => (
-              <div key={l.key} className="rounded-lg border border-neutral-200 bg-white p-3 flex flex-col gap-2">
+              <Card inset className="p-3 flex flex-col gap-2" key={l.key}>
                 <div className="flex items-center gap-2">
-                  <span className="w-5 text-xs text-neutral-400">{i + 1}</span>
-                  <select value={l.charge_type} onChange={(e) => updateLine(l.key, { charge_type: e.target.value as ChargeType })}
-                    className={cn(SELECT_SM_CLS, 'w-32')} aria-label={`Line ${i + 1} type`}>
+                  <span className="w-5 text-xs text-fg-muted">{i + 1}</span>
+                  <Select value={l.charge_type} onChange={(e) => updateLine(l.key, { charge_type: e.target.value as ChargeType })}
+                    className="w-32" selectSize="sm" aria-label={`Line ${i + 1} type`}>
                     {Object.entries(CHARGE_TYPE_LABEL).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-                  </select>
-                  <input type="date" value={l.ship_date} onChange={(e) => updateLine(l.key, { ship_date: e.target.value })}
-                    className={cn(INPUT_SM_CLS, 'w-36')} aria-label={`Line ${i + 1} date`} />
+                  </Select>
+                  <Input type="date" value={l.ship_date} onChange={(e) => updateLine(l.key, { ship_date: e.target.value })}
+                    inputSize="sm" className="w-36" aria-label={`Line ${i + 1} date`} />
                   <div className="ml-auto flex items-center gap-1.5">
-                    <input type="number" step="0.01" value={l.amount} placeholder="Amount"
+                    <Input type="number" step="0.01" value={l.amount} placeholder="Amount"
                       onChange={(e) => updateLine(l.key, { amount: e.target.value })}
-                      className={cn(INPUT_SM_CLS, 'w-24 text-right font-mono')} aria-label={`Line ${i + 1} amount`} />
-                    <input type="number" step="0.01" value={l.tax_amount} placeholder="Tax"
+                      inputSize="sm" className="w-24 text-right font-mono" aria-label={`Line ${i + 1} amount`} />
+                    <Input type="number" step="0.01" value={l.tax_amount} placeholder="Tax"
                       onChange={(e) => updateLine(l.key, { tax_amount: e.target.value })}
-                      className={cn(INPUT_SM_CLS, 'w-20 text-right font-mono')} aria-label={`Line ${i + 1} tax`} />
-                    <button type="button" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
+                      inputSize="sm" className="w-20 text-right font-mono" aria-label={`Line ${i + 1} tax`} />
+                    <Button variant="danger-ghost" size="icon-sm" type="button" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
                       disabled={lines.length === 1}
-                      className="rounded-md p-1.5 text-neutral-400 hover:bg-danger-50 hover:text-danger-600 disabled:opacity-30" aria-label="Remove line">
+                      aria-label="Remove line">
                       <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    </Button>
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2 pl-7">
-                  <input value={l.tracking_no} placeholder="Tracking no" onChange={(e) => updateLine(l.key, { tracking_no: e.target.value })}
-                    className={cn(INPUT_SM_CLS, 'font-mono')} aria-label={`Line ${i + 1} tracking number`} />
-                  <input value={l.packages} placeholder="Other packages (comma separated)" onChange={(e) => updateLine(l.key, { packages: e.target.value })}
-                    className={cn(INPUT_SM_CLS, 'font-mono')} aria-label={`Line ${i + 1} other packages`} />
-                  <input value={l.reference} placeholder="Reference" onChange={(e) => updateLine(l.key, { reference: e.target.value })}
-                    className={INPUT_SM_CLS} aria-label={`Line ${i + 1} reference`} />
-                  <input value={l.description} placeholder="Description" onChange={(e) => updateLine(l.key, { description: e.target.value })}
-                    className={INPUT_SM_CLS} aria-label={`Line ${i + 1} description`} />
+                  <Input value={l.tracking_no} placeholder="Tracking no" onChange={(e) => updateLine(l.key, { tracking_no: e.target.value })}
+                    inputSize="sm" className="font-mono" aria-label={`Line ${i + 1} tracking number`} />
+                  <Input value={l.packages} placeholder="Other packages (comma separated)" onChange={(e) => updateLine(l.key, { packages: e.target.value })}
+                    inputSize="sm" className="font-mono" aria-label={`Line ${i + 1} other packages`} />
+                  <Input value={l.reference} placeholder="Reference" onChange={(e) => updateLine(l.key, { reference: e.target.value })}
+                    inputSize="sm" aria-label={`Line ${i + 1} reference`} />
+                  <Input value={l.description} placeholder="Description" onChange={(e) => updateLine(l.key, { description: e.target.value })}
+                    inputSize="sm" aria-label={`Line ${i + 1} description`} />
                 </div>
-              </div>
+              </Card>
             ))}
-            <div className="flex items-center justify-between rounded-lg bg-neutral-50 px-3 py-2 text-xs font-semibold">
-              <button type="button" onClick={() => setLines((ls) => [...ls, emptyLine()])}
-                className="inline-flex items-center gap-1 text-primary-700 hover:underline">
+            <div className="flex items-center justify-between rounded-lg bg-surface-subtle px-3 py-2 text-xs font-semibold">
+              <Button variant="link" type="button" onClick={() => setLines((ls) => [...ls, emptyLine()])}
+                className="gap-1">
                 <Plus className="h-3.5 w-3.5" /> Add line
-              </button>
+              </Button>
               <span className="font-mono">
-                <span className={amountOk ? 'text-neutral-800' : 'text-danger-600'}>{formatAmount(linesAmount, currency || 'CAD')}</span>
-                <span className="text-neutral-400"> · tax </span>
-                <span className={taxOk ? 'text-neutral-800' : 'text-warning-600'}>{formatAmount(linesTax, currency || 'CAD')}</span>
+                <span className={amountOk ? 'text-fg' : 'text-danger-fg'}>{formatAmount(linesAmount, currency || 'CAD')}</span>
+                <span className="text-fg-muted"> · tax </span>
+                <span className={taxOk ? 'text-fg' : 'text-warning-fg'}>{formatAmount(linesTax, currency || 'CAD')}</span>
               </span>
             </div>
           </div>
         ) : (
-        <div className="rounded-xl border border-neutral-200 overflow-hidden">
+        <div className="rounded-xl border border-line overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-neutral-100 bg-neutral-50">
+            <Table density="compact">
+              <THead>
+                <Tr>
                   {['#', 'Type', 'Tracking No', 'Other packages', 'Reference', 'Date', 'Description', 'Amount', 'Tax', ''].map((h) => (
-                    <th key={h} className={cn(TH_CLS, ['Amount', 'Tax'].includes(h) && 'text-right')}>{h}</th>
+                    <Th key={h} align={['Amount', 'Tax'].includes(h) ? 'right' : undefined}>{h}</Th>
                   ))}
-                </tr>
-              </thead>
-              <tbody>
+                </Tr>
+              </THead>
+              <TBody>
                 {lines.map((l, i) => (
-                  <tr key={l.key} className="border-b border-neutral-100 last:border-0 align-top">
-                    <td className="px-3 py-2 text-xs text-neutral-400">{i + 1}</td>
-                    <td className="px-2 py-1.5">
-                      <select value={l.charge_type} onChange={(e) => updateLine(l.key, { charge_type: e.target.value as ChargeType })} className={SELECT_SM_CLS}>
+                  <Tr key={l.key} className="align-top">
+                    <Td className="text-xs text-fg-muted">{i + 1}</Td>
+                    <Td>
+                      <Select value={l.charge_type} onChange={(e) => updateLine(l.key, { charge_type: e.target.value as ChargeType })} selectSize="sm">
                         {Object.entries(CHARGE_TYPE_LABEL).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-                      </select>
-                    </td>
-                    <td className="px-2 py-1.5"><input value={l.tracking_no} onChange={(e) => updateLine(l.key, { tracking_no: e.target.value })} className={cn(INPUT_SM_CLS, 'w-40 font-mono')} /></td>
-                    <td className="px-2 py-1.5"><input value={l.packages} onChange={(e) => updateLine(l.key, { packages: e.target.value })} placeholder="comma separated" className={cn(INPUT_SM_CLS, 'w-40 font-mono')} /></td>
-                    <td className="px-2 py-1.5"><input value={l.reference} onChange={(e) => updateLine(l.key, { reference: e.target.value })} className={cn(INPUT_SM_CLS, 'w-28')} /></td>
-                    <td className="px-2 py-1.5"><input type="date" value={l.ship_date} onChange={(e) => updateLine(l.key, { ship_date: e.target.value })} className={cn(INPUT_SM_CLS, 'w-32')} /></td>
-                    <td className="px-2 py-1.5"><input value={l.description} onChange={(e) => updateLine(l.key, { description: e.target.value })} className={cn(INPUT_SM_CLS, 'w-56')} /></td>
-                    <td className="px-2 py-1.5"><input type="number" step="0.01" value={l.amount} onChange={(e) => updateLine(l.key, { amount: e.target.value })} className={cn(INPUT_SM_CLS, 'w-24 text-right font-mono')} /></td>
-                    <td className="px-2 py-1.5"><input type="number" step="0.01" value={l.tax_amount} onChange={(e) => updateLine(l.key, { tax_amount: e.target.value })} className={cn(INPUT_SM_CLS, 'w-20 text-right font-mono')} /></td>
-                    <td className="px-2 py-1.5">
-                      <button type="button" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
+                      </Select>
+                    </Td>
+                    <Td><Input value={l.tracking_no} onChange={(e) => updateLine(l.key, { tracking_no: e.target.value })} inputSize="sm" className="w-40 font-mono" /></Td>
+                    <Td><Input value={l.packages} onChange={(e) => updateLine(l.key, { packages: e.target.value })} placeholder="comma separated" inputSize="sm" className="w-40 font-mono" /></Td>
+                    <Td><Input value={l.reference} onChange={(e) => updateLine(l.key, { reference: e.target.value })} inputSize="sm" className="w-28" /></Td>
+                    <Td><Input type="date" value={l.ship_date} onChange={(e) => updateLine(l.key, { ship_date: e.target.value })} inputSize="sm" className="w-32" /></Td>
+                    <Td><Input value={l.description} onChange={(e) => updateLine(l.key, { description: e.target.value })} inputSize="sm" className="w-56" /></Td>
+                    <Td><Input type="number" step="0.01" value={l.amount} onChange={(e) => updateLine(l.key, { amount: e.target.value })} inputSize="sm" className="w-24 text-right font-mono" /></Td>
+                    <Td><Input type="number" step="0.01" value={l.tax_amount} onChange={(e) => updateLine(l.key, { tax_amount: e.target.value })} inputSize="sm" className="w-20 text-right font-mono" /></Td>
+                    <Td>
+                      <Button variant="danger-ghost" size="icon-sm" type="button" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
                         disabled={lines.length === 1}
-                        className="rounded-md p-1.5 text-neutral-400 hover:bg-danger-50 hover:text-danger-600 disabled:opacity-30" aria-label="Remove line">
+                        aria-label="Remove line">
                         <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </td>
-                  </tr>
+                      </Button>
+                    </Td>
+                  </Tr>
                 ))}
-              </tbody>
-              <tfoot>
-                <tr className="border-t border-neutral-200 bg-neutral-50 text-xs font-semibold">
-                  <td colSpan={7} className="px-3 py-2">
-                    <button type="button" onClick={() => setLines((ls) => [...ls, emptyLine()])}
-                      className="inline-flex items-center gap-1 text-primary-700 hover:underline">
+              </TBody>
+              <TFoot>
+                <Tr className="bg-surface-subtle text-xs font-semibold">
+                  <Td colSpan={7}>
+                    <Button variant="link" type="button" onClick={() => setLines((ls) => [...ls, emptyLine()])}
+                      className="gap-1">
                       <Plus className="h-3.5 w-3.5" /> Add line
-                    </button>
-                  </td>
-                  <td className={cn('px-3 py-2 text-right font-mono', amountOk ? 'text-neutral-800' : 'text-danger-600')}>{formatAmount(linesAmount, currency || 'CAD')}</td>
-                  <td className={cn('px-3 py-2 text-right font-mono', taxOk ? 'text-neutral-800' : 'text-warning-600')}>{formatAmount(linesTax, currency || 'CAD')}</td>
-                  <td />
-                </tr>
-              </tfoot>
-            </table>
+                    </Button>
+                  </Td>
+                  <Td className={cn('px-3 py-2 text-right font-mono', amountOk ? 'text-fg' : 'text-danger-fg')}>{formatAmount(linesAmount, currency || 'CAD')}</Td>
+                  <Td className={cn('px-3 py-2 text-right font-mono', taxOk ? 'text-fg' : 'text-warning-fg')}>{formatAmount(linesTax, currency || 'CAD')}</Td>
+                  <Td />
+                </Tr>
+              </TFoot>
+            </Table>
           </div>
         </div>
         )}
 
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium text-neutral-700">Notes</label>
-          <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)}
-            className="w-full resize-none rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600" />
+          <label className="text-xs font-medium text-fg-secondary">Notes</label>
+          <Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)}
+            className="w-full resize-none" />
         </div>
 
-        {saveError && <p className="rounded-lg border border-danger-200 bg-danger-50 px-3 py-2 text-xs text-danger-600">{saveError}</p>}
+        {saveError && <p className="rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger-fg">{saveError}</p>}
 
-        <div className={cn('flex justify-end gap-2', embedded && 'sticky bottom-0 -mx-1 border-t border-neutral-100 bg-white px-1 py-3')}>
-          {queueLabel && embedded && <span className="mr-auto self-center text-xs text-neutral-500">{queueLabel}</span>}
+        <div className={cn('flex justify-end gap-2', embedded && 'sticky bottom-0 -mx-1 border-t border-line-subtle bg-surface px-1 py-3')}>
+          {queueLabel && embedded && <span className="mr-auto self-center text-xs text-fg-muted">{queueLabel}</span>}
           <Button variant="secondary" size="sm" onClick={onClose} disabled={saving}>Cancel</Button>
           <Button size="sm" onClick={save} disabled={saving || dup.duplicate || dup.checking}>
             {createInvoice.isPending ? 'Saving…' : uploadAttachment.isPending ? 'Attaching PDF…' : 'Save and match'}
           </Button>
         </div>
+        {notice.dialog}
       </div>
   )
   if (embedded) return body
   return (
-    <Modal wide title={queueLabel ? `Check the Courier Invoice — ${queueLabel}` : 'Check the Courier Invoice'}
-      subtitle={`${carrier.name}${file ? ` · ${file.name}` : ' · entered by hand'}`} onClose={onClose}>
+    // A step in progress: no Escape (ISS-0345). Its buttons stay in the step,
+    // which is also shown inside the Upload Invoice page (embedded).
+    <Modal open onClose={onClose} title={queueLabel ? `Check the Courier Invoice — ${queueLabel}` : 'Check the Courier Invoice'}
+      description={`${carrier.name}${file ? ` · ${file.name}` : ' · entered by hand'}`}
+      closeOnEscape={false} size="full" className="max-w-6xl">
       {body}
     </Modal>
   )
@@ -471,8 +489,8 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
 function CheckChip({ ok, okText, badText, soft = false }: { ok: boolean; okText: string; badText: string; soft?: boolean }) {
   return (
     <div className={cn('flex items-start gap-1.5 rounded-lg border px-3 py-2',
-      ok ? 'border-success-200 bg-success-50 text-success-700'
-        : soft ? 'border-warning-200 bg-warning-50 text-warning-700' : 'border-danger-200 bg-danger-50 text-danger-600')}>
+      ok ? 'border-success-line bg-success-soft text-success-fg'
+        : soft ? 'border-warning-line bg-warning-soft text-warning-fg' : 'border-danger-line bg-danger-soft text-danger-fg')}>
       {ok ? <CheckCircle2 className="h-3.5 w-3.5 mt-px shrink-0" /> : <AlertTriangle className="h-3.5 w-3.5 mt-px shrink-0" />}
       <span>{ok ? okText : badText}</span>
     </div>

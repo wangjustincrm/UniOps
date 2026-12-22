@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, Pencil, Ban, X } from 'lucide-react'
-import { SortTh, useSortableRows } from '@uniops/shell'
+import { Plus, Pencil, Ban } from 'lucide-react'
+import { Button, Input, Modal as ShellModal, Select, SortTh, Switch, TBody, THead, Table, Td, Th, Tr, useSortableRows, Badge, Card, ClampText, TableActions, TableScroll, useConfirmDialog } from '@uniops/shell'
 import { mdmApi } from '@/lib/api'
 import { cn, formatDate, todayISO } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
@@ -58,6 +58,7 @@ export default function TaxSettingsPage() {
   // mdm-api refuses everyone else. Others see the list read-only.
   const isAdmin = useAuthStore().user?.role === 'system_admin'
   const qc = useQueryClient()
+  const dlg = useConfirmDialog()
   const { data, isLoading } = useQuery<ApiTaxCode[]>({
     queryKey: ['portal-tax-codes'],
     // ?all=true → every code/version, not just active-on-date (admin view)
@@ -73,6 +74,7 @@ export default function TaxSettingsPage() {
   const [form, setForm] = useState<FormState>(emptyForm())
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const taxFormId = useId()
 
   const openCreate = () => { setForm(emptyForm()); setError(''); setModal({ mode: 'create' }) }
   const openEdit = (r: ApiTaxCode) => {
@@ -120,13 +122,17 @@ export default function TaxSettingsPage() {
     } catch (err: any) { setError(err.message) } finally { setSaving(false) }
   }
 
-  const handleDeactivate = async (r: ApiTaxCode) => {
-    if (!confirm(`Deactivate tax code "${r.code}" (effective ${formatDate(r.effective_from)})? Existing documents keep their saved rate.`)) return
-    try {
+  // A failure stays in the dialog (ISS-0339: was confirm() + alert()).
+  const handleDeactivate = (r: ApiTaxCode) => dlg.ask({
+    title: 'Deactivate tax code', tone: 'danger',
+    message: `Deactivate tax code "${r.code}" (effective ${formatDate(r.effective_from)})? Existing documents keep their saved rate.`,
+    confirmLabel: 'Deactivate',
+    failureFallback: 'Could not deactivate the tax code',
+    onConfirm: async () => {
       await mdmApi.delete(`/tax/codes/${r.id}`)
       qc.invalidateQueries({ queryKey: ['portal-tax-codes'] })
-    } catch (err: any) { alert(err.message) }
-  }
+    },
+  })
 
   return (
     <PortalChromeLayout
@@ -134,157 +140,149 @@ export default function TaxSettingsPage() {
       title="Tax Settings"
       subtitle="Canadian sales-tax master data — feeds every tax picker across EPMS (PO/PA), OA expenses, and invoice tax lines. Rates are effective-dated: change a rate by adding a new version, not editing the old one."
     >
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-7xl">
+      {dlg.dialog}
       <div className="mb-4 flex justify-end">
         {isAdmin ? (
-          <button onClick={openCreate}
-            className="flex items-center gap-1.5 rounded-lg bg-[#085E5E] px-3 py-2 text-sm font-medium text-white hover:bg-[#064A4A]">
+          <Button size="md" onClick={openCreate}
+           >
             <Plus className="h-4 w-4" />Add Tax Code
-          </button>
+          </Button>
         ) : (
-          <span className="text-sm text-neutral-500">Read-only — tax codes are maintained by System Admin.</span>
+          <span className="text-sm text-fg-muted">Read-only — tax codes are maintained by System Admin.</span>
         )}
       </div>
-      <div className="rounded-xl border border-neutral-200 bg-white overflow-hidden">
+      <Card className="overflow-hidden">
         {isLoading ? (
-          <div className="py-10 text-center text-sm text-neutral-400">Loading…</div>
+          <div className="py-10 text-center text-sm text-fg-muted">Loading…</div>
         ) : !data?.length ? (
-          <div className="py-10 text-center text-sm text-neutral-400">No tax codes yet.</div>
+          <div className="py-10 text-center text-sm text-fg-muted">No tax codes yet.</div>
         ) : (
-          <table className="w-full text-sm">
-            <thead className="border-b border-neutral-100 bg-neutral-50">
-              <tr>
-                <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-neutral-500" />
-                <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-neutral-500" />
-                <SortTh label="Type" sortKey="type" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-neutral-500" />
-                <SortTh label="Prov" sortKey="prov" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-neutral-500" />
-                <SortTh label="Rate" sortKey="rate" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-neutral-500" />
-                <SortTh label="ITC" sortKey="itc" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-neutral-500" />
-                <SortTh label="Effective" sortKey="effective" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-neutral-500" />
-                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-neutral-500" />
-                <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-neutral-500" />
-              </tr>
-            </thead>
-            <tbody>
+          <TableScroll scroll="x" bare>
+          <Table fit>
+            <THead>
+              <Tr>
+                <SortTh label="Code" sortKey="code" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <SortTh label="Name" sortKey="name" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <SortTh label="Type" sortKey="type" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <SortTh label="Prov" sortKey="prov" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <SortTh label="Rate" sortKey="rate" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <SortTh label="ITC" sortKey="itc" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <SortTh label="Effective" sortKey="effective" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="py-3 text-left text-xs font-medium text-fg-muted" />
+                <Th pin="end" />
+              </Tr>
+            </THead>
+            <TBody>
               {rows.map((r, i) => (
-                <tr key={r.id} className={cn('border-b border-neutral-100', i === rows.length - 1 && 'border-b-0')}>
-                  <td className="px-4 py-3 font-mono text-xs text-neutral-700">{r.code}</td>
-                  <td className="px-4 py-3 text-neutral-800">{r.name}</td>
-                  <td className="px-4 py-3 text-xs text-neutral-500">{r.tax_type}</td>
-                  <td className="px-4 py-3 text-xs text-neutral-500">{r.province ?? '—'}</td>
-                  <td className="px-4 py-3 font-mono text-xs text-neutral-700">{pct(r.rate)}</td>
-                  <td className="px-4 py-3 text-xs text-neutral-500">{r.recoverable ? 'Yes' : 'No'}</td>
-                  <td className="px-4 py-3 text-xs text-neutral-500">
+                <Tr key={r.id} className={cn('border-b border-line-subtle', i === rows.length - 1 && 'border-b-0')}>
+                  <Td className="font-mono text-xs text-fg-secondary whitespace-nowrap">{r.code}</Td>
+                  <Td className="text-fg"><ClampText>{r.name}</ClampText></Td>
+                  <Td className="text-xs text-fg-muted">{r.tax_type}</Td>
+                  <Td className="text-xs text-fg-muted">{r.province ?? '—'}</Td>
+                  <Td className="font-mono text-xs text-fg-secondary">{pct(r.rate)}</Td>
+                  <Td className="text-xs text-fg-muted">{r.recoverable ? 'Yes' : 'No'}</Td>
+                  <Td className="text-xs text-fg-muted whitespace-nowrap">
                     {formatDate(r.effective_from)}{r.effective_to ? ` → ${formatDate(r.effective_to)}` : ''}
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-medium', r.active ? 'bg-green-50 text-green-700' : 'bg-neutral-100 text-neutral-500')}>
+                  </Td>
+                  <Td>
+                    <Badge size="sm" variant={r.active ? 'success' : 'neutral'}>
                       {r.active ? 'Active' : 'Inactive'}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    {isAdmin && <div className="flex items-center justify-end gap-1">
-                      <button onClick={() => openEdit(r)} className="rounded p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700" title="Edit"><Pencil className="h-3.5 w-3.5" /></button>
+                    </Badge>
+                  </Td>
+                  <Td pin="end">
+                    {isAdmin && <TableActions align="end" className="gap-1">
+                      <Button aria-label="Edit" variant="subtle" size="icon-sm" onClick={() => openEdit(r)} title="Edit"><Pencil className="h-3.5 w-3.5" /></Button>
                       {r.active && (
-                        <button onClick={() => handleDeactivate(r)} className="rounded p-1.5 text-neutral-400 hover:bg-amber-50 hover:text-amber-600" title="Deactivate"><Ban className="h-3.5 w-3.5" /></button>
+                        <Button aria-label="Deactivate" variant="subtle" size="icon-sm" onClick={() => handleDeactivate(r)} title="Deactivate"><Ban className="h-3.5 w-3.5" /></Button>
                       )}
-                    </div>}
-                  </td>
-                </tr>
+                    </TableActions>}
+                  </Td>
+                </Tr>
               ))}
-            </tbody>
-          </table>
+            </TBody>
+          </Table>
+          </TableScroll>
         )}
-      </div>
+      </Card>
 
       {modal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-xl border border-neutral-200 bg-white shadow-xl">
-            <div className="flex items-center justify-between border-b border-neutral-100 px-5 py-4">
-              <h3 className="font-semibold text-neutral-900">{modal.mode === 'create' ? 'Add Tax Code' : 'Edit Tax Code'}</h3>
-              <button onClick={() => setModal(null)} className="rounded p-1 text-neutral-400 hover:bg-neutral-100"><X className="h-4 w-4" /></button>
-            </div>
-            <form onSubmit={handleSave} className="flex flex-col gap-4 p-5">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-neutral-600">Code</label>
-                  <input value={form.code} onChange={(e) => setForm((p) => ({ ...p, code: e.target.value }))}
-                    disabled={modal.mode === 'edit'}
-                    className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm focus:outline-none focus:border-primary-400 disabled:bg-neutral-50 disabled:text-neutral-500"
-                    placeholder="HST_ON" required />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-neutral-600">Type</label>
-                  <select value={form.tax_type} onChange={(e) => setForm((p) => ({ ...p, tax_type: e.target.value as TaxType }))}
-                    className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm focus:outline-none focus:border-primary-400">
-                    {TAX_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-                  </select>
-                </div>
+        <ShellModal open onClose={() => setModal(null)} title={modal.mode === 'create' ? 'Add Tax Code' : 'Edit Tax Code'} closeOnEscape={false} size="full" className="max-w-md"
+          footer={<>
+            <Button variant="secondary" size="md" type="button" onClick={() => setModal(null)}>Cancel</Button>
+            <Button size="md" type="submit" form={taxFormId} disabled={saving}>
+              {saving ? 'Saving…' : 'Save Changes'}
+            </Button>
+          </>}>
+          <form id={taxFormId} onSubmit={handleSave} className="flex flex-col gap-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-fg-secondary">Code</label>
+                <Input value={form.code} onChange={(e) => setForm((p) => ({ ...p, code: e.target.value }))}
+                  disabled={modal.mode === 'edit'}
+                  className="w-full"
+                  placeholder="HST_ON" required />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-neutral-600">Name</label>
-                <input value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-                  className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm focus:outline-none focus:border-primary-400"
-                  placeholder="HST 13% Ontario" required />
+                <label className="mb-1 block text-xs font-medium text-fg-secondary">Type</label>
+                <Select value={form.tax_type} onChange={(e) => setForm((p) => ({ ...p, tax_type: e.target.value as TaxType }))}
+                  className="w-full">
+                  {TAX_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                </Select>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-neutral-600">Province</label>
-                  <input value={form.province} onChange={(e) => setForm((p) => ({ ...p, province: e.target.value }))}
-                    maxLength={2}
-                    className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm uppercase focus:outline-none focus:border-primary-400"
-                    placeholder="ON (blank = federal)" />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-neutral-600">Rate (%)</label>
-                  <input type="number" step="0.001" min="0" max="100" value={form.ratePct}
-                    onChange={(e) => setForm((p) => ({ ...p, ratePct: e.target.value }))}
-                    className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm focus:outline-none focus:border-primary-400"
-                    placeholder="13" required />
-                </div>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-fg-secondary">Name</label>
+              <Input value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+                className="w-full"
+                placeholder="HST 13% Ontario" required />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-fg-secondary">Province</label>
+                <Input value={form.province} onChange={(e) => setForm((p) => ({ ...p, province: e.target.value }))}
+                  maxLength={2}
+                  className="w-full uppercase"
+                  placeholder="ON (blank = federal)" />
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-neutral-600">Effective From</label>
-                  <input type="date" value={form.effective_from}
-                    onChange={(e) => setForm((p) => ({ ...p, effective_from: e.target.value }))}
-                    disabled={modal.mode === 'edit'}
-                    className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm focus:outline-none focus:border-primary-400 disabled:bg-neutral-50 disabled:text-neutral-500"
-                    required />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-neutral-600">Effective To</label>
-                  <input type="date" value={form.effective_to}
-                    onChange={(e) => setForm((p) => ({ ...p, effective_to: e.target.value }))}
-                    className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm focus:outline-none focus:border-primary-400"
-                    placeholder="blank = open-ended" />
-                </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-fg-secondary">Rate (%)</label>
+                <Input type="number" step="0.001" min="0" max="100" value={form.ratePct}
+                  onChange={(e) => setForm((p) => ({ ...p, ratePct: e.target.value }))}
+                  className="w-full"
+                  placeholder="13" required />
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-neutral-700">Recoverable (ITC)</span>
-                <button type="button" onClick={() => setForm((p) => ({ ...p, recoverable: !p.recoverable }))}
-                  className={cn('relative inline-flex h-5 w-9 items-center rounded-full transition-colors', form.recoverable ? 'bg-primary-600' : 'bg-neutral-200')}>
-                  <span className={cn('inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform', form.recoverable ? 'translate-x-4.5' : 'translate-x-0.5')} />
-                </button>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-fg-secondary">Effective From</label>
+                <Input type="date" value={form.effective_from}
+                  onChange={(e) => setForm((p) => ({ ...p, effective_from: e.target.value }))}
+                  disabled={modal.mode === 'edit'}
+                  className="w-full"
+                  required />
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-neutral-700">Active</span>
-                <button type="button" onClick={() => setForm((p) => ({ ...p, active: !p.active }))}
-                  className={cn('relative inline-flex h-5 w-9 items-center rounded-full transition-colors', form.active ? 'bg-primary-600' : 'bg-neutral-200')}>
-                  <span className={cn('inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform', form.active ? 'translate-x-4.5' : 'translate-x-0.5')} />
-                </button>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-fg-secondary">Effective To</label>
+                <Input type="date" value={form.effective_to}
+                  onChange={(e) => setForm((p) => ({ ...p, effective_to: e.target.value }))}
+                  className="w-full"
+                  placeholder="blank = open-ended" />
               </div>
-              {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
-              <div className="flex justify-end gap-2 border-t border-neutral-100 pt-3">
-                <button type="button" onClick={() => setModal(null)} className="rounded-lg border border-neutral-200 px-4 py-2 text-sm text-neutral-700 hover:bg-neutral-50">Cancel</button>
-                <button type="submit" disabled={saving}
-                  className="rounded-lg bg-[#085E5E] px-4 py-2 text-sm font-medium text-white hover:bg-[#064A4A] disabled:opacity-60">
-                  {saving ? 'Saving…' : 'Save Changes'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-sm text-fg-secondary">Recoverable (ITC)</span>
+              <Switch size="sm" aria-label="Recoverable (ITC)" checked={form.recoverable}
+                onCheckedChange={(recoverable) => setForm((p) => ({ ...p, recoverable }))} />
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-sm text-fg-secondary">Active</span>
+              <Switch size="sm" aria-label="Active" checked={form.active}
+                onCheckedChange={(active) => setForm((p) => ({ ...p, active }))} />
+            </div>
+            {error && <p className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-fg">{error}</p>}
+          </form>
+        </ShellModal>
       )}
       </div>
     </PortalChromeLayout>

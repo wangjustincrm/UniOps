@@ -5,19 +5,19 @@
  * Styling follows GeneralLedgerPage (neutral palette, #085E5E primary).
  */
 import { useState } from 'react'
-import { createPortal } from 'react-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { BookOpen, Check, Loader2, RotateCcw, Send, Undo2, X } from 'lucide-react'
+import { BookOpen, Check, RotateCcw, Send, Undo2 } from 'lucide-react'
 import { financeApi } from '@/lib/api'
-import { cn, formatDate, formatDateTime } from '@/lib/utils'
+import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
+import { sourceDocTypeLabel } from '@/lib/sourceDocType'
+import { ncVoucherStateLabel } from '@/lib/ncVoucherState'
 
-const primaryBtn = 'flex items-center gap-1.5 rounded-lg bg-[#085E5E] px-3 py-2 text-sm font-medium text-white hover:bg-[#064A4A] disabled:opacity-50'
-const secondaryBtn = 'flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-50'
-const dangerBtn = 'flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50'
+import { TBody, TFoot, THead, Table, Td, Th, Tr, Modal as ShellModal, Button, Badge, type BadgeTone, ClampText, TableScroll, useConfirmDialog, LoadingState } from '@uniops/shell'
 
-function money(v: string | null | undefined) {
+// "CA$1,234.00": the currency before the number (ISS-0307); default = book currency.
+function money(v: string | null | undefined, ccy?: string | null) {
   const n = Number(v ?? 0)
-  return n ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''
+  return n ? formatAmount(n, ccy || 'CAD') : ''
 }
 
 export interface JvHeader {
@@ -57,26 +57,25 @@ interface JvLine {
 }
 interface JvDetail { voucher: JvHeader; lines: JvLine[] }
 
-export const JV_STATUS_STYLE: Record<string, string> = {
-  draft: 'bg-neutral-100 text-neutral-600',
-  reviewed: 'bg-blue-50 text-blue-700',
-  posted: 'bg-green-50 text-green-700',
-  reversed: 'bg-red-50 text-red-700',
+export const JV_STATUS_TONE: Record<string, BadgeTone> = {
+  draft: 'neutral',
+  reviewed: 'info',
+  posted: 'success',
+  reversed: 'danger',
 }
 
 export function JvStatusBadge({ status }: { status: string }) {
   return (
-    <span className={cn('inline-flex rounded-full px-2 py-0.5 text-xs font-medium capitalize',
-      JV_STATUS_STYLE[status] ?? 'bg-neutral-100 text-neutral-600')}>
+    <Badge variant={JV_STATUS_TONE[status] ?? 'neutral'} className="capitalize">
       {status}
-    </span>
+    </Badge>
   )
 }
 
 function Stamp({ label, name, at }: { label: string; name?: string | null; at?: string | null }) {
   return (
-    <div className="text-xs text-neutral-500">
-      <span className="font-medium text-neutral-600">{label}:</span>{' '}
+    <div className="text-xs text-fg-muted">
+      <span className="font-medium text-fg-secondary">{label}:</span>{' '}
       {name || '—'}{at ? ` · ${formatDateTime(at)}` : ''}
     </div>
   )
@@ -88,14 +87,16 @@ export function JvDetailModal({ jvId, canAct, onClose, onActed }: {
   const qc = useQueryClient()
   const [busy, setBusy] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const dlg = useConfirmDialog()
 
   const { data, isLoading } = useQuery({
     queryKey: ['jv-detail', jvId],
     queryFn: () => financeApi.get<JvDetail>(`/journal-vouchers/${jvId}`),
   })
 
-  const act = async (action: string, confirmText?: string) => {
-    if (confirmText && !window.confirm(confirmText)) return
+  // The question opens above this modal (both are stacked; it mounts later).
+  const act = async (action: string, ask?: { title: string; message: string; confirmLabel: string }) => {
+    if (ask && !(await dlg.confirm(ask))) return
     setBusy(action); setErr(null)
     try {
       await financeApi.post(`/journal-vouchers/${jvId}/${action}`, {})
@@ -106,183 +107,169 @@ export function JvDetailModal({ jvId, canAct, onClose, onActed }: {
 
   const v = data?.voucher
   const multiCurrency = data?.lines.some((l) => l.currency !== 'CAD') ?? false
+  // Same conditions as the buttons below: no empty footer bar when none applies.
+  const hasActions = canAct && !!v && (
+    (v.status === 'draft' && !v.nc_source_pk) || v.status === 'reviewed'
+    || (v.status === 'posted' && !v.nc_source_pk))
 
-  // Portalled to document.body, and a layer above the z-50 every other finance
-  // overlay uses. Both parts matter, and the second is why the first is not
-  // enough on its own: this modal is opened FROM list overlays
-  // (AccountVouchersModal, UnallocatedLinesModal) and has to sit above the one
-  // that launched it. UnallocatedLinesModal portals too, so while this one
-  // rendered inline it lost outright — same z-50, but a body child paints over
-  // a node nested in the page, whatever the JSX order says. Matching portals
-  // would leave the winner decided by mount order; the explicit higher layer
-  // says what is actually meant: the voucher is the child overlay.
-  return createPortal(
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
-      <div className="max-h-[90vh] w-full max-w-6xl overflow-y-auto rounded-xl bg-white p-5 shadow-xl"
-           onClick={(e) => e.stopPropagation()}>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="flex items-center gap-2 text-base font-semibold text-neutral-800">
-            <BookOpen className="h-4 w-4 text-neutral-400" />
-            {v ? `${v.voucher_word} · ${v.jv_number}` : 'Journal Voucher'}
-            {v && <JvStatusBadge status={v.status} />}
-          </h2>
-          <button onClick={onClose} className="rounded p-1 text-neutral-400 hover:text-neutral-700">
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        {isLoading && <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-neutral-400" /></div>}
-
-        {v && (
+  // `stacked`: this modal is opened FROM list overlays (AccountVouchersModal,
+  // UnallocatedLinesModal) and has to sit above the one that launched it. Both
+  // portal to document.body, so mount order alone would decide the winner; the
+  // explicit higher layer says what is meant: the voucher is the child overlay.
+  return (
+    <ShellModal open onClose={onClose} title={<span className="inline-flex items-center gap-2">{v ? `${v.voucher_word} · ${v.jv_number}` : 'Journal Voucher'}{v && <JvStatusBadge status={v.status} />}</span>} icon={<BookOpen className="h-4 w-4" />} closeOnBackdrop stacked size="full" className="max-w-6xl"
+      footer={hasActions && v ? (<>
+        {v.status === 'draft' && !v.nc_source_pk && (
+          <Button type="button" size="md" onClick={() => act('review')} disabled={!!busy} loading={busy === 'review'} icon={<Check className="h-4 w-4" />}>
+            Review
+          </Button>
+        )}
+        {v.status === 'reviewed' && (
           <>
-            <div className="mb-3 grid grid-cols-2 gap-x-6 gap-y-1 rounded-lg bg-neutral-50 px-4 py-3 md:grid-cols-3">
-              <div className="text-xs text-neutral-500"><span className="font-medium text-neutral-600">Date:</span> {formatDate(v.voucher_date)} · {v.fiscal_period}</div>
-              <div className="text-xs text-neutral-500 md:col-span-2"><span className="font-medium text-neutral-600">Summary:</span> {v.summary || '—'}</div>
-              <div className="text-xs text-neutral-500 md:col-span-3">
-                <span className="font-medium text-neutral-600">Source:</span>{' '}
-                {v.source_doc_type ? `${v.source_doc_type} · ${v.source_doc_number ?? v.source_doc_id}` : (v.nc_source_pk ? `NC65 import · ${v.nc_source_pk}` : '—')}
-              </div>
-              {/* NC-sourced vouchers have NO UniOps lifecycle stamps — their
-                  status mirrors NC's tally and the crud verbs reject any
-                  hand-change — so showing three empty ones was all this said
-                  about 40k+ vouchers. Show NC's own 制单/审核/记账 instead. */}
-              {v.nc_source_pk ? (
-                <>
-                  <Stamp label="Prepared (NC)" name={v.nc_prepared_name} />
-                  <Stamp label="Checked (NC)" name={v.nc_checked_name} />
-                  <Stamp label="Posted (NC)" name={v.nc_manager_name} />
-                </>
-              ) : (
-                <>
-                  <Stamp label="Prepared" name={v.prepared_by_name} at={v.prepared_at} />
-                  <Stamp label="Reviewed" name={v.reviewed_by_name} at={v.reviewed_at} />
-                  <Stamp label="Posted" name={v.posted_by_name} at={v.posted_at} />
-                </>
-              )}
-              {(v.nc_voucher_type_name || v.nc_voucher_kind_label
-                || (v.nc_voucher_state && v.nc_voucher_state !== 'normal')) && (
-                <div className="text-xs text-neutral-500 md:col-span-3">
-                  <span className="font-medium text-neutral-600">NC:</span>{' '}
-                  {[v.nc_voucher_type_name,
-                    v.nc_num != null ? `No. ${v.nc_num}` : null,
-                    v.nc_voucher_kind_label,
-                    v.nc_voucher_state && v.nc_voucher_state !== 'normal'
-                      ? v.nc_voucher_state.toUpperCase() : null,
-                    v.nc_attachment_count ? `${v.nc_attachment_count} attachment(s)` : null,
-                  ].filter(Boolean).join(' · ')}
-                </div>
-              )}
-            </div>
-
-            {err && <div className="mb-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{err}</div>}
-
-            <div className="overflow-x-auto rounded-lg border border-neutral-200">
-              <table className="w-full text-sm">
-                <thead className="bg-neutral-50 text-left text-xs text-neutral-500">
-                  <tr>
-                    <th className="px-3 py-2 w-8">#</th>
-                    <th className="px-3 py-2">Account</th>
-                    <th className="px-3 py-2">Summary</th>
-                    <th className="px-3 py-2">Aux. Acctg</th>
-                    {multiCurrency && <th className="px-3 py-2 w-24 text-right">Orig Dr</th>}
-                    {multiCurrency && <th className="px-3 py-2 w-24 text-right">Orig Cr</th>}
-                    <th className="px-3 py-2 w-28 text-right">Debit (CAD)</th>
-                    <th className="px-3 py-2 w-28 text-right">Credit (CAD)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.lines.map((l, i) => (
-                    <tr key={l.line_no} className={cn('border-t border-neutral-100 align-top', i % 2 && 'bg-neutral-50/40')}>
-                      <td className="px-3 py-2 font-mono text-xs text-neutral-400">{l.line_no}</td>
-                      <td className="px-3 py-2">
-                        <span className="font-mono text-xs">{l.account_code ?? '—'}</span>
-                        {l.account_name && <span className="ml-1 text-neutral-600">{l.account_name}</span>}
-                      </td>
-                      <td className="px-3 py-2">
-                        {l.summary && <div className="text-neutral-700">{l.summary}</div>}
-                        <div className="mt-0.5 flex flex-wrap gap-1">
-                          {/* UniOps' own mapping — only for lines NC gave no
-                              auxiliaries (internal vouchers); on NC lines the
-                              Aux. Acctg column already says it, in NC's terms. */}
-                          {l.dims.length === 0 && l.cost_center_code && <Dim label={`CC ${l.cost_center_code}`} title={l.cost_center_name} />}
-                          {l.dims.length === 0 && l.department_code && <Dim label={`Dept ${l.department_code}`} title={l.department_name} />}
-                          {l.dims.length === 0 && l.partner_name && <Dim label={l.partner_name} />}
-                          {l.tax_code && <Dim label={`Tax ${l.tax_code}`} />}
-                          {l.currency !== 'CAD' && <Dim label={`${l.currency} @ ${l.fx_rate}`} />}
-                          {l.quantity && <Dim label={`${l.quantity} ${l.unit ?? ''} @ ${l.price ?? ''}`} />}
-                        </div>
-                      </td>
-                      {/* Reads like NC's own Aux. Acctg cell:
-                          【Department: 0106/Engineering】【Cost Center: E04】 */}
-                      <td className="px-3 py-2 text-xs text-neutral-700">
-                        {l.dims.length === 0 ? <span className="text-neutral-300">—</span>
-                          : l.dims.map((d, j) => (
-                            <span key={j} className="mr-1 inline-block whitespace-nowrap">
-                              【<span className="text-neutral-500">{d.label}:</span> {d.display}】
-                            </span>
-                          ))}
-                      </td>
-                      {multiCurrency && <td className="px-3 py-2 text-right font-mono">{money(l.orig_debit)}</td>}
-                      {multiCurrency && <td className="px-3 py-2 text-right font-mono">{money(l.orig_credit)}</td>}
-                      <td className="px-3 py-2 text-right font-mono">{money(l.local_debit)}</td>
-                      <td className="px-3 py-2 text-right font-mono">{money(l.local_credit)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr className="border-t-2 border-neutral-200 bg-neutral-50 font-semibold">
-                    <td className="px-3 py-2" colSpan={multiCurrency ? 6 : 4}>Totals (CAD)</td>
-                    <td className="px-3 py-2 text-right font-mono">{money(v.total_local_debit)}</td>
-                    <td className="px-3 py-2 text-right font-mono">{money(v.total_local_credit)}</td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-
-            {canAct && (
-              <div className="mt-4 flex justify-end gap-2 border-t border-neutral-100 pt-3">
-                {v.status === 'draft' && !v.nc_source_pk && (
-                  <button onClick={() => act('review')} disabled={!!busy} className={primaryBtn}>
-                    {busy === 'review' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Review
-                  </button>
-                )}
-                {v.status === 'reviewed' && (
-                  <>
-                    <button onClick={() => act('unreview')} disabled={!!busy} className={secondaryBtn}>
-                      {busy === 'unreview' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Undo2 className="h-4 w-4" />} Unreview
-                    </button>
-                    <button onClick={() => act('post')} disabled={!!busy} className={primaryBtn}>
-                      {busy === 'post' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Post
-                    </button>
-                  </>
-                )}
-                {v.status === 'posted' && !v.nc_source_pk && (
-                  <>
-                    <button onClick={() => act('unpost')} disabled={!!busy} className={secondaryBtn}>
-                      {busy === 'unpost' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Undo2 className="h-4 w-4" />} Unpost
-                    </button>
-                    <button
-                      onClick={() => act('reverse', 'Create a posted red-flush voucher that offsets this one, and mark it reversed?')}
-                      disabled={!!busy} className={dangerBtn}>
-                      {busy === 'reverse' ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />} Reverse
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
+            <Button type="button" variant="secondary" size="md" onClick={() => act('unreview')} disabled={!!busy} loading={busy === 'unreview'} icon={<Undo2 className="h-4 w-4" />}>
+              Unreview
+            </Button>
+            <Button type="button" size="md" onClick={() => act('post')} disabled={!!busy} loading={busy === 'post'} icon={<Send className="h-4 w-4" />}>
+              Post
+            </Button>
           </>
         )}
-      </div>
-    </div>,
-    document.body,
+        {v.status === 'posted' && !v.nc_source_pk && (
+          <>
+            <Button type="button" variant="secondary" size="md" onClick={() => act('unpost')} disabled={!!busy} loading={busy === 'unpost'} icon={<Undo2 className="h-4 w-4" />}>
+              Unpost
+            </Button>
+            <Button type="button" variant="danger-outline" size="md"
+              onClick={() => act('reverse', {
+                title: 'Reverse voucher', confirmLabel: 'Reverse',
+                message: 'Create a posted red-flush voucher that offsets this one, and mark it reversed?',
+              })}
+              disabled={!!busy} loading={busy === 'reverse'} icon={<RotateCcw className="h-4 w-4" />}>
+              Reverse
+            </Button>
+          </>
+        )}
+      </>) : undefined}>
+      {isLoading && <LoadingState className="py-10" />}
+
+      {v && (
+        <>
+          <div className="mb-3 grid grid-cols-2 gap-x-6 gap-y-1 rounded-lg bg-surface-subtle px-4 py-3 md:grid-cols-3">
+            <div className="text-xs text-fg-muted"><span className="font-medium text-fg-secondary">Date:</span> {formatDate(v.voucher_date)} · {v.fiscal_period}</div>
+            <div className="text-xs text-fg-muted md:col-span-2"><span className="font-medium text-fg-secondary">Summary:</span> {v.summary || '—'}</div>
+            <div className="text-xs text-fg-muted md:col-span-3">
+              <span className="font-medium text-fg-secondary">Source:</span>{' '}
+              {v.source_doc_type ? `${sourceDocTypeLabel(v.source_doc_type)} · ${v.source_doc_number ?? v.source_doc_id}` : (v.nc_source_pk ? `NC65 import · ${v.nc_source_pk}` : '—')}
+            </div>
+            {/* NC-sourced vouchers have NO UniOps lifecycle stamps — their
+                status mirrors NC's tally and the crud verbs reject any
+                hand-change — so showing three empty ones was all this said
+                about 40k+ vouchers. Show NC's own 制单/审核/记账 instead. */}
+            {v.nc_source_pk ? (
+              <>
+                <Stamp label="Prepared (NC)" name={v.nc_prepared_name} />
+                <Stamp label="Checked (NC)" name={v.nc_checked_name} />
+                <Stamp label="Posted (NC)" name={v.nc_manager_name} />
+              </>
+            ) : (
+              <>
+                <Stamp label="Prepared" name={v.prepared_by_name} at={v.prepared_at} />
+                <Stamp label="Reviewed" name={v.reviewed_by_name} at={v.reviewed_at} />
+                <Stamp label="Posted" name={v.posted_by_name} at={v.posted_at} />
+              </>
+            )}
+            {(v.nc_voucher_type_name || v.nc_voucher_kind_label
+              || (v.nc_voucher_state && v.nc_voucher_state !== 'normal')) && (
+              <div className="text-xs text-fg-muted md:col-span-3">
+                <span className="font-medium text-fg-secondary">NC:</span>{' '}
+                {[v.nc_voucher_type_name,
+                  v.nc_num != null ? `No. ${v.nc_num}` : null,
+                  v.nc_voucher_kind_label,
+                  v.nc_voucher_state && v.nc_voucher_state !== 'normal'
+                    ? ncVoucherStateLabel(v.nc_voucher_state) : null,
+                  v.nc_attachment_count ? `${v.nc_attachment_count} attachment(s)` : null,
+                ].filter(Boolean).join(' · ')}
+              </div>
+            )}
+          </div>
+
+          {err && <div className="mb-3 rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-fg">{err}</div>}
+
+          <TableScroll scroll="x" bare className="rounded-lg border border-line">
+            <Table density="compact" fit>
+              <THead>
+                <Tr>
+                  <Th className="w-8">#</Th>
+                  <Th>Account</Th>
+                  <Th>Summary</Th>
+                  <Th>Aux. Acctg</Th>
+                  {multiCurrency && <Th align="right" className="w-24 ">Orig Dr</Th>}
+                  {multiCurrency && <Th align="right" className="w-24 ">Orig Cr</Th>}
+                  <Th align="right" className="w-28 ">Debit (CAD)</Th>
+                  <Th align="right" className="w-28 ">Credit (CAD)</Th>
+                </Tr>
+              </THead>
+              <TBody>
+                {data.lines.map((l, i) => (
+                  <Tr key={l.line_no} className={cn('border-t border-line-subtle align-top', i % 2 && 'bg-surface-subtle/40')}>
+                    <Td className="font-mono text-xs text-fg-muted">{l.line_no}</Td>
+                    <Td>
+                      <ClampText title={[l.account_code ?? '—', l.account_name].filter(Boolean).join(' ')}>
+                        <span className="font-mono text-xs">{l.account_code ?? '—'}</span>
+                        {l.account_name && <span className="ml-1 text-fg-secondary">{l.account_name}</span>}
+                      </ClampText>
+                    </Td>
+                    <Td>
+                      {l.summary && <ClampText className="text-fg-secondary">{l.summary}</ClampText>}
+                      <div className="mt-0.5 flex flex-wrap gap-1">
+                        {/* UniOps' own mapping — only for lines NC gave no
+                            auxiliaries (internal vouchers); on NC lines the
+                            Aux. Acctg column already says it, in NC's terms. */}
+                        {l.dims.length === 0 && l.cost_center_code && <Dim label={`CC ${l.cost_center_code}`} title={l.cost_center_name} />}
+                        {l.dims.length === 0 && l.department_code && <Dim label={`Dept ${l.department_code}`} title={l.department_name} />}
+                        {l.dims.length === 0 && l.partner_name && <Dim label={l.partner_name} />}
+                        {l.tax_code && <Dim label={`Tax ${l.tax_code}`} />}
+                        {l.currency !== 'CAD' && <Dim label={`${l.currency} @ ${l.fx_rate}`} />}
+                        {l.quantity && <Dim label={`${l.quantity} ${l.unit ?? ''} @ ${l.price ?? ''}`} />}
+                      </div>
+                    </Td>
+                    {/* Reads like NC's own Aux. Acctg cell:
+                        【Department: 0106/Engineering】【Cost Center: E04】 */}
+                    <Td className="text-xs text-fg-secondary">
+                      {l.dims.length === 0 ? <span className="text-fg-faint">—</span>
+                        : l.dims.map((d, j) => (
+                          <span key={j} className="mr-1 inline-block whitespace-nowrap">
+                            【<span className="text-fg-muted">{d.label}:</span> {d.display}】
+                          </span>
+                        ))}
+                    </Td>
+                    {multiCurrency && <Td align="right" className="font-mono whitespace-nowrap">{money(l.orig_debit, l.currency)}</Td>}
+                    {multiCurrency && <Td align="right" className="font-mono whitespace-nowrap">{money(l.orig_credit, l.currency)}</Td>}
+                    <Td align="right" className="font-mono whitespace-nowrap">{money(l.local_debit)}</Td>
+                    <Td align="right" className="font-mono whitespace-nowrap">{money(l.local_credit)}</Td>
+                  </Tr>
+                ))}
+              </TBody>
+              <TFoot>
+                <Tr className="border-t-2 bg-surface-subtle font-semibold">
+                  <Td colSpan={multiCurrency ? 6 : 4}>Totals (CAD)</Td>
+                  <Td align="right" className="font-mono whitespace-nowrap">{money(v.total_local_debit)}</Td>
+                  <Td align="right" className="font-mono whitespace-nowrap">{money(v.total_local_credit)}</Td>
+                </Tr>
+              </TFoot>
+            </Table>
+          </TableScroll>
+        </>
+      )}
+      {dlg.dialog}
+    </ShellModal>
   )
 }
 
 function Dim({ label, title }: { label: string; title?: string | null }) {
   return (
-    <span title={title ?? undefined}
-          className="inline-flex rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] text-neutral-600">
+    <Badge size="sm" title={title ?? undefined}>
       {label}
-    </span>
+    </Badge>
   )
 }
