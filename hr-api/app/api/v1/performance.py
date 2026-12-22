@@ -466,6 +466,7 @@ async def add_note(review_id: uuid.UUID, body: NoteIn, db: Db, payload: Payload)
     if not a.full or not (a.roles & {"reviewer", "hr"}):
         raise _forbidden()
     note = await reviews.add_note(db, v, review, body.body, body.shared)
+    await db.flush()                                    # the id is given on insert
     return {"id": str(note.id)}
 
 

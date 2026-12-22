@@ -267,8 +267,11 @@ async def test_refusal_closes_the_round(as_user, people):
 async def test_private_notes_never_reach_the_employee_and_hr_views_are_logged(as_user, people):
     hr, sup, op = await as_user(people["hr"]), await as_user(people["sup"]), await as_user(people["op"])
     rid = await start(hr, people)
-    await sup.post(f"{P}/reviews/{rid}/notes", json={"body": "Late twice", "shared": False})
-    await sup.post(f"{P}/reviews/{rid}/notes", json={"body": "Great safety walk", "shared": True})
+    private = await sup.post(f"{P}/reviews/{rid}/notes", json={"body": "Late twice", "shared": False})
+    shared = await sup.post(f"{P}/reviews/{rid}/notes", json={"body": "Great safety walk", "shared": True})
+    assert private.status_code == shared.status_code == 201
+    ids = {n["body"]: n["id"] for n in (await sup.get(f"{P}/reviews/{rid}")).json()["notes"]}
+    assert ids == {"Late twice": private.json()["id"], "Great safety walk": shared.json()["id"]}   # the note's real id
     assert [n["body"] for n in (await op.get(f"{P}/reviews/{rid}")).json()["notes"]] == ["Great safety walk"]
     assert (await op.post(f"{P}/reviews/{rid}/notes", json={"body": "x"})).status_code == 403
     assert len((await sup.get(f"{P}/reviews/{rid}")).json()["notes"]) == 2
