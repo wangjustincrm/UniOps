@@ -274,7 +274,9 @@ async def test_a_demo_at_demo01_with_rows_goes_up_keeps_every_row_and_shows_the_
     made = await new(http)
     db = psycopg(URL)
     try:
-        with db.begin() as c:  # back to demo01 as it was before the slice: no status, no key, no criteria, no history
+        with db.begin() as c:  # back to demo01 as it was before the slice: no status, no key, no criteria, no history,
+            # and no task (demo03_tasks, later still)
+            c.execute(sa.text("DELETE FROM demo_tasks"))
             c.execute(sa.text("DELETE FROM identity_data_rules WHERE action LIKE 'move:%'"))
             c.execute(sa.text("DELETE FROM identity_role_permissions WHERE permission_key IN ('contacts.status', 'contacts.archive')"))
             c.execute(sa.text("UPDATE contacts SET status = 'active', updated_at = NULL, version = 1"))
@@ -296,9 +298,14 @@ async def test_a_demo_at_demo01_with_rows_goes_up_keeps_every_row_and_shows_the_
             col = next(x for x in sa.inspect(c).get_columns("contacts") if x["name"] == "status")
             assert col["nullable"] is False and col["default"] is None
         assert await counts(demo) == {"lead": LEADS, "active": 121 - LEADS - ARCHIVED, "archived": ARCHIVED}
+        with db.begin() as c:  # the tasks the seed opened: demo03_tasks would refuse first
+            c.execute(sa.text("DELETE FROM demo_tasks"))
         with pytest.raises(Exception, match=f"nothing was changed: {LEADS + ARCHIVED} contacts are not Active"):
             runner.downgrade(URL, DEMO, "demo01_tables")                                       # deny
         assert (await counts(demo))["lead"] == LEADS
+        with db.connect() as c:  # demo03_tasks' step undone with it: still at the head
+            assert c.execute(sa.text("SELECT version_num FROM alembic_version_demo")).scalar() == runner.head(DEMO)
+            assert c.execute(sa.text("SELECT to_regclass('demo_tasks')")).scalar() is not None
     finally:
         db.dispose()
     assert done(await step(http, await get(http, made["id"]), "archive", reason="a test"))     # and Ava has the key

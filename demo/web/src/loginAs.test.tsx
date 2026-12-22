@@ -44,6 +44,8 @@ function server() {
     if (path === '/identity/users/meta') return json({ version: 1, searchable: true, default_sort: [], fields: [], views: [{ key: 'all', name: 'All', state: { version: 1 } }] })
     if (path === '/identity/users/8') return json(CAL_ROW)
     if (path === '/identity/users') return json({ items: [CAL_ROW], total: 1 })
+    if (path === '/my-tasks') return json({ open: [], closed: [] })  // every person's page
+    if (path === '/my-tasks/count') return json({ overdue: 0, today: 0 })
     return json([])
   })
 }

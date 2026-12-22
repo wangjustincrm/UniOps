@@ -115,13 +115,27 @@ CONTACT_NO_OWNER = TaskKind("contacts.no_owner", label="Contact without an owner
 
 ## 7. Demo
 
-- **Contact without an owner** (kind `contacts.no_owner`, done by code): a Lead or Active contact with no owner opens a
-  task for the Contacts manager role, "Give this contact an owner", due in 3 days; setting an owner or archiving the
-  contact closes it. Seeded so Home → My tasks has something for a manager on first sign-in.
+- **Contact without an owner** (kind `contacts.no_owner`, done by code; demo_app/contacts/tasks.py): a Lead or Active
+  contact, enabled, with no owner opens a task for the Contacts manager role, "Give this contact an owner", due in 3
+  days. Setting an owner, archiving or disabling the contact closes it. Opened when a contact is made so, or loses its
+  owner, or is enabled again; a change of anything else (Lead → Active included) leaves the open task as it is, so a
+  due date someone changed stays.
+- **Set owner** (contacts.manage): a contact action (row, selection, and the open contact's ⋯ "Set owner…"), an active
+  person picked through `GET /contact-owners?q=` (names only). Without it nobody could do what the task asks: the
+  contact form has no owner field.
+- **Seed**: the Contacts manager role (contacts.read, contacts.manage) and Cam Contacts who holds it; the
+  administrator gets tasks.read and tasks.manage; tasks.task opts in to data rules (the administrator: All). The
+  seed's made-up contacts are written under the reason "sample contacts" (they open nothing) and get their owners
+  later without a change event, so `seed_tasks` opens a task for each contact still nobody's that never had one and
+  closes an open one whose contact has an owner now; it never reopens a done or dismissed task or touches an open one.
+  On a database with a users.txt made before Cam, Cam has no password until one is added.
+- **Pages**: My tasks (section Demo, every signed-in person; the menu number is their own overdue and due today, a
+  background poll every minute; `landing: false`, so "/" still opens each person's first other page), All tasks
+  (Administration, tasks.read, with saved views and the presets through the demo's views: `task_list(Task)`).
 - **A rule's task**: once the demo's notifications are wired (base-demo-ag), the sample rule "Tell the owner" gets a
   sibling "When a contact is archived, open a task for its owner's manager", due in 2 days.
-- Migration: `demo03_tasks` (or the next free id), **last**, chained after base-demo-ag's notification revision;
-  until then tests and my stack use `create_all`.
+- Migration: `demo03_tasks`, chained after `demo02_contact_status`; base-demo-ag's notification revision, whichever
+  lands second, is rebased onto the other. Its downgrade refuses while a task is there.
 
 ## 8. Slices
 
@@ -135,8 +149,8 @@ CONTACT_NO_OWNER = TaskKind("contacts.no_owner", label="Contact without an owner
 3. Manage actions (`tasks.manage`, only on tasks the manager's data rules show): `POST /tasks/{id}/reassign` (one
    active person or role), `/due`, `/dismiss` (reason required), `GET /tasks/assignees`; presets Overdue and Assigned
    to an inactive person; screens My tasks, All tasks, the menu count, help, gallery.
-4. Demo wiring and seed; browser at 1400 and 390.
-5. The demo migration, after base-demo-ag's revision id.
+4. Demo wiring, Set owner, seed, pages, the menu number; browser at 1400 and 390. The migration `demo03_tasks` comes
+   with it (the demo's tests and seed make the tables through the chains), after `demo02_contact_status`.
 
 ## 9. Questions (my recommendation first)
 

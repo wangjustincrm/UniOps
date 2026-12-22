@@ -1,4 +1,4 @@
-import { createIdentityClient, createSessionClients, createSessionStore, startState, type IdentityMe } from '@uniops/base-ui'
+import { createIdentityClient, createSessionClients, createTasksClient, createSessionStore, startState, type IdentityMe } from '@uniops/base-ui'
 import { currentNetwork, NETWORKS } from './devNetwork'
 import { devHeaders } from './devPerson'
 
@@ -24,3 +24,5 @@ export type Me = IdentityMe
 export const identity = createIdentityClient(api)
 /** The same, for polls (the Login-as banner's every 30 s): they never keep an idle session alive. */
 export const identityPolls = createIdentityClient(clients.background)
+/** My tasks' count beside the menu entry (every minute): a poll, so it never keeps an idle session alive either. */
+export const taskPolls = createTasksClient(clients.background)

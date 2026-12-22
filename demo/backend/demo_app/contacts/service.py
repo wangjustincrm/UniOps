@@ -1,9 +1,15 @@
 from __future__ import annotations
 
+import uuid
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 
+from uniops_base.authorization import requires
 from uniops_base.bulk_actions import Action, ActionRegistry
+from uniops_base.errors import BusinessError
 from uniops_base.identity import OrgUnit, User
 from uniops_base.repository import Repository, SearchVia
 from uniops_base.resource import Resource
@@ -41,10 +47,25 @@ async def _set_city(uow, record: Contact, data: SetCityIn) -> None:  # noqa: ARG
     record.city = data.city
 
 
+class SetOwnerIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    owner_id: uuid.UUID | None = None  # None: nobody's again (a task asks the Contacts manager to give it one)
+
+
+async def _set_owner(uow, record: Contact, data: SetOwnerIn) -> None:
+    """Who looks after the contact: an active person (contacts/tasks.py closes its "no owner" task)."""
+    if data.owner_id is not None and not await uow.session.scalar(
+            select(User.active).where(User.user_id == data.owner_id)):
+        raise BusinessError("contact.owner_inactive", "the owner must be an active person")
+    record.owner_id = data.owner_id
+
+
 # UX round 4 M6: one harmless action on many contacts. Each record in its own savepoint: one the person may not edit
 # (a data rule) or whose City they may not change (field access) is refused on its own, the rest are done.
 CONTACT_ACTIONS = ActionRegistry(ContactRepository, [
     Action("set_city", permission=MANAGE, run=_set_city, input=SetCityIn, label="Set city"),
+    # tasks (docs/design/tasks.md §7): what a contact without an owner asks for
+    Action("set_owner", permission=MANAGE, run=_set_owner, input=SetOwnerIn, label="Set owner"),
 ])
 
 
@@ -75,3 +96,36 @@ class ContactService(CrudService[Contact, ContactRead, ContactCreate, ContactUpd
         for row, e in zip(rows, entities, strict=True):
             row.owner_name = names.get(e.owner_id)
             row.org_unit_name = unit_names.get(e.org_unit_id)
+
+
+MAX_OWNERS = 50
+
+
+class OwnerOption(BaseModel):
+    user_id: uuid.UUID
+    name: str
+
+
+class ContactOwners:
+    """Whom a contact may be given to: the active people whose name contains `q` (names only), for who may change
+    contacts. Not under /contacts (its /{id} comes first)."""
+
+    def __init__(self, uow: Any) -> None:
+        self.uow = uow
+
+    @requires(MANAGE)
+    async def find(self, q: str) -> list[OwnerOption]:
+        rows = await self.uow.session.execute(
+            select(User.user_id, User.display_name).where(User.active, User.display_name.icontains(q, autoescape=True))
+            .order_by(User.display_name).limit(MAX_OWNERS))
+        return [OwnerOption(user_id=r.user_id, name=r.display_name) for r in rows]
+
+
+def owners_router(app: Any) -> APIRouter:
+    r = APIRouter(prefix="/contact-owners", tags=["contacts"])
+
+    @r.get("", response_model=list[OwnerOption])
+    async def find(q: Annotated[str, Query(max_length=100)] = "",
+                   u: Any = Depends(app.get_uow)) -> list[OwnerOption]:  # noqa: B008
+        return await ContactOwners(u).find(q)
+    return r

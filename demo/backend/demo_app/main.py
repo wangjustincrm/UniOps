@@ -46,6 +46,7 @@ from demo_app.lists import ContactsByUnit, DemoTableSettings, DemoViews
 from demo_app.migrations import DEMO as DEMO_CHAIN
 from demo_app import provider as demo_provider
 from demo_app.outbox import DevOutbox
+from demo_app.tasks import MODULE as TASKS
 from demo_app import samples
 
 # identity administered only from the intranet (a module floor: every identity key), with the provider's Unlock (the
@@ -59,6 +60,9 @@ MODULES = [with_provider(replace(identity.MODULE, zones=("intranet",))), CONTACT
                                                 lambda a: table_settings_router(DemoTableSettings, uow=a.get_uow),
                                                 lambda a: rollup_router(ContactsByUnit, uow=a.get_uow,
                                                                         prefix="/rollups/contacts-by-unit"))),
+           # tasks (phase 2 gap 4, demo_app/tasks.py): My tasks for everyone, All tasks for tasks.read; what opens
+           # them is the contacts module's (a contact without an owner)
+           TASKS,
            # the gallery's samples (demo_app/samples.py): a PDF built from made-up data, no table read
            ModuleDef(name="samples", app_routers=(samples.router,)),
            # Health (phase 2 gap 11): no outbox, no scheduled jobs here (no tables for them): those checks say so.

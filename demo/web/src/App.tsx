@@ -1,8 +1,8 @@
 import { useQuery, MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { AppShell, AskHost, AUDIT_HELP, AuditLogPage, changePasswordAction, Cluster, Collapsible, HelpProvider, PLATFORM_HELP, createAuditLogClient, createHealthClient, createViewsClient, HealthPage, RecordNavContext, useCan, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, SignInProviderPage, Text, ToastProvider, UsersPage, ViewsProvider, businessErrorOf, refetchOnWindowFocus, retryUnlessSignedOut, sessionAccess, signInFailedAccess, signOut, useSessionState, whyNotFromMe, type RecordKey, type RecordNav, type ShellAccess, type ShellPage } from '@uniops/base-ui'
+import { AllTasksPage, AppShell, AskHost, AUDIT_HELP, AuditLogPage, createTasksClient, MY_TASK_COUNT_KEY, MyTasksPage, TASK_HELP, changePasswordAction, Cluster, Collapsible, HelpProvider, PLATFORM_HELP, createAuditLogClient, createHealthClient, createViewsClient, HealthPage, RecordNavContext, useCan, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, SignInProviderPage, Text, ToastProvider, UsersPage, ViewsProvider, businessErrorOf, refetchOnWindowFocus, retryUnlessSignedOut, sessionAccess, signInFailedAccess, signOut, useSessionState, whyNotFromMe, type RecordKey, type RecordNav, type ShellAccess, type ShellPage } from '@uniops/base-ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BrowserRouter, useNavigate } from 'react-router-dom'
-import { api, identity, identityPolls, session, type Me } from './api'
+import { api, identity, identityPolls, session, taskPolls, type Me } from './api'
 import ContactsPage from './contacts/ContactsPage'
 import ContactWorkflowPage from './contacts/ContactWorkflowPage'
 import HomePage from './HomePage'
@@ -31,23 +31,42 @@ const queryClient: QueryClient = new QueryClient({
 
 const auditLog = createAuditLogClient(api)
 const health = createHealthClient(api)
-// The lists' saved views and table settings (demo_app/lists.py): only Contacts keeps them, so only its page gets the
-// provider (another list would ask /views for a list the server does not know: 422).
+// The lists' saved views and table settings (demo_app/lists.py): only Contacts and All tasks keep them, so only their
+// pages get the provider (another list would ask /views for a list the server does not know: 422).
 const views = createViewsClient(api)
+// Tasks (docs/design/tasks.md §7): My tasks for everyone, All tasks for tasks.read
+const tasks = createTasksClient(api)
 
 // The record types with a page here (its record route): a change of one links to it; any other is named only.
 const RECORD_PAGES: Record<string, string> = { 'contacts.contact': '/contacts' }
 const recordHref = (r: RecordKey) => (RECORD_PAGES[r.type] ? `${RECORD_PAGES[r.type]}/${encodeURIComponent(String(r.key))}` : null)
 
 const AUDIT_HELP_LAYERS = [PLATFORM_HELP, AUDIT_HELP]
+const TASK_HELP_LAYERS = [PLATFORM_HELP, TASK_HELP]
+
+/** A record named on the page opens on its own page (the record types with one: RECORD_PAGES). */
+function useRecordNav(): RecordNav {
+  const navigate = useNavigate()
+  return useMemo<RecordNav>(() => ({
+    href: recordHref, open: (r) => { const to = recordHref(r); if (to) navigate(to) }, isOpen: () => false, subscribe: () => () => {},
+  }), [navigate])
+}
+
+/** My tasks or All tasks, with their help; the record a task is about opens on its page. */
+function TasksScreen({ all }: { all?: boolean }) {
+  return (
+    <HelpProvider layers={TASK_HELP_LAYERS}>
+      <RecordNavContext.Provider value={useRecordNav()}>
+        {all ? <ViewsProvider client={views}><AllTasksPage client={tasks} /></ViewsProvider> : <MyTasksPage client={tasks} />}
+      </RecordNavContext.Provider>
+    </HelpProvider>
+  )
+}
 
 /** The audit log with the tabs this person has: Changes (audit.read), Requests (audit.requests.read). A changed
  *  record opens on its own page, and the page has its help (both only here: the rest of the demo is as it was). */
 function AuditLogScreen() {
-  const navigate = useNavigate()
-  const nav = useMemo<RecordNav>(() => ({
-    href: recordHref, open: (r) => { const to = recordHref(r); if (to) navigate(to) }, isOpen: () => false, subscribe: () => () => {},
-  }), [navigate])
+  const nav = useRecordNav()
   return (
     <HelpProvider layers={AUDIT_HELP_LAYERS}>
       <RecordNavContext.Provider value={nav}>
@@ -69,6 +88,9 @@ function UsersScreen() {
 const PAGES: ShellPage[] = [
   { path: '/home', label: 'Home', icon: 'Home', permission: 'contacts.read', element: <HomePage />, section: 'Demo' },
   // record: the open contact is in the address (/contacts/42): a reload or a link opens it (UX round 4 M2)
+  // My tasks: every signed-in person's (no key); the number beside it is their own overdue and due-today tasks (Shell).
+  // Not where "/" lands: who has another page still starts on it (the Auditor on the audit log)
+  { path: '/my-tasks', label: 'My tasks', icon: 'ListChecks', element: <TasksScreen />, section: 'Demo', landing: false },
   { path: '/contacts', label: 'Contacts', icon: 'Users', permission: 'contacts.read', element: <ViewsProvider client={views}><ContactsPage /></ViewsProvider>, section: 'Records', record: 'id' },
   // The base's identity screens (base-ui identity/), over the demo's own API client: who may sign in, what each role may do.
   // record: /users/7 opens that person (where "End this session" returns, ux §7 M3)
@@ -79,6 +101,8 @@ const PAGES: ShellPage[] = [
   { path: '/workflow', label: 'Workflow', icon: 'Workflow', permission: 'identity.roles.read', element: <ContactWorkflowPage />, section: 'Administration' },
   // The sign-in provider (provider slice 5): its signing keys and modules, read-only; "Rotate now" with its own key.
   { path: '/sign-in-provider', label: 'Sign-in provider', icon: 'KeyRound', permission: 'identity.provider.read', element: <SignInProviderPage client={identity} />, section: 'Administration' },
+  // All tasks (tasks.read, the administrator's): everyone's; Reassign, Change due date, Dismiss with tasks.manage
+  { path: '/tasks', label: 'All tasks', icon: 'ClipboardList', permission: 'tasks.read', element: <TasksScreen all />, section: 'Administration' },
   // The audit log (audit-log note slices 1–2): Changes for audit.read (the administrator: what they can read; Ada: all),
   // Requests for the Auditor (audit.requests.read); never exported. The Requests tab is always with audit.read here.
   { path: '/audit-log', label: 'Audit log', icon: 'ScrollText', permission: 'audit.read', element: <AuditLogScreen />, section: 'Administration' },
@@ -134,6 +158,12 @@ function Shell({ network, onNetwork, people, person, onPerson }: {
     queryKey: ['me', network], enabled: reading,
     queryFn: async () => { const m = await api.get<Me>('/me'); session.set('signed_in'); return m },
   })
+  // the number beside My tasks: the person's own overdue and due today, asked every minute in the background (and
+  // after Done)
+  const count = useQuery({ queryKey: MY_TASK_COUNT_KEY, queryFn: taskPolls.count, enabled: reading && state === 'signed_in', refetchInterval: 60_000 })
+  const due = (count.data?.overdue ?? 0) + (count.data?.today ?? 0)
+  const pages = useMemo(() => PAGES.map((p) => (p.path === '/my-tasks' && due > 0
+    ? { ...p, count: due, countLabel: 'overdue or due today' } : p)), [due])
   const netPicker = me.data?.network?.override ? <NetworkPicker value={network} onPick={onNetwork} /> : null
   const personPicker = people ? <PersonPicker people={people} value={person} onPick={onPerson} /> : null
   const header = personPicker || netPicker ? <Cluster gap={4}>{personPicker}{netPicker}</Cluster> : null
@@ -184,7 +214,7 @@ function Shell({ network, onNetwork, people, person, onPerson }: {
     }
   }
   return (
-    <AppShell appName="Base Demo" appId="demo" pages={PAGES} access={access} headerSlot={header}
+    <AppShell appName="Base Demo" appId="demo" pages={pages} access={access} headerSlot={header}
       // with the dev header a Login-as is this tab's only: another tab of the person's says so and can end it
       banner={<ImpersonationBanner me={me.data} elsewhere={people ? mine.data ?? null : null} onEnd={end} />}
       user={me.data ? { id: me.data.user_id, name: me.data.name, detail: <PersonDetail me={me.data} where={where} /> } : undefined}

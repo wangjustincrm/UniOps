@@ -9,7 +9,8 @@ only) and the contacts reader's export cap. Slice 4, once: North's and East's re
 "Company in my unit's region"). Field access (P1.4), once: the contacts reader's Phone hidden, the contacts editor's
 Email read-only, and Fay Fields (the Field delegate role: may set levels, grant roles and log in as others; Phone
 hidden). The workflow on contacts (components.md §5), once: the contacts editor's Archive criteria, and a few made-up
-contacts nobody changed as Leads and Archived.
+contacts nobody changed as Leads and Archived. Tasks (docs/design/tasks.md §7): the Contacts manager (Cam), and a task
+for each contact without an owner the seed made so (seed_tasks).
 
     python -m demo_app.seed   (DEMO_DATABASE_URL must name a database ending in _demo or _test)
 """
@@ -28,11 +29,14 @@ from uniops_base.identity import DataRule, OrgUnit, Role, RolePermission, User, 
 from uniops_base.identity.models import ExternalIdentity, FieldAccessLevel, OrgUnitAttribute, OrgUnitManager
 from uniops_base.identity.provider import hash_password
 from uniops_base.identity.provider.models import Credential
+from uniops_base.tasks import OPEN, close_task, open_task
 from uniops_base.identity.seed import ensure_org_unit, ensure_role, ensure_user
 from uniops_base.tree import add as add_node
 
 from demo_app.contacts.models import Company, Contact, Region
+from demo_app.contacts.tasks import NO_OWNER, SAMPLES, needs_owner
 from demo_app.contacts.workflow import CONTACT_FLOW
+from demo_app.tasks import Task
 
 FIRST = ["Ava", "Ben", "Chloe", "Dev", "Elif", "Farah", "Gus", "Hana", "Ivan", "Jules", "Kai", "Lena", "Milo", "Noor",
          "Omar", "Pia", "Quinn", "Rosa", "Sami", "Tara"]
@@ -76,7 +80,8 @@ ADMIN_KEYS = ("identity.users.read", "identity.users.manage", "identity.users.ro
               "identity.users.sign_in", "identity.users.sessions", "identity.roles.read", "identity.roles.manage",
               "identity.org_units.read", "identity.org_units.manage", "identity.org_units.members", "identity.data_rules.read", "identity.data_rules.manage",
               "contacts.read", "contacts.manage", "contacts.status", "contacts.archive", "audit.read", "identity.users.unlock", "identity.users.password_link",
-              "identity.provider.read", "identity.provider.rotate", "system.health.read")
+              "identity.provider.read", "identity.provider.rotate", "system.health.read",
+              "tasks.read", "tasks.manage")
 # Q9: the administrator does NOT hold Login-as; the Impersonator role carries it alone. Nobody can grant that role in
 # the screens (R2: granting a role needs every key of it, and no one else holds identity.users.impersonate), so the
 # seed gives it to Ivy, an administrator who may also log in as others.
@@ -89,6 +94,8 @@ ROLES = {  # key: (label, keys, system, default: given to every new user)
     "ontario_desk": ("Ontario desk", ("contacts.read", "contacts.manage"), False, False),
     "team_lead": ("Team lead", ("contacts.read",), False, False),
     "regional_viewer": ("Regional viewer", ("contacts.read",), False, False),
+    # Tasks (docs/design/tasks.md §7): who gives a contact without an owner its owner (contacts/tasks.py)
+    "contacts_manager": ("Contacts manager", ("contacts.read", "contacts.manage"), False, False),
     # P1.4: a lesser administrator who sees Phone hidden (probes 13–15): sets field levels, grants roles, logs in as
     # others — never past what she sees herself
     # The audit log (Q2): the administrator sees the changes of what they can read; every change and the request log
@@ -114,6 +121,7 @@ PEOPLE = {  # login: (name, roles)
     "max": ("Max Manager", ("team_lead",)),  # in Toronto, its manager: "My team" is Toronto's people and rows
     "rita": ("Rita Regional", ("regional_viewer",)),  # in East: the companies of East's region (Quebec)
     "fay": ("Fay Fields", ("field_delegate",)),  # P1.4: sees Phone hidden; sets levels, grants, logs in as others
+    "cam": ("Cam Contacts", ("contacts_manager",)),  # tasks: the Contacts manager, whose My tasks lists the nobody's
 }
 UNITS = [  # (code, name, parent, roles, members): North carries the contacts reader; Tom is in Toronto, below it;
     # Ray is in East (which gives no role: his contacts reader is his own)
@@ -405,6 +413,33 @@ async def seed_workflow(app) -> bool:
     return True
 
 
+
+async def seed_tasks(app) -> int:
+    """Tasks (docs/design/tasks.md §7): the Contacts manager's View All, once (a demo database opted in before the role
+    existed: the opt-in gave every other reader theirs); then, on every run, what the seed itself changed without a
+    change event (the owners seed_data_access sets) put right as the code would: a contact that needs an owner and
+    never had a task gets one; an open task whose contact has an owner now is closed. A task done or dismissed is never
+    opened again here, and an open one is left as it is (its due date, its assignee). Returns how many were opened."""
+    async with app.uow_factory(SYSTEM_ACTOR, reason="seed") as uow:
+        s = uow.session
+        await opt_in(s, "tasks.task")  # once: the roles with tasks.read see all tasks (data rules apply to the list)
+        manager = await s.scalar(select(Role.id).where(Role.key == "contacts_manager"))
+        if manager is not None and not await s.scalar(select(func.count()).select_from(DataRule).where(
+                DataRule.role_ref == manager, DataRule.action == "read")):
+            s.add(DataRule(role_ref=manager, record_type="contacts.contact", action="read", mode="all"))
+        had = dict((await s.execute(select(Task.record_id, Task.state).where(Task.kind == NO_OWNER.key)
+                                    .order_by(Task.id))).all())  # the last task of each contact
+        opened = 0
+        for contact in (await s.execute(select(Contact).order_by(Contact.id))).scalars():
+            state = had.get(str(contact.id))
+            if needs_owner(contact) and state is None:
+                open_task(uow, NO_OWNER, contact)
+                opened += 1
+            elif not needs_owner(contact) and state == OPEN:
+                close_task(uow, NO_OWNER, contact)
+        await uow.commit()
+    return opened
+
 async def seed(url: str, issuer: str | None = None, passwords: dict[str, str] | None = None) -> int:
     """Tables, the roles and people, then the contacts through the base's unit of work (audited, as SYSTEM): the
     contacts only into an empty table. With the provider's issuer, the people are bound to it (and given
@@ -415,7 +450,7 @@ async def seed(url: str, issuer: str | None = None, passwords: dict[str, str] | 
     try:
         await seed_identity(app)
         added = 0
-        async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        async with app.uow_factory(SYSTEM_ACTOR, reason=SAMPLES) as uow:  # their tasks: seed_tasks, owners set
             if (await uow.session.scalar(select(func.count()).select_from(Contact))) == 0:
                 rows = contacts()
                 uow.session.add_all(Contact(**r, status="active") for r in rows)  # some Leads after (seed_workflow)
@@ -429,6 +464,7 @@ async def seed(url: str, issuer: str | None = None, passwords: dict[str, str] | 
         await seed_team_rules(app)
         await seed_field_access(app)
         await seed_workflow(app)
+        await seed_tasks(app)
         if issuer:
             await seed_sign_in(app, issuer, passwords)
         return added

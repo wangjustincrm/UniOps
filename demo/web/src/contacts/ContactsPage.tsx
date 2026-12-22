@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { z } from 'zod'
-import { BooleanCell, CrudPage, ExplainDialog, Stack, columnsOf, defineActions, useStepActions, type ColumnDef, type FieldSpec } from '@uniops/base-ui'
+import { BooleanCell, CrudPage, ExplainDialog, RecordActionDialog, Stack, columnsOf, defineActions, useStepActions, type ColumnDef, type FieldSpec, type ActionHost } from '@uniops/base-ui'
 import { identity } from '../api'
-import { contactsClient, type ContactCreate, type ContactRead, type ContactUpdate } from './contactsApi'
+import { contactsClient, findOwners, type ContactCreate, type ContactRead, type ContactUpdate } from './contactsApi'
 import { ContactStatus, ContactStatusHistory, StatusCell } from './ContactStatus'
 
 const col = columnsOf<ContactRead>()
@@ -42,7 +42,19 @@ const ACTIONS = defineActions<ContactRead>([{
   input: { schema: z.object({ city: z.string().trim().max(100) }), fields: [{ name: 'city', label: 'City' }], defaults: () => ({ city: '' }),
     toBody: (v) => ({ city: String(v.city ?? '').trim() || null }) },
   will: (n) => `${n} will get the new city`, done: (n) => `City set on ${n}`,
+}, {
+  // tasks (docs/design/tasks.md §7): a contact without an owner asks the Contacts manager for one; setting it closes
+  // that task
+  id: 'set_owner', label: 'Set owner', permission: 'contacts.manage', scope: 'group', placement: ['row', 'bulk'],
+  input: { schema: z.object({ owner_id: z.string().min(1, 'Choose who looks after it') }),
+    fields: [{ name: 'owner_id', label: 'Owner', type: 'reference', loadOptions: findOwners, placeholder: 'Type a name…', required: true, emptyMessage: 'Choose who looks after it',
+      hint: 'An active person. A contact with an owner no longer asks the Contacts manager for one.' }],
+    defaults: () => ({ owner_id: '' }), toBody: (v) => ({ owner_id: String(v.owner_id) }) },
+  will: (n) => `${n} will get this owner`, done: (n) => `Owner set on ${n}`,
 }])
+const SET_OWNER = ACTIONS.find((a) => a.id === 'set_owner')!
+// the open contact's "Set owner…" (its ⋯): the same action, run on that one contact
+const ownerHost: ActionHost<ContactRead> = { run: contactsClient.action, name: (r) => r.name }
 const empty = { name: '', email: '', phone: '', company: '', city: '', active: true }
 const blankToNull = (r: ContactRead) => ({ ...r, phone: r.phone ?? '', company: r.company ?? '', city: r.city ?? '' })
 
@@ -51,6 +63,7 @@ const blankToNull = (r: ContactRead) => ({ ...r, phone: r.phone ?? '', company: 
 export default function ContactsPage() {
   const steps = useStepActions<ContactRead>(contactsClient)  // its workflow's steps, on selected contacts too
   const [explain, setExplain] = useState<ContactRead | null>(null)
+  const [owning, setOwning] = useState<ContactRead | null>(null)
   return (
     <>
     <CrudPage<ContactRead, ContactCreate, ContactUpdate>
@@ -68,9 +81,12 @@ export default function ContactsPage() {
         { ...details, render: () => <Stack gap={4}><ContactStatus row={r} />{details.render()}</Stack> },
         { id: 'status', label: 'Status history', render: () => <ContactStatusHistory row={r} /> },
       ]}
-      recordMore={(r) => [{ label: 'Who can see this?…', permission: 'identity.data_rules.read', opensDialog: true,
+      recordMore={(r) => [{ label: 'Set owner…', permission: 'contacts.manage', opensDialog: true,
+        hint: 'Who looks after this contact', onSelect: () => setOwning(r) }, { label: 'Who can see this?…', permission: 'identity.data_rules.read', opensDialog: true,
         hint: "Why a person can or can't see, edit or export it", onSelect: () => setExplain(r) }]}
     />
+    {owning && <RecordActionDialog action={SET_OWNER} one host={ownerHost} open target={{ rows: [owning] }}
+      onOpenChange={(o) => { if (!o) setOwning(null) }} />}
     {explain && <ExplainDialog client={identity} recordType="contacts.contact" recordId={explain.id} recordName={explain.name}
       fields={ACCESS_FIELDS}
       onOpenChange={(o) => { if (!o) setExplain(null) }} />}

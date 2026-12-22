@@ -27,3 +27,8 @@ export type ContactCreate = Pick<ContactRead, Editable>
 export type ContactUpdate = Pick<ContactRead, Editable>
 
 export const contactsClient = createResourceClient<ContactRead, ContactCreate, ContactUpdate>(api, '/contacts')
+
+/** Whom a contact may be given to (GET /contact-owners, contacts.manage): active people by name, for Set owner. */
+export const findOwners = async (q: string) =>
+  (await api.get<{ user_id: string; name: string }[]>(`/contact-owners?q=${encodeURIComponent(q)}`))
+    .map((p) => ({ value: p.user_id, label: p.name }))

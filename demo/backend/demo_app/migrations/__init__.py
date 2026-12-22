@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from demo_app.db import DemoBase
 import demo_app.contacts.models  # noqa: F401  (the contacts tables, on DemoBase)
+import demo_app.tasks  # noqa: F401  (the task table, on DemoBase)
 from uniops_base.identity.migrations import CHAIN as BASE
 from uniops_base.identity.provider.migrations import CHAIN as PROVIDER
 from uniops_base.migrations.chain import Chain

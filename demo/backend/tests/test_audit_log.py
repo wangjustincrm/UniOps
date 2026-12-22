@@ -27,9 +27,11 @@ async def test_a_write_is_in_the_request_log_and_only_the_auditor_reads_it(http,
     assert r.status_code == 201, r.text
     async with demo.session_factory() as s:
         row = (await s.execute(sa.select(DemoAuditLog).where(DemoAuditLog.http_method == "POST"))).scalar_one()
-        change = (await s.execute(sa.select(AuditRecord).where(AuditRecord.audit_log_id == row.id))).scalar_one()
-    assert (row.user_name, row.route, row.http_status, row.entity_changes) == ("Ava Admin", "/api/v1/contacts", 201, 1)
-    assert change.entity == "contacts"
+        changes = (await s.execute(sa.select(AuditRecord.entity).where(AuditRecord.audit_log_id == row.id)
+                                   .order_by(AuditRecord.id))).scalars().all()
+    # the contact, and the task it opens (nobody owns it: contacts/tasks.py), in the same request
+    assert (row.user_name, row.route, row.http_status, row.entity_changes) == ("Ava Admin", "/api/v1/contacts", 201, 2)
+    assert changes == ["contacts", "demo_tasks"]
     for login in ("ava", "ray"):  # deny: the administrator does not hold it (Q2), nor a reader
         assert (await http.get("/audit-logs", headers=as_(login))).status_code == 403, login
     r = await http.get("/audit-logs", headers=as_("ada"))  # admit: the Auditor
@@ -37,7 +39,7 @@ async def test_a_write_is_in_the_request_log_and_only_the_auditor_reads_it(http,
     assert [(i["user_name"], i["http_status"]) for i in r.json()["items"]] == [
         ("Ray Reader", 403), ("Ava Admin", 403), ("Ava Admin", 201)]
     body = (await http.get(f"/audit-logs/{row.id}/detail", headers=as_("ada"))).json()
-    assert [(c["entity"], c["action"]) for c in body["changes"]] == [("contacts", "create")]
+    assert [(c["entity"], c["action"]) for c in body["changes"]] == [("contacts", "create"), ("demo_tasks", "create")]
 
 
 async def contact(http, login: str, cid: int) -> dict:
