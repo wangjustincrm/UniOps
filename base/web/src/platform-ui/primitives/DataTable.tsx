@@ -291,16 +291,16 @@ export function DataTable<T>({
   const rovingRow = activeRow !== null && shownRows.some((r) => r.id === activeRow) ? activeRow : firstRowId
   const firstDetailId = expand ? shownRows.find((r) => expand(r.original) !== null)?.id : undefined
   const pager = pagination && pagination.total > 0 ? (cards ? <TourMark help="list.pages" slot="list.pages" className="inline-flex"><CompactPager {...pagination} /></TourMark> : (<TourMark help="list.pages" slot="list.pages" className="inline-flex">
-    {/* The shell's pager: its "Per page" select has no label and too light a text; reported to the shell's owners,
-        left out of the accessibility check until they change it. Its "Per page:" text is darkened here, a wrapper not a
-        fork (neutral-600 on white is AA 4.5:1; UX round 4 L5). */}
-    <span data-shell-pagination className="contents [&_.text-neutral-400]:text-neutral-600">
+    {/* The shell's pager: its "Per page" select still has no label (reported to the shell's owners; left out of the
+        accessibility check until they change it). Its text reads by itself since the shell's tokens (fg-muted, 4.8:1). */}
+    <span data-shell-pagination className="contents">
       <Pagination
         page={pagination.page}
         pageSize={pagination.pageSize}
         total={pagination.total}
         onPageChange={pagination.onPageChange}
         onPageSizeChange={pagination.onPageSizeChange}
+        busy={fetching}
       />
     </span>
   </TourMark>)) : null
