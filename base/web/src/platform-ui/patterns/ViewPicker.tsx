@@ -166,7 +166,7 @@ function NameDialog({ title, initial, done, onClose }: {
         <Button variant="secondary" onClick={onClose} disabled={pending}>Cancel</Button>
         <Button onClick={() => void submit()} disabled={pending || !name.trim()}>Save</Button>
       </>}>
-      <form onSubmit={(e) => { e.preventDefault(); void submit() }} className="flex flex-col gap-2">
+      <form data-enter-submits onSubmit={(e) => { e.preventDefault(); void submit() }} className="flex flex-col gap-2">
         <Input aria-label="View name" value={name} autoFocus maxLength={80} onChange={(e) => setName(e.target.value)} />
         {error != null && <p role="alert" className="text-sm text-danger-700">{errorText(error, ERRORS)}</p>}
       </form>
@@ -231,7 +231,7 @@ function SaveAsNew({ busy, save }: { busy: boolean; save: (name: string) => Prom
         <Button size="sm" variant="secondary" onClick={() => setOpen(false)} disabled={pending}>Cancel</Button>
         <Button size="sm" onClick={() => void submit()} disabled={pending || !name.trim()}>Save</Button>
       </>}>
-      <form onSubmit={(e) => { e.preventDefault(); void submit() }}>
+      <form data-enter-submits onSubmit={(e) => { e.preventDefault(); void submit() }}>
         <Input aria-label="View name" placeholder="Name of the view" value={name} autoFocus maxLength={80} onChange={(e) => setName(e.target.value)} />
       </form>
       {error != null && <p role="alert" className="text-sm text-danger-700">{errorText(error, ERRORS)}</p>}

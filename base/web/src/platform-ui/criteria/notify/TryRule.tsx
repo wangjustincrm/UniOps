@@ -37,7 +37,7 @@ export function TryRule({ rule, client, errorMessages }: {
   return (
     <Stack gap={4}>
       <Text as="p" size="sm">See which way a real record would go through the rule as it is saved, and who would be told. Nothing is sent, nothing is written.</Text>
-      <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void go(record) }}>
+      <form data-enter-submits className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void go(record) }}>
         <FormField label="Record" htmlFor={id} className="min-w-0 flex-1 basis-56"
           hint={byNumber ? 'Its number: the Audit log shows it beside each change to the record.' : undefined}>
           {byNumber ? <Input id={id} value={record} placeholder="Its number" onChange={(e) => choose(e.target.value)} />

@@ -386,3 +386,16 @@ them. Steps that run off the canvas are said at its edge (a fade and "More steps
 
 **Slices:** (a) this section and the model; (b) canvas and outline; (c) the criteria panel; (d) summary, review, undo,
 read-only, gallery, browser check. Then workflow round 2 goes on.
+
+## 9. Enter in forms (follows the shell's rule, form-keys.ts)
+
+The shell, once imported, stops Enter in a one-line field from submitting its form (the browser's implicit
+submission). Base follows that rule:
+
+- **Document and settings forms** (SchemaForm, MasterDetailForm, a record's sheet): Enter never submits; only the
+  form's own button does. Textareas keep Enter for a new line.
+- **One-field forms** that exist to do one thing mark themselves `data-enter-submits`: a view's name (ViewPicker),
+  a tree node's rename and its new child (TreeNodePanel), Try by number (TryRule).
+- **Search forms** submit on Enter by themselves (SearchPanel, FieldSearch: `onKeyDownCapture`); a search picker
+  picks its highlighted match on Enter.
+- A new form says which of these it is. jsdom has no implicit submission, so the check is a real browser.

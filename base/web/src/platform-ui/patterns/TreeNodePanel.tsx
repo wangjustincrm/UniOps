@@ -50,7 +50,7 @@ export function TreeNodePanel({ client, meta, node, kinds, canWrite, onChanged, 
       </div>
       {error && <p role="alert" className="text-xs text-danger-700">{error}</p>}
       {canWrite && (
-        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void run(() => client.rename(node.id, node.version, coded(node.kind) ? { name } : { name, code })) }}>
+        <form data-enter-submits className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void run(() => client.rename(node.id, node.version, coded(node.kind) ? { name } : { name, code })) }}>
           <label className="flex flex-col gap-1 text-xs">Name<input value={name} onChange={(e) => setName(e.target.value)} className="rounded border border-neutral-200 px-2 py-1 text-sm" /></label>
           <label className="flex flex-col gap-1 text-xs">Code<input value={code} disabled={coded(node.kind)} title={coded(node.kind) ? 'Its code is how it is found: it does not change' : undefined}
             onChange={(e) => setCode(e.target.value)} className="w-24 rounded border border-neutral-200 px-2 py-1 text-sm disabled:bg-neutral-50" /></label>
@@ -97,7 +97,7 @@ export function AddChild({ kinds, meta, label, onAdd, title = 'Add under it' }: 
   const ready = typedCode ? !!(draft.code ?? '').trim() && named : codes ? !!draft.code : ref ? !!(draft.ref ?? '').trim() : named
   const what = label(kind).toLowerCase()
   return (
-    <form className="flex flex-wrap items-end gap-2 border-t border-neutral-100 pt-3" onSubmit={(e) => {
+    <form data-enter-submits className="flex flex-wrap items-end gap-2 border-t border-neutral-100 pt-3" onSubmit={(e) => {
       e.preventDefault()
       void onAdd({ kind, name: named ? draft.name!.trim() : null, code: coded ? (draft.code ?? '').trim() || null : null, ref: ref ? (draft.ref ?? '').trim() : null })
         .then((ok) => { if (ok) setDraft(empty(kind)) })  // refused: what was typed stays
