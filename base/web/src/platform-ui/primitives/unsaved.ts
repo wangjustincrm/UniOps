@@ -43,8 +43,17 @@ export function useReportUnsaved(isDirty: boolean, save?: () => Promise<boolean>
     for (let s: UnsavedScope | null = scope; s; s = s.parent) chain.push(s)
     chain.forEach((s) => s.own.add(id))
     saves.set(id, latest)
-    return () => { chain.forEach((s) => s.own.delete(id)); saves.delete(id) }
+    changed()
+    return () => { chain.forEach((s) => s.own.delete(id)); saves.delete(id); changed() }
   }, [isDirty, scope])
+}
+
+/** Told each time a form becomes unsaved or stops being so (anywhere): an app tab says whether it holds unsaved input. */
+const listeners = new Set<() => void>()
+const changed = () => listeners.forEach((l) => l())
+export function onUnsavedChange(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
 }
 
 /** True when nothing inside `scope` is lost by leaving it: nothing unsaved, or the person agreed to

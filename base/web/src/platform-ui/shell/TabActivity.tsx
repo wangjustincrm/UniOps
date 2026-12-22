@@ -4,6 +4,7 @@ import { deriveTabMeta, useOptionalTabStoreApi, useTabStore, type RouteDef } fro
 import { PageActivityContext } from '../patterns/pageActivity'
 import { SheetLayerContext } from '../primitives/sheetLayer'
 import { tabSession, useTabSession } from './tabSession'
+import { hasUnsaved, onUnsavedChange, UnsavedBoundary, useUnsavedScope, type UnsavedScope } from '../primitives/unsaved'
 
 const ALWAYS = { active: true }
 
@@ -24,14 +25,35 @@ function InTab({ routes, children }: { routes: RouteDef[]; children: ReactNode }
   const refreshTick = useTabSession((s) => (key ? s.ticks[key] ?? 0 : 0))  // its tab's Refresh (the tab bar's menu)
   const value = useMemo(() => ({ active, refreshTick }), [active, refreshTick])
   const [layer, setLayer] = useState<HTMLElement | null>(null)
+  const unsaved = useUnsavedScope()
+  useTabDirtyFrom(unsaved, key)
   return (
     <PageActivityContext.Provider value={value}>
       <SheetLayerContext.Provider value={layer}>
-        <TabFocus active={active} layer={layer}>{children}</TabFocus>
+        <UnsavedBoundary scope={unsaved}>
+          <TabFocus active={active} layer={layer}>{children}</TabFocus>
+        </UnsavedBoundary>
         {key && <SheetLayer tabKey={key} onLayer={setLayer} />}
       </SheetLayerContext.Provider>
     </PageActivityContext.Provider>
   )
+}
+
+/** The tab is marked dirty in the shell's store while a form in it (its page, its sheets, their dialogs) holds unsaved
+ *  input: the tab bar's dot, ✕ asking first, and neither the record-tab cap nor the shell's own cap closing it. */
+function useTabDirtyFrom(scope: UnsavedScope, key: string | undefined) {
+  const api = useOptionalTabStoreApi()
+  useEffect(() => {
+    if (!api || !key) return undefined
+    const sync = () => {
+      const dirty = hasUnsaved(scope)
+      const tab = api.getState().tabs.find((t) => t.key === key)
+      if (tab && !!tab.dirty !== dirty) api.getState().setDirty(key, dirty)
+    }
+    sync()
+    const stop = onUnsavedChange(sync)
+    return () => { stop(); const tab = api.getState().tabs.find((t) => t.key === key); if (tab?.dirty) api.getState().setDirty(key, false) }
+  }, [api, key, scope])
 }
 
 /** The tab's sheet layer: over the content area only (the tab bar stays above, usable), and inside the tab's own element
