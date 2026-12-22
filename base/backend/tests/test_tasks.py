@@ -18,7 +18,7 @@ from sqlalchemy.orm import DeclarativeBase
 
 from uniops_base.actors import SYSTEM_ACTOR
 from uniops_base.app import BaseApp, ModuleDef
-from uniops_base.clock import FixedClock, use_clock
+from uniops_base.clock import FixedClock, clock, use_clock
 from uniops_base.data_rules import DataRules
 from uniops_base.identity.data_rules import opt_in
 from uniops_base.identity.models import Role, User
@@ -496,6 +496,26 @@ async def test_the_presets_overdue_and_assigned_to_an_inactive_person(app, http)
     presets = {p["key"] for p in (await http.get(f"{P}/tasks/meta", headers=who("mo"))).json()["views"]}
     assert {"open", "overdue", "inactive", "closed"} <= presets
 
+
+
+async def test_overdue_and_the_count_are_the_business_day_late_in_the_evening(app, http):
+    """23:30 in the business zone is the next day in UTC (and in a database on UTC): a task due today is not overdue
+    yet, in the preset as in the count; the day is read at each query, never frozen in a cached statement."""
+    await manager(app)
+    await opened(app, OWNED, "Toronto rent", due_on=date(2026, 12, 15))  # ray's, due "today"
+    await opened(app, OWNED, None, due_on=date(2026, 12, 14))  # dan's, a day late
+
+    async def overdue() -> list[str]:
+        r = await http.get(f"{P}/tasks", params={"filter": ["overdue:eq:true"]}, headers=who("mo"))
+        assert r.status_code == 200, r.text
+        return sorted(i["record_id"] for i in r.json()["items"])
+    use_clock(FixedClock(datetime(2026, 12, 16, 4, 30, tzinfo=timezone.utc)))  # 23:30 on Dec 15 in Toronto
+    assert clock().today() == date(2026, 12, 15)
+    assert await overdue() == [str(app.ids[None])]  # due today: not overdue
+    assert (await http.get(f"{P}/my-tasks/count", headers=who("ray"))).json() == {"overdue": 0, "today": 1}
+    use_clock(FixedClock(datetime(2026, 12, 16, 5, 30, tzinfo=timezone.utc)))  # past midnight there: Dec 16
+    assert await overdue() == sorted([str(app.ids[None]), str(app.ids["Toronto rent"])])
+    assert (await http.get(f"{P}/my-tasks/count", headers=who("ray"))).json() == {"overdue": 1, "today": 0}
 
 async def test_whom_a_task_may_be_given_to_is_for_who_manages_tasks(app, http):
     await manager(app)

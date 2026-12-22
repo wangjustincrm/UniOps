@@ -18,7 +18,7 @@ from typing import Annotated, Any
 
 from fastapi import Depends, Query
 from pydantic import BaseModel, ConfigDict, StringConstraints
-from sqlalchemy import String, and_, cast, func, or_, select
+from sqlalchemy import Date, String, and_, bindparam, cast, or_, select
 from sqlalchemy.orm.exc import StaleDataError
 
 from uniops_base.authorization import may, requires
@@ -139,6 +139,11 @@ class DismissBody(BaseModel):
     version: int
 
 
+def business_today() -> Any:
+    """clock().today() as a bind parameter whose value is read at each execution (a cached statement too)."""
+    return bindparam("business_today", type_=Date, callable_=lambda: clock().today(), unique=True)
+
+
 def _zones(actor: Any) -> frozenset[str]:
     net = actor.network
     return net.zones if net is not None else frozenset()
@@ -254,9 +259,11 @@ def routers(engine: Tasks, get_uow: Any) -> list[Any]:
         meta_hidden = ("assignee_user_id", "assignee_role_id", "can_done", "done_by", "assignee_active")
         default_sort = ("due_on", "id")
         groupable = ("kind", "state", "priority")
-        # open and past its due date (the database's day); open and given to someone who can no longer act on it
+        # open and past its due date (the business day, read at each query as My tasks and its count read it; never
+        # the database's current_date, a day ahead in the evening); open and given to someone who can no longer act
+        # on it
         filterable = {
-            "overdue": FilterRule(and_(model.state == OPEN, model.due_on < func.current_date()), kind="bool",
+            "overdue": FilterRule(and_(model.state == OPEN, model.due_on < business_today()), kind="bool",
                                   ops=frozenset({"eq"})),
             "assignee_inactive": FilterRule(and_(model.state == OPEN, or_(
                 model.assignee_user_id.in_(select(User.user_id).where(User.active.is_(False))),
