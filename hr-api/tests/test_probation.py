@@ -216,7 +216,7 @@ async def test_paper_review_upload_and_file_access(as_user, people, world):
     assert r.status_code == 415
     r = await sup.post(f"{P}/reviews/{rid}/rounds/1/paper", data={"signed_on": "2026-12-01", "comments": "ok"},
                        files=[("files", ("p1.pdf", b"%PDF-1.4 page1", "application/pdf")),
-                              ("files", ("p2.jpg", b"\xff\xd8jpeg", "image/jpeg"))])
+                              ("files", ("p2.jpg", b"\xff\xd8\xffjpeg", "image/jpeg"))])
     assert r.status_code == 200, r.text
     detail = (await hr.get(f"{P}/reviews/{rid}")).json()
     assert detail["rounds"][0]["closed_how"] == "paper" and len(detail["files"]) == 2
@@ -224,6 +224,31 @@ async def test_paper_review_upload_and_file_access(as_user, people, world):
     assert (await hr.get(f"{P}/reviews/{rid}/files/{f['id']}")).status_code == 200
     admin = await as_user(people["admin"])
     assert (await admin.get(f"{P}/reviews/{rid}/files/{f['id']}")).status_code == 404
+
+
+async def test_an_upload_must_be_the_type_it_claims(as_user, people, world):
+    """The browser's content type follows the file name; the first bytes decide.
+    A PDF named .png is refused and nothing is recorded; real files of every
+    allowed type are accepted."""
+    hr, sup = await as_user(people["hr"]), await as_user(people["sup"])
+    rid = await start(hr, people, who="paper")
+    await sup.put(f"{P}/reviews/{rid}/rounds/1/answers", json={"answers": probation_answers()})
+    await sup.post(f"{P}/reviews/{rid}/rounds/1/submit")
+    await sup.post(f"{P}/reviews/{rid}/rounds/1/share", json={"meeting_date": "2026-11-30", "mode": "paper"})
+    for name, data, ctype in (("scan.png", b"%PDF-1.4 x", "image/png"), ("scan.pdf", b"\x89PNG\r\n\x1a\nx", "application/pdf"),
+                              ("scan.jpg", b"GIF89a", "image/jpeg")):
+        r = await sup.post(f"{P}/reviews/{rid}/rounds/1/paper", data={"signed_on": "2026-12-01"},
+                           files=[("files", ("ok.pdf", b"%PDF-1.4 fine", "application/pdf")), ("files", (name, data, ctype))])
+        assert r.status_code == 422 and name in r.json()["detail"], (name, r.text)
+    detail = (await hr.get(f"{P}/reviews/{rid}")).json()
+    assert detail["files"] == [] and detail["rounds"][0]["closed_how"] is None      # nothing recorded
+    real = [("p.pdf", b"%PDF-1.7\n...", "application/pdf"), ("p.png", b"\x89PNG\r\n\x1a\n...", "image/png"),
+            ("p.jpg", b"\xff\xd8\xff\xe0...", "image/jpeg"), ("p.webp", b"RIFF\x24\x00\x00\x00WEBPVP8 ", "image/webp"),
+            ("p.heic", b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00", "image/heic")]
+    r = await sup.post(f"{P}/reviews/{rid}/rounds/1/paper", data={"signed_on": "2026-12-01"},
+                       files=[("files", f) for f in real])
+    assert r.status_code == 200, r.text
+    assert len((await hr.get(f"{P}/reviews/{rid}")).json()["files"]) == len(real)
 
 
 async def test_a_scan_with_any_file_name_downloads(as_user, people, world):

@@ -325,6 +325,25 @@ async def acknowledge(review_id: uuid.UUID, seq: int, body: Acknowledge, db: Db,
     return {"ok": True}
 
 
+_HEIF_BRANDS = (b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"mif1", b"msf1")
+
+
+def _is_really(ctype: str, data: bytes) -> bool:
+    """The file's first bytes match the type the browser declared (it only
+    goes by the file name)."""
+    if ctype == "application/pdf":
+        return b"%PDF-" in data[:1024]
+    if ctype == "image/png":
+        return data.startswith(b"\x89PNG\r\n\x1a\n")
+    if ctype == "image/jpeg":
+        return data.startswith(b"\xff\xd8\xff")
+    if ctype == "image/webp":
+        return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    if ctype == "image/heic":
+        return data[4:8] == b"ftyp" and data[8:12] in _HEIF_BRANDS
+    return False
+
+
 @router.post("/reviews/{review_id}/rounds/{seq}/paper")
 async def record_paper(review_id: uuid.UUID, seq: int, db: Db, payload: Payload,
                        files: list[UploadFile] = File(default=[]), signed_on: date | None = Form(default=None),
@@ -343,6 +362,9 @@ async def record_paper(review_id: uuid.UUID, seq: int, db: Db, payload: Payload,
             raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Upload a PDF or a photo (PNG, JPEG, HEIC, WEBP)")
         if len(data) > settings.MAX_UPLOAD_BYTES:
             raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "A file is larger than 15 MB")
+        if data and not _is_really(ctype, data):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                f"{f.filename or 'A file'} is not a real {ctype.split('/')[1].upper()} file")
         if data:
             stored.append(HrReviewFile(review_id=review.id, round_seq=seq, file_name=(f.filename or "signed")[:255],
                                        content_type=ctype, size=len(data), data=data, uploaded_by=v.user_id))
