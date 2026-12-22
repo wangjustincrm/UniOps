@@ -14,24 +14,26 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime, timedelta
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import Depends
-from pydantic import BaseModel, ConfigDict
-from sqlalchemy import String, cast, or_, select
+from fastapi import Depends, Query
+from pydantic import BaseModel, ConfigDict, StringConstraints
+from sqlalchemy import String, and_, cast, func, or_, select
+from sqlalchemy.orm.exc import StaleDataError
 
-from uniops_base.authorization import may
+from uniops_base.authorization import may, requires
 from uniops_base.clock import clock
 from uniops_base.crud_router import resource_router
 from uniops_base.data_filter import integrity, spec_for
-from uniops_base.errors import BusinessError, NotFound
+from uniops_base.errors import BusinessError, InvalidInput, NotFound
 from uniops_base.field_access import hidden, plan_of
 from uniops_base.identity.access import counts_from, key_sources
-from uniops_base.identity.models import Role
+from uniops_base.identity.models import Role, User
 from uniops_base.notifications.recipients import people
 from uniops_base.permissions import PermissionDefinitionProvider
 from uniops_base.record_access import RecordAccess
 from uniops_base.records import RecordType
+from uniops_base.query import FilterRule
 from uniops_base.repository import Repository
 from uniops_base.resource import Resource
 from uniops_base.routes import Router
@@ -104,6 +106,36 @@ class MyCount(BaseModel):
 
 class DoneBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    version: int
+
+
+class ReassignBody(BaseModel):
+    """To one person or one role."""
+    model_config = ConfigDict(extra="forbid")
+    user_id: uuid.UUID | None = None
+    role_id: int | None = None
+    version: int
+
+
+class DueBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    due_on: date | None  # None: no due date
+    version: int
+
+
+class Option(BaseModel):
+    value: str
+    label: str
+
+
+class Assignees(BaseModel):
+    people: list[Option]
+    roles: list[Option]
+
+
+class DismissBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
     version: int
 
 
@@ -222,7 +254,20 @@ def routers(engine: Tasks, get_uow: Any) -> list[Any]:
         meta_hidden = ("assignee_user_id", "assignee_role_id", "can_done", "done_by", "assignee_active")
         default_sort = ("due_on", "id")
         groupable = ("kind", "state", "priority")
+        # open and past its due date (the database's day); open and given to someone who can no longer act on it
+        filterable = {
+            "overdue": FilterRule(and_(model.state == OPEN, model.due_on < func.current_date()), kind="bool",
+                                  ops=frozenset({"eq"})),
+            "assignee_inactive": FilterRule(and_(model.state == OPEN, or_(
+                model.assignee_user_id.in_(select(User.user_id).where(User.active.is_(False))),
+                model.assignee_role_id.in_(select(Role.id).where(Role.active.is_(False))))), kind="bool",
+                ops=frozenset({"eq"})),
+        }
+        labels = {**labels, "overdue": "Overdue", "assignee_inactive": "Assigned to an inactive person or role"}
         presets = (Preset("open", "Open", {"filters": [{"field": "state", "op": "eq", "value": OPEN}]}),
+                   Preset("overdue", "Overdue", {"filters": [{"field": "overdue", "op": "eq", "value": True}]}),
+                   Preset("inactive", "Assigned to an inactive person",
+                          {"filters": [{"field": "assignee_inactive", "op": "eq", "value": True}]}),
                    Preset("closed", "Closed", {"filters": [{"field": "state", "op": "in", "value": [DONE, DISMISSED]}]}),
                    Preset("all", "All"))
 
@@ -231,13 +276,77 @@ def routers(engine: Tasks, get_uow: Any) -> list[Any]:
         read_schema = TaskRead
         read_permission = TASKS_READ
         # who was asked to do what: read here, never handed out in bulk
-        resource = Resource(path="/tasks", tags=("tasks",), get=False, suggest=False, export=False)
+        resource = Resource(path="/tasks", tags=("tasks",), get=True, suggest=False, export=False, history=True)
 
         def to_read(self, e: Any) -> Any:
             return read(e)
 
         async def enrich(self, rows: list[Any], entities: list[Any]) -> None:
             await Describer(self.uow, engine)(rows)
+
+        # ── who manages tasks (tasks.manage): on the tasks their data rules show them, open ones only ─────────
+        async def _open(self, id: int, version: int) -> Any:
+            e = (await self.s.execute(select(model).where(model.id == id))).scalar_one_or_none()  # the data rules apply
+            if e is None:
+                raise NotFound("Task", id)
+            if e.state != OPEN:
+                raise BusinessError("tasks.not_open", "This task is already closed")
+            if e.version != version:
+                raise BusinessError("entity.stale", "this task was changed by someone else; reload it")
+            return e
+
+        async def _saved(self, e: Any) -> TaskRead:
+            try:
+                await self.s.flush()
+            except StaleDataError as err:
+                raise BusinessError("entity.stale", "this task was changed by someone else; reload it") from err
+            r = read(e)
+            await Describer(self.uow, engine)([r])
+            return r
+
+        @requires(TASKS_MANAGE)
+        async def assignees(self, q: str) -> Assignees:
+            """Whom a task may be given to: the active people whose name contains `q` (the first 50), every active role."""
+            with integrity(self.s, "a task may be given to anyone who is active"):
+                people = (await self.s.execute(
+                    select(User.user_id, User.display_name)
+                    .where(User.active, User.display_name.icontains(q.strip(), autoescape=True))
+                    .order_by(User.display_name).limit(50))).all()
+                roles = (await self.s.execute(select(Role.id, Role.label).where(Role.active).order_by(Role.label))).all()
+            return Assignees(people=[Option(value=str(p.user_id), label=p.display_name) for p in people],
+                             roles=[Option(value=str(r.id), label=r.label) for r in roles])
+
+        @requires(TASKS_MANAGE)
+        async def reassign(self, id: int, body: ReassignBody) -> TaskRead:
+            if (body.user_id is None) == (body.role_id is None):
+                raise InvalidInput("tasks.one_assignee", "Give it to one person or one role", {"field": "user_id"})
+            e = await self._open(id, body.version)
+            if body.user_id is not None:
+                ok = (await self.s.execute(select(User.active).where(User.user_id == body.user_id))).scalar()
+                if not ok:
+                    raise InvalidInput("tasks.inactive_assignee", "This person is not an active user",
+                                       {"field": "user_id"})
+            else:
+                ok = (await self.s.execute(select(Role.active).where(Role.id == body.role_id))).scalar()
+                if not ok:
+                    raise InvalidInput("tasks.inactive_assignee", "This role is retired or does not exist",
+                                       {"field": "role_id"})
+            e.assignee_user_id, e.assignee_role_id = body.user_id, body.role_id
+            return await self._saved(e)
+
+        @requires(TASKS_MANAGE)
+        async def due(self, id: int, body: DueBody) -> TaskRead:
+            e = await self._open(id, body.version)
+            e.due_on = body.due_on
+            return await self._saved(e)
+
+        @requires(TASKS_MANAGE)
+        async def dismiss(self, id: int, body: DismissBody) -> TaskRead:
+            """"This is not a problem": closed with the reason. A code kind may open it again when its check runs."""
+            e = await self._open(id, body.version)
+            e.state, e.closed_at, e.close_reason = DISMISSED, clock().now(), body.reason
+            e.closed_by, e.closed_by_name = self.uow.actor.user_id, self.uow.actor.name
+            return await self._saved(e)
 
     class MyTaskService:
         def __init__(self, uow: Any) -> None:
@@ -310,7 +419,26 @@ def routers(engine: Tasks, get_uow: Any) -> list[Any]:
     async def done(id: int, body: DoneBody, u: Any = Depends(get_uow)) -> TaskRead:  # noqa: B008
         return await MyTaskService(u).done(id, body.version)
 
-    return [custom, resource_router(TaskService, uow=get_uow)]
+    manage = Router(prefix="/tasks", tags=["tasks"])
+
+    @manage.get("/assignees", response_model=Assignees)
+    async def assignees(q: Annotated[str, Query(max_length=100)] = "",
+                        u: Any = Depends(get_uow)) -> Assignees:  # noqa: B008
+        return await TaskService(u).assignees(q)
+
+    @manage.post("/{id}/reassign", response_model=TaskRead)
+    async def reassign(id: int, body: ReassignBody, u: Any = Depends(get_uow)) -> TaskRead:  # noqa: B008
+        return await TaskService(u).reassign(id, body)
+
+    @manage.post("/{id}/due", response_model=TaskRead)
+    async def change_due(id: int, body: DueBody, u: Any = Depends(get_uow)) -> TaskRead:  # noqa: B008
+        return await TaskService(u).due(id, body)
+
+    @manage.post("/{id}/dismiss", response_model=TaskRead)
+    async def dismiss(id: int, body: DismissBody, u: Any = Depends(get_uow)) -> TaskRead:  # noqa: B008
+        return await TaskService(u).dismiss(id, body)
+
+    return [custom, resource_router(TaskService, uow=get_uow, custom=manage)]
 
 
 __all__ = ["RECENT_DAYS", "TASKS_MANAGE", "TASKS_READ", "MyCount", "MyTasks", "RecordRef", "TaskPermissions",

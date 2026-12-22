@@ -132,7 +132,9 @@ CONTACT_NO_OWNER = TaskKind("contacts.no_owner", label="Contact without an owner
    and All tasks (data rule on `base.task`). Routes: `GET /my-tasks` (open + 30 days closed), `GET /my-tasks/count`
    (own overdue + today), `POST /my-tasks/{id}/done` (with the version), `GET /tasks` (`tasks.read`).
 2. The notification action: TaskConfig, the engine path, history rows, Try.
-3. Screens: My tasks, All tasks, help, gallery.
+3. Manage actions (`tasks.manage`, only on tasks the manager's data rules show): `POST /tasks/{id}/reassign` (one
+   active person or role), `/due`, `/dismiss` (reason required), `GET /tasks/assignees`; presets Overdue and Assigned
+   to an inactive person; screens My tasks, All tasks, the menu count, help, gallery.
 4. Demo wiring and seed; browser at 1400 and 390.
 5. The demo migration, after base-demo-ag's revision id.
 

@@ -346,7 +346,7 @@ function Sidebar({ appName, brand, backLink, nav, mobileOpen, onClose, collapsed
       </div>
 
       <nav aria-label={`${appName} menu`} className="flex-1 overflow-y-auto px-2 py-4">
-        {nav.map(({ label, href, icon, section, disabledReason }, i) => {
+        {nav.map(({ label, href, icon, section, disabledReason, count, countLabel }, i) => {
           const Icon = tabIcon(icon)
           return (
             <div key={href}>
@@ -363,10 +363,11 @@ function Sidebar({ appName, brand, backLink, nav, mobileOpen, onClose, collapsed
                     {!collapsed && <Lock aria-hidden className="ml-auto h-3.5 w-3.5 shrink-0" />}
                   </button>
                 </DisabledReason>
-              ) : <NavLink to={href} onClick={onClose} title={collapsed ? label : undefined}
+              ) : <NavLink to={href} onClick={onClose} title={collapsed ? (count ? `${label}: ${count} ${countLabel ?? ''}`.trim() : label) : undefined}
                 className={({ isActive }) => cn(navLinkCls(isActive || location.pathname.startsWith(href + '/')), 'relative')}>
                 {Icon && <Icon aria-hidden className="h-4 w-4 shrink-0" />}
                 {collapsed ? <span className="sr-only">{label}</span> : <span className="truncate">{label}</span>}
+                {!!count && <NavCount n={count} what={countLabel} collapsed={collapsed} />}
               </NavLink>}
             </div>
           )
@@ -382,6 +383,17 @@ function Sidebar({ appName, brand, backLink, nav, mobileOpen, onClose, collapsed
       )}
     </aside>
   )
+}
+
+/** A menu entry's number (the shell's own Count, on this menu's colours): the figure, or a dot when collapsed. */
+function NavCount({ n, what, collapsed }: { n: number; what?: string; collapsed: boolean }) {
+  const text = n > 99 ? '99+' : String(n)
+  const said = `${text}${what ? ` ${what}` : ''}`
+  return collapsed
+    ? <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-danger-400"><span className="sr-only">{said}</span></span>
+    : <span className="ml-auto rounded-full bg-white/20 px-1.5 font-mono text-xs tabular-nums text-white" title={said}>
+        <span aria-hidden>{text}</span><span className="sr-only">{said}</span>
+      </span>
 }
 
 // ── Header ────────────────────────────────────────────────────────────────────

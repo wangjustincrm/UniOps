@@ -393,3 +393,113 @@ async def test_all_tasks_needs_its_key_and_a_data_rule_on_the_task_type_narrows_
 def test_the_keys():
     a = build()
     assert TASKS_READ in a.permissions.keys() and TASKS_MANAGE in a.permissions.keys()
+
+
+# ── who manages tasks (slice 3) ──────────────────────────────────────────────
+
+async def manager(app) -> None:
+    """mo: tasks.manage (and so tasks.read); the type opted in, the roles with tasks.read seeing all."""
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        s, d = uow.session, app.permissions
+        await ensure_role(s, d, "task_manager", [TASKS_READ, TASKS_MANAGE])
+        await ensure_user(s, "mo", "Mo Manager", roles=["task_manager"])
+        await opt_in(s, "tt.task")
+        await uow.commit()
+
+
+async def one(app, kind) -> Task:
+    (t,) = [t for t in await tasks(app) if t.kind == kind.key]
+    return t
+
+
+async def test_reassign_change_due_and_dismiss_need_tasks_manage(app, http):
+    await manager(app)
+    await opened(app, NO_DUE, "Ottawa")
+    t = await one(app, NO_DUE)
+    url = f"{P}/tasks/{t.id}"
+    for login in ("tia", "ray"):  # tasks.read alone; the assignee's role
+        r = await http.post(f"{url}/dismiss", json={"reason": "no", "version": t.version}, headers=who(login))
+        assert r.status_code == 403, (login, r.text)
+    r = await http.post(f"{url}/reassign", json={"user_id": str(app.users["wes"]), "version": t.version},
+                        headers=who("mo"))
+    assert r.status_code == 200, r.text
+    assert (r.json()["assignee"], r.json()["assignee_role_id"]) == ("Wes Writer", None)
+    assert titles(await mine(http, "wes")) == ["Give this ledger a due date"]  # now wes's…
+    assert (await mine(http, "ray"))["open"] == []  # …and no longer the reader role's
+    v = r.json()["version"]
+    r = await http.post(f"{url}/due", json={"due_on": "2027-02-01", "version": v}, headers=who("mo"))
+    assert r.status_code == 200 and r.json()["due_on"] == "2027-02-01"
+    r = await http.post(f"{url}/due", json={"due_on": None, "version": v}, headers=who("mo"))
+    assert r.json()["error"]["code"] == "entity.stale"  # the version it was read at
+    v = (await one(app, NO_DUE)).version
+    r = await http.post(f"{url}/dismiss", json={"reason": "  ", "version": v}, headers=who("mo"))
+    assert r.status_code == 422  # a reason is required
+    r = await http.post(f"{url}/dismiss", json={"reason": "Ottawa is closing", "version": v}, headers=who("mo"))
+    assert r.status_code == 200, r.text
+    assert (r.json()["state"], r.json()["close_reason"], r.json()["closed_by_name"]) == (
+        "dismissed", "Ottawa is closing", "Mo Manager")
+    assert titles(await mine(http, "wes"), "closed") == ["Give this ledger a due date"]
+    r = await http.post(f"{url}/due", json={"due_on": None, "version": r.json()["version"]}, headers=who("mo"))
+    assert r.json()["error"]["code"] == "tasks.not_open"
+
+
+async def test_reassign_to_one_active_person_or_role(app, http):
+    await manager(app)
+    await opened(app, NO_DUE, "Ottawa")
+    t = await one(app, NO_DUE)
+    url = f"{P}/tasks/{t.id}/reassign"
+    both = {"user_id": str(app.users["wes"]), "role_id": app.roles["writer"], "version": t.version}
+    assert (await http.post(url, json=both, headers=who("mo"))).json()["error"]["code"] == "tasks.one_assignee"
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        await uow.session.execute(update(User).where(User.login == "dan").values(active=False))
+        await uow.commit()
+    r = await http.post(url, json={"user_id": str(app.users["dan"]), "version": t.version}, headers=who("mo"))
+    assert r.json()["error"]["code"] == "tasks.inactive_assignee"
+    r = await http.post(url, json={"role_id": app.roles["writer"], "version": t.version}, headers=who("mo"))
+    assert r.status_code == 200 and r.json()["assignee"] == "Writer"
+
+
+async def test_a_manager_acts_only_on_the_tasks_their_data_rules_show(app, http):
+    await manager(app)
+    await opened(app, NO_DUE, "Ottawa")
+    await opened(app, OWNED, "Toronto rent")
+    path = f"{P}/identity/roles/{await dr.role_id(app, 'task_manager')}/data-rules/tt.task/read"
+    r = await http.put(path, json={"mode": "conditions", "condition": {"field": "kind", "op": "eq", "value": "led.check"},
+                                   "reason": "checks only"}, headers=who("ava"))
+    assert r.status_code == 200, r.text
+    hidden, shown = await one(app, NO_DUE), await one(app, OWNED)
+    r = await http.post(f"{P}/tasks/{hidden.id}/due", json={"due_on": None, "version": hidden.version}, headers=who("mo"))
+    assert r.status_code == 404  # as if there were none
+    r = await http.post(f"{P}/tasks/{shown.id}/due", json={"due_on": None, "version": shown.version}, headers=who("mo"))
+    assert r.status_code == 200, r.text
+
+
+async def test_the_presets_overdue_and_assigned_to_an_inactive_person(app, http):
+    await manager(app)
+    await opened(app, OWNED, "Toronto rent", due_on=date(2020, 1, 1))  # ray's, long overdue
+    await opened(app, NO_DUE, "Ottawa", due_on=date(2099, 1, 1))  # the reader role, later
+    await opened(app, OWNED, None)  # dan's
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        await uow.session.execute(update(User).where(User.login == "dan").values(active=False))
+        await uow.commit()
+
+    async def kinds(**f) -> list[str]:
+        r = await http.get(f"{P}/tasks", params={"filter": [f"{k}:eq:{str(v).lower()}" for k, v in f.items()]},
+                           headers=who("mo"))
+        assert r.status_code == 200, r.text
+        return sorted(i["record_id"] for i in r.json()["items"])
+    assert await kinds(overdue=True) == [str(app.ids["Toronto rent"])]
+    assert await kinds(assignee_inactive=True) == [str(app.ids[None])]
+    items = (await http.get(f"{P}/tasks", headers=who("mo"))).json()["items"]
+    dans = [i for i in items if i["record_id"] == str(app.ids[None])]
+    assert dans[0]["assignee_active"] is False and dans[0]["assignee"] == "Dan Direct"
+    presets = {p["key"] for p in (await http.get(f"{P}/tasks/meta", headers=who("mo"))).json()["views"]}
+    assert {"open", "overdue", "inactive", "closed"} <= presets
+
+
+async def test_whom_a_task_may_be_given_to_is_for_who_manages_tasks(app, http):
+    await manager(app)
+    assert (await http.get(f"{P}/tasks/assignees", params={"q": "wes"}, headers=who("tia"))).status_code == 403
+    r = await http.get(f"{P}/tasks/assignees", params={"q": "wes"}, headers=who("mo"))
+    assert r.status_code == 200 and [p["label"] for p in r.json()["people"]] == ["Wes Writer"]
+    assert "Writer" in [x["label"] for x in r.json()["roles"]]

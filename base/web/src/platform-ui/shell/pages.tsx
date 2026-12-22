@@ -28,6 +28,10 @@ export interface ShellPage {
   /** A list whose open record is in the address (UX round 4 M2): `record: 'id'` makes `/contacts/:id` the same page and
    *  tab as `/contacts`, with that record open (a ListPage / CrudPage reads it: useRecordRoute). */
   record?: string
+  /** A number beside the menu entry (My tasks: the person's own overdue and due today); 0 or none: nothing shown.
+   *  `countLabel` says what it counts, for a screen reader and the tooltip ("due or overdue"). */
+  count?: number
+  countLabel?: string
 }
 
 /** The route of a page: its path, and with `record` an optional record segment after it. */
@@ -35,7 +39,7 @@ export const routePath = (p: ShellPage) => (p.record ? `${p.path}/:${p.record}?`
 
 /** A menu entry: what the side nav lists. `disabledReason`: shown, not followed (a page the person holds elsewhere: a
  *  network zone), with why. */
-export interface NavEntry { label: string; href: string; icon?: string; section?: string; disabledReason?: string }
+export interface NavEntry { label: string; href: string; icon?: string; section?: string; disabledReason?: string; count?: number; countLabel?: string }
 
 /** The pages as the shell's route table (one tab spec per page). */
 export function routesOf(pages: ShellPage[]): RouteDef[] {
@@ -57,7 +61,7 @@ export function routesOf(pages: ShellPage[]): RouteDef[] {
 export function navOf(pages: ShellPage[], can: Can, whyNot: WhyNot = () => null): NavEntry[] {
   return pages.flatMap((p) => {
     if (p.nav === false) return []
-    const entry = { label: p.label, href: p.path, icon: p.icon, section: p.section }
+    const entry = { label: p.label, href: p.path, icon: p.icon, section: p.section, ...(p.count ? { count: p.count, countLabel: p.countLabel } : {}) }
     if (!p.permission || can(p.permission)) return [entry]
     const reason = whyNot(p.permission)
     return reason ? [{ ...entry, disabledReason: reason }] : []
