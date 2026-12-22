@@ -52,14 +52,14 @@ let rules: NotificationRule[] = [
     steps: emailStep({ users: ['u-dana'], roles: ['1'], external: 'p•••@partner.example' }), active: true, version: 3, last_test_at: null, last_test_status: null, last_test_detail: null }),
 ]
 const history: NotificationRow[] = [
-  { id: 4, at: '2026-12-18T16:05:00Z', event: 'contact.deactivated', event_label: 'Contact deactivated', rule_name: 'Tell the owner', step: 1, record_type: 'contacts.contact', record_id: null,
+  { id: 4, at: '2026-12-18T16:05:00Z', event: 'contact.deactivated', event_label: 'Contact deactivated', rule_name: 'Tell the owner', channel: 'EMAIL', step: 1, record_type: 'contacts.contact', record_id: null,
     subject: 'Contact deactivated: 480 more', people: 'Dana Clarke', external: null, test: false, outcome: 'SENT',
     detail: 'Stands for 480 more records: a rule sends at most 20 mails of their own for one change', attempts: 1, sent_at: '2026-12-18T16:05:02Z' },
-  { id: 3, at: '2026-12-18T15:20:00Z', event: 'import.failed', event_label: 'Import failed', rule_name: 'Failed imports', step: 1, record_type: 'imports.run', record_id: '12',
+  { id: 3, at: '2026-12-18T15:20:00Z', event: 'import.failed', event_label: 'Import failed', rule_name: 'Failed imports', channel: 'EMAIL', step: 1, record_type: 'imports.run', record_id: '12',
     subject: 'Import failed: contacts.csv', people: 'Dana Clarke, Lee Martin', external: 'p•••@partner.example', test: false, outcome: 'FAILED', detail: 'The mail server did not answer (3 tries)', attempts: 3, sent_at: null },
-  { id: 2, at: '2026-12-18T15:02:00Z', event: 'contact.deactivated', event_label: 'Contact deactivated', rule_name: 'Tell the owner', step: 1, record_type: 'contacts.contact', record_id: null,
+  { id: 2, at: '2026-12-18T15:02:00Z', event: 'contact.deactivated', event_label: 'Contact deactivated', rule_name: 'Tell the owner', channel: 'EMAIL', step: 1, record_type: 'contacts.contact', record_id: null,
     subject: '[Test] Contact deactivated: Maple Foods', people: 'Gallery User', external: null, test: true, outcome: 'SENT', detail: null, attempts: 1, sent_at: '2026-12-18T15:02:01Z' },
-  { id: 1, at: '2026-12-17T19:41:00Z', event: 'contact.deactivated', event_label: 'Contact deactivated', rule_name: 'Tell the owner', step: 1, record_type: 'contacts.contact', record_id: '40',
+  { id: 1, at: '2026-12-17T19:41:00Z', event: 'contact.deactivated', event_label: 'Contact deactivated', rule_name: 'Tell the owner', channel: 'EMAIL', step: 1, record_type: 'contacts.contact', record_id: '40',
     subject: 'Contact deactivated: Harbour Dairy', people: null, external: null, test: false, outcome: 'NO_RECIPIENT', detail: 'Nobody on the rule is active with an e-mail address', attempts: 0, sent_at: null },
 ]
 

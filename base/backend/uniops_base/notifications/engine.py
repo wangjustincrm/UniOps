@@ -302,6 +302,7 @@ class Notifications:
                     values: Any, node: dict[str, Any], reached: list[Person], step: tuple[int, str]) -> None:
         """A rule's "Open a task": for its one person or role, raised once this event's rows are kept. Its history row
         names who it is for; the title is the event's subject line, of values declared safe for one."""
+        from uniops_base.tasks.kinds import NOBODY
         from uniops_base.tasks.models import NORMAL, URGENT
         c, tasks = node["config"], getattr(self.app, "tasks", None)
         kind = tasks.kind(f"notify.{ev.key}") if tasks is not None else None
@@ -318,12 +319,23 @@ class Notifications:
                       detail="No task was opened: nobody to give it to (no active person or role)")
             return
         title = subject_line("", ev, values) if isinstance(values, Mapping) else ev.label
-        days = c.get("due_days")
+        days, whom = c.get("due_days"), person.name if person else unit.roles[role]
+
+        def answer(session: Any, task_id: int | None, why: str | None) -> None:
+            """The history row, once the tasks module wrote the task (or could not): never before."""
+            if why is None:
+                self._row(session, ev, rule, record_id, step=step, channel=TASK, status=SENT, subject=title,
+                          people=whom, detail=f"Task #{task_id} opened" if task_id is not None else "A task was opened")
+            elif why == NOBODY:
+                self._row(session, ev, rule, record_id, step=step, channel=TASK, status=NO_RECIPIENT, subject=title,
+                          detail="No task was opened: nobody to give it to (no active person or role)")
+            else:  # the error's type only: never its text
+                self._row(session, ev, rule, record_id, step=step, channel=TASK, status=FAILED, subject=title,
+                          people=whom, detail=f"The task could not be opened ({why})")
         unit.tasks.append({"kind": kind, "record": record, "user": person.user_id if person else None, "role": role,
                            "due_on": clock().today() + timedelta(days=days) if days is not None else None,
-                           "rule": (rule.id, step[1]), "title": title, "priority": URGENT if c.get("urgent") else NORMAL})
-        self._row(s, ev, rule, record_id, step=step, channel=TASK, status=SENT, subject=title,
-                  people=person.name if person else unit.roles[role], detail="A task was opened")
+                           "rule": (rule.id, step[1]), "title": title, "priority": URGENT if c.get("urgent") else NORMAL,
+                           "answer": answer})
 
     def _close(self, s: Any, ev: NotificationEvent, rule: Any, tally: _Tally) -> list[tuple[Any, _Message]]:
         """The one mail for the records past the cap. Records that come later in the same commit (another handler wrote
@@ -427,11 +439,13 @@ class Notifications:
         s.add(row)
         return row
 
-    async def test(self, s: Any, ev: NotificationEvent, rule: Any, me: Any) -> None:
-        """The rule's mail with sample values, to one person only: whoever asked for it."""
+    async def test(self, s: Any, ev: NotificationEvent, rule: Any, me: Any, *, tasks: bool = False) -> None:
+        """The rule's mail with sample values, to one person only: whoever asked for it. `tasks`: the rule also opens
+        tasks, which a test does not."""
         made = self._write(
             s, ev, rule, None, {me.email.lower(): (me.name, me.email)},
-            subject_line(f"[Test] {self.title}: ", ev, ev.samples()), message(ev, ev.samples()),
+            subject_line(f"[Test] {self.title}: ", ev, ev.samples()),
+            [*message(ev, ev.samples()), *(["This rule also opens tasks: a test opens none."] if tasks else [])],
             f"This is a test of the notification rule “{rule.name}”, sent only to you. Nothing happened to any record.",
             test=True)
         await s.flush()

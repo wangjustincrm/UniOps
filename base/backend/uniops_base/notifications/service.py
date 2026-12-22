@@ -447,10 +447,14 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
             if self.actor.impersonator_id is not None:
                 raise BusinessError("notification.test_in_login_as",
                                     "a test goes to your own address: leave Login-as first")
+            kinds = {n.get("action") for n in actions_of(rule.steps)}
+            if kinds == {TASK_ACTION}:
+                raise BusinessError("notification.test_tasks_only", "This rule only opens tasks: there is no mail to "
+                                    "test. Use Try to see who would get the task.")
             me = (await people(self.s, [self.actor.user_id])).get(self.actor.user_id)
             if me is None or not me.email:
                 raise BusinessError("notification.no_address", "you have no e-mail address to send the test to")
-            await engine.test(self.s, ev, rule, me)
+            await engine.test(self.s, ev, rule, me, tasks=TASK_ACTION in kinds)
 
         @requires(RULES_MANAGE)
         async def records(self, id: int, q: str) -> TryRecords:

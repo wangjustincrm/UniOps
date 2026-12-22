@@ -19,8 +19,8 @@ from uniops_base.email import FakeEmail, guarded, internal_only
 from uniops_base.guard import GuardedGateway
 from uniops_base.identity.models import User
 from uniops_base.notifications import notifications_module
-from uniops_base.notifications.models import SENT, TASK
-from uniops_base.tasks import OPEN, URGENT, tasks_module
+from uniops_base.notifications.models import FAILED, SENT, TASK
+from uniops_base.tasks import OPEN, URGENT, Tasks, tasks_module
 from tests import test_data_rules as dr
 from tests import test_notifications as tn
 from tests import test_tasks as tt
@@ -99,6 +99,7 @@ async def test_a_rule_opens_a_task_for_the_record_s_person_with_the_subject_as_t
     assert app.mail.sent == []  # a task is not a mail
     (h,) = await tn.history(app)
     assert (h.channel, h.status, h.people, h.subject, h.step_id) == (TASK, SENT, "Ray Reader", t.title, "s1")
+    assert h.detail == f"Task #{t.id} opened"  # written once the task was
     mine = (await http.get(f"{P}/my-tasks", headers=who("ray"))).json()["open"]
     assert [(m["title"], m["kind_label"], m["can_done"]) for m in mine] == [(t.title, "Ledger closed", True)]
     assert (await http.get(f"{P}/my-tasks", headers=who("wes"))).json()["open"] == []  # not wes's
@@ -192,3 +193,33 @@ async def test_without_the_tasks_module_a_rule_neither_offers_nor_takes_a_task(i
 async def test_the_options_offer_a_task_with_the_tasks_module(app, http):
     keys = [x["key"] for x in (await http.get(f"{RULES}/options", headers=who("ava"))).json()["actions"]]
     assert keys == ["email", "task"]
+
+
+async def test_a_task_that_cannot_be_written_is_failed_in_the_history_and_the_change_is_kept(app, http, monkeypatch):
+    async def broken(self, uow, o, rule):
+        raise RuntimeError("secret words of the record")
+    monkeypatch.setattr(Tasks, "_write", broken)
+    await tn.rule(http, app, steps=task(app, users=["wes"]))
+    await tn.close(app)
+    assert await tasks(app) == []
+    (h,) = await tn.history(app)
+    assert (h.channel, h.status, h.detail) == (TASK, FAILED, "The task could not be opened (RuntimeError)")
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        with dr.df.integrity(uow.session, "the test reads any row"):
+            assert (await uow.session.get(dr.Ledger, app.ids["Toronto rent"])).status == "done"  # the change held
+
+
+async def test_a_test_of_a_rule_that_only_opens_tasks_sends_nothing_and_says_why(app, http):
+    only = await tn.rule(http, app, name="Only", steps=task(app, users=["wes"]))
+    r = await http.post(f"{RULES}/{only['id']}/test", headers=who("ava"))
+    assert r.status_code == 409 and r.json()["error"]["code"] == "notification.test_tasks_only"
+    assert "Use Try to see who would get the task" in r.json()["error"]["message"]
+    await tn.settle(app)
+    assert app.mail.sent == [] and await tasks(app) == []
+    both = await tn.rule(http, app, name="Both", steps=tn.mail(app, users=["ray"], next=task(app, "s2", users=["wes"])))
+    r = await http.post(f"{RULES}/{both['id']}/test", headers=who("ava"))
+    assert r.status_code == 204, r.text
+    await tn.settle(app)
+    (m,) = app.mail.sent  # the mail is tested, to the asker only…
+    assert m.to == ("ava@co.example",) and "This rule also opens tasks: a test opens none." in m.body_text
+    assert await tasks(app) == []  # …and no task is opened

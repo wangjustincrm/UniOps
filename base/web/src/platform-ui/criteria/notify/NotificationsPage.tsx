@@ -23,6 +23,7 @@ import { Tabs } from '../../primitives/Tabs'
 import { Text } from '../../primitives/Text'
 import { RuleSentence } from '../RuleSentence'
 import type { NotificationClient, NotificationOptions, NotificationOutcome, NotificationRow, NotificationRule, NotificationRuleChange, NotificationRuleForm } from './client'
+import { walk } from '../flow/stepModel'
 import { ANYONE, NOBODY, emailKind, type Choice, type EmailChoices } from './emailKind'
 import { externalsOf } from './emailStep'
 import { RuleSteps } from './RuleSteps'
@@ -38,6 +39,7 @@ const OUTCOME: Record<NotificationOutcome, StatusStyle> = {
 const ERRORS: Record<string, string> = {
   'entity.stale': 'Someone else changed this rule while you were editing it. Close it and open it again to see their change.',
   'notification.no_address': 'There is no e-mail address to send to: {message}',
+  'notification.test_tasks_only': 'This rule only opens tasks: there is no mail to test. Use Try to see who would get the task.',
 }
 
 const picks = z.array(z.string()).nullable().optional()
@@ -118,9 +120,15 @@ function RulesList({ client }: { client: NotificationClient }) {
   const [names] = useState(() => new Map<string, string>())
   const find = useCallback(async (q: string) => (await client.people(q)).map((p) => { names.set(p.user_id, p.name); return { value: p.user_id, label: p.name } }), [client, names])
   const fields = useMemo(() => newFields(options, find, names), [options, find, names])
-  const test = (r: NotificationRule) => ({ key: 'test', label: 'Send me a test', icon: <Icon icon={Send} />, permission: MANAGE,
-    disabled: !r.offered, disabledReason: 'What it waits for is no longer offered.', errorMessages: ERRORS,
-    done: 'Test on its way to your own address; Last test says how it went', onAction: () => client.test(r.id) })
+  const test = (r: NotificationRule) => {
+    const kinds = new Set(walk(r.steps).flatMap(({ node }) => (node.kind === 'action' ? [node.action] : [])))
+    const tasksOnly = kinds.size > 0 && [...kinds].every((k) => k === 'task')
+    return { key: 'test', label: 'Send me a test', icon: <Icon icon={Send} />, permission: MANAGE,
+      disabled: !r.offered || tasksOnly, errorMessages: ERRORS,
+      disabledReason: tasksOnly ? ERRORS['notification.test_tasks_only'] : 'What it waits for is no longer offered.',
+      done: `Test on its way to your own address; Last test says how it went${kinds.has('task') ? '. Tasks are not opened by a test' : ''}`,
+      onAction: () => client.test(r.id) }
+  }
   return (
     <CrudPage<NotificationRule, NotificationRuleForm, NotificationRuleChange>
       title="Rules" singular="rule" client={client.rules} columns={columns} writePermission={MANAGE}

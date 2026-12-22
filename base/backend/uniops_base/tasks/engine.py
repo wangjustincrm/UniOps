@@ -23,7 +23,7 @@ from sqlalchemy import func, select, update
 from uniops_base.clock import clock
 from uniops_base.data_filter import integrity
 from uniops_base.identity.models import Role, User
-from uniops_base.tasks.kinds import TaskClose, TaskKind, TaskOpen, notify_kind, record_id_of
+from uniops_base.tasks.kinds import NOBODY, TaskClose, TaskKind, TaskOpen, notify_kind, record_id_of
 from uniops_base.tasks.models import DONE, OPEN
 from uniops_base.uow import Savepoint
 
@@ -92,12 +92,15 @@ class Tasks:
         k, s = e.kind, uow.session
         record_id = record_id_of(k, e.record)
         sp = await Savepoint.begin(uow)
+        tell = e.answer or (lambda *_: None)
+        task_id: int | None = None
         try:
             with integrity(s, _WHY):
                 who = await self._assignee(s, e)
                 if who is None:
                     log.warning("task %s: nobody to give it to (no active person or role)", k.key)
                     await sp.keep()
+                    tell(s, None, NOBODY)
                     return
                 user, role, role_key = who
                 due = e.due_on if e.due_on is not None else \
@@ -107,12 +110,14 @@ class Tasks:
                             user=user, role=role, role_key=role_key, due_on=due, priority=e.priority or k.priority)
                 sink = self._sink(k.key)
                 if sink is None or sink.mirror:
-                    await self._write(uow, o, e.rule)
+                    task_id = await self._write(uow, o, e.rule)
             await sp.keep()
         except Exception as err:  # noqa: BLE001 — a task never stops the change it is about
             await sp.undo()
             log.error("task %s could not be opened: %s", k.key, type(err).__name__)
+            tell(s, None, type(err).__name__)
             return
+        tell(s, task_id, None)
         if sink is not None:
             await self._to_sink(uow, sink, "open", o.problem, lambda: sink.open(s, o))
 
@@ -140,7 +145,8 @@ class Tasks:
     async def _lock(self, s: Any, problem: str) -> None:
         await s.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"tasks:{problem}", 0))))
 
-    async def _write(self, uow: Any, o: Opening, rule: tuple[int, str] | None) -> None:
+    async def _write(self, uow: Any, o: Opening, rule: tuple[int, str] | None) -> int:
+        """The open task's id: refreshed, or new."""
         s, m = uow.session, self.model
         await self._lock(s, o.problem)
         open_ = (await s.execute(select(m).where(m.problem == o.problem, m.state == OPEN).with_for_update())) \
@@ -150,11 +156,12 @@ class Tasks:
                 if getattr(open_, f) != v:
                     setattr(open_, f, v)
             await s.flush()
-            return
-        s.add(m(kind=o.kind.key, record_type=o.record_type, record_id=o.record_id, problem=o.problem, title=o.title,
+            return open_.id
+        s.add(row := m(kind=o.kind.key, record_type=o.record_type, record_id=o.record_id, problem=o.problem, title=o.title,
                 detail=o.detail, assignee_user_id=o.user, assignee_role_id=o.role, state=OPEN, due_on=o.due_on,
                 priority=o.priority, rule_id=rule[0] if rule else None, rule_step=rule[1] if rule else None))
         await s.flush()
+        return row.id
 
     # ── close ────────────────────────────────────────────────────────────────
     async def _closed(self, e: TaskClose, uow: Any) -> None:

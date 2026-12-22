@@ -34,6 +34,7 @@ from uniops_base.records import RecordType, record_type_of
 from uniops_base.tasks.models import KIND_MAX, NORMAL, PROBLEM_MAX, URGENT
 
 CODE, PERSON = "code", "person"
+NOBODY = "nobody"  # no active person or role to give it to
 _KEY = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+")
 _PLACE = re.compile(r"[{}]")
 MAX_DETAIL = 2000
@@ -103,6 +104,9 @@ class TaskOpen(DomainEvent):
     # state), and its priority the action's
     title: str | None = None
     priority: str | None = None
+    # told how it ended, in the same transaction: (session, the task's id or None, why not: None, NOBODY or an error's
+    # type name) — a rule's history row is written from it, never before the task is
+    answer: Callable[[Any, int | None, str | None], None] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -154,5 +158,5 @@ def close_tasks(uow: Any, kinds: Iterable[TaskKind], record: Any) -> None:
     uow.events.raise_(TaskClose(actor=uow.actor, kinds=kinds, record=record))
 
 
-__all__ = ["CODE", "NOTIFY", "PERSON", "notify_kind", "TaskClose", "TaskKind", "TaskOpen", "close_task", "close_tasks", "open_task",
+__all__ = ["CODE", "NOBODY", "NOTIFY", "PERSON", "notify_kind", "TaskClose", "TaskKind", "TaskOpen", "close_task", "close_tasks", "open_task",
            "record_id_of"]
