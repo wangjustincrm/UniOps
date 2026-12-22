@@ -14,14 +14,10 @@ export type { ButtonProps, InputProps } from '@uniops/shell'
 
 export type BadgeProps = ComponentProps<typeof ShellBadge>
 
-// The shell's tints with text dark enough to read on them (WCAG AA 4.5:1, step 6): its warning (2.9:1), success
-// (3.3:1), danger (4.0:1) and neutral (4.0:1) text are too light on their own backgrounds. A wrapper, not a fork;
-// the shell's own colours are for its owners to change (reported 2026-11-19).
-const READABLE = { neutral: 'text-neutral-600', warning: 'text-warning-800', success: 'text-success-800', danger: 'text-danger-700', info: '', dark: '' } as const
-
-export function Badge(props: BadgeProps) {
-  return createElement(ShellBadge, { ...props, className: cn(READABLE[props.variant ?? 'neutral'], props.className) })
-}
+// The shell's Badge as it is: every variant's text reads on its own tint (WCAG AA 4.5:1) in the default, crm and
+// fresh themes since the shell's token rework (measured 2026-12-22 from tokens.css + themes/: lowest cat7 4.88:1,
+// warning 6.84, success 7.29, danger 5.91, neutral 5.59), so the darker-text wrapper of 2026-11-19 is gone.
+export { ShellBadge as Badge }
 export type CardProps = ComponentProps<typeof Card>
 export type CardHeaderProps = ComponentProps<typeof CardHeader>
 export type CardContentProps = ComponentProps<typeof CardContent>
@@ -29,7 +25,8 @@ export type CardTitleProps = ComponentProps<typeof CardTitle>
 export type FormFieldProps = ComponentProps<typeof ShellFormField>
 
 /** The shell's FormField with its required mark read right (UX round 4 L4): the shell's "*" carries
- *  aria-label="required", so a field's name read "Namerequired". Here the mark is only seen (aria-hidden) and the
+ *  aria-label="required", so a field's name read "Namerequired" (the
+ *  shell's Label still does on 2026-12-22). Here the mark is only seen (aria-hidden) and the
  *  control says it is required (aria-required, SchemaForm). Same layout as the shell's. */
 export function FormField({ label, required, error, hint, className, children, htmlFor }: FormFieldProps & { children?: ReactNode }) {
   return createElement('div', { className: cn('flex flex-col gap-1.5', className) },
