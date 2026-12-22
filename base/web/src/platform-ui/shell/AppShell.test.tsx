@@ -365,9 +365,11 @@ describe('addresses (UX round 4 M2)', () => {
   it('an unknown address says "Not found, or you cannot see this", never a silent Home; a known one does not', async () => {
     app(ready(READER), '/nowhere', { pages })
     expect(await screen.findByText('Not found, or you cannot see this')).toBeInTheDocument()  // deny
+    expect(screen.queryByText(/No route matched/)).toBeNull()                                 // our words only, not the shell's
     fireEvent.click(screen.getByRole('button', { name: 'Go to Home' }))
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/home'))
-    expect(screen.queryByText('Not found, or you cannot see this')).toBeNull()               // admit
+    // admit: Home is shown; the shell keeps the "Not found" tab open (hidden) until it is closed
+    expect(screen.getByText('Not found, or you cannot see this')).not.toBeVisible()
   })
 
   it("a record route: /people/7 opens the People tab with 7; go() changes the address in the same tab", async () => {

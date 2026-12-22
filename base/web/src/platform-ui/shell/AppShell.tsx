@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { TabHost, TabRouterSync, TabStoreProvider, deriveTabMeta, resolveRoute, useTabStore, useTabStoreApi, type RouteDef } from '@uniops/shell'
+import { TabHost, TabRouterSync, TabStoreProvider, deriveTabMeta, useTabStore, useTabStoreApi, type RouteDef } from '@uniops/shell'
 import { NotFoundPage } from '../patterns/recordRoute'
 import { Button } from '../primitives/shell'
 import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Lock, LogOut, Menu } from 'lucide-react'
@@ -262,12 +262,17 @@ function RecordPathSync({ routes, pages }: { routes: RouteDef[]; pages: ShellPag
   return null
 }
 
+function NotFoundHere({ home }: { home: NavEntry }) {
+  const navigate = useNavigate()
+  return <NotFoundPage action={<Button variant="secondary" size="sm" onClick={() => navigate(home.href)}>Go to {home.label}</Button>} />
+}
+
 function Framed({ appName, brand, backLink, user, userActions, headerSlot, wrap, routes, tabRoutes, nav, home, pages }: AppShellProps & {
   routes: RouteDef[]; tabRoutes: RouteDef[]; nav: NavEntry[]; home: NavEntry
 }) {
-  const { pathname } = useLocation()
-  const navigate = useNavigate()
-  const unknown = resolveRoute(routes, pathname) === null  // an address the app does not have: said, not a silent Home
+  // An address the app does not have: the shell opens a "Not found" tab for it (TabRouterSync); what that tab says is
+  // ours, a route after the app's own (the shell's own catch-all comes after it, so it never shows), not a silent Home.
+  const shown = useMemo(() => [...tabRoutes, { path: '*', element: <NotFoundHere home={home} /> }], [tabRoutes, home])
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const body = (
@@ -282,12 +287,7 @@ function Framed({ appName, brand, backLink, user, userActions, headerSlot, wrap,
         <RecoverFailedQueries />
         <div data-shell-tabbar className="contents"><AppTabBar routes={routes} /></div>
         <main className="relative flex-1 overflow-hidden">
-          <TabHost routes={tabRoutes} pageClassName="mx-auto max-w-[1440px] p-6" />
-          {unknown && (
-            <div className="absolute inset-0 overflow-y-auto bg-neutral-50 p-6">
-              <NotFoundPage action={<Button variant="secondary" size="sm" onClick={() => navigate(home.href)}>Go to {home.label}</Button>} />
-            </div>
-          )}
+          <TabHost routes={shown} pageClassName="mx-auto max-w-[1440px] p-6" />
         </main>
       </div>
     </div>
