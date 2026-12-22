@@ -11,7 +11,7 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import LETTER
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
-from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import CondPageBreak, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from app.core import clock
 from app.forms import builtin
@@ -86,16 +86,19 @@ def _label(definition, value) -> str:
 # competency table is cut into a few rows that read as one cell.
 _CHUNK = 2400          # "cost" of one piece: characters, plus _LINE per line break
 _LINE = 80
+# An item comment's rows are smaller pieces: a row that does not fit moves to
+# the next page whole, and a big one left a third of the page empty.
+_ROW = 800
 
 
 def _cost(text: str) -> int:
     return len(text) + _LINE * (text.count("\n") + 1)
 
 
-def _chunks(text: str | None) -> list[str]:
-    """Pieces of at most _CHUNK cost, cut at a line break, else after a
+def _chunks(text: str | None, size: int = _CHUNK) -> list[str]:
+    """Pieces of at most `size` cost, cut at a line break, else after a
     sentence, else at a space."""
-    limit = _CHUNK - _LINE
+    limit = size - _LINE
     pieces: list[str] = []
     for para in str(text or "").split("\n"):
         while len(para) > limit:
@@ -111,7 +114,7 @@ def _chunks(text: str | None) -> list[str]:
     cost = 0
     for piece in pieces:
         c = len(piece) + _LINE
-        if out and cost + c <= _CHUNK:
+        if out and cost + c <= size:
             out[-1] += "\n" + piece
             cost += c
         else:
@@ -124,19 +127,27 @@ BOXED = ParagraphStyle("boxed", parent=BODY, borderWidth=0.4, borderColor=colors
                        borderPadding=6, leftIndent=9, rightIndent=9, spaceBefore=9, spaceAfter=9)
 
 
-def _box(title: str, text: str | None, prompt: str | None = None) -> list:
+# Room a long box needs to start on the page: its heading, prompt and a few lines.
+_LONG_START = 40 * mm
+
+
+def _box(title: str, text: str | None, prompt: str | None = None, lead: list | None = None) -> list:
+    """`lead`: a heading above the box (e.g. the checkpoint's) that must not be
+    left alone at the foot of a page."""
+    lead = list(lead or [])
     if text and _cost(text) > _CHUNK:
+        # A long box starts right under its heading and flows on: it moves to
+        # the next page (with its headings) only when there is no room for a
+        # start, never as a whole, which left a page almost empty.
         head = [_p(title, H)] + ([_p(prompt, SMALL)] if prompt else [])
-        for p in head:
-            p.keepWithNext = True
-        return head + [_p(text, BOXED)]
+        return [CondPageBreak(_LONG_START)] + lead + head + [_p(text, BOXED)]
     rows = [[_p(title, H)]]
     if prompt:
         rows.append([_p(prompt, SMALL)])
     rows.append([_p(text or " ")])
     t = Table(rows, colWidths=[180 * mm], minRowHeights=[0] * (len(rows) - 1) + [16 * mm])
     t.setStyle(TableStyle([("BOX", (0, -1), (-1, -1), 0.4, colors.HexColor("#999999"))]))
-    return [KeepTogether([t])]
+    return [KeepTogether(lead + [t])]
 
 
 def _signatures(definition: dict, review: HrReview | None, rnd: HrReviewRound | None) -> list:
@@ -182,12 +193,15 @@ def _probation(review, rounds, definition, blank) -> list:
         answers = {} if blank or r is None else (r.answers or {})
         if not blank and (r is None or r.stage == "waiting"):
             continue
-        out.append(_p(f"{c['label']}", H))
+        lead = [_p(f"{c['label']}", H)]                 # the checkpoint's heading goes with its first box
         for s in definition["sections"]:
             if s["type"] == "comment":
-                out += _box(s["title"], (answers.get("comments") or {}).get(s["key"]), s.get("prompt"))
+                out += _box(s["title"], (answers.get("comments") or {}).get(s["key"]), s.get("prompt"), lead)
+                lead = []
         if r is not None and r.employee_comments and not blank:
-            out += _box("Employee Comments", r.employee_comments)
+            out += _box("Employee Comments", r.employee_comments, lead=lead)
+            lead = []
+        out += lead
         out += _signatures(definition, review, None if blank else r)
     return out
 
@@ -206,7 +220,7 @@ def _single(review, rnd, definition, blank) -> list:
                 rows.append([Paragraph(f"<b>{escape(item['name'])}</b><br/>" + escape(item["description"]).replace("\n", "<br/>"), SMALL),
                              _p(_label(definition, ratings.get(item["key"])))])
                 if s.get("item_comment"):
-                    pieces = _chunks(item_comments.get(item["key"]))
+                    pieces = _chunks(item_comments.get(item["key"]), _ROW)
                     for n, piece in enumerate(pieces):
                         rows.append([_p(("Comments: " if n == 0 else "") + piece), _p("")])
                         if n:

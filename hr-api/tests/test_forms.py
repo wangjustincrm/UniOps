@@ -121,6 +121,42 @@ def test_signature_dates_are_the_plant_day():
     assert pdf._date(date(2027, 7, 20)) == "2027-JUL-20"
 
 
+def _page_bottoms(data: bytes) -> list[float]:
+    """For each page, in order, how far down its content reaches: the lowest
+    bottom edge (points from the foot of the page) of the flowables drawn on
+    it. The footer is drawn apart, so it does not count."""
+    import base64
+    import re
+    import zlib
+    objs = {int(m.group(1)): m.group(2) for m in re.finditer(rb"(\d+) 0 obj\s*(.*?)endobj", data, re.S)}
+    out = []
+    for n in sorted(objs):
+        if not re.search(rb"/Type /Page[^s]", objs[n]):
+            continue
+        s = objs[int(re.search(rb"/Contents (\d+) 0 R", objs[n]).group(1))]
+        raw = re.search(rb"stream\r?\n(.*?)endstream", s, re.S).group(1)
+        if b"ASCII85" in s:
+            raw = base64.a85decode(raw.strip(), adobe=True)
+        if b"Flate" in s:
+            raw = zlib.decompress(raw)
+        depth, low = 0, None
+        for line in raw.split(b"\n"):
+            line = line.strip()
+            depth += (line == b"q") - (line == b"Q")
+            m = re.match(rb"1 0 0 1 [-\d.]+ ([-\d.]+) cm$", line)
+            if m and depth == 1:                       # a flowable placed on the page
+                low = float(m.group(1)) if low is None else min(low, float(m.group(1)))
+        assert low is not None
+        out.append(low)
+    return out
+
+
+# A page that is not the last one is filled to within this much of its foot
+# (points; the bottom margin is 51). A long box that jumped to the next page
+# whole left 260-530 points empty; a short box or the signatures moving on leave less.
+_MOST_EMPTY = 200
+
+
 def test_the_longest_comments_break_across_pages_in_every_form():
     """A 10,000-character comment in every comment box (and the employee's
     comments) and a 5,000-character item comment: the PDF builds, on more than
@@ -140,13 +176,14 @@ def test_the_longest_comments_break_across_pages_in_every_form():
         items = [i["key"] for s in d["sections"] if s["type"] == "competencies" for i in s["items"]]
         boxes = [s["key"] for s in d["sections"] if s["type"] == "comment"]
         assert boxes, code
-        for variant in (" ", "\n", ""):                      # prose, one word per line, no spaces at all
-            long_ = words(10000, variant) if variant else "x" * 10000
+        for variant, n in ((" ", 10000), ("\n", 10000), ("", 10000), (" ", 3000), (" ", 6000)):
+            # prose, one word per line, no spaces at all; then prose of middling length
+            long_ = words(n, variant) if variant else "x" * n
             raw = {"ratings": {k: 2 for k in items}, "overall": 2,
                    "item_comments": {k: (words(5000, variant) if variant else "y" * 5000) for k in items},
                    "comments": {k: long_ for k in boxes}}
             answers = reviews.clean_answers(d, raw)
-            assert all(len(v) == 10000 for v in answers["comments"].values())          # nothing cut on the way in
+            assert all(len(v) == n for v in answers["comments"].values())              # nothing cut on the way in
             assert not items or all(len(v) == 5000 for v in answers["item_comments"].values())
             review = HrReview(id=uuid.uuid4(), number="PRV-2027-0001", type="annual", employee_name="Ola",
                               reviewer_name="Sam", job_title="Op", reviewer_title="Sup", hire_date=date(2020, 1, 1),
@@ -159,6 +196,11 @@ def test_the_longest_comments_break_across_pages_in_every_form():
             data = pdf.render(review, rounds, d)
             pages = len(re.findall(rb"/Type /Page[^s]", data))
             assert data.startswith(b"%PDF") and pages > 1, (code, repr(variant), pages)
+            # A long box starts under its heading and flows: no page is left
+            # almost empty (e.g. holding only a checkpoint's heading).
+            bottoms = _page_bottoms(data)
+            assert len(bottoms) == pages
+            assert all(b <= _MOST_EMPTY for b in bottoms[:-1]), (code, repr(variant), n, [round(b) for b in bottoms])
         assert pdf.render(review, rounds, d, blank=True).startswith(b"%PDF")            # the blank form still prints
 
 
@@ -168,9 +210,10 @@ def test_long_comment_pieces_keep_every_character_once():
 
     prose = ("Careful and reliable on the line. Keeps the area clean, " * 200)[:10000]
     for text in (prose, prose.replace(" ", "\n"), "x" * 10000, "a.b " * 2500, "Short note."):
-        pieces = pdf._chunks(text)
-        assert "".join("".join(pieces).split()) == "".join(text.split()), repr(text[:20])
-        assert all(len(p) <= pdf._CHUNK - pdf._LINE for p in pieces)
+        for size in (pdf._CHUNK, pdf._ROW):
+            pieces = pdf._chunks(text, size)
+            assert "".join("".join(pieces).split()) == "".join(text.split()), (repr(text[:20]), size)
+            assert all(len(p) <= size - pdf._LINE for p in pieces)
     assert pdf._chunks("Short note.") == ["Short note."]
     assert pdf._chunks("") == [""]
 
