@@ -9,6 +9,7 @@ may do comes from the base's identity (roles and grants in the database); who th
   /api/v1/dev/people lists whom the page may pick. Neither set: the app refuses to start.
 - X-Demo-Client-IP (the page's "Network (demo)" picker) counts with the dev header, and with the sign-in only when
   DEMO_FAKE_CLIENT_IP=1.
+- DEMO_API_DOCS=1: FastAPI's /docs, /redoc and /openapi.json (off by default: they need no sign-in).
 
 Network zones (P1.1b §10): NETWORK_ZONES / TRUSTED_PROXIES / EDGE_ADDRESSES from the environment (dev.sh and
 scripts/test.sh set placeholders; nothing real is written here). The identity screens count only from the zone named
@@ -139,7 +140,8 @@ def build(database_url: str | None = None, environ: Mapping[str, str] | None = N
     modules = MODULES if oidc else [*MODULES, ModuleDef(name="dev", app_routers=(lambda _a: sign_in.people_router(),))]
     app = DemoApp(name="demo", database_url=database_url or env["DEMO_DATABASE_URL"], audit_model=AuditRecord,
                   modules=modules, actor=sign_in.current_actor, grants=identity.grants, roles=identity.role_names,
-                  network=network, environ=env, schema_advice=SCHEMA_ADVICE)  # IDENTITY_IMPERSONATION (Login-as) from the same environment: on only where it says
+                  network=network, environ=env, schema_advice=SCHEMA_ADVICE,
+                  api_docs=env.get("DEMO_API_DOCS") == "1")  # IDENTITY_IMPERSONATION (Login-as) from the same environment: on only where it says
     if oidc:
         sign_in.bind(app)
         app.sign_in = sign_in

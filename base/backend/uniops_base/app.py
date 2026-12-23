@@ -107,8 +107,10 @@ class BaseApp:
                  feature_on: Callable[[str], bool] = lambda _name: True, api_prefix: str = "/api/v1",
                  network: ZoneResolver | None = None, environ: Mapping[str, str] | None = None,
                  roles: Callable[[Any, Actor], Awaitable[list[str]]] | None = None,
-                 schema_advice: str | None = None) -> None:
-        """`schema_advice`: what the start-up schema check says to do about a database older than the code."""
+                 schema_advice: str | None = None, api_docs: bool = False) -> None:
+        """`schema_advice`: what the start-up schema check says to do about a database older than the code.
+        `api_docs`: serve FastAPI's /docs, /redoc and /openapi.json (unauthenticated: the whole API's shape). Off
+        unless the application turns it on from a server setting (security read 2026-12-23)."""
         names = [m.name for m in modules]
         if len(set(names)) != len(names):
             raise ValueError(f"app.module_duplicate: {names}")
@@ -116,6 +118,7 @@ class BaseApp:
         self.modules = tuple(modules)
         self.audit_model, self.schema_advice = audit_model, schema_advice
         self.api_prefix = api_prefix
+        self.api_docs = api_docs
         with_keys = [m for m in modules if m.permissions is not None]
         self.permissions = PermissionDefinitions([m.permissions for m in with_keys],
                                                  zone_floors=[m.zones for m in with_keys])
@@ -304,7 +307,8 @@ class BaseApp:
                         logging.getLogger(__name__).exception("a shutdown hook failed")
                 await self.engine.dispose()
 
-        app = FastAPI(title=self.name, lifespan=lifespan)
+        docs = {} if self.api_docs else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+        app = FastAPI(title=self.name, lifespan=lifespan, **docs)
         app.add_middleware(AuditingMiddleware, logger=f"{self.name}.request", network=self.network)
         install_error_handlers(app)
         for r in self.routers():

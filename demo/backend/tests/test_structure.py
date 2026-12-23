@@ -51,3 +51,9 @@ def test_the_server_keeps_no_access_log():
     serve = (pathlib.Path(__file__).parents[1] / "scripts" / "in_container.sh").read_text()
     line = next(x for x in serve.splitlines() if "uvicorn demo_app.main:create_app" in x)
     assert "--no-access-log" in line
+
+
+def test_the_api_description_is_on_only_where_the_server_says_so():
+    url = "postgresql+asyncpg://u:p@localhost/x_test"  # never connected
+    assert build(url, {"DEMO_DEV_IDENTITY": "1"}).api_docs is False  # deny: off by default
+    assert build(url, {"DEMO_DEV_IDENTITY": "1", "DEMO_API_DOCS": "1"}).api_docs is True  # admit: DEMO_API_DOCS=1

@@ -132,3 +132,17 @@ async def test_me_lists_the_keys_that_count_for_the_person(http):
     assert r.json()["permissions"] == ["pt.config", "pt.read"]  # preview: feature off; unknown: not defined
     r = await http.get("/api/v1/me", headers=person("pt.config"))
     assert r.json()["permissions"] == []  # a child without its parent
+
+
+async def test_the_api_description_is_off_unless_the_application_turns_it_on(http):
+    for path in ("/docs", "/redoc", "/openapi.json"):  # deny: the whole API's shape, with no sign-in
+        assert (await http.get(path)).status_code == 404, path
+    on = build(api_docs=True)
+    try:
+        async with AsyncClient(transport=ASGITransport(app=on.create(), raise_app_exceptions=False),
+                               base_url="http://t") as c:
+            for path in ("/docs", "/redoc", "/openapi.json"):  # admit: the server setting says so
+                assert (await c.get(path)).status_code == 200, path
+            assert "/api/v1/widgets" in (await c.get("/openapi.json")).json()["paths"]
+    finally:
+        await on.engine.dispose()
