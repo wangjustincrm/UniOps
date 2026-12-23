@@ -29,8 +29,9 @@ class ReportLabRenderer:
         company = doc.company or self.company
         theme = THEMES[doc.theme]
         story: list[Any] = [pdf.header(company, theme, doc.title, doc.number, facts=doc.facts, party=doc.party)]
-        for b in doc.blocks:
-            story.extend(self._block(b, theme))
+        for b in doc.blocks:  # a gap before each block (a Gap is its own)
+            drawn = self._block(b, theme)
+            story.extend(([] if isinstance(b, Gap) or not drawn else [pdf.gap()]) + drawn)
         try:
             data, pages = pdf.build_counted(story, company=company, title=doc.title, theme=theme,
                                             footer=f"{doc.title} {doc.number}", max_pages=limits.pages,
@@ -42,7 +43,7 @@ class ReportLabRenderer:
     @staticmethod
     def _block(b: Any, theme: pdf.Theme) -> list[Any]:
         if isinstance(b, Section):
-            return [pdf.gap(), pdf.section(b.title, b.subtitle, theme), pdf.gap(2)]
+            return [pdf.section(b.title, b.subtitle, theme), pdf.gap(2)]
         if isinstance(b, Cards):
             return [pdf.cards(list(b.cards), theme, shade_last=b.shade_last)] if b.cards else []
         if isinstance(b, Table):

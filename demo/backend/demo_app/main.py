@@ -30,6 +30,8 @@ from uniops_base.audit_log import audit_log_module
 from uniops_base.auditing import use_store
 from uniops_base.auditing.sql_store import SqlAuditingStore
 from uniops_base.app import BaseApp, ModuleDef
+from uniops_base.documents import Company, use_renderer
+from uniops_base.documents.reportlab_renderer import ReportLabRenderer
 from uniops_base.file_register import files_module
 from uniops_base.health import health_module
 from uniops_base.identity.oidc import OidcClient, OidcSettings
@@ -155,6 +157,8 @@ def build(database_url: str | None = None, environ: Mapping[str, str] | None = N
     else:
         sign_in.bind(app.session_factory)
     use_store(SqlAuditingStore(app.session_factory, DemoAuditLog, DemoAuditLogAction))  # the request log, saved
+    # printed documents (record-pdf.md): the one renderer, ReportLab; the demo's name only, no address or logo (Q10)
+    use_renderer(ReportLabRenderer(Company("UniOps Demo", []), paper=env.get("DOCUMENT_PAPER", "letter")))
     # the security log (gap 10): refusals, a filter turned off, and at start-up how the demo signs in, whether it
     # takes a pretended address, and which secrets are set (names only)
     # and, with the provider, every number of its sign-in in effect

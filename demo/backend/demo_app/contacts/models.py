@@ -23,6 +23,7 @@ from uniops_base.entities import Audited, Deactivatable, Versioned
 from uniops_base.field_access import AccessField, FieldAccess
 from uniops_base.record_files import RecordFileMixin
 from uniops_base.records import Record
+from uniops_base.sensitive import declare
 from uniops_base.tree import Hierarchical
 
 from demo_app.contacts.permissions import MANAGE, READ
@@ -86,6 +87,11 @@ class Contact(Record, DataRules, FieldAccess, Audited, Versioned, Deactivatable,
     # another MetaData)
     company_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("contact_companies.id"), nullable=True,
                                                    index=True)
+
+
+# record-pdf.md Q4: the phone is personal data — masked in every answer, the export and a print; the whole number only
+# through the audited reveal ("eye"), for who may change contacts
+declare(Contact, {"phone": "phone"}, reveal=MANAGE)
 
 
 class ContactFile(RecordFileMixin, DemoBase):

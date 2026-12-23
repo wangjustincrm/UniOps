@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query
@@ -8,6 +9,9 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 
 from uniops_base.authorization import requires
+from uniops_base.clock import business_zone
+from uniops_base.documents import Card, Cards, Col, Document, Note, Section, table
+from uniops_base.documents.printing import PrintView, RecordPrint
 from uniops_base.bulk_actions import Action, ActionRegistry
 from uniops_base.errors import BusinessError
 from uniops_base.identity import OrgUnit, User
@@ -82,10 +86,18 @@ class ContactService(CrudService[Contact, ContactRead, ContactCreate, ContactUpd
     resource = Resource(path="/contacts", tags=("contacts",), history=True, export_headers="labels",
                         actions=CONTACT_ACTIONS, workflow=CONTACT_FLOW,
                         # a person's files on a contact: the contact's own keys and data rules (record-files.md §8)
-                        attachments=RecordFiles(model=ContactFile, prefix="DEMO"))
+                        attachments=RecordFiles(model=ContactFile, prefix="DEMO"),
+                        # "Print / PDF" (record-pdf.md §8): the contact as the person may see it; its name in the file
+                        # name only when they see it whole
+                        print=RecordPrint(name=("name",)))
     csv_key = ("email",)
     csv_columns = ("name", "email", "phone", "company", "city", "active")
     unique_constraints = {"contacts_email_key": ("contact.email_taken", "email")}
+
+    async def print_document(self, view: PrintView) -> Document:
+        """The contact's page (record-pdf.md §8): only what `view` holds — a field hidden from the person has no line,
+        the phone is masked; its files by name; its recent changes by who and which fields, never their values."""
+        return contact_document(view, await view.files(), await view.history())
 
     async def enrich(self, rows: list[ContactRead], entities: list[Contact]) -> None:
         """Who owns each contact and the unit it is filed to, by name (P1.2: what data access goes by): two reads for
@@ -99,6 +111,49 @@ class ContactService(CrudService[Contact, ContactRead, ContactCreate, ContactUpd
         for row, e in zip(rows, entities, strict=True):
             row.owner_name = names.get(e.owner_id)
             row.org_unit_name = unit_names.get(e.org_unit_id)
+
+
+FIELD_WORDS = {"name": "Name", "email": "Email", "phone": "Phone", "company": "Company", "city": "City",
+               "status": "Status", "active": "Enabled", "owner_id": "Owner", "org_unit_id": "Unit",
+               "company_id": "Company record"}
+ACTION_WORDS = {"create": "Created", "update": "Changed", "delete": "Deleted", "print": "Printed"}
+
+
+def _when(at: datetime) -> str:
+    return at.astimezone(business_zone()).strftime("%d-%b-%Y %H:%M")   # the platform clock's zone
+
+
+def _what(entry: Any) -> str:
+    """An entry's words: the action and the fields it changed (names only), or the document printed."""
+    if entry.action == "print":
+        return f"Printed ({(entry.after or {}).get('document', 'document')})"
+    names = sorted(set(entry.before or {}) | set(entry.after or {}))
+    words = ", ".join(FIELD_WORDS.get(n, n) for n in names if n in FIELD_WORDS)
+    hidden = f" (+{entry.withheld} hidden)" if entry.withheld else ""
+    return f"{ACTION_WORDS.get(entry.action, entry.action)}{': ' + words if words else ''}{hidden}"
+
+
+def contact_document(view: PrintView, files: list[dict[str, Any]], history: list[Any]) -> Document:
+    v = view.get
+    lines = [x for x in (v("email"), v("phone")) if x]          # hidden fields are absent from view: no line
+    company = [x for x in (v("city"),) if x]
+    blocks: list[Any] = [Cards((Card("Contact", name=v("name"), lines=lines),
+                                Card("Company", name=v("company"), lines=company)))]
+    if files:
+        blocks += [Section("Files", f"{len(files)} on this contact"),
+                   table([Col("Name", 4), Col("Type", 2), Col("Size", 1, "RIGHT"), Col("Added by", 2), Col("Added", 2)],
+                         [[f["name"], f["media_type"], f"{max(1, round(f['size'] / 1024))} KB", f["created_by_name"],
+                           _when(datetime.fromisoformat(f["created_at"])) if f["created_at"] else ""] for f in files],
+                         cap=200)]
+    if history:
+        blocks += [Section("Recent changes", f"the last {len(history)}"),
+                   table([Col("When", 2), Col("Who", 2), Col("What", 5)],
+                         [[_when(h.at), h.user_name, _what(h)] for h in history], cap=50)]
+    blocks.append(Note(f"Printed from UniOps Demo. This copy shows what {view.printed_by} may see on "
+                       f"{_when(view.printed_at)}."))
+    facts = (("Status", CONTACT_FLOW.labels.get(v("status"), v("status"))), ("Owner", v("owner_name")),
+             ("Unit", v("org_unit_name")), ("Printed", f"{_when(view.printed_at)} by {view.printed_by}"))
+    return Document("Contact", str(view.id), facts=facts, blocks=tuple(blocks))
 
 
 MAX_OWNERS = 50

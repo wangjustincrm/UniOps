@@ -64,7 +64,9 @@ async def test_probe_2_ray_s_meta_has_no_phone(http, demo):
 
 
 async def test_probe_3_filter_sort_group_on_phone_answer_as_a_made_up_field(http, demo):
-    phone = (await _items(http, "ava"))[0]["phone"]
+    first = (await _items(http, "ava"))[0]
+    async with demo.uow_factory(SYSTEM_ACTOR) as uow:  # record-pdf.md Q4: the list shows the phone masked; the stored one
+        phone = await uow.session.scalar(sa.select(Contact.phone).where(Contact.id == first["id"]))
     for made_up, real in (({"filter": "nothing:eq:x"}, {"filter": f"phone:eq:{phone}"}),
                           ({"sort": "nothing"}, {"sort": "phone"}), ({"group": "nothing"}, {"group": "phone"})):
         a = await http.get("/contacts", params=made_up, headers=as_("ray"))
@@ -76,7 +78,10 @@ async def test_probe_3_filter_sort_group_on_phone_answer_as_a_made_up_field(http
         "query.unknown_field"
     r = await http.get("/contacts", params={"filter": f"phone:eq:{phone}"}, headers=as_("ava"))
     assert r.status_code == 200 and r.json()["total"] >= 1                                 # admit
-    assert (await http.get("/contacts", params={"sort": "phone"}, headers=as_("ava"))).status_code == 200
+    # record-pdf.md Q4: a sensitive field is never sorted, for anyone (Ava too); she sorts by another field
+    r = await http.get("/contacts", params={"sort": "phone"}, headers=as_("ava"))
+    assert r.status_code == 422 and code(r) == "query.unknown_field"
+    assert (await http.get("/contacts", params={"sort": "city"}, headers=as_("ava"))).status_code == 200
 
 
 async def test_probe_4_searching_a_phone_s_digits_finds_nothing_for_ray(http, demo):
@@ -85,7 +90,13 @@ async def test_probe_4_searching_a_phone_s_digits_finds_nothing_for_ray(http, de
         digits = (await uow.session.scalar(sa.select(Contact.phone).where(Contact.id == c["id"])))[-4:]
     ray = await _items(http, "ray", search=digits)
     assert c["id"] not in [i["id"] for i in ray]                                           # deny
-    assert c["id"] in [i["id"] for i in await _items(http, "ava", search=digits)]          # admit
+    # record-pdf.md Q4: the phone is sensitive now, so the free search reads it for nobody (Ava neither); she finds
+    # the contact by the whole number (a sensitive field takes whole-value filters only)
+    assert c["id"] not in [i["id"] for i in await _items(http, "ava", search=digits)]
+    async with demo.uow_factory(SYSTEM_ACTOR) as uow:
+        whole = await uow.session.scalar(sa.select(Contact.phone).where(Contact.id == c["id"]))
+    r = await http.get("/contacts", params={"filter": f"phone:eq:{whole}"}, headers=as_("ava"))
+    assert c["id"] in [i["id"] for i in r.json()["items"]]                                 # admit
 
 
 async def test_probe_5_ray_cannot_export_phone_and_his_export_has_none(http, demo):
@@ -107,7 +118,8 @@ async def test_probe_6_ray_s_history_withholds_a_phone_change(http, demo):
     assert ray["withheld"] == 1 and "phone" not in (ray["before"] or {}) and "phone" not in (ray["after"] or {})
     assert "555-000-0001" not in str(ray)                                                   # deny
     ava = (await http.get(f"/contacts/{c['id']}/audit", headers=as_("ava"))).json()[0]
-    assert ava["withheld"] == 0 and ava["after"]["phone"] == "555-000-0001" and ava["before"]["phone"]  # admit
+    # admit: Ava sees the change, the number masked as everywhere (record-pdf.md Q4: whole only through the reveal)
+    assert ava["withheld"] == 0 and ava["after"]["phone"] == "••• ••• 0001" and ava["before"]["phone"]
 
 
 async def _access(http, role: int, login: str, level: str | None):
