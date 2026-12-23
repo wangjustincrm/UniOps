@@ -11,6 +11,7 @@ from app.platform.services import CrudService
 from app.platform.views import Preset
 from app.schemas.warehouses import WarehouseCreate, WarehouseRead, WarehouseUpdate
 
+# The page is System Admin's (menu and route on sales.config, user 2026-12-23); its reads stay on sales.read: the transfer forms and the stock lists look warehouses up.
 READ = "sales.read"
 CONFIG = "sales.config"
 

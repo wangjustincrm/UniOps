@@ -106,8 +106,9 @@ from tests.test_operations_api import api as ops_api  # noqa: E402,F401 — a fi
 
 async def test_every_csv_export_route_writes_the_bom(ops_api, monkeypatch):  # noqa: F811
     """One writer for every export (platform csv_bytes): the next export cannot forget the BOM or the guard. The
-    reader holds the customers' key too here (their list is behind it; its refusal: tests/test_customers_api.py)."""
-    monkeypatch.setitem(GRANTS, "sales_reader", {"sales.read", "sales.customer.read"})
+    reader holds the customers', Finance's and the technical pages' keys too here (lists behind them; their refusals:
+    tests/test_customers_api.py, tests/test_menu_roles.py)."""
+    monkeypatch.setitem(GRANTS, "sales_reader", {"sales.read", "sales.customer.read", "sales.settle", "sales.operations.read"})
     from app.main import app
     paths = sorted({r.path for r in app.routes if getattr(r, "path", "").endswith("/export.csv") and "{" not in r.path})
     assert len(paths) >= 10, paths

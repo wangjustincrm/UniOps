@@ -23,8 +23,12 @@ from app.schemas.items import (
     PartnerCodeRead, PartnerCodeUpdate, UnitRead,
 )
 
+# Items and Partner codes stay on sales.read: an item's own page reads the Items list (the client's byListField) and shows
+# its partner codes, and the order forms look items up — only their menu items and list pages are the technical pages'
+# (user 2026-12-23). Partner locations has no other reader: its API is gated too.
 READ = "sales.read"
 CONFIG = "sales.config"
+OPERATIONS_READ = "sales.operations.read"
 
 
 def _active_units(item: Item) -> list[dict[str, Any]]:
@@ -245,7 +249,7 @@ class DcRoutingService(CrudService[DcRouting, DcRoutingRead, DcRoutingCreate, Dc
     read_schema = DcRoutingRead
     create_schema = DcRoutingCreate
     update_schema = DcRoutingUpdate
-    read_permission = READ
+    read_permission = OPERATIONS_READ
     resource = Resource(path="/config/dc-routing", tags=("dc-routing",), history=True)
     write_permission = CONFIG
     csv_key = ("partner_code", "ship_to_gln")

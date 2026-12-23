@@ -34,7 +34,7 @@ from app.platform.records import Record
 
 
 class GatewaySettlement(Record, Audited, Base, record_type="sales.gateway_settlement", label="Gateway settlement",
-                        read="sales.read", write=None):
+                        read="sales.settle", write=None):  # Finance's (user 2026-12-23): a link to one is offered only to them
     __tablename__ = "sales_gateway_settlements"
     __table_args__ = (
         UniqueConstraint("gateway", "external_id", name="uq_sales_gateway_settlements_external"),

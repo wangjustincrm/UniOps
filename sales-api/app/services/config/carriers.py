@@ -12,6 +12,7 @@ from app.platform.services import CrudService
 from app.platform.views import Preset
 from app.schemas.carriers import CarrierCreate, CarrierRead, CarrierUpdate
 
+# The page is System Admin's (menu and route on sales.config, user 2026-12-23); its reads stay on sales.read: orders and shipments name their carrier.
 READ = "sales.read"
 CONFIG = "sales.config"
 

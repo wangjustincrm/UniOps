@@ -23,6 +23,7 @@ from app.platform.services import Service
 from app.platform.tree_api import TreeService
 from app.services.config.customer_tree import file_order, get_or_create, key_of
 
+# The page is System Admin's (menu and route on sales.config, user 2026-12-23); its reads stay on sales.read: Sales by group, Home and the Orders filters read the customer-group and place trees.
 READ, CONFIG, OPERATE = "sales.read", "sales.config", "sales.order.operate"
 
 

@@ -27,6 +27,7 @@ GRANTS = {
     "sales_operator": {"sales.read", "sales.config", "sales.file.retry"},
     "retrier": {"sales.read", "sales.file.retry"},
     "sales_reader": {"sales.read"},
+    "ops_reader": {"sales.read", "sales.operations.read"},  # Runs and log are the technical pages' (user 2026-12-23)
     "requester": set(),
 }
 
@@ -40,6 +41,7 @@ def as_(role):
 
 
 OP, RETRY, READER, NOBODY = as_("sales_operator"), as_("retrier"), as_("sales_reader"), as_("requester")
+OPS = as_("ops_reader")
 FAKE_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOYyzHbjnpUgsd3f+LSfKEJkQUehyBzwkRpZ0hBihPDh"
 
 
@@ -166,16 +168,16 @@ async def test_run_now_needs_sales_file_retry_and_records_the_run(api):
     r = await run_now(api, RETRY)
     assert r.status_code == 202
     run_id = r.json()["run_id"]
-    run = (await api.get(f"/api/v1/runs/{run_id}", headers=READER)).json()
+    run = (await api.get(f"/api/v1/runs/{run_id}", headers=OPS)).json()
     assert (run["status"], run["trigger"], run["scope"]) == ("SUCCEEDED", "MANUAL", "system")
     # every active connection first, each in its own run
-    [conn] = (await api.get("/api/v1/runs?filter=job:eq:sales_connection", headers=READER)).json()["items"]
+    [conn] = (await api.get("/api/v1/runs?filter=job:eq:sales_connection", headers=OPS)).json()["items"]
     assert conn["scope"].startswith("connection:") and conn["trigger"] == "MANUAL"
     assert conn["summary"]["pass"] | {} == {
         "listed": 2, "too_new": 0, "already_here": 0, "not_ours": 0, "stored": 1, "duplicates": 1, "failed": 0,
         "status": "ok"}
     assert conn["summary"]["text"] == "1 files, 0 errors"
-    assert (await api.get("/api/v1/runs", headers=READER)).json()["total"] == 2
+    assert (await api.get("/api/v1/runs", headers=OPS)).json()["total"] == 2
     assert (await api.get("/api/v1/runs", headers=NOBODY)).status_code == 403
 
 
@@ -213,12 +215,12 @@ async def test_documents_register_raw_bytes_and_log(api):
     assert r.status_code == 404 and r.json()["error"]["details"]["original_id"] == a["id"]
     assert (await api.get(f"/api/v1/documents/{a['id']}/raw", headers=NOBODY)).status_code == 403
 
-    [conn] = (await api.get("/api/v1/runs?filter=job:eq:sales_connection", headers=READER)).json()["items"]
-    log = (await api.get(f"/api/v1/log?filter=run_id:eq:{conn['id']}&sort=id", headers=READER)).json()
+    [conn] = (await api.get("/api/v1/runs?filter=job:eq:sales_connection", headers=OPS)).json()["items"]
+    log = (await api.get(f"/api/v1/log?filter=run_id:eq:{conn['id']}&sort=id", headers=OPS)).json()
     messages = [e["message"] for e in log["items"]]
     assert messages[0] == "run started (MANUAL): radiant" and messages[-1] == "run finished: radiant"
     assert any("duplicates document" in m for m in messages) and any("not ours" in m for m in messages)
-    r = await api.get("/api/v1/log?search=not%20ours", headers=READER)
+    r = await api.get("/api/v1/log?search=not%20ours", headers=OPS)
     assert r.json()["total"] == 1
     assert (await api.get("/api/v1/log", headers=NOBODY)).status_code == 403
 

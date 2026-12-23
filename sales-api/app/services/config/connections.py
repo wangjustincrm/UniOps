@@ -42,6 +42,7 @@ from app.services.config.settings import (
 
 logger = logging.getLogger(__name__)
 
+# The page is System Admin's (menu and route on sales.config, user 2026-12-23); its reads stay on sales.read: the Health page's scheduler names each connection.
 READ = "sales.read"
 CONFIG = "sales.config"
 FILE_RETRY = "sales.file.retry"

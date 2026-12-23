@@ -45,8 +45,11 @@ from app.schemas.notifications import (
 )
 from app.services.system import oplog
 
+# The rules and the users and events lists stay on sales.read: Home names the events, and every page's lookups read
+# them. The history of what was sent is a technical page (user 2026-12-23).
 READ = "sales.read"
 CONFIG = "sales.config"
+OPERATIONS_READ = "sales.operations.read"
 NOTIFY_EMAIL = "notify_email"
 TEST_EVENT = "test"
 OUTBOX = Outbox(OutboxRecord)
@@ -299,7 +302,7 @@ class NotificationService(ReadOnlyService[NotificationRecord, NotificationRead])
     """The history of notifications made (FR-OB-56); an email's delivery is its outbox row."""
     repo_cls = NotificationRepository
     read_schema = NotificationRead
-    read_permission = READ
+    read_permission = OPERATIONS_READ
     resource = Resource(path="/notifications", tags=("notifications",), get=False, suggest=False,
                         export=False)  # what each person was told: read here, never handed out in bulk
 

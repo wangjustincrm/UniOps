@@ -53,7 +53,8 @@ EXPECTED = {
     "sales.receipt": (Receipt, "Receipt", "sales.read", None, None, "id", "int"),
     "sales.stock_move": (StockMove, "Stock move", "sales.read", None, None, "id", "int"),
     "sales.gateway_transaction": (GatewayTransaction, "Gateway transaction", "sales.read", None, None, "id", "int"),
-    "sales.gateway_settlement": (GatewaySettlement, "Gateway settlement", "sales.read", None, None, "id", "int"),
+    # Finance's (user 2026-12-23): Sales Finance and System Admin open a settlement; the others see its text.
+    "sales.gateway_settlement": (GatewaySettlement, "Gateway settlement", "sales.settle", None, None, "id", "int"),
     # Children: access follows the parent's (fail closed: whoever cannot see an order sees none of these).
     "sales.payment": (OrderPayment, "Payment", "sales.read", None, "sales.order", "id", "int"),
     "sales.refund": (OrderRefund, "Refund", "sales.read", None, "sales.order", "id", "int"),
@@ -64,7 +65,8 @@ EXPECTED = {
     "sales.order_return": (OrderReturn, "Order return", "sales.read", "sales.order.operate", "sales.order", "id", "int"),
     "sales.item_unit": (ItemUnit, "Item unit", "sales.read", "sales.config", "sales.item", "id", "int"),
     "sales.item_partner_code": (ItemPartnerCode, "Item partner code", "sales.read", "sales.config", "sales.item", "id", "int"),
-    "sales.dc_routing": (DcRouting, "Partner location", "sales.read", "sales.config", "sales.partner", "id", "int"),
+    # The technical pages' (user 2026-12-23), as its list (services/inventory/items.py DcRoutingService).
+    "sales.dc_routing": (DcRouting, "Partner location", "sales.operations.read", "sales.config", "sales.partner", "id", "int"),
     "sales.stock_count_line": (StockCountLine, "Stock count line", "sales.read", "sales.inventory.adjust",
                                "sales.stock_count", "id", "int"),
     "sales.shipment_row": (ShipmentRow, "Shipment row", "sales.read", None, "sales.shipment", "id", "int"),
@@ -168,7 +170,7 @@ def test_sales_permissions_are_the_keys_identity_seeds():
     assert SALES_PERMISSIONS == frozenset({
         "sales.read", "sales.order.operate", "sales.invoice.manage", "sales.transfer.manage",
         "sales.inventory.adjust", "sales.config", "sales.file.retry", "sales.settle", "sales.customer.read",
-        "sales.order.create", "sales.transfer.create"})
+        "sales.order.create", "sales.transfer.create", "sales.operations.read"})
 
 
 # Every state machine sits on a registered record (F4's Stateful will bind through the record type).

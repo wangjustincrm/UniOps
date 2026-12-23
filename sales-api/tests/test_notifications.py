@@ -193,6 +193,7 @@ def as_(role, sub=None):
 
 
 OP, READER = as_("sales_operator", OPERATOR), as_("sales_reader")
+OPS = as_("ops_reader")  # the history and Health are the technical pages' (user 2026-12-23)
 R = "/api/v1/config/notification-rules"
 
 
@@ -236,7 +237,7 @@ async def test_a_rule_test_writes_its_task_and_email_and_the_history_shows_both(
     assert t.json()["rule"]["tested_at"] and "task written" in t.json()["result"] and "email queued" in t.json()["result"]
     [task] = await api.n.q("SELECT assigned_user_id, title FROM tasks WHERE type = 'sales_test'")
     assert task["assigned_user_id"] == ANN and task["title"] == "Test notification: 940 failed"
-    h = (await api.get("/api/v1/notifications", headers=READER)).json()["items"]
+    h = (await api.get("/api/v1/notifications", headers=OPS)).json()["items"]
     assert sorted((x["channel"], x["test"], x["delivery"]) for x in h) == [("EMAIL", True, "PENDING"), ("TASK", True, "Task written")]
 
 
@@ -294,7 +295,7 @@ async def test_ac71_writing_is_turned_on_only_through_the_notification_gate(api)
 
 
 async def test_ac53_health_automatic_runs_not_available_warns_and_a_latch_fails(api):
-    h = (await api.get("/api/v1/operations/health", headers=READER)).json()
+    h = (await api.get("/api/v1/operations/health", headers=OPS)).json()
     by = {c["key"]: c for c in h["checks"]}
     assert by["settings"]["result"] == "FAILED" and "warehouse SFTP connection" in by["settings"]["detail"]
     assert by["scheduler"]["result"] == "WARNING" and "SALES_SCHEDULER_ENABLED" in by["scheduler"]["detail"]
@@ -307,7 +308,7 @@ async def test_ac53_health_automatic_runs_not_available_warns_and_a_latch_fails(
                                  inbound_folder="/in", stable_seconds=0, version=1, created_by_name="t",
                                  auth_failed_at=datetime.now(timezone.utc), auth_failed_reason="Permission denied"))
         await u.commit()
-    by = {c["key"]: c for c in (await api.get("/api/v1/operations/health", headers=READER)).json()["checks"]}
+    by = {c["key"]: c for c in (await api.get("/api/v1/operations/health", headers=OPS)).json()["checks"]}
     assert by["scheduler"]["result"] == "WARNING" and "not available on this server" in by["scheduler"]["detail"]
     latch = next(c for k, c in by.items() if k.startswith("connection:"))
     assert latch["result"] == "FAILED" and "Permission denied" in latch["detail"]

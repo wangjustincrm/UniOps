@@ -57,7 +57,7 @@ async def actions_of(session, audit_log_id: uuid.UUID) -> list[AuditLogAction]:
                                        .order_by(AuditLogAction.id))).scalars())
 
 
-AUDIT = "sales.config"  # the Audit Log's permission until the user decides on one of its own
+AUDIT = "sales.operations.read"  # the technical pages' key (user 2026-12-23; sales.config before)
 
 class AuditLogRepository(Repository[AuditLog]):
     model = AuditLog

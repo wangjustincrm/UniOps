@@ -1,6 +1,6 @@
 """Sales' permissions, declared in code (design F0.2, platform/permissions.py): the keys identity seeds for Sales
 (identity-api migrations 0023_sales_perms, 0027_sales_settle, 0028_sales_customer_read,
-0030_sales_roles), with the same labels and order. Grants live in identity;
+0030_sales_roles, 0032_sales_operations_read), with the same labels and order. Grants live in identity;
 Sales never writes them — a new key ships as an identity migration, and tests/test_permission_definitions.py holds this
 list equal to the migrations (drift, both ways).
 
@@ -28,6 +28,10 @@ class SalesPermissions(PermissionDefinitionProvider):
         # key, so an operator passes wherever these are asked, granted or not.
         read.child("sales.order.create", "Create Manual Orders", sort=159, included_in=("sales.order.operate",))
         read.child("sales.transfer.create", "Create and Send Transfers", sort=160, included_in=("sales.transfer.manage",))
+        # The technical pages, read only (user 2026-12-23, identity 0032_sales_operations_read; Sales Operator's): the
+        # Documents, Runs and log, Health, Notification history and Audit log pages, and the Items, Partner codes and
+        # Partner locations lists.
+        read.child("sales.operations.read", "View Sales operations", sort=161)
 
 
 # The tree is checked when this module loads; the feature names a key requires are checked against the Sales

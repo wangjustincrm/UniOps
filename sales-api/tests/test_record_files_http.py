@@ -8,7 +8,8 @@ from app.services.orders.order_views import OrderService
 from app.services.payments.settlement_list import SettlementRowService
 from app.services.inventory.transfer_views import TransferService
 from tests.test_orders import env  # noqa: F401 — a fixture
-from tests.test_orders_api import NOBODY, READER, api  # noqa: F401 — api is a fixture
+from tests.conftest import make_token
+from tests.test_orders_api import GRANTS, NOBODY, READER, api  # noqa: F401 — api is a fixture
 
 NAME = 'PO-Käse "8"/1.pdf'  # what a customer's PO number can hold
 CASES = [(OrderService, "po_pdf", "/orders/7/po.pdf", "application/pdf", "inline"), (OrderService, "packet", "/orders/7/packet.zip", "application/zip", "attachment"),
@@ -36,8 +37,11 @@ async def test_a_file_is_answered_as_declared_and_needs_the_permission(api, monk
 
 @pytest.mark.parametrize("path", ["/orders/99999/po.pdf", "/orders/99999/packet.zip", "/invoices/99999/invoice.pdf", "/transfers/99999/print.pdf",
                                   "/settlements/99999/statement.pdf", "/documents/99999/raw"])
-async def test_one_that_is_not_there_is_said(api, path):  # noqa: F811
-    r = await api.get("/api/v1" + path, headers=READER)
+async def test_one_that_is_not_there_is_said(api, monkeypatch, path):  # noqa: F811
+    # A settlement is Finance's (sales.settle, user 2026-12-23): asked by whom may read one.
+    monkeypatch.setitem(GRANTS, "finance", {"sales.read", "sales.settle"})
+    who = {"Authorization": f"Bearer {make_token('finance')}"} if path.startswith("/settlements") else READER
+    r = await api.get("/api/v1" + path, headers=who)
     assert (r.status_code, r.json()["error"]["code"]) == (404, "entity.not_found")
 
 
