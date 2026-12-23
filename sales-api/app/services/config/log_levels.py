@@ -18,7 +18,7 @@ from app.platform.errors import InvalidInput
 from app.platform.services import Service
 from app.services.config.settings import LOG_OVERRIDES, SETTINGS
 
-READ, CONFIG = "sales.read", "sales.config"
+READ, CONFIG = "sales.operations.read", "sales.config"  # read on the Health page: the technical pages' key (user 2026-12-23)
 TICK_SECONDS = 30
 # The loggers offered in the form (any dotted name may be typed): "" is everything that is not quiet.
 SUGGESTED = {

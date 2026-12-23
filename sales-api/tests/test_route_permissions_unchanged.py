@@ -1,6 +1,9 @@
 """No route's permission changed with the data filter (F0.3): every route with a path parameter, called for a missing
 record by a person holding nothing, each permission alone, and sales.read with each other one, answers the status it
 answered at 21a8c28c (before the filter) — recorded in tests/fixtures/route_permissions.json.
+Re-recorded 2026-12-23 (the menu roles: sales.operations.read added as a column); the only answers that changed are the
+gates moved on purpose — runs, log, audit logs, entity changes and partner locations to sales.operations.read, payments
+and settlements to sales.settle.
 
 A write whose body is refused first (422) says nothing about its permission: such routes are listed in the file as
 they answered; their permission is the service's own, unchanged by this work (the diff shows it)."""
@@ -16,7 +19,7 @@ from tests.test_orders import env  # noqa: F401 — a fixture
 from tests.test_orders_api import GRANTS, api  # noqa: F401 — api is a fixture
 
 KEYS = ["sales.read", "sales.order.operate", "sales.invoice.manage", "sales.transfer.manage", "sales.inventory.adjust",
-        "sales.file.retry", "sales.config", "sales.customer.read", "sales.settle"]
+        "sales.file.retry", "sales.config", "sales.customer.read", "sales.settle", "sales.operations.read"]
 WHO = {"nothing": set(), **{k: {k} for k in KEYS}, **{f"sales.read+{k}": {"sales.read", k} for k in KEYS[1:]}}
 GONE = 99_999
 FIXTURE = Path(__file__).parent / "fixtures" / "route_permissions.json"

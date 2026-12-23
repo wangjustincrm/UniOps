@@ -418,11 +418,12 @@ async def test_a_stored_shopify_page_s_bytes_are_for_the_customers_key_its_row_f
     assert "files/WITHHELD.txt" not in theirs and any(EMAIL.encode() in b for b in theirs.values())
 
 
-async def test_an_action_s_parameters_keep_the_body_with_its_sensitive_paths_masked_stored_and_read(shop):
+async def test_an_action_s_parameters_keep_the_body_with_its_sensitive_paths_masked_stored_and_read(shop, monkeypatch):
     from app.models.records import AuditLog, AuditLogAction
     from app.platform.auditing import NullAuditingStore, use_store
     from app.services.system.audit_logs import SqlAuditingStore
-    CFG = who("cfg")
+    monkeypatch.setitem(GRANTS, "ops", {"sales.read", "sales.operations.read"})  # the Audit log's key (user 2026-12-23)
+    CFG = who("ops")
     use_store(SqlAuditingStore(shop.env.factory.session_factory))
     try:
         r = await shop.post(f"{ORDERS}/manual", json={**MANUAL, "ship_to": {**MANUAL["ship_to"], "phone": PHONE},
@@ -509,7 +510,10 @@ async def test_the_po_pdf_route_masks_the_bill_to_for_sales_read_and_not_for_a_h
     assert "Sentinel Billname" in theirs and "77 Secretive Rd" in theirs
 
 
-async def test_the_payments_customer_is_masked_when_it_is_the_bill_to_s_name_and_kept_when_the_ship_to_s(shop):
+async def test_the_payments_customer_is_masked_when_it_is_the_bill_to_s_name_and_kept_when_the_ship_to_s(shop, monkeypatch):
+    # The Payments list is Finance's (sales.settle, user 2026-12-23): both read it; only one holds the customers' key.
+    monkeypatch.setitem(GRANTS, "reader", {"sales.read", "sales.settle"})
+    monkeypatch.setitem(GRANTS, "holder", {"sales.read", "sales.settle", "sales.customer.read"})
     await _set(shop, "9401", bill_to={"name": "Sentinel Billname", "city": "Ottawa"})
     await _set(shop, "9402", bill_to=None)  # its customer column: the ship-to's name
 

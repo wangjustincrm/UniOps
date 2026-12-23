@@ -13,7 +13,7 @@ from app.services.system.operations import CUSTOMER_READ
 from app.platform.views import Preset
 from app.schemas.payment_list import PaymentRowRead
 
-READ = "sales.read"
+READ = "sales.settle"  # Finance's list (user 2026-12-23): Sales Finance and System Admin; an order's own payments stay on sales.read
 _SUCCESS = {"field": "status", "op": "eq", "value": "success"}
 _NEWEST = [{"field": "processed_at", "desc": True}]
 

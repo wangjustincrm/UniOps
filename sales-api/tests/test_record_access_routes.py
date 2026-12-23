@@ -15,7 +15,7 @@ from tests.test_orders_api import GRANTS, api  # noqa: F401 — api is a fixture
 
 GONE = 99_999
 ALL = {"sales.read", "sales.order.operate", "sales.invoice.manage", "sales.transfer.manage", "sales.inventory.adjust",
-       "sales.file.retry", "sales.config"}
+       "sales.file.retry", "sales.config", "sales.operations.read"}
 
 # Path → the record type it reads (for /attachments: per entity_type word).
 READS = {

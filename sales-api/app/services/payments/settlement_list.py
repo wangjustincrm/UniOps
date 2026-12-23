@@ -14,7 +14,7 @@ from app.platform.services import ReadOnlyService
 from app.platform.views import Preset
 from app.schemas.settlement_list import SettlementDetail, SettlementRowRead
 
-READ = "sales.read"
+READ = "sales.settle"  # Finance's list (user 2026-12-23): Sales Finance and System Admin; equal to the record type's read (models/gateways.py)
 _NEWEST = [{"field": "settled_at", "desc": True}]
 
 

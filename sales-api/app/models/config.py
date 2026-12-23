@@ -124,7 +124,7 @@ class ItemPartnerCode(Record, Audited, Versioned, Base, record_type="sales.item_
 
 
 class DcRouting(Record, Audited, Versioned, Deactivatable, Base, record_type="sales.dc_routing", label="Partner location",
-                read="sales.read", write="sales.config", parent="sales.partner", parent_key="partner_code"):
+                read="sales.operations.read", write="sales.config", parent="sales.partner", parent_key="partner_code"):  # the technical pages' (user 2026-12-23)
     """A partner's place, by the code its 850 names it with (the N104 of a ship-to or a bill-to, often a GLN): the DC it
     routes to (FR-OB-03), its address, or both. The address (user 2026-12-10, sales38): some retailers send the code and
     the name only (Federated Co-op), and the order takes it from here; an address the 850 carries itself always wins

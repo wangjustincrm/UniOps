@@ -19,7 +19,7 @@ from tests.test_orders import env, shopify_order  # noqa: F401 — a fixture
 from tests.test_orders_api import GRANTS, api  # noqa: F401 — api is a fixture
 
 ALL = {"sales.read", "sales.order.operate", "sales.invoice.manage", "sales.transfer.manage", "sales.inventory.adjust",
-       "sales.file.retry", "sales.config", "sales.customer.read", "sales.settle"}
+       "sales.file.retry", "sales.config", "sales.customer.read", "sales.settle", "sales.operations.read"}
 GONE = 99_999
 
 ROW = "row"  # (ROW, record type): the route loads that record by its id through the filtered session

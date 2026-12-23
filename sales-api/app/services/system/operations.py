@@ -44,6 +44,9 @@ from app.services.system.problems import ORDER_FILE_UNREADABLE, UNREADABLE_FILE
 
 READ = "sales.read"
 FILE_RETRY = "sales.file.retry"
+# The technical pages, read only (user 2026-12-23): Runs and log here. The Documents list stays on sales.read: a document's
+# own page reads it (the client's byListField), and every order shows its files — only its menu item and page are gated.
+OPERATIONS_READ = "sales.operations.read"
 
 
 class DocumentRepository(Repository[Document]):
@@ -216,7 +219,7 @@ class RunRepository(Repository[Run]):
 class RunService(ReadOnlyService[Run, RunRead]):
     repo_cls = RunRepository
     read_schema = RunRead
-    read_permission = READ
+    read_permission = OPERATIONS_READ
     resource = Resource(path="/runs", tags=("runs",), export=False)  # job errors: not handed out in bulk until the user decides (2026-11-24)
 
     @requires(FILE_RETRY)
@@ -256,7 +259,7 @@ class LogRepository(Repository[LogEntry]):
 class LogService(ReadOnlyService[LogEntry, LogRead]):
     repo_cls = LogRepository
     read_schema = LogRead
-    read_permission = READ
+    read_permission = OPERATIONS_READ
     resource = Resource(path="/log", tags=("log",), export=False)  # the operations log: read here, never handed out in bulk
 
 
