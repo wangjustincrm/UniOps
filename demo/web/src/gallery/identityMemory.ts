@@ -2,13 +2,13 @@
 // createIdentityClient asks, with the identity service's rules (nobody changes their own roles; a role is granted or
 // revoked only by someone holding all its keys; a key added to a role must be held; a person's direct key is given or
 // taken only by someone holding it; a role's network zone is changed only by someone holding all its keys; a person
-// joins or leaves a unit, and a unit gets or loses a role, only by someone holding every key that gives — R7/R8/R9).
-// Nothing goes over the network.
+// joins or leaves a unit, and a unit gets or loses a role, only by someone holding every key that gives — R7/R8/R9). Nothing goes over the network; what nobody holds (GET /identity/unheld): unheldMemory.ts.
 import { createIdentityClient, type PermissionChanges, type PermissionGroup, type PermissionNode, type RoleRead, type UserRead, type UserRoleGrant } from '@uniops/base-ui'
 import { accessMemory } from './accessMemory'
 import { explain } from './explainMemory'
 import { orgUnitMemory } from './orgUnitMemory'
 import { signInMemory } from './signInMemory'
+import { unheldMemory } from './unheldMemory'  // the Roles screen's bands
 
 const AT = '2026-11-02T15:00:00Z'
 const stamp = { version: 1, created_at: AT, created_by_name: 'SYSTEM', updated_at: null, updated_by_name: null }
@@ -22,13 +22,13 @@ const users: UserRead[] = [
 const roles: RoleRead[] = [
   { id: 1, key: 'user_admin', label: 'User administrator', description: null, system: true, is_default: false, zone: null, active: true, ...stamp },
   { id: 2, key: 'clerk', label: 'Clerk', description: 'Reads and operates the shop', system: false, is_default: true, zone: 'intranet', active: true, ...stamp },
-  { id: 3, key: 'auditor', label: 'Auditor', description: 'Closes the books', system: false, is_default: false, zone: null, active: true, ...stamp },
+  { id: 3, key: 'auditor', label: 'Auditor', description: 'Closes the books', system: false, is_default: false, zone: null, active: true, ...stamp }, { id: 4, key: 'period_reviewer', label: 'Period reviewer', description: 'Reopens a closed period', system: false, is_default: false, zone: null, active: true, ...stamp },
 ]
 const roleKeys = new Map<number, string[]>([
   [1, ['identity.users.read', 'identity.users.roles', 'identity.users.sign_in', 'identity.users.sessions', 'identity.roles.read', 'identity.roles.manage', 'identity.org_units.read',
     'identity.org_units.manage', 'identity.org_units.members', 'shop.read', 'shop.operate']],
   [2, ['shop.read', 'shop.operate']],
-  [3, ['books.close']],
+  [3, ['books.close']], [4, ['books.reopen']],  // 4: unheldMemory.ts
 ])
 const grants: (UserRoleGrant & { user: number })[] = [
   { id: 1, user: 1, role_id: 1, role_key: 'user_admin', role_label: 'User administrator', role_active: true, granted_at: AT, granted_by_name: 'SYSTEM', revoked_at: null, revoked_by_name: null },
@@ -52,7 +52,7 @@ const TREE: (Omit<PermissionGroup, 'permissions'> & { permissions: Node[] })[] =
     { key: 'shop.read', label: 'View the shop', parent: null, zones: null, requires_feature: null, children: [
       { key: 'shop.operate', label: 'Operate the shop', parent: 'shop.read', zones: null, requires_feature: null, children: [] }] },
   ] },
-  { name: 'books', label: 'Books', permissions: [{ key: 'books.close', label: 'Close the books', parent: null, zones: ['intranet'], requires_feature: null, children: [] }] },
+  { name: 'books', label: 'Books', permissions: [{ key: 'books.close', label: 'Close the books', parent: null, zones: ['intranet'], requires_feature: null, children: [] }, { key: 'books.reopen', label: 'Reopen a closed period', parent: null, zones: null, requires_feature: null, children: [] }] },
 ]
 const META = { version: 1, searchable: true, default_sort: [], fields: [], views: [{ key: 'all', name: 'All', state: { version: 1 } }] }
 
@@ -67,8 +67,7 @@ class Refused extends Error {
 const ou = orgUnitMemory({ AT, users, roles, roleKeys, refused: (c, m, d) => new Refused(c, m, d), notHeld: (k) => notHeld(k), notHere: () => notHere() })
 const { units, unitsOf, unitRoles, treeGet, orgUnitPost, orgUnitPut, unitMembers, rolesOfUnit, userUnits } = ou
 const direct = new Map<number, string[]>([[2, ['shop.read']]])  // Dana: shop.read given directly, beside her role
-const held = () => new Set([...grants.filter((g) => g.user === 1 && !g.revoked_at).flatMap((g) => roleKeys.get(g.role_id) ?? []),
-  ...(direct.get(1) ?? []), ...unitsOf(1).flatMap((u) => unitRoles(u.id).flatMap((r) => roleKeys.get(r.role_id) ?? []))])
+const { held, unheld } = unheldMemory({ you: 1, users, roles, roleKeys, grants, direct, unitsOf, unitRoles, tree: TREE, label: (k) => label(k) })
 const withHeld = (ns: Node[]): PermissionNode[] => ns.map((n) => ({ ...n, held: held().has(n.key), children: withHeld(n.children) }))
 const label = (key: string) => {
   const find = (ns: Node[]): Node | undefined => ns.flatMap((n) => [n, ...n.children]).find((n) => n.key === key)
@@ -123,7 +122,7 @@ function get(path: string): unknown {
   if (unitSub) return unitSub[2] === 'members' ? unitMembers(Number(unitSub[1])) : rolesOfUnit(Number(unitSub[1]))
   const m = p.match(/^\/identity\/(users|roles)(?:\/(\w+))?(?:\/([\w-]+))?$/)
   if (p === '/me') return { user_id: ME, name: 'You (gallery)', permissions: [...held()] }
-  if (p === '/identity/network' || p === '/identity/unheld') return p.endsWith('network') ? { zones: ZONES } : { keys: [], roles: [] }
+  if (p === '/identity/network' || p === '/identity/unheld') return p.endsWith('network') ? { zones: ZONES } : unheld()
   if (p === '/identity/permissions') return TREE.map((g) => ({ ...g, permissions: withHeld(g.permissions) }))
   const sign = signIn.get(p)
   if (sign !== undefined) return sign

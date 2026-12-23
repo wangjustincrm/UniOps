@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, expect, it } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { AuditLogPage, PermissionProvider, ToastProvider, UserSignInTab } from '@uniops/base-ui'
+import { AuditLogPage, PermissionProvider, ToastProvider, UnheldNotice, UserSignInTab } from '@uniops/base-ui'
 import { frame } from './sections/frame'
 import { live } from './sections/live'
 import { galleryIdentity } from './identityMemory'
@@ -73,4 +73,15 @@ it('the Security tab lists the events, and an event opens its sheet with every d
   const sheet = await screen.findByRole('dialog')
   expect(within(sheet).getByText('Target name')).toBeInTheDocument()
   expect(within(sheet).getByText('Replacement account after the lost phone')).toBeInTheDocument()
+})
+
+it("the Roles bands: the gallery's memory works out what nobody holds, and only a role manager sees it", async () => {
+  const box = await show(<PermissionProvider can={() => true}><UnheldNotice client={galleryIdentity} /></PermissionProvider>)
+  await waitFor(() => expect(box.querySelector('[data-key="books.reopen"]')?.textContent).toContain('Reopen a closed period'))
+  expect(box.querySelector('[data-role="period_reviewer"]')?.textContent).toContain('Period reviewer')
+  expect(box.querySelectorAll('[data-key], [data-role]').length).toBe(2)  // every other key and role has a holder
+  await act(async () => root!.unmount()); root = null; document.body.innerHTML = ''
+  const none = await show(<PermissionProvider can={(k) => k !== 'identity.roles.manage'}><UnheldNotice client={galleryIdentity} /></PermissionProvider>)
+  await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+  expect(none.textContent).toBe('')  // deny: without identity.roles.manage, nothing
 })

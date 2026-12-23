@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Cluster, ExplainDialog, ImpersonationBanner, OrgUnitsPage, PermissionProvider, RolesPage, SignInProviderPage, Stack, Text, UserSignInTab, UsersPage, ViewsProvider, type IdentityClient, type ProviderRead } from '@uniops/base-ui'
+import { Button, Cluster, ExplainDialog, ImpersonationBanner, OrgUnitsPage, PermissionProvider, RolesPage, SignInProviderPage, Stack, Text, UnheldNotice, UserSignInTab, UsersPage, ViewsProvider, type IdentityClient, type ProviderRead } from '@uniops/base-ui'
 import type { GallerySection } from '../types'
 import { Sample } from '../Sample'
 import { galleryIdentity } from '../identityMemory'
@@ -20,7 +20,7 @@ export const identity: GallerySection = {
     + "Advanced: all keys) or a person's Permissions (keys from roles are locked). "
     + "Organization units: North gives Clerk to everyone below it (Dana, in Toronto); try East (your own unit, refused) "
     + 'or giving a unit the Auditor role (a key you do not hold).',
-  shows: ['UsersPage', 'UserSignInTab', 'RolesPage', 'OrgUnitsPage', 'ImpersonationBanner', 'ExplainDialog', 'SignInProviderPage'],
+  shows: ['UsersPage', 'UserSignInTab', 'RolesPage', 'OrgUnitsPage', 'ImpersonationBanner', 'ExplainDialog', 'SignInProviderPage', 'UnheldNotice'],
   Demo: () => (
     <PermissionProvider can={(k) => GRANTED.has(k)}>
       <ViewsProvider client={memoryViews}>
@@ -34,6 +34,10 @@ export const identity: GallerySection = {
           </Sample>
           <Sample name="RolesPage" use="Roles: Properties, Access (the matrix with zone and Default, one Save with a reason); Retire, never delete">
             <RolesPage client={galleryIdentity} />
+          </Sample>
+          <Sample name="UnheldNotice" use={'Above Roles, for whoever manages roles: what a release added that nobody has been given yet (here "Reopen a '
+            + 'closed period" and the Period reviewer role). Worked out from the code and the grants, never stored; nothing to say, nothing shown'}>
+            <UnheldNotice client={galleryIdentity} />
           </Sample>
           <Sample name="ImpersonationBanner" use="While a Login-as session lasts: AppShell's banner, above every screen; it cannot be dismissed">
             <BannerSample />
