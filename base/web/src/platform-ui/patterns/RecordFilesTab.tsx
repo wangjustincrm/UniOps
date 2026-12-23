@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Download, Eye, Paperclip } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { saveFile } from '../lib/files'
 import { Callout } from '../primitives/Callout'
 import { FilePicker } from '../primitives/FilePicker'
@@ -8,6 +8,7 @@ import { formatDateTime } from '../primitives/format'
 import { EmptyState, ErrorLine } from '../primitives/States'
 import { Muted, Text } from '../primitives/Text'
 import { Button, Input } from '../primitives/shell'
+import { useElementWidth } from '../primitives/useResponsive'
 import { errorText } from '../resource/businessError'
 import { precheck, recordFileKind, sizeWords, type RecordFileRow, type RecordFilesCapability,
   type RecordFilesClient } from '../resource/recordFiles'
@@ -16,6 +17,10 @@ import { FileViewer, type FileSource } from './FileViewer'
 import { QueryState } from './QueryState'
 import { Section } from './Section'
 import { useLookup } from './useRecord'
+
+/** Below this width (a phone, the md sheet) the files are a list, one file to a block: five columns and four buttons
+ *  do not fit, and squeezed they ran the headers together and broke names inside a word. */
+export const FILES_LIST_BELOW = 600
 
 export const recordFilesKey = (client: Pick<RecordFilesClient, 'basePath'>, id: number) =>
   ['platform-record-files', client.basePath, id] as const
@@ -44,6 +49,9 @@ export function RecordFilesTab({ client, id, capability, change }: {
   const accept = capability.types.flatMap((t) => t.extensions.map((e) => `.${e}`)).join(',')
   const readAgain = () => qc.invalidateQueries({ queryKey: ['platform-record-files', client.basePath, id] })
   const readHistory = () => qc.invalidateQueries({ queryKey: ['platform-audit'] })  // the record's History lists files too
+  const box = useRef<HTMLDivElement>(null)
+  const width = useElementWidth(box)
+  const narrow = !!width && width < FILES_LIST_BELOW  // not measured (no layout): the table
 
   const attach = async (file: File) => {
     setRefused(null)
@@ -67,6 +75,26 @@ export function RecordFilesTab({ client, id, capability, change }: {
     try { saveFile(await client.content(id, f)) } catch (e) { setRefused(`${f.name}: ${errorText(e)}`) }
   }
 
+  const actions = (f: RecordFileRow) => (<>
+    {capability.download && recordFileKind(f.media_type) !== 'other' && (
+      <Button size="sm" variant="ghost" onClick={() => setViewing(view(f))} aria-label={`View ${f.name}`}>
+        <Eye className="h-4 w-4" aria-hidden />
+      </Button>
+    )}
+    {capability.download && (
+      <Button size="sm" variant="ghost" onClick={() => { void download(f) }} aria-label={`Download ${f.name}`}>
+        <Download className="h-4 w-4" aria-hidden />
+      </Button>
+    )}
+    {canChange && (
+      <FilePicker label={`New file for ${f.name}`} accept={accept} onFile={(file) => {
+        const early = precheck(file, capability)
+        if (early) setRefused(early); else setReplacing({ old: f, file })
+      }}>Replace…</FilePicker>
+    )}
+    {canChange && <Button size="sm" variant="ghost" onClick={() => setRemoving(f)}>Remove…</Button>}
+  </>)
+
   return (
     <Section title="Files" plain className="text-sm">
       {!capability.download && (
@@ -88,45 +116,40 @@ export function RecordFilesTab({ client, id, capability, change }: {
         </div>
       )}
       <ErrorLine message={refused} />
+      <div ref={box}>
       {!q.data ? <QueryState q={q} skeleton="h-16">{() => null}</QueryState> : !q.data.length ? (
         <EmptyState title="No files" className="py-4" />
+      ) : narrow ? (
+        <ul className="divide-y divide-neutral-100 border-t border-neutral-100" aria-label="Files">
+          {q.data.map((f) => (
+            <li key={f.id} className="flex flex-col gap-0.5 py-2" data-file={f.id}>
+              <Text weight="medium" wrap="words">{f.name}</Text>
+              {f.note && <Text tone="soft" wrap="words">{f.note}</Text>}
+              <Muted as="p">{sizeWords(f.size)} · {formatDateTime(f.created_at)} · {f.created_by_name}</Muted>
+              <div className="-ml-2 flex flex-wrap items-center gap-1">{actions(f)}</div>
+            </li>
+          ))}
+        </ul>
       ) : (
         <table className="w-full text-left text-sm">
           <thead className="text-xs text-neutral-500">
-            <tr><th className="py-1 font-medium">Name</th><th className="font-medium">Note</th><th className="font-medium">Size</th>
-              <th className="font-medium">Added</th><th className="sr-only">Actions</th></tr>
+            <tr><th className="py-1 pr-2 font-medium">Name</th><th className="pr-2 font-medium">Note</th><th className="pr-2 font-medium">Size</th>
+              <th className="pr-2 font-medium">Added</th><th className="sr-only">Actions</th></tr>
           </thead>
           <tbody>
             {q.data.map((f) => (
               <tr key={f.id} className="border-t border-neutral-100 align-top">
-                <td className="py-1.5 pr-2"><Text wrap="break">{f.name}</Text></td>
-                <td className="pr-2"><Text tone="soft" wrap="break">{f.note ?? '—'}</Text></td>
+                <td className="py-1.5 pr-2"><Text wrap="words">{f.name}</Text></td>
+                <td className="pr-2"><Text tone="soft" wrap="words">{f.note ?? '—'}</Text></td>
                 <td className="whitespace-nowrap pr-2">{sizeWords(f.size)}</td>
                 <td className="pr-2"><Text tone="soft">{formatDateTime(f.created_at)} · {f.created_by_name}</Text></td>
-                <td className="whitespace-nowrap text-right">
-                  {capability.download && recordFileKind(f.media_type) !== 'other' && (
-                    <Button size="sm" variant="ghost" onClick={() => setViewing(view(f))} aria-label={`View ${f.name}`}>
-                      <Eye className="h-4 w-4" aria-hidden />
-                    </Button>
-                  )}
-                  {capability.download && (
-                    <Button size="sm" variant="ghost" onClick={() => { void download(f) }} aria-label={`Download ${f.name}`}>
-                      <Download className="h-4 w-4" aria-hidden />
-                    </Button>
-                  )}
-                  {canChange && (
-                    <FilePicker label={`New file for ${f.name}`} accept={accept} onFile={(file) => {
-                      const early = precheck(file, capability)
-                      if (early) setRefused(early); else setReplacing({ old: f, file })
-                    }}>Replace…</FilePicker>
-                  )}
-                  {canChange && <Button size="sm" variant="ghost" onClick={() => setRemoving(f)}>Remove…</Button>}
-                </td>
+                <td className="whitespace-nowrap text-right">{actions(f)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
+      </div>
       <FileViewer source={viewing} onClose={() => setViewing(null)} />
       <ConfirmAction open={removing !== null} onOpenChange={(o) => { if (!o) setRemoving(null) }}
         title={`Remove ${removing?.name ?? 'the file'}?`} confirmLabel="Remove" destructive

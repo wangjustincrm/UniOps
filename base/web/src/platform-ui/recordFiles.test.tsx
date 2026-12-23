@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, createRecordFilesClient, precheckRecordFile, recordFileKind, RecordFilesTab, sizeWords,
@@ -101,6 +101,41 @@ describe('RecordFilesTab', () => {
     const img = await screen.findByAltText('photo.png')
     expect(img.getAttribute('src')).toMatch(/^blob:/)
     expect(created.at(-1)?.type).toBe('image/png')
+  })
+
+  const boxWidth = (px: number) => vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+    { width: px, height: 600, top: 0, left: 0, right: px, bottom: 600, x: 0, y: 0, toJSON: () => ({}) } as DOMRect)
+  const named = () => ({ ...row(1, 'visit-notes.txt', 'text/plain'), note: 'From the site visit' })
+
+  it('at 390 px (a phone, the md sheet) a file is a block: its name whole, its note, size and who, then its buttons', async () => {
+    boxWidth(390)
+    const { container } = show(memory([named()]))
+    const list = await screen.findByRole('list', { name: 'Files' })
+    expect(container.querySelector('table')).toBeNull()
+    const name = within(list).getByText('visit-notes.txt')
+    expect(name.className).toContain('break-words')
+    expect(name.className).not.toContain('break-all')            // was "visit-no tes.txt": broken inside the word
+    expect(within(list).getByText('From the site visit')).toBeInTheDocument()
+    expect(within(list).getByText(/^12 bytes · .* · Cam Contacts$/)).toBeInTheDocument()
+    for (const b of ['View visit-notes.txt', 'Download visit-notes.txt', 'Remove…']) expect(within(list).getByRole('button', { name: b })).toBeInTheDocument()
+    expect(within(list).getByText('Replace…')).toBeInTheDocument()
+    expect(screen.queryByRole('columnheader')).toBeNull()         // no headers to run together ("NoteSize")
+  })
+
+  it('wide enough (or not measured) it stays the table, its headers apart and names broken only between words', async () => {
+    for (const px of [900, null]) {
+      vi.restoreAllMocks()
+      if (px) boxWidth(px)
+      const { unmount } = show(memory([named()]))
+      expect(await screen.findByRole('table')).toBeInTheDocument()
+      expect(screen.queryByRole('list', { name: 'Files' })).toBeNull()
+      const heads = screen.getAllByRole('columnheader')
+      expect(heads.map((h) => h.textContent)).toEqual(['Name', 'Note', 'Size', 'Added', 'Actions'])
+      for (const h of heads.slice(0, 4)) expect(h.className).toContain('pr-2')
+      expect(screen.getByText('visit-notes.txt').className).not.toContain('break-all')
+      expect(screen.getByRole('button', { name: 'Download visit-notes.txt' })).toBeInTheDocument()
+      unmount()
+    }
   })
 
   it('offers no View for a file the browser would not draw safely, only Download', async () => {
