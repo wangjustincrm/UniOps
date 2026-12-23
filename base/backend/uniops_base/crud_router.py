@@ -163,9 +163,9 @@ def _file_route(r: APIRouter, service_cls: type[ReadOnlyService], f: RecordFile,
         async def list_file(u: UoW, spec: Spec) -> Response:
             return answer(await getattr(service_cls(u), f.method)(spec))
     else:
-        @r.get(f"/{{id}}/{f.path}")
         async def record_file(u: UoW, id: int) -> Response:
             return answer(await getattr(service_cls(u), f.method)(id))
+        r.get(f"/{{id}}/{f.path}")(audited(record_file) if f.audited else record_file)
 
 
 def _import_route(r: APIRouter, service_cls: type[CrudService], UoW: Any) -> None:

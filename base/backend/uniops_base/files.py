@@ -31,4 +31,6 @@ async def read_upload(file: Any, limit: int) -> bytes:
 
 class FileResult(Response):
     def __init__(self, content: bytes, name: str, *, media_type: str, inline: bool = False) -> None:
-        super().__init__(content, media_type=media_type, headers={"Content-Disposition": content_disposition(name, inline=inline)})
+        # nosniff: the browser keeps to the type given, never guesses one from the bytes (an HTML file sent as data)
+        super().__init__(content, media_type=media_type, headers={"Content-Disposition": content_disposition(name, inline=inline),
+                                                                  "X-Content-Type-Options": "nosniff"})

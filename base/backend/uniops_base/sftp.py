@@ -108,7 +108,8 @@ class SftpGateway(Protocol):
     # `conn` is whatever connection record the business code keeps (host,
     # credentials, its Read / Write ticks); the gateway only reads what it needs.
     async def list(self, conn: Any, folder: str) -> list[RemoteFile]: ...
-    async def get(self, conn: Any, path: str) -> bytes: ...
+    # `limit`: read at most limit + 1 bytes (a caller that caps a file's size learns it is over without the rest)
+    async def get(self, conn: Any, path: str, limit: int | None = None) -> bytes: ...
     async def put(self, conn: Any, folder: str, name: str, data: bytes) -> None: ...
     async def move(self, conn: Any, src: str, dst: str) -> None: ...
     async def delete(self, conn: Any, path: str) -> None: ...
@@ -234,11 +235,12 @@ class FakeSftp:
         self._call("check", tuple(folders))
         return [FolderCheck(f, True, files=len([p for p in self.files if p.startswith(f.rstrip("/") + "/")])) for f in folders]
 
-    async def get(self, conn: Any, path: str) -> bytes:
+    async def get(self, conn: Any, path: str, limit: int | None = None) -> bytes:
         self._call("get", path)
         if path not in self.files:
             raise FileNotFoundError(path)
-        return self.files[path]
+        data = self.files[path]
+        return data if limit is None else data[:limit + 1]
 
     async def put(self, conn: Any, folder: str, name: str, data: bytes) -> None:
         self._call("put", folder, name, len(data))
@@ -312,9 +314,9 @@ class AsyncsshSftp:
                 ))
             return sorted(out, key=lambda f: (f.modified_at or datetime.min.replace(tzinfo=timezone.utc), f.name))
 
-    async def get(self, conn: Any, path: str) -> bytes:
+    async def get(self, conn: Any, path: str, limit: int | None = None) -> bytes:
         async with self._client(conn) as sftp, sftp.open(path, "rb") as f:
-            return await f.read()
+            return await f.read(-1 if limit is None else limit + 1)
 
     async def put(self, conn: Any, folder: str, name: str, data: bytes) -> None:
         async with self._client(conn) as sftp, sftp.open(posixpath.join(folder, name), "wb") as f:

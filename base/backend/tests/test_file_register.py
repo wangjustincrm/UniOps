@@ -1,0 +1,430 @@
+"""The file register, the run log and the runs (uniops_base/file_register, docs/design/file-register.md §9 slice 1), over
+the in-memory fake. Each refusal has its admission beside it:
+
+- the intake pass: stored, duplicate, not ours, a file the module cannot read (FAILED, a task), already here on the
+  next pass (nothing downloaded), the report balances; a file over the size cap is never downloaded (listed size) or
+  cut at a bounded read (a size that lied); a refused move writes nothing and says "would have written"; a planted
+  secret in the server's error is in no log line, summary or log record;
+- the keys: files.read sees, not the bytes; files.content.read downloads (recorded in the audit log, always an
+  attachment, nosniff, octet-stream, a safe name); files.retry reads again and ignores; runs.read the runs and the log;
+- Ignore needs a reason, kept in one line and cut; Read again; a file belongs to a record once;
+- the run log is append-only; Health counts latched connections, stuck files and lists the last runs in words."""
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+
+import pytest
+import pytest_asyncio
+import sqlalchemy as sa
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select, text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from uniops_base.actors import SYSTEM_ACTOR
+from uniops_base.app import BaseApp
+from uniops_base.append_only import install
+from uniops_base.audit_log import AUDIT_READ, AUDIT_REQUESTS_READ, audit_log_module
+from uniops_base.auditing import NullAuditingStore, use_store
+from uniops_base.auditing.sql_store import SqlAuditingStore
+from uniops_base.clock import FixedClock, use_clock
+from uniops_base.connections import (
+    CONNECTIONS_MANAGE, CONNECTIONS_READ, CONNECTIONS_RUN, PAUSED_KEY, ConnectionMixin, SftpFields, connections_module,
+    sftp_kind,
+)
+from uniops_base.data_rules import DataRules
+from uniops_base.entities import Audited
+from uniops_base.file_register import (
+    FILES_CONTENT_READ, FILES_READ, FILES_RETRY, IN_FILE, PROCESSED, RUNS_READ, Classified, FileLinkMixin,
+    FileRecordMixin, FileRegister, RunLogMixin, files_module, link, unreadable_task_kind,
+)
+from uniops_base.health import HEALTH_READ, health_module
+from uniops_base.identity.models import IdentityBase
+from uniops_base.identity.seed import ensure_role, ensure_user
+from uniops_base.jobs import RunRecordMixin
+from uniops_base.records import Record
+from uniops_base.registry import Registry
+from uniops_base.settings_registry import SettingRecordMixin
+from uniops_base.sftp import FakeSftp, RemoteFile
+from uniops_base.tasks import OPEN, TASK_RULE_FIELDS, TASKS_MANAGE, TASKS_READ, TaskMixin, tasks_module
+from tests import test_data_rules as dr
+from tests.test_audit_log import AlAction, AlChange, AlLog, al_tables  # noqa: F401 — the fixture
+from tests.test_identity import identity_tables  # noqa: F401 — the fixture
+
+P, who = dr.P, dr.who
+SECRET = "s3cr3t-Value-27"
+FAKE_HOST = "fake.sftp.invalid"
+FAKE_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOYyzHbjnpUgsd3f+LSfKEJkQUehyBzwkRpZ0hBihPDh"
+CAP = 64
+OURS = b"code,name\nT1,Thing one\n"
+
+
+class FBase(DeclarativeBase):
+    pass
+
+
+class Fake(FakeSftp):
+    """The fake, able to list a size smaller than the bytes (a server that lies, or a file still growing)."""
+    lie = False
+
+    async def list(self, conn, folder):
+        out = await super().list(conn, folder)
+        return [RemoteFile(path=f.path, name=f.name, size=1, modified_at=f.modified_at) for f in out] if self.lie else out
+
+
+class FR(Record):
+    __record_registry__ = Registry("file register test types")
+
+
+class Conn(FR, ConnectionMixin, SftpFields, FBase, record_type="ft.connection", label="Connection",
+           read=CONNECTIONS_READ, write=CONNECTIONS_MANAGE, title="name"):
+    __tablename__ = "ft_connections"
+
+
+class Run(RunRecordMixin, FBase):
+    __tablename__ = "ft_job_runs"
+
+
+class SettingRow(SettingRecordMixin, Audited, FBase):
+    __tablename__ = "ft_settings"
+
+
+class Task(FR, DataRules, TaskMixin, FBase, record_type="ft.task", label="Task", read=TASKS_READ, write=TASKS_MANAGE,
+           rule_fields=TASK_RULE_FIELDS):
+    __tablename__ = "ft_tasks"
+
+
+class Thing(FR, Audited, FBase, record_type="ft.thing", label="Thing", read=FILES_READ, write=FILES_RETRY, title="name"):
+    __tablename__ = "ft_things"
+    code: Mapped[str] = mapped_column(sa.String(20), unique=True)
+    name: Mapped[str] = mapped_column(sa.String(80))
+
+
+class StoredFile(FR, FileRecordMixin, FBase, record_type="ft.file", label="File", read=FILES_READ, write=FILES_RETRY,
+                 title="remote_name"):
+    __tablename__ = "ft_files"
+
+
+class FileLink(FileLinkMixin, FBase):
+    __tablename__ = "ft_file_links"
+    files_table = "ft_files"
+
+
+class LogEntry(RunLogMixin, FBase):
+    __tablename__ = "ft_run_log"
+    files_table = "ft_files"
+
+
+FIX = {"bad": True}  # Read again: the module's reader fixed meanwhile
+
+
+def classify(data: bytes, name: str) -> Classified:  # noqa: ARG001
+    if data.startswith(b"code,name"):
+        return Classified("CSV")
+    if data.startswith(b"BAD"):
+        return Classified("CSV") if not FIX["bad"] else Classified("CSV", readable=False, problem="its rows have no comma")
+    return Classified("OTHER", ours=False)
+
+
+async def process(uow, f, data: bytes, c: Classified) -> None:  # noqa: ARG001
+    for line in data.decode().splitlines()[1:]:
+        code = line.split(",")[0]
+        thing = (await uow.session.execute(select(Thing).where(Thing.code == code))).scalar_one_or_none()
+        if thing is not None:
+            await link(uow.session, FileLink, f.id, "ft.thing", thing.id)
+    IN_FILE.transition(f, PROCESSED, actor=uow.actor, events=uow.events)
+
+
+def environ() -> dict[str, str]:
+    return {"FT_SFTP_ALLOWED_HOSTS": FAKE_HOST, "FT_SECRET_CONN_PARTNER": SECRET, "FT_FILES_MAX_BYTES": str(CAP)}
+
+
+def build(fake: Fake, env: dict[str, str]) -> BaseApp:
+    holder: dict[str, BaseApp] = {}
+
+    async def current_actor(x_login: str = dr.Header(default="")):
+        async with holder["app"].session_factory() as s:
+            return await dr.identity.principal_by_login(s, x_login)
+
+    register = FileRegister(file_model=StoredFile, link_model=FileLink, log_model=LogEntry, classify=classify,
+                            environ=env, prefix="FT", process=process,
+                            unreadable_kind=unreadable_task_kind(StoredFile, "clerk"))
+    sftp = sftp_kind(gateway=fake, environ=env, prefix="FT", run=register.intake)
+    app = BaseApp(name="ft", database_url=dr.ASYNC_URL, audit_model=AlChange, actor=current_actor,
+                  grants=dr.identity.grants, network=dr.NETWORK, environ={},
+                  modules=[dr.identity.MODULE, tasks_module(task_model=Task),
+                           connections_module(connection_model=Conn, run_model=Run, settings_model=SettingRow,
+                                              kinds=(sftp,), prefix="FT", environ=env, loop_seconds=None),
+                           files_module(register=register, run_model=Run, link_types=(Thing,)),
+                           health_module(run_model=Run, connection_model=Conn, file_model=StoredFile, environ={}),
+                           audit_log_module(log_model=AlLog, action_model=AlAction, change_model=AlChange)])
+    holder["app"] = app
+    return app
+
+
+@pytest_asyncio.fixture
+async def app(identity_tables, clean, al_tables):  # noqa: F811
+    FIX["bad"] = True
+    fake = Fake({"/out/a.csv": OURS, "/out/b.csv": OURS, "/out/c.txt": b"hello", "/out/d.csv": b"BAD rows\nx\n",
+                     "/out/big.csv": b"code,name\n" + b"x" * (CAP + 10)})
+    env = environ()
+    a = build(fake, env)
+    a.fake, a.env = fake, env
+    async with a.engine.begin() as c:
+        await c.run_sync(lambda sc: FBase.metadata.drop_all(sc))
+        await c.run_sync(lambda sc: FBase.metadata.create_all(sc))
+        for t in reversed(IdentityBase.metadata.sorted_tables):
+            await c.execute(t.delete())
+    use_clock(FixedClock(datetime(2026, 12, 15, 17, 0, tzinfo=timezone.utc)))
+    async with a.uow_factory(SYSTEM_ACTOR) as uow:
+        s, d = uow.session, a.permissions
+        await ensure_role(s, d, "viewer", [FILES_READ])
+        await ensure_role(s, d, "clerk", [FILES_READ, FILES_CONTENT_READ, FILES_RETRY, RUNS_READ, TASKS_READ])
+        await ensure_role(s, d, "operator", [RUNS_READ])
+        await ensure_role(s, d, "admin", [HEALTH_READ, AUDIT_READ, AUDIT_REQUESTS_READ])
+        await ensure_user(s, "vic", "Vic Viewer", roles=["viewer"])
+        await ensure_user(s, "cal", "Cal Clerk", roles=["clerk"])
+        await ensure_user(s, "opi", "Opi Operator", roles=["operator"])
+        await ensure_user(s, "ada", "Ada Admin", roles=["admin"])
+        s.add(Thing(code="T1", name="Thing one"))
+        s.add(Conn(name="Partner", kind="SFTP", host=FAKE_HOST, username="demo", secret_name="FT_SECRET_CONN_PARTNER",
+                   host_key=FAKE_KEY, inbound_folder="/out", schedule_paused=False))
+        reg = a.connections.registry
+        await reg.set(s, next(x for x in reg.declared if x.key == PAUSED_KEY), False)
+        await uow.commit()
+    a.connections.registry.invalidate()
+    yield a
+    use_clock(None)
+    use_store(NullAuditingStore())
+    await a.engine.dispose()
+
+
+@pytest_asyncio.fixture
+async def http(app):
+    async with AsyncClient(transport=ASGITransport(app=app.create(), raise_app_exceptions=False),
+                           base_url="http://t") as c:
+        yield c
+
+
+async def run_pass(app) -> Run:
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        cid = (await uow.session.execute(select(Conn.id))).scalar_one()
+    await app.connections.connection(cid).tick(trigger="MANUAL", force=True)
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        return (await uow.session.execute(select(Run).order_by(Run.id.desc()).limit(1))).scalar_one()
+
+
+async def files(app) -> dict[str, StoredFile]:
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        return {f.remote_name: f for f in (await uow.session.execute(select(StoredFile))).scalars()}
+
+
+async def log_lines(app) -> list[str]:
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        return list((await uow.session.execute(select(LogEntry.message).order_by(LogEntry.id))).scalars())
+
+
+async def by_name(app, name: str) -> int:
+    return (await files(app))[name].id
+
+
+def gets(fake: FakeSftp) -> list[str]:
+    return [a[0] for m, a in fake.calls if m == "get"]
+
+
+# ── the pass ─────────────────────────────────────────────────────────────────
+
+async def test_a_pass_stores_each_outcome_once_and_balances(app):
+    run = await run_pass(app)
+    got = await files(app)
+    assert {n: (f.status, f.has_content) for n, f in got.items()} == {
+        "a.csv": ("PROCESSED", True), "b.csv": ("DUPLICATE", False), "c.txt": ("SKIPPED", False),
+        "d.csv": ("FAILED", True), "big.csv": ("FAILED", False)}
+    assert "too large" in got["big.csv"].error and got["big.csv"].sha256 is None
+    assert "/out/big.csv" not in gets(app.fake)  # deny: over the cap by its listed size, never downloaded
+    assert "/out/a.csv" in gets(app.fake)        # admit: under the cap, downloaded
+    c = run.summary
+    assert (c["listed"], c["stored"], c["duplicates"], c["not_ours"], c["failed"]) == (5, 2, 1, 1, 1)
+    assert c["listed"] == sum(c[k] for k in ("too_new", "already_here", "not_ours", "stored", "duplicates", "failed"))
+    assert run.status == "PARTIAL" and c["text"].startswith("5 listed: 2 stored")
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        links = (await uow.session.execute(select(FileLink.record_type, FileLink.record_key))).all()
+        open_tasks = (await uow.session.execute(select(Task.kind, Task.record_id).where(Task.state == OPEN))).all()
+    assert links == [("ft.thing", "1")]
+    assert sorted(open_tasks) == sorted([("files.unreadable", str(got["d.csv"].id)), ("files.unreadable", str(got["big.csv"].id))])
+    app.fake.calls.clear()
+    again = await run_pass(app)  # the next pass: every file already here, nothing downloaded
+    assert again.summary["already_here"] == 5 and gets(app.fake) == []
+    assert len(await files(app)) == 5
+
+
+async def test_a_size_that_lied_is_cut_at_the_bounded_read(app):
+    app.fake.files = {"/out/grew.csv": b"code,name\n" + b"y" * 10_000}
+    app.fake.lie = True
+    await run_pass(app)
+    f = (await files(app))["grew.csv"]
+    assert (f.status, f.has_content) == ("FAILED", False) and "too large" in f.error
+    assert gets(app.fake) == ["/out/grew.csv"]  # one bounded read, refused on its length
+
+
+async def test_a_refused_move_writes_nothing_and_says_would_have_written(app):
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        await uow.session.execute(sa.update(Conn.__table__).values(after_read="move", processed_folder="/archive"))
+        await uow.commit()
+    await run_pass(app)
+    assert [m for m, _ in app.fake.calls if m in ("move", "put", "delete")] == []
+    assert any("would have written: move a.csv to /archive" in m for m in await log_lines(app))
+    assert "/out/a.csv" in app.fake.files  # the file stays
+
+
+async def test_a_planted_secret_in_the_servers_error_is_nowhere(app, http, caplog):
+    caplog.set_level(logging.DEBUG)
+    app.fake.fail["get"] = RuntimeError(f"server said: {SECRET}")
+    run = await run_pass(app)
+    lines = await log_lines(app)
+    assert run.summary["failed"] == 5 and run.summary["not_ours"] == 0  # four downloads failed, big.csv by size
+    assert any("could not be downloaded: The connection failed (RuntimeError)" in m for m in lines)
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        contexts = [str(c) for c in (await uow.session.execute(select(LogEntry.context))).scalars()]
+    for where in (*lines, *contexts, str(run.summary), str(run.error), caplog.text):
+        assert SECRET not in where and "server said" not in where
+    assert set(await files(app)) == {"big.csv"}  # a failed download makes no row: tried again next pass
+
+
+# ── keys, the original ───────────────────────────────────────────────────────
+
+async def test_each_key_does_what_it_says_and_no_more(app, http):
+    await run_pass(app)
+    fid = await by_name(app, "a.csv")
+    for login in ("vic", "cal"):
+        assert (await http.get(f"{P}/files/{fid}", headers=who(login))).status_code == 200
+    for login in ("opi", "ada"):
+        assert (await http.get(f"{P}/files/{fid}", headers=who(login))).status_code == 403
+    assert (await http.get(f"{P}/runs", headers=who("vic"))).status_code == 403
+    assert (await http.get(f"{P}/run-log", headers=who("vic"))).status_code == 403
+    for login in ("opi", "cal"):
+        assert (await http.get(f"{P}/runs", headers=who(login))).status_code == 200
+        assert (await http.get(f"{P}/run-log", headers=who(login))).status_code == 200
+    bad = await by_name(app, "d.csv")
+    r = await http.post(f"{P}/files/actions/ignore", json={"ids": {str(bad): None}, "reason": "a test file"},
+                        headers=who("vic"))
+    assert r.status_code == 403  # deny: reading is not retrying
+    body = (await http.get(f"{P}/files/{fid}", headers=who("vic"))).json()
+    assert [(x["type"], x["title"], x["open"]) for x in body["links"]] == [("ft.thing", "Thing one", True)]
+    assert "content" not in body
+
+
+async def test_the_original_needs_its_key_and_each_download_is_recorded(app, http):
+    use_store(SqlAuditingStore(app.session_factory, AlLog, AlAction))
+    await run_pass(app)
+    fid = await by_name(app, "a.csv")
+    r = await http.get(f"{P}/files/{fid}/original", headers=who("vic"))
+    assert r.status_code == 403 and OURS not in r.content  # deny: no bytes
+    r = await http.get(f"{P}/files/{fid}/original", headers=who("cal"))
+    assert r.status_code == 200 and r.content == OURS  # admit
+    assert r.headers["content-type"] == "application/octet-stream"
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["content-disposition"] == 'attachment; filename="a.csv"'  # a normal name comes through readable
+    async with app.session_factory() as s:
+        rows = (await s.execute(select(AlLog.user_name, AlLog.url, AlLog.http_status, AlAction.method_name)
+                                .join(AlAction, AlAction.audit_log_id == AlLog.id)
+                                .where(AlAction.method_name == "original"))).all()
+    assert rows == [("Cal Clerk", f"{P}/files/{fid}/original", 200, "original")]  # who, which file, when (its row)
+
+
+async def test_a_hostile_name_gives_a_safe_attachment(app, http):
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        f = StoredFile(direction="IN", origin="CONNECTION", connection_id=None, kind="OTHER", status="PENDING",
+                       remote_name='a"b\r\nSet-Cookie: x=1\r\n../../evil.html', size=5, sha256="0" * 64,
+                       content=b"<script>", has_content=True)
+        uow.session.add(f)
+        await uow.session.flush()
+        fid = f.id
+        await uow.commit()
+    r = await http.get(f"{P}/files/{fid}/original", headers=who("cal"))
+    assert r.status_code == 200
+    cd = r.headers["content-disposition"]
+    assert cd.startswith("attachment; ") and "inline" not in cd
+    assert "\r" not in cd and "\n" not in cd and "/" not in cd.split("filename*=")[0] and '"b' not in cd
+    assert "set-cookie" not in {k.lower() for k in r.headers}
+    assert r.headers["content-type"] == "application/octet-stream"  # never text/html from the ".html"
+    assert r.headers["x-content-type-options"] == "nosniff"
+
+
+# ── Read again, Ignore ───────────────────────────────────────────────────────
+
+async def test_ignore_needs_a_reason_kept_in_one_line(app, http):
+    await run_pass(app)
+    bad = await by_name(app, "d.csv")
+    r = await http.post(f"{P}/files/actions/ignore", json={"ids": {str(bad): None}}, headers=who("cal"))
+    assert r.status_code == 422 and r.json()["error"]["details"]["field"] == "reason"
+    long = "a test file\r\nfrom the partner\n" + "x" * 400
+    r = await http.post(f"{P}/files/actions/ignore", json={"ids": {str(bad): None}, "reason": long}, headers=who("cal"))
+    assert r.status_code == 200 and r.json()["counts"]["done"] == 1, r.text
+    f = (await files(app))["d.csv"]
+    assert f.status == "SKIPPED" and "\n" not in f.error and "\r" not in f.error
+    assert f.error.startswith("Ignored by Cal Clerk: a test file from the partner x") and len(f.error) < 400
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        audit = (await uow.session.execute(select(AlChange.reason).where(
+            AlChange.entity == "ft_files", AlChange.entity_id == str(bad)))).scalars().all()
+        state = (await uow.session.execute(select(Task.state).where(Task.record_id == str(bad)))).scalar_one()
+    assert len(audit) == 1 and audit[0].startswith("ignored: a test file from the partner") and "\n" not in audit[0]
+    assert state != OPEN  # its task closed
+    r = await http.post(f"{P}/files/actions/ignore", json={"ids": {str(bad): None}, "reason": "again"}, headers=who("cal"))
+    assert r.json()["results"][0]["status"] == "skipped"  # no longer stuck
+
+
+async def test_read_again_reads_the_stored_bytes_and_links_once(app, http):
+    await run_pass(app)
+    bad, good = await by_name(app, "d.csv"), await by_name(app, "a.csv")
+    r = await http.post(f"{P}/files/actions/read_again", json={"ids": {str(bad): None}}, headers=who("cal"))
+    assert r.json()["results"][0]["problem"].startswith("It still cannot be read")  # still unreadable: said
+    assert (await files(app))["d.csv"].status == "FAILED"
+    FIX["bad"] = False
+    calls = len(app.fake.calls)
+    r = await http.post(f"{P}/files/actions/read_again", json={"ids": {str(bad): None}}, headers=who("cal"))
+    assert r.json()["results"][0]["status"] == "done"
+    assert (await files(app))["d.csv"].status == "PROCESSED" and len(app.fake.calls) == calls  # nothing downloaded
+    r = await http.post(f"{P}/files/actions/read_again", json={"ids": {str(good): None}}, headers=who("cal"))
+    assert r.json()["results"][0]["status"] == "skipped"  # a processed file is not read again
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        assert await link(uow.session, FileLink, good, "ft.thing", 1) is False  # already linked: once
+        n = (await uow.session.execute(select(sa.func.count()).select_from(FileLink))).scalar_one()
+    assert n == 1
+
+
+# ── the run log, Health ──────────────────────────────────────────────────────
+
+async def test_the_run_log_is_append_only(app):
+    await run_pass(app)
+    async with app.engine.begin() as c:
+        await install(c, "ft_runlog", ["ft_run_log"], "al_audit_logs")
+    with pytest.raises(DBAPIError):
+        async with app.engine.begin() as c:
+            await c.execute(text("UPDATE ft_run_log SET message = 'changed'"))
+    with pytest.raises(DBAPIError):
+        async with app.engine.begin() as c:
+            await c.execute(text("DELETE FROM ft_run_log"))
+    async with app.engine.begin() as c:  # admit: a new line is still written
+        await c.execute(text("INSERT INTO ft_run_log (level, step, message) VALUES ('INFO', 'x', 'a line')"))
+        await c.execute(text("DROP FUNCTION IF EXISTS ft_runlog_refuse_change() CASCADE"))
+        await c.execute(text("DROP FUNCTION IF EXISTS ft_runlog_break_glass(text, text)"))
+
+
+async def test_health_counts_connections_files_and_lists_the_last_runs(app, http):
+    r = (await http.get(f"{P}/system/health", headers=who("ada"))).json()
+    checks = {c["key"]: c for c in r["checks"]}
+    assert checks["connections"]["result"] == "PASSED" and checks["files"]["result"] == "PASSED"
+    await run_pass(app)
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        await uow.session.execute(sa.update(Conn.__table__).values(auth_failed_at=datetime(2026, 12, 15, tzinfo=timezone.utc)))
+        await uow.commit()
+    r = (await http.get(f"{P}/system/health", headers=who("ada"))).json()
+    checks = {c["key"]: c for c in r["checks"]}
+    assert (checks["connections"]["result"], checks["connections"]["count"]) == ("WARNING", 1)
+    assert "1 login refused" in checks["connections"]["detail"]
+    assert (checks["files"]["result"], checks["files"]["count"]) == ("WARNING", 2)
+    assert "2 received not read" in checks["files"]["detail"]
+    assert [(x["job"], x["status"]) for x in r["last_runs"]] == [("connection", "PARTIAL")]
+    assert (await http.get(f"{P}/system/health", headers=who("cal"))).status_code == 403

@@ -14,7 +14,12 @@ jobs): that one never counts toward the result. The worst check decides.
 - **Outgoing sends** (an `OutboxRecordMixin` model, when the app gives one): failed, or waiting longer than
   `backlog_minutes`: a WARNING; refused by the write guard is said.
 - **Scheduled jobs** (a `RunRecordMixin` model, when the app gives one): a job RUNNING twice at once or with no
-  heartbeat for `stale_minutes` is FAILED; a job whose last run failed is a WARNING.
+  heartbeat for `stale_minutes` is FAILED; a job whose last run failed is a WARNING. Beside the checks, the five
+  latest runs (`last_runs`: the error's words, as the run keeps them).
+- **Connections** (a `ConnectionMixin` model, when the app gives one; gap 11): a login refused (latched) or an active
+  connection overdue (automatic runs on) is a WARNING; every automatic run paused is said, not counted.
+- **Files** (a `FileRecordMixin` model, when the app gives one): a received file FAILED, or PENDING for longer than
+  `pending_minutes`, or a sent file FAILED or SUPPRESSED, is a WARNING.
 
 Beside the checks, what the server runs with: the features and the switches as on/off, the NAMES of the secret
 variables that are set (security_log.secrets_set), and each logger's level now. Never a value of the environment, never
@@ -83,6 +88,17 @@ class LoggerRead(BaseModel):
     level: str
 
 
+class LastRunRead(BaseModel):
+    id: int
+    job: str
+    scope: str | None = None
+    trigger: str
+    status: str
+    started_at: datetime
+    finished_at: datetime | None = None
+    error: str | None = None
+
+
 class HealthRead(BaseModel):
     result: str
     checked_at: datetime
@@ -93,6 +109,15 @@ class HealthRead(BaseModel):
     secrets_set: list[str]
     tasks: list[TaskRead]
     log_levels: list[LoggerRead]
+    last_runs: list[LastRunRead] = []
+
+
+def run_words(error: str | None) -> str | None:
+    """A run's error as Health shows it: a connection's words (RunFailed), else the exception's TYPE only."""
+    if not error:
+        return error
+    head, sep, rest = error.partition(": ")
+    return rest if head == "RunFailed" and sep else head
 
 
 def _on(v: Any) -> str:
@@ -146,8 +171,11 @@ def unapplied(rule: Any, rt: Any) -> bool:
 class Health:
     def __init__(self, uow: Any, app: Any, *, outbox_model: type | None, run_model: type | None, data_rules: bool,
                  backlog_minutes: int, stale_minutes: int, expired_days: int,
-                 environ: Mapping[str, str] | None = None) -> None:
+                 environ: Mapping[str, str] | None = None, connection_model: type | None = None,
+                 file_model: type | None = None, pending_minutes: int = 60) -> None:
         self.uow, self.s, self.app = uow, uow.session, app
+        self.connection_model, self.file_model, self.pending_minutes = connection_model, file_model, pending_minutes
+        self.last_runs: list[LastRunRead] = []
         self.outbox_model, self.run_model, self.data_rules = outbox_model, run_model, data_rules
         self.backlog_minutes, self.stale_minutes, self.expired_days = backlog_minutes, stale_minutes, expired_days
         self.environ = environ
@@ -255,6 +283,47 @@ class Health:
                      f"last run failed: {', '.join(r.job for r in bad)}; {since}", count=len(bad))
         else:
             self.add("jobs", "Scheduled jobs", PASSED, f"{len(last)} jobs, none failing; {since}", count=0)
+        latest = (await self.s.execute(select(m).order_by(m.started_at.desc(), m.id.desc()).limit(5))).scalars()
+        self.last_runs = [LastRunRead.model_validate(r, from_attributes=True) for r in latest]
+        for r in self.last_runs:
+            r.error = run_words(r.error)
+
+    async def connections(self, now: datetime) -> None:
+        m = self.connection_model
+        if m is None:
+            return
+        from uniops_base.schedule import is_overdue, window_of
+        sched = getattr(self.app, "connections", None)
+        paused_all = bool(sched is not None and await sched.paused(self.s))
+        rows = list((await self.s.execute(select(m).where(m.active.is_(True)))).scalars())
+        latched = [r for r in rows if r.auth_failed_at is not None]
+        overdue = [] if paused_all else [
+            r for r in rows if r.auth_failed_at is None and is_overdue(
+                now, next_run_at=r.next_run_at, minutes=r.schedule_minutes, active=True, paused=r.schedule_paused,
+                window=window_of(r))]
+        said = "; automatic runs are paused for every connection" if paused_all else ""
+        parts = [f"{len(latched)} login refused" if latched else "", f"{len(overdue)} overdue" if overdue else ""]
+        bad = len(latched) + len(overdue)
+        self.add("connections", "Connections", WARNING if bad else PASSED,
+                 (", ".join(p for p in parts if p) if bad else f"{len(rows)} active, none needing attention") + said,
+                 count=bad)
+
+    async def files(self, now: datetime) -> None:
+        m = self.file_model
+        if m is None:
+            return
+        from sqlalchemy import and_, or_
+        failed_in = await self._n(select(func.count()).select_from(m).where(m.direction == "IN", m.status == "FAILED"))
+        waiting = await self._n(select(func.count()).select_from(m).where(
+            m.direction == "IN", m.status == "PENDING", m.created_at < now - timedelta(minutes=self.pending_minutes)))
+        out_bad = await self._n(select(func.count()).select_from(m).where(and_(
+            m.direction == "OUT", or_(m.status == "FAILED", m.status == "SUPPRESSED"))))
+        parts = [f"{failed_in} received not read" if failed_in else "",
+                 f"{waiting} received waiting over {self.pending_minutes} min" if waiting else "",
+                 f"{out_bad} sent not delivered" if out_bad else ""]
+        bad = failed_in + waiting + out_bad
+        self.add("files", "Files", WARNING if bad else PASSED, ", ".join(p for p in parts if p) or "none stuck",
+                 count=bad)
 
     def facts(self) -> tuple[list[FactRead], list[FactRead], list[str]]:
         features = [FactRead(name=f["name"], value=_on(bool(f["effective"]))) for f in self.app.features.state()]
@@ -279,17 +348,20 @@ class Health:
         tasks = self.tasks()
         await self.outbox(now)
         await self.runs(now)
+        await self.connections(now)
+        await self.files(now)
         features, switches, names = self.facts()
         counted = [c.result for c in self.checks if c.result != NOT_APPLICABLE]
         return HealthRead(result=max(counted, key=_RANK.__getitem__, default=PASSED), checked_at=now,
                           app=self.app.name, checks=self.checks, features=features, switches=switches,
-                          secrets_set=names, tasks=tasks, log_levels=self.loggers())
+                          secrets_set=names, tasks=tasks, log_levels=self.loggers(), last_runs=self.last_runs)
 
 
 def health_module(*, name: str = "health", outbox_model: type | None = None, run_model: type | None = None,
                   data_rules: bool = True, backlog_minutes: int = 30, stale_minutes: int = 30,
                   expired_days: int = 30, environ: Mapping[str, str] | None = None,
-                  zones: tuple[str, ...] | None = None) -> ModuleDef:
+                  zones: tuple[str, ...] | None = None, connection_model: type | None = None,
+                  file_model: type | None = None, pending_minutes: int = 60) -> ModuleDef:
     """The Health page's read (`GET /system/health`) and its key. `outbox_model` / `run_model`: the app's tables, when
     it has them (without, the check says so and does not count); `data_rules`: the identity module's rules are read;
     `zones`: where the key counts from (None: anywhere; the app decides, e.g. the intranet only, as identity's screens:
@@ -301,7 +373,9 @@ def health_module(*, name: str = "health", outbox_model: type | None = None, run
             async def read(self) -> HealthRead:
                 return await Health(self.uow, app, outbox_model=outbox_model, run_model=run_model,
                                     data_rules=data_rules, backlog_minutes=backlog_minutes,
-                                    stale_minutes=stale_minutes, expired_days=expired_days, environ=environ).read()
+                                    stale_minutes=stale_minutes, expired_days=expired_days, environ=environ,
+                                    connection_model=connection_model, file_model=file_model,
+                                    pending_minutes=pending_minutes).read()
 
         r = Router(prefix="/system", tags=["system"])
 
@@ -315,5 +389,5 @@ def health_module(*, name: str = "health", outbox_model: type | None = None, run
 
 
 __all__ = ["FAILED", "HEALTH_READ", "NOT_APPLICABLE", "NO_JOBS", "NO_OUTBOX", "PASSED", "WARNING", "CheckRead",
-           "FactRead", "Health", "HealthPermissions", "HealthRead", "LoggerRead", "TaskRead", "broken_reason",
+           "FactRead", "Health", "HealthPermissions", "HealthRead", "LastRunRead", "LoggerRead", "TaskRead", "broken_reason",
            "health_module"]

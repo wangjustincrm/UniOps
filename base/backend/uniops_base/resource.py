@@ -43,6 +43,7 @@ class RecordFile:
     inline: bool = True       # shown by the browser; False: downloaded
     over: Literal["record", "list"] = "record"
     permission: str | None = None   # beyond reading the list (a recall's export); /meta says whether this person holds it
+    audited: bool = False     # the request is always saved in the audit log (who took which file, when), like a reveal
 
 
 @dataclass(frozen=True)
