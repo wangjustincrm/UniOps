@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { SortTh, nextSort, sortParams, sortRows, type Sort } from './sortable'
+import { CellStack, SortTh, SortThStack, nextSort, sortParams, sortRows, type Sort } from './sortable'
 
 interface Row { id: number; no: string | null; amount: number | null; date?: string | null; name?: string }
 type K = 'no' | 'amount' | 'date' | 'name'
@@ -117,5 +117,29 @@ describe('SortTh', () => {
     expect(cls).toEqual(expect.arrayContaining(['text-right', 'px-4', 'py-3', 'text-xs']))
     expect(th).toContain('scope="col"')
     expect(html).toContain('flex-row-reverse')
+  })
+})
+
+describe('SortThStack / CellStack (ISS-0447 A3)', () => {
+  const items = [{ label: 'Date Ordered', sortKey: 'date' as const }, { label: 'Arrival Date', sortKey: 'name' as const }]
+  it('gives every stacked name its own sort button', () => {
+    const html = renderToStaticMarkup(<table><thead><tr>
+      <SortThStack<K> items={items} sort={null} onSort={() => {}} />
+    </tr></thead></table>)
+    expect(html.match(/<button type="button"/g)?.length).toBe(2)
+    expect(html).toContain('title="Sort by Date Ordered"')
+    expect(html).toContain('title="Sort by Arrival Date"')
+    expect(html).toContain('aria-sort="none"')
+  })
+  it('marks the column sorted when either name is the sort key', () => {
+    const sort: Sort<K> = { key: 'name', dir: 'desc' }
+    const html = renderToStaticMarkup(<table><thead><tr>
+      <SortThStack<K> items={items} sort={sort} onSort={() => {}} />
+    </tr></thead></table>)
+    expect(html).toContain('aria-sort="descending"')
+  })
+  it('puts the muted line where it is asked', () => {
+    expect(renderToStaticMarkup(<CellStack top="A" bottom="B" />)).toMatch(/<span>A<\/span><span class="text-xs text-fg-muted">B<\/span>/)
+    expect(renderToStaticMarkup(<CellStack top="A" bottom="B" muted="top" />)).toMatch(/<span class="text-xs text-fg-muted">A<\/span><span>B<\/span>/)
   })
 })

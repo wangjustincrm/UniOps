@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Download, PackageSearch, Search } from 'lucide-react'
-import { PageTitle, PageDescription, ChipGroup, ClampText, Input, Select, SortTh, TBody, THead, Table, Td, Tr, sortParams, useSort, Card } from '@uniops/shell'
+import { PageTitle, PageDescription, ChipGroup, CellStack, ClampText, Input, Select, SortTh, SortThStack, TBody, THead, Table, Td, Tr, sortParams, useSort, Card } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Pagination } from '@/components/ui/Pagination'
 import { cn, formatDate, todayISO, toLocalDate } from '@/lib/utils'
@@ -250,25 +250,28 @@ export default function ReceivingReportPage() {
             )}
           >
             {/* ISS-0447 A3: the Shell fit table (no whitespace-nowrap): names
-                wrap, Description shows two lines with the full text on hover. */}
+                wrap, Description shows two lines with the full text on hover.
+                The 15 PRD fields sit in 8 columns, two related fields stacked in
+                one column (SortThStack / CellStack), each still sortable, so the
+                report fits its card at 1536 px (Cassie 23/12/2026). */}
             <Table>
               <THead>
                 <Tr>
-                  <SortTh className="px-3 py-3" label="Material ID" sortKey="material_id" sort={sort} onSort={onSort} />
-                  <SortTh className="px-3 py-3 w-56" label="Description" sortKey="description" sort={sort} onSort={onSort} />
+                  <SortThStack className="px-3 py-3 w-52" sort={sort} onSort={onSort}
+                    items={[{ label: 'Material ID', sortKey: 'material_id' }, { label: 'Description', sortKey: 'description' }]} />
                   <SortTh className="px-3 py-3" label="Manufacturer / Supplier" sortKey="supplier" sort={sort} onSort={onSort} />
-                  <SortTh className="px-3 py-3" label="PO Number" sortKey="po_number" sort={sort} onSort={onSort} />
-                  <SortTh className="px-3 py-3" label="UoM" sortKey="unit" sort={sort} onSort={onSort} />
-                  <SortTh className="px-3 py-3" label="Quantity" sortKey="quantity" sort={sort} onSort={onSort} align="right" />
-                  <SortTh className="px-3 py-3" label="Department" sortKey="department" sort={sort} onSort={onSort} />
-                  <SortTh className="px-3 py-3" label="Requested By" sortKey="requested_by" sort={sort} onSort={onSort} />
-                  <SortTh className="px-3 py-3" label="Date Ordered" sortKey="date_ordered" sort={sort} onSort={onSort} />
-                  <SortTh className="px-3 py-3" label="Arrival Date" sortKey="arrival_date" sort={sort} onSort={onSort} />
-                  <SortTh className="px-3 py-3" label="Left Warehouse" sortKey="left_warehouse_date" sort={sort} onSort={onSort} />
-                  <SortTh className="px-3 py-3" label="Warehouse Receiver" sortKey="warehouse_receiver" sort={sort} onSort={onSort} />
-                  <SortTh className="px-3 py-3" label="Person Accepting" sortKey="person_accepting" sort={sort} onSort={onSort} />
-                  <SortTh className="px-3 py-3" label="Lead Time" sortKey="lead_time_days" sort={sort} onSort={onSort} align="right" />
-                  <SortTh className="px-3 py-3" label="GR Number" sortKey="gr_number" sort={sort} onSort={onSort} />
+                  <SortThStack className="px-3 py-3" sort={sort} onSort={onSort}
+                    items={[{ label: 'PO Number', sortKey: 'po_number' }, { label: 'GR Number', sortKey: 'gr_number' }]} />
+                  <SortThStack className="px-3 py-3" align="right" sort={sort} onSort={onSort}
+                    items={[{ label: 'Quantity', sortKey: 'quantity' }, { label: 'UoM', sortKey: 'unit' }]} />
+                  <SortThStack className="px-3 py-3" sort={sort} onSort={onSort}
+                    items={[{ label: 'Department', sortKey: 'department' }, { label: 'Requested By', sortKey: 'requested_by' }]} />
+                  <SortThStack className="px-3 py-3" sort={sort} onSort={onSort}
+                    items={[{ label: 'Date Ordered', sortKey: 'date_ordered' }, { label: 'Arrival Date', sortKey: 'arrival_date' }]} />
+                  <SortThStack className="px-3 py-3" sort={sort} onSort={onSort}
+                    items={[{ label: 'Left Warehouse', sortKey: 'left_warehouse_date' }, { label: 'Lead Time', sortKey: 'lead_time_days' }]} />
+                  <SortThStack className="px-3 py-3" sort={sort} onSort={onSort}
+                    items={[{ label: 'Warehouse Receiver', sortKey: 'warehouse_receiver' }, { label: 'Person Accepting', sortKey: 'person_accepting' }]} />
                 </Tr>
               </THead>
               <TBody>
@@ -312,36 +315,35 @@ function Stat({ label, value }: { label: string; value: string }) {
 }
 
 function ReportRow({ row }: { row: ReceivingReportRow }) {
+  const qty = Number(row.quantity).toLocaleString(undefined, { maximumFractionDigits: 4 })
   return (
     <Tr className="bg-surface hover:bg-primary-50/60 transition-colors">
-      <Td className="font-mono text-xs text-fg-secondary">{row.material_id || '—'}</Td>
       <Td className="text-fg">
-        <ClampText>{row.description}</ClampText>
+        <CellStack muted="top"
+          top={<span className="font-mono">{row.material_id || '—'}</span>}
+          bottom={<ClampText>{row.description}</ClampText>} />
       </Td>
       <Td className="text-fg-secondary">{row.supplier}</Td>
-      <Td>
-        <Link to={`/po/${row.po_id}`} className="text-primary-600 hover:underline font-mono text-xs">
-          {row.po_number}
-        </Link>
+      <Td className="whitespace-nowrap">
+        <CellStack
+          top={<Link to={`/po/${row.po_id}`} className="text-primary-600 hover:underline font-mono text-xs">{row.po_number}</Link>}
+          bottom={<Link to={`/gr/${row.gr_id}`} className="text-primary-600 hover:underline font-mono">{row.gr_number}</Link>} />
       </Td>
-      <Td className="text-fg-secondary">{row.unit}</Td>
-      <Td align="right" className="font-mono text-xs text-fg">
-        {Number(row.quantity).toLocaleString(undefined, { maximumFractionDigits: 4 })}
+      <Td align="right">
+        <CellStack align="right" top={<span className="font-mono text-xs text-fg">{qty}</span>} bottom={row.unit} />
       </Td>
-      <Td className="text-fg-secondary">{row.department || '—'}</Td>
-      <Td className="text-fg-secondary">{row.requested_by || '—'}</Td>
-      <Td className="text-fg-secondary">{formatDate(row.date_ordered)}</Td>
-      <Td className="text-fg-secondary">{formatDate(row.arrival_date)}</Td>
-      <Td className="text-fg-secondary">{formatDate(row.left_warehouse_date)}</Td>
-      <Td className="text-fg-secondary">{row.warehouse_receiver || '—'}</Td>
-      <Td className="text-fg-secondary">{row.person_accepting || '—'}</Td>
-      <Td align="right" className="font-mono text-xs text-fg">
-        {row.lead_time_days === null ? '—' : `${row.lead_time_days}d`}
+      <Td className="text-fg-secondary">
+        <CellStack top={row.department || '—'} bottom={row.requested_by || '—'} />
       </Td>
-      <Td>
-        <Link to={`/gr/${row.gr_id}`} className="text-primary-600 hover:underline font-mono text-xs">
-          {row.gr_number}
-        </Link>
+      <Td className="text-fg-secondary whitespace-nowrap">
+        <CellStack top={formatDate(row.date_ordered)} bottom={formatDate(row.arrival_date)} />
+      </Td>
+      <Td className="text-fg-secondary whitespace-nowrap">
+        <CellStack top={formatDate(row.left_warehouse_date)}
+          bottom={row.lead_time_days === null ? '—' : `${row.lead_time_days}d`} />
+      </Td>
+      <Td className="text-fg-secondary">
+        <CellStack top={row.warehouse_receiver || '—'} bottom={row.person_accepting || '—'} />
       </Td>
     </Tr>
   )

@@ -28,8 +28,9 @@ export {
   type NavItem, type NavSection, type Branding, type SidebarProps, type UserMenuProps, type UserMenuItem, type TopbarProps,
 } from './chrome'
 export {
-  SortTh, useSort, useSortableRows, sortRows, nextSort, sortParams,
+  SortTh, SortThStack, CellStack, useSort, useSortableRows, sortRows, nextSort, sortParams,
   type Sort, type SortDir, type SortValue, type SortGetters, type SortThProps,
+  type SortThStackItem, type SortThStackProps,
 } from './sortable'
 export { AuthLayout, AuthHeading, type AuthLayoutProps, type AuthModule } from './auth'
 export { DropdownPortal, useAnchorRect, ContextMenu } from './popover'
