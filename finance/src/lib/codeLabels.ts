@@ -3,7 +3,7 @@
 // the CSV keep the codes.
 
 const PAYMENT_METHOD: Record<string, string> = {
-  bank_transfer: 'Bank Transfer', eft: 'EFT', cheque: 'Check', wire: 'Wire',
+  bank_transfer: 'Bank Transfer', eft: 'EFT', cheque: 'Cheque', wire: 'Wire',
   credit_card: 'Credit Card', card: 'Card', cash: 'Cash', other: 'Other',
 }
 

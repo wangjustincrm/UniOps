@@ -456,7 +456,7 @@ export function disabledTitleHits(src) {
 }
 
 /** UI-TXT-001: British spellings and their American form, in text users read. */
-const BRITISH = new RegExp(String.raw`(?<![\w-])(?:colour(?:s|ed|ing)?|centres?|centred|(?:un)?finalis(?:e|ed|es|ing|ation)|(?:un)?authoris(?:e|ed|es|ing|ation)|organis(?:e|ed|es|ing|ation|ations|er|ers)|(?:un)?recognis(?:e|ed|es|ing)|customis(?:e|ed|es|ing|able|ation)|initialis(?:e|ed|es|ing|ation)|behaviours?|favour(?:s|ed|ite|ites)?|labour|licences?|catalogues?|analys(?:e|ed|ing)|prioritis(?:e|ed|es|ing|ation)|summaris(?:e|ed|es|ing)|normalis(?:e|ed|es|ing|ation)|utilis(?:e|ed|es|ing|ation)|apologis(?:e|es)|travell(?:ed|ing|er|ers)|modell(?:ed|ing)|cheques?|programmes?|honour(?:s|ed|ing)?|neighbour(?:s|ing|hood)?|grey(?:s|ed|ing)?|judgements?|aluminium|defence)(?![\w-])`, 'gi')
+const BRITISH = new RegExp(String.raw`(?<![\w-])(?:colour(?:s|ed|ing)?|centres?|centred|(?:un)?finalis(?:e|ed|es|ing|ation)|(?:un)?authoris(?:e|ed|es|ing|ation)|organis(?:e|ed|es|ing|ation|ations|er|ers)|(?:un)?recognis(?:e|ed|es|ing)|customis(?:e|ed|es|ing|able|ation)|initialis(?:e|ed|es|ing|ation)|behaviours?|favour(?:s|ed|ite|ites)?|labour|licences?|catalogues?|analys(?:e|ed|ing)|prioritis(?:e|ed|es|ing|ation)|summaris(?:e|ed|es|ing)|normalis(?:e|ed|es|ing|ation)|utilis(?:e|ed|es|ing|ation)|apologis(?:e|es)|travell(?:ed|ing|er|ers)|modell(?:ed|ing)|programmes?|honour(?:s|ed|ing)?|neighbour(?:s|ing|hood)?|grey(?:s|ed|ing)?|judgements?|aluminium|defence)(?![\w-])`, 'gi')
 // Strings are read in order (so a closing quote never opens the next one);
 // JSX text between tags too. Only text with a space counts: a one-word string
 // is a key.

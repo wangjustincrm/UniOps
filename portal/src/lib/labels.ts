@@ -38,7 +38,7 @@ const CLAIM_TYPE: Record<string, string> = {
   EXP: 'General Expense', MIL: 'Mileage Claim', TRA: 'Travel Application', TRV: 'Travel Expense',
 }
 const PAYMENT_METHOD: Record<string, string> = {
-  bank_transfer: 'Bank Transfer', eft: 'EFT', cheque: 'Check', wire: 'Wire',
+  bank_transfer: 'Bank Transfer', eft: 'EFT', cheque: 'Cheque', wire: 'Wire',
   credit_card: 'Credit Card', other: 'Other',
 }
 /** Task Inbox document_type: "agr" is an agreement; the others read as words / acronyms. */
