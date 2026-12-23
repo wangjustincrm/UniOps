@@ -29,8 +29,14 @@ async def read_upload(file: Any, limit: int) -> bytes:
     return await file.read(limit + 1)
 
 
+# A downloaded file is never a page (record-files.md §6.6): if a browser ever opened it, it runs nothing, loads nothing
+# and is kept in no shared cache. Not on an inline answer: a sandboxed document is refused by the browser's PDF viewer.
+DOWNLOAD_HEADERS = {"Content-Security-Policy": "default-src 'none'; sandbox", "Cache-Control": "private, no-store"}
+
+
 class FileResult(Response):
     def __init__(self, content: bytes, name: str, *, media_type: str, inline: bool = False) -> None:
         # nosniff: the browser keeps to the type given, never guesses one from the bytes (an HTML file sent as data)
         super().__init__(content, media_type=media_type, headers={"Content-Disposition": content_disposition(name, inline=inline),
-                                                                  "X-Content-Type-Options": "nosniff"})
+                                                                  "X-Content-Type-Options": "nosniff",
+                                                                  **({} if inline else DOWNLOAD_HEADERS)})

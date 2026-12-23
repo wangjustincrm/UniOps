@@ -43,6 +43,9 @@ LEVEL_WORDS = {"hidden": "hidden", "masked": "masked", "read_only": "read-only",
 class AccessField:
     label: str
     default: str = "editable"
+    # Not a column: a part of the record given the same levels (record files' `files`: hidden = no tab, masked = the
+    # names only, read_only = no change). Masked is allowed on it; nothing filters, sorts or edits it as a field.
+    pseudo: bool = False
 
 
 _ACCESS_MODELS: list[type] = []
@@ -64,7 +67,7 @@ class FieldAccess(Capability):
         for name, af in fields.items():
             if not isinstance(af, AccessField):
                 raise TypeError(f"{model.__name__}: access field {name!r} is not an AccessField")
-            if name not in columns:
+            if name not in columns and not af.pseudo:
                 raise TypeError(f"{model.__name__}: access field {name!r} is not a column")
             if name in pk or name in NEVER:
                 raise TypeError(f"{model.__name__}: access field {name!r}: the system needs it, it is never restricted")
@@ -89,9 +92,10 @@ def access_types() -> dict[str, RecordType]:
 
 
 def masked_allowed(rt: RecordType, name: str) -> bool:
-    """Masked is a level only of a sensitive path (sensitive.declare)."""
+    """Masked is a level only of a sensitive path (sensitive.declare), and of a pseudo-field (record files)."""
     from uniops_base.sensitive import sensitive_of
-    return name in sensitive_of(rt.model)
+    af = access_fields_of(rt).get(name)
+    return name in sensitive_of(rt.model) or (af is not None and af.pseudo)
 
 
 def check_access_fields() -> list[str]:

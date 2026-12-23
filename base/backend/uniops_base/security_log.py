@@ -80,6 +80,11 @@ def describe(e: SecurityEvent) -> str:
         d = e.detail
         text = (f"refused: {who} tried \"{d.get('label')}\" on {d.get('record_type')} {d.get('id')}, "
                 "outside the records they may change")
+    elif e.action == "record_file_refused":
+        d = e.detail
+        what = {"program": "a program", "markup": "a web page", "macros": "a file with macros"}.get(d.get("found"),
+                                                                                                  "a file")
+        text = f"refused: {who} tried to attach {what}, \"{d.get('name')}\", to {d.get('record_type')} {d.get('id')}"
     elif e.action in WORDS:
         d = e.detail
         by_admin = d.get("target_name") and d.get("target_user_id")  # done to someone else

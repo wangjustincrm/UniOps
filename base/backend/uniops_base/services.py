@@ -364,18 +364,30 @@ class ReadOnlyService(Service, Generic[T, R]):
         else:
             await self._authorize(self.read_permission)
         trail = self.uow.audit.model
+        own = (trail.entity == self.repo_cls.model.__tablename__) & (trail.entity_id == str(id))
+        files = self.files_of() if self.resolved().attachments is not None else None
+        if files is not None and files.level() != "hidden":  # Q8: its files' uploads, removes and replaces too
+            own = own | ((trail.entity == files.m.__tablename__) & trail.entity_id.in_(files.history_ids(id)))
         rows = (await self.s.execute(
-            select(trail).where(trail.entity == self.repo_cls.model.__tablename__, trail.entity_id == str(id))
+            select(trail).where(own)
             .order_by(trail.at.desc(), trail.id.desc()).limit(options(ResourceOptions).history_entries))).scalars().all()
         table = self.repo_cls.model.__tablename__  # personal data in a change: masked (platform/sensitive.py)
         plan = self.field_plan()  # P1.4: a field hidden from the person is left out, said only as a count
         out = []
         for r in rows:
+            if r.entity != table:  # a file's row: its name, size, note and removal, never the bytes
+                out.append(AuditEntryRead.model_validate(r))
+                continue
             before, n1 = withhold(mask_change(table, r.before), plan)
             after, n2 = withhold(mask_change(table, r.after), plan)
             out.append(AuditEntryRead.model_validate(r).model_copy(update={"before": before, "after": after,
                                                                             "withheld": max(n1, n2)}))
         return out
+
+    def files_of(self) -> Any:
+        """The record's files (Resource.attachments, record_files/service.py) for this request."""
+        from uniops_base.record_files.service import FilesOf
+        return FilesOf(self, self.resolved().attachments)
 
     async def reveal(self, id: int, field: str) -> dict[str, Any]:
         """One sensitive path's real value (the "eye"): the model's reveal permission, then the record's read contract
@@ -476,8 +488,9 @@ class ReadOnlyService(Service, Generic[T, R]):
             "export": {"allowed": await may(self.uow, res.export_permission or self.read_permission),
                        "computed": [{"id": k, "label": c.label} for k, c in res.computed.items()]} if res.export else None,
             "history": res.history,
-            "attachments": {"type": kind.entity_type, "allowed": await may(self.uow, kind.change), "max_bytes": kind.max_bytes,
-                            "extensions": list(kind.extensions)} if (kind := res.attachments) is not None else None,
+            # a person's files on a record (record_files/): the caps, the types, whether this person may add them;
+            # None: the list takes none, or its files are hidden from this person
+            "attachments": await self.files_of().meta() if res.attachments is not None else None,
             "suggest": res.suggest and bool(self.repo_cls.suggestable),
             # Whether this person may change the list's table settings (None: the list has no store for them).
             "table_settings": await settings_capability(self.uow, type(self)),
@@ -663,6 +676,8 @@ class CrudService(ReadOnlyService[T, R], Generic[T, R, C, U]):
                              f"You may see this {label} but not {what}."}
         if not isinstance(entity, Deactivatable):
             out.pop("remove", None)
+        if self.resolved().attachments is not None:  # whether its files may be changed now, and why not
+            out["files"] = await self.files_of().allowed(entity, out["write"])
         if (wf := self.resolved().flow()) is not None:  # its open transitions, each allowed or why not
             out["transitions"] = (await wf.open_for(self.uow, [entity]))[entity.id]
         if levels := self.field_levels():  # P1.4 §4.6: a form leaves out the hidden, shows read-only with the reason

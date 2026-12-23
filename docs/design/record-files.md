@@ -208,7 +208,7 @@ Each refusal is a `BusinessError` with a code and words naming the file, the lim
 | `record_file.not_allowed` | 403 | the allowed engine's reason ("This contact is outside your data rules", "inactive") |
 
 - The web checks size and extension before sending (the `/meta` caps), only to answer quickly. The server decides.
-- A refused program, markup or macro file goes in the security log (`record_file.refused`, the type found, the name;
+- A refused program, markup or macro file goes in the security log (`record_file_refused`, the type found, the name;
   never the bytes), because someone tried to place one (Q7).
 - A refused size or count is only the answer, not a log line.
 
@@ -220,8 +220,9 @@ Each refusal is a `BusinessError` with a code and words naming the file, the lim
   - `X-Content-Type-Options: nosniff`;
   - `Content-Security-Policy: default-src 'none'; sandbox`;
   - `Cache-Control: private, no-store`.
-- Never inline, and never a type from the name. The CSP header is new: added to `FileResult` for every download,
-  so the register's original gets it too.
+- Never inline, and never a type from the name. The CSP header is new: added to `FileResult` for every attachment
+  download, so the register's original gets it too. Not on an inline answer (a record's PDF shown by the browser): a
+  sandboxed document is refused by the browser's PDF viewer.
 - Each download is an audit-log action (who, which record, which file, when), as a reveal is.
   - The in-page viewer uses the same route, so a preview is a download and is recorded too.
 - The viewer draws only PDF (the browser's viewer, from a blob), pictures (`<img>`, which runs no script) and text

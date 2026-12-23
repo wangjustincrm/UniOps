@@ -18,6 +18,8 @@ jobs): that one never counts toward the result. The worst check decides.
   latest runs (`last_runs`: the error's words, as the run keeps them).
 - **Connections** (a `ConnectionMixin` model, when the app gives one; gap 11): a login refused (latched) or an active
   connection overdue (automatic runs on) is a WARNING; every automatic run paused is said, not counted.
+- **Record files** (`record_files=True`, an app whose records take a person's files): no virus scanner set is said,
+  NOT_APPLICABLE, so it never turns Health red (record-files.md §12.6).
 - **Files** (a `FileRecordMixin` model, when the app gives one): a received file FAILED, or PENDING for longer than
   `pending_minutes`, or a sent file FAILED or SUPPRESSED, is a WARNING.
 
@@ -172,8 +174,9 @@ class Health:
     def __init__(self, uow: Any, app: Any, *, outbox_model: type | None, run_model: type | None, data_rules: bool,
                  backlog_minutes: int, stale_minutes: int, expired_days: int,
                  environ: Mapping[str, str] | None = None, connection_model: type | None = None,
-                 file_model: type | None = None, pending_minutes: int = 60) -> None:
+                 file_model: type | None = None, pending_minutes: int = 60, record_files: bool = False) -> None:
         self.uow, self.s, self.app = uow, uow.session, app
+        self.record_files = record_files
         self.connection_model, self.file_model, self.pending_minutes = connection_model, file_model, pending_minutes
         self.last_runs: list[LastRunRead] = []
         self.outbox_model, self.run_model, self.data_rules = outbox_model, run_model, data_rules
@@ -325,6 +328,18 @@ class Health:
         self.add("files", "Files", WARNING if bad else PASSED, ", ".join(p for p in parts if p) or "none stuck",
                  count=bad)
 
+    def scanning(self) -> None:
+        """Record files (record-files.md §12.6): whether uploads are scanned. No scanner is the known v1 gap: said,
+        never counted."""
+        if not self.record_files:
+            return
+        from uniops_base.record_files.service import scanner
+        if scanner() is None:
+            self.add("record_files", "Record files", NOT_APPLICABLE,
+                     "no virus scanner is set: uploaded files are not scanned")
+        else:
+            self.add("record_files", "Record files", PASSED, "uploaded files are scanned")
+
     def facts(self) -> tuple[list[FactRead], list[FactRead], list[str]]:
         features = [FactRead(name=f["name"], value=_on(bool(f["effective"]))) for f in self.app.features.state()]
         log = SecurityLog._current if SecurityLog._current is not None and SecurityLog._current.app is self.app else None
@@ -350,6 +365,7 @@ class Health:
         await self.runs(now)
         await self.connections(now)
         await self.files(now)
+        self.scanning()
         features, switches, names = self.facts()
         counted = [c.result for c in self.checks if c.result != NOT_APPLICABLE]
         return HealthRead(result=max(counted, key=_RANK.__getitem__, default=PASSED), checked_at=now,
@@ -361,7 +377,7 @@ def health_module(*, name: str = "health", outbox_model: type | None = None, run
                   data_rules: bool = True, backlog_minutes: int = 30, stale_minutes: int = 30,
                   expired_days: int = 30, environ: Mapping[str, str] | None = None,
                   zones: tuple[str, ...] | None = None, connection_model: type | None = None,
-                  file_model: type | None = None, pending_minutes: int = 60) -> ModuleDef:
+                  file_model: type | None = None, pending_minutes: int = 60, record_files: bool = False) -> ModuleDef:
     """The Health page's read (`GET /system/health`) and its key. `outbox_model` / `run_model`: the app's tables, when
     it has them (without, the check says so and does not count); `data_rules`: the identity module's rules are read;
     `zones`: where the key counts from (None: anywhere; the app decides, e.g. the intranet only, as identity's screens:
@@ -375,7 +391,7 @@ def health_module(*, name: str = "health", outbox_model: type | None = None, run
                                     data_rules=data_rules, backlog_minutes=backlog_minutes,
                                     stale_minutes=stale_minutes, expired_days=expired_days, environ=environ,
                                     connection_model=connection_model, file_model=file_model,
-                                    pending_minutes=pending_minutes).read()
+                                    pending_minutes=pending_minutes, record_files=record_files).read()
 
         r = Router(prefix="/system", tags=["system"])
 

@@ -16,13 +16,17 @@ import dataclasses
 from collections.abc import Callable
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile
+from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException
 
 from uniops_base.audit import AuditEntryRead
 from uniops_base.auditing.decorators import audited
 from uniops_base.bulk_actions import action_router
 from uniops_base.entities import Deactivatable
+from uniops_base.errors import InvalidInput
 from uniops_base.files import FileResult, read_upload
+from uniops_base.record_files.service import NOTE_PART_MAX, counted, too_large
 from uniops_base.query import Page, QuerySpec, export_columns, query_spec
 from uniops_base.resource import RecordFile
 from uniops_base.services import MAX_IMPORT_BYTES, CrudService, ReadOnlyService
@@ -104,6 +108,8 @@ def resource_router(
 
     for f in res.files:
         _file_route(r, service_cls, f, UoW, Spec)
+    if res.attachments is not None:
+        _record_files_routes(r, service_cls, UoW)
 
     if custom is not None:
         if custom.prefix != r.prefix:
@@ -166,6 +172,67 @@ def _file_route(r: APIRouter, service_cls: type[ReadOnlyService], f: RecordFile,
         async def record_file(u: UoW, id: int) -> Response:
             return answer(await getattr(service_cls(u), f.method)(id))
         r.get(f"/{{id}}/{f.path}")(audited(record_file) if f.audited else record_file)
+
+
+def _record_files_routes(r: APIRouter, service_cls: type[ReadOnlyService], UoW: Any) -> None:
+    """A person's files on the record (record_files/, docs/design/record-files.md §5): list, upload, download,
+    replace, remove. An upload's body is bounded before it is parsed (§6.1, §12.2): a Content-Length past the bound is
+    answered 413 at once, and a body without one is counted as it arrives."""
+
+    async def form_of(request: Request, files: Any, id: int) -> Any:
+        caps = files.decl.caps()
+        length = request.headers.get("content-length")
+        if length is not None and (not length.isdigit() or int(length) > caps.body):
+            raise too_large(caps.file)
+        await files.check_write(id)  # before a byte is parsed: who may not change the record sends nothing
+        body = Request(request.scope, receive=counted(request.receive, caps.body, caps.file))
+        try:
+            form = await body.form(max_files=1, max_fields=3)
+        except HTTPException as e:  # the parser's own refusal (a part too large, too many parts, not multipart)
+            raise InvalidInput("record_file.form", "Send one file, with a note at most.", {"detail": e.detail}) from None
+        upload = form.get("file")
+        if upload is None or isinstance(upload, str):
+            raise InvalidInput("record_file.form", "Choose a file to attach.", {"field": "file"})
+        texts = {k: (v if isinstance(v, str) else None) for k, v in form.items() if k != "file"}
+        if any(v is not None and len(v.encode()) > NOTE_PART_MAX for v in texts.values()):
+            await form.close()
+            raise InvalidInput("record_file.form", "A note or a reason may be at most 2 KB.", {"max_bytes": NOTE_PART_MAX})
+        return form, upload, texts
+
+    @r.get("/{id}/files")
+    async def record_files(u: UoW, id: int) -> list[dict]:
+        return await service_cls(u).files_of().list(id)
+
+    @r.post("/{id}/files", status_code=201)
+    async def attach(u: UoW, id: int, request: Request) -> dict:
+        files = service_cls(u).files_of()
+        form, upload, texts = await form_of(request, files, id)
+        try:
+            return await files.upload(id, upload, texts.get("note"))
+        finally:
+            await form.close()
+
+    @r.get("/{id}/files/{fid}/content")
+    @audited  # who took which file of which record, when: always kept, as a reveal
+    async def record_file_content(u: UoW, id: int, fid: int) -> Response:
+        name, data = await service_cls(u).files_of().content(id, fid)
+        return FileResult(data, name, media_type="application/octet-stream")
+
+    @r.post("/{id}/files/{fid}/replace")
+    async def replace_file(u: UoW, id: int, fid: int, request: Request) -> dict:
+        files = service_cls(u).files_of()
+        form, upload, texts = await form_of(request, files, id)
+        try:
+            return await files.replace(id, fid, upload, texts.get("note"), texts.get("reason"))
+        finally:
+            await form.close()
+
+    class RemoveBody(BaseModel):
+        reason: str = Field(default="", max_length=2000)
+
+    @r.post("/{id}/files/{fid}/remove")
+    async def remove_file(u: UoW, id: int, fid: int, body: RemoveBody) -> dict:
+        return await service_cls(u).files_of().remove(id, fid, body.reason)
 
 
 def _import_route(r: APIRouter, service_cls: type[CrudService], UoW: Any) -> None:
