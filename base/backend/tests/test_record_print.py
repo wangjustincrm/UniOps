@@ -643,3 +643,22 @@ async def test_a_print_needs_the_session_csrf_token_so_another_site_cannot_plant
         assert r.status_code == 200 and r.content == fake.data
     assert await lines_and_actions() == (1, 1)
 
+
+
+# ── the reveal of a type in its own registry (end of v1, item 5) ──────────────
+async def test_the_reveal_uses_the_type_s_own_registry_admits_a_reader_and_refuses_outside(app, http):
+    reveal = lambda login, case=NAME: http.get(f"{P}/cases/{app.ids[case]}/reveal", params={"field": "phone"},  # noqa: E731
+                                               headers=who(login))
+    r = await reveal("rex")
+    assert r.status_code == 200 and r.json() == {"field": "phone", "value": PHONE}            # admit (was 404)
+    r = await reveal("ray")                                                                  # reads, no reveal key
+    assert r.status_code == 403 and code(r) == "auth.forbidden" and PHONE not in r.text
+    r = await reveal("nob")                                                                  # may not read the type
+    assert r.status_code == 422 and code(r) == "sensitive.not_sensitive" and PHONE not in r.text  # its fields: none
+    r = await http.put(f"{P}/identity/roles/{await dr.role_id(app, 'revealer')}/data-rules/{T}/read",
+                       json={"mode": "conditions", "condition": {"field": "name", "op": "eq", "value": NAME},
+                             "reason": "test"}, headers=who("ava"))
+    assert r.status_code == 200, r.text
+    r = await reveal("rex", "Other case")                                                    # outside his read rule
+    assert r.status_code == 404 and code(r) == "entity.not_found" and "613" not in r.text
+    assert (await reveal("rex")).json()["value"] == PHONE                                    # admit: the one he sees

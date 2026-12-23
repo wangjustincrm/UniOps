@@ -333,9 +333,12 @@ class ReadOnlyService(Service, Generic[T, R]):
         rt = record_type_of(self.repo_cls.model)
         if rt is None or rt.parent is None:
             return
+        await self._record_access().may_see(self.uow, rt.key, id, by_pk=True, for_write=for_write)
+
+    def _record_access(self) -> RecordAccess:
+        """The read contract of the registry the model's class line registered it in (the app's, or a module's own)."""
         registry = self.repo_cls.model.__record_registry__
-        access = RECORD_ACCESS if registry is RECORD_ACCESS.types else RecordAccess(registry, visible=RECORD_ACCESS.visible)
-        await access.may_see(self.uow, rt.key, id, by_pk=True, for_write=for_write)
+        return RECORD_ACCESS if registry is RECORD_ACCESS.types else RecordAccess(registry, visible=RECORD_ACCESS.visible)
 
     async def _detail(self, id: int) -> Any:
         """The record with its parts; the caller has checked (`detail`, or an operation that answers with it)."""
@@ -358,9 +361,7 @@ class ReadOnlyService(Service, Generic[T, R]):
         list's read permission."""
         rt = record_type_of(self.repo_cls.model)
         if rt is not None:
-            registry = self.repo_cls.model.__record_registry__  # where its class line registered it
-            access = RECORD_ACCESS if registry is RECORD_ACCESS.types else RecordAccess(registry, visible=RECORD_ACCESS.visible)
-            await access.may_read(self.uow, rt.key, id, by_pk=True)
+            await self._record_access().may_read(self.uow, rt.key, id, by_pk=True)
         else:
             await self._authorize(self.read_permission)
         trail = self.uow.audit.model
@@ -415,7 +416,7 @@ class ReadOnlyService(Service, Generic[T, R]):
         await self._authorize(reveal_permission_of(model) or "")
         rt = record_type_of(model)
         if rt is not None:
-            await RECORD_ACCESS.may_read(self.uow, rt.key, id, by_pk=True)
+            await self._record_access().may_read(self.uow, rt.key, id, by_pk=True)  # its own registry's, as _see's
         entity = await self.repo.get(id)
         note_action(type(self).__name__, "reveal")
         from uniops_base.auditing.scope import current_scope
