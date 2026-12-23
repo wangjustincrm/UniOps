@@ -4,7 +4,8 @@ when something seems wrong, in one read.
 Each check is PASSED, WARNING or FAILED, or NOT_APPLICABLE when the app has no such thing (no outbox, no scheduled
 jobs): that one never counts toward the result. The worst check decides.
 
-- **PDF**: whether Chinese text prints (pdf.cjk_font_status; no font is a WARNING). Not applicable without reportlab.
+- **PDF**: whether Chinese text prints (the bound document renderer's status; no font is a WARNING). Not applicable
+  without a renderer (documents.use_renderer).
 - **Data scope**: statements on scoped records that ran with no data scope (data_filter.MISSING, WARN mode) and Core
   statements that bypassed a person's rules (data_filter.CORE_BYPASS), with their top call sites. Each is a WARNING.
 - **Data rules** (P1.2 §5.2, §6): live rules naming something no longer offered (they deny: "Broken"), and blocks
@@ -191,12 +192,12 @@ class Health:
         return int((await self.s.execute(stmt)).scalar_one() or 0)
 
     def pdf(self) -> None:
-        try:
-            from uniops_base.pdf import cjk_font_status
-        except ImportError:  # reportlab not installed: this app makes no PDF
-            self.add("pdf", "PDF", NOT_APPLICABLE, "This app makes no PDF")
+        from uniops_base.documents import renderer
+        bound = renderer()  # the composition root's (record-pdf.md §7): what it says of itself
+        if bound is None:
+            self.add("pdf", "PDF", NOT_APPLICABLE, "This app makes no PDF (no document renderer is bound)")
             return
-        st = cjk_font_status()
+        st = bound.status()
         self.add("pdf", "PDF", PASSED if st["ok"] else WARNING,
                  "Chinese text prints (embedded font)" if st["ok"] else
                  "No CJK font: Chinese text will not print. Set PDF_CJK_FONT or install fonts-wqy-zenhei.")

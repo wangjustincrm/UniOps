@@ -266,6 +266,8 @@ class BaseApp:
         problems += check_relations()
         from uniops_base.field_access import check_access_fields  # declared access fields (P1.4 §2)
         problems += check_access_fields()
+        from uniops_base.documents.printing import check_printing  # "Print / PDF" (record-pdf.md §4.2)
+        problems += check_printing([s for m in self.modules for s in m.services])
         if problems:
             raise RuntimeError(f"{self.name} record types: " + "; ".join(problems))
 

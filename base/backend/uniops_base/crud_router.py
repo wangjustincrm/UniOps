@@ -108,6 +108,8 @@ def resource_router(
 
     for f in res.files:
         _file_route(r, service_cls, f, UoW, Spec)
+    if res.print is not None:
+        _print_route(r, service_cls, UoW)
     if res.attachments is not None:
         _record_files_routes(r, service_cls, UoW)
 
@@ -172,6 +174,20 @@ def _file_route(r: APIRouter, service_cls: type[ReadOnlyService], f: RecordFile,
         async def record_file(u: UoW, id: int) -> Response:
             return answer(await getattr(service_cls(u), f.method)(id))
         r.get(f"/{{id}}/{f.path}")(audited(record_file) if f.audited else record_file)
+
+
+def _print_route(r: APIRouter, service_cls: type[ReadOnlyService], UoW: Any) -> None:
+    """"Print / PDF" (documents/printing.py, docs/design/record-pdf.md): always an attachment with the download headers
+    (the page shows it from a blob), always in the audit log; its History line is kept by this read's own commit."""
+    from uniops_base.documents.printing import PRINT_PATH
+
+    @r.get(f"/{{id}}/{PRINT_PATH}")
+    @own_commit("a print writes its line in the record's History")
+    @audited  # who printed which record, when: always kept (never a value)
+    async def print_record(u: UoW, id: int) -> Response:
+        name, data, media_type = await service_cls(u).print_record(id)
+        await u.commit()
+        return FileResult(data, name, media_type=media_type, inline=False)
 
 
 def _record_files_routes(r: APIRouter, service_cls: type[ReadOnlyService], UoW: Any) -> None:

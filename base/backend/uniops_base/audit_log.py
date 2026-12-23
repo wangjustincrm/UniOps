@@ -98,7 +98,8 @@ class SecurityLogRead(BaseModel):
     detail: dict[str, Any] | None = None
 
 
-SECURITY_ACTIONS = ("permission_denied", "transition_refused", "record_file_refused", "data_filter_disabled", "server_started", "login_succeeded", "login_failed",
+SECURITY_ACTIONS = ("permission_denied", "transition_refused", "record_file_refused", "record_print_refused",
+                    "data_filter_disabled", "server_started", "login_succeeded", "login_failed",
                     "logout", "sessions_revoked", "impersonation_started", "impersonation_ended",
                     "sign_in_account_linked", "sign_in_account_unlinked", "user_email_changed", "idp_sign_in_succeeded",
                     "idp_sign_in_failed", "idp_client_refused", "idp_account_locked", "idp_address_locked",

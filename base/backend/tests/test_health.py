@@ -11,7 +11,8 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.orm import DeclarativeBase
 
-from uniops_base import jobs, pdf
+from uniops_base import documents, jobs, pdf
+from uniops_base.documents.reportlab_renderer import ReportLabRenderer
 from uniops_base.actors import SYSTEM_ACTOR
 from uniops_base.app import BaseApp, ModuleDef
 from uniops_base.data_filter import CORE_BYPASS, MISSING
@@ -208,6 +209,8 @@ def test_broken_reason_is_none_for_a_rule_that_names_what_exists():
 
 
 async def test_the_pdf_font_missing_is_a_warning_in_words(app, monkeypatch):
+    assert check((await read(app)).json(), "pdf")["result"] == "NOT_APPLICABLE"   # no renderer bound
+    monkeypatch.setattr(documents.port, "_renderer", ReportLabRenderer(pdf.Company("Health", [])))
     monkeypatch.setattr(pdf, "cjk_font_status", lambda: {"ok": False, "path": "/x", "says": "Chinese text will not print"})
     c = check((await read(app)).json(), "pdf")
     assert c["result"] == "WARNING" and c["detail"].startswith("No CJK font: Chinese text will not print.")

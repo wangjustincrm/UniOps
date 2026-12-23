@@ -100,7 +100,7 @@ Moved out to `app/integrations/` (STEP 1, 2026-10-29): `sftp` and `email` (proto
 
 ## Third-party dependencies
 
-SQLAlchemy (asyncio), asyncpg, pydantic, FastAPI, asyncssh (SFTP, `uniops_base/sftp.py`), reportlab (PDF, `uniops_base/pdf.py`). httpx (HTTP APIs) and aiosmtplib (email) come with their gateways.
+SQLAlchemy (asyncio), asyncpg, pydantic, FastAPI, asyncssh (SFTP, `uniops_base/sftp.py`), reportlab (PDF: `uniops_base/pdf.py` and its adapter `uniops_base/documents/reportlab_renderer.py`, the only two that import it; services build a `documents.Document`, docs/design/record-pdf.md). httpx (HTTP APIs) and aiosmtplib (email) come with their gateways.
 
 ## Deployment notes
 

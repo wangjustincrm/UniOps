@@ -384,6 +384,15 @@ class ReadOnlyService(Service, Generic[T, R]):
                                                                             "withheld": max(n1, n2)}))
         return out
 
+    async def _print_capability(self) -> dict[str, Any] | None:
+        from uniops_base.documents.printing import allowed
+        return await allowed(self)
+
+    async def print_record(self, id: int) -> tuple[str, bytes, str]:
+        """The record's document for this person (Resource.print, documents/printing.py): (file name, bytes, type)."""
+        from uniops_base.documents.printing import print_record
+        return await print_record(self, id)
+
     def files_of(self) -> Any:
         """The record's files (Resource.attachments, record_files/service.py) for this request."""
         from uniops_base.record_files.service import FilesOf
@@ -494,6 +503,8 @@ class ReadOnlyService(Service, Generic[T, R]):
             "suggest": res.suggest and bool(self.repo_cls.suggestable),
             # Whether this person may change the list's table settings (None: the list has no store for them).
             "table_settings": await settings_capability(self.uow, type(self)),
+            # "Print / PDF" (documents/printing.py): its path and whether this person may print; None: it does not print
+            "print": await self._print_capability() if res.print is not None else None,
             "files": [{"path": f.path, "media_type": f.media_type, "over": f.over,
                        "allowed": await may(self.uow, f.permission) if f.permission else True} for f in res.files],
             "actions": [{"id": a.id, "allowed": await may(self.uow, a.permission), "label": a.label, "bulk": a.bulk,

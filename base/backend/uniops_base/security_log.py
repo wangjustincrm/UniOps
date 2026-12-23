@@ -89,6 +89,11 @@ def describe(e: SecurityEvent) -> str:
         what = {"program": "a program", "markup": "a web page", "macros": "a file with macros"}.get(d.get("found"),
                                                                                                   "a file")
         text = f"refused: {who} tried to attach {what}, \"{d.get('name')}\", to {d.get('record_type')} {d.get('id')}"
+    elif e.action == "record_print_refused":
+        d = e.detail
+        why = {"slots": "too many documents were being printed", "timeout": "it took too long"}.get(
+            d.get("what"), f"it was too large ({d.get('what')})")
+        text = f"refused: {who} tried to print {d.get('record_type')} {d.get('id')}: {why}"
     elif e.action in WORDS:
         d = e.detail
         by_admin = d.get("target_name") and d.get("target_user_id")  # done to someone else

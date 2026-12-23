@@ -1,6 +1,6 @@
 # Record PDF: "Print / PDF" on any record (phase-2 gap 9)
 
-Design for review, 2026-12-23. Nothing is built yet.
+Approved 2026-12-23 with Q1–Q10 as recommended (Q4 included), and five additions from the review (§12).
 
 A person opens a record and takes it as a PDF: to print it, to file it or to send it. The base gets a small document
 model, a renderer port, the route on any resource that declares it, the access rules applied to what is printed, the
@@ -268,3 +268,43 @@ Each slice is committed locally after green tests and sent for review. No push.
 - `whole = may(CUSTOMER_READ)` becomes field access on the customer fields (hidden/masked per grant set).
 - `inline=True` becomes attachment + the blob preview; prints become audited.
 - The emails keep calling the same builder (Q8).
+
+## 12. Added in the review (2026-12-23), each built with a deny test and an admit test
+
+1. **Markup only as text, through the real adapter.** `pdf.text` escapes every value (the only path a value takes into
+   the layout); `ReportLabRenderer` passes every block's values through it. Tested over HTTP with the real adapter: a
+   name holding `<img src="/etc/passwd"/>`, `<a href="javascript:x">`, `<font size=200>`, `&amp;` and `) Tj ET` is drawn
+   whole as literal text; the PDF has no image, no annotation or link, no font size above the title's 19 pt, and no
+   exception.
+2. **Limits before the drawing.** `port.shape` cuts each value (2,000 characters) and each table (500 rows, the rest
+   counted in `more`); `port.check` then refuses too many blocks (200), rows together (2,000) or characters together
+   (200,000) **before a thread starts** (the test: the renderer never received the document). Pages (50, the adapter
+   stops at the next page) and bytes (10 MB) are refused while or after drawing. Time and slots: `printing.Gate`, two
+   drawings at once per process; a print waits at most `wait` (5 s) for a slot, then 503 `print.busy` (`reason:
+   slots`); a drawing past `seconds` (20 s) is answered 503 `print.busy` (`reason: timeout`). **A thread cannot be
+   killed: after the timeout it keeps drawing, and its slot is given back only by the thread itself when it really
+   ends** (the test: one slot still taken after the 503, free once the drawing ends). So a stuck drawing can hold at
+   most the two slots; a third print is refused, never queued without bound.
+3. **File name.** Only fields the person sees whole make its last part: a hidden field, a field masked for them, and any
+   sensitive path (masked for everyone in a print) are left out, of the name, of `Content-Disposition` and of the audit
+   row (which carries no file name at all).
+4. **Document information.** Title and Subject are the document's title ("Contact"), Author and Creator the app's name
+   (the renderer's company); no Keywords. Tested by reading the PDF's information dictionary, for a person with hidden
+   fields.
+5. **No values in the audit row or the History line.** The request's audit row: action `record_printed`, `extra.
+   record_print = {record_type, id, document, pages, bytes, renderer}`. The History line: a trail row, action `print`,
+   `after = {"document": <title>}`, the person's name, no before, no reason. The print endpoint commits that line itself
+   (`own_commit`; a GET commits nothing otherwise).
+
+Built differently from §1–§11 (said here so the review sees them):
+
+- The stricter key's refusal is the platform's `403 auth.forbidden` (and its `permission_denied` security event), not a
+  new `print.denied`.
+- `/allowed` carries nothing for print: who may open the record may print it, so `capabilities.print.allowed` (the
+  stricter key) is the whole answer.
+- Table cells are text, written with `documents.formats` (money, qty, day), not typed values.
+- `slots` is one process-wide constant (`printing.RENDER_SLOTS`), not a per-declaration limit.
+- Health "PDF": without a bound renderer it is not applicable (before: without reportlab installed); it never imports
+  reportlab itself.
+- Security log: `record_print_refused` for the limits only (too large, busy); a 403 is already `permission_denied`.
+

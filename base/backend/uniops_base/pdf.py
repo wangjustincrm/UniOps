@@ -29,19 +29,21 @@ import logging
 import os
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, field
-from datetime import date
-from decimal import Decimal
+from dataclasses import dataclass
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
-from reportlab.lib.pagesizes import LETTER
+from reportlab.lib.pagesizes import A4, LETTER
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas as rl_canvas
 from reportlab.platypus import Flowable, Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+# The blocks' data and the value formats are the renderer-free document model's (documents/): kept importable here
+from uniops_base.documents.formats import day, money, qty  # noqa: F401 — re-exported
+from uniops_base.documents.model import Card, Cell, Col, Company  # noqa: F401 — re-exported
 
 logger = logging.getLogger(__name__)
 
@@ -93,25 +95,6 @@ def text(value: object) -> str:
     return s
 
 
-# ── Values ──────────────────────────────────────────────────────────────────
-
-def money(v: Decimal | None) -> str:
-    return "" if v is None else f"{v:,.2f}"
-
-
-def qty(v: object) -> str:
-    """A quantity as people write it: 1,200 · 12.5 (no trailing zeros)."""
-    if v is None or v == "":
-        return ""
-    d = v if isinstance(v, Decimal) else Decimal(str(v))
-    s = f"{d.normalize():,f}"
-    return s.rstrip("0").rstrip(".") if "." in s else s
-
-
-def day(v: date | None) -> str:
-    return v.strftime("%d-%b-%Y") if v else ""
-
-
 # ── Look ────────────────────────────────────────────────────────────────────
 
 INK = colors.HexColor("#1F2937")
@@ -135,7 +118,8 @@ TEAL = Theme(colors.HexColor("#0F6E78"), colors.HexColor("#ECF6F7"))
 
 PAGE_W, PAGE_H = LETTER
 MARGIN = 14 * mm
-WIDTH = PAGE_W - 2 * MARGIN
+WIDTH = PAGE_W - 2 * MARGIN   # the same on A4: its side margins are narrower (11 mm), never the content
+PAPERS = {"letter": LETTER, "a4": A4}
 
 
 def _style(size: float, *, bold: bool = False, color: colors.Color = INK, align: int = TA_LEFT, leading: float | None = None) -> ParagraphStyle:
@@ -154,37 +138,6 @@ def lines(values: Sequence[object], size: float = 8.5, **kw) -> Paragraph:
 
 
 # ── Blocks ──────────────────────────────────────────────────────────────────
-
-@dataclass
-class Company:
-    name: str
-    address: list[str]
-    email: str | None = None
-    phone: str | None = None
-    logo: bytes | None = None   # PNG / JPEG; none → the name alone
-
-
-@dataclass
-class Card:
-    """A boxed block: an address (name, lines, small print such as the location code) or, on
-    the details card, label / value pairs."""
-    label: str
-    name: str | None = None
-    lines: list[str] = field(default_factory=list)
-    small: list[str] = field(default_factory=list)
-    facts: list[tuple[str, str | None]] = field(default_factory=list)
-
-
-@dataclass
-class Col:
-    header: str
-    weight: float            # share of the page width
-    align: str = "LEFT"      # LEFT / RIGHT / CENTER
-    strong: bool = False     # amounts: bold, in the logo's blue
-
-
-Cell = str | tuple[str, str] | None   # text, or (text, small muted line under it)
-
 
 def _logo(data: bytes | None, width: float) -> Image | None:
     if not data:
@@ -350,31 +303,44 @@ def _footer_font(s: str) -> str:
     return CJK_FONT if _CJK.search(s) and _cjk_font() else "Helvetica"
 
 
-def _numbered(left: str, right: str, theme: Theme) -> type[rl_canvas.Canvas]:
-    """A canvas that knows the page count: every page is kept, then each is drawn with its footer."""
+class TooManyPages(Exception):
+    def __init__(self, limit: int) -> None:
+        super().__init__(f"more than {limit} pages")
+        self.limit = limit
+
+
+def _numbered(left: str, right: str, theme: Theme, max_pages: int | None = None,
+              counted: list[int] | None = None, page_w: float = PAGE_W) -> type[rl_canvas.Canvas]:
+    """A canvas that knows the page count: every page is kept, then each is drawn with its footer. Past `max_pages` it
+    stops at once (TooManyPages): nothing more is laid out."""
     class Numbered(rl_canvas.Canvas):
         def __init__(self, *a, **k):
             super().__init__(*a, **k)
             self._kept: list[dict] = []
 
         def showPage(self):  # noqa: N802 — ReportLab's name
+            if max_pages is not None and len(self._kept) >= max_pages:
+                raise TooManyPages(max_pages)
             self._kept.append(dict(self.__dict__))
             self._startPage()
 
         def save(self):
             n = len(self._kept)
+            if counted is not None:
+                counted.append(n)
             for state in self._kept:
                 self.__dict__.update(state)
                 self.saveState()
                 self.setStrokeColor(theme.accent)
                 self.setLineWidth(0.6)
-                self.line(MARGIN, 11 * mm, PAGE_W - MARGIN, 11 * mm)
+                side = (page_w - WIDTH) / 2
+                self.line(side, 11 * mm, page_w - side, 11 * mm)
                 self.setFillColor(MUTED)
                 self.setFont(_footer_font(left), 7)
-                self.drawString(MARGIN, 7 * mm, left)
+                self.drawString(side, 7 * mm, left)
                 line = f"{right}  ·  Page {self._pageNumber} of {n}"
                 self.setFont(_footer_font(line), 7)
-                self.drawRightString(PAGE_W - MARGIN, 7 * mm, line)
+                self.drawRightString(page_w - side, 7 * mm, line)
                 self.restoreState()
                 super().showPage()
             super().save()
@@ -382,13 +348,24 @@ def _numbered(left: str, right: str, theme: Theme) -> type[rl_canvas.Canvas]:
 
 
 def build(story: list[Flowable], *, company: Company, title: str, theme: Theme) -> bytes:
+    return build_counted(story, company=company, title=title, theme=theme)[0]
+
+
+def build_counted(story: list[Flowable], *, company: Company, title: str, theme: Theme, footer: str | None = None,
+                  max_pages: int | None = None, paper: str = "letter") -> tuple[bytes, int]:
+    """The PDF and its page count. Its document information says only `title` (Title, Subject) and the company's name
+    (Author, Creator): never a value of the record. `footer`: the right side of every page's footer (default `title`)."""
+    size = PAPERS[paper]
+    side = (size[0] - WIDTH) / 2
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=LETTER, title=title, author=company.name, leftMargin=MARGIN, rightMargin=MARGIN,
-                            topMargin=12 * mm, bottomMargin=16 * mm)
-    doc.build(story, canvasmaker=_numbered(company.name, title, theme))
-    return buf.getvalue()
+    doc = SimpleDocTemplate(buf, pagesize=size, title=title, author=company.name, subject=title, creator=company.name,
+                            leftMargin=side, rightMargin=side, topMargin=12 * mm, bottomMargin=16 * mm)
+    counted: list[int] = []
+    doc.build(story, canvasmaker=_numbered(company.name, footer or title, theme, max_pages, counted, size[0]))
+    return buf.getvalue(), (counted[0] if counted else 0)
 
 
-__all__ = ["BLUE", "CJK_FONT", "Card", "Col", "Company", "GOLD", "GREEN", "GREY", "TEAL", "Theme", "build", "cards",
+__all__ = ["BLUE", "CJK_FONT", "Card", "Col", "Company", "GOLD", "GREEN", "GREY", "TEAL", "Theme", "TooManyPages",
+           "build", "build_counted", "cards",
            "closing", "day", "gap", "header", "items", "lines", "money", "note", "p", "qty", "reset_font", "section",
            "text"]
