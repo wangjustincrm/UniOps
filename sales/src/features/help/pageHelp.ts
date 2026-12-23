@@ -15,9 +15,9 @@ export const PAGE_HELP: Record<string, HelpEntry> = {
       'Open an order to act on it: Send 940 now, Release hold, Confirm delivery.',
       'New manual order: a customer order typed in by hand, with its reason (Gift, Replacement, Sample …).',
       'A gift or replacement: on their order, More → Reorder for this customer; add lines and a reason, then submit.',
-      'Export CSV: every order the list selects, with ship-to as the list shows it. Who exported what is kept in the Audit log.',
+      'Export CSV: every order the list selects, with ship-to as the list shows it. The Audit log keeps who exported what.',
       'Manual orders by reason: gifts, replacements, samples … by month and reason, with the EA.',
-      'Payment (Finance): the To settle view; tick orders → Mark settled, or an order\'s ⋯ menu.',
+      'Payment (Sales Finance): the To settle view; tick orders → Mark settled, or an order\'s ⋯ menu.',
     ],
   },
   'page:auditLog': {
@@ -76,7 +76,8 @@ export const PAGE_HELP: Record<string, HelpEntry> = {
       'Read each card\'s change: against the days before (e.g. vs LW) and the same days last year (vs LY).',
       'Switch the weekly chart between Value and Cases; the days chosen are shaded.',
       'Open the orders behind a number: a card, a bar or a segment of it, a point of a line, a row of a table.',
-      'Needs attention: the order lists to work, orders in review, deliveries to confirm, open tasks and the health.',
+      'Needs attention: order lists to work, orders in review, deliveries to confirm, open tasks.',
+      'Sales Operator also sees failed files and the health there (the Operations pages).',
     ],
   },
   'page:health': {
@@ -88,13 +89,13 @@ export const PAGE_HELP: Record<string, HelpEntry> = {
 
 /** Why an unfiltered list is empty and what to do. */
 export const EMPTY_TEXT = {
-  orders: 'Orders arrive from Shopify, Amazon and retailer 850s on each run; check Connections if none come. Or make a New manual order.',
+  orders: 'Orders arrive from Shopify, Amazon and retailer 850s on each run; if none come, a Sales Operator checks Health. Or make a New manual order.',
   delivery: 'Shipped orders appear here once their delivery is due.',
   invoices: 'An invoice is made when a delivery is confirmed.',
   transfers: 'Make a New transfer to send stock to the warehouse (Radiant).',
   payments: 'They are read from Shopify with its orders.',
-  settlements: 'They are read from Authorize.Net, PayPal and Amazon once each connection has a start date (Configuration → Connections).',
+  settlements: 'They are read from Authorize.Net, PayPal and Amazon once each connection has a start date (System Admin: Connections).',
   documents: 'Every file read from or sent to a partner appears here.',
   inventory: 'Stock appears as transfers are received (944) and orders ship (945).',
-  runs: 'Run now, or turn on automatic runs in Connections.',
+  runs: 'Run now, or ask System Admin to turn on automatic runs (Connections).',
 } as const

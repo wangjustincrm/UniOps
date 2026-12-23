@@ -458,7 +458,7 @@ Inventory recalculation and the ledger are **postponed to the next version** (#2
 
 | ID | Permission | Covers | Suggested holders |
 | --- | --- | --- | --- |
-| FR-OB-60 | Read (`sales.read`) | View orders, transfers, files, dashboards, logs | Sales, logistics, finance |
+| FR-OB-60 | Read (`sales.read`) | View orders, transfers, invoices, stock, an order's files, Home (the technical pages: FR-OB-69) | Sales, logistics, finance |
 | FR-OB-61 | Order operate (`sales.order.operate`) | Release holds, Send 940 now, confirm delivery and delivered quantity, create and submit manual orders, resolve review items (map an item, confirm a case pack), record cancellations/returns, cancel orders | Order operations |
 | FR-OB-62 | File retry (`sales.file.retry`) | Resend or re-parse files, mark as ignored | Order operations, IT |
 | FR-OB-63 | Transfer manage (`sales.transfer.manage`) | Create, send and cancel transfers (943) and review 944 receipts | Logistics |
@@ -467,8 +467,11 @@ Inventory recalculation and the ledger are **postponed to the next version** (#2
 | FR-OB-66 | Configuration (`sales.config`) | Partners, items, DC routing, connections, folders, schedule, notifications | IT / system administrator |
 | FR-OB-67 | Manual order create (`sales.order.create`, 2026-12-14) | Create manual orders; edit, submit and cancel one's own drafts; cancel one's own manual order while no 940 has reached the warehouse. Included in `sales.order.operate` | Sales Operator (narrow key kept for a later narrower role) |
 | FR-OB-68 | Transfer create (`sales.transfer.create`, 2026-12-14) | Create transfers, edit their drafts, Ready to send. Included in `sales.transfer.manage` | Sales Operator (narrow key kept for a later narrower role) |
+| FR-OB-69 | Operations read (`sales.operations.read`, 2026-12-23) | The technical pages, read only: Documents, Runs and log, Health, Notification history, Audit log, and the Items, Partner codes and Partner locations lists. The Item and Document record pages, an order's files and Home's order cards stay on `sales.read` | Sales Operator |
 
 **Roles (2026-12-14, identity `0030_sales_roles` then `0031_sales_roles_trim`; all additional-only, assigned in Access Control):** Sales Viewer — `sales.read`, `sales.customer.read`. Sales Operator — every key except `sales.settle` and `sales.config`. Sales Finance — `sales.read`, `sales.customer.read`, `sales.settle`. Configuration (`sales.config`) is System Admin's alone. (0030 also made Sales Clerk and Sales Admin; 0031 removed both the same day.)
+
+**Who sees which page (2026-12-23, identity `0032_sales_operations_read`):** the menu item, the page's route and its list API ask the same key. Sales Viewer — Home, Orders, Sales by group, Customers, Delivery confirmation, Invoices, Transfers, Inventory, Lots, Shipped (all read only). Sales Finance — the same, plus Payments and Settlements (`sales.settle`; a link to a settlement is offered only to whom holds it; an order's Payments and refunds tab stays for everyone). Sales Operator — the Viewer's pages plus `sales.operations.read`: Operations (Documents, Runs and log, Audit log — `sales.config` before —, Health, Notification history) and Items, Partner codes, Partner locations read only; on Home, the health and the Failed files card. System Admin — everything; Configuration (Partners, Connections, Warehouses, Customer groups, Places, Carriers, Notifications) on `sales.config`, whose list APIs stay on `sales.read` because other pages look them up. The Items, Partner codes and Documents list APIs stay on `sales.read` too: the Item and Document record pages read them.
 
 ### 10.8 File intake and document store
 
