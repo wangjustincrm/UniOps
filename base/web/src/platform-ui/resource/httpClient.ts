@@ -61,6 +61,7 @@ export interface HttpClientOptions {
 export interface FullHttpClient extends Required<HttpClient> {
   delete: <T>(path: string) => Promise<T>
   file: (path: string, fallbackName?: string) => Promise<FileData>
+  postFile: (path: string, fallbackName?: string) => Promise<FileData>
 }
 
 /** A client for one API base (e.g. `/api/v1`): pass paths without it. */
@@ -83,8 +84,8 @@ export function createHttpClient(base: string, opts: HttpClientOptions = {}): Fu
     if (res.status === 204) return undefined as T  // a DELETE's empty answer is a success, not bad JSON
     return res.json()
   }
-  async function fetchFile(url: string, fallbackName: string): Promise<FileData> {
-    const res = await send(url)
+  async function fetchFile(url: string, fallbackName: string, method = 'GET'): Promise<FileData> {
+    const res = await send(url, method)
     if (!res.ok) throw await toApiError(res)
     const name = fileNameOf(res.headers.get('Content-Disposition')) ?? fallbackName
     const blob = await res.blob()
@@ -103,5 +104,7 @@ export function createHttpClient(base: string, opts: HttpClientOptions = {}): Fu
       saveFile(own ? { ...f, name } : f)
     },
     file: (path: string, fallbackName = 'file') => fetchFile(`${b}${path}`, fallbackName),
+    // a file made by a write (a record's print: it is audited and kept in its History), so a POST with the headers
+    postFile: (path: string, fallbackName = 'file') => fetchFile(`${b}${path}`, fallbackName, 'POST'),
   }
 }

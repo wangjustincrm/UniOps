@@ -12,6 +12,8 @@ const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' 
 
 function Changes({ e }: { e: AuditEntry }) {
   if (e.action === 'create') return <Muted as="p">Created</Muted>
+  // a print (record-pdf.md §12.5): who and which document, never a value
+  if (e.action === 'print') return <Muted as="p">Printed{typeof e.after?.document === 'string' ? `: ${e.after.document}` : ''}</Muted>
   const keys = Object.keys(e.after ?? e.before ?? {})
   return (
     <Text as="ul" tone="soft">

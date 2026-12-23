@@ -10,6 +10,8 @@ import { ActionButton } from './ActionButton'
 import { ConfirmAction } from './ConfirmAction'
 import { ListPage } from './ListPage'
 import { RecordFilesTab } from './RecordFilesTab'
+import { FileViewer, type FileSource } from './FileViewer'
+import { useQueryClient } from '@tanstack/react-query'
 import { RecordHistory } from './RecordHistory'
 import { useListMeta } from '../resource/listMeta'
 import { SchemaForm, type FieldSpec, type SchemaFormProps } from './SchemaForm'
@@ -296,6 +298,8 @@ function RecordForm<T extends Row, TCreate, TUpdate>({ row, close, canWrite, pro
   deactivate: () => Promise<unknown>
 }) {
   const [confirm, setConfirm] = useState(false)
+  const [printing, setPrinting] = useState<FileSource | null>(null)
+  const qc = useQueryClient()
   const inTab = useContext(RecordContainerContext) !== null  // its own tab: no Cancel that would close it
   const meta = useListMeta(props.client).data
   const kept = meta?.capabilities?.history
@@ -334,10 +338,23 @@ function RecordForm<T extends Row, TCreate, TUpdate>({ row, close, canWrite, pro
   const files: RecordTab[] = attachments && filesClient ? [{ id: 'files', label: 'Files',
     render: () => <RecordFilesTab client={filesClient} id={row.id} capability={attachments}
       change={canWrite ? allowed.data?.files : { allowed: false, reason: `Your role lets you view ${props.title.toLowerCase()}, not change them.` }} /> }] : []
+  // "Print / PDF" (record-pdf.md §6): the record as this person may see it, made by a POST (audited, a History line)
+  // and shown from a blob in the viewer (Print, Download); never opened by the browser from the server's URL
+  const printCap = meta?.capabilities?.print
+  const printClient = props.client.print
+  const title = props.recordTitle?.(row) ?? `${singular[0].toUpperCase()}${singular.slice(1)} #${row.id}`
+  const print: RecordMenuItem[] = printCap && printClient ? [{ label: 'Print / PDF…', opensDialog: true,
+    disabled: !printCap.allowed, disabledReason: printCap.allowed ? undefined : 'Your role does not let you print these.',
+    onSelect: () => setPrinting({ key: `print-${row.id}-${Date.now()}`, title: `${title} (PDF)`, kind: 'pdf',
+      load: async () => {
+        const f = await printClient(row.id)
+        void qc.invalidateQueries({ queryKey: ['platform-audit'] })  // its History now says who printed it
+        return f
+      } }) }] : []
   return (
     <>
       <RecordSheet
-        title={props.recordTitle?.(row) ?? `${singular[0].toUpperCase()}${singular.slice(1)} #${row.id}`}
+        title={title}
         subtitle={props.recordSubtitle?.(row)}
         badges={<>
           {row.active === false && <Badge variant="neutral">{props.inactiveLabel ?? 'Inactive'}</Badge>}
@@ -349,9 +366,10 @@ function RecordForm<T extends Row, TCreate, TUpdate>({ row, close, canWrite, pro
         // Only a record that has `active` can be deactivated: one without it (a buyer part number) offers no Deactivate.
         more={[...(canWrite && row.active === true
           ? [{ label: `${deactivateLabel}…`, onSelect: () => setConfirm(true), opensDialog: true, tone: 'destructive' as const, changes: true,
-            disabled: !!removeDenied, disabledReason: removeDenied ?? undefined }] : []), ...(props.recordMore?.(row) ?? [])]}
+            disabled: !!removeDenied, disabledReason: removeDenied ?? undefined }] : []), ...print, ...(props.recordMore?.(row) ?? [])]}
         tabs={[...(props.detailTabs ? props.detailTabs(row, details) : [details]), ...files, ...(kept ? [history] : [])]}
       />
+      <FileViewer source={printing} onClose={() => setPrinting(null)} />
       <ConfirmAction
         open={confirm}
         onOpenChange={setConfirm}

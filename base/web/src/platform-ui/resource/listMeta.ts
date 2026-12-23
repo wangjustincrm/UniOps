@@ -116,6 +116,9 @@ export interface ListCapabilities {
   attachments?: RecordFilesCapability | null
   /** What a record (or the list as it is filtered) gives as a file. */
   files?: { path: string; media_type: string; over: 'record' | 'list'; allowed?: boolean }[]
+  /** "Print / PDF" (documents/printing.py): whether this person may print a record (a stricter key); null / absent:
+   *  the list does not print. */
+  print?: { path: string; media_type: string; allowed: boolean } | null
   actions: { id: string; allowed: boolean; label?: string; bulk?: boolean; reason?: string; confirm?: string | null; sends?: string | null }[]
   /** Whether this person may create one, and why not (P1.4: a required field they may not set). Absent: no create. */
   create?: { allowed: boolean; reason: string | null }

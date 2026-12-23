@@ -17,6 +17,8 @@ export interface HttpClient {
   download?: (path: string, name: string, own?: boolean) => Promise<void>
   /** An authenticated GET as the browser's file (its blob, name and type) — needed for record files' viewer only. */
   file?: (path: string, fallbackName?: string) => Promise<FileData>
+  /** An authenticated POST answered with a file — needed for a record's "Print / PDF" only. */
+  postFile?: (path: string, fallbackName?: string) => Promise<FileData>
 }
 
 export interface RowIssue {
@@ -47,7 +49,7 @@ export interface AuditEntry {
   id: number
   at: string
   user_name: string
-  action: 'create' | 'update' | 'delete'
+  action: 'create' | 'update' | 'delete' | 'print'  // print: who printed which document (never a value)
   before: Record<string, unknown> | null
   after: Record<string, unknown> | null
   reason: string | null
@@ -101,6 +103,9 @@ export interface ResourceClient<TRead, TCreate, TUpdate> {
   reveal: (id: number, field: string) => Promise<{ field: string; value: unknown }>
   /** A person's files on a record (`<resource>/<id>/files`, where /meta capabilities.attachments says so). */
   files?: RecordFilesClient
+  /** The record's PDF as this person may see it (`POST <resource>/<id>/print.pdf`, where /meta capabilities.print
+   *  says so): a POST, as it is audited and leaves a "Printed" line in the record's History. */
+  print?: (id: number) => Promise<FileData>
 }
 
 /** What a record action is run on: {id: version} as the person saw them, or "all matching" (the list's query
@@ -165,6 +170,11 @@ export function createResourceClient<TRead, TCreate, TUpdate = TCreate>(
     reveal: (id, field) => http.get<{ field: string; value: unknown }>(`${base}/${id}/reveal?${new URLSearchParams({ field })}`),
     action: (actionId, body) => http.post<ActionOut>(`${base}/actions/${actionId}`, body),
     files: createRecordFilesClient(http, base),
+    print: async (id) => {
+      if (!http.postFile) throw new Error('this API client cannot print')
+      const f = await http.postFile(`${base}/${id}/print.pdf`, `${id}.pdf`)
+      return { ...f, type: 'application/pdf' }
+    },
     importCsv: (file, dryRun) => {
       if (!http.upload) throw new Error('this API client cannot upload files')
       const form = new FormData()
