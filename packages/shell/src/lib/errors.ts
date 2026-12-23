@@ -73,9 +73,11 @@ function isNoAnswer(e: unknown): boolean {
     && /failed to fetch|networkerror|load failed|network request failed/i.test(anyE.message)
 }
 
-/** A 409 sentence with the "changed by someone else" line once. */
+/** A 409 sentence with the "changed by someone else" line once, and not at
+ *  all when the server's own sentence already says to refresh (the approval
+ *  engine's "moved past the step ... refresh the page"): refresh is said once. */
 function withConflictLine(text: string): string {
-  if (text.includes(CHANGED_BY_OTHERS_TEXT)) return text
+  if (text.includes(CHANGED_BY_OTHERS_TEXT) || /\brefresh\b/i.test(text)) return text
   const t = text.trim()
   return t ? `${/[.!?]$/.test(t) ? t : `${t}.`} ${CHANGED_BY_OTHERS_TEXT}` : CHANGED_BY_OTHERS_TEXT
 }

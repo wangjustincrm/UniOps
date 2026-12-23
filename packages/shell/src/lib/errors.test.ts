@@ -56,6 +56,9 @@ describe('server trouble and refusals (ISS-0452 C)', () => {
     expect(c.message).toBe(`Cannot approve PA in status 'approved'. ${CHANGED_BY_OTHERS_TEXT}`)
     expect(errorText(c, 'fb')).toBe(c.message)
     expect(errorText({ status: 409, message: 'Already submitted.' }, 'fb')).toBe(`Already submitted. ${CHANGED_BY_OTHERS_TEXT}`)
+    // A server sentence that already says to refresh is not told twice.
+    const moved = 'This AGR has already moved past the step you acted on, refresh the page to see where it is now.'
+    expect(httpError(409, moved, 'fb').message).toBe(moved)
   })
 
   it('errorStatus reads status, response.status or statusCode', () => {
