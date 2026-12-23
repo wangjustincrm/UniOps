@@ -57,3 +57,13 @@ def test_the_api_description_is_on_only_where_the_server_says_so():
     url = "postgresql+asyncpg://u:p@localhost/x_test"  # never connected
     assert build(url, {"DEMO_DEV_IDENTITY": "1"}).api_docs is False  # deny: off by default
     assert build(url, {"DEMO_DEV_IDENTITY": "1", "DEMO_API_DOCS": "1"}).api_docs is True  # admit: DEMO_API_DOCS=1
+
+
+def test_the_seed_makes_the_roles_the_app_declares_and_lists_none_of_its_own():
+    import inspect
+    from demo_app import seed
+    from demo_app.roles import STARTING_ROLES
+    app = build("postgresql+asyncpg://u:p@localhost/x_test", {"DEMO_DEV_IDENTITY": "1"})
+    assert set(app.starting_roles) == {r.key for r in STARTING_ROLES}  # the app reads roles.py
+    assert "app.starting_roles" in inspect.getsource(seed.seed_identity)  # the seed reads the app's declaration
+    assert not hasattr(seed, "ROLES") and not hasattr(seed, "ADMIN_KEYS")  # and keeps no list of its own to drift

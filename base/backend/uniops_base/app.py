@@ -94,6 +94,9 @@ class ModuleDef:
     task_kinds: tuple[Any, ...] = ()
     # run once, when the application is built: event handlers, start-up and shutdown hooks
     setup: Callable[[BaseApp], None] | None = None
+    # what each of its roles is meant to hold on a fresh install (starting_roles.StartingRole): the seed and the Roles
+    # screen read this one declaration
+    starting_roles: tuple[Any, ...] = ()
 
 
 def _zones(actor: Actor) -> frozenset[str]:
@@ -126,6 +129,7 @@ class BaseApp:
         self._check_zones()
         self._check_workflows()
         self._check_actions()
+        self.starting_roles = self._check_starting_roles()
         self.engine = create_async_engine(database_url, connect_args=CONNECT_ARGS)
         self.session_factory = async_sessionmaker(self.engine, **SESSION_OPTIONS)
         self._grants = grants
@@ -198,6 +202,20 @@ class BaseApp:
                     if a.permission not in declared:
                         raise ValueError(f"record action {a.id!r} of {svc.__name__} (module {m.name}): its key "
                                          f"{a.permission!r} is not declared by any module")
+
+    def _check_starting_roles(self) -> dict[str, Any]:
+        """At start: every starting role's keys are declared permissions, and no role is declared twice."""
+        declared = set(self.permissions.keys())
+        out: dict[str, Any] = {}
+        for m in self.modules:
+            for r in m.starting_roles:
+                if r.key in out:
+                    raise ValueError(f"starting role {r.key!r} is declared twice (module {m.name})")
+                unknown = sorted(set(r.keys) - declared)
+                if unknown:
+                    raise ValueError(f"starting role {r.key!r} of module {m.name}: not a permission: {unknown}")
+                out[r.key] = r
+        return out
 
     def _check_zones(self) -> None:
         """At start: a zone the code names but a configured NETWORK_ZONES lacks is a typo (refused); with no zones

@@ -76,46 +76,6 @@ async def create_tables(url: str) -> None:
         print(f"[seed] migrations {o.chain}: {o.action} ({o.before or '-'} -> {o.after})")
 
 
-ADMIN_KEYS = ("identity.users.read", "identity.users.manage", "identity.users.roles", "identity.users.permissions",
-              "identity.users.sign_in", "identity.users.sessions", "identity.roles.read", "identity.roles.manage",
-              "identity.org_units.read", "identity.org_units.manage", "identity.org_units.members", "identity.data_rules.read", "identity.data_rules.manage",
-              "contacts.read", "contacts.manage", "contacts.status", "contacts.archive", "audit.read", "identity.users.unlock", "identity.users.password_link",
-              "identity.provider.read", "identity.provider.rotate", "system.health.read",
-              "tasks.read", "tasks.manage", "connections.read", "connections.run", "connections.manage",
-              "files.read", "files.content.read", "files.retry", "runs.read")
-# Q9: the administrator does NOT hold Login-as; the Impersonator role carries it alone. Nobody can grant that role in
-# the screens (R2: granting a role needs every key of it, and no one else holds identity.users.impersonate), so the
-# seed gives it to Ivy, an administrator who may also log in as others.
-ROLES = {  # key: (label, keys, system, default: given to every new user)
-    "admin": ("Administrator", ADMIN_KEYS, True, False),
-    "impersonator": ("Impersonator", ("identity.users.read", "identity.users.impersonate"), False, False),
-    "contacts_reader": ("Contacts reader", ("contacts.read",), False, True),
-    "contacts_editor": ("Contacts editor", ("contacts.read", "contacts.manage", "contacts.status", "contacts.archive"),
-                        False, False),
-    "ontario_desk": ("Ontario desk", ("contacts.read", "contacts.manage"), False, False),
-    "team_lead": ("Team lead", ("contacts.read",), False, False),
-    "regional_viewer": ("Regional viewer", ("contacts.read",), False, False),
-    # Tasks (docs/design/tasks.md §7): who gives a contact without an owner its owner (contacts/tasks.py)
-    "contacts_manager": ("Contacts manager", ("contacts.read", "contacts.manage"), False, False),
-    # Connections (docs/design/connections.md §8): sees, tests, runs and changes them; a refused login's task is theirs
-    "connections_manager": ("Connections manager", ("connections.read", "connections.run", "connections.manage"),
-                            False, False),
-    # The file register (docs/design/file-register.md §8): the files, their contents, Read again / Ignore, the runs
-    # and the run log; a received file nobody could read is theirs
-    "files_clerk": ("Files clerk", ("files.read", "files.content.read", "files.retry", "runs.read"), False, False),
-    # P1.4: a lesser administrator who sees Phone hidden (probes 13–15): sets field levels, grants roles, logs in as
-    # others — never past what she sees herself
-    # The audit log (Q2): the administrator sees the changes of what they can read; every change and the request log
-    # are the Auditor's, a person of their own (Ada): not the administrator role's silently, and not mixed into Ivy's
-    # Login-as story (logging in as Ava must never reach keys Ivy lacks)
-    "auditor": ("Auditor", ("audit.read", "audit.read_all", "audit.export", "audit.requests.read",
-                            "audit.security.read"), False, False),
-    "field_delegate": ("Field delegate", ("contacts.read", "contacts.manage", "contacts.status", "contacts.archive",  # the
-                                          # editor's keys: she grants that role
-                                          "identity.users.read",
-                                          "identity.users.roles", "identity.users.impersonate", "identity.roles.read",
-                                          "identity.data_rules.read", "identity.data_rules.manage"), False, False),
-}
 PEOPLE = {  # login: (name, roles)
     "ava": ("Ava Admin", ("admin",)),
     "ivy": ("Ivy Impersonator", ("admin", "impersonator")),
@@ -170,9 +130,10 @@ FILED = ["EAST", "TOR", "NORTH", None, None]
 
 async def seed_identity(app) -> None:
     async with app.uow_factory(SYSTEM_ACTOR, reason="seed") as uow:
-        for key, (label, keys, system, default) in ROLES.items():
-            role = await ensure_role(uow.session, app.permissions, key, keys, label=label, system=system,
-                                     default=default)
+        for r in app.starting_roles.values():  # demo_app/roles.py, the one declaration the Roles screen reads too
+            key, keys = r.key, r.keys
+            role = await ensure_role(uow.session, app.permissions, key, keys, label=r.label, system=r.system,
+                                     default=r.default)
             # A key new in the code (P1.2's identity.data_rules.*) reaches a role made before it: added once, only
             # where it was never granted (a key revoked on the screens stays revoked). Nobody could give it otherwise.
             ever = set((await uow.session.execute(select(RolePermission.permission_key)

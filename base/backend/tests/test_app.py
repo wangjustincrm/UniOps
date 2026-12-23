@@ -170,3 +170,17 @@ def test_a_record_action_whose_key_no_module_declares_stops_the_start():
                 modules=mods(_with_action("pt.poke")))  # deny: a typo would refuse everyone, in silence
     BaseApp(name="pt", database_url=ASYNC_URL, audit_model=AuditRow, actor=current_actor, grants=grants,
             modules=mods(_with_action("pt.config")))  # admit: a declared key
+
+
+def test_a_starting_role_with_an_undeclared_key_or_declared_twice_stops_the_start():
+    from uniops_base.starting_roles import StartingRole
+
+    def app(*mods: ModuleDef) -> BaseApp:
+        return BaseApp(name="pt", database_url=ASYNC_URL, audit_model=AuditRow, actor=current_actor, grants=grants,
+                       modules=[ModuleDef(name="widgets", permissions=WidgetPermissions()), *mods])
+    clerk = StartingRole("clerk", "Clerk", ("pt.read", "pt.config"))
+    with pytest.raises(ValueError, match=r"starting role 'clerk' of module shop: not a permission: \['pt.typo'\]"):
+        app(ModuleDef(name="shop", starting_roles=(StartingRole("clerk", "Clerk", ("pt.read", "pt.typo")),)))  # deny
+    with pytest.raises(ValueError, match=r"starting role 'clerk' is declared twice \(module other\)"):
+        app(ModuleDef(name="shop", starting_roles=(clerk,)), ModuleDef(name="other", starting_roles=(clerk,)))
+    assert app(ModuleDef(name="shop", starting_roles=(clerk,))).starting_roles == {"clerk": clerk}  # admit

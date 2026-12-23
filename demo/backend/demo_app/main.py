@@ -49,6 +49,7 @@ from demo_app.db import AuditRecord, DemoAuditLog, DemoAuditLogAction, DemoSecur
 from demo_app.dev_identity import DevSignIn, demo_client_ip
 from demo_app.lists import ContactsByUnit, DemoTableSettings, DemoViews
 from demo_app.migrations import DEMO as DEMO_CHAIN
+from demo_app.roles import STARTING_ROLES
 from demo_app import provider as demo_provider
 from demo_app.outbox import DevOutbox
 from demo_app.tasks import MODULE as TASKS
@@ -82,7 +83,9 @@ MODULES = [with_provider(replace(identity.MODULE, zones=("intranet",))), CONTACT
            health_module(zones=("intranet",), run_model=JobRun, connection_model=Connection, file_model=StoredFile,
                          record_files=True),
            # the demo's own migration chain (base and provider: identity.MODULE and with_provider): checked at start-up
-           ModuleDef(name="demo_tables", chains=(DEMO_CHAIN,))]
+           ModuleDef(name="demo_tables", chains=(DEMO_CHAIN,)),
+           # its starting roles (demo_app/roles.py): what the seed makes and the Roles screen's starting set
+           ModuleDef(name="demo_roles", starting_roles=STARTING_ROLES)]
 
 
 class DemoApp(BaseApp):
