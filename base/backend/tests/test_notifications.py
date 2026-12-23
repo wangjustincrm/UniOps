@@ -743,7 +743,9 @@ async def test_each_key_opens_its_own_part_only(app, http):
                     assert got.status_code in (200, 204), (login, url, got.text)
                 else:
                     assert got.status_code == 403, (login, url)
-                    assert got.json()["error"]["details"]["permission"] == key, (login, url)
+                    # a reveal asks the record's read first (no read key: refused on it, nothing said of the field)
+                    first = RULES_READ if "/reveal" in url and RULES_READ not in keys else key
+                    assert got.json()["error"]["details"]["permission"] == first, (login, url)
 
 
 async def test_an_external_address_is_masked_until_revealed_everywhere(app, http):

@@ -400,10 +400,16 @@ class ReadOnlyService(Service, Generic[T, R]):
         return FilesOf(self, self.resolved().attachments)
 
     async def reveal(self, id: int, field: str) -> dict[str, Any]:
-        """One sensitive path's real value (the "eye"): the model's reveal permission, then the record's read contract
-        (its read 403, hidden 404). The request's audit log says who revealed which field of which record — never the
-        value (crud_router saves it always)."""
+        """One sensitive path's real value (the "eye"). First the record's read contract (its read key 403, a record not
+        visible 404), so a person who may not read it learns nothing of its fields; then the field (masked 403, not a
+        sensitive path 422) and the model's reveal permission. The request's audit log says who revealed which field of
+        which record — never the value (crud_router saves it always)."""
         model = self.repo_cls.model
+        rt = record_type_of(model)
+        if rt is not None:
+            await self._record_access().may_read(self.uow, rt.key, id, by_pk=True)  # its own registry's, as _see's
+        else:
+            await self._authorize(self.read_permission)
         paths = sensitive_of(model)
         lv = level(self.field_plan(), field)
         if lv == "masked":
@@ -414,9 +420,6 @@ class ReadOnlyService(Service, Generic[T, R]):
             raise InvalidInput("sensitive.not_sensitive", f"{field!r} is not a field that can be revealed",
                                {"field": field, "allowed": sorted(set(paths) - hidden(self.field_plan()))})
         await self._authorize(reveal_permission_of(model) or "")
-        rt = record_type_of(model)
-        if rt is not None:
-            await self._record_access().may_read(self.uow, rt.key, id, by_pk=True)  # its own registry's, as _see's
         entity = await self.repo.get(id)
         note_action(type(self).__name__, "reveal")
         from uniops_base.auditing.scope import current_scope

@@ -653,12 +653,15 @@ async def test_the_reveal_uses_the_type_s_own_registry_admits_a_reader_and_refus
     assert r.status_code == 200 and r.json() == {"field": "phone", "value": PHONE}            # admit (was 404)
     r = await reveal("ray")                                                                  # reads, no reveal key
     assert r.status_code == 403 and code(r) == "auth.forbidden" and PHONE not in r.text
-    r = await reveal("nob")                                                                  # may not read the type
-    assert r.status_code == 422 and code(r) == "sensitive.not_sensitive" and PHONE not in r.text  # its fields: none
+    for field in ("phone", "city", "nothing"):                                               # may not read the type:
+        r = await http.get(f"{P}/cases/{app.ids[NAME]}/reveal", params={"field": field}, headers=who("nob"))
+        assert r.status_code == 403 and code(r) == "auth.forbidden", field                    # the same answer, any field
+        assert PHONE not in r.text and "allowed" not in r.json()["error"]["details"]
     r = await http.put(f"{P}/identity/roles/{await dr.role_id(app, 'revealer')}/data-rules/{T}/read",
                        json={"mode": "conditions", "condition": {"field": "name", "op": "eq", "value": NAME},
                              "reason": "test"}, headers=who("ava"))
     assert r.status_code == 200, r.text
-    r = await reveal("rex", "Other case")                                                    # outside his read rule
-    assert r.status_code == 404 and code(r) == "entity.not_found" and "613" not in r.text
+    for field in ("phone", "city", "nothing"):                                               # outside his read rule:
+        r = await http.get(f"{P}/cases/{app.ids['Other case']}/reveal", params={"field": field}, headers=who("rex"))
+        assert r.status_code == 404 and code(r) == "entity.not_found" and "613" not in r.text, field  # any field alike
     assert (await reveal("rex")).json()["value"] == PHONE                                    # admit: the one he sees
