@@ -397,3 +397,19 @@ async def oa_email_policy(db) -> dict:
             for t in ("exp", "mil", "trv", "tra")}
     # The same for the card's Chinese text, which no model words (ISS-0285).
     return {**said, **{f"{k}_zh": _POLICY_WORDS_ZH[words] for k, words in said.items()}}
+
+
+# ── Signing in ───────────────────────────────────────────────────────────────
+
+async def password_expiry(db) -> dict:
+    """Portal → Admin → Security → Password Expiry (PRD PORTAL.md PWD-002), read
+    the way identity-api's sign-in reads it (auth._password_expired): a number of
+    days, blank = passwords never expire (ISS-0454 ③: "密码多久要换一次？" was
+    answered "no such rule")."""
+    cfg = await _config(db)
+    days = getattr(cfg, "password_expiry_days", None) if cfg else None
+    if days:
+        return {"expiry": f"is set to {days} days: a password must be changed every {days} days",
+                "expiry_zh": f"设置为 {days} 天：密码每 {days} 天必须更换一次"}
+    return {"expiry": "is blank, so passwords never expire and no change is required",
+            "expiry_zh": "为空，所以密码永不过期，不要求定期更换"}

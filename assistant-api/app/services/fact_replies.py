@@ -1020,4 +1020,140 @@ def _around_the_list(text: str, names: list[str]) -> tuple[str, str]:
     return "\n".join(lines[:listing[0]]).strip(), "\n".join(lines[end:]).strip()
 
 
-__all__ = ["answer", "complete_listing", "dashboard", "dashboard_items", "without_not_found"]
+# ── Data shown as it is, not read as Markdown (ISS-0454 ④) ───────────────────
+#
+# PR-20261023-0001's title is "*** RUSH *** Glass bottles …". Copied into the reply
+# as it is, the panel read its asterisks as bold: "*** RUSH * … Protocol**", and in a
+# table "* RUSH *". A value of the data that the reply quotes is written with its
+# markup characters escaped ("\*"), which the panel's renderer shows as the character
+# (packages/shell/src/assistant/markdown.tsx). A "|" is escaped in a table row only,
+# where it would split the cell.
+
+_MARKUP_IN_DATA = re.compile(r"[*`]")
+
+
+def data_texts(*sources) -> list[str]:
+    """Every text value in these rows / documents (nested lists and dicts too) that
+    holds a Markdown character — the ones a reply may not quote raw."""
+    out: list[str] = []
+
+    def walk(x):
+        if isinstance(x, str):
+            if _MARKUP_IN_DATA.search(x) and len(x.strip()) >= 2:
+                out.append(x.strip())
+        elif isinstance(x, dict):
+            for v in x.values():
+                walk(v)
+        elif isinstance(x, (list, tuple)):
+            for v in x:
+                walk(v)
+    for s in sources:
+        walk(s)
+    return out
+
+
+def _escaped(value: str, in_table: bool) -> str:
+    chars = "\\*`|" if in_table else "\\*`"
+    return "".join("\\" + c if c in chars else c for c in value)
+
+
+def literal_data(text: str, values) -> str:
+    """`text` with each quoted data value's markup characters escaped (see above).
+    Only values the reply quotes verbatim; already escaped ones are left alone."""
+    wanted = sorted({v for v in values or () if isinstance(v, str) and v}, key=len, reverse=True)
+    if not text or not wanted:
+        return text
+    out = []
+    for line in text.split("\n"):
+        in_table = line.lstrip().startswith("|")
+        for v in wanted:
+            if v in line:
+                line = line.replace(v, _escaped(v, in_table))
+        out.append(line)
+    return "\n".join(out)
+
+
+# ── Counts by status said in the text = the rows (ISS-0454 ⑧) ────────────────
+#
+# "供应商 Raise The Standard 有哪些采购订单？" — a table of 9 POs, 3 Closed, 3 Issued,
+# 3 Fully Received, and under it "4 Closed, 2 Issued, 3 Fully Received": the narrator
+# counted the rows itself. For a list that is not cut, the count beside each status
+# name in the text is put right from the rows (a table row is never touched).
+
+_COUNT_UNIT = r"(?:张|个|笔|条|份|单|项|家|件)"
+_NUMBER_AFTER = re.compile(
+    r"^([」”\"'*）)]*\s*(?:状态)?\s*(?:[:：]|[（(]|为|有|共|是|：\s*共)?\s*)(\d{1,4})(?!\d|[.,/:]\d|-[A-Za-z0-9])")
+_NUMBER_BEFORE = re.compile(
+    rf"(?<![\w.,/-])(\d{{1,4}})(\s*{_COUNT_UNIT}?\s*(?:为|是|处于|状态为|状态是)?\s*[「“\"'*(（]*)$")
+
+
+def status_counts_from_rows(text: str, query: dict, result: dict) -> str:
+    """The narrator's count next to each status name, as the rows count it."""
+    rows = result.get("rows") or []
+    if (not text or not rows or query.get("metrics") or query.get("group_by")
+            or result.get("truncated") or "status" not in (result.get("labels") or [])):
+        return text
+    coded = (result.get("value_labels") or {}).get("status") or {}
+    counts: dict[str, int] = {}
+    for r in rows:
+        value = r.get("status")
+        if value in (None, ""):
+            continue
+        name = coded.get(str(value)) or str(value)
+        counts[name] = counts.get(name, 0) + 1
+    names = sorted(set(coded.values()) | set(counts), key=len, reverse=True)
+    if not names:
+        return text
+    label = re.compile(r"(?<![A-Za-z])(?:" + "|".join(re.escape(n) for n in names) + r")(?![A-Za-z])")
+    out = []
+    for line in text.split("\n"):
+        if line.lstrip().startswith("|"):
+            out.append(line)
+            continue
+        fixes: list[tuple[int, int, str]] = []
+        used: set[int] = set()
+        for m in label.finditer(line):
+            want = str(counts.get(m.group(0), 0))
+            after = _NUMBER_AFTER.match(line[m.end():])
+            if after:
+                start = m.end() + len(after.group(1))
+                if start not in used and int(after.group(2)) <= len(rows):
+                    used.add(start)
+                    fixes.append((start, start + len(after.group(2)), want))
+                continue
+            before = _NUMBER_BEFORE.search(line[:m.start()])
+            if before and before.start(1) not in used and int(before.group(1)) <= len(rows):
+                used.add(before.start(1))
+                fixes.append((before.start(1), before.end(1), want))
+        for start, end, want in sorted(fixes, reverse=True):
+            line = line[:start] + want + line[end:]
+        out.append(line)
+    return "\n".join(out)
+
+
+# ── No claim of which years the records cover (ISS-0454 ②) ───────────────────
+#
+# "2030 年的采购总额是多少？" — "the system only has purchase records from 2024 to
+# 2026", while Purchase Orders sorted oldest first starts on 2023-FEB-21. The reply
+# is never told the earliest record, so a sentence saying what years the records
+# cover is a guess, and it goes.
+
+_DATA_RANGE_CLAIMS = (
+    r"(?:只有|仅有|只包含|仅包含|只保存|仅保存|只记录|仅记录|只存有|仅存有|只涵盖|仅涵盖|只覆盖|仅覆盖)(?:了)?"
+    r".{0,16}(?:19|20)\d\d\s*年?.{0,6}(?:至|到|—|–|-|~|和)\s*(?:19|20)\d\d",
+    r"(?:数据|记录|采购记录|订单)(?:只|仅)?(?:是)?(?:从|自)\s*(?:19|20)\d\d\s*年?.{0,8}(?:开始|起)",
+    r"\b(?:only|just)\b.{0,50}\b(?:records?|data|purchases?|orders?|history)\b.{0,30}"
+    r"\b(?:from|between|for|covering)\s+(?:19|20)\d\d\s*(?:to|and|-|–|through|until)\s*(?:19|20)\d\d",
+    r"\b(?:records?|data|history)\b.{0,30}\b(?:only )?(?:covers?|spans?|goes back to|go back to|starts?|begins?)\b"
+    r".{0,12}(?:19|20)\d\d",
+)
+
+
+def without_data_range_claims(text: str) -> str:
+    """`text` without its sentences saying which years the records cover (see above)."""
+    from app.services import rule_verdicts
+    return rule_verdicts.without_sentences(text, _DATA_RANGE_CLAIMS) if text else text
+
+
+__all__ = ["answer", "complete_listing", "dashboard", "dashboard_items", "without_not_found",
+           "data_texts", "literal_data", "status_counts_from_rows", "without_data_range_claims"]

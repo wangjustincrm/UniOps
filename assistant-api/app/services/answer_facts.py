@@ -965,6 +965,30 @@ def _order_total(query: dict, message: str) -> dict:
     return out if out != query else query
 
 
+# ── ISS-0454 ⑦: a vendor's contact is its name, email and phone together ─────
+#
+# "供应商 Boot-Boy Footwear Cleaner 的 … 联系人 … 是什么？" — "no contact information is
+# recorded": the query read contact_name, which is empty on that vendor, and not the
+# Contact Email Sales@boot-boy.com the vendor page shows.
+
+_CONTACT_FIELDS = ("contact_name", "contact_email", "phone")
+_ASKS_CONTACT = re.compile(r"联系|联络|邮箱|电邮|电话|\bcontact|\be-?mail|\bphone", re.I)
+
+
+def with_vendor_contact(message: str, query: dict) -> dict:
+    """A vendor query that reads any of the contact fields, or a question about the
+    contact, reads all three (contact name, contact email, phone)."""
+    if query.get("entity") != "vendor" or query.get("metrics") or query.get("group_by"):
+        return query
+    select = list(query.get("select") or [])
+    if not select:
+        return query        # every field is read already
+    if not (set(select) & set(_CONTACT_FIELDS) or _ASKS_CONTACT.search(message or "")):
+        return query
+    added = [f for f in _CONTACT_FIELDS if f not in select]
+    return {**query, "select": select + added} if added else query
+
+
 # ── ISS-0035 / ISS-0015: "due this month" is not "overdue" ───────────────────
 
 _OVERDUE_ASKED = re.compile(
@@ -1771,7 +1795,7 @@ async def supplement(port, message: str, query: dict, result: dict) -> dict | No
 
 
 __all__ = ["supplement", "with_year_on_year", "with_two_periods", "asks_in_cad", "tax_estimate", "asks_plus_tax", "budget_balance_sentences", "with_budget_sentences",
-           "extra_amount", "with_spend_from_orders", "with_due_period_only",
+           "extra_amount", "with_spend_from_orders", "with_due_period_only", "with_vendor_contact",
            "payment_facts", "payment_sentences",
            "say_payment", "say_how_placed", "check_chain", "say_more_is_to_come", "asks_if_sent", "remittance_state", "settle",
            "without_restated", "without_opinions", "asks", "doc_numbers",
@@ -2575,6 +2599,26 @@ async def _owed(port, message, query, result) -> None:
                       + f". Already overdue: {lc}, {cur} {calc.money(lt)}.")
             zh.append(f"未付发票按到期日分周（{cur}）：" + "；".join(parts_zh)
                       + f"。已经逾期的：{lc} 张，{cur} {calc.money(lt)}。")
+    elif _lists_overdue(query):
+        # "哪些发票已经逾期未付？" — the overdue ones, the same rows as the list: the
+        # first line gave every unpaid invoice per currency (CAD 672) above a list
+        # of 469 overdue ones, neither said which was which (ISS-0454 ⑤).
+        where = list(query.get("where") or [])
+        late = _sums(await _rows(port, {"entity": "invoice", "metrics": ["count", "total"], "where": where}))
+        part = _sums(await _rows(port, {"entity": "invoice", "metrics": ["count", "total"], "where": [
+            *[c for c in where if c.get("field") != "status"],
+            {"field": "status", "op": "eq", "value": "partially_paid"}]}))
+        for cur in sorted(late):
+            c, t = late[cur]
+            pc, _pt = part.get(cur, (0, Decimal(0)))
+            pc = min(pc, c)
+            en.append(f"Overdue and not paid ({cur}): {c} invoices, {cur} {calc.money(t)} including tax"
+                      + (f", of which {pc} partly paid — their prepayment PA is paid, and EPMS does not "
+                         "record how much of the invoice that covers, so they are counted at their full total."
+                         if pc else "."))
+            zh.append(f"逾期未付（{cur}）：{c} 张，含税 {cur} {calc.money(t)}"
+                      + (f"，其中 {pc} 张部分付款——预付款已付，但 EPMS 不记录发票上已付了多少，所以按发票全额计。"
+                         if pc else "。"))
     else:
         unpaid = _sums(await _rows(port, {"entity": "invoice", "metrics": ["count", "total"], "where": [
             *keep, {"field": "status", "op": "in", "value": _UNPAID}]}))
@@ -2585,17 +2629,59 @@ async def _owed(port, message, query, result) -> None:
             pc, pt = part.get(cur, (0, Decimal(0)))
             en.append(f"Unpaid ({cur}): {c} invoices, {cur} {calc.money(t)} including tax."
                       + (f" Also {pc} partly paid (on a paid prepayment), {cur} {calc.money(pt)} at full total — "
-                         "the part already paid is not recorded on the invoice." if pc else ""))
+                         "EPMS does not record how much of such an invoice is paid." if pc else ""))
             zh.append(f"未付（{cur}）：{c} 张，含税 {cur} {calc.money(t)}。"
-                      + (f"另有部分付款（预付款已付）的 {pc} 张，按发票全额 {cur} {calc.money(pt)}，"
-                         "已付的部分发票上没有记录。" if pc else ""))
+                      + (f"另有 {pc} 张部分付款的发票（预付款已付），按发票全额计 {cur} {calc.money(pt)}——"
+                         "EPMS 不记录发票上已付了多少。" if pc else ""))
     if not en:
         return
     _say(result, "owed", " ".join(en), "".join(zh))
     _overrule(result, "owed", _other_percents([]))
 
 
+def _lists_overdue(query: dict) -> bool:
+    """The query lists overdue invoices (the Invoices page's Overdue filter)."""
+    return any((c.get("field") == "overdue" and c.get("value") in (True, "true", 1))
+               or c.get("field") == "days_overdue" for c in query.get("where") or [])
+
+
 _SUPPLEMENTS = (*_SUPPLEMENTS, _owed)
+
+
+_NO_CONTACT = (
+    r"(?:未|没有?|无)(?:记录|登记|填写?|设置)?(?:任何)?(?:的)?联系(?:人|方式|信息|资料)",
+    r"联系(?:人|方式|信息|资料)(?:信息)?(?:均|都)?(?:为空|空白|未(?:记录|填写?|登记|设置)|没有(?:记录|填写?))",
+    r"\bno contact\b",
+    r"\bcontact (?:name|person|details|information|info)?\s*(?:is|are|was|were)?\s*(?:not (?:recorded|available|set|given|listed)|missing|empty|blank)\b",
+)
+
+
+async def _vendor_contact(port, message, query, result) -> None:
+    """ISS-0454 ⑦: a vendor with no contact name and a contact email or phone —
+    said from the row, and the narrator's "no contact recorded" taken out."""
+    if result.get("entity") != "vendor" or not _ASKS_CONTACT.search(message or ""):
+        return
+    rows = result.get("rows") or []
+    if not 1 <= len(rows) <= 5:
+        return
+    en, zh = [], []
+    for r in rows:
+        if r.get("contact_name") or not (r.get("contact_email") or r.get("phone")):
+            continue
+        who = r.get("name") or r.get("code") or "This vendor"
+        got_en = [f"Contact Email {r['contact_email']}"] if r.get("contact_email") else []
+        got_en += [f"Phone {r['phone']}"] if r.get("phone") else []
+        got_zh = [f"联系邮箱（Contact Email）{r['contact_email']}"] if r.get("contact_email") else []
+        got_zh += [f"电话 {r['phone']}"] if r.get("phone") else []
+        en.append(f"{who} has no contact name recorded; its contact is " + ", ".join(got_en) + ".")
+        zh.append(f"{who} 没有填写联系人姓名，联系方式：" + "，".join(got_zh) + "。")
+    if not en:
+        return
+    _say(result, "vendor_contact", " ".join(en), "".join(zh))
+    _overrule(result, "vendor_contact", _NO_CONTACT, first=False)
+
+
+_SUPPLEMENTS = (*_SUPPLEMENTS, _vendor_contact)
 
 
 # ── MRP: how long the stock lasts, what to order now, stock age (AST-065) ────

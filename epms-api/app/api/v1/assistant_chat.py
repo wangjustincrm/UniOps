@@ -887,12 +887,18 @@ async def _planned(body: ChatRequest, port, user: dict, part: dict | None,
 
     text = _without_field_names(_without_internal_notes(told["text"], result), result,
                                 code_answers.lang_of(body.message))
+    # Which years the records cover is not known to the narrator (ISS-0454 ②).
+    text = fact_replies.without_data_range_claims(text)
     if cut:
         text = _listing_footer(text, result)
     else:
         # As many rows listed as were found (ISS-0050).
         text = fact_replies.complete_listing(text, query, result, body.message)
+        # Each status's count as the rows count it (ISS-0454 ⑧).
+        text = fact_replies.status_counts_from_rows(text, query, result)
     text = await _with_listing_notes(text, result, body.message)
+    # "*** RUSH ***" in a title is shown as it is, not as bold (ISS-0454 ④).
+    text = fact_replies.literal_data(text, fact_replies.data_texts(result.get("rows")))
     if elsewhere:
         # Said by code, whatever the narrator made of it — and its "未找到 …"
         # about these documents taken out (ISS-0056).
@@ -919,6 +925,7 @@ def _query_to_run(planned: dict, message: str, exchanges: list[ChatTurn]) -> tup
     be received are counted."""
     query = answer_facts.with_spend_from_orders(message, cq.tidy(planned), _question_before(exchanges))
     query = answer_facts.with_due_period_only(message, query)
+    query = answer_facts.with_vendor_contact(message, query)
     query = _period_from_the_words(query, message, exchanges)
     query = answer_facts.with_year_on_year(message, query)
     query = answer_facts.with_two_periods(message, query)
@@ -1131,6 +1138,19 @@ def _cell(result: dict, label: str, value) -> str:
     return str(value)
 
 
+def _rows_listed(text: str, keys: list[str]) -> int:
+    """How many of these rows the reply lists: by its table when it has one — a row
+    named again in a sentence ("the oldest, INV-…, is 4,300 days overdue") is not
+    one more listed — each key as a whole word ("INV-2026-001" is not in
+    "INV-2026-0011"). "11 are listed here" over a table of ten (ISS-0454 ⑤)."""
+    lines = (text or "").split("\n")
+    table = "\n".join(line for line in lines if line.lstrip().startswith("|"))
+
+    def named(where: str) -> int:
+        return len({k for k in keys if re.search(rf"(?<![\w-]){re.escape(k)}(?![\w-])", where)})
+    return (named(table) if table else 0) or named(text or "")
+
+
 def _listing_footer(text: str, result: dict) -> str:
     """A list cut at the query limit: the real total, how many rows the reply
     actually lists, and Export to Excel — stated in code. Told the same thing,
@@ -1142,7 +1162,7 @@ def _listing_footer(text: str, result: dict) -> str:
     rows = result.get("rows") or []
     key = _row_key(result)
     keys = [str(r[key]) for r in rows if key and r.get(key) not in (None, "")]
-    shown = sum(1 for k in keys if k in text)
+    shown = _rows_listed(text, keys)
     # Its own counts and its own pointer go: "here are the first 100" over ten rows,
     # and the Export sentence said twice.
     text = fact_replies.without_list_counts(
@@ -1473,6 +1493,13 @@ async def _answer_whats_next(port, user, body, actor, me: dict | None = None) ->
     # Counted here, not by the model — see guide_view.task_summary (ISS-0011).
     payload = {"question": body.message, "kind": "tasks",
                **facts["summary"]}
+    # Receiving / collecting, and other modules' tasks: counted and said by code
+    # (ISS-0454 ⑥), the narrator told so.
+    notes = _task_notes(facts["summary"], body.message)
+    if notes["said_with_this_list"]:
+        payload["added_below_your_reply"] = [
+            (n[2] if reply_language.detect(body.message) == "Chinese (Simplified)" else n[1])
+            for n in notes["said_with_this_list"]]
     if me:
         # Asked "who am I" and routed here, the reply guessed roles from the
         # tasks (ISS-0073). The roles are given, so nothing is left to guess.
@@ -1491,12 +1518,62 @@ async def _answer_whats_next(port, user, body, actor, me: dict | None = None) ->
     # modules' a readable name. An EPMS type the inbox has no header for is
     # shown by the page as its key, and stays so.
     known = {t["type"] for t in elsewhere} | set(assistant_constants.TASK_TYPE_LABELS)
+    text = assistant_words.with_task_labels(told["text"], known)
+    if notes["said_with_this_list"]:
+        text = await _with_listing_notes(text, notes, body.message)
     return {
-        "answer": assistant_words.with_task_labels(told["text"], known),
+        "answer": text,
         "kind": "tasks", "query": None,
         "tasks": tasks,
         "sources": {"open_tasks": len(tasks)},
     }
+
+
+_ASKS_RECEIPT = re.compile(
+    r"收货|领取|领货|到货|货到|签收|取货|\breceip|\breceiv|\bcollect|\barriv|\bdeliver", re.I)
+
+
+def _task_notes(summary: dict, message: str) -> dict:
+    """The sentences a task answer carries from code (ISS-0454 ⑥): for a question
+    about receiving, every kind of receipt / collection task in the inbox, first;
+    and other modules' tasks, per module, under the reply — one count each, the same
+    in every answer. Shaped as a result for _with_listing_notes."""
+    notes, over = [], {}
+    receipt = summary.get("receipt_tasks")
+    if receipt is not None and _ASKS_RECEIPT.search(message or ""):
+        if receipt:
+            total = sum(g["count"] for g in receipt)
+            notes.append(("receipt_tasks",
+                          "Receipt and collection tasks in your EPMS Task Inbox: "
+                          + ", ".join(f"{g['label']} {g['count']}" for g in receipt)
+                          + (f" — {total} in all." if len(receipt) > 1 else "."),
+                          "EPMS 任务箱里收货 / 领取相关的待办："
+                          + "、".join(f"{g['label']} {g['count']} 项" for g in receipt)
+                          + (f"，共 {total} 项。" if len(receipt) > 1 else "。")))
+        else:
+            notes.append(("receipt_tasks",
+                          "You have no receipt or collection task in your EPMS Task Inbox.",
+                          "你的 EPMS 任务箱里没有收货或领取相关的待办。"))
+        over["receipt_tasks"] = {"first": True, "opening": False, "drop": []}
+    modules = [m for m in summary.get("not_in_this_inbox_by_module") or [] if m.get("count")]
+    if modules:
+        kinds = summary.get("not_in_this_inbox") or []
+
+        def of(m, sep):
+            listed = [f"{g['label']} {g['count']}" for g in kinds if g.get("module") == m["module"]]
+            return f" ({sep.join(listed)})" if listed else ""
+        notes.append(("other_modules",
+                      "Not in the EPMS Task Inbox: " + "; ".join(
+                          f"{m['module']} {m['count']} task{'s' if m['count'] != 1 else ''}{of(m, ', ')}"
+                          for m in modules) + " — open them in that module.",
+                      "不在 EPMS 任务箱里的其他模块待办：" + "；".join(
+                          f"{m['module']} {m['count']} 项{of(m, '、').replace(' (', '（').replace(')', '）')}"
+                          for m in modules) + "，请到对应模块处理。"))
+        # The narrator's own count of them goes: it added them up itself.
+        over["other_modules"] = {"first": False, "opening": False, "drop": [
+            rf"(?<![A-Za-z]){re.escape(m['module'])}(?![A-Za-z]).{{0,40}}\d|\d.{{0,20}}(?<![A-Za-z]){re.escape(m['module'])}(?![A-Za-z])"
+            for m in modules if m["module"] != "Other"]}
+    return {"said_with_this_list": notes, "overruled_by_code": over}
 
 
 async def _plan_facts(port, planned) -> dict:
@@ -1784,6 +1861,7 @@ async def _answer_vendor_summary(port, body, planned, actor, schema) -> dict:
     text = answer_facts.without_opinions(told["text"])
     if notes:
         text = await _with_listing_notes(text, {"said_with_this_list": notes}, body.message)
+    text = fact_replies.literal_data(text, fact_replies.data_texts(result))
     return {"answer": text, "kind": "vendor_summary", "query": None,
             "vendor_summary": result,
             "sources": {"entity": "vendor summary", "row_count": len(result.get("sections") or {}),
@@ -2221,8 +2299,9 @@ async def _refusal(port, body, planned, actor) -> dict:
         # The model's own text here was "not in my data, ask the System
         # Admin" (ISS-0022) — never shown again.
         return _no_rule_reply()
+    # "The system only has records from 2024 to 2026" is a guess (ISS-0454 ②).
     return {
-        "answer": planned.get("explanation")
+        "answer": fact_replies.without_data_range_claims(planned.get("explanation") or "")
                   or "I cannot answer that from the purchasing data.",
         "kind": "cannot_answer", "reason": reason,
         "query": None, "sources": None,
@@ -2459,13 +2538,63 @@ async def _answer_trace(port, body: ChatRequest, planned: dict, context: dict,
     told_text = reply_language.keep_terms(told["text"], given=json.dumps(
         [given, english, tasks], ensure_ascii=False, default=str))
     text = await _with_listing_notes(told_text, said, body.message)
+    text = fact_replies.literal_data(text, fact_replies.data_texts(chain))
     return {
         "answer": text, "kind": "document_chain", "query": None,
         "document_chain": chain, "next_tasks": tasks,
         "sources": {"document": chain["asked_about"]["number"],
                     "documents": facts["documents"],
+                    # What "Show evidence" opens to: the chain's documents, one
+                    # line each. Without them it opened to nothing (ISS-0454 ⑨).
+                    "items": chain_documents(chain),
                     "complete": not hidden},
     }
+
+
+_CHAIN_LAYERS = (("goods_receipts", "Goods receipt"), ("invoices", "Invoice"),
+                 ("payment_applications", "Payment application"))
+
+
+def chain_documents(chain: dict) -> list[dict]:
+    """The documents of a chain as the evidence list shows them: kind, number,
+    status — in the chain's order (PR, then each PO with its receipts, invoices and
+    payment applications, then agreements). A layer the caller may not see is one
+    line saying so; one listed in part says how many more there are."""
+    out: list[dict] = []
+
+    def add(kind: str, doc: dict | None):
+        if not doc:
+            return
+        if doc.get("not_visible"):
+            out.append({"kind": kind, "number": None, "status": None, "not_visible": True})
+        elif doc.get("number"):
+            out.append({"kind": kind, "number": doc["number"],
+                        "status": doc.get("status_label") or doc.get("status")})
+
+    def layer(kind: str, got: dict | None):
+        got = got or {}
+        if got.get("not_visible"):
+            out.append({"kind": kind, "number": None, "status": None, "not_visible": True})
+            return
+        for item in got.get("items") or []:
+            add(kind, item)
+        more = (got.get("count") or 0) - len(got.get("items") or [])
+        if more > 0:
+            out.append({"kind": kind, "number": None, "status": None, "more": more})
+
+    pr = chain.get("purchase_request")
+    if pr:
+        add("Purchase request", {**pr, "status_label": pr.get("status_label")
+                                 or str(pr.get("status") or "").replace("_", " ").title() or None})
+    for branch in chain.get("orders") or []:
+        add("Purchase order", branch.get("purchase_order"))
+        for key, kind in _CHAIN_LAYERS:
+            layer(kind, branch.get(key))
+    for branch in chain.get("agreements") or []:
+        add("Agreement", branch.get("agreement"))
+        for key, kind in _CHAIN_LAYERS[1:]:
+            layer(kind, branch.get(key))
+    return out
 
 
 def _answer_flow(step_key: str, message: str) -> dict:

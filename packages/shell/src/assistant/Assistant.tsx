@@ -739,6 +739,14 @@ function Evidence({ reply }: { reply: AssistantReply }) {
                       : `${plural(s?.row_count ?? 0, 'row')}${s?.truncated ? ' (first page)' : ''}`
                   }`
 
+  // A toggle that opens to nothing read as broken: "Show evidence" became "Hide
+  // evidence" over an empty space under a chain answer (ISS-0454). With nothing
+  // more to show, the line is just the summary.
+  const items = s?.items ?? []
+  if (!reply.query && !reply.preflight && items.length === 0) {
+    return <p className="text-xs text-fg-muted">Evidence · {summary}</p>
+  }
+
   return (
     <div className="text-xs">
       <button
@@ -770,6 +778,25 @@ function Evidence({ reply }: { reply: AssistantReply }) {
                   )}
                   <span className="font-mono text-2xs">{c.id}</span>
                   <span className="text-fg-muted">{c.layer}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {items.length > 0 && (
+            <ul className="space-y-0.5" aria-label="Documents in this answer">
+              {items.map((it, i) => (
+                <li key={i} className="text-fg-secondary">
+                  <span className="text-fg-muted">{it.kind}</span>{' '}
+                  {it.not_visible ? (
+                    <span className="text-fg-muted">— not visible to you</span>
+                  ) : it.more ? (
+                    <span className="text-fg-muted">— {it.more} more not listed</span>
+                  ) : (
+                    <>
+                      <span className="font-mono text-2xs">{it.number}</span>
+                      {it.status && <span className="text-fg-muted"> · {it.status}</span>}
+                    </>
+                  )}
                 </li>
               ))}
             </ul>
