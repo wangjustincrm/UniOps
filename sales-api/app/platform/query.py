@@ -14,6 +14,9 @@ sends reaches SQL as an identifier.
     sort=a,-b   search=…   page=…   page_size=…
     group=a,-b               up to 3 groupable fields; rows come grouped, and
                              `groups` counts each key over the whole result
+    within=["x",null]        with group: only the rows of one group (a key of
+                             `groups`, or its first n values: an outer group),
+                             JSON as `groups` gives it; no `groups`/`totals` then
 
 A resource that declares `summable` fields also returns `totals`: their sums
 over the whole filtered result, one entry per currency (amounts in different
@@ -94,6 +97,9 @@ class QuerySpec(BaseModel):
     # ANDed into every read and every action the list does — its rows, its count, its export, its selection's actions —
     # so a scoped page never reaches past it, whatever its search.
     scope: list[Filter] = Field(default_factory=list, max_length=MAX_SCOPE)
+    # Only the rows of one group (user 2026-12-23: a grouped list pages its groups, each group its own rows): the
+    # values of group levels 0…n as `groups` gives them (JSON). None: every row.
+    within: list[Any] | None = None
 
 
 class Total(BaseModel):
@@ -220,6 +226,23 @@ def split_values(value: str) -> list[str]:
     return [v for v in [*out, cur] if v != ""]
 
 
+def parse_within(raw: str | None, levels: int) -> list[Any] | None:
+    """`within=["x",null]`: a JSON array of 1…`levels` scalar values (module docstring)."""
+    if raw is None:
+        return None
+    import json
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        value = None
+    if not isinstance(value, list) or not value or any(isinstance(v, (list, dict)) for v in value):
+        raise InvalidInput("query.bad_within", "within is a JSON array of a group's values")
+    if len(value) > levels:
+        raise InvalidInput("query.bad_within", "within has more values than the list has group fields",
+                           {"group_fields": levels})
+    return value
+
+
 def parse_filter(raw: str) -> Filter:
     """`field:op:value` (module docstring)."""
     field, sep, rest = raw.partition(":")
@@ -272,12 +295,14 @@ def query_spec(
     filter: Annotated[list[str] | None, Query(max_length=MAX_FILTERS)] = None,  # noqa: A002 — the parameter's name
     group: Annotated[str | None, Query(max_length=200)] = None,
     scope: Annotated[list[str] | None, Query(max_length=MAX_SCOPE)] = None,
+    within: Annotated[str | None, Query(max_length=MAX_VALUE * MAX_GROUP_KEYS + 20)] = None,
 ) -> QuerySpec:
     """FastAPI dependency: `?page=&page_size=&sort=a,-b&search=&filter=f:op:v&filter=…&group=a,-b&scope=f:op:v`."""
     keys = parse_sort(group)
     if len(keys) > MAX_GROUP_KEYS:
         raise InvalidInput("query.too_many_groups", f"group by at most {MAX_GROUP_KEYS} fields", {"max": MAX_GROUP_KEYS})
     return QuerySpec(
+        within=parse_within(within, len(keys)),
         page=page,
         page_size=page_size,
         sort=parse_sort(sort),

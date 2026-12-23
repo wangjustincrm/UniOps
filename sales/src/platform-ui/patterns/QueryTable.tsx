@@ -2,7 +2,7 @@ import { BooleanCell, DateCell, MoneyCell, NumberCell, StackedDateTimeCell, Stat
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../primitives/shell'
 import { HelpTip, TourMark } from '../help'
-import { DataTable, type ColumnDef, type Grouping } from '../primitives/DataTable'
+import { DataTable, type ColumnDef, type Grouping, type RemoteGroups } from '../primitives/DataTable'
 import type { OwnRecord } from '../primitives/cellLink'
 import { groupKey } from '../primitives/groupKey'
 import { formatMoney } from '../primitives/format'
@@ -40,6 +40,8 @@ export interface QueryTableProps<T> {
   /** The list response's `groups` / `groups_truncated` (when spec.group is set). */
   groups?: GroupCount[]
   groupsTruncated?: boolean
+  /** Grouped, the groups read one by one (ListPage useGroupRows): every group shows, folded; no pages. */
+  remoteGroups?: RemoteGroups
   /** The list response's `totals`: a footer row under the visible summable
    *  columns, and each group's totals in its header. */
   totals?: ListTotal[]
@@ -178,7 +180,7 @@ function WithMeta<T>({ resource, ...props }: ViewProps<T> & { resource: NonNulla
 }
 
 function QueryTableView<T>({
-  columns, defaultHidden, spec, onSpecChange, meta, locked = [], sortable = [], total, groups, groupsTruncated, totals, searchable, error,
+  columns, defaultHidden, spec, onSpecChange, meta, locked = [], sortable = [], total, groups, groupsTruncated, remoteGroups, totals, searchable, error,
   errorMessages, toolbar, onViewChange, layout: layoutProp, onLayoutChange, picker, lead, suggest, onExportColumns, defaultLocked = 1, count, recordOpen, ...view
 }: ViewProps<T> & { meta: ListMeta | undefined; suggest?: (field: string, query: string) => Promise<string[]>
   count?: (spec: QuerySpec) => Promise<{ total: number }> }) {
@@ -354,13 +356,14 @@ function QueryTableView<T>({
       value: (row, id) => (row as Record<string, unknown>)[id],
       counts,
       truncated: groupsTruncated,
+      remote: remoteGroups,
       format: (id, v) => {
         const f = fields.get(id)
         if (v === null || v === undefined || v === '') return '(empty)'
         return f ? formatValue(f, v) : String(v)
       },
     }
-  }, [spec.group, groups, groupsTruncated, fields, summed, shownKey])  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [spec.group, groups, groupsTruncated, remoteGroups, fields, summed, shownKey])  // eslint-disable-line react-hooks/exhaustive-deps
 
   // The footer: each visible summed column's total over the whole filtered
   // result (one line per currency); the first column says what the row is.
@@ -628,7 +631,7 @@ function QueryTableView<T>({
           </>
         ) : undefined}
         toolbar={toolbar}
-        pagination={{
+        pagination={remoteGroups ? undefined : {
           page: spec.page,
           pageSize: clampPageSize(spec.pageSize),
           total,

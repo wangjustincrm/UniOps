@@ -42,6 +42,9 @@ export interface QuerySpec {
   /** The page's scope (a record's own list: an item's Orders): filters the person cannot remove there, which the
    *  server ANDs into the rows, the count, the export and the actions (?scope=field:op:value). Never in a saved view. */
   scope?: Filter[]
+  /** Only the rows of one group: the values of group levels 0…n as the response's `groups` gives them (?within=JSON).
+   *  Its response has the group's own `total`, no `groups` or `totals`. A grouped list reads each open group so. */
+  within?: GroupCount['key']
 }
 
 /** The sums of a list's summable fields over some rows in one currency
@@ -158,6 +161,7 @@ export function toSearchParams(spec: QuerySpec): URLSearchParams {
   for (const f of spec.filters ?? []) p.append('filter', filterParam(f))
   if (spec.group?.length) p.set('group', spec.group.map((g) => (g.desc ? `-${g.field}` : g.field)).join(','))
   for (const f of spec.scope ?? []) p.append('scope', filterParam(f))
+  if (spec.within?.length) p.set('within', JSON.stringify(spec.within))
   return p
 }
 

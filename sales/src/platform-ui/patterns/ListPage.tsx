@@ -23,6 +23,7 @@ import { TableStatusBar } from './TableStatusBar'
 import { errorText } from '../resource/businessError'
 import { storeAutoRefresh, storedAutoRefresh } from './autoRefresh'
 import { QueryTable, type ExportColumns } from './QueryTable'
+import { useGroupRows } from './groupRows'
 import { ExportMenu } from './ExportMenu'
 import { actionIcon } from '../primitives/actionIcons'
 import { RecordSheetHostContext, type RecordSheetHost, type RecordSheetSize } from './recordSheetHost'
@@ -175,14 +176,18 @@ export function ListPage<T extends { id: number }>(props: ListPageProps<T>) {
     setStoredAuto(seconds)
     view.setLayout({ ...view.layout, refresh: seconds || undefined })
   }
-  const listKey = [...queryKeys.list(resource), spec]
+  // Grouped: the list reads its groups only (counts and totals over the whole result); each open group reads its own
+  // rows (useGroupRows), so no group is cut off by a page (user 2026-12-23).
+  const grouped = !!spec.group?.length
+  const listSpec: QuerySpec = grouped ? { ...spec, page: 1, pageSize: 1 } : spec
+  const listKey = [...queryKeys.list(resource), listSpec]
   const pageActive = usePageActive()
   // Following the rows in progress (the list's table settings), unless the page polls by itself.
   const live = useLiveInterval<T>(meta?.table_settings?.live)
   const poll = props.refetchInterval ?? live
   const list = useQuery({
     queryKey: listKey,
-    queryFn: () => resource.list(spec),
+    queryFn: () => resource.list(listSpec),
     placeholderData: keepPreviousData,
     enabled: view.ready,
     // Only the page's own polling (something running) is TanStack's interval — an
@@ -213,7 +218,9 @@ export function ListPage<T extends { id: number }>(props: ListPageProps<T>) {
     if (loadError) notices.notify({ key: 'refresh', tone: 'error', text: `Could not load the list: ${errorText(loadError, props.errorMessages)}`,
       action: { label: 'Try again', onClick: () => { void refresh.refresh() } } })
   }, [loadError])  // eslint-disable-line react-hooks/exhaustive-deps
-  const rows = list.data?.items ?? []
+  const groupRows = useGroupRows<T>({ resource, spec, groups: list.data?.groups, rowKey: (r) => r.id, enabled: view.ready && grouped,
+    refetchInterval: (r) => (pageActive && poll(r)) || false })
+  const rows = grouped ? groupRows.rows : (list.data?.items ?? [])
   // The status row while rows are followed: "2 in progress · refreshing", then, once quiet, "Still in progress · Refresh".
   const liveNow = props.refetchInterval || !pageActive ? { kind: 'off' as const } : live.status(rows)
   const liveSaid = liveText(liveNow)
@@ -270,7 +277,7 @@ export function ListPage<T extends { id: number }>(props: ListPageProps<T>) {
     open: current !== null, close, tab, onTabChange: setTab, size: props.detailSize,
     prev: at > 0 ? () => whenDiscarded(detailScope, () => setOpen(rows[at - 1])) : undefined,
     next: at >= 0 && at < rows.length - 1 ? () => whenDiscarded(detailScope, () => setOpen(rows[at + 1])) : undefined,
-    position: at >= 0 ? `${(spec.page - 1) * spec.pageSize + at + 1} of ${list.data?.total ?? rows.length}` : undefined,
+    position: at >= 0 ? (grouped ? `${at + 1} of ${rows.length} shown` : `${(spec.page - 1) * spec.pageSize + at + 1} of ${list.data?.total ?? rows.length}`) : undefined,
     refresh, auto, autoTick: refresh.tick,
   }
   const created = async (row?: T) => {
@@ -308,6 +315,7 @@ export function ListPage<T extends { id: number }>(props: ListPageProps<T>) {
         total={list.data?.total ?? 0}
         groups={list.data?.groups}
         groupsTruncated={list.data?.groups_truncated}
+        remoteGroups={groupRows.remote}
         totals={list.data?.totals}
         onExportColumns={setExportCols}
         defaultLocked={props.defaultLocked}
@@ -315,7 +323,7 @@ export function ListPage<T extends { id: number }>(props: ListPageProps<T>) {
         lead={scope ? <ScopeChip label={scope.label} /> : undefined}
         searchable={props.searchable ?? true}
         loading={list.isLoading || !view.ready}
-        fetching={list.isFetching}
+        fetching={list.isFetching || groupRows.fetching}
         stale={list.isPlaceholderData}
         busyNow={refresh.busy}
         highlight={refresh.highlight}

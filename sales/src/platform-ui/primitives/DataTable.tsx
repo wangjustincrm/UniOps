@@ -1,7 +1,7 @@
 import { useContext, Fragment, createElement, isValidElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import {
   getCoreRowModel, useReactTable,
-  type ColumnDef, type SortingState, type Updater,
+  type ColumnDef, type Row, type SortingState, type Updater,
 } from '@tanstack/react-table'
 import { ArrowUpDown, ChevronDown, ChevronLeft, ChevronRight, GripVertical } from 'lucide-react'
 import { Button, Input, Pagination, Skeleton, SkeletonRow } from './shell'
@@ -33,6 +33,20 @@ export interface Grouping<T> {
   truncated?: boolean
   /** What a group header shows after its count (e.g. its totals), by the same key. */
   summary?: Map<string, ReactNode>
+  /** The groups are read one by one (a server list, user 2026-12-23): every group's header shows, from `keys`,
+   *  whatever rows are loaded; a group starts folded and its rows come when it is opened, a page at a time. */
+  remote?: RemoteGroups
+}
+
+/** A grouped server list's groups (ListPage useGroupRows): all of them, each opened and read on its own. */
+export interface RemoteGroups {
+  /** Every innermost group's values, outermost first, in group order (the list's `groups`). */
+  keys: unknown[][]
+  /** Whether the group (key = groupKey of its first n values) is open. */
+  isOpen: (key: string) => boolean
+  toggle: (key: string) => void
+  /** An open innermost group: its rows' ids (as getRowId gives them) read so far, in order; how many "more" reads. */
+  loaded: (key: string) => { ids: string[]; loading: boolean; error: boolean; next?: number; more?: () => void; retry?: () => void } | undefined
 }
 
 export interface SortValue {
@@ -143,6 +157,10 @@ export interface DataTableProps<T> {
 }
 
 interface GroupHead { key: string; level: number; id: string; label: string; value: unknown; count?: number; summary?: ReactNode; open: boolean }
+/** Under an open group of a remote grouping: how many of its rows are shown, and reading more (or again). */
+interface GroupStatus { key: string; level: number; shown: number; count?: number; loading: boolean; error: boolean; next?: number; more?: () => void; retry?: () => void }
+/** What comes between rows: a group's header, or a group's status line. */
+type Between = { head: GroupHead } | { status: GroupStatus }
 
 export type RowAttrs = { className?: string } & { [data: `data-${string}`]: string | boolean | undefined }
 
@@ -231,8 +249,10 @@ export function DataTable<T>({
   const sorting: SortingState = useMemo(() => (Array.isArray(sort) ? sort : sort ? [sort] : []), [sort])
   const sortableSet = useMemo(() => new Set(sortable), [sortable])
   // A refetch over rows already shown: the bar (after 200 ms); the first load keeps its skeleton rows.
-  const delayed = useDelayed(!!fetching && !(loading && rows.length === 0) && rows.length > 0)
-  const busy = delayed || (!!busyNow && rows.length > 0)
+  // A remote grouping has content with no row read yet: its (folded) group headers.
+  const hasRows = grouping?.remote ? grouping.remote.keys.length > 0 : rows.length > 0
+  const delayed = useDelayed(!!fetching && !(loading && rows.length === 0) && hasRows)
+  const busy = delayed || (!!busyNow && hasRows)
   // Rows of the previous query (another page / sort / filter) while the new one loads: dimmed.
   const dim = busy && !!stale
 
@@ -271,8 +291,71 @@ export function DataTable<T>({
     }
     return { heads, rowHidden: values.some((_, j) => collapsed.has(groupKey(values.slice(0, j + 1)))) }
   }
+  const isOpenKey = (k: string) => (grouping?.remote ? grouping.remote.isOpen(k) : !collapsed.has(k))
+  const headOf = (values: unknown[], level: number): GroupHead => {
+    const key = groupKey(values.slice(0, level + 1))
+    const { id, label } = grouping!.levels[level]
+    return { key, level, id, label, value: values[level], count: grouping!.counts.get(key), summary: grouping!.summary?.get(key), open: isOpenKey(key) }
+  }
+  // The rows in the order shown, and what comes before each (group headers, a group's status line) or after the last.
+  // A local grouping: from the rows' own values (groupsAt). A remote one: every group from its keys, each open
+  // innermost group's rows as it read them, then its status line while it has more (or is loading, or failed).
+  const planOf = (all: Row<T>[]) => {
+    const before = new Map<string, Between[]>()
+    const hidden = new Set<string>()
+    let pending: Between[] = []
+    const put = (id: string) => { if (pending.length) { before.set(id, pending); pending = [] } }
+    if (!grouping) return { order: all, before, hidden, tail: pending }
+    if (!grouping.remote) {
+      all.forEach((r, i) => {  // a folded group's header stays before its first row (hidden), as it was
+        const { heads, rowHidden } = groupsAt(i, all)
+        if (heads.length) before.set(r.id, heads.map((head) => ({ head })))
+        if (rowHidden) hidden.add(r.id)
+      })
+      return { order: all, before, hidden, tail: pending }
+    }
+    const remote = grouping.remote
+    const byId = new Map(all.map((r) => [r.id, r]))
+    const order: Row<T>[] = []
+    const placed = new Set<string>()
+    let prev: string[] = []
+    for (const values of remote.keys) {
+      const keys = values.map((_, l) => groupKey(values.slice(0, l + 1)))
+      let shown = true
+      for (let l = 0; l < values.length; l++) {
+        if (keys[l] !== prev[l]) pending.push({ head: headOf(values, l) })
+        if (!isOpenKey(keys[l])) { shown = false; break }
+      }
+      prev = keys
+      const leaf = keys[keys.length - 1]
+      const st = shown ? remote.loaded(leaf) : undefined
+      if (!st) continue
+      let n = 0
+      for (const id of st.ids) {
+        const r = byId.get(id)
+        if (!r || placed.has(id)) continue  // a row that moved between this group's pages while they were read: once
+        placed.add(id)
+        put(id)
+        order.push(r)
+        n++
+      }
+      const count = grouping.counts.get(leaf)
+      if (st.loading || st.error || (count ?? 0) > n) pending.push({ status: { key: leaf, level: values.length - 1, shown: n, count, ...st } })
+    }
+    return { order, before, hidden, tail: pending }
+  }
+  const plan = planOf(table.getRowModel().rows)
+  const firstHead = [...plan.before.values(), plan.tail].flat().find((b): b is { head: GroupHead } => 'head' in b)?.head.key
+  const statusText = (s: GroupStatus) => (
+    <>
+      {s.loading ? <span>Loading…</span> : s.error ? <span>Could not load these rows.</span>
+        : s.count !== undefined && <span className="tabular-nums">{s.shown} of {s.count}</span>}
+      {!s.loading && s.error && s.retry && <Button variant="ghost" size="sm" onClick={s.retry}>Try again</Button>}
+      {!s.loading && !s.error && s.more && <Button variant="secondary" size="sm" onClick={s.more}>Show {s.next ?? ''} more</Button>}
+    </>
+  )
   const groupButton = (g: GroupHead) => (
-    <button type="button" aria-expanded={g.open} onClick={() => toggle(g.key)}
+    <button type="button" aria-expanded={g.open} onClick={() => (grouping?.remote ? grouping.remote.toggle(g.key) : toggle(g.key))}
       className="inline-flex items-center gap-1.5 text-sm font-medium text-neutral-800 hover:text-neutral-950">
       {g.open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
       <span className="text-xs uppercase tracking-wide text-neutral-600">{g.label}:</span>
@@ -282,7 +365,7 @@ export function DataTable<T>({
   )
 
   // The tips' rows: the first row shown (a folded group's rows are not), the first shown one with details.
-  const shownRows = table.getRowModel().rows.filter((_, i, all) => !groupsAt(i, all).rowHidden)
+  const shownRows = plan.order.filter((r) => !plan.hidden.has(r.id))
   const firstRowId = shownRows[0]?.id
   const firstDetailId = expand ? shownRows.find((r) => expand(r.original) !== null)?.id : undefined
   const pager = pagination && pagination.total > 0 ? (cards ? <TourMark help="list.pages" slot="list.pages" className="inline-flex"><CompactPager {...pagination} /></TourMark> : (<TourMark help="list.pages" slot="list.pages" className="inline-flex">
@@ -314,6 +397,30 @@ export function DataTable<T>({
   ) : null
   const cardLead = cards && leadingHeader !== undefined ? leadingHeader : null
 
+  // A group's header row, or its status line, in the table.
+  const tableBetween = (b: Between) => {
+    const span = columns.length + (leadCell ? 1 : 0)
+    if ('status' in b) return (
+      <tr key={`s:${b.status.key}`} data-group-status className="border-t border-neutral-100">
+        <td colSpan={span} className="py-1.5 pr-3 text-xs text-neutral-600" style={{ paddingLeft: `${0.75 + (b.status.level + 1) * 1.25}rem` }}>
+          <span className={cn('inline-flex items-center gap-2', freezeLead && 'sticky left-3')}>{statusText(b.status)}</span>
+        </td>
+      </tr>
+    )
+    const g = b.head
+    return (
+      <tr key={`g:${g.key}`} ref={g.key === firstHead ? groupStop.attach : undefined} data-help={g.key === firstHead ? 'list.groups' : undefined} className="border-t border-neutral-200 bg-neutral-50/70">
+        <td colSpan={span} className="py-1.5 pr-3" style={{ paddingLeft: `${0.75 + g.level * 1.25}rem` }}>
+          {/* in view while the table scrolls sideways */}
+          <span className={cn('inline-flex items-center', freezeLead && 'sticky left-3')}>
+            {groupButton(g)}
+            {g.summary && <span data-group-summary className="ml-3 text-xs font-medium text-neutral-600">{g.summary}</span>}
+          </span>
+        </td>
+      </tr>
+    )
+  }
+
   // The card view: one card per row (title, badges, "label: value" lines), group headers between
   // them, the totals under them. Same rows, clicks, keys, highlight and details as the table.
   const renderCards = () => {
@@ -328,7 +435,16 @@ export function DataTable<T>({
       if (show) help!.add(key!)
       return <><Render def={h.column.columnDef.header} ctx={h.getContext()} />{show && <HelpTip id={key} className="ml-0.5 h-4 w-4" />}</>
     }
-    const all = table.getRowModel().rows
+    const cardBetween = (b: Between) => ('head' in b ? (
+      <li key={`g:${b.head.key}`} ref={b.head.key === firstHead ? groupStop.attach : undefined} data-help={b.head.key === firstHead ? 'list.groups' : undefined} data-group-head className="bg-neutral-50/70 py-1.5 pr-3" style={{ paddingLeft: `${0.75 + b.head.level * 1}rem` }}>
+        {groupButton(b.head)}
+        {b.head.summary && <div data-group-summary className="mt-0.5 text-xs font-medium text-neutral-600">{b.head.summary}</div>}
+      </li>
+    ) : (
+      <li key={`s:${b.status.key}`} data-group-status className="flex flex-wrap items-center gap-2 py-1.5 pr-3 text-xs text-neutral-600" style={{ paddingLeft: `${0.75 + (b.status.level + 1) * 1}rem` }}>
+        {statusText(b.status)}
+      </li>
+    ))
     const totalsHelp = new Set<string>()
     const listHelp = new Set<string>()  // each help id once in the list, on the first card that shows its label
     return (
@@ -337,7 +453,7 @@ export function DataTable<T>({
           className={cn('divide-y divide-neutral-100 transition-opacity', density === 'compact' ? 'text-xs' : 'text-sm', dim && 'opacity-60')}>
           {loading && rows.length === 0
             ? Array.from({ length: 4 }, (_, i) => <li key={i} className="px-3 py-3"><Skeleton className="h-12" /></li>)
-            : all.map((r, i) => {
+            : plan.order.map((r) => {
               const { className: rowClass, ...rowData } = rowAttrs?.(r.original) ?? {}
               const flash = !!highlight?.has(rowKey(r.original))
               const detail = expand?.(r.original) ?? null
@@ -351,15 +467,10 @@ export function DataTable<T>({
               const showAll = !onRowClick || lines.length <= cardLines + 1 || allLines.has(r.id)
               let kept = 0  // a column the user added is always a line; the page's own fold after cardLines
               const shownLines = showAll ? lines : lines.filter((c) => c.column.columnDef.meta?.chosen || kept++ < cardLines)
-              const { heads, rowHidden } = groupsAt(i, all)
+              const rowHidden = plan.hidden.has(r.id)
               return (
                 <Fragment key={r.id}>
-                  {heads.map((g) => (
-                    <li key={`g:${g.key}`} ref={i === 0 && g.level === 0 ? groupStop.attach : undefined} data-help={i === 0 && g.level === 0 ? 'list.groups' : undefined} data-group-head className="bg-neutral-50/70 py-1.5 pr-3" style={{ paddingLeft: `${0.75 + g.level * 1}rem` }}>
-                      {groupButton(g)}
-                      {g.summary && <div data-group-summary className="mt-0.5 text-xs font-medium text-neutral-600">{g.summary}</div>}
-                    </li>
-                  ))}
+                  {(plan.before.get(r.id) ?? []).map(cardBetween)}
                   {!rowHidden && (
                     <li ref={r.id === firstRowId && onRowClick ? rowStop.attach : undefined} data-help={r.id === firstRowId && onRowClick ? 'list.rowOpen' : undefined} {...rowData} data-row-id={r.id} data-row-card data-highlight={flash || undefined}
                       onClick={onRowClick ? (e) => { if (clickOpensRow(e)) onRowClick(r.original) } : undefined}
@@ -413,8 +524,9 @@ export function DataTable<T>({
                 </Fragment>
               )
             })}
+          {!(loading && rows.length === 0) && plan.tail.map(cardBetween)}
         </ul>
-        {footer && rows.length > 0 && (
+        {footer && hasRows && (
           <div ref={totalsStop.attach} data-help="list.totals" data-card-totals data-stale={dim || undefined}
             className={cn('sticky bottom-0 z-[1] border-t border-neutral-200 bg-neutral-50 px-3 py-2 text-xs font-medium text-neutral-800', dim && 'opacity-60')}>
             {footer[0] && <div className="mb-0.5">{footer[0]}</div>}
@@ -544,7 +656,7 @@ export function DataTable<T>({
             <tbody data-stale={dim || undefined} className={cn('transition-opacity', dim && 'opacity-60')}>
               {loading && rows.length === 0
                 ? Array.from({ length: 5 }, (_, i) => <SkeletonRow key={i} cols={columns.length + (leadCell ? 1 : 0)} />)
-                : table.getRowModel().rows.map((r, i, all) => {
+                : plan.order.map((r) => {
                   const { className: rowClass, ...rowData } = rowAttrs?.(r.original) ?? {}
                   const flash = !!highlight?.has(rowKey(r.original))
                   const detail = expand?.(r.original) ?? null
@@ -592,23 +704,11 @@ export function DataTable<T>({
                     </Fragment>
                   )
                   if (!grouping) return row
-                  const { heads, rowHidden } = groupsAt(i, all)
-                  const span = columns.length + (leadCell ? 1 : 0)
-                  const headers = heads.map((g) => (
-                    <tr key={`g:${g.key}`} ref={i === 0 && g.level === 0 ? groupStop.attach : undefined} data-help={i === 0 && g.level === 0 ? 'list.groups' : undefined} className="border-t border-neutral-200 bg-neutral-50/70">
-                      <td colSpan={span} className="py-1.5 pr-3" style={{ paddingLeft: `${0.75 + g.level * 1.25}rem` }}>
-                        {/* in view while the table scrolls sideways */}
-                        <span className={cn('inline-flex items-center', freezeLead && 'sticky left-3')}>
-                          {groupButton(g)}
-                          {g.summary && <span data-group-summary className="ml-3 text-xs font-medium text-neutral-600">{g.summary}</span>}
-                        </span>
-                      </td>
-                    </tr>
-                  ))
-                  return <Fragment key={r.id}>{headers}{!rowHidden && row}</Fragment>
+                  return <Fragment key={r.id}>{(plan.before.get(r.id) ?? []).map(tableBetween)}{!plan.hidden.has(r.id) && row}</Fragment>
                 })}
+              {!(loading && rows.length === 0) && plan.tail.map(tableBetween)}
             </tbody>
-            {footer && rows.length > 0 && (
+            {footer && hasRows && (
               <tfoot ref={totalsStop.attach} data-help="list.totals" data-stale={dim || undefined} className={cn('sticky bottom-0 z-[1] bg-neutral-50 font-medium shadow-[inset_0_1px_0_0_var(--color-neutral-200,#e5e7eb)] transition-opacity', dim && 'opacity-60')}>
                 <tr>
                   {leadCell && <td className={cn(LEAD, freezeLead && 'sticky left-0 bg-neutral-50')} />}
@@ -620,10 +720,11 @@ export function DataTable<T>({
             )}
           </table>
           )}
-          {!loading && rows.length === 0 && <EmptyState title={emptyTitle} description={emptyText} action={emptyAction} className="border-0" />}
+          {!loading && !hasRows && <EmptyState title={emptyTitle} description={emptyText} action={emptyAction} className="border-0" />}
           {grouping?.truncated && (
             <p className="border-t border-neutral-100 px-3 py-2 text-xs text-neutral-500">
-              Too many groups to count them all: counts are shown for the first 500.
+              {grouping.remote ? 'Too many groups: the first 500 are shown. Search or filter to reach the others.'
+                : 'Too many groups to count them all: counts are shown for the first 500.'}
             </p>
           )}
         </TableCard>
