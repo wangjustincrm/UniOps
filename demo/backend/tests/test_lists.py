@@ -74,3 +74,49 @@ async def test_units_are_named_to_a_reader_of_units_or_where_their_contacts_are(
     assert [r["name"] for r in down["rows"]] == ["Toronto"]
     assert down["here"]["count"] + down["rows"][0]["count"] == north["count"] and down["here"]["count"] > 0  # at North itself
     assert down["total"]["count"] == north["count"]
+
+
+async def _page(http, login: str, **params):
+    r = await http.get("/contacts", params={"page_size": 200, **params}, headers=as_(login))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def test_a_grouped_list_reads_one_group_s_rows_within_the_person_s_own_rows(http):
+    """A grouped list pages its groups, each group its own rows (`within`): every key `groups` gives Ray, sent back,
+    selects exactly its count — a status, a bool, a company and a city, the empty one too — and only his rows."""
+    import json
+    for group in ("status", "-active", "company", "city", "active,company"):
+        page = await _page(http, "ray", group=group, page_size=1)
+        assert page["groups"], group
+        for g in page["groups"]:
+            inside = await _page(http, "ray", group=group, within=json.dumps(g["key"]))
+            assert inside["total"] == g["count"] == len(inside["items"]), (group, g["key"])
+            assert "groups" not in inside or inside["groups"] in (None, [])
+    mine = {tuple(g["key"]) for g in (await _page(http, "ray", group="company,city"))["groups"]}
+    theirs = [g for g in (await _page(http, "ava", group="company,city"))["groups"] if tuple(g["key"]) not in mine]
+    assert theirs  # the case is real: Ava sees a company in a city Ray does not
+    outside = await _page(http, "ray", group="company,city", within=json.dumps(theirs[0]["key"]))
+    assert outside["total"] == 0 and outside["items"] == []                       # deny: outside his data rules
+    whole = await http.get("/contacts/export.csv", params={"group": "company,city",
+                                                           "within": json.dumps(list(sorted(mine, key=str)[0]))},
+                           headers=as_("ray"))
+    assert len(whole.content.decode("utf-8-sig").splitlines()) == 1 + 40         # export: still the whole list
+
+
+async def test_within_on_a_field_hidden_from_the_person_is_refused_like_its_group(http, demo):
+    import json
+    import sqlalchemy as sa
+    from uniops_base.identity import Role
+    async with demo.session_factory() as s:
+        rid = await s.scalar(sa.select(Role.id).where(Role.key == "field_delegate"))
+    assert (await _page(http, "fay", group="city", within=json.dumps(["Toronto"])))["total"] >= 0  # admit: visible
+    version = (await http.get(f"/identity/roles/{rid}/access", headers=as_("ava"))).json()["version"]
+    r = await http.patch(f"/identity/roles/{rid}/access", headers=as_("ivy"), json={  # as test_field_access._set_level
+        "reason": "test", "base_version": version,
+        "fields": [{"record_type": "contacts.contact", "field": "city", "level": "hidden"}]})
+    assert r.status_code == 200, r.text
+    r = await http.get("/contacts", params={"group": "city", "within": json.dumps(["Toronto"])}, headers=as_("fay"))
+    assert r.status_code == 422 and r.json()["error"]["code"] == "query.not_groupable", r.text   # deny
+    r = await http.get("/contacts", params={"group": "status", "within": '["x", "y"]'}, headers=as_("fay"))
+    assert r.status_code == 422 and r.json()["error"]["code"] == "query.bad_within"

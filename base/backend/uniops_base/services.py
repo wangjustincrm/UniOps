@@ -200,7 +200,7 @@ class ReadOnlyService(Service, Generic[T, R]):
         rows: list[list[Any]] = []
         page_no = 1
         while True:
-            page = await self.repo.list(spec.model_copy(update={"page": page_no, "page_size": EXPORT_PAGE}))
+            page = await self.repo.list(spec.model_copy(update={"page": page_no, "page_size": EXPORT_PAGE, "within": None}))
             rows.extend([hide(c, self.csv_value(e, c)) for c in columns] for e in page.items)
             if page_no * EXPORT_PAGE >= page.total:
                 break
@@ -287,7 +287,7 @@ class ReadOnlyService(Service, Generic[T, R]):
         rows: list[list[Any]] = []
         page_no = 1
         while True:
-            page = await self.repo.list(spec.model_copy(update={"page": page_no, "page_size": EXPORT_PAGE}))
+            page = await self.repo.list(spec.model_copy(update={"page": page_no, "page_size": EXPORT_PAGE, "within": None}))
             entities = list(page.items)
             rows.extend([cell(r, e, c) for c in cols] for r, e in zip(await self._read_all(entities), entities))
             if page_no * EXPORT_PAGE >= page.total:
