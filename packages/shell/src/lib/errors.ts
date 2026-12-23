@@ -48,6 +48,27 @@ export const SERVER_TROUBLE_TEXT =
   'The server could not complete this just now. Refresh to see whether it went through, then try again; ' +
   'if it keeps happening, contact your system administrator.'
 
+/** Put after a service's own 503 sentence: the user cannot fix it themselves. */
+export const ASK_ADMIN_TEXT = 'Contact your system administrator.'
+
+/**
+ * A 503 whose `detail` is a plain sentence the service wrote on purpose
+ * ("NC connection is not configured", "WMS connection is not configured")
+ * is shown, followed by ASK_ADMIN_TEXT, instead of SERVER_TROUBLE_TEXT, so
+ * the user can tell the administrator what is missing (Cassie 23/12/2026,
+ * ISS-0452 C). Anything that looks like technical text (an address, a port,
+ * a path, a file, a stack trace, a command, more than one line or a long
+ * text) still gives SERVER_TROUBLE_TEXT. Other 5xx always do.
+ */
+const TECHNICAL_TEXT = /https?:|www\.|\b\d{1,3}(?:\.\d{1,3}){3}\b|:\d{2,5}\b|[\\/][\w.-]+[\\/]|\.(?:py|sh|js|ts|sql|log)\b|traceback|exception|errno|stack|sqlalchemy|psycopg|asyncpg|httpx|connect(?:ion)? refused|[{}<>=`$;]|\brun:/i
+
+function serviceSentence(text: unknown): string | null {
+  if (typeof text !== 'string') return null
+  const t = text.trim()
+  if (!t || t.length > 160 || /[\r\n]/.test(t) || TECHNICAL_TEXT.test(t)) return null
+  return `${/[.!?]$/.test(t) ? t : `${t}.`} ${ASK_ADMIN_TEXT}`
+}
+
 /** Added to the server's own sentence on a 409 (ISS-0452 C). */
 export const CHANGED_BY_OTHERS_TEXT = 'This record was changed by someone else. Refresh to see the latest.'
 
@@ -86,14 +107,16 @@ function withConflictLine(text: string): string {
  * The Error a module API client throws for a failed response (ISS-0452 C):
  *   - 4xx: the server's own sentence (`detailText`), a 409 with the
  *     "changed by someone else" line added;
- *   - 5xx, or status 0 (no answer): SERVER_TROUBLE_TEXT — the server's text,
+ *   - a 503 with a plain service sentence: that sentence + ASK_ADMIN_TEXT;
+ *   - other 5xx, or status 0 (no answer): SERVER_TROUBLE_TEXT — the server's text,
  *     which can carry addresses and commands, stays in `detail` for logs.
  * The HTTP status always rides along as `status`, so a caller can tell a
  * refusal (403 / 404 / 409 / 422) from a failure.
  */
 export function httpError(status: number, detail: unknown, fallback: string): Error & { status: number; detail: unknown } {
   let message: string
-  if (status === 0 || status >= 500) message = SERVER_TROUBLE_TEXT
+  if (status === 503) message = serviceSentence(detail) ?? SERVER_TROUBLE_TEXT
+  else if (status === 0 || status >= 500) message = SERVER_TROUBLE_TEXT
   else {
     message = detailText(detail, fallback)
     if (status === 409) message = withConflictLine(message)
@@ -108,7 +131,17 @@ export function noAnswerError(cause?: unknown): Error & { status: number; detail
 
 export function errorText(e: unknown, fallback: string, accept?: (e: unknown) => boolean): string {
   const status = errorStatus(e)
-  // 5xx / no answer: the one standard sentence, whoever threw it.
+  // A 503 with a plain sentence from the service: that sentence (see serviceSentence).
+  if (status === 503 && e && typeof e === 'object') {
+    const anyE = e as { response?: { data?: { detail?: unknown } }; detail?: unknown; message?: unknown }
+    for (const t of [anyE.response?.data?.detail, anyE.detail, anyE.message]) {
+      if (t === SERVER_TROUBLE_TEXT) break
+      if (typeof t === 'string' && t.endsWith(ASK_ADMIN_TEXT)) return t
+      const shown = serviceSentence(t)
+      if (shown) return shown
+    }
+  }
+  // Other 5xx / no answer: the one standard sentence, whoever threw it.
   if ((status !== undefined && status >= 500) || isNoAnswer(e)) return SERVER_TROUBLE_TEXT
   if (accept && !accept(e)) return fallback
   let text = fallback

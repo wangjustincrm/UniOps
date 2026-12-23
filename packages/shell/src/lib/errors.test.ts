@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CHANGED_BY_OTHERS_TEXT, SERVER_TROUBLE_TEXT, detailText, errorStatus, errorText, httpError, noAnswerError } from './errors'
+import { ASK_ADMIN_TEXT, CHANGED_BY_OTHERS_TEXT, SERVER_TROUBLE_TEXT, detailText, errorStatus, errorText, httpError, noAnswerError } from './errors'
 
 class ApiError extends Error {}
 
@@ -66,5 +66,27 @@ describe('server trouble and refusals (ISS-0452 C)', () => {
     expect(errorStatus({ response: { status: 409 } })).toBe(409)
     expect(errorStatus({ statusCode: 422 })).toBe(422)
     expect(errorStatus(new Error('x'))).toBeUndefined()
+  })
+})
+
+describe('503 with a service sentence (Cassie 23/12/2026)', () => {
+  it('shows a plain sentence the service wrote, with the admin line', () => {
+    const want = `NC connection is not configured. ${ASK_ADMIN_TEXT}`
+    expect(httpError(503, 'NC connection is not configured', 'fb').message).toBe(want)
+    expect(errorText(httpError(503, 'NC connection is not configured', 'fb'), 'fb')).toBe(want)
+    expect(errorText({ response: { status: 503, data: { detail: 'WMS connection is not configured' } } }, 'fb'))
+      .toBe(`WMS connection is not configured. ${ASK_ADMIN_TEXT}`)
+    expect(errorText({ status: 503, message: 'The assistant could not be reached just now' }, 'fb'))
+      .toBe(`The assistant could not be reached just now. ${ASK_ADMIN_TEXT}`)
+  })
+  it('keeps the standard sentence for technical 503 texts and other 5xx', () => {
+    for (const d of ['NC down at 10.0.0.1', 'connect to http://nc:8080 failed', 'full reload requires confirm="YES"',
+      'Traceback (most recent call last)', 'line one\nline two', 'x'.repeat(200), 'see /srv/app/run.py', '']) {
+      expect(httpError(503, d, 'fb').message).toBe(SERVER_TROUBLE_TEXT)
+      expect(errorText({ status: 503, message: d }, 'fb')).toBe(SERVER_TROUBLE_TEXT)
+    }
+    expect(httpError(500, 'NC connection is not configured', 'fb').message).toBe(SERVER_TROUBLE_TEXT)
+    expect(httpError(502, 'NC connection is not configured', 'fb').message).toBe(SERVER_TROUBLE_TEXT)
+    expect(errorText(noAnswerError(), 'fb')).toBe(SERVER_TROUBLE_TEXT)
   })
 })

@@ -50,7 +50,7 @@ export {
 // Role display names (PORTAL.md §4.2), the same in every module's header.
 export { ROLE_LABELS, roleLabel } from './lib/roles'
 
-export { errorText, detailText, errorStatus, httpError, noAnswerError, SERVER_TROUBLE_TEXT, CHANGED_BY_OTHERS_TEXT } from './lib/errors'
+export { errorText, detailText, errorStatus, httpError, noAnswerError, SERVER_TROUBLE_TEXT, CHANGED_BY_OTHERS_TEXT, ASK_ADMIN_TEXT } from './lib/errors'
 export { runAction, notifyActionDone, isRefusal } from './tab/actionRefresh'
 
 // Codes and ids as words (ISS-0452): no raw key, no id fragment on screen.
