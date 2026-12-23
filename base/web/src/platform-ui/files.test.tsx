@@ -9,6 +9,7 @@ import {
 import type { ListMeta } from './resource/listMeta'
 import type { HttpClient } from './resource/ResourceClient'
 import type { ViewsClient } from './resource/viewsApi'
+import { openTab } from './testing'
 
 // The file register's pages (docs/design/file-register.md §5): a file's records named only for whom may open them,
 // the original only with files.content.read (a download, never shown), Read again / Ignore only on a stuck received
@@ -26,8 +27,8 @@ const meta: ListMeta = { version: 1, searchable: true, default_sort: ['-created_
 const views: ViewsClient = { list: async () => [], create: vi.fn(), update: vi.fn(), remove: vi.fn(), setDefault: vi.fn() }
 const nav: RecordNav = { href: (r) => `/contacts/${r.key}`, open: vi.fn(), isOpen: () => false, subscribe: () => () => {}, readable: () => true }
 
-function fakeHttp(rows: unknown[]) {
-  const get = vi.fn(async (url: string) => (url.includes('/meta') ? meta : url.includes('/audit') ? [] : { items: rows, total: rows.length }))
+function fakeHttp(rows: unknown[], audit: unknown[] = []) {
+  const get = vi.fn(async (url: string) => (url.includes('/meta') ? meta : url.includes('/audit') ? audit : { items: rows, total: rows.length }))
   const download = vi.fn(async () => {})
   const post = vi.fn(async () => ({ action: 'x', dry_run: false, results: [], counts: { done: 1, skipped: 0, failed: 0 } }))
   return { http: { get, post, put: post, download } as unknown as HttpClient, get, download, post }
@@ -82,6 +83,18 @@ describe('file register', () => {
     expect(within(again).getByRole('tab', { name: /^Log/ })).toBeTruthy()
     fireEvent.click(within(again).getByRole('button', { name: /Download the original/ }))  // admit
     await waitFor(() => expect(download).toHaveBeenCalledWith('/files/5/original', 'notes-1.csv'))
+  })
+
+  it("a file's History says its status as the page does (Waiting → Read), not PENDING → PROCESSED", async () => {
+    const audit = [{ id: 1, at: '2026-12-23T10:06:00Z', user_name: 'System', action: 'update', before: { status: 'PENDING' }, after: { status: 'PROCESSED' }, reason: null }]
+    const { http } = fakeHttp([FILE], audit)
+    show(<FilesPage client={createFilesClient(http)} />, ['files.read'])
+    fireEvent.click(await screen.findByText('notes-1.csv'))
+    const sheet = await screen.findByRole('dialog', { name: 'notes-1.csv' })
+    await openTab(sheet, 'History')
+    const line = await within(sheet).findByText('status')
+    expect(line.parentElement!.textContent).toBe('status: Waiting → Read')
+    expect(within(sheet).queryByText(/PROCESSED/)).toBeNull()
   })
 
   it('lists the runs with what happened in words', async () => {

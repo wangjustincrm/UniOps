@@ -184,7 +184,7 @@ export { SchemaForm } from './patterns/SchemaForm'
 export type { FieldSpec } from './patterns/SchemaForm'
 export { CrudPage, CrudRecord, CrudEditForm, type CrudPageProps } from './patterns/CrudPage'
 export { useRefresh, compareRecord, compareRows } from './patterns/useRefresh'
-export { RecordHistory } from './patterns/RecordHistory'
+export { historyValues, RecordHistory, type HistoryValues } from './patterns/RecordHistory'
 export { RecordFilesTab, recordFilesKey } from './patterns/RecordFilesTab'
 export { createRecordFilesClient, precheck as precheckRecordFile, recordFileKind, sizeWords,
   type RecordFileRow, type RecordFilesCapability, type RecordFilesClient } from './resource/recordFiles'

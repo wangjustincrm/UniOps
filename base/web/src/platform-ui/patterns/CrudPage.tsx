@@ -12,7 +12,7 @@ import { ListPage } from './ListPage'
 import { RecordFilesTab } from './RecordFilesTab'
 import { FileViewer, type FileSource } from './FileViewer'
 import { useQueryClient } from '@tanstack/react-query'
-import { RecordHistory } from './RecordHistory'
+import { historyValues, RecordHistory } from './RecordHistory'
 import { useListMeta } from '../resource/listMeta'
 import { SchemaForm, type FieldSpec, type SchemaFormProps } from './SchemaForm'
 import { useNotices } from './notices'
@@ -331,7 +331,8 @@ function RecordForm<T extends Row, TCreate, TUpdate>({ row, close, canWrite, pro
   }
   // The server says whether the list keeps one (/meta capabilities).
   const history: RecordTab = { id: 'history', label: 'History',
-    render: () => <RecordHistory resource={props.client} id={row.id} version={row.version ?? undefined} /> }
+    render: () => <RecordHistory resource={props.client} id={row.id} version={row.version ?? undefined}
+      values={historyValues({ meta: meta?.fields, fields: ownFields })} /> }
   // A person's files on the record, where the list takes them and shows them to this person (/meta)
   const attachments = meta?.capabilities?.attachments
   const filesClient = props.client.files

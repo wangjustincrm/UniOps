@@ -4,7 +4,7 @@ import { CalendarClock, UserRoundPen, XCircle } from 'lucide-react'
 import { z } from 'zod'
 import { FormDialog } from '../patterns/FormDialog'
 import { ListPage } from '../patterns/ListPage'
-import { RecordHistory } from '../patterns/RecordHistory'
+import { historyValues, RecordHistory } from '../patterns/RecordHistory'
 import { RecordSheet } from '../patterns/RecordSheet'
 import { RowActions } from '../patterns/RowActions'
 import { SchemaForm, type FieldSpec } from '../patterns/SchemaForm'
@@ -76,7 +76,7 @@ function TaskSheet({ task, client }: { task: Task; client: TasksClient }) {
       badges={<StatusBadge status={task.state} map={STATE} />}
       tabs={[
         { id: 'task', label: 'Task', render: () => <Stack gap={4}>{task.detail && <Text as="p" size="sm">{task.detail}</Text>}<DetailList items={facts} /></Stack> },
-        { id: 'history', label: 'History', render: () => <RecordHistory resource={{ basePath: client.all.basePath, history: client.history }} id={task.id} version={task.version} /> },
+        { id: 'history', label: 'History', render: () => <RecordHistory resource={{ basePath: client.all.basePath, history: client.history }} id={task.id} version={task.version} values={historyValues({ maps: { state: STATE } })} /> },
       ]} />
   )
 }

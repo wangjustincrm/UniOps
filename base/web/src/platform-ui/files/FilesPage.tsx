@@ -1,6 +1,6 @@
 import { DownloadButton } from '../patterns/DownloadButton'
 import { ListPage } from '../patterns/ListPage'
-import { RecordHistory } from '../patterns/RecordHistory'
+import { historyValues, RecordHistory } from '../patterns/RecordHistory'
 import { RecordSheet } from '../patterns/RecordSheet'
 import { defineActions } from '../patterns/recordActions'
 import { useRecordActionItems } from '../patterns/recordActionItems'
@@ -123,7 +123,7 @@ function FileSheet({ file, client, runsReadable }: { file: FileRecord; client: F
           { id: 'file', label: 'File', render: () => <DetailList items={facts} /> },
           { id: 'links', label: 'Belongs to', count: file.links_total, render: () => <FileLinks file={file} /> },
           ...(runsReadable ? [{ id: 'log', label: 'Log', render: () => <RunLogTable client={client} fixed={[{ field: 'file_id', op: 'eq', value: String(file.id), label: `File #${file.id}` }]} /> }] : []),
-          { id: 'history', label: 'History', render: () => <RecordHistory resource={client.files} id={file.id} /> },
+          { id: 'history', label: 'History', render: () => <RecordHistory resource={client.files} id={file.id} values={historyValues({ maps: { status: FILE_STATUS } })} /> },
         ]} />
       {dialog}
     </>

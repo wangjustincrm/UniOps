@@ -87,6 +87,31 @@ describe("a record's History", () => {
   })
 })
 
+describe("a record's History in words", () => {
+  it('a field with labelled values (/meta enum_labels, the form\'s options) says them; another field as stored', async () => {
+    const history = vi.fn(async () => [{ id: 1, at: '2026-11-24T12:00:00Z', user_name: 'Op', action: 'update' as const,
+      before: { stage: 'new', terms: 'n30', name: 'A' }, after: { stage: 'won', terms: 'n60', name: 'B' }, reason: null }])
+    const client = { basePath: '/crud-hv', list: async () => ({ items: [rec], total: 1 }), history,
+      meta: async () => ({ version: 1, searchable: true, default_sort: [], views: [],
+        fields: [{ name: 'stage', label: 'Stage', type: 'enum', enum_values: ['new', 'won'], enum_labels: { new: 'New', won: 'Won' }, filterable: true, sortable: true, groupable: false, operators: [] }],
+        capabilities: { export: null, suggest: false, history: true, actions: [] } }),
+    } as unknown as ResourceClient<Rec, Rec, Rec>
+    const withTerms: FieldSpec[] = [{ name: 'name', label: 'Name' }, { name: 'terms', label: 'Terms', type: 'select', options: [{ value: 'n30', label: 'Net 30' }, { value: 'n60', label: 'Net 60' }] }]
+    render(<QueryClientProvider client={new QueryClient()}><ViewsProvider client={views}><PermissionProvider can={() => true}>
+      <CrudPage<Rec, Rec, Rec> title="Things" client={client} columns={columns} writePermission="w" createSchema={schema} updateSchema={schema}
+        fields={withTerms} emptyValues={{ name: '', terms: '' }} toFormValues={(r) => ({ ...r })} />
+    </PermissionProvider></ViewsProvider></QueryClientProvider>)
+    fireEvent.click(await screen.findByText('A'))
+    const sheet = await screen.findByRole('dialog')
+    await waitFor(() => expect(within(sheet).getAllByRole('tab').map((t) => t.textContent)).toContain('History'))
+    await openTab(sheet, 'History')
+    const line = async (k: string) => (await within(sheet).findByText(k)).parentElement!.textContent
+    expect(await line('stage')).toBe('stage: New → Won')
+    expect(await line('terms')).toBe('terms: Net 30 → Net 60')
+    expect(await line('name')).toBe('name: A → B')
+  })
+})
+
 describe("a record's Files", () => {
   const CAP = { allowed: true, download: true, max_bytes: 100, max_record_bytes: 1000, max_count: 5, types: [{ label: 'PDF', extensions: ['pdf'] }] }
   it.each([{ cap: CAP }, { cap: null }])('come before History where the server offers them to this person, not where it does not ($cap)', async ({ cap }) => {
