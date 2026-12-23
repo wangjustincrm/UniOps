@@ -20,9 +20,12 @@ What a definition says, and `is_granted` enforces on top of the grant itself:
   nothing itself (one level), is in the same group, and is never the key's own parent.
 An unknown key is denied.
 
-Grants (who holds a key) live in the identity service; the code never writes them. A new key still ships as an identity
-migration, and a drift test holds the code's definitions equal to identity's seeded rows. `validate` refuses a broken
-tree (an unknown parent, a cycle, a key twice, a feature that does not exist).
+The keys are these definitions only: no table lists them. Grants (who holds a key) live in identity: a role's or a
+person's grant names a key, and a grant of a key no module defines grants nothing. So a new key ships with the code,
+and nobody holds it until a grant gives it: the role screen, a new role's seed (identity/seed.py, which never changes
+an existing role), a migration that adds the grant rows, or `included_in` (who holds the broader key holds it at
+once). An application on another grants store (a separate identity service) still ships the key's grants there.
+`validate` refuses a broken tree (an unknown parent, a cycle, a key twice, a feature that does not exist).
 """
 from __future__ import annotations
 

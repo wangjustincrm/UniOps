@@ -1,7 +1,8 @@
 """Seed contributors (design A12, ≈ ABP's IDataSeedContributor): each module declares what a fresh database, a test
 database or a new environment needs from it — its permission keys, record types, settings, sample rows — as a list of
 items, in one place. Declaration only: nothing here writes. Applying a plan to a database (tests, a dev server) is a
-separate, explicit step; to identity, never (a key ships as an identity migration).
+separate, explicit step. Never to identity: a key is the code's definition (permissions.py), and an application's
+starting roles and people are identity/seed.py's.
 """
 from __future__ import annotations
 
