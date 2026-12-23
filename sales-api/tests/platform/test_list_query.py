@@ -187,6 +187,33 @@ async def test_grouping_with_sort_filters_and_search(uow_factory, seeded):
     assert (await grouped(uow_factory, "-email")).groups[-1].key == [None]  # last in either direction
 
 
+async def test_within_gives_one_groups_rows_with_its_own_count(uow_factory, seeded):
+    # A grouped list pages its groups, each group its own rows (user 2026-12-23): `within` = a key of `groups`.
+    p = await grouped(uow_factory, "active", within=[True], page_size=2)
+    assert p.total == 3 and [w.code for w in p.items] == ["A1", "B2"]
+    assert p.groups is None and p.totals is None  # the whole list's, read once with the list itself
+    p2 = await grouped(uow_factory, "active", within=[True], page_size=2, page=2)
+    assert [w.code for w in p2.items] == ["N4"]
+    two = await grouped(uow_factory, "active,-price", within=[True, "1.50"])  # a decimal as `groups` gives it
+    assert two.total == 1 and two.items[0].price == Decimal("1.50")
+    outer = await grouped(uow_factory, "active,-price", within=[False])  # an outer group: its first values only
+    assert [w.code for w in outer.items] == ["C3"]
+    empty = await grouped(uow_factory, "email", within=[None])  # the "(empty)" group
+    assert empty.total == 1 and empty.items[0].email is None
+    gone = await grouped(uow_factory, "active", within=["nope"])
+    assert gone.total == 0 and gone.items == []
+
+
+def test_within_is_parsed_and_checked():
+    from app.platform.query import query_spec
+    assert query_spec(group="active,-price", within='[true, "1.50"]').within == [True, "1.50"]
+    assert query_spec(group="active").within is None
+    for bad in ("[]", "{}", "not json", '[[1]]', '[true, 1]'):
+        with pytest.raises(InvalidInput) as e:
+            query_spec(group="active", within=bad)
+        assert e.value.code == "query.bad_within"
+
+
 async def test_more_groups_than_returned_are_flagged(uow_factory, seeded, monkeypatch):
     import app.platform.repository as repo
     monkeypatch.setattr(repo, "MAX_GROUPS", 2)
