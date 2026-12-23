@@ -8,7 +8,10 @@ import { Button, type ButtonProps } from '../primitives/shell'
 
 /** A file to look at (2026-11-12): what to call it, and how to read it (with the token). `key`
  *  tells two files apart (a new key reads again). */
-export interface FileSource { key: string; title: string; load: () => Promise<FileData> }
+export interface FileSource { key: string; title: string; load: () => Promise<FileData>
+  /** How to show it, decided by the caller from what the server found (a record file's stored media type): then the
+   *  name and the bytes are never asked. Text is always shown as text, never as a page. */
+  kind?: FileKind }
 
 /** Text past this is shown cut, with how much more there is; Download has it all. */
 const TEXT_LIMIT = 2_000_000
@@ -26,9 +29,8 @@ function readBytes(b: Blob): Promise<Uint8Array> {
   })
 }
 
-async function prepare(file: FileData): Promise<Omit<Ready, 'url'>> {
-  const head = await readBytes(file.blob.slice(0, 4096))
-  const kind = fileKind(file, head)
+async function prepare(file: FileData, given?: FileKind): Promise<Omit<Ready, 'url'>> {
+  const kind = given ?? fileKind(file, await readBytes(file.blob.slice(0, 4096)))
   if (kind !== 'text') return { file, kind }
   const all = new TextDecoder('utf-8').decode(await readBytes(file.blob))
   const raw = all.length > TEXT_LIMIT ? all.slice(0, TEXT_LIMIT) : all
@@ -52,9 +54,11 @@ function Body({ source, onReady }: { source: FileSource; onReady: (v: Ready | nu
   useEffect(() => {
     let live = true
     let url: string | null = null
-    source.load().then(prepare).then((v) => {
+    source.load().then((f) => prepare(f, source.kind)).then((v) => {
       if (!live) return
-      url = URL.createObjectURL(v.kind === 'pdf' ? new Blob([v.file.blob], { type: 'application/pdf' }) : v.file.blob)
+      // drawn from a blob of the type decided here, never from a server URL (record-files.md §12.3)
+      url = URL.createObjectURL(v.kind === 'pdf' ? new Blob([v.file.blob], { type: 'application/pdf' })
+        : v.kind === 'image' && source.kind ? new Blob([v.file.blob], { type: v.file.type }) : v.file.blob)
       const view = { ...v, url }
       setState({ status: 'ready', view })
       onReady(view)

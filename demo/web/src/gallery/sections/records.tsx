@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { z } from 'zod'
 import {
   AllTasksPage, AutomaticRunsSwitch, ConnectionRunsTable, ConnectionsPage, ConnectionTestPanel, FileLinks, FilesPage, RunLogPage, RunLogTable, RunsPage, AuditLogPage, AuditLogSheet, Badge, MyTasksPage, TaskRecord, HealthPage, Button, CrudEditForm, CrudPage, CrudRecord, ListPage, NotificationsPage, PermissionProvider, QueryState, RecordActionBar,
-  RecordActionDialog, RecordContainerContext, RecordHistory, RecordSheet, Stack, Text, ViewsProvider,
+  RecordActionDialog, RecordContainerContext, RecordFilesTab, RecordHistory, RecordSheet, Stack, Text, ViewsProvider,
   columnsOf, defineActions, formatDateTime, formatMoney, useRecord, useRecordActionItems,
   type ActionHost, type BarItem, type ColumnDef, type CrudPageProps, type FieldSpec, type RecordFact,
 } from '@uniops/base-ui'
@@ -12,6 +12,7 @@ import { galleryNotifications } from '../notificationsMemory'
 import { galleryTasks, galleryTasksSample } from '../tasksMemory'
 import { galleryConnection, galleryConnections } from '../connectionsMemory'
 import { galleryFile, galleryFiles } from '../filesMemory'
+import { galleryRecordFiles, galleryRecordFilesCapability } from '../recordFilesMemory'
 import { CITIES, COMPANY_STATUSES, companiesClient, galleryAuditLog, galleryHealth, loadAuditLog, memoryViews, someCompanies, type Company, type CompanyInput } from '../memoryClient'
 
 // Everything here runs on companiesClient (memoryClient.ts): search, filters, views, edits, actions and history all
@@ -216,7 +217,7 @@ export const records: GallerySection = {
   shows: ['ListPage', 'RowActionMenu', 'CrudPage', 'CrudRecord', 'CrudEditForm', 'RecordSheet', 'RecordActionBar', 'RecordActionDialog', 'RecordHistory',
     'AuditLogSheet', 'AuditLogPage', 'HealthPage', 'NotificationsPage', 'MyTasksPage', 'TaskRecord', 'AllTasksPage',
     'ConnectionsPage', 'AutomaticRunsSwitch', 'ConnectionTestPanel', 'ConnectionRunsTable', 'FilesPage', 'FileLinks', 'RunsPage',
-    'RunLogPage', 'RunLogTable'],
+    'RunLogPage', 'RunLogTable', 'RecordFilesTab'],
   Demo: () => (
     <PermissionProvider can={(k) => GRANTED.has(k)}>
       <ViewsProvider client={memoryViews}>
@@ -293,6 +294,9 @@ export const records: GallerySection = {
           </Sample>
           <Sample name="RunLogTable" use="Only one run's or one file's lines (a fixed filter), inside its record">
             <RunLogTable client={galleryFiles} fixed={[{ field: 'file_id', op: 'eq', value: '1', label: 'File #1' }]} />
+          </Sample>
+          <Sample name="RecordFilesTab" use="A record's Files tab (CrudPage adds it where the list takes files): attach one at a time with a note, view a PDF, a picture or text, download, replace or remove with a reason">
+            <RecordFilesTab client={galleryRecordFiles} id={1} capability={galleryRecordFilesCapability} />
           </Sample>
         </Stack>
       </ViewsProvider>

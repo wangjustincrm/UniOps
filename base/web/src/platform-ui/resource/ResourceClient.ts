@@ -1,5 +1,7 @@
 import { toSearchParams, type Page, type QuerySpec } from './querySpec'
 import type { FieldLevel, ListMeta } from './listMeta'
+import type { FileData } from '../lib/files'
+import { createRecordFilesClient, type RecordFilesClient } from './recordFiles'
 
 /** What the business API client provides. Paths are relative to its base. */
 export interface HttpClient {
@@ -13,6 +15,8 @@ export interface HttpClient {
   /** Saves an authenticated GET as a file — needed for exports only. The name is the server's, else `name`;
    *  `own`: always `name`. */
   download?: (path: string, name: string, own?: boolean) => Promise<void>
+  /** An authenticated GET as the browser's file (its blob, name and type) — needed for record files' viewer only. */
+  file?: (path: string, fallbackName?: string) => Promise<FileData>
 }
 
 export interface RowIssue {
@@ -56,6 +60,8 @@ export interface Allowance { allowed: boolean; code: string | null; reason: stri
 /** `write`: change it; `remove`: deactivate (only on a record that can be deactivated); `fields`: the fields below
  *  editable for this person (field access, P1.4), absent when there are none. */
 export interface RecordAllowed { write: Allowance; remove?: Allowance; fields?: Record<string, FieldLevel>
+  /** Where the record takes a person's files: whether this person may change them now, and why not. */
+  files?: Allowance
   /** Where the type has a workflow: the transitions out of the record's state, each allowed or why not. */
   transitions?: OpenTransition[] }
 
@@ -93,6 +99,8 @@ export interface ResourceClient<TRead, TCreate, TUpdate> {
   /** One sensitive path's real value (`GET <resource>/<id>/reveal?field=`, where /meta says it is revealable); the
    *  server checks the reveal permission and the record's read, and logs who looked, never the value. */
   reveal: (id: number, field: string) => Promise<{ field: string; value: unknown }>
+  /** A person's files on a record (`<resource>/<id>/files`, where /meta capabilities.attachments says so). */
+  files?: RecordFilesClient
 }
 
 /** What a record action is run on: {id: version} as the person saw them, or "all matching" (the list's query
@@ -156,6 +164,7 @@ export function createResourceClient<TRead, TCreate, TUpdate = TCreate>(
     history: (id) => http.get<AuditEntry[]>(`${base}/${id}/audit`),
     reveal: (id, field) => http.get<{ field: string; value: unknown }>(`${base}/${id}/reveal?${new URLSearchParams({ field })}`),
     action: (actionId, body) => http.post<ActionOut>(`${base}/actions/${actionId}`, body),
+    files: createRecordFilesClient(http, base),
     importCsv: (file, dryRun) => {
       if (!http.upload) throw new Error('this API client cannot upload files')
       const form = new FormData()

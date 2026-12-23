@@ -87,6 +87,32 @@ describe("a record's History", () => {
   })
 })
 
+describe("a record's Files", () => {
+  const CAP = { allowed: true, download: true, max_bytes: 100, max_record_bytes: 1000, max_count: 5, types: [{ label: 'PDF', extensions: ['pdf'] }] }
+  it.each([{ cap: CAP }, { cap: null }])('come before History where the server offers them to this person, not where it does not ($cap)', async ({ cap }) => {
+    const list = vi.fn(async () => [{ id: 3, name: 'terms.pdf', note: null, size: 9, media_type: 'application/pdf', created_at: '2026-12-23T12:00:00Z', created_by_name: 'Op' }])
+    const client = { basePath: `/crud-f-${!!cap}`, list: async () => ({ items: [rec], total: 1 }), history: async () => [],
+      allowed: async () => ({ write: { allowed: true, code: null, reason: null }, files: { allowed: false, code: 'data_rule.write_denied', reason: 'Outside your rules.' } }),
+      files: { basePath: '/crud-f', list, upload: vi.fn(), content: vi.fn(), replace: vi.fn(), remove: vi.fn() },
+      meta: async () => ({ version: 1, searchable: true, default_sort: [], fields: [], views: [],
+        capabilities: { export: null, suggest: false, history: true, actions: [], attachments: cap } }),
+    } as unknown as ResourceClient<Rec, Rec, Rec>
+    render(<QueryClientProvider client={new QueryClient()}><ViewsProvider client={views}><PermissionProvider can={() => true}>
+      <CrudPage<Rec, Rec, Rec> title="Things" client={client} columns={columns} writePermission="w" createSchema={schema} updateSchema={schema}
+        fields={fields} emptyValues={{ name: '', terms: '' }} toFormValues={(r) => ({ ...r })} />
+    </PermissionProvider></ViewsProvider></QueryClientProvider>)
+    fireEvent.click(await screen.findByText('A'))
+    const sheet = await screen.findByRole('dialog')
+    const tabs = () => within(sheet).getAllByRole('tab').map((t) => t.textContent)
+    await waitFor(() => expect(tabs()).toEqual(cap ? ['Details', 'Files', 'History'] : ['Details', 'History']))
+    if (!cap) return expect(list).not.toHaveBeenCalled()
+    await openTab(sheet, 'Files')
+    expect(await within(sheet).findByText('terms.pdf')).toBeInTheDocument()
+    expect(within(sheet).getByText('Outside your rules.')).toBeInTheDocument()  // the record's own answer: no change
+    expect(within(sheet).queryByText('Attach a file')).toBeNull()
+  })
+})
+
 describe('CrudPage recordMore (P1.2 slice 4: "Who can see this?")', () => {
   it("the page's own items join the record's ⋯, each behind its permission", async () => {
     const pick = vi.fn()
