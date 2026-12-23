@@ -11,13 +11,35 @@ export const ONLY_A_RELEASE = 'Only a release can give this: nobody holds it, an
 
 const where = (k: UnheldKey) => [k.group_label, k.parent_label].filter(Boolean).join(' › ')
 
-/** Roles' band (permission-keys.md §4): what a release added and nobody has been given yet, worked out from the code
- *  and the grants (never stored). For whoever manages roles; nothing to say, nothing shown. */
+/** Roles' bands (permission-keys.md §4): what a release added and nobody has been given yet — keys nobody holds,
+ *  roles nobody has — worked out from the code and the grants (never stored). For whoever manages roles; nothing to
+ *  say, nothing shown. */
 export function UnheldNotice({ client }: { client: IdentityClient }) {
   const may = useCan('identity.roles.manage')
   const q = useLookup(may ? [...UNHELD_KEY] : null, client.unheld, { errors: 'inline' })
   const keys = q.data?.keys ?? []
-  if (!may || keys.length === 0) return null
+  const roles = q.data?.roles ?? []
+  if (!may || (keys.length === 0 && roles.length === 0)) return null
+  return (
+    <Stack gap={2}>
+      {keys.length > 0 && <KeysBand keys={keys} />}
+      {roles.length > 0 && (
+        <Callout tone="info" label="Roles nobody has yet" title={`Roles nobody has yet (${roles.length})`}>
+          <Stack gap={2}>
+            <Text size="sm">No active person has these roles, given to them or through a unit. Give a role to a person on
+              Users (the person's Roles tab), or to a unit on Organization units.</Text>
+            <ul aria-label="Roles nobody has" className="flex flex-col gap-1 text-sm">
+              {roles.map((r) => <li key={r.id} data-role={r.key}><span className="font-medium text-neutral-800">{r.label}</span>
+                <span className="text-neutral-600"> — {r.key}{r.is_default ? ', Default (every new user gets it)' : ''}</span></li>)}
+            </ul>
+          </Stack>
+        </Callout>
+      )}
+    </Stack>
+  )
+}
+
+function KeysBand({ keys }: { keys: UnheldKey[] }) {
   return (
     <Callout tone="info" label="New permissions nobody holds yet"
       title={`New permissions nobody holds yet (${keys.length})`}>
