@@ -923,7 +923,7 @@ function EmailTemplates() {
           {showVars ? '▾' : '▸'} Available template variables
         </Button>
         {showVars && (
-          <div className="rounded-xl border border-line overflow-hidden">
+          <div className="rounded-xl border border-line overflow-x-auto">
             <Table density="compact">
               <THead><Tr>
                 <Th className="w-52">Variable</Th>

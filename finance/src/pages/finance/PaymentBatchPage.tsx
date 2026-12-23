@@ -368,7 +368,7 @@ export default function PaymentBatchPage() {
         {pageTab === 'due' && (<>
         <div className="mb-3 flex flex-wrap items-center gap-3">
           <Select value={currency} onChange={(e) => setFilter('currency', e.target.value)}
-                  className="w-28">
+                  className="w-40">
             {DUE_CURRENCIES.map((c) => <option key={c}>{c}</option>)}
           </Select>
           <div className="flex flex-wrap gap-1.5">

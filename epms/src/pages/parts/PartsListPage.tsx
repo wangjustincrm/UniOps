@@ -669,7 +669,7 @@ export default function PartsListPage() {
                   <Td className="text-fg font-medium">
                     <ClampText className="min-w-40 max-w-56">{part.name}</ClampText>
                     {part.description && (
-                      <p className="max-w-56 text-xs text-fg-muted truncate" title={part.description ?? undefined}>{part.description}</p>
+                      <ClampText className="max-w-56 text-xs text-fg-muted">{part.description}</ClampText>
                     )}
                   </Td>
                   <Td className="text-fg-secondary"><ClampText className="min-w-28 max-w-48">{part.supplier}</ClampText></Td>

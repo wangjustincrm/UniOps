@@ -381,8 +381,9 @@ export default function BudgetDashboard() {
           )}
           <div className="max-h-[70vh] overflow-auto">
           {/* min width: below it the box scrolls sideways instead of squeezing
-              twelve months into a phone screen (ISS-0420). */}
-          <Table density="compact" className="table-fixed min-w-[72rem]">
+              twelve months into a phone screen (ISS-0420). A twelve-month
+              matrix, so not a fit table (ISS-0447). */}
+          <Table density="compact" fit={false} className="table-fixed min-w-[72rem]">
             <colgroup>
               <col className="w-[15%] min-w-[160px]" />
               {MONTHS.map((m) => <col key={m} />)}

@@ -395,7 +395,7 @@ export function PrLineItems({ procurementType, items, onChange, errors = {}, cur
 
       {/* Desktop table */}
       <div className="hidden md:block overflow-x-auto rounded-lg border border-line">
-        <Table density="compact" className={cn('w-full text-sm', isType3 ? 'min-w-[740px]' : 'min-w-[860px]')}>
+        <Table density="compact" className="text-sm">
           <THead>
             <Tr>
               <Th className="w-8">#</Th>
@@ -536,6 +536,7 @@ export function PrLineItems({ procurementType, items, onChange, errors = {}, cur
                     <Select selectSize="sm"
                       value={item.unit}
                       onChange={(e) => update(i, { unit: e.target.value })}
+                      narrow
                       className="w-full min-w-[5rem]"
                     >
                       {unitOptions(item.unit).map((u) => (

@@ -56,6 +56,7 @@ export function Pagination({ page, pageSize, total, onPageChange, onPageSizeChan
             {/* The Shell Select, so it opens the themed list like every other (ISS-0432). */}
             <Select
               selectSize="sm"
+              narrow
               aria-label="Per page"
               value={pageSize}
               onChange={(e) => { onPageSizeChange(Number(e.target.value)); onPageChange(1) }}

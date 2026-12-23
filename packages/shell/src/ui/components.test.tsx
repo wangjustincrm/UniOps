@@ -182,9 +182,45 @@ describe('Table', () => {
     }
   })
 
-  it('without fit nothing changes: nowrap headers, usual padding, no pin', () => {
+  it('fit is the default (ISS-0447): a plain <Table> gets the tighter fit cells', () => {
     const { container } = render(
       <Table><THead><Tr><SortTh label="Vendor" sortKey="v" sort={null} onSort={() => {}} /><Th>Actions</Th></Tr></THead>
+        <TBody><Tr><Td>A</Td><Td>Open</Td></Tr></TBody></Table>,
+    )
+    expect(container.querySelector('th')!.className).toContain('px-3')
+    expect(container.querySelector('td')!.className).toContain('px-3')
+    expect(container.querySelector('td')!.className).not.toContain('px-4')
+  })
+
+  it('pin="start" (ISS-0447 A5): the first column keeps its width, text wraps in ClampText', () => {
+    const { container } = render(
+      <Table fit={false}><THead><Tr><Th pin="start" pinWidth={176}>Product</Th><Th pin="start" pinWidth={90} pinLeft={176}>Metric</Th></Tr></THead>
+        <TBody><Tr><Td pin="start" pinWidth={176}>S0093 A very long product name from Canada</Td><Td pin="start" pinWidth={90} pinLeft={176}>Demand</Td></Tr></TBody></Table>,
+    )
+    const [th1, th2] = Array.from(container.querySelectorAll('th'))
+    const [td1, td2] = Array.from(container.querySelectorAll('td'))
+    for (const c of [th1, td1]) {
+      expect(c.className).toContain('sticky')
+      expect(c.style.width).toBe('176px')
+      expect(c.style.minWidth).toBe('176px')
+      expect(c.style.maxWidth).toBe('176px')
+      expect(c.style.left).toBe('0px')
+    }
+    expect(th2.style.left).toBe('176px')
+    expect(td2.style.left).toBe('176px')
+    const clamp = td1.querySelector('span')!
+    expect(clamp.className).toContain('line-clamp-2')
+    expect(clamp.className).toContain('wrap-anywhere')
+    expect(clamp.title).toBe('S0093 A very long product name from Canada')
+    // a cell that is not pinned is untouched
+    const plain = render(<Table><TBody><Tr><Td>x</Td></Tr></TBody></Table>).container.querySelector('td')!
+    expect(plain.getAttribute('style')).toBeNull()
+    expect(plain.className).not.toContain('sticky')
+  })
+
+  it('fit={false} nothing changes: nowrap headers, usual padding, no pin', () => {
+    const { container } = render(
+      <Table fit={false}><THead><Tr><SortTh label="Vendor" sortKey="v" sort={null} onSort={() => {}} /><Th>Actions</Th></Tr></THead>
         <TBody><Tr><Td>A</Td><Td>Open</Td></Tr></TBody></Table>,
     )
     const [sortTh, th] = Array.from(container.querySelectorAll('th'))
@@ -225,6 +261,30 @@ describe('Select', () => {
     const wrap = container.firstElementChild!.className
     expect(wrap).toContain('inline-block')
     expect(wrap).not.toMatch(/(^|\s)w-full(\s|$)/)
+  })
+  it('is never narrower than 10rem, whatever the page class; narrow drops that (ISS-0447 C2)', () => {
+    const { container } = render(<Select className="w-28" defaultValue="a"><option value="a">Bank Transfer</option></Select>)
+    expect((container.firstElementChild as HTMLElement).style.minWidth).toBe('10rem')
+    const n = render(<Select narrow className="w-24" defaultValue="a"><option value="a">25</option></Select>).container
+    expect((n.firstElementChild as HTMLElement).style.minWidth).toBe('')
+    expect(n.querySelector('select')!.hasAttribute('narrow')).toBe(false)
+  })
+})
+
+describe('Input date / month / time least width (ISS-0447 A2)', () => {
+  it('a month field is at least 10.5rem even with w-36 (December 2026 fits)', () => {
+    const { container } = render(<Input type="month" className="w-36" aria-label="m" />)
+    expect(container.querySelector('input')!.style.minWidth).toBe('10.5rem')
+  })
+  it('date and time fields have their own least width; a page style cannot lower it', () => {
+    const d = render(<Input type="date" style={{ minWidth: 20 }} aria-label="d" />).container.querySelector('input')!
+    expect(d.style.minWidth).toBe('9rem')
+    const t = render(<Input type="time" aria-label="t" />).container.querySelector('input')!
+    expect(t.style.minWidth).toBe('7.5rem')
+  })
+  it('text fields and bare inputs are left alone', () => {
+    expect(render(<Input aria-label="x" className="w-20" />).container.querySelector('input')!.getAttribute('style')).toBeNull()
+    expect(render(<Input bare type="date" aria-label="y" />).container.querySelector('input')!.getAttribute('style')).toBeNull()
   })
 })
 

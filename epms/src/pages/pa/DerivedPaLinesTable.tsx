@@ -19,7 +19,7 @@ export function DerivedPaLinesTable({ lines, currency, fromInvoiceLines = false 
           {fromInvoiceLines ? "(from the selected invoices' lines)" : "(from the selected invoices' line matching)"}
         </span>
       </p>
-      <div className="rounded-lg border border-line overflow-hidden">
+      <div className="rounded-lg border border-line overflow-x-auto">
         <Table density="compact">
           <THead>
             <Tr>

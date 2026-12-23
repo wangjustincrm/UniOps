@@ -1,7 +1,7 @@
 import React from 'react'
 import { ChevronDown, Search } from 'lucide-react'
 import { cn } from '../lib/cn'
-import { controlBase, controlClass, controlTone } from './input'
+import { controlBase, controlClass, controlTone, selectWrapStyle } from './input'
 import { ThemedSelect } from './select-themed'
 
 export interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
@@ -28,6 +28,11 @@ export interface SelectProps extends Omit<React.SelectHTMLAttributes<HTMLSelectE
   /** Needs attention but is not wrong. error wins. */
   warning?: boolean
   selectSize?: 'sm' | 'md'
+  /** ISS-0447 C2: a Select is never narrower than SELECT_MIN_WIDTH (10rem), so
+   *  a value like "Bank Transfer" is not cut by a w-28 on the page. narrow
+   *  drops that least width for a short fixed list (a page size, Yes / No)
+   *  that needs less. */
+  narrow?: boolean
 }
 
 export type SelectLook = 'native' | 'themed'
@@ -58,12 +63,13 @@ Select.displayName = 'Select'
 
 /** Native select (keyboard, mobile pickers and form posts all keep working). */
 const NativeSelect = React.forwardRef<HTMLSelectElement, SelectProps>(
-  ({ className, error, warning, selectSize = 'md', children, ...props }, ref) => (
+  ({ className, error, warning, selectSize = 'md', narrow, children, ...props }, ref) => (
     // className sizes/positions the wrapper (e.g. "w-40", "w-full"); the select
     // fills it. Without a width it sizes to its options like a native <select>
     // (and still stretches in a flex column), so a converted toolbar filter does
-    // not suddenly span the whole row.
-    <div className={cn('relative inline-block align-middle', className)}>
+    // not suddenly span the whole row. Never narrower than SELECT_MIN_WIDTH
+    // unless narrow.
+    <div className={cn('relative inline-block align-middle', className)} style={selectWrapStyle(narrow)}>
       <select
         ref={ref}
         aria-invalid={error || undefined}

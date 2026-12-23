@@ -142,11 +142,11 @@ export default function JvLinesPage() {
           <div className="flex items-center gap-1">
             <Input type="month" value={periodFrom} aria-label="Period from"
                    onChange={(e) => { setPeriodFrom(e.target.value); reset() }}
-                   className="w-36" />
+                   className="w-44" />
             <span className="text-sm text-fg-muted">–</span>
             <Input type="month" value={periodTo} aria-label="Period to"
                    onChange={(e) => { setPeriodTo(e.target.value); reset() }}
-                   className="w-36" />
+                   className="w-44" />
           </div>
           <Select value={subsystem} onChange={(e) => { setSubsystem(e.target.value); reset() }}>
             <option value="">All systems</option>

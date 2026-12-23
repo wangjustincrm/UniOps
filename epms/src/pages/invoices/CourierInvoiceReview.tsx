@@ -358,7 +358,7 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
                 <div className="flex items-center gap-2">
                   <span className="w-5 text-xs text-fg-muted">{i + 1}</span>
                   <Select value={l.charge_type} onChange={(e) => updateLine(l.key, { charge_type: e.target.value as ChargeType })}
-                    className="w-32" selectSize="sm" aria-label={`Line ${i + 1} type`}>
+                    className="w-32" selectSize="sm" narrow aria-label={`Line ${i + 1} type`}>
                     {Object.entries(CHARGE_TYPE_LABEL).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
                   </Select>
                   <Input type="date" value={l.ship_date} onChange={(e) => updateLine(l.key, { ship_date: e.target.value })}
@@ -403,7 +403,8 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
         ) : (
         <div className="rounded-xl border border-line overflow-hidden">
           <div className="overflow-x-auto">
-            <Table density="compact">
+            {/* Not in the ISS-0447 list: left as it was (not a fit table) until reviewed. */}
+            <Table density="compact" fit={false}>
               <THead>
                 <Tr>
                   {['#', 'Type', 'Tracking No', 'Other packages', 'Reference', 'Date', 'Description', 'Amount', 'Tax', ''].map((h) => (

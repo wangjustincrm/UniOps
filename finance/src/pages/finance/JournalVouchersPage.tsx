@@ -210,11 +210,11 @@ export default function JournalVouchersPage() {
           <div className="flex items-center gap-1">
             <Input type="month" value={periodFrom} aria-label="Period from"
                    onChange={(e) => { setPeriodFrom(e.target.value); resetPage() }}
-                   className="w-36" />
+                   className="w-44" />
             <span className="text-sm text-fg-muted">–</span>
             <Input type="month" value={periodTo} aria-label="Period to"
                    onChange={(e) => { setPeriodTo(e.target.value); resetPage() }}
-                   className="w-36" />
+                   className="w-44" />
           </div>
           <Select value={status} onChange={(e) => { setStatus(e.target.value); resetPage() }}>
             {STATUSES.map((s) => <option key={s} value={s}>{s ? s[0].toUpperCase() + s.slice(1) : 'All statuses'}</option>)}
@@ -359,7 +359,7 @@ export default function JournalVouchersPage() {
                 spare. Fixed layout makes the w-* classes authoritative and
                 leaves Summary exactly the remainder. */}
             <TableScroll scroll="x" bare className="rounded-lg border border-line">
-              <Table density="compact" fit className="min-w-[80rem] table-fixed">
+              <Table density="compact" className="table-fixed">
                 <THead>
                   <Tr>
                     {canAct && (
@@ -369,7 +369,11 @@ export default function JournalVouchersPage() {
                     )}
                     <SortTh label="Voucher No." sortKey="jv_number" sort={sort} onSort={onSort} className="px-3 py-2 w-44 whitespace-nowrap" />
                     <SortTh label="Date" sortKey="voucher_date" sort={sort} onSort={onSort} className="px-3 py-2 w-28 whitespace-nowrap" />
-                    <SortTh label="Summary" sortKey="summary" sort={sort} onSort={onSort} className="px-3 py-2 whitespace-nowrap" />
+                    {/* ISS-0447 A1: Summary has a width too (no min-w-[80rem] on the table):
+                        all columns add up to about 75rem, inside the 1536 px card,
+                        and a narrower window scrolls in the card instead of
+                        squeezing Summary away. */}
+                    <SortTh label="Summary" sortKey="summary" sort={sort} onSort={onSort} className="px-3 py-2 w-52 whitespace-nowrap" />
                     <SortTh label="Source" sortKey="source_doc_number" sort={sort} onSort={onSort} className="px-3 py-2 w-48 whitespace-nowrap" />
                     {/* NC's 制单 / 审核 / 记账, stacked rather than three columns:
                         three more w-28 columns cost 21rem of a row whose useful

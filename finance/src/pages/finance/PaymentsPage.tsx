@@ -518,7 +518,7 @@ export default function PaymentsPage() {
           </label>
           <label className="text-xs text-fg-secondary">
             Currency
-            <Select value={filters.currency} className="block w-24"
+            <Select value={filters.currency} className="block w-24" narrow
                     onChange={(e) => setFilter({ currency: e.target.value })}>
               <option value="">All</option>
               {CURRENCIES.map((c) => <option key={c}>{c}</option>)}
@@ -526,7 +526,7 @@ export default function PaymentsPage() {
           </label>
           <label className="text-xs text-fg-secondary">
             Method
-            <Select value={filters.payment_method} className="block w-28"
+            <Select value={filters.payment_method} className="block w-40"
                     onChange={(e) => setFilter({ payment_method: e.target.value })}>
               <option value="">All</option>
               {methods.map((m) => <option key={m} value={m}>{paymentMethodLabel(m)}</option>)}
@@ -534,7 +534,7 @@ export default function PaymentsPage() {
           </label>
           <label className="text-xs text-fg-secondary">
             Document
-            <Select value={filters.doc_kind} className="block w-32"
+            <Select value={filters.doc_kind} className="block w-40"
                     onChange={(e) => setFilter({ doc_kind: e.target.value })}>
               <option value="">All</option>
               {DOC_KINDS.map((k) => <option key={k} value={k}>{sourceDocTypeLabel(k)}</option>)}
@@ -542,7 +542,7 @@ export default function PaymentsPage() {
           </label>
           <label className="text-xs text-fg-secondary">
             Status
-            <Select value={filters.status} className="block w-28"
+            <Select value={filters.status} className="block w-40"
                     onChange={(e) => setFilter({ status: e.target.value })}>
               <option value="">All</option>
               {PAYMENT_STATUSES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -550,7 +550,7 @@ export default function PaymentsPage() {
           </label>
           <label className="text-xs text-fg-secondary">
             Batch
-            <Select value={filters.batch_id} className="block w-36"
+            <Select value={filters.batch_id} className="block w-44"
                     onChange={(e) => setFilter({ batch_id: e.target.value })}>
               <option value="">All</option>
               {batchOptions.map((b) => <option key={b.id} value={b.id}>{b.batch_number}</option>)}
@@ -568,7 +568,7 @@ export default function PaymentsPage() {
           </label>
           <label className="text-xs text-fg-secondary">
             Source
-            <Select value={filters.source} className="block w-24"
+            <Select value={filters.source} className="block w-24" narrow
                     onChange={(e) => setFilter({ source: e.target.value })}>
               <option value="">All</option>
               <option value="batch">Batch</option>
@@ -577,7 +577,7 @@ export default function PaymentsPage() {
           </label>
           <label className="text-xs text-fg-secondary">
             Remittance
-            <Select value={filters.remittance} className="block w-28"
+            <Select value={filters.remittance} className="block w-40"
                     onChange={(e) => setFilter({ remittance: e.target.value })}>
               <option value="">All</option>
               <option value="sent">Sent</option>

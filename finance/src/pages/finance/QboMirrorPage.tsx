@@ -233,7 +233,9 @@ function QboTabs() {
       )}
 
       <div className="overflow-auto rounded-lg border border-line max-h-[70vh]">
-        <Table density="compact">
+        {/* The raw QuickBooks record, every field a column: scrolls sideways
+            by design (ISS-0447). */}
+        <Table density="compact" fit={false}>
             <THead>
               <Tr>
                 {cols.map((c) => (
@@ -325,7 +327,8 @@ function DetailModal({ entity, id, onClose }: { entity: string; id: string; onCl
               <h3 className="mb-1 text-sm font-semibold text-fg-secondary">Lines</h3>
               <div className="overflow-hidden rounded-lg border border-line">
                 <div className="overflow-x-auto">
-                  <Table density="compact">
+                  {/* Raw QuickBooks line fields (ISS-0447: scrolls by design). */}
+                  <Table density="compact" fit={false}>
                     <THead>
                       <Tr>
                         {Object.keys(data.lines[0]).filter((c) => c !== 'raw').map((c) => (

@@ -139,7 +139,7 @@ export function MilestoneEditor(props: {
   return (
     <div className="flex flex-col gap-3">
       <div className="overflow-x-auto rounded-lg border border-line">
-        <Table density="compact" className="min-w-[640px]">
+        <Table density="compact">
           <THead>
             <Tr>
               <Th className="w-8">#</Th>
@@ -168,7 +168,7 @@ export function MilestoneEditor(props: {
                     disabled={disabled}
                     onChange={(e) => update(i, { milestone_name: e.target.value })}
                     placeholder="e.g. Design sign-off"
-                    inputSize="sm"
+                    inputSize="sm" className="min-w-40"
                   />
                 </Td>
                 <Td>
@@ -178,7 +178,7 @@ export function MilestoneEditor(props: {
                     disabled={disabled}
                     onChange={(e) => update(i, { expected_timing: e.target.value })}
                     placeholder="e.g. Within 1 week after contract signing"
-                    inputSize="sm"
+                    inputSize="sm" className="min-w-48"
                   />
                 </Td>
                 <Td>

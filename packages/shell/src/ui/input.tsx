@@ -31,17 +31,41 @@ export interface InputProps extends Omit<React.InputHTMLAttributes<HTMLInputElem
   bare?: boolean
 }
 
+/** ISS-0447 A2: the least width of a date / month / time field, so its whole
+ *  value and the picker icon always show ("December 2026" was cut to
+ *  "December 202" in a w-36 month field). Set as an inline style, so no page
+ *  class (w-28, max-w-…, min-w-0) can make the field narrower; a wider class
+ *  still wins. */
+export const DATE_FIELD_MIN_WIDTH: Partial<Record<string, string>> = {
+  date: '9rem',
+  month: '10.5rem',
+  week: '10.5rem',
+  time: '7.5rem',
+  'datetime-local': '13rem',
+}
+
+/** Least width of a Select unless it is `narrow` (inline style: a page class
+ *  cannot make it smaller; a wider class still wins). */
+export const SELECT_MIN_WIDTH = '10rem'
+export function selectWrapStyle(narrow?: boolean): React.CSSProperties | undefined {
+  return narrow ? undefined : { minWidth: SELECT_MIN_WIDTH }
+}
+
 export const Input = React.forwardRef<HTMLInputElement, InputProps>(
-  ({ className, error, warning, inputSize = 'md', bare, ...props }, ref) => (
-    <input
-      className={cn(
-        bare ? 'w-full bg-transparent text-sm text-fg placeholder:text-fg-faint focus:outline-none' : controlClass(error, inputSize, warning),
-        className,
-      )}
-      aria-invalid={error || undefined}
-      ref={ref}
-      {...props}
-    />
-  )
+  ({ className, error, warning, inputSize = 'md', bare, style, ...props }, ref) => {
+    const least = bare ? undefined : DATE_FIELD_MIN_WIDTH[props.type ?? '']
+    return (
+      <input
+        className={cn(
+          bare ? 'w-full bg-transparent text-sm text-fg placeholder:text-fg-faint focus:outline-none' : controlClass(error, inputSize, warning),
+          className,
+        )}
+        style={least ? { ...style, minWidth: least } : style}
+        aria-invalid={error || undefined}
+        ref={ref}
+        {...props}
+      />
+    )
+  }
 )
 Input.displayName = 'Input'

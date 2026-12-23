@@ -282,8 +282,9 @@ export function BudgetActualRollup({ fiscalYear, onFiscalYearChange, window: win
           )}
 
           <div className="overflow-x-auto">
-            <Table density="compact" className="min-w-[60rem]"
-                   style={months.length ? { minWidth: `${60 + months.length * 11}rem` } : undefined}>
+            {/* ISS-0447: no min width of its own: the amounts never wrap, so the
+                table is as wide as its figures; with months it scrolls in the card. */}
+            <Table density="compact">
               <THead>
                 <Tr>
                   <Th>

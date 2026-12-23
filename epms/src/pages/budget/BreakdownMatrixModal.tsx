@@ -769,7 +769,8 @@ function MatrixTable(props: MatrixTableProps) {
   } = props
 
   return (
-    <Table density="compact" className="min-w-full">
+    // A factor matrix: an editor grid that scrolls sideways by design (ISS-0447).
+    <Table density="compact" fit={false} className="min-w-full">
       <THead>
         {/* Top header row (only when 3 factors → col group labels) */}
         {subColFactor && (

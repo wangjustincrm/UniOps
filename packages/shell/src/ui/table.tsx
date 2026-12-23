@@ -15,16 +15,25 @@
  * sideways inside the box and lets the rows scroll with the page (a list inside
  * a Card).
  *
- * <Table fit> is for a wide list that must show every column at the usual
- * desktop width (1920 at 125 %) without scrolling sideways: cells are a little
- * tighter (12 px a side instead of 16), headers stay on one line, and long
- * values go in <ClampText> (two lines, full text on hover) instead of being
- * cut to one. Give the actions column pin="end" on its <Th> and <Td>: when a
+ * Every table is a fit table (ISS-0447: fit is the default): it must show
+ * every column at the usual desktop width (1920 at 125 %, 1536 px) without
+ * scrolling sideways: cells are a little tighter (12 px a side instead of 16),
+ * headers stay on one line, and long values go in <ClampText> (two lines, full
+ * text on hover) instead of being cut to one. Do not give the table a min-w-[…],
+ * min-w-max or whitespace-nowrap of its own (ui-guard counts them). Give the
+ * actions column pin="end" on its <Th> and <Td>: when a
  * narrower window does scroll, it stays in reach on the right with a thin rule
  * on its left. While the whole table fits, the column is not set apart at all
  * (no rule), so a wide card shows no gap before a line (ISS-0322). Put two or
  * more buttons of that column in <TableActions>: side by side while the table
  * fits, one above the other while it scrolls, so the pinned column stays narrow.
+ *
+ * <Table fit={false}> only for a matrix or an editor grid that must scroll
+ * sideways by design (a month-by-week plan, a permission matrix): the usual
+ * 16 px cells. Its first column can stay in view with pin="start" and a
+ * pinWidth on its <Th> and <Td>: the column keeps that width and long text
+ * wraps inside it (two lines, full text on hover) instead of pushing the cell
+ * wider under the next column (ISS-0447 A5).
  */
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { cn } from '../lib/cn'
@@ -61,7 +70,8 @@ export function TableScroll({ children, className, scroll = 'box', maxHeight = '
 
 export interface TableProps extends React.TableHTMLAttributes<HTMLTableElement> {
   density?: Density
-  /** Fit the card at desktop width: tighter cells (see top). */
+  /** Fit the card at desktop width: tighter cells (see top). On by default;
+   *  fit={false} only for a matrix / editor grid that scrolls by design. */
   fit?: boolean
 }
 
@@ -99,7 +109,7 @@ function useOverflowX(ref: React.RefObject<HTMLTableElement | null>, on: boolean
   return over
 }
 
-export function Table({ density = 'normal', fit = false, className, children, ...props }: TableProps) {
+export function Table({ density = 'normal', fit = true, className, children, ...props }: TableProps) {
   const ref = useRef<HTMLTableElement>(null)
   const overflowing = useOverflowX(ref, fit)
   return (
@@ -207,16 +217,57 @@ const PIN_END_CELL = cn(
   '[tr[data-interactive]:hover>&]:bg-surface-subtle [tr[aria-selected=true]>&]:bg-accent-soft',
 )
 
-export interface ThProps extends React.ThHTMLAttributes<HTMLTableCellElement> {
-  align?: Align
-  /** "end": pin this column on the right (the actions column of a fit table). */
-  pin?: 'end'
+/** The pinned first column (pin="start", ISS-0447 A5): stays on the left while
+ *  a matrix scrolls sideways and keeps its pinWidth: the cell's width, least
+ *  and greatest width are all that width, and words may break anywhere inside
+ *  it, so a long name wraps (ClampText, two lines, full text on hover) instead
+ *  of making the cell wider and running under the next column. A second
+ *  pinned column gives pinLeft = the width of the pinned columns before it. */
+const PIN_START_HEAD = 'sticky z-[3] bg-surface-subtle'
+const PIN_START_CELL = cn(
+  'sticky z-[1] bg-surface',
+  '[tr[data-interactive]:hover>&]:bg-surface-subtle [tr[aria-selected=true]>&]:bg-accent-soft',
+)
+type Len = number | string
+function pinStartStyle(width: Len | undefined, left: Len | undefined, style?: React.CSSProperties): React.CSSProperties {
+  const w = width ?? PIN_START_DEFAULT_WIDTH
+  return { ...style, left: left ?? 0, width: w, minWidth: w, maxWidth: w, overflowWrap: 'anywhere' }
+}
+/** Width of a pin="start" column when the page gives none. */
+const PIN_START_DEFAULT_WIDTH = 176
+/** Text alone in a pinned first cell goes in ClampText (two lines, hover). */
+function pinStartContent(children: React.ReactNode) {
+  return typeof children === 'string' || typeof children === 'number'
+    ? <ClampText wrap="anywhere">{String(children)}</ClampText>
+    : children
 }
 
-export const Th = React.forwardRef<HTMLTableCellElement, ThProps>(function Th({ align, pin, className, children, ...props }, ref) {
+export interface ThProps extends React.ThHTMLAttributes<HTMLTableCellElement> {
+  align?: Align
+  /** "end": pin this column on the right (the actions column of a fit table).
+   *  "start": pin it on the left at pinWidth (the name column of a matrix). */
+  pin?: 'start' | 'end'
+  /** pin="start": the column's fixed width (px number or CSS length, default 176). */
+  pinWidth?: Len
+  /** pin="start": distance from the left edge (default 0). */
+  pinLeft?: Len
+}
+
+export const Th = React.forwardRef<HTMLTableCellElement, ThProps>(function Th({ align, pin, pinWidth, pinLeft, className, style, children, ...props }, ref) {
   const density = useContext(DensityCtx)
   const fit = useContext(FitCtx)
-  return <th ref={ref} scope="col" className={cn(thClass(density, align, fit), headRule(className), pin === 'end' && PIN_END_HEAD, className)} {...props}>{children}</th>
+  const start = pin === 'start'
+  return (
+    <th
+      ref={ref}
+      scope="col"
+      className={cn(thClass(density, align, fit), headRule(className), pin === 'end' && PIN_END_HEAD, start && PIN_START_HEAD, start && 'whitespace-normal', className)}
+      style={start ? pinStartStyle(pinWidth, pinLeft, style) : style}
+      {...props}
+    >
+      {start ? pinStartContent(children) : children}
+    </th>
+  )
 })
 
 export interface TdProps extends React.TdHTMLAttributes<HTMLTableCellElement> {
@@ -225,13 +276,19 @@ export interface TdProps extends React.TdHTMLAttributes<HTMLTableCellElement> {
   numeric?: boolean
   /** Secondary text in the row (dates, codes, meta). */
   muted?: boolean
-  /** "end": pin this column on the right (the actions column of a fit table). */
-  pin?: 'end'
+  /** "end": pin this column on the right (the actions column of a fit table).
+   *  "start": pin it on the left at pinWidth (the name column of a matrix). */
+  pin?: 'start' | 'end'
+  /** pin="start": the column's fixed width (px number or CSS length, default 176). */
+  pinWidth?: Len
+  /** pin="start": distance from the left edge (default 0). */
+  pinLeft?: Len
 }
 
 export const Td = React.forwardRef<HTMLTableCellElement, TdProps>(function Td(
-  { align, numeric, muted, pin, className, children, ...props }, ref,
+  { align, numeric, muted, pin, pinWidth, pinLeft, className, style, children, ...props }, ref,
 ) {
+  const start = pin === 'start'
   const density = useContext(DensityCtx)
   const fit = useContext(FitCtx)
   return (
@@ -245,11 +302,13 @@ export const Td = React.forwardRef<HTMLTableCellElement, TdProps>(function Td(
         numeric && 'whitespace-nowrap font-mono tabular-nums',
         muted ? 'text-fg-muted' : 'text-fg',
         pin === 'end' && PIN_END_CELL,
+        start && PIN_START_CELL,
         className,
       )}
+      style={start ? pinStartStyle(pinWidth, pinLeft, style) : style}
       {...props}
     >
-      {children}
+      {start ? pinStartContent(children) : children}
     </td>
   )
 })
@@ -300,16 +359,19 @@ export interface ClampTextProps {
   /** Hover text; defaults to the text itself when it is a string. */
   title?: string
   className?: string
+  /** "anywhere": a long word may break too, so the text never widens a cell of
+   *  fixed width (a pinned first column). Default: break between words. */
+  wrap?: 'words' | 'anywhere'
 }
 
 /** A long value in a table cell (a vendor or document title): wraps to at most
  *  `lines` lines instead of being cut to one, full text on hover (ISS-0322). */
-export function ClampText({ children, lines = 2, title, className }: ClampTextProps) {
+export function ClampText({ children, lines = 2, title, className, wrap = 'words' }: ClampTextProps) {
   return (
     <span
       title={title ?? (typeof children === 'string' ? children : undefined)}
       className={cn(
-        'break-words',
+        wrap === 'anywhere' ? 'wrap-anywhere' : 'break-words',
         lines === 1 ? 'line-clamp-1' : lines === 3 ? 'line-clamp-3' : 'line-clamp-2',
         className,
       )}

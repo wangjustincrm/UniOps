@@ -73,7 +73,7 @@ export function ImportedPoLineItems({
   return (
     <div className="space-y-2">
       <div className="overflow-x-auto rounded-lg border border-line">
-        <Table density="compact" className="min-w-[980px]">
+        <Table density="compact">
           <THead>
             <Tr>
               <Th className="w-10">#</Th>
@@ -103,7 +103,7 @@ export function ImportedPoLineItems({
                       aria-label={`Description for added line ${i + 1}`}
                       maxLength={500}
                       disabled={locked}
-                      inputSize="sm"
+                      inputSize="sm" className="min-w-48"
                     />
                   )}
                 </Td>

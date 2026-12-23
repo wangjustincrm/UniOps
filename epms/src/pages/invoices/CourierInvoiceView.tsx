@@ -229,7 +229,8 @@ export function CourierInvoiceView({ id }: { id: string }) {
                     : <span className="text-xs text-fg-muted">Read-only — courier invoices are matched by the freight manager or the person AP assigns</span>}
             </div>
             <div className="overflow-x-auto">
-              <Table density="compact">
+              {/* The Charges table is handled in ISS-0310: left as it is (ISS-0447). */}
+              <Table density="compact" fit={false}>
                 <THead>
                   <Tr>
                     {/* The date sits under the type, and the inputs are kept narrow, so the

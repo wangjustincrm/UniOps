@@ -1315,7 +1315,7 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
               </Button>
             </div>
             {lineItems.length > 0 ? (
-              <div className="rounded-lg border border-line overflow-hidden">
+              <div className="rounded-lg border border-line overflow-x-auto">
                 <Table density="compact">
                   <THead>
                     <Tr>

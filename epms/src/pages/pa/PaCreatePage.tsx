@@ -1339,7 +1339,7 @@ function PoPaCreate() {
                   <CircleDot className="h-3.5 w-3.5" /> PO Line Items
                   <span className="text-fg-muted font-normal">(select items covered by this PA)</span>
                 </p>
-                <div className="rounded-lg border border-line overflow-hidden">
+                <div className="rounded-lg border border-line overflow-x-auto">
                   <Table density="compact">
                     <THead>
                       <Tr>

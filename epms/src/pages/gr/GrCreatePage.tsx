@@ -728,7 +728,7 @@ function LineRow({
                 onChange({ qty_received: isNaN(v) ? 0 : v })
               }}
               placeholder="0"
-              error={!!qtyError} warning={!!over} inputSize="sm" className="w-20 text-right font-mono"
+              error={!!qtyError} warning={!!over} inputSize="sm" className="w-full text-right font-mono"
             />
             {qtyError && <span className="text-2xs text-danger-fg">Cannot be negative</span>}
             {over && <span className="text-2xs text-warning-fg">Over open qty</span>}

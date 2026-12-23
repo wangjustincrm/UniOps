@@ -281,7 +281,9 @@ function PermissionMatrixTab() {
       )}
 
       <Card className="overflow-x-auto">
-        <Table density="compact" className="min-w-max">
+        {/* Left as it is on purpose (03/12 table work, ISS-0447): a role ×
+            permission matrix that scrolls sideways. */}
+        <Table density="compact" fit={false} className="min-w-max">
           <THead>
             <Tr>
               <Th className="sticky left-0 bg-surface-subtle">
@@ -496,7 +498,8 @@ function UserRolesTab() {
         {filtered.length === 0 ? (
           <div className="py-10 text-center text-sm text-fg-muted">No users found.</div>
         ) : (
-          <Table>
+          // Left as it is on purpose (03/12 table work, ISS-0447).
+          <Table fit={false}>
             <THead>
               <Tr>
                 <SortTh label="Name / Email" sortKey="name" sort={sorted.sort} onSort={sorted.onSort} className="px-4 py-3 text-left text-xs font-medium text-fg-muted" />

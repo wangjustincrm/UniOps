@@ -1339,7 +1339,7 @@ export default function InvoiceDetailPage() {
                   </div>
 
                   {/* Match table */}
-                  <Card className="overflow-hidden">
+                  <Card className="overflow-x-auto">
                     <Table>
                       <THead>
                         <Tr>

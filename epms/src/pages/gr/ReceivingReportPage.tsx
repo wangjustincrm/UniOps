@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Download, PackageSearch, Search } from 'lucide-react'
-import { PageTitle, PageDescription, ChipGroup, Input, Select, SortTh, TBody, THead, Table, Td, Tr, sortParams, useSort, Card } from '@uniops/shell'
+import { PageTitle, PageDescription, ChipGroup, ClampText, Input, Select, SortTh, TBody, THead, Table, Td, Tr, sortParams, useSort, Card } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Pagination } from '@/components/ui/Pagination'
 import { cn, formatDate, todayISO, toLocalDate } from '@/lib/utils'
@@ -249,11 +249,13 @@ export default function ReceivingReportPage() {
               isFetching && 'opacity-60',
             )}
           >
-            <Table className="whitespace-nowrap">
+            {/* ISS-0447 A3: the Shell fit table (no whitespace-nowrap): names
+                wrap, Description shows two lines with the full text on hover. */}
+            <Table>
               <THead>
                 <Tr>
                   <SortTh className="px-3 py-3" label="Material ID" sortKey="material_id" sort={sort} onSort={onSort} />
-                  <SortTh className="px-3 py-3" label="Description" sortKey="description" sort={sort} onSort={onSort} />
+                  <SortTh className="px-3 py-3 w-56" label="Description" sortKey="description" sort={sort} onSort={onSort} />
                   <SortTh className="px-3 py-3" label="Manufacturer / Supplier" sortKey="supplier" sort={sort} onSort={onSort} />
                   <SortTh className="px-3 py-3" label="PO Number" sortKey="po_number" sort={sort} onSort={onSort} />
                   <SortTh className="px-3 py-3" label="UoM" sortKey="unit" sort={sort} onSort={onSort} />
@@ -313,8 +315,8 @@ function ReportRow({ row }: { row: ReceivingReportRow }) {
   return (
     <Tr className="bg-surface hover:bg-primary-50/60 transition-colors">
       <Td className="font-mono text-xs text-fg-secondary">{row.material_id || '—'}</Td>
-      <Td className="text-fg max-w-md truncate" title={row.description}>
-        {row.description}
+      <Td className="text-fg">
+        <ClampText>{row.description}</ClampText>
       </Td>
       <Td className="text-fg-secondary">{row.supplier}</Td>
       <Td>

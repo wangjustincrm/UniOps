@@ -180,7 +180,7 @@ export default function ServiceGrConfirmPage() {
         </div>
 
         {/* Service line items */}
-        <div className="mt-4 rounded-lg border border-line overflow-hidden">
+        <div className="mt-4 rounded-lg border border-line overflow-x-auto">
           <Table density="compact">
             <THead>
               <Tr>

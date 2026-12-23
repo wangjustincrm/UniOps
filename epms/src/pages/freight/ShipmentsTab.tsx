@@ -154,9 +154,9 @@ export function ShipmentsTab({ canManage }: { canManage: boolean }) {
                         {s.is_project ? (
                           <>
                             <ProjectBadge />
-                            <div className="mt-0.5 max-w-56 truncate text-fg-secondary" title={s.project_info ?? ''}>
+                            <ClampText className="mt-0.5 max-w-56 text-fg-secondary" title={s.project_info ?? ''}>
                               {s.project_info}
-                            </div>
+                            </ClampText>
                           </>
                         ) : (
                           <>

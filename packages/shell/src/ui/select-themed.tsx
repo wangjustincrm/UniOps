@@ -20,7 +20,7 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronDown, Search } from 'lucide-react'
 import { cn } from '../lib/cn'
-import { controlClass } from './input'
+import { controlClass, selectWrapStyle } from './input'
 import { DropdownPortal, useAnchorRect } from './popover'
 import { MenuItem } from './choice'
 import { scrollActiveIntoView } from './form-keys'
@@ -60,7 +60,7 @@ function Highlight({ text, q }: { text: string; q: string }) {
 }
 
 export const ThemedSelect = React.forwardRef<HTMLSelectElement, SelectProps>(function ThemedSelect(
-  { className, error, warning, selectSize = 'md', children, disabled, title, onFocus, ...props }, ref,
+  { className, error, warning, selectSize = 'md', narrow, children, disabled, title, onFocus, ...props }, ref,
 ) {
   const selectRef = useRef<HTMLSelectElement | null>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -208,7 +208,7 @@ export const ThemedSelect = React.forwardRef<HTMLSelectElement, SelectProps>(fun
   })
 
   return (
-    <div className={cn('relative inline-block align-middle', className)}>
+    <div className={cn('relative inline-block align-middle', className)} style={selectWrapStyle(narrow)}>
       <select
         ref={setRefs}
         aria-hidden

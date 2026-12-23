@@ -592,7 +592,7 @@ export default function ProjectsPage() {
                   <Td className="text-fg font-medium">
                     <ClampText className="min-w-40 max-w-56">{project.name}</ClampText>
                     {project.description && (
-                      <p className="max-w-56 text-xs text-fg-muted truncate" title={project.description ?? undefined}>{project.description}</p>
+                      <ClampText className="max-w-56 text-xs text-fg-muted">{project.description}</ClampText>
                     )}
                   </Td>
 

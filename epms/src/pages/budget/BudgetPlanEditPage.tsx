@@ -6,7 +6,7 @@
  * (not a native HTML table) so each virtualized row can be absolutely
  * positioned. Header is sticky-top above the scroll container.
  */
-import { useState, useMemo, useRef, memo } from 'react'
+import { createContext, useContext, useState, useMemo, useRef, memo } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import {
@@ -27,6 +27,7 @@ import { budgetService, type ApiAccountPlanRow, type PlanImportResult } from '@/
 import type { DocumentStatus } from '@/types'
 import { BreakdownMatrixModal } from './BreakdownMatrixModal'
 import { planCsvFileName } from './planFiles'
+import { planGridCols } from './planGridCols'
 import { IconButton, ActionMessage, DetailBackButton, DetailHeader, DocAction, useConfirmDialog, docTabTitle } from '@uniops/shell'
 
 import { Drawer, FileInput, Input, Modal, Textarea, Badge, Card } from '@uniops/shell'
@@ -36,8 +37,10 @@ const MONTHS = [
 ]
 const WRITE_ROLES = new Set(['system_admin', 'finance_manager', 'finance_bp', 'dept_manager'])
 
-// CSS grid column template: [Account name | 12 × month | Q1-Q4 | Year]
-const GRID_COLS = '280px repeat(12, minmax(90px, 1fr)) repeat(4, 100px) 110px'
+// CSS grid column template: [Account name | 12 × month | Q1-Q4 | Year].
+// The page widens the amount columns to its longest amount (planGridCols).
+const GRID_COLS = planGridCols({ month: 0, quarter: 0, year: 0 })
+const GridColsContext = createContext(GRID_COLS)
 
 const ROW_HEIGHT = 36
 const HEADER_HEIGHT = 38
@@ -144,6 +147,24 @@ export default function BudgetPlanEditPage() {
     }
     return { months, q1, q2, q3, q4, year }
   }, [planGrid])
+  // Column widths from the longest amount in each kind of column (ISS-0447 A4).
+  const gridCols = useMemo(() => {
+    if (!planGrid) return GRID_COLS
+    const len = (v: number | null | undefined) => formatAmount(Number(v ?? 0), 'CAD').length
+    let month = 0, quarter = 0, year = 0
+    for (const r of planGrid.rows) {
+      for (let i = 1; i <= 12; i++) month = Math.max(month, len(r.months[i]))
+      quarter = Math.max(quarter, len(r.q1), len(r.q2), len(r.q3), len(r.q4))
+      year = Math.max(year, len(r.year_total))
+    }
+    if (columnTotals) {
+      for (let i = 1; i <= 12; i++) month = Math.max(month, len(columnTotals.months[i]))
+      quarter = Math.max(quarter, len(columnTotals.q1), len(columnTotals.q2), len(columnTotals.q3), len(columnTotals.q4))
+      year = Math.max(year, len(columnTotals.year))
+    }
+    return planGridCols({ month, quarter, year })
+  }, [planGrid, columnTotals])
+
 
   if (isLoading) return <div className="p-6 text-sm text-fg-muted">Loading plan…</div>
   if (!planGrid) {
@@ -394,12 +415,13 @@ export default function BudgetPlanEditPage() {
           className="overflow-auto"
           style={{ height: 'calc(100vh - 320px)', minHeight: '400px' }}
         >
+          <GridColsContext.Provider value={gridCols}>
           <div style={{ minWidth: 'fit-content', position: 'relative' }}>
 
             {/* Sticky header */}
             <div
               className="sticky top-0 z-20 grid items-center text-xs font-semibold text-fg-muted border-b border-line bg-surface-subtle"
-              style={{ gridTemplateColumns: GRID_COLS, height: HEADER_HEIGHT }}
+              style={{ gridTemplateColumns: gridCols, height: HEADER_HEIGHT }}
             >
               <div className="px-3 text-left sticky left-0 bg-surface-subtle z-10">Account</div>
               {MONTHS.map((m) => (
@@ -451,6 +473,7 @@ export default function BudgetPlanEditPage() {
             )}
 
           </div>
+          </GridColsContext.Provider>
         </div>
       </Card>
 
@@ -475,10 +498,11 @@ export default function BudgetPlanEditPage() {
 // ── L1 group header row ──────────────────────────────────────────────────────
 
 function L1HeaderRow({ l1_name }: { l1_code: string; l1_name: string }) {
+  const gridCols = useContext(GridColsContext)
   return (
     <div
       className="grid items-center bg-surface-sunken border-b border-line"
-      style={{ gridTemplateColumns: GRID_COLS, minWidth: 'fit-content', height: L1_ROW_HEIGHT }}
+      style={{ gridTemplateColumns: gridCols, minWidth: 'fit-content', height: L1_ROW_HEIGHT }}
     >
       <div className="sticky left-0 bg-surface-sunken px-3 z-10 text-sm font-semibold text-fg">
         {l1_name}
@@ -494,10 +518,11 @@ function TotalsRow({
 }: {
   totals: { months: Record<number, number>; q1: number; q2: number; q3: number; q4: number; year: number }
 }) {
+  const gridCols = useContext(GridColsContext)
   return (
     <div
       className="sticky bottom-0 z-20 grid items-center border-t-2 border-line-strong bg-surface-sunken font-semibold text-fg"
-      style={{ gridTemplateColumns: GRID_COLS, height: ROW_HEIGHT }}
+      style={{ gridTemplateColumns: gridCols, height: ROW_HEIGHT }}
     >
       <div className="sticky left-0 bg-surface-sunken px-3 z-10 text-sm text-fg-secondary">
         Total
@@ -531,10 +556,11 @@ interface AccountRowProps {
 }
 
 function AccountRow({ planId, row, editable, onOpenBreakdown }: AccountRowProps) {
+  const gridCols = useContext(GridColsContext)
   return (
     <div
       className="grid items-center border-b border-line-subtle hover:bg-primary-50/30 transition-colors"
-      style={{ gridTemplateColumns: GRID_COLS, minWidth: 'fit-content', height: ROW_HEIGHT }}
+      style={{ gridTemplateColumns: gridCols, minWidth: 'fit-content', height: ROW_HEIGHT }}
     >
       <div className="sticky left-0 bg-surface px-3 z-10 border-r border-line-subtle h-full flex items-center gap-2">
         {row.decomposition_enabled && (
@@ -552,9 +578,9 @@ function AccountRow({ planId, row, editable, onOpenBreakdown }: AccountRowProps)
               title="Edit factor breakdowns"
             >
               <Lock className="h-3 w-3 text-fg-faint shrink-0" />
-              {/* A long amount is cut with "…" (full figure on hover) rather
-                  than running over the lock (ISS-0420). */}
-              <span className="min-w-0 truncate" title={formatAmount(row.months[m] ?? 0, 'CAD')}>
+              {/* Never cut (ISS-0447 A4): the column is as wide as the
+                  longest amount, so the figure fits beside the lock. */}
+              <span className="whitespace-nowrap">
                 {formatAmount(row.months[m] ?? 0, 'CAD')}
               </span>
             </Button>

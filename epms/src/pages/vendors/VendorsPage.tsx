@@ -788,7 +788,7 @@ export default function VendorsPage() {
                   <Td className="text-fg font-medium">
                     <ClampText className="min-w-40 max-w-56">{vendor.name}</ClampText>
                     {vendor.notes && (
-                      <p className="max-w-56 text-xs text-fg-muted truncate" title={vendor.notes ?? undefined}>{vendor.notes}</p>
+                      <ClampText className="max-w-56 text-xs text-fg-muted">{vendor.notes}</ClampText>
                     )}
                   </Td>
 
@@ -803,14 +803,12 @@ export default function VendorsPage() {
                       <p className="text-fg-secondary font-medium text-xs">{vendor.contact_name}</p>
                     )}
                     {vendor.contact_email && (
-                      <p className="text-xs text-fg-muted truncate max-w-44">
-                        {vendor.contact_email}
-                      </p>
+                      <ClampText className="max-w-44 text-xs text-fg-muted">{vendor.contact_email}</ClampText>
                     )}
                     {vendor.remittance_email && (
-                      <p className="text-xs text-fg-muted truncate max-w-44" title="Remittance email">
+                      <ClampText className="max-w-44 text-xs text-fg-muted" title={`Remittance email: ${vendor.remittance_email}`}>
                         ↳ {vendor.remittance_email}
-                      </p>
+                      </ClampText>
                     )}
                   </Td>
 

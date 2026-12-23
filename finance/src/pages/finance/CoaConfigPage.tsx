@@ -445,7 +445,7 @@ export default function CoaConfigPage() {
                        className="w-56 pl-8" />
               </div>
               <Select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}
-                      className="w-36">
+                      className="w-40">
                 <option value="">All types</option>
                 {ACCOUNT_TYPES.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
               </Select>
