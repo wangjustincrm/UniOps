@@ -26,7 +26,7 @@ import { useGrs } from '@/hooks/useGrs'
 
 import { useTasks } from '@/hooks/useTasks'
 import { useCloseOnEscape } from '@/hooks/useCloseOnEscape'
-import { useConfirmDialog, LoadingState, errorText, docTabTitle } from '@uniops/shell'
+import { useConfirmDialog, LoadingState, errorText, docTabTitle, stepOnScreen } from '@uniops/shell'
 import { poService } from '@/services/po'
 import type { ApiPo, ApiPoLineItem } from '@/services/po'
 import { useApprovalReminder } from '@/hooks/useApprovalReminder'
@@ -697,7 +697,9 @@ export default function PoDetailPage() {
     const apiAction = action === 'approve' ? 'approve' : action === 'return' ? 'return' : 'reject'
     poAction.reset()
     poAction.mutate(
-      { action: apiAction, comment: comment || undefined },
+      // The step on screen: once the PO has moved on, the server refuses the
+      // decision instead of applying it to the next step (ISS-0450).
+      { action: apiAction, comment: comment || undefined, expected_step: stepOnScreen(po) },
       { onSuccess: () => setPendingAction(null) }
     )
   }

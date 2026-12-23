@@ -35,7 +35,7 @@ def _session():
 
 
 async def _visitor(client, first="Mary", last=None) -> dict:
-    resp = await client.post("/api/v1/visitors", json={
+    resp = await client.post("/api/v1/visitors", json={"id_verified": True,  # a badge prints only for verified visitors (VMS-CI-005, ISS-0449)
         "first_name": first, "last_name": last or f"Case{uuid.uuid4().hex[:6]}",
         "company_name": "SmallCo", "visitor_type": "supplier",
     })

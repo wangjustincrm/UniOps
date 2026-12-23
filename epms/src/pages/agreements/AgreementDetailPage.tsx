@@ -34,7 +34,7 @@ import { isAgreementAdmissible } from '@/lib/agreements'
 import { invoiceStatusCfg } from '@/lib/invoiceStatus'
 import { canRecallDocument, canSubmitDocument, canWithdrawDocument } from '@/lib/documentActions'
 import { clearSubmitFailure, peekSubmitFailure } from '@/lib/submitFailure'
-import { useConfirmDialog } from '@uniops/shell'
+import { useConfirmDialog, stepOnScreen } from '@uniops/shell'
 import { ATTACHMENT_RULE, uploadProblem } from '@/lib/uploadLimits'
 
 const TYPE_LABELS: Record<AgreementType, string> = {
@@ -459,7 +459,8 @@ export default function AgreementDetailPage() {
 
   const handleConfirm = (action: ApprovalAction, comment: string) => {
     agreementDecision.mutate(
-      { action, comment: comment || undefined },
+      // The step on screen (ISS-0450).
+      { action, comment: comment || undefined, expected_step: stepOnScreen(agreement) },
       { onSuccess: () => setPendingAction(null) }
     )
   }

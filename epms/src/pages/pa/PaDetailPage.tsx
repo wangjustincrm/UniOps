@@ -45,7 +45,7 @@ import { historyLine } from '@/lib/approvalHistory'
 import { approvalNodeStates } from '@/lib/approvalTimeline'
 import { DEPOSIT_SETTLED_STEP, depositRefundSteps } from '@/lib/depositSteps'
 
-import { Alert, Checkbox, FormField, MenuItem, Modal, Select, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, type BadgeTone, Card, DetailHeader, DetailBackButton, DocAction, useConfirmDialog, docTabTitle, docRef } from '@uniops/shell'
+import { Alert, Checkbox, FormField, MenuItem, Modal, Select, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, type BadgeTone, Card, DetailHeader, DetailBackButton, DocAction, useConfirmDialog, docTabTitle, docRef, stepOnScreen } from '@uniops/shell'
 // ─── Status config ────────────────────────────────────────────────────────────
 
 const STATUS_CFG: Record<PaStatus, { label: string; variant: BadgeTone }> = {
@@ -524,9 +524,14 @@ export default function PaDetailPage() {
   // finance_manager/finance_bp/system_admin. Ask the server rather than
   // re-deriving the role set client-side — same endpoint/gate the Finance
   // Payment Batches UI uses (finance/src/pages/finance/PaymentBatchPage.tsx).
+  // Asked for THIS PA: the executor's "creator cannot pay" rule answers too,
+  // with its reason, so the button is offered only when the payment would be
+  // accepted (ISS-0451).
   const { data: payPerm } = useQuery({
-    queryKey: ['payments-can-pay'],
-    queryFn: () => financeApi.get<{ can_pay: boolean }>('/payments/can-pay'),
+    queryKey: ['payments-can-pay', 'pa', id],
+    queryFn: () => financeApi.get<{ can_pay: boolean; reason?: string }>(
+      `/payments/can-pay?doc_kind=pa&doc_id=${encodeURIComponent(id ?? '')}`),
+    enabled: !!id,
   })
 
   if (isLoading) {
@@ -605,7 +610,8 @@ export default function PaDetailPage() {
 
   const handleConfirm = (action: ApprovalAction, comment: string) => {
     paAction.mutate(
-      { action, comment: comment || undefined },
+      // The step on screen (ISS-0450).
+      { action, comment: comment || undefined, expected_step: stepOnScreen(pa) },
       { onSuccess: () => setPendingAction(null) }
     )
   }
@@ -820,6 +826,9 @@ export default function PaDetailPage() {
             >
               {paAction.isPending ? 'Processing…' : 'Mark as Processed'}
             </DocAction>
+          )}
+          {pa.status === 'approved' && !canProcess && payPerm?.reason && (
+            <p className="text-sm text-fg-muted" data-testid="pa-pay-blocked-reason">{payPerm.reason}</p>
           )}
           {canRecordRefund && (
             <DocAction action="pay" onClick={() => setRecordingRefund(true)}>

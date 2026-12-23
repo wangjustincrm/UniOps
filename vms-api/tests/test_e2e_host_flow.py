@@ -27,7 +27,7 @@ from app.models.badge_print import BadgePrint
 # ── Helpers ─────────────────────────────────────────────────────────────────-
 
 async def _make_visitor(client, *, marker: str) -> dict:
-    resp = await client.post("/api/v1/visitors", json={
+    resp = await client.post("/api/v1/visitors", json={"id_verified": True,  # a badge prints only for verified visitors (VMS-CI-005, ISS-0449)
         "first_name": "E2E",
         "last_name":  f"Visitor-{marker}",
         "company_name": "E2E Test Co",

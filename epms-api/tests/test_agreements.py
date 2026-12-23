@@ -203,7 +203,7 @@ async def test_agreement_action_endpoint_delegates(admin_client, test_engine, mo
 
     calls = []
 
-    async def _fake_delegate(doc_type, doc_id, action, comment, token):
+    async def _fake_delegate(doc_type, doc_id, action, comment, token, expected_step=None):
         calls.append((doc_type, doc_id, action))
         return {"status": "in_review", "step_idx": 1}
 
@@ -239,7 +239,7 @@ async def test_milestone_agreement_submit_with_zero_stages_is_refused(
 
     calls = []
 
-    async def _fake_delegate(doc_type, doc_id, action, comment, token):
+    async def _fake_delegate(doc_type, doc_id, action, comment, token, expected_step=None):
         calls.append((doc_type, doc_id, action))
         return {"status": "in_review", "step_idx": 1}
 
@@ -264,7 +264,7 @@ async def test_milestone_agreement_submit_with_a_stage_delegates_normally(
 
     calls = []
 
-    async def _fake_delegate(doc_type, doc_id, action, comment, token):
+    async def _fake_delegate(doc_type, doc_id, action, comment, token, expected_step=None):
         calls.append((doc_type, doc_id, action))
         return {"status": "in_review", "step_idx": 1}
 
@@ -285,7 +285,7 @@ async def test_non_submit_action_on_a_zero_stage_milestone_agreement_is_unaffect
     created = (await admin_client.post(AGR_URL, json=_agr_payload(
         vendor_id, agreement_type="milestone"))).json()
 
-    async def _fake_delegate(doc_type, doc_id, action, comment, token):
+    async def _fake_delegate(doc_type, doc_id, action, comment, token, expected_step=None):
         return {"status": "draft", "step_idx": 0}
 
     monkeypatch.setattr("app.api.v1.agreements.delegate_action", _fake_delegate)
@@ -310,7 +310,7 @@ async def test_submit_without_an_owner_is_refused(admin_client, test_engine, mon
 
     calls = []
 
-    async def _fake_delegate(doc_type, doc_id, action, comment, token):
+    async def _fake_delegate(doc_type, doc_id, action, comment, token, expected_step=None):
         calls.append((doc_type, doc_id, action))
         return {"status": "in_review", "step_idx": 1}
 
@@ -354,7 +354,7 @@ async def test_non_submit_action_without_an_owner_is_unaffected(
     vendor_id, _, _ = await seed_vendor_and_user(test_engine)
     created = (await admin_client.post(AGR_URL, json=_agr_payload(vendor_id))).json()
 
-    async def _fake_delegate(doc_type, doc_id, action, comment, token):
+    async def _fake_delegate(doc_type, doc_id, action, comment, token, expected_step=None):
         return {"status": "cancelled", "step_idx": 0}
 
     monkeypatch.setattr("app.api.v1.agreements.delegate_action", _fake_delegate)

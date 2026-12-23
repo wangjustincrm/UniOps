@@ -1,3 +1,4 @@
+import type { DocActionBody } from '@uniops/shell'
 import { api, fetchAllPages } from '@/lib/api'
 import type { WorkflowNodeDef, CurrentStep } from '@/types'
 import type { ReminderResponse } from './reminder'
@@ -119,13 +120,9 @@ export interface UpdatePrBody {
   line_items?: Omit<ApiPrLineItem, 'id' | 'line_total'>[]
 }
 
-export interface PrActionBody {
-  action: PrAction
-  comment?: string
-  // approve / return / reject: the step the decision is for — the server
-  // refuses it once the PR has moved past that step (ISS-0079).
-  expected_step?: number
-}
+// approve / return / reject carry expected_step, the step the decision is for —
+// the server refuses it once the PR has moved past that step (ISS-0079).
+export type PrActionBody = DocActionBody<PrAction>
 
 export interface PrFilters {
   // Server-side column sort (GET … ?sort=<key>&dir=asc|desc); omitted = API default order.

@@ -295,7 +295,7 @@ async def test_regenerate_open_to_owner_closed_to_stranger(db_session, fake_file
 
 async def _approve_via_engine(mocker, claim_id, *, final: bool):
     """approval-api stands in: it writes the new status straight to the shared DB."""
-    async def _delegate(key, doc_id, action, comment, token):
+    async def _delegate(key, doc_id, action, comment, token, expected_step=None):
         async with db_module.AsyncSessionLocal() as db:
             await db.execute(text("UPDATE expense_claims SET status = :s WHERE id = :i"),
                              {"s": "approved" if final else "in_review", "i": str(claim_id)})

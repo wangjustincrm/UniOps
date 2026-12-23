@@ -95,6 +95,8 @@ class PlanUpdate(BaseModel):
 class PlanActionRequest(BaseModel):
     action: str = Field(..., pattern=r"^(submit|approve|return|reject|cancel)$")
     comment: str | None = None
+    # approve / return / reject: the approval step on the caller's page (ISS-0450).
+    expected_step: int | None = None
 
 
 class PlanReviseRequest(BaseModel):

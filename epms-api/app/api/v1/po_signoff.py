@@ -193,7 +193,8 @@ async def sign_signoff(
 
     try:
         await approval_client.delegate_action(
-            signoff_crud.SIGNOFF_DOC_TYPE, str(po_id), "approve", body.comment, token)
+            signoff_crud.SIGNOFF_DOC_TYPE, str(po_id), "approve", body.comment, token,
+            expected_step=body.expected_step)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     except ValueError as exc:
@@ -237,7 +238,8 @@ async def return_signoff(
 
     try:
         await approval_client.delegate_action(
-            signoff_crud.SIGNOFF_DOC_TYPE, str(po_id), "return", body.comment, token)
+            signoff_crud.SIGNOFF_DOC_TYPE, str(po_id), "return", body.comment, token,
+            expected_step=body.expected_step)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     except ValueError as exc:

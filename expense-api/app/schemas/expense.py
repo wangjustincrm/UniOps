@@ -269,6 +269,10 @@ class ExpenseActionRequest(BaseModel):
     # answer than a validation error for a verb that does exist.
     action: Literal["submit", "approve", "reject", "return", "recall", "cancel", "pay"]
     comment: Optional[str] = None
+    # approve / return / reject: the approval step shown on the caller's page.
+    # The engine refuses the decision once the document has moved past it, so
+    # a dialog left open on an old page never decides the next step (ISS-0450).
+    expected_step: Optional[int] = None
 
 
 class PaymentRecordRequest(BaseModel):

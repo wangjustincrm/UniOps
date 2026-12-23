@@ -5,7 +5,7 @@ import { useConfig } from '@/hooks/useConfig'
 import type {
   CreateBudgetL1Body, UpdateBudgetL1Body,
   CreateBudgetAccountBody, UpdateBudgetAccountBody,
-  ApiActualsScope,
+  ApiActualsScope, PlanActionBody,
 } from '@/services/budget'
 import { fiscalYearOptions } from './fiscalYears'
 import { refreshAfterPlanAction } from './budgetPlanActionRefresh'
@@ -259,8 +259,8 @@ export function useUpdatePlanLine() {
 export function usePlanAction() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ planId, action, comment }: { planId: string; action: string; comment?: string }) =>
-      budgetService.planAction(planId, action, comment),
+    mutationFn: ({ planId, body }: { planId: string; body: PlanActionBody }) =>
+      budgetService.planAction(planId, body),
     onSuccess: (_, vars) => refreshAfterPlanAction(qc, vars.planId),
   })
 }

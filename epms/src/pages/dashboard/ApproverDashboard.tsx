@@ -28,6 +28,7 @@ function mapApprovals(
     status: item.status as DocumentStatus,
     submittedDaysAgo: item.submitted_days_ago,
     href: item.href,
+    stepIdx: item.approval_step_idx ?? 0,
   }))
 }
 
@@ -42,23 +43,25 @@ export default function ApproverDashboard() {
     queryClient.invalidateQueries({ queryKey: ['dashboard'] })
   }
 
-  type Decision = { id: string; action: 'approve' | 'return' | 'reject'; comment?: string }
+  // A decision names the step the row shows (ISS-0450): once the document has
+  // moved on, the server refuses it instead of deciding the next step.
+  type Decision = { id: string; action: 'approve' | 'return' | 'reject'; comment?: string; step: number }
 
   const prActionMutation = useMutation({
-    mutationFn: ({ id, action, comment }: Decision) =>
-      prService.action(id, { action, comment }),
+    mutationFn: ({ id, action, comment, step }: Decision) =>
+      prService.action(id, { action, comment, expected_step: step }),
     onSuccess: invalidateAll,
   })
 
   const poActionMutation = useMutation({
-    mutationFn: ({ id, action, comment }: Decision) =>
-      poService.action(id, { action, comment }),
+    mutationFn: ({ id, action, comment, step }: Decision) =>
+      poService.action(id, { action, comment, expected_step: step }),
     onSuccess: invalidateAll,
   })
 
   const paActionMutation = useMutation({
-    mutationFn: ({ id, action, comment }: Decision) =>
-      paService.action(id, { action, comment }),
+    mutationFn: ({ id, action, comment, step }: Decision) =>
+      paService.action(id, { action, comment, expected_step: step }),
     onSuccess: invalidateAll,
   })
 
@@ -81,7 +84,7 @@ export default function ApproverDashboard() {
       // A refused one-click Approve (already approved by someone else, a
       // budget block …) said nothing before (ISS-0452 C): show the server's
       // reason next to the list.
-      mutationFor(item.docType).mutate({ id, action }, {
+      mutationFor(item.docType).mutate({ id, action, step: item.stepIdx }, {
         onError: (e: unknown) =>
           approveMsgs.error(`${item.number}: ${errorText(e, 'The approval could not be recorded.')}`, undefined, `approve:${id}`),
       })
@@ -95,7 +98,7 @@ export default function ApproverDashboard() {
     if (!decision) return
     setDecisionError(null)
     mutationFor(decision.item.docType).mutate(
-      { id: decision.item.id, action: decision.action, comment },
+      { id: decision.item.id, action: decision.action, comment, step: decision.item.stepIdx },
       {
         onSuccess: () => setDecision(null),
         onError: (e: unknown) =>

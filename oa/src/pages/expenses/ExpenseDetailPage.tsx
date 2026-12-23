@@ -15,7 +15,7 @@ import { ActionModal } from '@/components/ui/ActionModal'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 import { CANCEL_MESSAGE } from '@/pages/expenses/ExpenseListPage'
 
-import { ConfirmDialog, FileInput, TBody, THead, Table, Td, Th, Tr, Button, IconButton, Badge, type BadgeTone, Card, ClampText, TableScroll, DetailHeader, DetailBackButton, DocAction, errorText, docTabTitle, labelOf } from '@uniops/shell'
+import { ConfirmDialog, FileInput, TBody, THead, Table, Td, Th, Tr, Button, IconButton, Badge, type BadgeTone, Card, ClampText, TableScroll, DetailHeader, DetailBackButton, DocAction, errorText, docTabTitle, labelOf, isApprovalDecision, stepOnScreen } from '@uniops/shell'
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface ApprovalEvent {
@@ -501,8 +501,12 @@ export default function ExpenseDetailPage() {
   }
 
   const actionMutation = useMutation({
+    // A decision names the step on screen (ISS-0450): once the claim has moved
+    // on, the server refuses it instead of deciding the next step.
     mutationFn: ({ action, comment }: { action: string; comment: string }) =>
-      api.post(`/api/v1/expenses/${id}/action`, { action, comment: comment || null }),
+      api.post(`/api/v1/expenses/${id}/action`, isApprovalDecision(action)
+        ? { action, comment: comment || null, expected_step: stepOnScreen(claim) }
+        : { action, comment: comment || null }),
     onSuccess: () => { setActiveAction(null); invalidateAll() },
   })
 

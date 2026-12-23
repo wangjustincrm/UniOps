@@ -20,7 +20,7 @@ import { formatDateTime } from '@/lib/utils'
 import { vmsRoleLabel } from '@/lib/vmsRoles'
 import { PURPOSES, healthDeclLabel } from '@/lib/visitOptions'
 
-import { Button, Checkbox, Modal, Spinner, Textarea, Badge, useConfirmDialog, DetailHeader, DetailBackButton, DocAction, Card as ShellCard, CardHeader, CardTitle, CardContent, docTabTitle } from '@uniops/shell'
+import { Button, Checkbox, Modal, Spinner, Textarea, Badge, useConfirmDialog, DetailHeader, DetailBackButton, DocAction, Card as ShellCard, CardHeader, CardTitle, CardContent, docTabTitle, stepOnScreen } from '@uniops/shell'
 function getRole(): string | null {
   try {
     for (const key of ['vms-auth', 'portal-auth']) {
@@ -674,7 +674,8 @@ export default function VisitDetailPage() {
               size="sm"
               variant={approvalKind === 'approve' ? 'success' : approvalKind === 'reject' ? 'danger' : 'warning'}
               onClick={() => action.mutate(
-                { action: approvalKind, comment: approvalComment.trim() || undefined },
+                { action: approvalKind, comment: approvalComment.trim() || undefined,
+                  expected_step: stepOnScreen(visit) },
                 { onSuccess: () => { setApprovalKind(null); setApprovalComment('') } },
               )}
               disabled={

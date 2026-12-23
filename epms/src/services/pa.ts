@@ -1,3 +1,4 @@
+import type { DocActionBody } from '@uniops/shell'
 import { api, fetchAllPages } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth.store'
 import type { ApiEvent } from './pr'
@@ -243,9 +244,7 @@ export interface UpdatePaBody {
   notes?: string | null
 }
 
-export interface PaActionBody {
-  action: PaAction
-  comment?: string
+interface PaActionExtra {
   bank_account_id?: string   // funding bank/card for action='process'
   /**
    * Vendor credits to net off this payment (action='process' only).
@@ -261,6 +260,8 @@ export interface PaActionBody {
    */
   credit_ids?: string[]
 }
+// approve / return / reject carry expected_step, the step on screen (ISS-0450).
+export type PaActionBody = DocActionBody<PaAction, PaActionExtra>
 
 export interface PaFilters {
   // Server-side column sort (GET … ?sort=<key>&dir=asc|desc); omitted = API default order.

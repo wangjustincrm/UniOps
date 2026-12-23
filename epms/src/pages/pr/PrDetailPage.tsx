@@ -30,7 +30,7 @@ import { AttachmentsEditor } from '@/components/shared/AttachmentsEditor'
 import { DocumentChainTree } from '@/components/shared/DocumentChainTree'
 import { generatePrHtml } from '@/lib/pr-document'
 import { downloadPdf } from '@/lib/pdf-utils'
-import { useConfirmDialog, docTabTitle } from '@uniops/shell'
+import { useConfirmDialog, docTabTitle, stepOnScreen } from '@uniops/shell'
 
 import { Alert, FormField, Modal, Tabs, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, MenuItem, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
 const TYPE_LABELS: Record<number, string> = {
@@ -274,7 +274,7 @@ export default function PrDetailPage() {
     prAction.mutate(
       // expected_step: a decision is for the step on screen; once the PR has
       // moved on the server refuses it rather than applying it to the next one.
-      { action: apiAction, comment: comment || undefined, expected_step: pr.approval_step_idx ?? 0 },
+      { action: apiAction, comment: comment || undefined, expected_step: stepOnScreen(pr) },
       {
         onSuccess: () => {
           setPendingAction(null)

@@ -28,7 +28,7 @@ import type { DocumentStatus } from '@/types'
 import { BreakdownMatrixModal } from './BreakdownMatrixModal'
 import { planCsvFileName } from './planFiles'
 import { planGridCols } from './planGridCols'
-import { IconButton, ActionMessage, DetailBackButton, DetailHeader, DocAction, useConfirmDialog, docTabTitle } from '@uniops/shell'
+import { IconButton, ActionMessage, DetailBackButton, DetailHeader, DocAction, useConfirmDialog, docTabTitle, stepOnScreen } from '@uniops/shell'
 
 import { Drawer, FileInput, Input, Modal, Textarea, Badge, Card } from '@uniops/shell'
 const MONTHS = [
@@ -204,7 +204,11 @@ export default function BudgetPlanEditPage() {
       message: `Are you sure you want to ${verb} this plan?`,
       confirmLabel: `${verb[0].toUpperCase()}${verb.slice(1)}`,
       tone: action === 'reject' ? 'danger' : 'primary',
-      onConfirm: () => planAction.mutateAsync({ planId: plan.id, action }),
+      // A decision names the step on screen (ISS-0450).
+      onConfirm: () => planAction.mutateAsync({
+        planId: plan.id,
+        body: action === 'submit' ? { action } : { action, expected_step: stepOnScreen(plan) },
+      }),
     })
   }
 

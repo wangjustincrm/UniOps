@@ -411,7 +411,8 @@ export type VisitApprovalAction = 'approve' | 'reject' | 'return'
 
 export function useVisitAction(visitId: string) {
   const qc = useQueryClient()
-  return useMutation<Visit, Error, { action: VisitApprovalAction; comment?: string }>({
+  // expected_step: the approval step on screen (ISS-0450).
+  return useMutation<Visit, Error, { action: VisitApprovalAction; comment?: string; expected_step: number }>({
     mutationFn: (body) => api.post<Visit>(`/api/v1/visits/${visitId}/action`, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['vms-visit', visitId] })

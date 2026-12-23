@@ -56,6 +56,9 @@ export { runAction, notifyActionDone, isRefusal } from './tab/actionRefresh'
 // Codes and ids as words (ISS-0452): no raw key, no id fragment on screen.
 export { humanizeCode, acronymCase, labelOf, docRef, warnMissingLabel } from './lib/labels'
 
+// Approval decisions name the step on screen (ISS-0450): see lib/approval.ts.
+export { APPROVAL_DECISIONS, isApprovalDecision, stepOnScreen, type ApprovalDecision, type DocActionBody } from './lib/approval'
+
 export { THEMES, getTheme, getThemeChoice, getSystemTheme, setTheme, setSystemTheme, useTheme, DEFAULT_THEME, THEME_COOKIE, THEME_DEFAULT_COOKIE, type ThemeDef, type ThemeState } from './theme/theme'
 
 // Money on screen (ISS-0307): "CA$1,234.00", "US$…", "€…", "£…", "CN¥…",

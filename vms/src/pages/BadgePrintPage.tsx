@@ -48,6 +48,14 @@ export default function BadgePrintPage() {
       const label = visit.status === 'checked_out' ? 'checked out' : visit.status === 'no_show' ? 'a no-show' : 'cancelled'
       return `This visit is ${label}, so no badge can be printed for it.`
     }
+    // VMS-CI-005 (ISS-0449): the same ID check as the visit page and the
+    // server — the URL alone must not print a badge for an unverified visitor.
+    // (Still loading the visitor: no verdict yet — nothing prints without it.)
+    if (!visitor) return null
+    const people = [visitor, ...(visit.additional_visitors ?? [])]
+    if (people.some((v) => !v?.id_verified)) {
+      return 'Tick “ID Verified” for every visitor on the visit page before printing the badge.'
+    }
     const rule = areaRules?.[visit.access_area]
     if (rule?.requires_health_declaration && visit.health_decl_status !== 'passed') {
       return 'Every visitor needs a passing health declaration before this badge can be printed.'

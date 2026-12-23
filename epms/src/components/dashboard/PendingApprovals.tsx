@@ -22,6 +22,8 @@ export interface ApprovalItem {
   submittedDaysAgo: number
   extraBadge?: string
   href: string
+  /** The approval step on screen, sent with a decision (ISS-0450). */
+  stepIdx: number
 }
 
 interface PendingApprovalsProps {

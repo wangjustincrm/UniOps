@@ -363,7 +363,9 @@ class ReverseBatchRequest(BaseModel):
 
 
 @router.get("/can-pay")
-async def can_pay(user: CurrentUser, db: AsyncSession = Depends(get_db)):
+async def can_pay(user: CurrentUser, db: AsyncSession = Depends(get_db),
+                  doc_kind: str | None = Query(default=None, pattern="^(pa|pa_dir|expense)$"),
+                  doc_id: uuid.UUID | None = Query(default=None)):
     """Whether the current user may execute payments — primary (JWT) role in
     _PAY_ROLES, or an ADDITIONAL role (identity's user_roles) in
     _PAY_ROLES_ASSIGNED (_PAY_ROLES minus system_admin): payment_officer /
@@ -372,12 +374,22 @@ async def can_pay(user: CurrentUser, db: AsyncSession = Depends(get_db)):
     moved to payment_officer; ap_clerk keeps read access, see _FINANCE_ROLES
     in app/core/deps.py). Used by the Payment Batches UI to show the
     Create/Execute controls — same gate the create_batch / execute_batch
-    endpoints enforce server-side."""
+    endpoints enforce server-side.
+
+    With doc_kind + doc_id it also answers for that one document, with the
+    executor's own self_payment rule: the creator / claimant is told why they
+    cannot pay it instead of being offered a button the executor refuses
+    (ISS-0451)."""
     try:
         await payment_execute._check_can_pay(db, user)
-        return {"can_pay": True}
     except PaymentPermissionError:
         return {"can_pay": False}
+    if doc_kind and doc_id:
+        reason = await payment_execute.self_payment_reason(
+            db, uuid.UUID(user["sub"]), doc_kind, doc_id)
+        if reason:
+            return {"can_pay": False, "reason": reason}
+    return {"can_pay": True}
 
 
 @router.get("/due")

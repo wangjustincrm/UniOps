@@ -331,6 +331,7 @@ async def _pending_approvals(
             href=f"/pr/{pr.id}",
             requester_name=requester_name or "",
             dept_name=dept_name or "",
+            approval_step_idx=pr.approval_step_idx or 0,
         ))
 
     # POs — filter by open approve_po tasks for this user
@@ -358,6 +359,7 @@ async def _pending_approvals(
             href=f"/po/{po.id}",
             requester_name=requester_name or "",
             dept_name=dept_name or "",
+            approval_step_idx=po.approval_step_idx or 0,
         ))
 
     # PAs — filter by open approve_pa tasks for this user
@@ -387,6 +389,7 @@ async def _pending_approvals(
             href=f"/pa/{pa.id}",
             requester_name=requester_name or "",
             dept_name=dept_name or "",
+            approval_step_idx=pa.approval_step_idx or 0,
         ))
 
     items.sort(key=lambda x: x.submitted_days_ago, reverse=True)

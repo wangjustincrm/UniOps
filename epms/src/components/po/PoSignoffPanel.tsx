@@ -264,7 +264,7 @@ export function PoSignoffPanel({ poId, source }: { poId: string; source: string 
             confirmLabel="Sign"
             isPending={sign.isPending}
             onCancel={() => setComposer(null)}
-            onConfirm={(text) => run(() => sign.mutateAsync(text || undefined))}
+            onConfirm={(text) => run(() => sign.mutateAsync({ expectedStep: state.step_idx, comment: text || undefined }))}
           />
         )}
         {composer === 'return' && (
@@ -275,7 +275,7 @@ export function PoSignoffPanel({ poId, source }: { poId: string; source: string 
             confirmLabel="Return"
             isPending={back.isPending}
             onCancel={() => setComposer(null)}
-            onConfirm={(text) => run(() => back.mutateAsync(text))}
+            onConfirm={(text) => run(() => back.mutateAsync({ expectedStep: state.step_idx, comment: text }))}
           />
         )}
         {composer === 'note' && (

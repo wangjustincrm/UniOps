@@ -13,10 +13,14 @@ class SignoffSubmitRequest(BaseModel):
 
 class SignoffSignRequest(BaseModel):
     comment: str | None = Field(default=None, max_length=2000)
+    # The sign-off step shown on the signer's page (ISS-0450).
+    expected_step: int | None = None
 
 
 class SignoffCommentRequest(BaseModel):
     comment: str = Field(min_length=1, max_length=4000)
+    # Return only: the sign-off step shown on the signer's page (ISS-0450).
+    expected_step: int | None = None
 
 
 class SignoffStepState(BaseModel):

@@ -168,7 +168,7 @@ def _make_fake_delegate_to_active(test_engine):
     DB (unlike test_agreements.py::test_agreement_action_endpoint_delegates's
     fake, which is DB-inert and leaves the agreement in draft — that's why
     that pre-existing test is unaffected by the schedule-generation hook)."""
-    async def _fake(doc_type, doc_id, action, comment, token):
+    async def _fake(doc_type, doc_id, action, comment, token, expected_step=None):
         factory = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
         async with factory() as db:
             agr = (await db.execute(select(PurchaseAgreement).where(
