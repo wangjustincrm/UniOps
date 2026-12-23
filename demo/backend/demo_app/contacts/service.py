@@ -12,11 +12,12 @@ from uniops_base.bulk_actions import Action, ActionRegistry
 from uniops_base.errors import BusinessError
 from uniops_base.identity import OrgUnit, User
 from uniops_base.repository import Repository, SearchVia
+from uniops_base.record_files import RecordFiles
 from uniops_base.resource import Resource
 from uniops_base.services import CrudService
 from uniops_base.views import Preset
 
-from demo_app.contacts.models import Contact
+from demo_app.contacts.models import Contact, ContactFile
 from demo_app.contacts.permissions import MANAGE, READ
 from demo_app.contacts.schemas import ContactCreate, ContactRead, ContactUpdate, Short
 from demo_app.contacts.workflow import CONTACT_FLOW
@@ -79,7 +80,9 @@ class ContactService(CrudService[Contact, ContactRead, ContactCreate, ContactUpd
     # "All fields" is for people: labels, the row version last ("do not edit"); the import reads labels back
     # (UX round 3 M2)
     resource = Resource(path="/contacts", tags=("contacts",), history=True, export_headers="labels",
-                        actions=CONTACT_ACTIONS, workflow=CONTACT_FLOW)
+                        actions=CONTACT_ACTIONS, workflow=CONTACT_FLOW,
+                        # a person's files on a contact: the contact's own keys and data rules (record-files.md §8)
+                        attachments=RecordFiles(model=ContactFile, prefix="DEMO"))
     csv_key = ("email",)
     csv_columns = ("name", "email", "phone", "company", "city", "active")
     unique_constraints = {"contacts_email_key": ("contact.email_taken", "email")}

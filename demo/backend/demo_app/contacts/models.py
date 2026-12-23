@@ -8,7 +8,8 @@ Company › Region: a field of the related company (one hop, through `company_id
 a Region (a unit attribute, N1), so a rule may say "Company › Region under my unit's region".
 
 Field access (P1.4): phone, email, company and city may be restricted per role or unit (hidden, read-only); nothing
-set, each is editable as before."""
+set, each is editable as before. Files (record files, docs/design/record-files.md §8): a person's files on a contact,
+in `demo_record_files`; the pseudo-field `files` gives them the same levels."""
 from __future__ import annotations
 
 import uuid
@@ -20,6 +21,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from uniops_base.data_rules import ORG_UNIT_TREE, DataRules, RuleField, Through, UnitAttribute, unit_attribute
 from uniops_base.entities import Audited, Deactivatable, Versioned
 from uniops_base.field_access import AccessField, FieldAccess
+from uniops_base.record_files import RecordFileMixin
 from uniops_base.records import Record
 from uniops_base.tree import Hierarchical
 
@@ -63,7 +65,9 @@ class Contact(Record, DataRules, FieldAccess, Audited, Versioned, Deactivatable,
                   "created_at": RuleField("Created", kind="datetime"),
               },
               access_fields={"phone": AccessField("Phone"), "email": AccessField("Email"),
-                             "company": AccessField("Company"), "city": AccessField("City")}):
+                             "company": AccessField("Company"), "city": AccessField("City"),
+                             # a contact's files (record files): hidden = no Files tab, masked = names only
+                             "files": AccessField("Files", pseudo=True)}):
     """A person the company deals with (synthetic in the demo)."""
     __tablename__ = "contacts"
     __table_args__ = (Index("ix_contacts_active", "active"), Index("ix_contacts_created_at", "created_at"),
@@ -83,3 +87,7 @@ class Contact(Record, DataRules, FieldAccess, Audited, Versioned, Deactivatable,
     company_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("contact_companies.id"), nullable=True,
                                                    index=True)
 
+
+class ContactFile(RecordFileMixin, DemoBase):
+    """A person's files on a contact (the module's one record-files table: record_type names the record type)."""
+    __tablename__ = "demo_record_files"

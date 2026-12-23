@@ -421,10 +421,11 @@ async def test_the_dev_outbox_shows_only_codes_and_password_links_under_a_banner
 BEFORE_BASE02 = ("ALTER TABLE identity_data_rules DROP CONSTRAINT ck_identity_data_rules_action, "
                  "ALTER COLUMN action TYPE varchar(10), ADD CONSTRAINT ck_identity_data_rules_action "
                  "CHECK (action IN ('read', 'write', 'delete', 'export'))")
-# the same for the demo chain (demo02_contact_status, demo03_tasks, demo04_connections, demo05_files)
+# the same for the demo chain (demo02_contact_status, demo03_tasks, demo04_connections, demo05_files,
+# demo06_record_files)
 BEFORE_DEMO02 = ("ALTER TABLE contacts DROP COLUMN status; DROP TABLE demo_tasks; "
                  "DROP TABLE demo_connections, demo_job_runs, demo_settings; "
-                 "DROP TABLE demo_run_log, demo_file_links, demo_files")
+                 "DROP TABLE demo_run_log, demo_file_links, demo_files; DROP TABLE demo_record_files")
 LOCK_COLUMNS = ("ALTER TABLE identity_provider_locks ADD COLUMN unlocked_by uuid, "
                 "ADD COLUMN unlocked_by_name varchar(255), ADD COLUMN unlock_reason varchar(500)")
 

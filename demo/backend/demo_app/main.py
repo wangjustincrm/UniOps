@@ -79,7 +79,8 @@ MODULES = [with_provider(replace(identity.MODULE, zones=("intranet",))), CONTACT
            # Health (phase 2 gap 11): no outbox (that check says so); the scheduled jobs' runs, the connections and
            # the files counted. From the intranet only, as identity's screens: it names the secret variables, call
            # sites and tasks.
-           health_module(zones=("intranet",), run_model=JobRun, connection_model=Connection, file_model=StoredFile),
+           health_module(zones=("intranet",), run_model=JobRun, connection_model=Connection, file_model=StoredFile,
+                         record_files=True),
            # the demo's own migration chain (base and provider: identity.MODULE and with_provider): checked at start-up
            ModuleDef(name="demo_tables", chains=(DEMO_CHAIN,))]
 
