@@ -14,7 +14,9 @@ const LIST_CELLS = ['../features/orders/actions/OrderPayment.tsx', '../features/
 describe('labels in list cells', () => {
   it('are Marks, never plain Badges', () => {
     const listFiles = Object.entries(features).filter(([f, s]) =>
-      f.includes('/cells/') || LIST_CELLS.includes(f) || (s.includes('ColumnDef') && !s.includes('LocalTable')))
+      f.includes('/cells/') || LIST_CELLS.includes(f)
+      // a file with a server list (ListPage / CrudPage), or with columns and no LocalTable (columns a list imports)
+      || /<(ListPage|CrudPage)\b/.test(s) || (s.includes('ColumnDef') && !s.includes('LocalTable')))
     expect(listFiles.length).toBeGreaterThan(15)  // the scan finds the list files (a positive check, not "nothing found")
     expect(LIST_CELLS.every((f) => f in features)).toBe(true)
     const offenders = listFiles.filter(([, s]) => /<Badge\b/.test(s)).map(([f]) => f)

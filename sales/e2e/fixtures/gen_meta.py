@@ -16,13 +16,16 @@ from app.services.inventory.items import PartnerCodeService
 from app.services.inventory.items import ItemService
 from app.services.config.notifications import NotificationService
 from app.services.config.customers import CustomerService
+from app.services.config.connections import ConnectionService
+from app.services.system.operations import DocumentService
 from app.domain.status_help import payload as status_help
 from app.platform.relative_dates import as_meta as relative_dates
 out = {}
 for k, cls in (("orders", OrderService), ("payments", PaymentRowService), ("inventory/items", StockItemService), ("inventory/lots", StockLotService),
                ("lots", LotService), ("config/items", ItemService), ("shipped", ShippedService), ("invoices", InvoiceService),
                ("transfers", TransferService), ("inventory/moves", StockMoveService), ("config/partner-codes", PartnerCodeService),
-               ("notifications", NotificationService), ("customers", CustomerService)):
+               ("notifications", NotificationService), ("customers", CustomerService),
+               ("connections", ConnectionService), ("documents", DocumentService)):
     repo = cls.repo_cls
     out[k] = {"meta": {"version": cls.META_VERSION, "fields": repo.field_meta(cls.read_schema), "searchable": bool(repo.search_fields),
               "default_sort": list(repo.default_sort), "client_columns": list(repo.client_columns), "views": [p.as_dict() for p in repo.presets],

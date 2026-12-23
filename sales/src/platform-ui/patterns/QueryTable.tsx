@@ -375,10 +375,17 @@ function QueryTableView<T>({
   const isMark = (x: Filter, def: MarkDef) => x.field === def.filter.field && x.op === def.filter.op && JSON.stringify(x.value) === JSON.stringify(def.filter.value)
   const markChoices = (id: string) => marksOf(id).map((def) => ({ def, on: (spec.filters ?? []).some((x) => isMark(x, def)) }))
   const markFilters = (id: string) => (spec.filters ?? []).filter((x) => marksOf(id).some((def) => isMark(x, def)))
-  const onMark = (def: MarkDef, on: boolean) => change(setFieldFilters(spec, def.filter.field, on ? [def.filter as Filter] : []))
+  // Only the mark's own filter goes on or off: another search on the same field (Archived between two days) stays.
+  const onMark = (def: MarkDef, on: boolean) => {
+    const rest = (spec.filters ?? []).filter((x) => !isMark(x, def))
+    change({ ...spec, page: 1, filters: on ? [...rest, def.filter as Filter] : rest })
+  }
+  // A mark's filter says the mark's name (a saved view keeps no labels: normalizeView), wherever it is written.
+  const allMarks = allColumns.flatMap((c) => c.meta?.marks ?? [])
+  const markLabel = (x: Filter) => x.label ?? allMarks.find((def) => isMark(x, def))?.label
   const searchMark = (id: string, f: FieldMeta, searched: Filter[]) => {
     // A plain column's search says its header's words; a composite's, each field's own ("Payment: paid").
-    const words = searched.map((x) => x.label ?? filterText(x, x.field === id ? f : (fields.get(x.field) ?? f))).join('; ')
+    const words = searched.map((x) => markLabel(x) ?? filterText(x, x.field === id ? f : (fields.get(x.field) ?? f))).join('; ')
     return (
       <button type="button" data-column-search={id} aria-label={searched.length ? `Edit search: ${words}` : `Search ${f.label}`}
         title={searched.length ? words : `Search ${f.label}`}
@@ -460,14 +467,42 @@ function QueryTableView<T>({
     return JSON.stringify([n.filters, n.search ?? ''])
   }
   const sameAsView = !!viewState && narrowing({ filters: spec.filters, search: spec.search }) === narrowing(viewState)
-  const empty = narrowed && sameAsView ? { emptyTitle: 'Nothing in this view', emptyText: undefined, emptyAction: undefined } : narrowed ? {
+  // Empty in a view with filters of its own while the person's search finds rows outside it (user 2026-12-23: every
+  // refunded order was Completed or Cancelled, which Open leaves out, so "refunded" found nothing): say how many, and
+  // offer the same search without the view's filters. Counted once per such empty search (the list's count).
+  const viewFilters = (viewState?.filters ?? []).filter((f) => !locked.includes(f.field))
+  const sameFilter = (a: Filter, b: Filter) => a.field === b.field && a.op === b.op && JSON.stringify(a.value) === JSON.stringify(b.value)
+  const outsideFilters = own.filter((f) => !viewFilters.some((v) => sameFilter(v, f)))
+  const outsideSpec: QuerySpec = { ...spec, page: 1, filters: [...(spec.filters ?? []).filter((f) => locked.includes(f.field)), ...outsideFilters] }
+  const askOutside = !view.loading && !error && total === 0 && narrowed && !sameAsView && !!count
+    && outsideFilters.length < own.length && (outsideFilters.length > 0 || !!spec.search)
+  const outsideKey = askOutside ? JSON.stringify(outsideSpec) : null
+  const [outside, setOutside] = useState<{ key: string; n: number } | null>(null)
+  useEffect(() => {
+    if (!outsideKey || !count) return
+    let live = true
+    count(outsideSpec).then((r) => { if (live) setOutside({ key: outsideKey, n: r.total }) }, () => {})
+    return () => { live = false }
+  }, [outsideKey])  // eslint-disable-line react-hooks/exhaustive-deps
+  const outsideN = outside && outside.key === outsideKey ? outside.n : 0
+  const clear = (
+    <Button variant="secondary" size="sm" onClick={() => change({ ...spec, page: 1, search: undefined, filters: (spec.filters ?? []).filter((f) => locked.includes(f.field)) })}>
+      Clear filters
+    </Button>
+  )
+  const empty = narrowed && sameAsView ? { emptyTitle: 'Nothing in this view', emptyText: undefined, emptyAction: undefined } : narrowed && outsideN > 0 ? {
+    emptyTitle: `No rows match in "${picker?.current?.name ?? 'this view'}"`,
+    emptyText: `${outsideN} ${outsideN === 1 ? 'row matches' : 'rows match'} outside this view (its own filters leave ${outsideN === 1 ? 'it' : 'them'} out).`,
+    emptyAction: (
+      <span className="inline-flex flex-wrap justify-center gap-2">
+        <Button size="sm" onClick={() => change(outsideSpec)}>Search all ({outsideN})</Button>
+        {clear}
+      </span>
+    ),
+  } : narrowed ? {
     emptyTitle: 'No rows match the current filters',
     emptyText: undefined,
-    emptyAction: (
-      <Button variant="secondary" size="sm" onClick={() => change({ ...spec, page: 1, search: undefined, filters: (spec.filters ?? []).filter((f) => locked.includes(f.field)) })}>
-        Clear filters
-      </Button>
-    ),
+    emptyAction: clear,
   } : {}
   return (
     <>
@@ -573,7 +608,7 @@ function QueryTableView<T>({
           />
         ) : undefined}
         chips={meta ? (
-          <QueryChips spec={spec} onSpecChange={change} fields={fields} locked={locked}
+          <QueryChips spec={{ ...spec, filters: (spec.filters ?? []).map((x) => (x.label ? x : { ...x, label: markLabel(x) })) }} onSpecChange={change} fields={fields} locked={locked}
             count={view.loading ? undefined : { total }}
             editor={(field, at, chip) => {
               const f = fields.get(field)

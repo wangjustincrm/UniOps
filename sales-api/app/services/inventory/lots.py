@@ -4,6 +4,7 @@ soon" and "By lot", and a recall: one lot or several (`lot:in:a|b`) gives
 every order and customer it went to, as a CSV too."""
 from __future__ import annotations
 
+from sqlalchemy import and_
 
 from app.models.lots import LotRow, ShippedRow
 from app.platform.authorization import note_action, requires
@@ -36,12 +37,16 @@ class LotRepository(Repository[LotRow]):
     list_fields = ("lot", "item_code", "expiry", "days_to_expiry", "qty_shipped_ea", "sscc", "tracking", "ship_date",
                    "bol", "our_reference", "applied", "shadow", "order_ref", "order_number", "partner_code", "partner_name",
                    "ship_to_city", "ship_to_postal", "document_id", "shipment_id")
-    filterable = {"order_id": FilterRule(LotRow.order_id)}
+    filterable = {"order_id": FilterRule(LotRow.order_id),
+                  # The "Second 945" mark (Lots' 945 column, user 2026-12-23): kept, not applied, and not a shadow run's.
+                  "second_945": FilterRule(and_(LotRow.applied.is_(False), LotRow.shadow.is_(False)), kind="bool",
+                                           cast=lambda v: str(v).lower() == "true")}
     meta_hidden = ("shadow",)
     labels = {"item_code": "Item", "qty_shipped_ea": "Qty EA", "sscc": "Pallet (SSCC)", "days_to_expiry": "Days to expiry",
               "order_ref": "Order ref", "order_number": "Internal no.", "partner_name": "Partner", "partner_code": "Partner code",
               "ship_to_city": "Ship-to city", "ship_to_postal": "Ship-to postal code", "document_id": "945 document",
-              "our_reference": "940 reference (N9*E1)", "bol": "BOL", "applied": "Applied"}
+              "our_reference": "940 reference (N9*E1)", "bol": "BOL", "applied": "Applied",
+              "second_945": "Second 945 (not applied)"}
     suggestable = ("lot", "item_code", "partner_name", "order_ref")
     groupable = ("lot", "item_code", "expiry", "ship_date", "partner_name", "order_ref", "ship_to_city")
     summable = ("qty_shipped_ea",)
