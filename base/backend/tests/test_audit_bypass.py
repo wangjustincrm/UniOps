@@ -22,6 +22,9 @@ ALLOWED = {
                                                                         "live ones (replaced); the audited fact is the "
                                                                         "new link's row, with its reason "
                                                                         "(tests/test_password_link.py)",
+    ("connections/scheduler.py", "update", "t"): "a run's outcome written on its connection (last run, next run): "
+                                                 "the scheduler's bookkeeping, the run row is the record "
+                                                 "(tests/test_connections.py)",
     ("notifications/engine.py", "update", "r"): "how a queued mail ended (status, tries, when): the history row is itself "
                                                 "the record of the message; nobody edits it (tests/test_notifications.py)",
 }

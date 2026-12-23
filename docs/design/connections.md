@@ -73,16 +73,17 @@ class JobRun(RunRecordMixin, Base):
 | `last_run_at`, `last_run_status`, `last_run_summary`, `last_error`, `next_run_at` | written by the scheduler only |
 
 `SftpFields` (the SFTP kind): `host_key` (the pinned key, "type base64"), `can_read` (default on), `can_write`
-(default off), `read_folder`, `write_folder`, `archive_folder`, `error_folder`, `after_read` (`leave` / `move`),
-`stable_seconds` (a file must be unchanged this long before it is read). Sales' names (`inbound_folder`, …) differ;
-the mixin takes Sales' names when Sales adopts it (an attribute map, as `sftp.py` reads by attribute).
+(default off), `inbound_folder` (read), `outbound_folder` (write), `processed_folder` (archive), `error_folder`,
+`after_read` (`leave` / `move`), `stable_seconds` (a file must be unchanged this long before it is read). As built:
+the first module's own column names, which `sftp.py` already reads; the screens say Read, Write and Archive folder.
 
 Store fields (cursor, page size, API version, order cutoff, partner code) stay in the module: they belong to its kinds,
 not to every connection (Q6).
 
 ## 4. Kinds
 
-A module lists its kinds in `ModuleDef.connection_kinds`:
+A module gives its kinds to `connections_module(kinds=…)` (as built; one module owns the connections table, as
+`tasks_module` owns the task table):
 
 ```python
 @dataclass(frozen=True)
@@ -254,3 +255,12 @@ Each slice is committed locally after green tests and sent for review. No push.
 - The name rule refuses the module's own non-secret and other-secret variables; the field's help says the rule.
 - A refused login latches; while latched Test does not log in again.
 - The demo builds no `AsyncsshSftp`; a test proves the demo app has no route to a real network gateway.
+
+## 12. As built (slice 1)
+
+- A refused login's latch is an audited change ("login refused: latched"), not bookkeeping: a person must act on it.
+  The scheduler's last-run columns stay a Core UPDATE (listed in tests/test_audit_bypass.py).
+- "Automatic runs" starts paused on a new database (a stored value that no longer parses reads as paused too).
+- A run's error is the kind's words; the cause's own text is neither in the run row nor in the log.
+- Needs attention: paused, last run failed or partial, or login refused. Overdue is shown per row, not filtered on
+  (its window is worked out when read).
