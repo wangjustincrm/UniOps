@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { z } from 'zod'
 import {
-  AllTasksPage, AuditLogPage, AuditLogSheet, Badge, MyTasksPage, TaskRecord, HealthPage, Button, CrudEditForm, CrudPage, CrudRecord, ListPage, NotificationsPage, PermissionProvider, QueryState, RecordActionBar,
+  AllTasksPage, AutomaticRunsSwitch, ConnectionRunsTable, ConnectionsPage, ConnectionTestPanel, AuditLogPage, AuditLogSheet, Badge, MyTasksPage, TaskRecord, HealthPage, Button, CrudEditForm, CrudPage, CrudRecord, ListPage, NotificationsPage, PermissionProvider, QueryState, RecordActionBar,
   RecordActionDialog, RecordContainerContext, RecordHistory, RecordSheet, Stack, Text, ViewsProvider,
   columnsOf, defineActions, formatDateTime, formatMoney, useRecord, useRecordActionItems,
   type ActionHost, type BarItem, type ColumnDef, type CrudPageProps, type FieldSpec, type RecordFact,
@@ -10,6 +10,7 @@ import type { GallerySection } from '../types'
 import { Sample } from '../Sample'
 import { galleryNotifications } from '../notificationsMemory'
 import { galleryTasks, galleryTasksSample } from '../tasksMemory'
+import { galleryConnection, galleryConnections } from '../connectionsMemory'
 import { CITIES, COMPANY_STATUSES, companiesClient, galleryAuditLog, galleryHealth, loadAuditLog, memoryViews, someCompanies, type Company, type CompanyInput } from '../memoryClient'
 
 // Everything here runs on companiesClient (memoryClient.ts): search, filters, views, edits, actions and history all
@@ -17,7 +18,7 @@ import { CITIES, COMPANY_STATUSES, companiesClient, galleryAuditLog, galleryHeal
 
 const MANAGE = 'companies.manage'
 const HOLD = 'companies.hold'
-const GRANTED = new Set([MANAGE, HOLD, 'notifications.rules.manage', 'tasks.read', 'tasks.manage'])
+const GRANTED = new Set([MANAGE, HOLD, 'notifications.rules.manage', 'tasks.read', 'tasks.manage', 'connections.read', 'connections.run', 'connections.manage'])
 
 const statusTone = (v: string) => (v === 'Active' ? 'success' : v === 'On hold' ? 'warning' : 'info')
 const col = columnsOf<Company>()
@@ -211,7 +212,8 @@ export const records: GallerySection = {
     + 'its history. Here they run on 60 companies in memory; search, filter, open a row, edit and save.',
   // RowActionMenu: the ⋯ menu in the ListPage sample's last column (it only draws inside a list, which hosts its actions).
   shows: ['ListPage', 'RowActionMenu', 'CrudPage', 'CrudRecord', 'CrudEditForm', 'RecordSheet', 'RecordActionBar', 'RecordActionDialog', 'RecordHistory',
-    'AuditLogSheet', 'AuditLogPage', 'HealthPage', 'NotificationsPage', 'MyTasksPage', 'TaskRecord', 'AllTasksPage'],
+    'AuditLogSheet', 'AuditLogPage', 'HealthPage', 'NotificationsPage', 'MyTasksPage', 'TaskRecord', 'AllTasksPage',
+    'ConnectionsPage', 'AutomaticRunsSwitch', 'ConnectionTestPanel', 'ConnectionRunsTable'],
   Demo: () => (
     <PermissionProvider can={(k) => GRANTED.has(k)}>
       <ViewsProvider client={memoryViews}>
@@ -261,6 +263,18 @@ export const records: GallerySection = {
           </Sample>
           <Sample name="AllTasksPage" use="All tasks (tasks.read): everyone's, as data access allows; Reassign, Change due date and Dismiss with a reason for who manages tasks; an inactive assignee marked">
             <AllTasksPage client={galleryTasks} />
+          </Sample>
+          <Sample name="ConnectionsPage" use="Connections (SFTP): each with its schedule, last and next run, Login refused and Overdue marked; the record has Test, Run now and Runs, Clear login latch in its ⋯. The secret is only a name: its value is set on the server, never here. Made-up here; the real one is Administration → Connections">
+            <ConnectionsPage client={galleryConnections} prefix="GALLERY" />
+          </Sample>
+          <Sample name="AutomaticRunsSwitch" use="Every connection's automatic runs at once: Pause all, or Turn on… with a reason (kept in the audit log)">
+            <AutomaticRunsSwitch client={galleryConnections} />
+          </Sample>
+          <Sample name="ConnectionTestPanel" use="A connection's Test: reads only, each step in words, stops at the first that fails; an unpinned host key shows its fingerprint and Pin this key">
+            <ConnectionTestPanel client={galleryConnections} row={galleryConnection(1)} />
+          </Sample>
+          <Sample name="ConnectionRunsTable" use="A connection's runs, newest first: how it started, its result, what happened in words">
+            <ConnectionRunsTable client={galleryConnections} id={1} />
           </Sample>
         </Stack>
       </ViewsProvider>
