@@ -647,3 +647,29 @@ async def test_a_view_loses_for_this_person_what_they_may_not_run_and_keeps_the_
     pia = (await http.get(f"{P}/cards/meta", headers=who("pia"))).json()["views"][0]["state"]
     assert len(pia["filters"]) == 2
 
+
+
+# ── changing another person's e-mail (security read 2026-12-23): as Login-as, no fields past your own ─────────────
+async def test_changing_the_e_mail_of_someone_who_sees_more_fields_is_refused(app, http):
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        s, d = uow.session, app.permissions
+        mgr = await ensure_role(s, d, "mail_mgr", ["identity.users.read", "identity.users.manage", "fa.read"])
+        hid = await ensure_role(s, d, "note_hidden", ["fa.read"])
+        await ensure_user(s, "moe", "Moe Mail", email="moe@example.com", roles=["mail_mgr"])
+        await ensure_user(s, "hal", "Hal Hidden", email="hal@example.com", roles=["note_hidden"])
+        await s.flush()
+        s.add_all(FieldAccessLevel(role_ref=r.id, record_type=T, field="note", level="hidden") for r in (mgr, hid))
+        await uow.commit()
+
+    async def put(login: str, by: str, new: str):
+        async with app.session_factory() as s:
+            uid, version = (await s.execute(select(User.id, User.version).where(User.login == login))).one()
+        return await http.put(f"{P}/identity/users/{uid}?version={version}", json={"email": new}, headers=who(by))
+
+    r = await put("pia", "moe", "moe-owns@evil.test")  # Pia: the same key, the note visible
+    assert r.status_code == 403 and code(r) == "impersonation.field_escalation", r.text            # deny
+    assert {"record_type": T, "field": "note"} in r.json()["error"]["details"]["fields"]
+    r = await put("hal", "moe", "hal-new@example.com")
+    assert r.status_code == 200, r.text                                                           # admit: the same
+    r = await put("moe", "moe", "moe-new@example.com")
+    assert r.status_code == 200, r.text                                                           # admit: your own

@@ -12,13 +12,14 @@ from typing import Any
 
 from sqlalchemy import func, select
 
+from uniops_base.actors import Actor
 from uniops_base.authorization import may, requires
 from uniops_base.clock import utc_now
 from uniops_base.errors import BusinessError, NotFound
 from uniops_base.identity.access import granted_keys, key_sources
 from uniops_base.data_rules import MANAGER_VARIABLES, tree_named, unit_attributes
-from uniops_base.identity.data_rules import check_rows, check_variable_rows
-from uniops_base.identity.field_access import check_fields
+from uniops_base.identity.data_rules import check_login_as_rows, check_rows, check_variable_rows
+from uniops_base.identity.field_access import check_fields, check_login_as_fields
 from uniops_base.identity.org_units import (actor_is_in_subtree, ancestor_ids, check_holds, membership_keys, roles_of,
                                             self_refused)
 from uniops_base.identity.models import (
@@ -72,6 +73,7 @@ from uniops_base.identity.schemas import (
     UserRoles,
     UserUpdate,
 )
+from uniops_base.network import RequestNetwork
 from uniops_base.permissions import PermissionDefinitions
 from uniops_base.repository import Repository
 from uniops_base.resource import Resource
@@ -133,8 +135,10 @@ class UserService(CrudService[User, UserRead, UserCreate, UserUpdate]):
     async def _email_changes(self, entity: User, new: str | None) -> None:
         """The e-mail address is where "Forgot password?" and the e-mailed code go: changing someone else's is
         refused when they hold a key you lack from any zone, active or not (`user.email_escalation`: you would sign in
-        as them). Then whatever was pending under the old one ends (links, codes, "choose a new password": the
-        provider's hook), with a security event in words. (Login-as changes nothing in users: refused before here.)"""
+        as them), or when they see rows or fields you do not
+        (`impersonation.data_escalation` / `impersonation.field_escalation`, as Login-as). Then whatever was
+        pending under the old one ends (links, codes, "choose a new password": the provider's hook), with a security
+        event in words. (Login-as changes nothing in users: refused before here.)"""
         from uniops_base.identity.sign_in import _event, email_changed, recovery_changed
         actor = self.uow.actor
         if entity.user_id != actor.user_id:
@@ -143,6 +147,13 @@ class UserService(CrudService[User, UserRead, UserCreate, UserUpdate]):
                 raise BusinessError("user.email_escalation",
                                     "this person holds permissions you do not hold: you cannot change their e-mail "
                                     "address", {"keys": sorted(stronger)}, status_code=403)
+            # and no rows or fields past your own, as Login-as and linking an account (security read 2026-12-23): the
+            # person as they could sign in, from every zone a role counts in
+            zones = frozenset(z for z in (await self.s.scalars(select(Role.zone).where(Role.zone.is_not(None))
+                                                               .distinct())).all())
+            target = Actor(entity.user_id, entity.display_name, role=entity.login, network=RequestNetwork(None, zones))
+            await check_login_as_rows(self.s, target)
+            await check_login_as_fields(self.s, target)
         await recovery_changed(self.s, entity.user_id)
         # the OLD address is told (the provider's mail, once the change is committed): if it was not the person, they
         # hear of it where they still read
