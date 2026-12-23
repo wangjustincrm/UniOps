@@ -6,6 +6,7 @@ import { defineActions } from '../patterns/recordActions'
 import { useRecordActionItems } from '../patterns/recordActionItems'
 import { RefLink } from '../patterns/RefLink'
 import { useCan } from '../patterns/permissions'
+import type { HealthCheckLink } from '../patterns/HealthPage'
 import { columnsOf } from '../primitives/columns'
 import type { ColumnDef } from '../primitives/DataTable'
 import { DetailList, type DetailItem } from '../primitives/DetailList'
@@ -71,6 +72,17 @@ export function FileLinks({ file, max = 50 }: { file: Pick<FileRecord, 'links' |
     </span>
   )
 }
+
+/** Health's Files check (file-register.md §7), dealt with on the Files page (`page`, its list `resource`): one link for
+ *  each thing it counts. The third has no preset and no time cut (the check counts PENDING past its minutes): it opens
+ *  every received file still waiting, oldest first, so it names them as waiting, not as stuck. */
+export const filesHealthLinks = (page = '/files', resource = 'files'): HealthCheckLink[] => [
+  { to: page, label: 'Received, failed', view: { resource, view: 'received_failed' } },
+  { to: page, label: 'Sent, not delivered', view: { resource, view: 'not_delivered' } },
+  { to: page, label: 'Received, still waiting', view: { resource, view: { name: 'Received, still waiting', state: {
+    filters: [{ field: 'direction', op: 'eq', value: 'IN' }, { field: 'status', op: 'eq', value: 'PENDING' }],
+    sort: [{ field: 'created_at' }] } } } },
+]
 
 const f = columnsOf<FileRecord>()
 const fileColumns: ColumnDef<FileRecord, unknown>[] = [

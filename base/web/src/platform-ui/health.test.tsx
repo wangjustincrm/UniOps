@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
-import { HealthPage, createHealthClient, type HealthClient, type HealthRead } from './index'
+import { filesHealthLinks, HealthPage, createHealthClient, takeViewRequest, type HealthClient, type HealthRead } from './index'
 import { OpenRecordNavigate } from './patterns/openRecordContext'
 
 // Health (phase 2 gap 11): the checks with their results in words, not-applicable ones said and not counted, the
@@ -88,5 +88,30 @@ describe('HealthPage', () => {
     expect(go).toHaveBeenCalledWith('/roles')
     expect(within(files).queryByRole('button')).toBeNull()                                       // deny: it passed
     expect(within(scope).queryByRole('button')).toBeNull()                                       // no link given
+  })
+  it('the Files check opens the Files list on the view for each thing it counts; none while it passes', async () => {
+    const go = vi.fn()
+    const page = (result: 'WARNING' | 'PASSED') => {
+      const read: HealthRead = { ...READ, checks: [{ key: 'files', label: 'Files', result, detail: result === 'PASSED' ? 'none stuck' : '1 received not read', count: result === 'PASSED' ? 0 : 1 }] }
+      return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <OpenRecordNavigate.Provider value={go}><HealthPage client={{ read: vi.fn(async () => read) } as HealthClient} checkLinks={{ files: filesHealthLinks() }} /></OpenRecordNavigate.Provider>
+      </QueryClientProvider>)
+    }
+    const { unmount } = page('WARNING')
+    const files = within(await screen.findByRole('list', { name: 'Checks' })).getByRole('listitem')
+    expect(within(files).getAllByRole('button').map((b) => b.textContent)).toEqual(['Received, failed', 'Sent, not delivered', 'Received, still waiting'])
+    fireEvent.click(within(files).getByRole('button', { name: 'Received, failed' }))                 // admit: the preset
+    await waitFor(() => expect(go).toHaveBeenCalledWith('/files'))
+    expect(takeViewRequest('files')).toBe('received_failed')
+    fireEvent.click(within(files).getByRole('button', { name: 'Sent, not delivered' }))
+    await waitFor(() => expect(takeViewRequest('files')).toBe('not_delivered'))
+    fireEvent.click(within(files).getByRole('button', { name: 'Received, still waiting' }))          // no preset: made on the spot
+    await waitFor(() => expect(takeViewRequest('files')).toEqual({ name: 'Received, still waiting', state: {
+      filters: [{ field: 'direction', op: 'eq', value: 'IN' }, { field: 'status', op: 'eq', value: 'PENDING' }], sort: [{ field: 'created_at' }] } }))
+    unmount()
+    page('PASSED')
+    const passed = within(await screen.findByRole('list', { name: 'Checks' })).getByRole('listitem')
+    expect(passed).toHaveAttribute('data-result', 'PASSED')
+    expect(within(passed).queryByRole('button')).toBeNull()                                         // deny: nothing to deal with
   })
 })

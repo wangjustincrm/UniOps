@@ -1,4 +1,4 @@
-import { useGoTo } from './openRecord'
+import { useGoTo, useOpenView } from './openRecord'
 import { useLookup } from './useRecord'
 import { QueryState } from './QueryState'
 import { Section } from './Section'
@@ -12,6 +12,7 @@ import { LocalTable } from '../primitives/LocalTable'
 import { PageHeader } from '../primitives/PageHeader'
 import { Text } from '../primitives/Text'
 import type { HttpClient } from '../resource/ResourceClient'
+import type { ViewRequest } from '../resource/viewRequests'
 
 export type HealthResult = 'PASSED' | 'WARNING' | 'FAILED' | 'NOT_APPLICABLE'
 
@@ -105,11 +106,18 @@ const TASKS: ColumnDef<HealthTask, unknown>[] = [
   { id: 'error', header: 'Error', cell: ({ row }) => row.original.error_type ?? '—' },
 ]
 
-/** Where a check's finding is dealt with, as the app routes it: `{ 'identity.unheld': { to: '/roles', label: 'Open Roles' } }`. */
-export type HealthCheckLinks = Record<string, { to: string; label: string }>
+/** Where a check's finding is dealt with: a page, and on a list page the view to open it with (`resource`: the list's
+ *  views key, e.g. "files"; `view`: a system view's key, or filters made on the spot). */
+export interface HealthCheckLink { to: string; label: string; view?: { resource: string; view: ViewRequest } }
+/** Per check, as the app routes it: `{ 'identity.unheld': { to: '/roles', label: 'Open Roles' } }`, or several links (a
+ *  check that counts several things: one link each). Shown only while the check needs a look. */
+export type HealthCheckLinks = Record<string, HealthCheckLink | HealthCheckLink[]>
 
 function Checks({ checks, links = {} }: { checks: HealthCheck[]; links?: HealthCheckLinks }) {
   const goTo = useGoTo()
+  const openView = useOpenView()
+  const go = (l: HealthCheckLink) => (l.view ? openView(l.to, l.view.resource, l.view.view) : goTo(l.to))
+  const linksOf = (key: string): HealthCheckLink[] => { const l = links[key]; return l ? (Array.isArray(l) ? l : [l]) : [] }
   return (
     <ul aria-label="Checks" className="flex flex-col divide-y divide-neutral-100">
       {checks.map((c) => (
@@ -118,8 +126,10 @@ function Checks({ checks, links = {} }: { checks: HealthCheck[]; links?: HealthC
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-medium text-neutral-800">{c.label}</span>
             <span className="block text-sm text-neutral-600 wrap-anywhere">{c.detail}</span>
-            {links[c.key] && c.result !== 'PASSED' && c.result !== 'NOT_APPLICABLE' && (
-              <Button size="sm" variant="ghost" className="mt-1" onClick={() => goTo(links[c.key].to)}>{links[c.key].label}</Button>
+            {c.result !== 'PASSED' && c.result !== 'NOT_APPLICABLE' && linksOf(c.key).length > 0 && (
+              <span className="mt-1 flex flex-wrap gap-1">
+                {linksOf(c.key).map((l) => <Button key={l.label} size="sm" variant="ghost" onClick={() => go(l)}>{l.label}</Button>)}
+              </span>
             )}
           </span>
         </li>
