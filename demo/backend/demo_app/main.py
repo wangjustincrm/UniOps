@@ -29,6 +29,7 @@ from uniops_base.audit_log import audit_log_module
 from uniops_base.auditing import use_store
 from uniops_base.auditing.sql_store import SqlAuditingStore
 from uniops_base.app import BaseApp, ModuleDef
+from uniops_base.file_register import files_module
 from uniops_base.health import health_module
 from uniops_base.identity.oidc import OidcClient, OidcSettings
 from uniops_base.identity.provider import IdentityProvider, SigningKey, with_provider
@@ -39,7 +40,9 @@ from uniops_base.rollup import rollup_router
 from uniops_base.table_settings import table_settings_router
 from uniops_base.views import views_router
 
-from demo_app.connections import MODULE as CONNECTIONS
+from demo_app.connections import Connection, JobRun, MODULE as CONNECTIONS
+from demo_app.contacts.models import Contact
+from demo_app.files import REGISTER as FILE_REGISTER, StoredFile
 from demo_app.contacts import MODULE as CONTACTS
 from demo_app.db import AuditRecord, DemoAuditLog, DemoAuditLogAction, DemoSecurityLog
 from demo_app.dev_identity import DevSignIn, demo_client_ip
@@ -66,12 +69,16 @@ MODULES = [with_provider(replace(identity.MODULE, zones=("intranet",))), CONTACT
            TASKS,
            # connections (phase 2 gaps 5–6, demo_app/connections.py): SFTP on the in-memory fake only
            CONNECTIONS,
+           # the file register, the runs and the run log (phase 2 gap 7, demo_app/files.py): what the partner's runs
+           # read, each file linked to the contacts it names
+           files_module(register=FILE_REGISTER, run_model=JobRun, link_types=(Contact,),
+                        jobs=(("connection", "Connection runs"),)),
            # the gallery's samples (demo_app/samples.py): a PDF built from made-up data, no table read
            ModuleDef(name="samples", app_routers=(samples.router,)),
-           # Health (phase 2 gap 11): no outbox, no scheduled jobs counted here: those checks say so (the connections'
-           # runs join Health with gap 7's run log). From the intranet only, as identity's screens: it names the
-           # secret variables, call sites and tasks.
-           health_module(zones=("intranet",)),
+           # Health (phase 2 gap 11): no outbox (that check says so); the scheduled jobs' runs, the connections and
+           # the files counted. From the intranet only, as identity's screens: it names the secret variables, call
+           # sites and tasks.
+           health_module(zones=("intranet",), run_model=JobRun, connection_model=Connection, file_model=StoredFile),
            # the demo's own migration chain (base and provider: identity.MODULE and with_provider): checked at start-up
            ModuleDef(name="demo_tables", chains=(DEMO_CHAIN,))]
 

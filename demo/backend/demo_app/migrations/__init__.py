@@ -13,6 +13,7 @@ from demo_app.db import DemoBase
 import demo_app.contacts.models  # noqa: F401  (the contacts tables, on DemoBase)
 import demo_app.tasks  # noqa: F401  (the task table, on DemoBase)
 import demo_app.connections  # noqa: F401  (connections, job runs, settings: on DemoBase)
+import demo_app.files  # noqa: F401  (the file register, its links, the run log: on DemoBase)
 from uniops_base.identity.migrations import CHAIN as BASE
 from uniops_base.identity.provider.migrations import CHAIN as PROVIDER
 from uniops_base.migrations.chain import Chain

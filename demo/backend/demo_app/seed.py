@@ -81,7 +81,8 @@ ADMIN_KEYS = ("identity.users.read", "identity.users.manage", "identity.users.ro
               "identity.org_units.read", "identity.org_units.manage", "identity.org_units.members", "identity.data_rules.read", "identity.data_rules.manage",
               "contacts.read", "contacts.manage", "contacts.status", "contacts.archive", "audit.read", "identity.users.unlock", "identity.users.password_link",
               "identity.provider.read", "identity.provider.rotate", "system.health.read",
-              "tasks.read", "tasks.manage", "connections.read", "connections.run", "connections.manage")
+              "tasks.read", "tasks.manage", "connections.read", "connections.run", "connections.manage",
+              "files.read", "files.content.read", "files.retry", "runs.read")
 # Q9: the administrator does NOT hold Login-as; the Impersonator role carries it alone. Nobody can grant that role in
 # the screens (R2: granting a role needs every key of it, and no one else holds identity.users.impersonate), so the
 # seed gives it to Ivy, an administrator who may also log in as others.
@@ -99,6 +100,9 @@ ROLES = {  # key: (label, keys, system, default: given to every new user)
     # Connections (docs/design/connections.md §8): sees, tests, runs and changes them; a refused login's task is theirs
     "connections_manager": ("Connections manager", ("connections.read", "connections.run", "connections.manage"),
                             False, False),
+    # The file register (docs/design/file-register.md §8): the files, their contents, Read again / Ignore, the runs
+    # and the run log; a received file nobody could read is theirs
+    "files_clerk": ("Files clerk", ("files.read", "files.content.read", "files.retry", "runs.read"), False, False),
     # P1.4: a lesser administrator who sees Phone hidden (probes 13–15): sets field levels, grants roles, logs in as
     # others — never past what she sees herself
     # The audit log (Q2): the administrator sees the changes of what they can read; every change and the request log
@@ -125,7 +129,7 @@ PEOPLE = {  # login: (name, roles)
     "rita": ("Rita Regional", ("regional_viewer",)),  # in East: the companies of East's region (Quebec)
     "fay": ("Fay Fields", ("field_delegate",)),  # P1.4: sees Phone hidden; sets levels, grants, logs in as others
     "cam": ("Cam Contacts", ("contacts_manager",)),  # tasks: the Contacts manager, whose My tasks lists the nobody's
-    "dan": ("Dan Connections", ("connections_manager",)),  # connections: the Connections manager
+    "dan": ("Dan Connections", ("connections_manager", "files_clerk")),  # connections and the files they bring
 }
 UNITS = [  # (code, name, parent, roles, members): North carries the contacts reader; Tom is in Toronto, below it;
     # Ray is in East (which gives no role: his contacts reader is his own)
@@ -449,7 +453,7 @@ async def seed_tasks(app) -> int:
 OTHER_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeOldPartnerKeyThatTheFakeNeverShows00000000"
 CONNECTIONS = [
     dict(name="Partner SFTP (fake)", secret_name="DEMO_SECRET_CONN_PARTNER", host_key="FAKE", schedule_minutes=5,
-         schedule_paused=False),
+         schedule_paused=False, after_read="move", processed_folder="/out/partner/archive"),
     dict(name="Carrier SFTP (fake, no secret)", secret_name="DEMO_SECRET_CONN_CARRIER", host_key="FAKE",
          schedule_minutes=15, schedule_paused=True, inbound_folder="/out/carrier"),
     dict(name="Old partner (key changed)", secret_name="DEMO_SECRET_CONN_PARTNER", host_key=OTHER_KEY,
@@ -473,7 +477,7 @@ async def seed_connections(app) -> int:
             if c["name"] in have:
                 continue
             values = {"kind": "SFTP", "host": FAKE_HOST, "username": "demo", "inbound_folder": READ_FOLDER,
-                      "processed_folder": None, **c}
+                      "processed_folder": None, **c}  # the partner's moves after read: refused (writing is off)
             values["host_key"] = fake_key if values["host_key"] == "FAKE" else values["host_key"]
             s.add(Connection(**values))
             added += 1

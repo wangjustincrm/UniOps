@@ -19,6 +19,7 @@ from uniops_base.settings_registry import SettingRecordMixin
 from uniops_base.sftp import FakeSftp
 
 from demo_app.db import DemoBase
+from demo_app.files import REGISTER
 
 FAKE_HOST = "fake.sftp.invalid"  # .invalid: a name no DNS answers (RFC 2606)
 READ_FOLDER = "/out/partner"
@@ -40,12 +41,16 @@ class DemoSetting(SettingRecordMixin, Audited, DemoBase):
 
 
 def sample_files() -> dict[str, bytes]:
-    return {f"{READ_FOLDER}/orders-{n}.csv": f"order,qty\nA-{n},1\n".encode() for n in (1, 2, 3)}
+    """The partner's folder: two contact-notes files, a copy of the first (a duplicate) and one that is not ours."""
+    first = b"contact,note\n1,Called back\n2,Sent the price list\n"
+    return {f"{READ_FOLDER}/notes-1.csv": first, f"{READ_FOLDER}/notes-2.csv": b"contact,note\n3,Asked for a visit\n",
+            f"{READ_FOLDER}/notes-copy.csv": first, f"{READ_FOLDER}/readme.txt": b"The partner's folder.\n"}
 
 
 # The only gateway the demo has: in memory, reset on every restart
 GATEWAY = FakeSftp(sample_files())
-SFTP = sftp_kind(gateway=GATEWAY, environ=os.environ, prefix="DEMO")
+# Its runs read the folder into the file register (demo_app/files.py)
+SFTP = sftp_kind(gateway=GATEWAY, environ=os.environ, prefix="DEMO", run=REGISTER.intake)
 MODULE = connections_module(connection_model=Connection, run_model=JobRun, settings_model=DemoSetting, kinds=(SFTP,),
                             prefix="DEMO", environ=os.environ, latch_role="connections_manager",
                             loop_seconds=None if os.environ.get("DEMO_CONNECTIONS_LOOP") == "0" else 30.0)

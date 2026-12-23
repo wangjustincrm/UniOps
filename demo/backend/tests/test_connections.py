@@ -59,7 +59,8 @@ async def test_the_three_seeded_connections_answer_their_tests(http):
                              c["Old partner (key changed)"])
     assert partner["secret_present"] is True and carrier["secret_present"] is False
     t = await run_test(http, partner["id"])
-    assert t["ok"] and t["steps"][-1]["text"] == "3 files"
+    folders = {x["label"]: x["text"] for x in t["steps"] if x["key"] == "folder"}
+    assert t["ok"] and folders == {"Folder /out/partner": "4 files", "Folder /out/partner/archive": "0 files"}
     t = await run_test(http, carrier["id"])
     assert states(t) == [("secret", "failed")] and "DEMO_SECRET_CONN_CARRIER is not set" in t["steps"][0]["text"]
     dc.GATEWAY.calls.clear()
@@ -119,12 +120,13 @@ async def test_the_due_one_runs_and_its_last_run_reads_in_words(http, demo):
     runs = await demo.connections.tick()  # the seed turned automatic runs on; only the partner is not paused
     assert [r.status for r in runs] == ["SUCCEEDED"]
     partner = (await by_name(http))["Partner SFTP (fake)"]
-    assert (partner["last_run_status"], partner["last_run_summary"]) == ("SUCCEEDED", "3 files waiting")
+    assert (partner["last_run_status"], partner["last_run_summary"]) == (
+        "SUCCEEDED", "4 listed: 2 stored, 1 duplicate, 1 not ours")  # read into the file register (test_files.py)
     assert partner["schedule_text"] == "every 5 min"
     r = await http.get(f"/connections/{partner['id']}/runs", headers=as_("ava"))
     assert [x["trigger"] for x in r.json()] == ["SCHEDULE"]
     assert await demo.connections.tick() == []  # not due again yet
-    assert [n for n, _ in dc.GATEWAY.calls] == ["list"]  # reads only
+    assert {n for n, _ in dc.GATEWAY.calls} == {"list", "get"}  # reads only: each move after read refused
 
 
 async def test_the_seed_adds_each_once_and_leaves_a_changed_one(http, demo):

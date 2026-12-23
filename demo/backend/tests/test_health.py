@@ -1,6 +1,6 @@
 """Health on the demo (phase 2 gap 11): the administrator reads it; the Auditor and a reader are refused; this app has
-no outbox and no scheduled jobs, and the page says so without counting them; the seed gives the key once and never
-again to a role it was taken from on the screens."""
+no outbox, and the page says so without counting it; its scheduled jobs, connections and files are counted; the seed
+gives the key once and never again to a role it was taken from on the screens."""
 import os
 
 import sqlalchemy as sa
@@ -33,8 +33,10 @@ async def test_the_administrator_reads_health_and_the_auditor_and_a_reader_do_no
     assert body["app"] == "demo"
     assert check(body, "outbox") == {"key": "outbox", "label": "Outgoing sends", "result": "NOT_APPLICABLE",
                                      "detail": "This app has no outbox", "count": None}
-    assert check(body, "jobs")["result"] == "NOT_APPLICABLE" and check(body, "jobs")["detail"] == \
-        "This app has no scheduled jobs"
+    # the scheduled jobs, the connections and the files are counted (gap 11): nothing has run yet on a fresh seed
+    assert check(body, "jobs")["result"] == "PASSED" and "no successful run yet" in check(body, "jobs")["detail"]
+    assert check(body, "connections")["result"] == "PASSED" and check(body, "files")["result"] == "PASSED"
+    assert body["last_runs"] == []
     assert check(body, "pdf")["result"] == "PASSED"  # scripts/test.sh gives the font
     assert {"DEMO_SIGN_IN"} <= {s["name"] for s in body["switches"]}
     assert all(s["value"] in ("on", "off", "set", "not set") for s in body["switches"] + body["features"])
