@@ -392,6 +392,18 @@ async def test_each_key_does_what_it_says_and_no_more(app, http):
     assert "content" not in body
 
 
+async def test_the_run_log_names_its_file_as_a_ref_readable_only_with_the_files_key(app, http):
+    """End of v1 item 3: /run-log/meta declares file_id a ref to the register's file type, and says per reader
+    whether it may read it: the clerk (files.read) may, the operator (runs.read only) may not."""
+    metas = {login: (await http.get(f"{P}/run-log/meta", headers=who(login))).json() for login in ("cal", "opi")}
+    for m in metas.values():
+        field = next(x for x in m["fields"] if x["name"] == "file_id")
+        assert field["ref"] == {"type": "ft.file", "key": "file_id"}
+        assert next(x for x in m["fields"] if x["name"] == "run_id").get("ref") is None  # a run is no record type
+    assert metas["cal"]["refs"] == {"ft.file": {"readable": True}}    # admit
+    assert metas["opi"]["refs"] == {"ft.file": {"readable": False}}   # deny: the text only
+
+
 async def test_the_original_needs_its_key_and_each_download_is_recorded(app, http):
     use_store(SqlAuditingStore(app.session_factory, AlLog, AlAction))
     await run_pass(app)

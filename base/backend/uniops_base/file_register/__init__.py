@@ -56,7 +56,7 @@ def _repos(register: FileRegister, run_model: type) -> tuple[type, type, type]:
     k = (register.file_model, run_model)
     if k not in _REPOS:
         _REPOS[k] = (file_repository(register.file_model, register.link_model), run_repository(run_model),
-                     log_repository(register.log_model))
+                     log_repository(register.log_model, register.file_model))
     return _REPOS[k]
 
 

@@ -135,7 +135,7 @@ export { addDays, daysUntil, dueGroup, dueText, DUE_GROUPS, type DueGroup } from
 export { AutomaticRunsSwitch, ConnectionRunsTable, ConnectionsPage, ConnectionTestPanel, RUN_STATUS, secretNameHelp, type ConnectionsPageProps } from './connections/ConnectionsPage'
 export { CONNECTIONS_MANAGE, CONNECTIONS_READ, CONNECTIONS_RUN, createConnectionsClient, type Connection, type ConnectionRun, type ConnectionsClient, type ConnectionTest, type ConnectionWrite, type RunStatus, type SeenHostKey, type TestStep } from './connections/client'
 export { FILE_ACTIONS, FILE_STATUS, FileLinks, FilesPage, RunLogPage, RunLogTable, RunsPage, runWords, type FilesPageProps } from './files/FilesPage'
-export { createFilesClient, FILES_CONTENT_READ, FILES_READ, FILES_RETRY, RUNS_READ, type FileDirection, type FileLinkRef, type FileOrigin, type FileRecord, type FilesClient, type FileStatus, type JobRun, type RunLogLevel, type RunLogLine } from './files/client'
+export { createFilesClient, FILES_CONTENT_READ, FILES_READ, FILES_RETRY, RUNS_READ, RUN_RECORD_TYPE, type FileDirection, type FileLinkRef, type FileOrigin, type FileRecord, type FilesClient, type FileStatus, type JobRun, type RunLogLevel, type RunLogLine } from './files/client'
 export { createNotificationClient, type NotificationClient, type NotificationEventOption, type NotificationOptions, type NotificationOutcome, type NotificationRecipient, type NotificationRow, type NotificationRule, type NotificationRuleChange, type NotificationRuleForm, type NotificationTry, type NotificationTryStep } from './criteria/notify/client'
 export type { ActionNode, CheckNode, StepNode, StepTree } from './criteria/flow/stepModel'
 export { emailStep, whoOf, type EmailWho } from './criteria/notify/emailStep'

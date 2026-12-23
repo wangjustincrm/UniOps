@@ -488,8 +488,8 @@ class ReadOnlyService(Service, Generic[T, R]):
     async def ref_access(self) -> dict[str, dict[str, bool]]:
         """Per record type this list's fields name: whether this person may read it (the type's `read`), so a
         link is offered only to whom it would open for — the others see the text."""
-        types = sorted({r.type for r in self.repo_cls.refs.values()} | set(self.repo_cls.detail_refs))
-        return {t: {"readable": await may(self.uow, read_permission_of(t))} for t in types}
+        where = {t: None for t in self.repo_cls.detail_refs} | {r.type: r.registry for r in self.repo_cls.refs.values()}
+        return {t: {"readable": await may(self.uow, read_permission_of(t, where[t]))} for t in sorted(where)}
 
     async def capabilities(self) -> dict[str, Any]:
         """What this list offers, and whether this person may use it (the operation itself still checks)."""

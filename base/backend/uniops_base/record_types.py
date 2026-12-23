@@ -26,6 +26,9 @@ class Ref:
     (default: the field itself — e.g. `item_code`; an order is named by `order_ref` but keyed by `order_id`)."""
     type: str
     key: str | None = None
+    # Where the type is registered when not in the app's RECORD_TYPES (a module's or a test's own Registry): its read
+    # key is looked up there. Never sent.
+    registry: Any = None
 
     def as_dict(self, field: str) -> dict[str, str]:
         return {"type": self.type, "key": self.key or field}
@@ -50,9 +53,9 @@ def record_types() -> Mapping[str, Any]:
     return dict(_LISTS)
 
 
-def read_permission_of(name: str) -> str:
-    """The record type's read permission (records.py)."""
+def read_permission_of(name: str, registry: Any = None) -> str:
+    """The record type's read permission (records.py), in `registry` when given (else the app's RECORD_TYPES)."""
     try:
-        return RECORD_TYPES.get(name).read
+        return (registry if registry is not None else RECORD_TYPES).get(name).read
     except LookupError:
         raise KeyError(f"{name!r} is not a record type") from None

@@ -1,5 +1,5 @@
 import { useQuery, MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { AllTasksPage, AppShell, ConnectionsPage, createConnectionsClient, createFilesClient, FilesPage, RunLogPage, RunsPage, AskHost, AUDIT_HELP, AuditLogPage, createTasksClient, MY_TASK_COUNT_KEY, MyTasksPage, TASK_HELP, changePasswordAction, Cluster, Collapsible, HelpProvider, PLATFORM_HELP, createAuditLogClient, createHealthClient, createViewsClient, HealthPage, RecordNavContext, useCan, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, SignInProviderPage, Text, ToastProvider, UsersPage, ViewsProvider, businessErrorOf, refetchOnWindowFocus, retryUnlessSignedOut, sessionAccess, signInFailedAccess, signOut, useSessionState, whyNotFromMe, type RecordKey, type RecordNav, type ShellAccess, type ShellPage } from '@uniops/base-ui'
+import { AllTasksPage, AppShell, ConnectionsPage, createConnectionsClient, createFilesClient, FilesPage, RunLogPage, RunsPage, RUN_RECORD_TYPE, AskHost, AUDIT_HELP, AuditLogPage, createTasksClient, MY_TASK_COUNT_KEY, MyTasksPage, TASK_HELP, changePasswordAction, Cluster, Collapsible, HelpProvider, PLATFORM_HELP, createAuditLogClient, createHealthClient, createViewsClient, HealthPage, RecordNavContext, useCan, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, SignInProviderPage, Text, ToastProvider, UsersPage, ViewsProvider, businessErrorOf, refetchOnWindowFocus, retryUnlessSignedOut, sessionAccess, signInFailedAccess, signOut, useSessionState, whyNotFromMe, type RecordKey, type RecordNav, type ShellAccess, type ShellPage } from '@uniops/base-ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BrowserRouter, useNavigate } from 'react-router-dom'
 import { api, identity, identityPolls, session, taskPolls, type Me } from './api'
@@ -42,7 +42,8 @@ const connections = createConnectionsClient(api)
 const files = createFilesClient(api)
 
 // The record types with a page here (its record route): a change of one links to it; any other is named only.
-const RECORD_PAGES: Record<string, string> = { 'contacts.contact': '/contacts', 'connections.connection': '/connections', 'files.file': '/files' }
+// 'runs.run' (RUN_RECORD_TYPE) is web only: JobRun is no server record type; the Runs page checks the read itself.
+const RECORD_PAGES: Record<string, string> = { 'contacts.contact': '/contacts', 'connections.connection': '/connections', 'files.file': '/files', [RUN_RECORD_TYPE]: '/runs' }
 const recordHref = (r: RecordKey) => (RECORD_PAGES[r.type] ? `${RECORD_PAGES[r.type]}/${encodeURIComponent(String(r.key))}` : null)
 
 const AUDIT_HELP_LAYERS = [PLATFORM_HELP, AUDIT_HELP]
@@ -56,9 +57,14 @@ function useRecordNav(): RecordNav {
   }), [navigate])
 }
 
-/** Files, with a file's Log tab for whom may read the runs. */
+/** Files, with a file's Log tab for whom may read the runs; a linked record, a log line's run and file open on their pages. */
 function FilesScreen() {
-  return <FilesPage client={files} runsReadable={useCan('runs.read')} />
+  return <RecordNavContext.Provider value={useRecordNav()}><FilesPage client={files} runsReadable={useCan('runs.read')} /></RecordNavContext.Provider>
+}
+
+/** The Run log: a line's run and file open on their pages, for whom may read them. */
+function RunLogScreen() {
+  return <RecordNavContext.Provider value={useRecordNav()}><RunLogPage client={files} /></RecordNavContext.Provider>
 }
 
 /** My tasks or All tasks, with their help; the record a task is about opens on its page. */
@@ -120,8 +126,8 @@ const PAGES: ShellPage[] = [
   // The file register (gaps 7+11): files.read for Files (files.content.read for the original, files.retry for Read
   // again / Ignore), runs.read for Runs and the Run log: the files clerk's, Dan's and the administrator's
   { path: '/files', label: 'Files', icon: 'Files', permission: 'files.read', element: <ViewsProvider client={views}><FilesScreen /></ViewsProvider>, section: 'Administration', record: 'id' },
-  { path: '/runs', label: 'Runs', icon: 'History', permission: 'runs.read', element: <ViewsProvider client={views}><RunsPage client={files} /></ViewsProvider>, section: 'Administration' },
-  { path: '/run-log', label: 'Run log', icon: 'FileText', permission: 'runs.read', element: <ViewsProvider client={views}><RunLogPage client={files} /></ViewsProvider>, section: 'Administration' },
+  { path: '/runs', label: 'Runs', icon: 'History', permission: 'runs.read', element: <ViewsProvider client={views}><RunsPage client={files} /></ViewsProvider>, section: 'Administration', record: 'id' },
+  { path: '/run-log', label: 'Run log', icon: 'FileText', permission: 'runs.read', element: <ViewsProvider client={views}><RunLogScreen /></ViewsProvider>, section: 'Administration' },
   // Health (phase 2 gap 11): system.health.read, the administrator's (the seed); not the Auditor's. Read-only.
   { path: '/health', label: 'Health', icon: 'HeartPulse', permission: 'system.health.read', element: <HealthPage client={health} checkLinks={{ 'identity.unheld': { to: '/roles', label: 'Open Roles' } }} />, section: 'Administration' },
   // Every base-ui component live (in-memory data only): for those who build the system, so shown to administrators

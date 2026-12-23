@@ -21,6 +21,7 @@ from uniops_base.file_register.models import (
 )
 from uniops_base.permissions import PermissionDefinitionProvider
 from uniops_base.query import FilterRule, parse_bool
+from uniops_base.record_types import Ref
 from uniops_base.records import record_type_of
 from uniops_base.repository import Repository
 from uniops_base.resource import RecordFile, Resource
@@ -169,9 +170,14 @@ def run_repository(run_model: type, jobs: Sequence[tuple[str, str]] = ()) -> typ
     return RunRepository
 
 
-def log_repository(log_model: type) -> type:
+def log_repository(log_model: type, file_model: type | None = None) -> type:
+    # A line's file is a record of the register's own type: /meta says whether this reader may read it (its read key
+    # and data rules), and the list links it only then (end of v1, item 3). Its run is no server record type.
+    rt = record_type_of(file_model) if file_model is not None else None
+
     class LogRepository(Repository):
         model = log_model
+        refs = {"file_id": Ref(rt.key, registry=file_model.__record_registry__)} if rt is not None else {}
         search_fields = ("message",)
         list_fields = ("id", "at", "run_id", "level", "step", "connection_id", "file_id", "record_type", "record_key",
                        "message")
@@ -302,7 +308,7 @@ def build(register: FileRegister, *, run_model: type, link_types: Sequence[type]
         resource = Resource(path=runs_path, tags=("runs",), export=False, suggest=False)
 
     class RunLogService(ReadOnlyService):
-        repo_cls = log_repository(register.log_model)
+        repo_cls = log_repository(register.log_model, register.file_model)
         read_schema = LogRead
         read_permission = RUNS_READ
         resource = Resource(path=log_path, tags=("run log",), export=False, suggest=False)

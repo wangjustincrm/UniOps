@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import {
-  AskHost, FILE_ACTIONS, FileLinks, FilesPage, HealthPage, PermissionProvider, RecordNavContext, RunsPage, ViewsProvider,
+  AskHost, FILE_ACTIONS, FileLinks, FilesPage, HealthPage, PermissionProvider, RecordNavContext, RunLogPage, RunsPage, ViewsProvider,
   createFilesClient, type FileRecord, type HealthClient, type HealthRead, type JobRun, type RecordNav,
 } from './index'
 import type { ListMeta } from './resource/listMeta'
@@ -27,8 +27,8 @@ const meta: ListMeta = { version: 1, searchable: true, default_sort: ['-created_
 const views: ViewsClient = { list: async () => [], create: vi.fn(), update: vi.fn(), remove: vi.fn(), setDefault: vi.fn() }
 const nav: RecordNav = { href: (r) => `/contacts/${r.key}`, open: vi.fn(), isOpen: () => false, subscribe: () => () => {}, readable: () => true }
 
-function fakeHttp(rows: unknown[], audit: unknown[] = []) {
-  const get = vi.fn(async (url: string) => (url.includes('/meta') ? meta : url.includes('/audit') ? audit : { items: rows, total: rows.length }))
+function fakeHttp(rows: unknown[], audit: unknown[] = [], listMeta: ListMeta = meta) {
+  const get = vi.fn(async (url: string) => (url.includes('/meta') ? listMeta : url.includes('/audit') ? audit : { items: rows, total: rows.length }))
   const download = vi.fn(async () => {})
   const post = vi.fn(async () => ({ action: 'x', dry_run: false, results: [], counts: { done: 1, skipped: 0, failed: 0 } }))
   return { http: { get, post, put: post, download } as unknown as HttpClient, get, download, post }
@@ -95,6 +95,27 @@ describe('file register', () => {
     const line = await within(sheet).findByText('status')
     expect(line.parentElement!.textContent).toBe('status: Waiting → Read')
     expect(within(sheet).queryByText(/PROCESSED/)).toBeNull()
+  })
+
+  it("a log line's run and file are links where this reader may open them, their numbers otherwise", async () => {
+    const line = { id: 1, at: '2026-12-23T10:05:00Z', run_id: 49, level: 'INFO', step: 'read', message: 'read notes-1.csv',
+      connection_id: 1, file_id: 5, record_type: null, record_key: null }
+    const fileField = { name: 'file_id', label: 'File', type: 'number', enum_values: [], filterable: true, sortable: true, groupable: false,
+      operators: ['eq'], ref: { type: 'files.file', key: 'file_id' } } as ListMeta['fields'][number]
+    const logMeta = (readable: boolean): ListMeta => ({ ...meta, fields: [fileField], refs: { 'files.file': { readable } } })
+    // admit: runs.read and a readable file type
+    const { http } = fakeHttp([line], [], logMeta(true))
+    const { unmount } = show(<RunLogPage client={createFilesClient(http)} />, ['runs.read', 'files.read'])
+    expect(await screen.findByRole('link', { name: '#49' })).toHaveAttribute('href', '/contacts/49')  // the test nav's address
+    expect(screen.getByRole('link', { name: '#5' })).toHaveAttribute('href', '/contacts/5')
+    unmount()
+    // deny: no runs.read (a file's Log tab shown to someone without it), and /meta says the file type is not readable
+    const other = fakeHttp([line], [], logMeta(false))
+    show(<RunLogPage client={createFilesClient(other.http)} />, [])
+    expect(await screen.findByText('#49')).toBeInTheDocument()
+    expect(screen.getByText('#5')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '#49' })).toBeNull()
+    expect(screen.queryByRole('link', { name: '#5' })).toBeNull()
   })
 
   it('lists the runs with what happened in words', async () => {

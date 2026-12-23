@@ -5,6 +5,7 @@ import { RecordSheet } from '../patterns/RecordSheet'
 import { defineActions } from '../patterns/recordActions'
 import { useRecordActionItems } from '../patterns/recordActionItems'
 import { RefLink } from '../patterns/RefLink'
+import { useCan } from '../patterns/permissions'
 import { columnsOf } from '../primitives/columns'
 import type { ColumnDef } from '../primitives/DataTable'
 import { DetailList, type DetailItem } from '../primitives/DetailList'
@@ -15,7 +16,7 @@ import { Text } from '../primitives/Text'
 import type { Filter } from '../resource/querySpec'
 import { RUN_STATUS } from '../connections/ConnectionsPage'
 import {
-  FILES_CONTENT_READ, FILES_RETRY, type FileRecord, type FilesClient, type FileStatus, type JobRun, type RunLogLevel,
+  FILES_CONTENT_READ, FILES_RETRY, RUN_RECORD_TYPE, RUNS_READ, type FileRecord, type FilesClient, type FileStatus, type JobRun, type RunLogLevel,
   type RunLogLine,
 } from './client'
 
@@ -86,12 +87,18 @@ const fileColumns: ColumnDef<FileRecord, unknown>[] = [
   { accessorKey: 'error', header: 'Why', enableSorting: false, cell: ({ row }) => <Text wrap="clamp2">{row.original.error ?? '—'}</Text> },
 ]
 
+/** A log line's run: a link to it for whom may read the runs (where the app has a page for runs), else its number. */
+function RunRef({ id }: { id: number }) {
+  return <RefLink record={{ type: RUN_RECORD_TYPE, key: id }} readable={useCan(RUNS_READ)}>#{id}</RefLink>
+}
+
 const l = columnsOf<RunLogLine>()
 const logColumns: ColumnDef<RunLogLine, unknown>[] = [
   l.datetime('at', 'When'),
   { accessorKey: 'level', header: 'Level', meta: { card: 'badge' }, cell: ({ row }) => <StatusBadge status={row.original.level} map={LEVEL} /> },
   { accessorKey: 'message', header: 'What happened', enableSorting: false, cell: ({ row }) => <Text wrap="words">{row.original.message}</Text> },
-  { accessorKey: 'run_id', header: 'Run', cell: ({ row }) => (row.original.run_id == null ? '—' : `#${row.original.run_id}`) },
+  { accessorKey: 'run_id', header: 'Run', meta: { ref: false }, cell: ({ row }) => (row.original.run_id == null ? '—' : <RunRef id={row.original.run_id} />) },
+  // the file: a link by the list's /meta (`ref`, readable for this person), else this text
   { accessorKey: 'file_id', header: 'File', cell: ({ row }) => (row.original.file_id == null ? '—' : `#${row.original.file_id}`) },
 ]
 

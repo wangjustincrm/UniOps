@@ -105,3 +105,7 @@ export const FILES_READ = 'files.read'
 export const FILES_CONTENT_READ = 'files.content.read'
 export const FILES_RETRY = 'files.retry'
 export const RUNS_READ = 'runs.read'
+/** A run as the app's record pages name it (RecordNav: the app maps it to its Runs page's record route). Web only:
+ *  JobRun is no server record type (RunRecordMixin, no record_type), so no /meta `refs` answers for it; a run is
+ *  linked for whom holds runs.read, and the Runs page checks the read itself. */
+export const RUN_RECORD_TYPE = 'runs.run'
