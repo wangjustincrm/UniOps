@@ -1,8 +1,8 @@
 import { createResourceClient, type AuditLogDetailShape, type ListResource, type Page, type QuerySpec } from '@/platform-ui'
 import { api } from '@/lib/api'
 
-// Operations → Audit log (sales36, ≈ ABP Pro): sales.config for now (the user, 2026-11-23).
-export const AUDIT = 'sales.config'
+// Operations → Audit log (sales36, ≈ ABP Pro): the operations key, as its page and the server (user 2026-12-23).
+export { OPERATIONS_READ as AUDIT } from '@/hooks/usePermissions'
 
 export interface AuditLogRow {
   /** A number for the list's row key (from the UUID); `uuid` is the log's real id. */

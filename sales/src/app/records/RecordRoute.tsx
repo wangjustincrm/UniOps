@@ -1,9 +1,11 @@
 import { useMemo, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { TabBackLink, useBackTab, useTabTitle } from '@uniops/shell'
-import { RecordContainerContext, type RecordContainer } from '@/platform-ui'
+import { RecordContainerContext, useCan, type RecordContainer } from '@/platform-ui'
 import { backOf } from './backLinks'
 import { useModuleRoutes } from './moduleRoutesContext'
+
+const HOME = { path: '/home', title: 'Home' }
 
 /** A record's own tab (/orders/:id, /items/:code, /lots/:lot): its record view as a page, with "← Back to …" —
  *  to the tab that opened it, else its list — which closes this tab and goes there (the shell's TabBackLink /
@@ -11,7 +13,11 @@ import { useModuleRoutes } from './moduleRoutesContext'
 export function RecordRoute({ list, title, children }: { list: { path: string; title: string }; title?: string; children: (close: () => void) => ReactNode }) {
   const routes = useModuleRoutes()
   const { pathname } = useLocation()
-  const back = backOf(pathname) ?? list
+  // Its list only for whom may open it (app/routes `perm`): an Item opened from a link by a Viewer goes back Home, not
+  // to "no access" (user 2026-12-23: Items is an operations page).
+  const listPerm = (routes.find((r) => r.path === list.path) as { perm?: string } | undefined)?.perm
+  const mayList = useCan(listPerm ?? '') || !listPerm
+  const back = backOf(pathname) ?? (mayList ? list : HOME)
   const goBack = useBackTab(routes)
   useTabTitle(routes, title)
   const container = useMemo<RecordContainer>(() => ({
