@@ -98,6 +98,23 @@ describe('rules-guard', () => {
     expect(rules('<PageTitle className="mt-2">PRs</PageTitle>')).toEqual([])
   })
 
+  it('UI-DATE-004: dates through the Shell date helpers, time fields are TimeInput (ISS-0448)', async () => {
+    const guard = await load()
+    const hits = (src: string) => (guard.dateHits(guard.strip(src)) as (Hit & { fn: string })[]).map((h) => h.fn)
+    expect(hits("d.toLocaleDateString('en-CA', { weekday: 'long' })")).toEqual(['toLocaleDateString'])
+    expect(hits("d.toLocaleTimeString()")).toEqual(['toLocaleTimeString'])
+    expect(hits("new Intl.DateTimeFormat('en-CA', { hour: 'numeric' })")).toEqual(['Intl.DateTimeFormat'])
+    expect(hits("now.toLocaleString('en-CA', { month: 'long', year: 'numeric' })")).toEqual(['toLocaleString'])
+    expect(hits("n.toLocaleString('en-US', { maximumFractionDigits: 2 })")).toEqual([])
+    expect(hits("const t = new Date().toISOString().slice(0, 10)")).toEqual(['toISOString'])
+    expect(hits("const at = new Date().toISOString()")).toEqual([])
+    expect(hits('<Input type="time" value={v} />')).toEqual(['type=time'])
+    expect(hits('<TimeInput value={v} onChange={setV} />')).toEqual([])
+    expect(hits('export function timeAgo(iso: string) {}\nconst daysSince = (x) => 0')).toEqual(['timeAgo', 'daysSince'])
+    // a comment that names the old way is fine
+    expect(hits('// not `new Date().toISOString().slice(0, 10)`')).toEqual([])
+  })
+
   it('NUM-001: a next-number function must call uniops_numbering.next_number', async () => {
     const guard = await load()
     const rules = (src: string, file = 'svc-api/app/crud/doc.py') => (guard.backendHits(src, file) as Hit[]).map((h) => h.rule)

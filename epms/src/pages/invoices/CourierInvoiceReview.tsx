@@ -2,14 +2,14 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { Plus, Trash2, AlertTriangle, CheckCircle2, ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { cn, formatAmount, formatBytes, todayISO } from '@/lib/utils'
+import { addDaysISO, cn, formatAmount, formatBytes, todayISO } from '@/lib/utils'
 import { invoiceDateWarnings } from '@/lib/invoiceDateCheck'
 import { useCreateFreightInvoice, useUploadFreightAttachment } from '@/hooks/useFreight'
 import {
   freightService, readFreightInvoice,
   type ChargeType, type FreightCarrier, type FreightOcrResult,
 } from '@/services/freight'
-import { CHARGE_TYPE_LABEL, addDaysISO, cents, isDateOnly, num } from '@/pages/freight/freightUi'
+import { CHARGE_TYPE_LABEL, cents, isDateOnly, num } from '@/pages/freight/freightUi'
 import { IconButton, useNoticeDialog, Spinner, errorText } from '@uniops/shell'
 
 import { Modal, Select, TBody, TFoot, THead, Table, Td, Textarea, Th, Tr, Card } from '@uniops/shell'

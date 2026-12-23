@@ -7,7 +7,7 @@ import { PURPOSES, mayMoveConfirmed, zoneOptions } from '@/lib/visitOptions'
 import { plantWallClockToISO } from '@/lib/plantTime'
 import { formatTime } from '@/lib/utils'
 
-import { Input, Select, Textarea, Button, Modal } from '@uniops/shell'
+import { Input, Select, Textarea, Button, Modal, TimeInput } from '@uniops/shell'
 /** "HH:MM" of an ISO instant on the plant's clock (company time zone). */
 function localTime(iso: string | null): string {
   if (!iso) return ''
@@ -91,10 +91,10 @@ export function EditVisitModal({ visit, onClose }: { visit: Visit; onClose: () =
             <Input type="date" value={visitDate} onChange={(e) => setVisitDate(e.target.value)} className="mt-1" />
           </label>
           <label className="text-xs font-medium text-fg-secondary">Planned arrival
-            <Input type="time" value={arrival} onChange={(e) => setArrival(e.target.value)} className="mt-1" />
+            <TimeInput value={arrival} onChange={setArrival} className="mt-1" />
           </label>
           <label className="text-xs font-medium text-fg-secondary">Planned departure
-            <Input type="time" value={departure} onChange={(e) => setDeparture(e.target.value)} className="mt-1" />
+            <TimeInput value={departure} onChange={setDeparture} className="mt-1" />
           </label>
         </div>
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">

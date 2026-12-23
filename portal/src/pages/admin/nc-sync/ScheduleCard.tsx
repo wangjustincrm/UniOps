@@ -35,16 +35,8 @@ const CLIENTS = { epms: epmsApi, finance: financeApi, mdm: mdmApi }
 const DEFAULT_MAX_MINUTES = 1440
 
 // Same convention as NcPurchaseSyncSection's `localTime` — the Purchase tab renders
-// this component right next to that one, both showing the same `next_due_at`, and a
-// bare `toLocaleString()` there used to disagree with a properly-converted instant
-// right beside it (see the project's UTC-4 off-by-one-day history). One format for
-// every instant on this screen.
-function formatWhen(iso: string | null): string {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '—'
-  return formatDateTime(d)
-}
+// this component right next to that one, both showing the same `next_due_at`:
+// the Shell formatDateTime, one format for every instant on this screen.
 
 /** 分钟数 → 便于阅读的 {amount, unit}。整小时用 Hours,否则用 Minutes。 */
 function splitInterval(minutes: number): { amount: string; unit: 'minutes' | 'hours' } {
@@ -165,7 +157,7 @@ export function ScheduleCard({ endpoint, title, maxMinutes = DEFAULT_MAX_MINUTES
       </div>
 
       <div className="mt-3 border-t border-line-subtle pt-3 text-xs text-fg-muted">
-        Next run: {enabled ? formatWhen(data?.next_due_at ?? null) : 'Disabled'}
+        Next run: {enabled ? formatDateTime(data?.next_due_at ?? null) : 'Disabled'}
       </div>
 
       <p className="mt-2 text-2xs text-fg-muted">

@@ -1,6 +1,7 @@
 export { Button, IconButton, buttonVariants, type ButtonProps, type IconButtonProps } from './button'
 export { Card, cardClass, CardHeader, CardContent, CardFooter, CardTitle, CardDescription } from './card'
 export { Input, controlClass, type InputProps } from './input'
+export { TimeInput, normalizeTime, type TimeInputProps } from './time-input'
 export { Textarea, Select, SelectLookProvider, type SelectLook, SearchInput, Checkbox, Radio, Switch, FileInput, PickerTrigger, type PickerTriggerProps, type TextareaProps, type SelectProps, type SearchInputProps, type SwitchProps } from './controls'
 export { Label } from './label'
 export { Skeleton, SkeletonRow } from './skeleton'

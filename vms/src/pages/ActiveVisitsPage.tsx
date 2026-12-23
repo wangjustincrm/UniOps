@@ -4,7 +4,7 @@ import { UserCheck, Users } from 'lucide-react'
 import { PageTitle, SortTh, useSortableRows, TBody, THead, Table, Td, Tr, Button, Badge, Card, ClampText, TableScroll, useConfirmDialog } from '@uniops/shell'
 import { useActiveVisits, useAreaRules, useBatchCheckOut } from '@/services/api'
 import { AccessAreaBadge, OverdueBadge, accessAreaLabel, isVisitOverdue } from '@/components/StatusBadge'
-import { formatDateTime, timeAgo } from '@/lib/utils'
+import { elapsedMs, formatDateTime, formatDuration } from '@/lib/utils'
 
 function getRole(): string | null {
   try {
@@ -135,7 +135,10 @@ export default function ActiveVisitsPage() {
                   {formatDateTime(v.actual_arrival)}
                 </Td>
                 <Td className="text-fg-secondary whitespace-nowrap">
-                  {timeAgo(v.actual_arrival)}
+                  {/* How long the visitor has been on site (VMS-CO-012), not
+                      when they came in: "3 h 20 min", "2 d 4 h" (ISS-0448).
+                      Re-drawn every minute by the tick above (ISS-0406). */}
+                  {formatDuration(elapsedMs(v.actual_arrival))}
                 </Td>
               </Tr>
             ))}

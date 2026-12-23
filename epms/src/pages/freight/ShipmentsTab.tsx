@@ -5,7 +5,7 @@ import { Plus, Search, Package, ScanLine, Paperclip } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Pagination } from '@/components/ui/Pagination'
-import { cn, formatDate } from '@/lib/utils'
+import { cn, formatDate, plantDaysSince } from '@/lib/utils'
 import { ATTACHMENT_RULE, uploadProblem } from '@/lib/uploadLimits'
 import { useDepartments } from '@/hooks/useDepartments'
 import { useCostCenters } from '@/hooks/useCostCenters'
@@ -16,7 +16,7 @@ import {
   freightService, readWaybill, shipmentAttachmentService,
   type DefaultCostCenter, type Direction, type FreightShipment, type ShipmentStatus,
 } from '@/services/freight'
-import { CostCenterSelect, ProjectBadge, ShipmentStatusBadge, daysSince } from './freightUi'
+import { CostCenterSelect, ProjectBadge, ShipmentStatusBadge } from './freightUi'
 import { RowAction, Checkbox, Chip, FileInput, Modal, Radio, Select, SortTh, TBody, THead, Table, Td, Textarea, Th, Tr, sortParams, useSort, Card, ClampText, TableActions, LoadingState, errorText } from '@uniops/shell'
 import { ShipmentAttachmentsPanel, StagedShipmentAttachments } from './ShipmentAttachments'
 import { ShipmentInvoiceLinks } from './ShipmentInvoiceLinks'
@@ -132,7 +132,7 @@ export function ShipmentsTab({ canManage }: { canManage: boolean }) {
               </THead>
               <TBody>
                 {rows.map((s) => {
-                  const age = daysSince(s.created_at)
+                  const age = plantDaysSince(s.created_at) ?? 0   // plant calendar days (ISS-0448)
                   const stale = s.status === 'pending' && age > AGEING_DAYS
                   return (
                     <Tr key={s.id} className={cn('border-b border-line-subtle', stale ? 'bg-danger-50/60' : 'bg-surface')}>

@@ -140,24 +140,10 @@ export function CostCenterSelect({
 
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/
 
-/** "2026-10-19" + 30 → "2026-11-18", computed on the calendar, not in UTC. */
-export function addDaysISO(dateOnly: string, days: number): string {
-  const m = DATE_ONLY.exec(dateOnly)
-  if (!m) return ''
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + days)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
+// Adding days to a date is the Shell addDaysISO (calendar arithmetic).
 
 export function isDateOnly(v: string | null | undefined): v is string {
   return !!v && DATE_ONLY.test(v)
-}
-
-/** Whole days since a real timestamp (created_at is a datetime, not a date). */
-export function daysSince(timestamp: string): number {
-  const t = new Date(timestamp).getTime()
-  if (isNaN(t)) return 0
-  return Math.floor((Date.now() - t) / 86_400_000)
 }
 
 /** Money as a number, tolerant of the Decimal-as-string wire format. */

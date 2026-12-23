@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
 import { epmsApi, oaApi, EPMS_URL, OA_URL, VMS_URL, FINANCE_URL, BOOKING_URL, INVENTORY_URL, encodeSession } from '@/lib/api'
-import { cn, timeAgo } from '@/lib/utils'
+import { cn, formatAgo } from '@/lib/utils'
 import { groupTasks } from '@/lib/groupTasks'
 import { usePortalSidebarCollapsed } from '@/lib/sidebarCollapsed'
 import { MODULE, type ModuleKey } from '@/lib/modules'
@@ -416,7 +416,7 @@ function TaskRow({ task }: { task: UnifiedTask }) {
           <span className={cn('text-2xs font-semibold', style.badge)}>
             {style.label}
           </span>
-          <span className="text-2xs text-fg-muted">{timeAgo(task.createdAt)}</span>
+          <span className="text-2xs text-fg-muted">{formatAgo(task.createdAt)}</span>
           {task.urgent && (
             <Badge variant="danger" size="sm">Urgent</Badge>
           )}
@@ -557,7 +557,7 @@ function RecentActivity({ tasks }: { tasks: UnifiedTask[] }) {
                 </p>
                 <p className="text-2xs text-fg-muted font-mono">{t.docNumber}</p>
               </div>
-              <span className="shrink-0 text-2xs text-fg-muted">{timeAgo(t.createdAt)}</span>
+              <span className="shrink-0 text-2xs text-fg-muted">{formatAgo(t.createdAt)}</span>
             </a>
           ))}
         </div>

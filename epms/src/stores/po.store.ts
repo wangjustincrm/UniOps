@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { ProcurementType, PrLineItem, Currency } from '@/types'
+import { todayISO } from '@/lib/utils'   // the plant's date, not UTC (ISS-0448)
 
 export type PoStatus =
   | 'draft'
@@ -213,7 +214,7 @@ export const usePoStore = create<PoState>()((set, get) => ({
       ...data,
       id: crypto.randomUUID(),
       number: nextPoNumber(data.vendorPoid),
-      createdAt: new Date().toISOString().slice(0, 10),
+      createdAt: todayISO(),
     }
     set((s) => ({ pos: [newPo, ...s.pos] }))
     return newPo

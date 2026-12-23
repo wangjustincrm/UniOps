@@ -42,6 +42,9 @@ export {
   DEFAULT_TIME_ZONE, setDisplayTimeZone, displayTimeZone, loadDisplayTimeZone,
   zonedParts, toLocalDate, formatDate, formatDateTime, formatTime, timeZoneAbbrev,
   isoDateInZone, todayISO, currentMonthISO, wallClockToISO,
+  // ISS-0448: moments, lengths of time, "… ago" and plant calendar day counts.
+  formatWhen, formatTimeRange, formatDuration, elapsedMs, formatAgo, formatWeekday,
+  plantDaysBetween, plantDaysSince, addDaysISO,
 } from './lib/date'
 
 // Role display names (PORTAL.md §4.2), the same in every module's header.

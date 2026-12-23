@@ -2,7 +2,7 @@ import { useEffect, useId, useState, useRef } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Building2, ShieldCheck, CreditCard, Bell, Plus, Pencil, Trash2, X, Check, Eye, EyeOff, Download, Upload, FileText, Workflow, ChevronDown, ChevronUp, Database, Ruler, Mail, DatabaseZap, Warehouse } from 'lucide-react'
-import { RowAction, PageTitle, PageDescription, ActionMessage, Button, IconButton, Checkbox, ChoiceCard, FileInput, FormField, Input, Modal as ShellModal, Pagination, SearchInput, Segmented, Select, Sidebar, SortTh, Spinner, Switch, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, type Sort, useSort, useSortableRows, Badge, Card, cardClass, THEMES, setSystemTheme, roleLabel, ClampText, TableActions, TableScroll, errorText, humanizeCode } from '@uniops/shell'
+import { RowAction, PageTitle, PageDescription, ActionMessage, Button, IconButton, Checkbox, ChoiceCard, FileInput, FormField, Input, TimeInput, Modal as ShellModal, Pagination, SearchInput, Segmented, Select, Sidebar, SortTh, Spinner, Switch, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, type Sort, useSort, useSortableRows, Badge, Card, cardClass, THEMES, setSystemTheme, roleLabel, ClampText, TableActions, TableScroll, errorText, humanizeCode } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { useRolePermissions } from '@/hooks/useRolePermissions'
 import { adminPageLinks } from '@/components/layout/navConfig'
@@ -1194,7 +1194,7 @@ function NotificationSettings() {
       </div>
 
       <FormField label="Daily Digest Time" hint="Plant time (Company Settings → Time Zone). When the once-a-day task digest goes out — see Task Notifications below for which tasks it covers. Changes take effect within 15 minutes — no restart needed.">
-        <Input type="time" value={followupVal} onChange={(e) => setFollowup(e.target.value)} />
+        <TimeInput value={followupVal} onChange={setFollowup} />
       </FormField>
 
       <FormField label="Service Completion Reminder" hint="When on, service and project POs whose expected completion date has passed raise a task asking the PR requester to create a GR. Runs at the digest time above. Off by default.">

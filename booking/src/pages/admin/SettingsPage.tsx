@@ -15,7 +15,7 @@ import { AlertCircle, Eye, EyeOff } from 'lucide-react'
 import { useAdminConfig, useAdminUpdateConfig } from '@/services/api'
 import type { BookingRules, SmtpSettings } from '@/lib/types'
 
-import { PageTitle, ActionMessage, Checkbox, FormField, Input, LoadingState, Select, Button, IconButton, Card } from '@uniops/shell'
+import { PageTitle, ActionMessage, Checkbox, FormField, Input, LoadingState, Select, Button, IconButton, Card, TimeInput } from '@uniops/shell'
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 // ── Rules card ────────────────────────────────────────────────────────────────
@@ -152,17 +152,15 @@ function RulesCard({ rules: initialRules, onSave, saving }: RulesCardProps) {
             />
           </FormField>
           <FormField label="Default Open Start" error={fieldErrors.default_open_start}>
-            <Input
-              type="time"
+            <TimeInput
               value={form.default_open_start ?? ''}
-              onChange={(e) => setStr('default_open_start', e.target.value)}
+              onChange={(v) => setStr('default_open_start', v)}
             />
           </FormField>
           <FormField label="Default Open End" error={fieldErrors.default_open_end}>
-            <Input
-              type="time"
+            <TimeInput
               value={form.default_open_end ?? ''}
-              onChange={(e) => setStr('default_open_end', e.target.value)}
+              onChange={(v) => setStr('default_open_end', v)}
             />
           </FormField>
         </div>

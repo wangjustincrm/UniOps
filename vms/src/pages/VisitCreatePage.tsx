@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { PageTitle, PageDescription, useReplaceTab, FormField, Input, Section, Select, Textarea, Button, Card, cardClass } from '@uniops/shell'
+import { PageTitle, PageDescription, useReplaceTab, FormField, Input, Section, Select, Textarea, Button, Card, cardClass, TimeInput } from '@uniops/shell'
 import { vmsRoutes } from '@/app/routes'
 import { AlertCircle } from 'lucide-react'
 import { VisitorSearch } from '@/components/VisitorSearch'
@@ -241,10 +241,10 @@ export default function VisitCreatePage() {
               <Input type="date" value={visitDate} onChange={(e) => setVisitDate(e.target.value)} />
             </FormField>
             <FormField label="Planned arrival">
-              <Input type="time" value={arrivalTime} onChange={(e) => setArrivalTime(e.target.value)} />
+              <TimeInput value={arrivalTime} onChange={setArrivalTime} />
             </FormField>
             <FormField label="Planned departure">
-              <Input type="time" value={departureTime} onChange={(e) => setDepartureTime(e.target.value)} />
+              <TimeInput value={departureTime} onChange={setDepartureTime} />
             </FormField>
           </div>
         </Section>

@@ -9,8 +9,8 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, BookOpen, Coins, Package, Search, X } from 'lucide-react'
 import { PageTitle, PageDescription, Badge, IconButton, Input, Select, Tabs } from '@uniops/shell'
-import { displayTimeZone, formatDate } from '@/lib/utils'
-import { formatDateTimeToronto, relativeAge, todayToronto } from '@/lib/time'
+import { displayTimeZone, formatAgo, formatDate } from '@/lib/utils'
+import { formatDateTimeToronto, todayToronto } from '@/lib/time'
 import { MATERIAL_CLASSES, WAREHOUSE_CLASSES, ncApi, type NcMeta } from './ncApi'
 import { ErrorBox } from './NcUi'
 import { useUrlParams, useUrlSearch } from '@/hooks/useUrlFilters'
@@ -58,7 +58,7 @@ function MetaStrip({ date }: { date: string }) {
   if (q.isLoading) return <p className="text-xs text-fg-muted">Loading NC status…</p>
   if (q.isError) return <ErrorBox error={q.error} fallback="Could not load NC status." />
   const m = q.data!
-  const age = relativeAge(m.sync.last_success_at)
+  const age = m.sync.last_success_at ? formatAgo(m.sync.last_success_at) : null
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-fg-muted">

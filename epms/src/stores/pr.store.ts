@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { DocumentStatus, ProcurementType, PrLineItem, Currency } from '@/types'
+import { todayISO } from '@/lib/utils'   // the plant's date, not UTC (ISS-0448)
 
 export interface PrRecord {
   id: string
@@ -176,7 +177,7 @@ export const usePrStore = create<PrState>()((set, get) => ({
       id: crypto.randomUUID(),
       number: nextPrNumber(),
       status: 'submitted',
-      submittedAt: new Date().toISOString().slice(0, 10),
+      submittedAt: todayISO(),
     }
     set((s) => ({ prs: [newPr, ...s.prs] }))
     return newPr

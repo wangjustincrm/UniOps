@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Pagination } from '@/components/ui/Pagination'
 import { AiBadge } from '@/components/ui/AiBadge'
-import { cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
+import { addDaysISO, cn, formatAmount, formatDate, todayISO } from '@/lib/utils'
 import { invoiceDateWarnings } from '@/lib/invoiceDateCheck'
 import { invoiceStatusCfg } from '@/lib/invoiceStatus'
 import { exceptionVariance, mayResolveException } from '@/lib/invoiceExceptions'
@@ -326,17 +326,13 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
       if (fields.invoiceDate) { setInvoiceDate(fields.invoiceDate); filled.add('invoiceDate') }
 
       // Due date: explicit date takes priority; otherwise compute from NET XX terms.
-      // Date math is done in UTC (parse Y-M-D → Date.UTC → setUTCDate) so it never
-      // drifts by a day across timezones — parsing "YYYY-MM-DD" with new Date() is
-      // UTC midnight, but getDate/setDate are local, and mixing them is off-by-one.
+      // Calendar arithmetic on the bare date (Shell addDaysISO), so it never
+      // drifts by a day across time zones.
       if (fields.dueDate) {
         setDueDate(fields.dueDate)
         filled.add('dueDate')
       } else if (fields.paymentTermsNetDays !== null && fields.paymentTermsNetDays > 0) {
-        const [y, m, d] = resolvedInvoiceDate.split('-').map(Number)
-        const base = new Date(Date.UTC(y, m - 1, d))
-        base.setUTCDate(base.getUTCDate() + fields.paymentTermsNetDays)
-        const computed = base.toISOString().slice(0, 10)
+        const computed = addDaysISO(resolvedInvoiceDate, fields.paymentTermsNetDays)
         setDueDate(computed)
         filled.add('dueDate')
         setNetTermsHint(`Calculated from NET ${fields.paymentTermsNetDays} terms (issue date + ${fields.paymentTermsNetDays} days)`)
@@ -658,7 +654,7 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
         tax_amount: taxNum,
         currency,
         invoice_date: invoiceDate,
-        due_date: dueDate || new Date(new Date(invoiceDate).getTime() + 30 * 86400000).toISOString().slice(0, 10),
+        due_date: dueDate || addDaysISO(invoiceDate, 30),
         notes: notes.trim() || undefined,
         line_items: lineItems.length > 0 ? lineItems : undefined,
         // The server checks the name against INV-001 too (ISS-0093).
@@ -1153,7 +1149,7 @@ function UploadModal({ onClose, onUploaded, forDirectPa = false }: UploadModalPr
               {aiFields.has('invoiceDate') && invoiceDateWarnings(
                 invoiceDate,
                 docType === 'invoice'
-                  ? dueDate || (invoiceDate ? new Date(new Date(invoiceDate).getTime() + 30 * 86400000).toISOString().slice(0, 10) : '')
+                  ? dueDate || (invoiceDate ? addDaysISO(invoiceDate, 30) : '')
                   : '',
                 todayISO(),
               ).map((w) => (

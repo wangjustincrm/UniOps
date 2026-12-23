@@ -10,7 +10,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Inbox, ArrowRight, Clock, ShieldCheck, HardHat, UserCheck, ChevronDown, ChevronRight } from 'lucide-react'
 import { useMyVmsTasks } from '@/services/api'
-import { timeAgo } from '@/lib/utils'
+import { formatAgo } from '@/lib/utils'
 import { groupTasks } from '@/lib/groupTasks'
 import { vmsRoleLabel } from '@/lib/vmsRoles'
 
@@ -128,7 +128,7 @@ export default function TaskInboxPage() {
                               <span>{vmsRoleLabel(t.assigned_role)}</span>
                               <span className="inline-flex items-center gap-1">
                                 <Clock className="h-3 w-3" />
-                                {timeAgo(t.created_at)}
+                                {formatAgo(t.created_at)}
                               </span>
                               {t.priority === 'urgent' && (
                                 <Badge variant="danger" size="sm">

@@ -33,7 +33,7 @@ import { TEMPLATE_VARIABLE_DOCS } from '@/lib/email-template'
 import type { UserRole, Currency, CurrencyDef } from '@/types'
 import { CURRENCIES } from '@/types'
 
-import { PageTitle, PageDescription, LoadingState, ActionMessage, Checkbox, ChoiceCard, DropdownPortal, FileInput, MenuItem, Modal, Radio, Select, Switch, TBody, THead, Table, Td, Textarea, Th, Tr, useAnchorRect, Badge, Card, cardClass, useNoticeDialog, roleLabel, errorText } from '@uniops/shell'
+import { PageTitle, PageDescription, LoadingState, ActionMessage, Checkbox, ChoiceCard, DropdownPortal, FileInput, MenuItem, Modal, Radio, Select, Switch, TBody, THead, Table, Td, Textarea, Th, Tr, useAnchorRect, Badge, Card, cardClass, useNoticeDialog, roleLabel, errorText, TimeInput } from '@uniops/shell'
 // Roles that may only ever be held as ADDITIONAL roles (granted per-user via
 // identity's user_roles), never as a user's primary/base login role. Keep in
 // step with ApiUserRole in services/users.ts, which deliberately excludes them.
@@ -2038,9 +2038,9 @@ function NotificationSettingsSection() {
       <section className="flex flex-col gap-3">
         <h3 className="text-xs font-semibold text-fg-muted">Daily Follow-up Time</h3>
         <p className="text-sm text-fg-muted">Time at which the daily pending-task reminder is dispatched, on plant time (Company Settings → Time Zone).</p>
-        <Input type="time" className="w-36"
+        <TimeInput className="w-36"
           value={settings.followup_time ?? '08:00'}
-          onChange={(e) => setSettings((p) => ({ ...p, followup_time: e.target.value }))} />
+          onChange={(v) => setSettings((p) => ({ ...p, followup_time: v }))} />
       </section>
 
       {/* Test SMTP */}

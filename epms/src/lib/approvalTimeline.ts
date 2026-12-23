@@ -1,6 +1,7 @@
 import type { ApiEvent } from '@/services/pr'
 import type { ApprovalStep, CurrentStep } from '@/types'
 import { isSkipped } from '@/lib/approvalHistory'
+import { plantDaysSince } from '@/lib/utils'
 
 /** Statuses in which the document sits on an approver's open task. */
 const AWAITING = ['submitted', 'in_review']
@@ -88,9 +89,6 @@ export function earlierReturnsByStep(
   return out
 }
 
-const daysSince = (iso: string) =>
-  Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000))
-
 /** The workflow nodes as ApprovalTimeline renders them.
  *
  *  - A skipped step carries its reason (PRD §3.2.4, ISS-0084), never a name.
@@ -123,7 +121,8 @@ export function buildApprovalNodes(opts: {
       step.completedAt = event?.created_at
     } else if (status === 'current') {
       step.actorName = opts.currentStep?.approver_name ?? undefined
-      if (opts.currentStep?.since) step.daysWaiting = daysSince(opts.currentStep.since)
+      // Plant calendar days, the same count as the lists (ISS-0448).
+      if (opts.currentStep?.since) step.daysWaiting = plantDaysSince(opts.currentStep.since) ?? 0
     } else if (status === 'returned' || status === 'rejected') {
       step.actorName = event?.actor_name ?? undefined
       step.completedAt = event?.created_at

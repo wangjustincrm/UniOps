@@ -14,7 +14,7 @@ import type {
 } from '@/services/api'
 import { BADGE_CONFIG_DEFAULTS, useAreaRules } from '@/services/api'
 import { badgeAreaStyle } from '@/lib/visitOptions'
-import { formatDate, formatTime } from '@/lib/utils'
+import { formatDate, formatWhen } from '@/lib/utils'
 
 const PURPOSE_LABEL: Record<string, string> = {
   meeting: 'Meeting', maintenance: 'Maintenance', tour: 'Tour', audit: 'Audit',
@@ -31,8 +31,10 @@ function metaValue(
     case 'host':
       return host?.full_name ?? null
     case 'valid_until':
+      // Only the time when it is today; a badge printed for (or reprinted
+      // on) another day shows the date too (ISS-0448).
       return visit.planned_departure
-        ? formatTime(visit.planned_departure)
+        ? formatWhen(visit.planned_departure)
         : null
     case 'vehicle_plate':
       return visit.vehicle_plate || null

@@ -23,7 +23,7 @@ import {
 import { ApiError } from '@/lib/api'
 import { AuthImage } from '@/components/AuthImage'
 
-import { Checkbox, FileInput, Input, Select, Textarea, Button, IconButton, Modal } from '@uniops/shell'
+import { Checkbox, FileInput, Input, Select, Textarea, Button, IconButton, Modal, TimeInput } from '@uniops/shell'
 // ── File-api base URL (image upload goes straight to file-api) ────────────────
 
 const FILE_API_BASE = (import.meta.env.VITE_FILE_API_URL as string | undefined) ?? ''
@@ -351,19 +351,17 @@ export function RoomFormModal({ room, onClose, onSaved }: Props) {
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium text-fg-secondary mb-1">Open Time Start</label>
-              <Input
-                type="time"
+              <TimeInput
                 value={form.open_time_start as string ?? ''}
-                onChange={(e) => setField('open_time_start', e.target.value)}
+                onChange={(v) => setField('open_time_start', v)}
                 className="w-full"
               />
             </div>
             <div>
               <label className="block text-xs font-medium text-fg-secondary mb-1">Open Time End</label>
-              <Input
-                type="time"
+              <TimeInput
                 value={form.open_time_end as string ?? ''}
-                onChange={(e) => setField('open_time_end', e.target.value)}
+                onChange={(v) => setField('open_time_end', v)}
                 className="w-full"
               />
             </div>

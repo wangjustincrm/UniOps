@@ -19,7 +19,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { AlertTriangle, Save, CheckCircle2, HelpCircle } from 'lucide-react'
 import { PageTitle, Button, Input, FormField, Badge, Pagination, SortTh, sortParams, useSort, type Sort, TBody, THead, Table, TableScroll, Td, Tr, cardClass, Spinner, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
 import { isApiError } from '@/lib/api'
-import { cn, formatDate, todayISO, toLocalDate } from '@/lib/utils'
+import { cn, formatAgo, formatDate, plantDaysBetween, todayISO } from '@/lib/utils'
 import { MaterialPicker } from './MaterialPicker'
 import { LotCombo } from './LotCombo'
 import { consignmentApi, type ConsignmentSortKey, type ConsignmentStock, type LotHistoryItem } from './consignmentApi'
@@ -40,19 +40,6 @@ function todayIso(): string {
   return todayISO()
 }
 
-/** Whole-day difference between an ISO 'YYYY-MM-DD' date and the plant's today. */
-function daysSince(isoDate: string): number {
-  const [y, m, d] = isoDate.split('-').map(Number)
-  const then = new Date(y, (m ?? 1) - 1, d ?? 1)
-  const startOfToday = toLocalDate(todayISO())
-  return Math.round((startOfToday.getTime() - then.getTime()) / 86_400_000)
-}
-
-function daysAgoLabel(n: number): string {
-  if (n <= 0) return 'today'
-  if (n === 1) return '1 day ago'
-  return `${n} days ago`
-}
 
 type LotLookupState = 'idle' | 'loading' | 'found' | 'not-found' | 'error'
 
@@ -217,7 +204,8 @@ export default function ConsignmentStockPage() {
   if (stockQuery.data && stockPage > stockLastPage) setStockPage(stockLastPage)
 
   const latestCountDate = stockQuery.data?.latest_count_dates[MAIN_WAREHOUSE] ?? null
-  const staleDays = latestCountDate ? daysSince(latestCountDate) : null
+  // Plant calendar days since the count (Shell, ISS-0448).
+  const staleDays = latestCountDate ? plantDaysBetween(latestCountDate) : null
   const isStale = staleDays !== null && staleDays > STALE_AFTER_DAYS
 
   return (
@@ -355,7 +343,7 @@ export default function ConsignmentStockPage() {
           >
             {isStale && <AlertTriangle className="h-4 w-4 shrink-0" />}
             <span>
-              Last counted: <strong>{formatDate(latestCountDate)}</strong> ({daysAgoLabel(staleDays ?? 0)})
+              Last counted: <strong>{formatDate(latestCountDate)}</strong> ({formatAgo(latestCountDate)})
             </span>
           </div>
         )}

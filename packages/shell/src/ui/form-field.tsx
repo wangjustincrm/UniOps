@@ -3,6 +3,7 @@ import { cn } from '../lib/cn'
 import { Label } from './label'
 import { Input } from './input'
 import { Textarea, Select, SearchInput } from './controls'
+import { TimeInput } from './time-input'
 
 interface FormFieldProps {
   label: React.ReactNode
@@ -15,7 +16,7 @@ interface FormFieldProps {
 }
 
 /** Controls the label can point at by id without asking the page for one. */
-const LINKABLE = new Set<unknown>([Input, Textarea, Select, SearchInput, 'input', 'select', 'textarea'])
+const LINKABLE = new Set<unknown>([Input, TimeInput, Textarea, Select, SearchInput, 'input', 'select', 'textarea'])
 
 /**
  * Label + control + hint/error, stacked. The standard way to lay out a field.

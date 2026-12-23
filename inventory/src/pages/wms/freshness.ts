@@ -25,28 +25,7 @@ export interface WmsSyncStatus {
   running: boolean
 }
 
-/** "just now" / "6 min ago" / "3 h ago" / "2 days ago".
- *
- *  Exported for its own tests. Deliberately coarse: nobody plans against
- *  seconds, and a ticking clock invites the reader to watch it instead of
- *  reading the page. Returns null for a missing timestamp so callers render
- *  "never" rather than "NaN ago".
- */
-export function relativeAge(iso: string | null, now: Date = new Date()): string | null {
-  if (!iso) return null
-  const then = new Date(iso)
-  if (Number.isNaN(then.getTime())) return null
-  const seconds = Math.round((now.getTime() - then.getTime()) / 1000)
-  // Clock skew between this browser and the server can put the timestamp a
-  // few seconds in the future; "in -4 seconds" helps nobody.
-  if (seconds < 60) return 'just now'
-  const minutes = Math.round(seconds / 60)
-  if (minutes < 60) return `${minutes} min ago`
-  const hours = Math.round(minutes / 60)
-  if (hours < 24) return `${hours} h ago`
-  const days = Math.round(hours / 24)
-  return `${days} day${days === 1 ? '' : 's'} ago`
-}
+// "… ago" for the strip is the Shell formatAgo (ISS-0448).
 
 /** How worried to look.
  *

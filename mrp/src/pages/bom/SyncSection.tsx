@@ -10,12 +10,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { RefreshCw, ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react'
 import { Button, Card, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
 import { ApiError, isApiError } from '@/lib/api'
-import { cn, formatDateTime } from '@/lib/utils'
+import { cn, elapsedMs, formatAgo, formatDateTime } from '@/lib/utils'
 import { bomApi, NC_NOT_CONFIGURED_DETAIL, type BomSyncStats } from './bomApi'
-
-function hoursAgo(iso: string): number {
-  return (Date.now() - new Date(iso).getTime()) / 3_600_000
-}
 
 export function SyncSection({ canSync }: { canSync: boolean }) {
   // The sync result shows under the Sync button and stays until closed (UI-MSG-001).
@@ -67,7 +63,7 @@ export function SyncSection({ canSync }: { canSync: boolean }) {
   }
 
   const lastSuccess = stateQuery.data?.last_success_at
-  const stale = lastSuccess ? hoursAgo(lastSuccess) > 24 : false
+  const stale = lastSuccess ? elapsedMs(lastSuccess) > 24 * 3_600_000 : false
 
   return (
     <div className="flex flex-col items-end gap-1">
@@ -75,7 +71,7 @@ export function SyncSection({ canSync }: { canSync: boolean }) {
         {!stateQuery.isError && (
           <span className={cn('text-xs', stale ? 'font-medium text-warning-fg' : 'text-fg-muted')}>
             {lastSuccess
-              ? `Last synced: ${formatDateTime(lastSuccess)} (${Math.round(hoursAgo(lastSuccess))}h ago)`
+              ? `Last synced: ${formatDateTime(lastSuccess)} (${formatAgo(lastSuccess)})`
               : 'Never synced'}
           </span>
         )}

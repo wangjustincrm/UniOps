@@ -5,7 +5,7 @@ import {
   Tv, Presentation, PenLine, Video, Phone,
   type LucideIcon,
 } from 'lucide-react'
-import { cn, formatTime, todayISO, wallClockToISO } from '@/lib/utils'
+import { cn, formatWhen, todayISO, wallClockToISO } from '@/lib/utils'
 import { useRoomList, useRoomAvailability, type RoomListFilters } from '@/services/api'
 import type { RoomWithStatusOut, RoomStatusNow, EquipmentOption } from '@/lib/types'
 import { EQUIPMENT_OPTIONS, EQUIPMENT_LABELS, ROOM_TYPES, ROOM_TYPE_LABELS } from '@/lib/types'
@@ -79,8 +79,10 @@ function RoomCard({
   const locationParts = [room.floor, room.area].filter(Boolean)
   const locationLine = locationParts.length > 0 ? locationParts.join(' · ') : null
 
+  // Up to 7 days ahead (BK-SRCH-03): only the time when it is today, else
+  // date and time — "14:00" alone read as today (ISS-0448).
   const nextTime = room.next_meeting_at
-    ? formatTime(room.next_meeting_at)
+    ? formatWhen(room.next_meeting_at)
     : null
 
   const isBookable = room.status === 'available'

@@ -196,3 +196,132 @@ export function todayISO(): string {
 export function currentMonthISO(): string {
   return todayISO().slice(0, 7)
 }
+
+// ── Moments, lengths of time and day counts (ISS-0448) ──────────────────────
+// One implementation for every module: "Next meeting", "Valid until", "… ago",
+// stay durations and "days waiting" / "N days ago" / overdue counts. Pages do
+// not write their own timeAgo / relativeAge / daysSince (rules-guard UI-DATE-004).
+
+const DAY_MS = 86_400_000
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+/** Day number of a calendar date, for differences in whole days (Date.UTC
+ *  has no daylight saving, so a 23- or 25-hour day still counts as one). */
+function dayIndex(p: { year: number; month: number; day: number }): number {
+  return Date.UTC(p.year, p.month - 1, p.day) / DAY_MS
+}
+
+/** The instant (ms) of any accepted value. A wall-clock string (no zone) is a
+ *  plant reading, so it is placed on the plant clock, not the browser's. A bare
+ *  date is plant midnight. NaN when unusable. */
+function instantMs(value: string | Date): number {
+  if (typeof value !== 'string') return value.getTime()
+  if (DATE_ONLY.test(value)) return Date.parse(wallClockToISO(value, '00:00'))
+  const w = WALL_CLOCK.exec(value)
+  if (w) return Date.parse(wallClockToISO(`${w[1]}-${w[2]}-${w[3]}`, `${w[4]}:${w[5]}`))
+  return new Date(value).getTime()
+}
+
+/** Whole PLANT CALENDAR days from `from` to `to` (default now) — UI-DATE-003:
+ *  a step that started yesterday at 17:00 is 1 today, one that started today
+ *  is 0, whatever the hour. Negative when `from` is later. null for empty or
+ *  unparseable input. Used for days waiting, overdue / due counts and
+ *  "N days ago"; the services count the same way. */
+export function plantDaysBetween(
+  from: string | Date | null | undefined,
+  to: string | Date = new Date(),
+): number | null {
+  const a = from ? fields(from) : null
+  const b = fields(to)
+  return a && b ? dayIndex(b) - dayIndex(a) : null
+}
+
+/** plantDaysBetween(value, now), never below 0 (a clock a little ahead of the
+ *  server must not show "-1d"). null for empty or unparseable input. */
+export function plantDaysSince(value: string | Date | null | undefined, now: Date = new Date()): number | null {
+  const n = plantDaysBetween(value, now)
+  return n === null ? null : Math.max(0, n)
+}
+
+/** 'YYYY-MM-DD' + n calendar days → 'YYYY-MM-DD' ('2026-10-19' + 30 →
+ *  '2026-11-18'). Calendar arithmetic only, no clock and no zone (not
+ *  `toISOString().slice(0, 10)`). '' for input that is not a date. */
+export function addDaysISO(isoDate: string | null | undefined, days: number): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((isoDate ?? '').slice(0, 10))
+  if (!m) return ''
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + days))
+  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`
+}
+
+/** 'Monday' … 'Sunday' of the plant calendar day of a value; '' if unusable. */
+export function formatWeekday(date: string | Date | null | undefined): string {
+  const p = date ? fields(date) : null
+  return p ? WEEKDAYS[new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay()] : ''
+}
+
+/** A moment, as short as it can be without being misread: only the time
+ *  ('14:00') when it falls today on the plant calendar, otherwise date and
+ *  time ('2026-DEC-25 14:00', UI-DATE-002). A bare date prints as a date.
+ *  For "Next meeting", a badge's "Valid until", slot lists. */
+export function formatWhen(date: string | Date | null | undefined, now: Date = new Date()): string {
+  if (!date) return '—'
+  if (typeof date === 'string' && DATE_ONLY.test(date)) return formatDate(date)
+  return plantDaysBetween(date, now) === 0 ? formatTime(date) : formatDateTime(date)
+}
+
+/** 'start–end': the start as formatWhen, the end as a time only when it is
+ *  on the start's plant day, otherwise with its date (the rule BOOKING.md
+ *  gives for email times). '14:00–15:30', '2026-DEC-25 14:00–15:30',
+ *  '2026-DEC-25 22:00–2026-DEC-26 02:00'. */
+export function formatTimeRange(
+  start: string | Date | null | undefined,
+  end: string | Date | null | undefined,
+  now: Date = new Date(),
+): string {
+  if (!start || !end) return start ? formatWhen(start, now) : '—'
+  const sameDay = plantDaysBetween(start, end) === 0
+  return `${formatWhen(start, now)}–${sameDay ? formatTime(end) : formatDateTime(end)}`
+}
+
+/** A length of time, never a date: '45 min', '3 h 20 min', '2 d 4 h'
+ *  ('3 h', '2 d' when the smaller part is 0). '—' for a negative, empty or
+ *  unusable value. `ms` is in milliseconds. */
+export function formatDuration(ms: number | null | undefined): string {
+  if (ms == null || !Number.isFinite(ms) || ms < 0) return '—'
+  const totalMin = Math.floor(ms / 60_000)
+  if (totalMin < 60) return `${totalMin} min`
+  const totalH = Math.floor(totalMin / 60)
+  if (totalH < 24) {
+    const m = totalMin % 60
+    return m ? `${totalH} h ${m} min` : `${totalH} h`
+  }
+  const d = Math.floor(totalH / 24)
+  const h = totalH % 24
+  return h ? `${d} d ${h} h` : `${d} d`
+}
+
+/** Milliseconds from `from` to `to` (default now); NaN when unusable. For
+ *  formatDuration: formatDuration(elapsedMs(visit.actual_arrival)). */
+export function elapsedMs(from: string | Date | null | undefined, to: string | Date = new Date()): number {
+  if (!from) return NaN
+  return instantMs(to) - instantMs(from)
+}
+
+/** How long ago, one style for every module: 'just now', '6 min ago',
+ *  '3 h ago' (under 24 hours), then PLANT CALENDAR days: '1 day ago',
+ *  '12 days ago' (plantDaysBetween, so it agrees with days-waiting counts).
+ *  A bare date counts days only: 'today', '1 day ago'. A moment a little in
+ *  the future (clock skew) is 'just now'. '—' for empty or unusable input. */
+export function formatAgo(date: string | Date | null | undefined, now: Date = new Date()): string {
+  if (!date) return '—'
+  const days = plantDaysBetween(date, now)
+  if (days === null) return '—'
+  const dayText = (n: number) => `${n} day${n === 1 ? '' : 's'} ago`
+  if (typeof date === 'string' && DATE_ONLY.test(date)) return days <= 0 ? 'today' : dayText(days)
+  const ms = now.getTime() - instantMs(date)
+  if (!Number.isFinite(ms)) return '—'
+  if (ms < 60_000) return 'just now'
+  if (ms < 3_600_000) return `${Math.floor(ms / 60_000)} min ago`
+  if (ms < DAY_MS) return `${Math.floor(ms / 3_600_000)} h ago`
+  return dayText(Math.max(1, days))
+}

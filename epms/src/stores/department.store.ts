@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { todayISO } from '@/lib/utils'   // the plant's date, not UTC (ISS-0448)
 
 export interface DepartmentRecord {
   id: string
@@ -36,7 +37,7 @@ export const useDepartmentStore = create<DepartmentStoreState>()(
         const newDept: DepartmentRecord = {
           ...data,
           id: crypto.randomUUID(),
-          createdAt: new Date().toISOString().slice(0, 10),
+          createdAt: todayISO(),
         }
         set((s) => ({ departments: [...s.departments, newDept] }))
         return newDept

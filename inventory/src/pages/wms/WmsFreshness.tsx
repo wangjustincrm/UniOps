@@ -14,10 +14,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, RefreshCw } from 'lucide-react'
 import { ActionMessages, Button, useActionMessages } from '@uniops/shell'
 import { ApiError } from '@/lib/api'
-import { cn } from '@/lib/utils'
+import { cn, formatAgo } from '@/lib/utils'
 import { PERM_ADMIN, usePermissions } from '@/hooks/usePermissions'
 import { formatDateTimeToronto } from '@/lib/time'
-import { freshness, relativeAge, syncApi } from './syncApi'
+import { freshness, syncApi } from './syncApi'
 
 export function WmsFreshness() {
   const msgs = useActionMessages()
@@ -48,7 +48,7 @@ export function WmsFreshness() {
   if (!status.configured) return null
 
   const level = freshness(status)
-  const age = relativeAge(status.last_success_at)
+  const age = status.last_success_at ? formatAgo(status.last_success_at) : null
 
   async function handleSync() {
     setSyncing(true)

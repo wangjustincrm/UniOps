@@ -10,7 +10,7 @@ import {
   type Visit,
 } from '@/services/api'
 import { StatusBadge, AccessAreaBadge } from '@/components/StatusBadge'
-import { displayTimeZone, formatDate, formatDateTime, localToday } from '@/lib/utils'
+import { formatDate, formatDateTime, formatWeekday, localToday } from '@/lib/utils'
 import type { VisitSortKey } from './VisitListPage'
 
 export default function DashboardPage() {
@@ -44,7 +44,7 @@ export default function DashboardPage() {
         <div>
           <PageTitle>Dashboard</PageTitle>
           <PageDescription>
-            {new Date().toLocaleDateString('en-CA', { weekday: 'long', timeZone: displayTimeZone() })}, {formatDate(new Date())}
+            {formatWeekday(new Date())}, {formatDate(new Date())}
           </PageDescription>
         </div>
         {/* Shared primary-button look (filled accent, ISS-0302); still a Link,

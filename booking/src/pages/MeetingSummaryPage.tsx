@@ -1,25 +1,19 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, CalendarDays } from 'lucide-react'
-import { cn, displayTimeZone, formatDate, todayISO } from '@/lib/utils'
+import { addDaysISO, cn, displayTimeZone, formatDate, formatTime, formatWeekday, todayISO, zonedParts } from '@/lib/utils'
 import { useDaySummary } from '@/services/api'
 import type { DaySummaryRoom, DaySummaryBooking } from '@/lib/types'
 
 import { PageTitle, Input, Button, IconButton, Badge } from '@uniops/shell'
-// ── Date helpers ──────────────────────────────────────────────────────────────
+// ── Date and time helpers ─────────────────────────────────────────────────────
+// The plant clock comes from the Shell (zonedParts / formatTime / formatWeekday,
+// company time zone); this page keeps no time-zone code of its own (ISS-0448).
 
-function addDays(iso: string, n: number): string {
-  const d = new Date(`${iso}T00:00:00`)
-  d.setDate(d.getDate() + n)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+/** "Friday, 2026-DEC-25". */
+function dayHeading(iso: string): string {
+  return `${formatWeekday(iso)}, ${formatDate(iso)}`
 }
-
-function formatWeekday(iso: string): string {
-  const d = new Date(`${iso}T00:00:00`)
-  return `${d.toLocaleDateString('en-CA', { weekday: 'long' })}, ${formatDate(iso)}`
-}
-
-// ── Time helpers ──────────────────────────────────────────────────────────────
 
 /** Parse "HH:MM" -> total minutes since midnight. */
 function hhmm2min(hhmm: string): number {
@@ -27,42 +21,10 @@ function hhmm2min(hhmm: string): number {
   return h * 60 + m
 }
 
-/**
- * Extract {hour, minute} in a given IANA timezone from a Date using
- * Intl.DateTimeFormat. This is the canonical way to project a UTC instant
- * into an arbitrary timezone without relying on the browser's own TZ setting.
- */
-function _partsInZone(d: Date, tz: string): { h: number; m: number } {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: tz,
-    hour: 'numeric',
-    minute: 'numeric',
-    hour12: false,
-  }).formatToParts(d)
-  // hour12:false can produce "24" at midnight on some platforms — normalise to 0
-  const h = Number(parts.find(p => p.type === 'hour')!.value) % 24
-  const m = Number(parts.find(p => p.type === 'minute')!.value)
-  return { h, m }
-}
-
-/** Convert a UTC ISO datetime string to HH:MM in the display timezone. */
-function toDisplayHHMM(utcIso: string, tz: string): string {
-  const d = new Date(utcIso)
-  const { h, m } = _partsInZone(d, tz)
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
-}
-
-/** Convert a UTC ISO datetime to minutes-since-midnight in the display timezone. */
-function toDisplayMin(utcIso: string, tz: string): number {
-  const d = new Date(utcIso)
-  const { h, m } = _partsInZone(d, tz)
-  return h * 60 + m
-}
-
-/** Current time as minutes-since-midnight in the display timezone. */
-function nowDisplayMin(tz: string): number {
-  const { h, m } = _partsInZone(new Date(), tz)
-  return h * 60 + m
+/** Minutes since midnight on the plant clock of an instant. */
+function plantMinutes(d: Date): number {
+  const { hour, minute } = zonedParts(d)
+  return hour * 60 + minute
 }
 
 // ── Grid constants ─────────────────────────────────────────────────────────────
@@ -110,12 +72,11 @@ interface BookingBlockProps {
   booking: DaySummaryBooking
   openStartMin: number
   openSpanMin: number
-  displayTz: string
 }
 
-function BookingBlock({ booking, openStartMin, openSpanMin, displayTz }: BookingBlockProps) {
-  const startMin = toDisplayMin(booking.starts_at, displayTz)
-  const endMin   = toDisplayMin(booking.ends_at, displayTz)
+function BookingBlock({ booking, openStartMin, openSpanMin }: BookingBlockProps) {
+  const startMin = plantMinutes(new Date(booking.starts_at))
+  const endMin   = plantMinutes(new Date(booking.ends_at))
 
   // Clamp to the visible span
   const clampedStart = Math.max(startMin, openStartMin)
@@ -126,8 +87,8 @@ function BookingBlock({ booking, openStartMin, openSpanMin, displayTz }: Booking
   const topPct    = ((clampedStart - openStartMin) / openSpanMin) * 100
   const heightPct = ((clampedEnd - clampedStart) / openSpanMin) * 100
 
-  const startLabel = toDisplayHHMM(booking.starts_at, displayTz)
-  const endLabel   = toDisplayHHMM(booking.ends_at, displayTz)
+  const startLabel = formatTime(booking.starts_at)
+  const endLabel   = formatTime(booking.ends_at)
   const tooltip    = `${booking.title}\n${startLabel}–${endLabel}\n${booking.organizer_name}`
 
   return (
@@ -155,10 +116,10 @@ interface CurrentTimeLineProps {
 }
 
 function CurrentTimeLine({ openStartMin, openSpanMin, displayTz }: CurrentTimeLineProps) {
-  const [currentMin, setCurrentMin] = useState(() => nowDisplayMin(displayTz))
+  const [currentMin, setCurrentMin] = useState(() => plantMinutes(new Date()))
 
   useEffect(() => {
-    const id = setInterval(() => setCurrentMin(nowDisplayMin(displayTz)), 60_000)
+    const id = setInterval(() => setCurrentMin(plantMinutes(new Date())), 60_000)
     return () => clearInterval(id)
   }, [displayTz])
 
@@ -239,13 +200,13 @@ export default function MeetingSummaryPage() {
 
         {/* Arrows */}
         <IconButton variant="subtle" size="icon-xs"
-          onClick={() => setSelectedDate(d => addDays(d, -1))}
+          onClick={() => setSelectedDate(d => addDaysISO(d, -1))}
          
           label="Previous day"
           icon={<ChevronLeft className="h-4 w-4" />}
         />
         <IconButton variant="subtle" size="icon-xs"
-          onClick={() => setSelectedDate(d => addDays(d, 1))}
+          onClick={() => setSelectedDate(d => addDaysISO(d, 1))}
          
           label="Next day"
           icon={<ChevronRight className="h-4 w-4" />}
@@ -260,7 +221,7 @@ export default function MeetingSummaryPage() {
         />
 
         {/* Weekday label */}
-        <span className="text-sm text-fg-muted">{formatWeekday(selectedDate)}</span>
+        <span className="text-sm text-fg-muted">{dayHeading(selectedDate)}</span>
       </div>
 
       {/* ── Loading / error states ─────────────────────────────────────────── */}
@@ -382,7 +343,6 @@ export default function MeetingSummaryPage() {
                         booking={b}
                         openStartMin={openStartMin}
                         openSpanMin={openSpanMin}
-                        displayTz={displayTz}
                       />
                     ))}
                   </div>

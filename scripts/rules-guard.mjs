@@ -98,6 +98,17 @@
  *               whose path has a new / edit / create / book segment (or
  *               edit-…) sets `guardUnsaved: true` in its tab spec. (PORTAL.md
  *               UI-TAB-002, ISS-0392)
+ *   UI-DATE-004 Dates and times on screen come from the Shell date helpers
+ *               (packages/shell/src/lib/date.ts: formatDate / formatDateTime /
+ *               formatWhen / formatTimeRange / formatDuration / formatAgo /
+ *               formatWeekday / plantDaysSince / addDaysISO / todayISO), and
+ *               a time field is the Shell <TimeInput> (24-hour, ISS-0448,
+ *               Cassie 23/12). In a module: no toLocaleDateString /
+ *               toLocaleTimeString / Intl.DateTimeFormat, no toLocaleString
+ *               with date options, no toISOString().slice(…) used as a date,
+ *               no <input type="time">, and no own timeAgo / relativeAge /
+ *               daysSince / hoursAgo. The PRD-allowed exceptions (month-only
+ *               labels, UI-DATE-002) are listed in DATE_ALLOWED.
  *   NUM-001     A backend service issues document numbers only through
  *               uniops_numbering.next_number (packages/numbering): no own
  *               numbering module, every next-number function calls it, and
@@ -137,6 +148,18 @@ export const EXCEPTIONS = {
   // Table headers (08/12):
   'finance/src/pages/finance/BudgetActualBreakdown.tsx:Tr=border-b-2 bg-white/95 text-sm font-semibold text-fg backdrop-blur':
     'the totals row, kept in the sticky header on purpose (white, bold)',
+}
+
+/** UI-DATE-004 (ISS-0448): the short allow-list, `file:what`, with the reason.
+ *  An entry that no longer matches anything fails (remove it). */
+export const DATE_ALLOWED = {
+  // Month-only labels are not affected by UI-DATE-002 ("December 2026").
+  'epms/src/pages/dashboard/ApClerkDashboard.tsx:toLocaleString': 'month-only dashboard label (UI-DATE-002)',
+  'epms/src/pages/dashboard/FinanceBpDashboard.tsx:toLocaleString': 'month-only dashboard label (UI-DATE-002)',
+  'epms/src/pages/dashboard/PaymentOfficerDashboard.tsx:toLocaleString': 'month-only dashboard label (UI-DATE-002)',
+  'epms/src/pages/dashboard/WarehouseDashboard.tsx:toLocaleString': 'month-only dashboard label (UI-DATE-002)',
+  // Not a date: the UTC offset next to each zone in the Time Zone picker.
+  'portal/src/pages/admin/AdminPanel.tsx:Intl.DateTimeFormat': 'zone offset label ("GMT-5") in Company Settings, not a date',
 }
 
 /** UI-DLG-002 (09/12, Cassie): a dialog or drawer closes on Escape, as the
@@ -776,6 +799,27 @@ export function routeGuardHits(src) {
   return out
 }
 
+// UI-DATE-004 (ISS-0448): dates and times through the Shell date helpers.
+const DATE_RULES = [
+  [/\.toLocaleDateString\s*\(/g, 'toLocaleDateString', 'use formatDate / formatWeekday from @uniops/shell'],
+  [/\.toLocaleTimeString\s*\(/g, 'toLocaleTimeString', 'use formatTime / formatWhen from @uniops/shell'],
+  [/\bIntl\.DateTimeFormat\b/g, 'Intl.DateTimeFormat', 'use the Shell date helpers (plant time zone)'],
+  // toLocaleString with date options (numbers keep theirs)
+  [/\.toLocaleString\s*\([^)]*\{[^}]*\b(?:month|weekday|year|day|hour|minute|timeZone)\s*:/g, 'toLocaleString', 'use the Shell date helpers (plant time zone)'],
+  [/\.toISOString\s*\(\s*\)\s*\.(?:slice|substring|substr|split)\s*\(/g, 'toISOString', 'the UTC date: use todayISO / isoDateInZone / addDaysISO from @uniops/shell'],
+  [/<(?:Input|input)\b[^>]*\btype\s*=\s*(?:\{\s*)?['"]time['"]/g, 'type=time', "the browser's time field can be 12-hour: use <TimeInput> from @uniops/shell"],
+  [/(?:\bfunction\s+|\b(?:const|let)\s+)(timeAgo|relativeAge|daysSince|hoursAgo)\b/g, 'helper', 'use formatAgo / plantDaysSince / elapsedMs from @uniops/shell'],
+]
+export function dateHits(src) {
+  const out = []
+  for (const [re, what, fix] of DATE_RULES) {
+    for (const m of src.matchAll(re)) {
+      out.push({ rule: 'UI-DATE-004', line: lineOf(src, m.index), text: `${what === 'helper' ? m[1] : what}: ${fix}`, fn: what === 'helper' ? m[1] : what })
+    }
+  }
+  return out
+}
+
 export function check() {
   const hits = []
   const front = [...apps().map((a) => join(ROOT, a, 'src')), join(ROOT, 'packages/shell/src')]
@@ -789,6 +833,7 @@ export function check() {
   const shellNames = shellExportNames()
   const used = new Set()
   const usedSame = new Set()
+  const usedDate = new Set()
   for (const [f, src] of sources) {
     for (const h of frontendHits(src, f, components)) {
       const key = h.fn ? `${rel(f)}:${h.fn}` : null
@@ -796,6 +841,11 @@ export function check() {
       hits.push({ file: rel(f), ...h })
     }
     if (!rel(f).startsWith('packages/shell/')) {
+      for (const h of dateHits(src)) {
+        const key = `${rel(f)}:${h.fn}`
+        if (DATE_ALLOWED[key]) { usedDate.add(key); continue }
+        hits.push({ file: rel(f), ...h })
+      }
       for (const h of escapeHits(src, ESCAPE_OFF[rel(f)] ?? 0)) hits.push({ file: rel(f), ...h })
       for (const h of backdropHits(src)) hits.push({ file: rel(f), ...h })
       if (f.endsWith('.tsx')) {
@@ -839,6 +889,9 @@ export function check() {
       }
     }
   }
+  for (const key of Object.keys(DATE_ALLOWED)) {
+    if (!usedDate.has(key)) hits.push({ rule: 'UI-DATE-004', file: key.split(':')[0], line: 0, text: `DATE_ALLOWED "${key}" no longer needed: remove it` })
+  }
   for (const key of Object.keys(SAME_NAME)) {
     if (!usedSame.has(key)) hits.push({ rule: 'UI-SHL-001', file: key.split(':')[0], line: 0, text: `SAME_NAME "${key}" no longer needed: remove it` })
   }
@@ -852,7 +905,7 @@ export function check() {
 function main() {
   const hits = check()
   if (!hits.length) {
-    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-DLG-003, UI-DLG-004, UI-SHL-001, UI-BTN-002, UI-BTN-003, UI-BTN-004, UI-BTN-005, UI-ROW-001, UI-LDG-001, UI-PAG-001, UI-ERR-001, UI-ERR-002, UI-MSG-001, UI-TBL-003, UI-HDR-001, UI-TTL-001, UI-TAB-001, UI-TAB-002, NUM-001, TASK-001)')
+    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-DLG-003, UI-DLG-004, UI-SHL-001, UI-BTN-002, UI-BTN-003, UI-BTN-004, UI-BTN-005, UI-ROW-001, UI-LDG-001, UI-PAG-001, UI-ERR-001, UI-ERR-002, UI-MSG-001, UI-TBL-003, UI-HDR-001, UI-TTL-001, UI-TAB-001, UI-TAB-002, UI-DATE-004, NUM-001, TASK-001)')
     return 0
   }
   console.error('rules-guard: shared rules broken (see the header of scripts/rules-guard.mjs):\n')

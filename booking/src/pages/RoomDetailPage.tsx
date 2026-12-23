@@ -11,7 +11,7 @@ import {
   Tv, Presentation, PenLine, Video, Phone,
   type LucideIcon,
 } from 'lucide-react'
-import { formatDate, formatTime, todayISO } from '@/lib/utils'
+import { formatDate, formatWeekday, formatWhen, todayISO } from '@/lib/utils'
 import { useRoomDetail } from '@/services/api'
 import type { EquipmentOption, RoomStatus } from '@/lib/types'
 import { EQUIPMENT_LABELS } from '@/lib/types'
@@ -91,8 +91,9 @@ export default function RoomDetailPage() {
   const isBookable = room.status === 'available' as RoomStatus
   const locationParts = [room.floor, room.area].filter(Boolean)
 
+  // Up to 7 days ahead (BK-STAT-03): date and time unless it is today (ISS-0448).
   const nextTime = room.next_meeting_at
-    ? formatTime(room.next_meeting_at)
+    ? formatWhen(room.next_meeting_at)
     : null
 
   function handleBook() {
@@ -209,7 +210,7 @@ export default function RoomDetailPage() {
             {/* Day timeline for selected day */}
             <div className="mt-3">
               <p className="mb-2 text-xs font-medium text-fg-muted">
-                {new Date(`${selectedDay}T12:00:00`).toLocaleDateString('en-CA', { weekday: 'long' })}, {formatDate(selectedDay)}
+                {formatWeekday(selectedDay)}, {formatDate(selectedDay)}
               </p>
               <DayTimeline
                 openStart={room.hours_start}
