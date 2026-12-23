@@ -10,7 +10,7 @@ import type { DocumentStatus } from '@/types'
 import { prService } from '@/services/pr'
 import { poService } from '@/services/po'
 import { paService } from '@/services/pa'
-import { PageTitle } from '@uniops/shell'
+import { ActionMessages, PageTitle, errorText, useActionMessages } from '@uniops/shell'
 
 function mapApprovals(
   items: NonNullable<ReturnType<typeof useDashboard>['data']>['pending_approvals'],
@@ -72,12 +72,19 @@ export default function ApproverDashboard() {
   // reason, instead of acting on the first click (ISS-0177).
   const [decision, setDecision] = useState<{ item: ApprovalItem; action: DashboardDecision } | null>(null)
   const [decisionError, setDecisionError] = useState<string | null>(null)
+  const approveMsgs = useActionMessages()
 
   const handleAction = (id: string, action: 'approve' | 'return' | 'reject') => {
     const item = approvals.find((a) => a.id === id)
     if (!item) return
     if (action === 'approve') {
-      mutationFor(item.docType).mutate({ id, action })
+      // A refused one-click Approve (already approved by someone else, a
+      // budget block …) said nothing before (ISS-0452 C): show the server's
+      // reason next to the list.
+      mutationFor(item.docType).mutate({ id, action }, {
+        onError: (e: unknown) =>
+          approveMsgs.error(`${item.number}: ${errorText(e, 'The approval could not be recorded.')}`, undefined, `approve:${id}`),
+      })
       return
     }
     setDecisionError(null)
@@ -92,7 +99,7 @@ export default function ApproverDashboard() {
       {
         onSuccess: () => setDecision(null),
         onError: (e: unknown) =>
-          setDecisionError(e instanceof Error ? e.message : 'The action could not be completed.'),
+          setDecisionError(errorText(e, 'The action could not be completed.')),
       },
     )
   }
@@ -131,6 +138,7 @@ export default function ApproverDashboard() {
         {/* Pending approvals */}
         <div className="lg:col-span-8">
           <div className="rounded-xl bg-surface shadow-sm p-5">
+            <ActionMessages {...approveMsgs.props} className="mb-4" />
             <PendingApprovals
               items={approvals}
               total={Number(kpi('Pending Approvals')?.value) || undefined}

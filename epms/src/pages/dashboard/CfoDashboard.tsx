@@ -36,10 +36,10 @@ export default function CfoDashboard() {
         <StatCard title="Total Committed" value={kpi('Total Committed')?.value ?? '—'} subtitle="Open POs and obligations" />
         <StatCard title="Total Spent" value={kpi('Total Spent')?.value ?? '—'} subtitle="Actual expenditure YTD" />
         <StatCard
-          title="Budget Utilisation"
-          value={kpi('Budget Utilisation')?.value ?? '—'}
+          title="Budget Utilization"
+          value={kpi('Budget Utilization')?.value ?? '—'}
           subtitle="Committed + spent vs budget"
-          alert={kpi('Budget Utilisation')?.alert}
+          alert={kpi('Budget Utilization')?.alert}
         />
       </div>
 
@@ -61,7 +61,7 @@ export default function CfoDashboard() {
                     <SortTh label="Committed" sortKey="committed" sort={sort} onSort={onSort} align="right" className="pb-2 font-medium text-fg-muted" />
                     <SortTh label="Spent" sortKey="actual_spent" sort={sort} onSort={onSort} align="right" className="pb-2 font-medium text-fg-muted" />
                     <SortTh label="Available" sortKey="available" sort={sort} onSort={onSort} align="right" className="pb-2 font-medium text-fg-muted" />
-                    <SortTh label="Utilisation" sortKey="utilisation_pct" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted w-24" />
+                    <SortTh label="Utilization" sortKey="utilisation_pct" sort={sort} onSort={onSort} className="pb-2 font-medium text-fg-muted w-24" />
                   </Tr>
                 </THead>
                 <TBody>

@@ -162,9 +162,17 @@ function ProjectForm({ form, onChange, onSave, onCancel, title, errors, saveErro
             disabled={editing}
             title={editing ? 'The Project Code cannot be changed after the project is created.' : undefined}
             onChange={(e) => set('code', e.target.value)}
-            placeholder="PROJ-2026-001"
+            // The next free code is filled in as a suggestion: clicking in
+            // selects it, so typing replaces it instead of adding to its end
+            // (a project was saved as "PROJ-2026-001TEST-0385-A"), and the
+            // placeholder is an example, not the same text (ISS-0452 D).
+            selectOnFocus={!editing}
+            placeholder="e.g. PROJ-2026-014"
           />
           {errors.code && <p className="text-xs text-danger-fg">{errors.code}</p>}
+          {!editing && !errors.code && (
+            <p className="text-xs text-fg-muted">Suggested next code. Type to replace it; it cannot be changed later.</p>
+          )}
         </div>
 
         {/* Name */}

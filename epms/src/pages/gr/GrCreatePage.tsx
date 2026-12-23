@@ -490,12 +490,18 @@ export default function GrCreatePage() {
                 label="Storage Location / Bay"
                 required={isPhysicalGr(selectedPo.type)}
                 error={submitted && !storageLocation.trim() && isPhysicalGr(selectedPo.type) ? 'Required' : ''}
-                hint={!isPhysicalGr(selectedPo.type) ? 'Not applicable for service / project GR' : ''}
+                hint={!isPhysicalGr(selectedPo.type) ? 'Not applicable for service / project GR'
+                  : storageLocation && storageLocation === selectedPo.delivery_address
+                    ? 'Filled in from the PO delivery address. Click in and type to replace it with the bay.' : ''}
               >
+                {/* Pre-filled from the PO delivery address (PRD GR-P-002).
+                    Clicking in selects it, so typing a bay replaces it instead
+                    of landing inside the address (ISS-0452 D). */}
                 <Input
                   type="text"
                   placeholder="e.g. Bay 3A, Technical Warehouse"
                   value={storageLocation}
+                  selectOnFocus
                   onChange={(e) => setStorageLocation(e.target.value)}
                   disabled={!isPhysicalGr(selectedPo.type)}
                   className="w-full"

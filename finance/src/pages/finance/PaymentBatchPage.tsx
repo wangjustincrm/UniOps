@@ -818,7 +818,13 @@ function BatchDetailModal({ batchId, canPay, onClose, onExecuted, onCancelled, o
             </Select>
           </label>
           <Button type="button" size="md" onClick={() => execute.mutate()} disabled={execute.isPending || !bankId || planPending}
-                  title={!bankId ? 'Select a funding bank first' : undefined} loading={execute.isPending} icon={<Play className="h-4 w-4" />}>
+                  // Every reason as text (a disabled button shows no title), incl.
+                  // the credit preview still loading (ISS-0452 E).
+                  disabledReason={[
+                    !bankId && 'Select a funding bank first.',
+                    planPending && (planError ? 'The vendor-credit preview did not load.' : 'Waiting for the vendor-credit preview of your selection.'),
+                  ].filter(Boolean).join(' ') || undefined}
+                  loading={execute.isPending} icon={<Play className="h-4 w-4" />}>
             Execute Batch
           </Button>
         </>

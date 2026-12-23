@@ -82,7 +82,7 @@ export function SyncSection({ canSync }: { canSync: boolean }) {
             variant="secondary"
             onClick={handleSync}
             disabled={syncing || ncLikelyNotConfigured}
-            title={ncLikelyNotConfigured ? 'NC connection not configured — the last sync attempt failed for this reason.' : undefined}
+            disabledReason={ncLikelyNotConfigured ? 'NC connection not configured — the last sync attempt failed for this reason.' : undefined}
             loading={syncing}
             icon={<RefreshCw className="h-3.5 w-3.5" />}
           >

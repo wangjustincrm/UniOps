@@ -218,7 +218,7 @@ async def test_dashboard_cfo(cfo_client):
     _kpis_valid(data["kpis"])
     titles = {k["title"] for k in data["kpis"]}
     assert "Total Budget (FY)" in titles
-    assert "Budget Utilisation" in titles
+    assert "Budget Utilization" in titles
     assert data["budget_overview"] is not None
     assert data["pa_overview"] is not None
     assert "total_count" in data["pa_overview"]

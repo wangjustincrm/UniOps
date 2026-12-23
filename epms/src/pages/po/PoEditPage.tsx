@@ -357,7 +357,7 @@ export default function PoEditPage() {
               hint={config?.delivery_address ? `Default: ${config.delivery_address}` : undefined}
             >
               <Input id="deliveryAddress" value={deliveryAddress} onChange={(e) => setDeliveryAddress(e.target.value)}
-                placeholder={config?.delivery_address || 'e.g., Technical Warehouse, Building A'} />
+                placeholder="e.g. Loading dock B, Technical Warehouse" />
             </FormField>
           </div>
         </div>

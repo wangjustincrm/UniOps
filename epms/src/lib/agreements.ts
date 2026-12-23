@@ -60,7 +60,10 @@ export function depositPaBlockReasons(
   const reasons: string[] = []
   if (agreement.status !== 'active' && agreement.status !== 'expired') {
     reasons.push(`The agreement is ${statusLabel(agreement.status)} — a deposit PA can be raised only once the agreement is approved (Active).`)
-  } else if (today > lastAdmissibleDay(agreement)) {
+  }
+  // Every reason that applies, not else-if: a Draft past Valid To + Grace
+  // Days listed only "Draft" and left out that it has ended (ISS-0452 E).
+  if (today > lastAdmissibleDay(agreement)) {
     const grace = agreement.grace_days ?? 0
     reasons.push(`The agreement ended on ${formatDate(agreement.valid_to)} (grace ${grace} ${grace === 1 ? 'day' : 'days'}, last day ${formatDate(lastAdmissibleDay(agreement))}) — a deposit PA can no longer be raised.`)
   }

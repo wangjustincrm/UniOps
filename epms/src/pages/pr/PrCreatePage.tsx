@@ -205,6 +205,7 @@ export default function PrCreatePage() {
     getValues,
     setValue,
     setError,
+    watch,
     formState: { errors },
   } = useForm<PrForm>({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1017,11 +1018,16 @@ export default function PrCreatePage() {
                     label="Delivery Address / Location"
                     htmlFor="delivery"
                     error={errors.deliveryAddress?.message}
-                    hint={config?.delivery_address ? `Default: ${config.delivery_address}` : 'Leave blank to use company default'}
+                    // Not value, placeholder and hint all the same address
+                    // (ISS-0452 D): the placeholder is an example, the hint
+                    // says what a blank field means.
+                    hint={(watch('deliveryAddress') ?? '').trim() ? undefined
+                      : config?.delivery_address ? `Left blank: the company address (${config.delivery_address}) is used.`
+                        : 'Left blank: the company address is used once it is set in Company Settings.'}
                   >
                     <Input
                       id="delivery"
-                      placeholder={config?.delivery_address || 'e.g., Technical Warehouse, Building A'}
+                      placeholder="e.g. Loading dock B, Technical Warehouse"
                       {...register('deliveryAddress')}
                     />
                   </FormField>
@@ -1038,7 +1044,8 @@ export default function PrCreatePage() {
                 <Link to="/pr">
                   <Button type="button" variant="secondary">Cancel</Button>
                 </Link>
-                <Button data-assistant-clear type="submit" disabled>Submit for Approval</Button>
+                <Button data-assistant-clear type="submit" disabled
+                  disabledReason="Pick a procurement type above first." reasonPlacement="beside">Submit for Approval</Button>
               </Card>
             )}
           </div>
@@ -1114,7 +1121,8 @@ export default function PrCreatePage() {
                   )}
                   <div data-assistant-clear className="flex items-center gap-3">
                     <Button type="button" variant="secondary" disabled={isSubmitting} onClick={handleDraftSave}>Save as Draft</Button>
-                    <Button type="submit" disabled={!selectedType || isSubmitting || isHardBlock}>
+                    <Button type="submit" disabled={!selectedType || isSubmitting || isHardBlock}
+                      disabledReason={isHardBlock ? 'Over budget: this account blocks submission.' : undefined}>
                       {isSubmitting ? 'Submitting…' : 'Submit for Approval'}
                     </Button>
                   </div>

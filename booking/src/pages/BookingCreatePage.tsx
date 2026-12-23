@@ -197,6 +197,13 @@ export default function BookingCreatePage() {
     !create.isPending
   )
 
+  // Why Book Room is grey, every reason that applies (ISS-0452 E).
+  const submitBlockers = [
+    !title.trim() && 'Enter a title.',
+    !hasWindow && 'Pick an end time after the start time.',
+    videoConflict && 'This room has no video conferencing.',
+  ].filter((r): r is string => !!r)
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!canSubmit || !roomId) return
@@ -369,7 +376,15 @@ export default function BookingCreatePage() {
               <FormField label="Start time" required>
                 <Select
                   value={startTime}
-                  onChange={(e) => setStart(e.target.value)}
+                  onChange={(e) => {
+                    const s = e.target.value
+                    setStart(s)
+                    // The End list only offers times after the start. An end
+                    // no longer in it showed the first offered time (15:15)
+                    // while the form still held the old one, so Book Room
+                    // stayed grey with no reason (ISS-0452 E): hold what is shown.
+                    if (endTime <= s) setEnd(TIME_OPTIONS.find((t) => t > s) ?? endTime)
+                  }}
                   className="w-full"
                 >
                   {TIME_OPTIONS.map((t) => (
@@ -475,6 +490,7 @@ export default function BookingCreatePage() {
               type="submit"
               size="md"
               disabled={!canSubmit}
+              disabledReason={submitBlockers.join(' ') || undefined}
               loading={create.isPending}
             >
               {series ? 'Book Series' : 'Book Room'}

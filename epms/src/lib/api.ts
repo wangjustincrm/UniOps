@@ -3,7 +3,7 @@
  *
  * Base URL: VITE_API_URL env var, falling back to /api/v1 (Vite proxy in dev).
  */
-import { detailText } from '@uniops/shell'
+import { detailText, httpError } from '@uniops/shell'
 import { useAuthStore } from '@/stores/auth.store'
 import { globalSignOut } from '@/lib/signOut'
 
@@ -167,9 +167,10 @@ async function request<T>(
     } catch { /* ignore parse error */ }
     // The HTTP status rides along so a caller can tell "you may not" (403)
     // from "it failed" — the same shape the finance-api client below uses.
-    const error = new Error(detail) as Error & { status?: number }
-    error.status = res.status
-    throw error
+    // A 5xx shows the Shell's one sentence, never the server's text with an
+    // address or a command in it (ISS-0452 C, "Approval Engine unreachable at
+    // http://… Run: ./check-health.sh"); a 409 says the record changed.
+    throw httpError(res.status, detail, res.statusText)
   }
 
   return res.json() as Promise<T>
@@ -301,7 +302,7 @@ async function budgetRequest<T>(
   })
   if (res.status === 204) return undefined as T
   if (!res.ok) {
-    throw new Error(await serviceErrorDetail(res, 'budget-api'))
+    throw httpError(res.status, await serviceErrorDetail(res, 'budget-api'), res.statusText)
   }
   return res.json() as Promise<T>
 }
@@ -336,7 +337,7 @@ async function mdmRequest<T>(
   })
   if (res.status === 204) return undefined as T
   if (!res.ok) {
-    throw new Error(await serviceErrorDetail(res, 'mdm-api'))
+    throw httpError(res.status, await serviceErrorDetail(res, 'mdm-api'), res.statusText)
   }
   return res.json() as Promise<T>
 }
@@ -359,9 +360,7 @@ async function financeRequest<T>(method: string, path: string, body?: unknown): 
   })
   if (res.status === 204) return undefined as T
   if (!res.ok) {
-    const error = new Error(await serviceErrorDetail(res, 'finance-api')) as Error & { status?: number }
-    error.status = res.status
-    throw error
+    throw httpError(res.status, await serviceErrorDetail(res, 'finance-api'), res.statusText)
   }
   return res.json() as Promise<T>
 }

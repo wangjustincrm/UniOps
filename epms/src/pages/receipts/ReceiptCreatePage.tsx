@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
-import { PageTitle, PageDescription, ChoiceCard, IconButton, Input, MenuItem, useReplaceTab, Card, Spinner } from '@uniops/shell'
+import { PageTitle, PageDescription, ChoiceCard, IconButton, Input, MenuItem, useReplaceTab, Card, Spinner, usePickerKeys, PickerList } from '@uniops/shell'
 import { ArrowLeft, X } from 'lucide-react'
 import { epmsRoutes } from '@/app/routes'
 import { Button } from '@/components/ui/button'
@@ -72,6 +72,20 @@ export default function ReceiptCreatePage() {
     )
   })
 
+  const pickAgreement = (a: ApiAgreement) => {
+    setSelectedAgreementId(a.id)
+    setShowAgreementDropdown(false)
+    setAgreementSearch('')
+  }
+  // The Shell picker keys (ISS-0455 A): arrows highlight, Enter picks (also
+  // the only match), Escape closes — before, only a mouse click selected.
+  const agreementOpen = showAgreementDropdown && !selectedAgreement
+  const agreementKeys = usePickerKeys(filteredAgreements, pickAgreement, {
+    open: agreementOpen,
+    onOpen: () => setShowAgreementDropdown(true),
+    onClose: () => setShowAgreementDropdown(false),
+  })
+
   return (
     <div className="flex flex-col gap-6 max-w-4xl">
       {/* Header */}
@@ -111,6 +125,10 @@ export default function ReceiptCreatePage() {
                     : agreementSearch
                 }
                 onFocus={() => { if (!selectedAgreement) setShowAgreementDropdown(true) }}
+                onKeyDown={agreementKeys.onKeyDown}
+                onClick={agreementKeys.onClick}
+                role="combobox"
+                aria-expanded={agreementOpen}
                 onChange={(e) => {
                   setAgreementSearch(e.target.value)
                   setSelectedAgreementId('')
@@ -125,26 +143,28 @@ export default function ReceiptCreatePage() {
                   onClick={() => { setSelectedAgreementId(''); setAgreementSearch(''); setShowAgreementDropdown(true) }}
                 />
               )}
-              {showAgreementDropdown && !selectedAgreement && (
-                <div className="absolute z-10 mt-1 w-full rounded-lg border border-line bg-surface shadow-lg max-h-64 overflow-y-auto">
+              {agreementOpen && (
+                <PickerList listRef={agreementKeys.listRef}
+                  className="absolute z-10 mt-1 w-full rounded-lg border border-line bg-surface shadow-lg max-h-64 overflow-y-auto">
                   {filteredAgreements.length === 0 ? (
                     <div className="px-4 py-3 text-sm text-fg-muted">
                       No eligible house-account agreements found (must be active, or expired within its grace period)
                     </div>
                   ) : (
-                    filteredAgreements.map((a) => (
+                    filteredAgreements.map((a, i) => (
                       <MenuItem
                         key={a.id}
                         type="button"
-                        className="px-4 py-3 border-b border-line-subtle last:border-0"
-                        onClick={() => {
-                          setSelectedAgreementId(a.id)
-                          setShowAgreementDropdown(false)
-                          setAgreementSearch('')
-                        }}
+                        role="option"
+                        aria-selected={i === agreementKeys.active}
+                        active={i === agreementKeys.active}
+                        // MenuItem is a flex row: stack the three lines, or the
+                        // number and "CAD" ran together (ISS-0455 A2).
+                        className="flex-col items-stretch gap-0 px-4 py-3 border-b border-line-subtle last:border-0"
+                        onClick={() => pickAgreement(a)}
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="font-medium text-sm text-fg font-mono">{a.number}</span>
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="whitespace-nowrap font-medium text-sm text-fg font-mono">{a.number}</span>
                           <span className="text-xs text-fg-muted">{a.currency}</span>
                         </div>
                         <div className="text-xs text-fg-muted mt-0.5">{a.vendor_name} · {a.title}</div>
@@ -154,7 +174,7 @@ export default function ReceiptCreatePage() {
                       </MenuItem>
                     ))
                   )}
-                </div>
+                </PickerList>
               )}
             </div>
           )}

@@ -114,9 +114,9 @@ function UnmatchButton({ label, blockedReason, onClick }: {
     <Button variant="danger-outline" size="xs"
       type="button"
       disabled={blockedReason != null}
+      disabledReason={blockedReason}
       onClick={onClick}
-      title={blockedReason ?? 'Reverse this link (a reason is required)'}
-     
+      title="Reverse this link (a reason is required)"
     >
       <Unlink className="h-3 w-3" />{label}
     </Button>
@@ -1382,7 +1382,7 @@ export default function InvoiceDetailPage() {
                               href={`/po/${r.pid}`}
                               amount={r.amount ?? undefined}
                               currency={inv.currency}
-                              note="Authorised PO total"
+                              note="Authorized PO total"
                               ok={true}
                               action={i === 0 && canUnmatch && (
                                 <UnmatchButton

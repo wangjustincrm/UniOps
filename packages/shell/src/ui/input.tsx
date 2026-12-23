@@ -29,6 +29,10 @@ export interface InputProps extends Omit<React.InputHTMLAttributes<HTMLInputElem
   /** No border, fill or padding — for an input inside a composite control
    *  (search box in a picker) whose container draws the frame. */
   bare?: boolean
+  /** A pre-filled default the user usually replaces (a suggested code, an
+   *  address copied from the PO): clicking or tabbing into the field selects
+   *  all of it, so typing replaces it instead of adding to it (ISS-0452 D). */
+  selectOnFocus?: boolean
 }
 
 /** ISS-0447 A2: the least width of a date / month / time field, so its whole
@@ -52,8 +56,12 @@ export function selectWrapStyle(narrow?: boolean): React.CSSProperties | undefin
 }
 
 export const Input = React.forwardRef<HTMLInputElement, InputProps>(
-  ({ className, error, warning, inputSize = 'md', bare, style, ...props }, ref) => {
+  ({ className, error, warning, inputSize = 'md', bare, style, selectOnFocus, onFocus, onMouseDown, onMouseUp, ...props }, ref) => {
     const least = bare ? undefined : DATE_FIELD_MIN_WIDTH[props.type ?? '']
+    // A click focuses, then its mouseup places the caret and drops the
+    // selection: keep the selection made on focus for the mouseup of the
+    // click that focused the field (a later click places the caret as usual).
+    const clickFocus = React.useRef(false)
     return (
       <input
         className={cn(
@@ -63,6 +71,18 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
         style={least ? { ...style, minWidth: least } : style}
         aria-invalid={error || undefined}
         ref={ref}
+        onMouseDown={(e) => {
+          clickFocus.current = !!selectOnFocus && document.activeElement !== e.currentTarget
+          onMouseDown?.(e)
+        }}
+        onFocus={(e) => {
+          if (selectOnFocus) e.currentTarget.select()
+          onFocus?.(e)
+        }}
+        onMouseUp={(e) => {
+          if (clickFocus.current) { clickFocus.current = false; e.preventDefault() }
+          onMouseUp?.(e)
+        }}
         {...props}
       />
     )

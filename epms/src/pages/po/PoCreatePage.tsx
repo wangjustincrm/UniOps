@@ -247,7 +247,8 @@ export default function PoCreatePage() {
         tax_rate: effectiveTaxRate,
         tax_code: effectiveTaxRate > 0 ? taxCode ?? undefined : null,
         expected_delivery: expectedDelivery || undefined,
-        delivery_address: deliveryAddress || undefined,
+        // Blank = the company address (PO-007); the server does the same.
+        delivery_address: deliveryAddress.trim() || config?.delivery_address || undefined,
         notes: notes || undefined,
         is_prepaid: isPrepaid,
         pr_id: prId ?? undefined,
@@ -477,11 +478,16 @@ export default function PoCreatePage() {
             <FormField
               label="Delivery Address / Location"
               htmlFor="deliveryAddress"
-              hint={config?.delivery_address ? `Default: ${config.delivery_address}` : 'Leave blank to use company default'}
+              // Value, placeholder and hint were the same address three times,
+              // so a cleared field still looked filled (ISS-0452 D, ISS-0453).
+              // The placeholder is an example; the hint says what blank means.
+              hint={deliveryAddress.trim() ? undefined
+                : config?.delivery_address ? `Left blank: the company address (${config.delivery_address}) is used.`
+                  : 'Left blank: no address is printed until one is set in Company Settings.'}
             >
               <Input
                 id="deliveryAddress"
-                placeholder={config?.delivery_address || 'e.g., Technical Warehouse, Building A'}
+                placeholder="e.g. Loading dock B, Technical Warehouse"
                 value={deliveryAddress}
                 onChange={(e) => setDeliveryAddress(e.target.value)}
               />
@@ -665,7 +671,7 @@ export default function PoCreatePage() {
             <ul className="flex flex-col gap-2.5 text-xs text-fg-muted leading-relaxed">
               <li>• Tax rate defaults to 13% HST. Adjust for your province or for tax-exempt purchases.</li>
               <li>• Line items are pre-filled from the PR when linked — adjust quantities or prices if negotiated differently.</li>
-              <li>• Delivery address defaults from the PR. Leave blank if the vendor will confirm separately.</li>
+              <li>• Delivery address defaults to the company address (from the PR when one is linked). Change it here if this order goes elsewhere.</li>
               <li>• Attach vendor quotes, SOWs, or contracts before submitting for approval.</li>
               <li>• After approval, use <strong>Place Order</strong> to send the official order to the vendor.</li>
             </ul>

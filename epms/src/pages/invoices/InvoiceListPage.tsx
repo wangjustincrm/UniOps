@@ -5,7 +5,7 @@ import {
   Upload, Search, AlertTriangle, CheckCircle2, Clock,
   X, FileText, ChevronDown, ChevronUp, ExternalLink, Plus, Trash2, UserPlus,
 } from 'lucide-react'
-import { useConfirmDialog, RowAction, IconButton, PageTitle, PageDescription, Checkbox, Chip, ChipGroup, DropdownPortal, FileInput, Input, MenuItem, Modal, Radio, Select, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useAnchorRect, useSort, type BadgeTone, Card, ClampText, TableActions, TableScroll, Spinner } from '@uniops/shell'
+import { useConfirmDialog, RowAction, IconButton, PageTitle, PageDescription, Checkbox, Chip, ChipGroup, DropdownPortal, FileInput, Input, MenuItem, Modal, Radio, Select, SortTh, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, useAnchorRect, useSort, type BadgeTone, Card, ClampText, Skeleton, TableActions, TableScroll, Spinner } from '@uniops/shell'
 import { parseInvoiceFile, type ParseFailureKind, type ParsedTotalCheck } from '@/lib/invoice-parser'
 import { EXPENSE_BASE } from '@/lib/api'
 import { Button } from '@/components/ui/button'
@@ -1632,8 +1632,8 @@ function ExceptionsTab() {
           </THead>
           <TBody>
             {exceptions.map((inv, idx) => { const v = exceptionVariance(inv); return (
-              <>
-                <Tr key={inv.id} className="group bg-surface hover:bg-danger-50/30 transition-colors">
+              <Fragment key={inv.id}>
+                <Tr className="group bg-surface hover:bg-danger-50/30 transition-colors">
                   <Td className="font-medium text-fg"><ClampText className="min-w-36 max-w-56">{inv.vendor_name}</ClampText></Td>
                   <Td>
                     <Link to={`/invoices/${inv.id}`} className="font-mono text-xs text-primary-600 hover:underline whitespace-nowrap">
@@ -1680,7 +1680,7 @@ function ExceptionsTab() {
                     </Td>
                   </Tr>
                 )}
-              </>
+              </Fragment>
            )})}
           </TBody>
         </Table>
@@ -2017,8 +2017,8 @@ export default function InvoiceListPage() {
 
   const tabs: { key: Tab; label: string; count?: number; danger?: boolean }[] = [
     { key: 'all',        label: 'All Invoices' },
-    { key: 'unmatched',  label: 'Unmatched Queue', count: unmatchedCount, danger: unmatchedCount > 0 },
-    { key: 'exceptions', label: 'Exceptions',       count: exceptionCount, danger: exceptionCount > 0 },
+    { key: 'unmatched',  label: 'Unmatched Queue', count: unmatchedCount, danger: (unmatchedCount ?? 0) > 0 },
+    { key: 'exceptions', label: 'Exceptions',       count: exceptionCount, danger: (exceptionCount ?? 0) > 0 },
     { key: 'from_oa',    label: 'OA Invoices' },
   ]
 
@@ -2029,10 +2029,12 @@ export default function InvoiceListPage() {
         <div>
           <PageTitle>Invoice Management</PageTitle>
           <PageDescription>
-            {unmatchedCount > 0
-              ? `${unmatchedCount} invoice${unmatchedCount > 1 ? 's' : ''} awaiting PO match`
-              : 'All invoices are matched'}
-            {exceptionCount > 0 && ` · ${exceptionCount} exception${exceptionCount > 1 ? 's' : ''} require attention`}
+            {unmatchedCount === undefined
+              ? 'Loading invoice counts…'
+              : unmatchedCount > 0
+                ? `${unmatchedCount} invoice${unmatchedCount > 1 ? 's' : ''} awaiting PO match`
+                : 'All invoices are matched'}
+            {exceptionCount !== undefined && exceptionCount > 0 && ` · ${exceptionCount} exception${exceptionCount > 1 ? 's' : ''} require attention`}
           </PageDescription>
         </div>
         {(canUpload || canCourier) && (
@@ -2047,14 +2049,16 @@ export default function InvoiceListPage() {
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-5">
         {[
           { label: 'Total Invoices',  value: counts.all,                                            color: 'text-fg' },
-          { label: 'Unmatched',       value: unmatchedCount,                                        color: unmatchedCount > 0 ? 'text-warning-fg' : 'text-fg' },
-          { label: 'Exceptions',      value: exceptionCount,                                        color: exceptionCount > 0 ? 'text-danger-fg'  : 'text-fg' },
+          { label: 'Unmatched',       value: unmatchedCount,                                        color: (unmatchedCount ?? 0) > 0 ? 'text-warning-fg' : 'text-fg' },
+          { label: 'Exceptions',      value: exceptionCount,                                        color: (exceptionCount ?? 0) > 0 ? 'text-danger-fg'  : 'text-fg' },
           { label: 'Matched / Ready', value: counts.matched,                                        color: 'text-success-fg' },
           { label: 'Paid',            value: counts.paid,                                           color: 'text-primary-600' },
         ].map((s) => (
           <Card className="p-4" key={s.label}>
             <p className="text-xs text-fg-muted">{s.label}</p>
-            <p className={cn('text-2xl font-semibold mt-1', s.color)}>{s.value}</p>
+            {s.value === undefined
+              ? <div role="status" aria-label="Loading" className="mt-1 flex h-8 items-center"><Skeleton className="w-16" /></div>
+              : <p className={cn('text-2xl font-semibold mt-1', s.color)}>{s.value}</p>}
           </Card>
         ))}
       </div>

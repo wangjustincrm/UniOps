@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { detailText, errorText } from './errors'
+import { CHANGED_BY_OTHERS_TEXT, SERVER_TROUBLE_TEXT, detailText, errorStatus, errorText, httpError, noAnswerError } from './errors'
 
 class ApiError extends Error {}
 
@@ -31,6 +31,37 @@ describe('errorText (ISS-0350 point 11)', () => {
   it('with accept, only accepted errors show their own text', () => {
     const isApi = (e: unknown) => e instanceof ApiError
     expect(errorText(new ApiError('Week is locked'), 'Could not save', isApi)).toBe('Week is locked')
-    expect(errorText(new TypeError('Failed to fetch'), 'Could not save', isApi)).toBe('Could not save')
+    expect(errorText(new Error('internal bug'), 'Could not save', isApi)).toBe('Could not save')
+  })
+})
+
+describe('server trouble and refusals (ISS-0452 C)', () => {
+  it('5xx and no answer read as the one standard sentence, never the server text', () => {
+    const e = httpError(502, 'Approval Engine unreachable at http://approval-api:8003. Run: ./check-health.sh', 'fb')
+    expect(e.message).toBe(SERVER_TROUBLE_TEXT)
+    expect(e.status).toBe(502)
+    expect(String(e.detail)).toContain('check-health')
+    expect(errorText(e, 'fb')).toBe(SERVER_TROUBLE_TEXT)
+    expect(errorText({ status: 503, message: 'NC down at 10.0.0.1' }, 'fb')).toBe(SERVER_TROUBLE_TEXT)
+    expect(errorText({ response: { status: 500, data: { detail: 'Traceback' } } }, 'fb')).toBe(SERVER_TROUBLE_TEXT)
+    expect(errorText(new TypeError('Failed to fetch'), 'fb')).toBe(SERVER_TROUBLE_TEXT)
+    expect(errorText(noAnswerError(), 'fb')).toBe(SERVER_TROUBLE_TEXT)
+    expect(SERVER_TROUBLE_TEXT).not.toMatch(/https?:|\.sh|run:/i)
+  })
+
+  it('4xx keeps the server sentence; 409 adds the changed-by-someone line once', () => {
+    expect(httpError(422, 'Amount must be positive', 'fb').message).toBe('Amount must be positive')
+    expect(httpError(404, undefined, 'Not found').message).toBe('Not found')
+    const c = httpError(409, "Cannot approve PA in status 'approved'", 'fb')
+    expect(c.message).toBe(`Cannot approve PA in status 'approved'. ${CHANGED_BY_OTHERS_TEXT}`)
+    expect(errorText(c, 'fb')).toBe(c.message)
+    expect(errorText({ status: 409, message: 'Already submitted.' }, 'fb')).toBe(`Already submitted. ${CHANGED_BY_OTHERS_TEXT}`)
+  })
+
+  it('errorStatus reads status, response.status or statusCode', () => {
+    expect(errorStatus({ status: 404 })).toBe(404)
+    expect(errorStatus({ response: { status: 409 } })).toBe(409)
+    expect(errorStatus({ statusCode: 422 })).toBe(422)
+    expect(errorStatus(new Error('x'))).toBeUndefined()
   })
 })

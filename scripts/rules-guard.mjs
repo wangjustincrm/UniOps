@@ -87,6 +87,16 @@
  *   UI-BTN-005  An icon-only button is the Shell <IconButton label="…">, which
  *               shows its label as hover text; no <Button> with only an icon in
  *               it. (ISS-0441, Cassie 18/12)
+ *   UI-BTN-006  A disabled Shell <Button> / <DocAction> says why with
+ *               disabledReason (text under the button), not with a title that
+ *               depends on the state: a disabled Shell button takes no pointer
+ *               events, so its title never shows. (ISS-0452 E)
+ *   UI-TXT-001  Text users read is in American spelling (Cassie, ISS-0455 B5):
+ *               color, center, finalize, authorize, analyze, behavior, license,
+ *               gray … — not colour, centre, finalise, authorise. Checks JSX text
+ *               and one-line strings with a space in them (labels, sentences);
+ *               a one-word string is a key (cost_centre, 'centre') and is left.
+ *               "Acknowledgement" is accepted (both are US spellings).
  *   UI-ROW-001  A button in the pinned actions cell of a list (<Td pin="end">)
  *               is <RowAction> (icon + text) or <IconButton>, never a <Button>
  *               or a text link of the page's own. (ISS-0441, Cassie 18/12)
@@ -427,6 +437,37 @@ export function iconOnlyHits(src) {
   }
   for (const m of src.matchAll(new RegExp(String.raw`<Button\b${TAG}>`, 'g'))) {
     if (/\bsize="icon/.test(m[0])) out.push({ line: lineOf(src, m.index), text: '<Button size="icon…">: use <IconButton label="…" icon={…}>' })
+  }
+  return out
+}
+
+/** UI-BTN-006 hits in one source: a disabled Shell button whose reason is a
+ *  conditional title (`disabled={x} title={x ? 'why' : …}`), which never shows. */
+export function disabledTitleHits(src) {
+  const out = []
+  for (const m of src.matchAll(new RegExp(String.raw`<(?:Button|DocAction)\b(${TAG})>`, 'g'))) {
+    const attrs = m[1]
+    if (!/(?:^|\s)disabled(?=[\s=]|$)/.test(attrs)) continue
+    if (/\btitle=\{[^{}]*\?/.test(attrs)) {
+      out.push({ line: lineOf(src, m.index), text: 'reason in a title on a disabled button (never shown): use disabledReason="…"' })
+    }
+  }
+  return out
+}
+
+/** UI-TXT-001: British spellings and their American form, in text users read. */
+const BRITISH = new RegExp(String.raw`(?<![\w-])(?:colour(?:s|ed|ing)?|centres?|centred|(?:un)?finalis(?:e|ed|es|ing|ation)|(?:un)?authoris(?:e|ed|es|ing|ation)|organis(?:e|ed|es|ing|ation|ations|er|ers)|(?:un)?recognis(?:e|ed|es|ing)|customis(?:e|ed|es|ing|able|ation)|initialis(?:e|ed|es|ing|ation)|behaviours?|favour(?:s|ed|ite|ites)?|labour|licences?|catalogues?|analys(?:e|ed|ing)|prioritis(?:e|ed|es|ing|ation)|summaris(?:e|ed|es|ing)|normalis(?:e|ed|es|ing|ation)|utilis(?:e|ed|es|ing|ation)|apologis(?:e|es)|travell(?:ed|ing|er|ers)|modell(?:ed|ing)|cheques?|programmes?|honour(?:s|ed|ing)?|neighbour(?:s|ing|hood)?|grey(?:s|ed|ing)?|judgements?|aluminium|defence)(?![\w-])`, 'gi')
+// Strings are read in order (so a closing quote never opens the next one);
+// JSX text between tags too. Only text with a space counts: a one-word string
+// is a key.
+const USER_TEXT = /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`|(?<=>)[^<>{}=;'"`]+(?=[<{])/g
+export function spellingHits(src) {
+  const out = []
+  for (const m of src.matchAll(USER_TEXT)) {
+    if (!/\s/.test(m[0].trim())) continue
+    for (const b of m[0].matchAll(BRITISH)) {
+      out.push({ line: lineOf(src, m.index), text: `British spelling "${b[0]}" in text users read: use the American spelling` })
+    }
   }
   return out
 }
@@ -854,6 +895,7 @@ export function check() {
         for (const h of loaderHits(src)) hits.push({ rule: 'UI-LDG-001', file: rel(f), ...h })
         if (rel(f) !== 'epms/src/pages/admin/AdminPanel.tsx') { // no longer shown: its sections moved to Portal
           for (const h of iconOnlyHits(src)) hits.push({ rule: 'UI-BTN-005', file: rel(f), ...h })
+          for (const h of disabledTitleHits(src)) hits.push({ rule: 'UI-BTN-006', file: rel(f), ...h })
           for (const h of rowActionHits(src)) hits.push({ rule: 'UI-ROW-001', file: rel(f), ...h })
         }
         for (const h of heightHits(src)) hits.push({ rule: 'UI-BTN-004', file: rel(f), ...h })
@@ -862,6 +904,10 @@ export function check() {
       for (const h of errorHelperHits(src)) hits.push({ rule: 'UI-ERR-001', file: rel(f), ...h })
       for (const h of detailHits(src)) hits.push({ rule: 'UI-ERR-002', file: rel(f), ...h })
       for (const h of messageHits(src)) hits.push({ rule: 'UI-MSG-001', file: rel(f), ...h })
+      // verify.ts files are developer self-checks, not screens.
+      if (!f.endsWith('verify.ts')) {
+        for (const h of spellingHits(src)) hits.push({ rule: 'UI-TXT-001', file: rel(f), ...h })
+      }
       for (const h of shellCopyHits(src, shellNames)) {
         const key = h.fn ? `${rel(f)}:${h.fn}` : null
         if (key && SAME_NAME[key]) { usedSame.add(key); continue }
@@ -905,7 +951,7 @@ export function check() {
 function main() {
   const hits = check()
   if (!hits.length) {
-    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-DLG-003, UI-DLG-004, UI-SHL-001, UI-BTN-002, UI-BTN-003, UI-BTN-004, UI-BTN-005, UI-ROW-001, UI-LDG-001, UI-PAG-001, UI-ERR-001, UI-ERR-002, UI-MSG-001, UI-TBL-003, UI-HDR-001, UI-TTL-001, UI-TAB-001, UI-TAB-002, UI-DATE-004, NUM-001, TASK-001)')
+    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-DLG-003, UI-DLG-004, UI-SHL-001, UI-BTN-002, UI-BTN-003, UI-BTN-004, UI-BTN-005, UI-ROW-001, UI-LDG-001, UI-PAG-001, UI-ERR-001, UI-ERR-002, UI-MSG-001, UI-TBL-003, UI-HDR-001, UI-TTL-001, UI-TAB-001, UI-TAB-002, UI-DATE-004, NUM-001, TASK-001, UI-BTN-006, UI-TXT-001)')
     return 0
   }
   console.error('rules-guard: shared rules broken (see the header of scripts/rules-guard.mjs):\n')

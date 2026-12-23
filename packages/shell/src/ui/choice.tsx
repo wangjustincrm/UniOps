@@ -34,6 +34,20 @@ export const MenuItem = React.forwardRef<HTMLButtonElement, MenuItemProps>(funct
   )
 })
 
+/** The scrolling list of a usePickerKeys picker that is not in a
+ *  DropdownPortal: pass `keys.listRef` as listRef, so the highlighted row
+ *  scrolls into view. Taking the ref as a prop (not `ref={keys.listRef}` in
+ *  the page) keeps the page within React's refs rule (ISS-0455 A). */
+export function PickerList({ listRef, className, children, ...rest }: React.HTMLAttributes<HTMLDivElement> & {
+  listRef: React.RefObject<HTMLElement | null>
+}) {
+  return (
+    <div ref={listRef as React.RefObject<HTMLDivElement>} role="listbox" className={className} {...rest}>
+      {children}
+    </div>
+  )
+}
+
 export interface ChoiceCardProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   selected?: boolean
 }

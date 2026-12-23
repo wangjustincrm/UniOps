@@ -493,7 +493,12 @@ export default function BookingEditPage() {
               >
                 <Select
                   value={startTime}
-                  onChange={(e) => setStart(e.target.value)}
+                  onChange={(e) => {
+                    const s = e.target.value
+                    setStart(s)
+                    // Keep the end the list shows (ISS-0452 E, as on New Booking).
+                    if (endTime <= s) setEnd(TIME_OPTIONS.find((t) => t > s) ?? endTime)
+                  }}
                   className="w-full"
                 >
                   {TIME_OPTIONS.map((t) => (

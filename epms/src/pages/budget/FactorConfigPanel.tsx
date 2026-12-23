@@ -59,9 +59,7 @@ export function FactorConfigPanel({ accountId, canEdit }: Props) {
               size="sm" variant="ghost"
               onClick={() => setShowPicker(true)}
               disabled={atLimit}
-              title={atLimit
-                ? 'Max 3 factors per Account. Deactivate one first.'
-                : 'Pick a factor from the shared Factor Library'}
+              title="Pick a factor from the shared Factor Library"
             >
               <Library className="h-3.5 w-3.5" /> From Library
             </Button>
@@ -69,15 +67,17 @@ export function FactorConfigPanel({ accountId, canEdit }: Props) {
               size="sm" variant="ghost"
               onClick={() => setShowAdd(true)}
               disabled={atLimit}
-              title={atLimit
-                ? 'Max 3 factors per Account (Rows × Columns × Sub-Columns). Deactivate one first.'
-                : 'Add a new factor inline'}
+              title="Add a new factor inline"
             >
               <Plus className="h-3.5 w-3.5" /> Add Factor
             </Button>
           </div>
         )}
       </div>
+      {/* The limit as text: a disabled button shows no title (ISS-0452 E). */}
+      {canEdit && !showAdd && !showPicker && atLimit && (
+        <p className="text-xs text-fg-muted">Max {MAX_FACTORS} factors per Account (Rows × Columns × Sub-Columns). Deactivate one first.</p>
+      )}
 
       {grandFathered && (
         <div className="rounded-md bg-warning-soft border border-warning-line px-3 py-2 text-2xs text-warning-fg leading-snug">

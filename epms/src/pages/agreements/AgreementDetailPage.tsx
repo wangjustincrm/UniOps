@@ -536,9 +536,6 @@ export default function AgreementDetailPage() {
                   action="submit"
                   onClick={() => { agreementAction.reset(); agreementAction.mutate({ action: 'submit' }) }}
                   disabled={agreementAction.isPending || missingOwner || missingDepositAttachment}
-                  title={missingOwner ? 'Set an Owner on this agreement before submitting it'
-                    : missingDepositAttachment ? 'Upload the signed agreement or deposit request under Attachments first'
-                    : undefined}
                 >
                   Submit for Approval
                 </DocAction>
@@ -547,7 +544,9 @@ export default function AgreementDetailPage() {
                     Set an Owner (Edit) before submitting — the owner confirms each period.
                   </span>
                 )}
-                {!missingOwner && missingDepositAttachment && (
+                {/* The reasons are the text beside the button (a disabled
+                    button shows no title), every one that applies (ISS-0452 E). */}
+                {missingDepositAttachment && (
                   <span className="text-xs text-danger-fg">
                     Upload the signed agreement or deposit request under Attachments before submitting — it is the deposit’s only evidence.
                   </span>
@@ -593,14 +592,12 @@ export default function AgreementDetailPage() {
               </Link>
             )}
             {/* Shown disabled rather than hidden when something is matched but
-                not yet payable — the tooltip is the only place that says what
-                is missing. */}
+                not yet payable; the reason is written under it, not only in a
+                hover text that touch screens never show (ISS-0452 E). */}
             {!isDeposit && !canCreatePa && canCreatePaPerm && blockedReason && (
-              <span title={blockedReason}>
-                <DocAction action="create" variant="primary" disabled>
-                  Create PA
-                </DocAction>
-              </span>
+              <DocAction action="create" variant="primary" disabled disabledReason={blockedReason}>
+                Create PA
+              </DocAction>
             )}
           </>
         }

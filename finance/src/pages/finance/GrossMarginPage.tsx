@@ -85,7 +85,7 @@ export default function GrossMarginPage() {
         </div>
 
         {error ? <AccessMessage error={error} /> : !data ? (
-          <LoadingState label="Analysing every product-month…" className="py-10" />
+          <LoadingState label="Analyzing every product-month…" className="py-10" />
         ) : (
           <>
             <div className="mb-6 rounded-lg border border-primary-700/30 bg-primary-50/40 p-4">

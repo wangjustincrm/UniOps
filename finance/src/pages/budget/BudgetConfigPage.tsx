@@ -277,7 +277,7 @@ function CompanyConfigSection() {
       <SectionCard
         icon={Gauge}
         title="Budget Alert Thresholds"
-        description="Colours the Budget Dashboard alerts, and sets the levels for the budget alert emails (switched on in Portal → Admin → Notification Settings → Budget Threshold Alerts)."
+        description="Colors the Budget Dashboard alerts, and sets the levels for the budget alert emails (switched on in Portal → Admin → Notification Settings → Budget Threshold Alerts)."
       >
         <div className="flex flex-col gap-3 max-w-2xl">
           {[
@@ -332,7 +332,7 @@ function CompanyConfigSection() {
           {[
             {
               v: 'fm_gm_opm' as const, label: 'Finance Manager + GM/OPM',
-              desc: 'Two sequential approvals required. Finance Manager verifies the budget impact; GM or OPM authorises the overspend.',
+              desc: 'Two sequential approvals required. Finance Manager verifies the budget impact; GM or OPM authorizes the overspend.',
             },
             {
               v: 'fm_only' as const, label: 'Finance Manager only',

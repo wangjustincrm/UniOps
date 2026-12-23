@@ -957,7 +957,7 @@ async def build_cfo(db: AsyncSession) -> DashboardResponse:
             KpiCard(title="Total Committed", value=_fmt(budget.total_committed)),
             KpiCard(title="Total Spent", value=_fmt(budget.total_spent)),
             KpiCard(
-                title="Budget Utilisation",
+                title="Budget Utilization",
                 value=f"{budget.utilisation_pct:.1f}%",
                 alert=util_alert,
             ),

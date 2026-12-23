@@ -330,7 +330,7 @@ async def _summary_and_dims(db: AsyncSession, ap: ApInvoice, ref: _Ref):
             t[0] += amt
             t[1] += tx
         if not split or None in split:
-            raise PushRefused("Courier invoice is not matched to cost centres yet")
+            raise PushRefused("Courier invoice is not matched to cost centers yet")
         return ("freight", f"Freight {ap.vendor_invoice_number or ''}".strip(), None,
                 {cc_id: (ref.dims(cc_id=cc_id, revexp=FREIGHT_REVEXP), a, t)
                  for cc_id, (a, t) in split.items()})
@@ -617,9 +617,9 @@ def render_xml(plan: BillPlan, *, facts: NcFacts, maker: str, now: datetime) -> 
     for i, r in enumerate(plan.rows):
         def5_pk = facts.costcenter_pk.get(r.dims.def5_code) if r.dims.def5_code else None
         if r.dims.def5_code and not def5_pk:
-            raise PushRefused(f"NC cost centre {r.dims.def5_code} not found in NC")
+            raise PushRefused(f"NC cost center {r.dims.def5_code} not found in NC")
         if r.dims.cc_nc and r.dims.cc_nc not in facts.costcenter_pk:
-            raise PushRefused(f"NC cost centre {r.dims.cc_nc} not found in NC")
+            raise PushRefused(f"NC cost center {r.dims.cc_nc} not found in NC")
         if not r.dims.revexp:
             raise PushRefused("No budget item on the PR / agreement / PA")
         if not r.dims.dept_code:

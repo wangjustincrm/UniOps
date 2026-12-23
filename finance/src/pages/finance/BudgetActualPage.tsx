@@ -170,7 +170,7 @@ export default function BudgetActualPage() {
           <Input type="month" value={period} onChange={(e) => setPeriod(e.target.value)}
                  className="w-40" />
           <span className="text-xs text-fg-muted">
-            Per cost centre × budget account, with a Vouchers drill on every row
+            Per cost center × budget account, with a Vouchers drill on every row
           </span>
         </div>
 

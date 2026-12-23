@@ -435,7 +435,7 @@ export default function ReportCentrePage() {
   return (
     <div className="flex flex-col gap-6 max-w-5xl">
       <div>
-        <PageTitle>Report Centre</PageTitle>
+        <PageTitle>Report Center</PageTitle>
         <PageDescription>Export data as CSV for each module. Apply filters to narrow the export scope. Each file contains the records you can open in EPMS.</PageDescription>
       </div>
 

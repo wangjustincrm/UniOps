@@ -63,6 +63,8 @@ export interface VendorCreditListOptions {
   pageSize: number
   sort?: string
   dir?: 'asc' | 'desc'
+  /** Vendor name or credit number, part of it (ISS-0455 A6). */
+  q?: string
 }
 
 const qs = (params: Record<string, string | undefined>) => {
@@ -78,6 +80,7 @@ export const vendorCreditsService = {
   list:    (status?: string, opts?: VendorCreditListOptions) =>
     financeApi.get<VendorCreditListResponse>(`/vendor-credits${qs({
       status,
+      q: opts?.q?.trim() || undefined,
       sort: opts?.sort, dir: opts?.sort ? opts.dir : undefined,
       limit: opts?.page ? String(opts.pageSize) : undefined,
       offset: opts?.page ? String((opts.page - 1) * opts.pageSize) : undefined,

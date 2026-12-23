@@ -1190,7 +1190,7 @@ export default function ApLedgerHealthPage() {
             an approved payment against it, so no money ever moved. They are listed only so the
             exclusion is on the record — if a figure here ever differs from an NC report, this is
             the difference. Where the approved side does disagree,
-            <strong> the judgement is finance&rsquo;s, per supplier.</strong>
+            <strong> the judgment is finance&rsquo;s, per supplier.</strong>
           </p>
         </div>
 

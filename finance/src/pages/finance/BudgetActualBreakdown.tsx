@@ -172,7 +172,7 @@ export function BudgetActualBreakdown({ fiscalYear, window: win, windowLabel, sc
                         {/* One cost centre under an account is the same row
                             twice — no expander for it. */}
                         {expandable ? (
-                          <IconButton variant="subtle" size="icon-xs" onClick={() => toggle(a.budget_account_id)} label="Expand cost centres" icon={<ChevronRight className={cn('h-3.5 w-3.5 text-fg-muted motion-safe:transition-transform',
+                          <IconButton variant="subtle" size="icon-xs" onClick={() => toggle(a.budget_account_id)} label="Expand cost centers" icon={<ChevronRight className={cn('h-3.5 w-3.5 text-fg-muted motion-safe:transition-transform',
                               isOpen && 'rotate-90')} />}
                                  />
                         ) : <span className="w-3.5" />}

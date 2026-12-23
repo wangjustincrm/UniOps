@@ -230,7 +230,8 @@ export function SyncStatusCard({ canAdmin, source = 'nc' }: {
           variant="secondary" size="sm"
           onClick={() => refresh.mutate()}
           disabled={busy || (s != null && !s.configured)}
-          title={s && !s.configured ? `The ${cfg.name} connection is not configured on this server` : cfg.refreshTitle}
+          disabledReason={s && !s.configured ? `The ${cfg.name} connection is not configured on this server.` : undefined}
+          title={cfg.refreshTitle}
           loading={busy}
           icon={<RefreshCw aria-hidden className="h-3.5 w-3.5" />}
         >

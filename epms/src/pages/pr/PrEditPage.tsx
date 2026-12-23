@@ -664,7 +664,7 @@ export default function PrEditPage() {
                 id="delivery"
                 value={deliveryAddress}
                 onChange={(e) => setDeliveryAddress(e.target.value)}
-                placeholder={config?.delivery_address || 'e.g., Technical Warehouse, Building A'}
+                placeholder="e.g. Loading dock B, Technical Warehouse"
               />
             </FormField>
 

@@ -1,6 +1,6 @@
 // In dev: Vite proxy routes /api → http://localhost:8006 (no CORS).
 // In prod: set VITE_API_URL to the absolute expense-api URL.
-import { detailText } from '@uniops/shell'
+import { httpError } from '@uniops/shell'
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) || ''
 const EPMS_BASE = (import.meta.env.VITE_EPMS_API_URL as string | undefined) || 'http://localhost:8000'
 const BUDGET_BASE = (import.meta.env.VITE_BUDGET_API_URL as string | undefined) || 'http://localhost:8007'
@@ -41,7 +41,7 @@ export class ApiError extends Error {
 async function toApiError(res: Response): Promise<ApiError> {
   const body = await res.json().catch(() => ({ detail: res.statusText }))
   const detail = (body as any)?.detail
-  return new ApiError(detailText(detail, `HTTP ${res.status}`), res.status, detail)
+  return new ApiError(httpError(res.status, detail, `HTTP ${res.status}`).message, res.status, detail)
 }
 
 async function authFetch(

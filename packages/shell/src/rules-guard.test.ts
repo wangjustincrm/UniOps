@@ -81,6 +81,29 @@ describe('rules-guard', () => {
     expect(n('<IconButton label="Close" icon={<X />} />')).toBe(0)
   })
 
+  it('UI-TXT-001: British spelling in text users read; keys and code are left (ISS-0455 B5)', async () => {
+    const guard = await load()
+    const n = (src: string) => (guard.spellingHits(src) as unknown[]).length
+    expect(n('<p>Before it can be finalised</p>')).toBe(1)
+    expect(n("const l = 'Brand Colour'")).toBe(1)
+    expect(n('<Th>Cost Centre</Th>')).toBe(1)
+    expect(n("label: 'Authorised PO total'")).toBe(1)
+    expect(n('<p>Before it can be finalized</p>')).toBe(0)
+    expect(n("const tab = 'centre'")).toBe(0)
+    expect(n('row.cost_centre_code')).toBe(0)
+    expect(n("'Pending Acknowledgement'")).toBe(0)
+  })
+
+  it('UI-BTN-006: a disabled button gives its reason with disabledReason, not a conditional title (ISS-0452 E)', async () => {
+    const guard = await load()
+    const n = (src: string) => (guard.disabledTitleHits(src) as unknown[]).length
+    expect(n("<Button disabled={!bank} title={!bank ? 'Select a bank first' : undefined}>Run</Button>")).toBe(1)
+    expect(n("<DocAction action=\"submit\" disabled={x}\n  title={x ? 'Attach a receipt' : undefined} />")).toBe(1)
+    expect(n("<Button disabled={!bank} disabledReason={!bank ? 'Select a bank first' : undefined}>Run</Button>")).toBe(0)
+    expect(n('<Button disabled={busy} title="Re-read this tab">Refresh</Button>')).toBe(0)
+    expect(n("<Button title={open ? 'Close' : 'Open'}>x</Button>")).toBe(0)
+  })
+
   it('UI-ROW-001: actions cells use RowAction or IconButton (ISS-0441)', async () => {
     const guard = await load()
     const n = (src: string) => (guard.rowActionHits(src) as unknown[]).length

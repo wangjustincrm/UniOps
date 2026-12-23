@@ -53,10 +53,13 @@ function lockReason(receipt: ApiReceiptWithAgreement): string {
   switch (receipt.status) {
     case 'reconciled':
       return (
-        `This receipt has been claimed by invoice ${receipt.invoice_ref ?? 'it was matched against'} ` +
-        'and can no longer be edited — editing it would leave that invoice matched against ' +
-        'figures that no longer exist. Detach or re-match the invoice to release the receipt ' +
-        'back to "open".'
+        // Photos stay open on purpose (AGR-030 – AGR-032 do not lock them), so
+        // the banner says what is locked, not "can no longer be edited" over
+        // an Add photo button (ISS-0455 B1).
+        `This receipt has been claimed by invoice ${receipt.invoice_ref ?? 'it was matched against'}. ` +
+        'Amounts and dates are locked; photos can still be added. Changing the figures would leave ' +
+        'that invoice matched against figures that no longer exist: detach or re-match the invoice ' +
+        'to release the receipt back to "open".'
       )
     case 'rejected':
       return (

@@ -131,7 +131,7 @@ function FreightPaForm({ preselectInvoiceId }: { preselectInvoiceId: string | nu
         ) : ready.length === 0 ? (
           <div className="py-16 text-center">
             <p className="text-sm font-medium text-fg-muted">Nothing ready to pay</p>
-            <p className="text-xs text-fg-muted mt-1">Finalise the matching on a courier invoice first (Invoices page)</p>
+            <p className="text-xs text-fg-muted mt-1">Finalize the matching on a courier invoice first (Invoices page)</p>
           </div>
         ) : (
           // ISS-0322: on a narrow window the invoice table scrolls sideways (Tax and Total stay reachable) instead of being cut off

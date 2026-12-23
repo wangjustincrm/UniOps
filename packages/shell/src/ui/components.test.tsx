@@ -516,4 +516,11 @@ describe('Stat (ISS-0350)', () => {
     expect(v.className).toContain('text-danger-fg')
     expect(v.className).toContain('text-sm')
   })
+  it('loading shows a grey bar, never the figure (ISS-0455 C1)', () => {
+    const { rerender } = render(<Stat label="Unmatched" value={0} loading />)
+    expect(screen.queryByText('0')).toBeNull()
+    expect(screen.getByRole('status', { name: 'Loading' })).toBeTruthy()
+    rerender(<Stat label="Unmatched" value={0} />)
+    expect(screen.getByText('0')).toBeTruthy()
+  })
 })

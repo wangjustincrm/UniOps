@@ -182,7 +182,8 @@ export default function VisitDetailPage() {
             <DocAction action="check-in" variant="primary"
               onClick={() => goPrint()}
               disabled={!canPrint}
-              title={canPrint ? undefined : `Before printing: ${printBlockers.join('; ')}`}
+              // No title: a disabled button never shows it; the page writes
+              // "Before printing: …" as text already (ISS-0452 E).
             >
               Print badge &amp; check in
             </DocAction>
@@ -446,7 +447,7 @@ export default function VisitDetailPage() {
                 <div className="leading-tight">
                   <p className="font-medium">ID Verified — {name}</p>
                   <p className="text-xs">
-                    Confirm you have checked this visitor's photo ID (driver's licence,
+                    Confirm you have checked this visitor's photo ID (driver's license,
                     passport, etc.). Required before the badge can print (PRD VMS-CI-005).
                   </p>
                 </div>

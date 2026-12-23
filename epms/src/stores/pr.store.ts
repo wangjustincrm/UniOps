@@ -102,7 +102,7 @@ const DEMO: PrRecord[] = [
     requiredBy: '2026-04-10',
     lineItems: [
       { id: '1', description: 'Steel Sheet 2mm', materialId: 'MAT-001', qty: 500, unit: 'kg', unitPrice: 180, lineTotal: 90000 },
-      { id: '2', description: 'Aluminium Profile', materialId: 'MAT-002', qty: 200, unit: 'kg', unitPrice: 275, lineTotal: 55000 },
+      { id: '2', description: 'Aluminum Profile', materialId: 'MAT-002', qty: 200, unit: 'kg', unitPrice: 275, lineTotal: 55000 },
     ],
   },
   {

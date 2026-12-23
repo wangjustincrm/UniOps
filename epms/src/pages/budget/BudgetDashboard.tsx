@@ -274,7 +274,7 @@ export default function BudgetDashboard() {
             { label: 'Total Annual Budget', value: totalBudget, sub: 'Approved plan' },
             { label: 'Total Committed',     value: totalCommitted, sub: 'PA in-flight' },
             { label: 'Total Actual Spent',  value: totalNcSpent, sub: ncLabel },
-            { label: 'Total Available',     value: totalAvailable, sub: totalPct === null ? '—' : `${totalPct}% utilised`, alert: totalAvailable < 0 },
+            { label: 'Total Available',     value: totalAvailable, sub: totalPct === null ? '—' : `${totalPct}% utilized`, alert: totalAvailable < 0 },
           ].map((s) => (
             <Card key={s.label} className={cn('p-4', s.alert && 'ring-1 ring-danger-line')}>
               <p className="text-xs text-fg-muted">{s.label}</p>

@@ -157,7 +157,7 @@ const DEMO_POS: PoRecord[] = [
     type: 1,
     lineItems: [
       li('1', 'Steel Sheet 2mm', 500, 'kg', 180, 'MAT-001'),
-      li('2', 'Aluminium Profile', 200, 'kg', 275, 'MAT-002'),
+      li('2', 'Aluminum Profile', 200, 'kg', 275, 'MAT-002'),
     ],
     subtotal: 145000,
     taxRate: 0,

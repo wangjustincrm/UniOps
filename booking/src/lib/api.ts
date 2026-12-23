@@ -1,4 +1,4 @@
-import { detailText } from '@uniops/shell'
+import { detailText, httpError } from '@uniops/shell'
 
 /** The Shell helper, re-exported for the booking services that import it from here. */
 export { detailText }
@@ -59,7 +59,7 @@ async function request<T>(base: string, method: string, path: string, body?: unk
   }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new ApiError(detailText(err.detail, `HTTP ${res.status}`), res.status, err)
+    throw new ApiError(httpError(res.status, err.detail, `HTTP ${res.status}`).message, res.status, err)
   }
   if (res.status === 204) return undefined as T
   return res.json()

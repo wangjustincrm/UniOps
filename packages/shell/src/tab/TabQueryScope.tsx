@@ -7,6 +7,7 @@ import { deriveTabMeta } from './routeTable'
 import { useTabStore, useTabStoreApi } from './TabStoreContext'
 import { TabBar } from './TabBar'
 import type { RouteDef } from './types'
+import { isRefusal, onActionDone } from './actionRefresh'
 import { Button } from '../ui/button'
 import { cn } from '../lib/cn'
 
@@ -90,6 +91,33 @@ export function TabQueryScope({ routes, children }: { routes: RouteDef[]; childr
     if (api.getState().tabs.find((t) => t.key === tabKey)?.dirty) return
     void refresh({ onlyStale: true })
   }, [activeKey, tabKey, api, refresh])
+
+  // After an action — in this tab or any other — re-read what this tab shows,
+  // so the page reflects the result at once; after a refusal (404 / 409 / 422)
+  // too, so the page shows the state the server refused against (ISS-0452 C).
+  // A tab with unsaved input is left alone. Several actions in a row are
+  // re-read once.
+  useEffect(() => {
+    if (!tabKey) return
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const schedule = () => {
+      if (timer) return
+      timer = setTimeout(() => {
+        timer = null
+        if (api.getState().tabs.find((t) => t.key === tabKey)?.dirty) return
+        void refresh()
+      }, 0)
+    }
+    const offBus = onActionDone(schedule)
+    const offCache = root.getMutationCache().subscribe((event) => {
+      if (event.type !== 'updated') return
+      const meta = event.mutation.options.meta as { tabRefresh?: boolean } | undefined
+      if (meta?.tabRefresh === false) return
+      const t = event.action.type
+      if (t === 'success' || (t === 'error' && isRefusal(event.action.error))) schedule()
+    })
+    return () => { offBus(); offCache(); if (timer) clearTimeout(timer) }
+  }, [tabKey, api, refresh, root])
 
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>
 }

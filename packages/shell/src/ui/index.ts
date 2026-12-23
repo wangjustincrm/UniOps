@@ -33,6 +33,6 @@ export {
 } from './sortable'
 export { AuthLayout, AuthHeading, type AuthLayoutProps, type AuthModule } from './auth'
 export { DropdownPortal, useAnchorRect, ContextMenu } from './popover'
-export { MenuItem, ChoiceCard, DisclosureButton, type MenuItemProps, type ChoiceCardProps, type DisclosureButtonProps } from './choice'
+export { MenuItem, PickerList, ChoiceCard, DisclosureButton, type MenuItemProps, type ChoiceCardProps, type DisclosureButtonProps } from './choice'
 export { installFormEnterGuard, blockFormEnter, enterSubmitsForm, usePickerKeys, type PickerKeys, type PickerKeysOptions } from './form-keys'
 export { DetailHeader, DetailBackButton, DocAction, docActionIcon, type DetailHeaderProps, type DocActionProps, type DocActionKind } from './detail-header'

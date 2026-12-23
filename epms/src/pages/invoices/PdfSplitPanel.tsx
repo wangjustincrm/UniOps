@@ -122,7 +122,8 @@ function PagePreview({ pdf, page, pageCount, groupIndex, startsInvoice, onToggle
             type="button"
             onClick={onToggleStart}
             disabled={page === 1}
-            title={page === 1 ? 'The first page always starts the first invoice' : undefined}
+            disabledReason={page === 1 ? 'The first page always starts the first invoice.' : undefined}
+            reasonPlacement="beside" reasonClassName="text-fg-on-inverse-muted"
             variant={page !== 1 && startsInvoice ? 'primary' : 'inverse'}
             size="xs"
           >

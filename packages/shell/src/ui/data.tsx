@@ -3,6 +3,7 @@ import React from 'react'
 import { ArrowRight } from 'lucide-react'
 import { cn } from '../lib/cn'
 import { formatMoney } from '../lib/money'
+import { Skeleton } from './skeleton'
 
 /**
  * A plain figure: 2 decimals, thousands separators, no currency.
@@ -62,10 +63,12 @@ const STAT_TONE = {
  *  arrow      arrow in the top-right corner: the card opens a list. On by
  *             default when onClick is given; pass it when the card sits
  *             inside a link, so every card that can be clicked shows it.
- *  size="sm"  compact figure for panels and windows. */
+ *  size="sm"  compact figure for panels and windows.
+ *  loading    figure not in yet: a grey bar instead of a number, so the card
+ *             never shows 0 before the server has said 0 (ISS-0455 C1). */
 export function Stat({
   label, value, change, changeTone = 'neutral', hint, className, onClick, active,
-  icon, tone = 'neutral', attention, arrow, size = 'md',
+  icon, tone = 'neutral', attention, arrow, size = 'md', loading,
 }: {
   label: React.ReactNode
   value: React.ReactNode
@@ -81,6 +84,7 @@ export function Stat({
   attention?: boolean
   arrow?: boolean
   size?: 'md' | 'sm'
+  loading?: boolean
 }) {
   const Comp = onClick ? 'button' : 'div'
   const showArrow = arrow ?? !!onClick
@@ -105,7 +109,9 @@ export function Stat({
         {label}
       </span>
       {showArrow && <ArrowRight aria-hidden className={cn('absolute h-4 w-4 text-fg-faint', sm ? 'right-3 top-2' : 'right-5 top-4')} />}
-      <span className={cn('font-mono tabular-nums', sm ? 'text-sm font-semibold' : 'text-2xl font-medium', STAT_TONE[tone])}>{value}</span>
+      {loading
+        ? <span role="status" aria-label="Loading" className={cn('flex items-center', sm ? 'h-5' : 'h-8')}><Skeleton className={sm ? 'w-10' : 'w-16'} /></span>
+        : <span className={cn('font-mono tabular-nums', sm ? 'text-sm font-semibold' : 'text-2xl font-medium', STAT_TONE[tone])}>{value}</span>}
       {change && (
         <span className={cn('text-xs', changeTone === 'good' ? 'text-success-fg' : changeTone === 'bad' ? 'text-danger-fg' : 'text-fg-muted')}>{change}</span>
       )}

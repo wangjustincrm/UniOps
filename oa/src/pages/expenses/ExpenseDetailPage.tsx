@@ -612,7 +612,7 @@ export default function ExpenseDetailPage() {
             <DocAction action="submit" variant="primary"
               onClick={() => setActiveAction(ACTION.SUBMIT)}
               disabled={missingAttachment}
-              title={missingAttachment ? 'Attach at least one receipt before submitting' : undefined}
+              disabledReason={missingAttachment ? 'Attach at least one receipt before submitting.' : undefined}
             >
               Submit
             </DocAction>

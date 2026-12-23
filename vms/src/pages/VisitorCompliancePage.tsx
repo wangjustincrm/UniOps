@@ -127,8 +127,9 @@ function ComplianceCard({
         <Button size="sm"
           type="button"
           onClick={onConfirm}
+          // Fresh: the button reads "Confirmed" and the line above says when;
+          // a title on a disabled button never shows (ISS-0452 E).
           disabled={isPending || fresh}
-          title={fresh ? 'Already fresh — no action needed' : undefined}
           className="shrink-0"
           loading={isPending} icon={<CheckCircle2 className="h-4 w-4" />}
         >

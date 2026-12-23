@@ -35,7 +35,7 @@ function ReportView({ r }: { r: PmsReport }) {
   const warnings: [string, string | null][] = [
     ['Unmatched vendors', warn(r.unmatched_vendors)],
     ['Unmapped cost-centers', warn(r.unmapped_cost_centers)],
-    ['Appliers → system user', warn(r.unmatched_appliers)],
+    ['Applicants → system user', warn(r.unmatched_appliers)],
   ]
   return (
     <div className="flex flex-col gap-2 mt-2">

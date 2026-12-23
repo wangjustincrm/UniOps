@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { Lock, Search, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { Lock, AlertCircle, CheckCircle2 } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { PageTitle, PageDescription, Button, Checkbox, Chip, Input, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useSortableRows, Card, LoadingState } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, Checkbox, Chip, SearchInput, Select, SortTh, TBody, THead, Table, Tabs, Td, Th, Tr, useSortableRows, Card, LoadingState } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { epmsApi } from '@/lib/api'
 import { userResyncMessage } from '@/lib/routingResync'
@@ -481,15 +481,10 @@ function UserRolesTab() {
 
   return (
     <div className="flex flex-col gap-3">
-      <Card inset className="flex items-center gap-2 px-3 py-2 max-w-xs">
-        <Search className="h-4 w-4 shrink-0 text-fg-muted" />
-        <Input
-          className="flex-1"
-          placeholder="Search name or email…"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-        />
-      </Card>
+      {/* The Shell search box alone, not an Input inside a second box
+          (ISS-0455 A5, as ISS-0304). */}
+      <SearchInput className="max-w-xs" placeholder="Search name or email…" aria-label="Search name or email"
+        value={filter} onChange={(e) => setFilter(e.target.value)} onClear={() => setFilter('')} />
       <p className="text-xs text-fg-muted">
         Finance BP approves documents only when it is given as an additional role.
       </p>

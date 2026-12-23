@@ -20,7 +20,7 @@ import { Search, X as XIcon, Package } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isFinishedGood, materialsApi, type MaterialOption, isPurchased } from '@/lib/materials'
 
-import { IconButton, Input, MenuItem, PickerTrigger } from '@uniops/shell'
+import { IconButton, Input, MenuItem, PickerTrigger, PickerList, usePickerKeys } from '@uniops/shell'
 // Render cap for the UNBOUNDED (component / all-materials) mode only: an
 // empty/broad query there spans the whole ~2600-row master, too many <button>s
 // to paint at once, so we show the first N and prompt to narrow. Finished-goods
@@ -129,6 +129,15 @@ export function MaterialPicker({
     setQ('')
   }
 
+  // The Shell picker keys (ISS-0455 A): arrows move, Enter picks, Escape
+  // closes the list (it did not, only a click elsewhere did) and gives the
+  // focus back to the field.
+  const keys = usePickerKeys(shown, handleSelect, {
+    open: open && !isLoading,
+    arrowsFirst: true,
+    onClose: () => { setOpen(false); setQ(''); triggerRef.current?.focus() },
+  })
+
   return (
     <div className="relative w-full">
       <div className="flex items-center gap-1">
@@ -179,12 +188,14 @@ export function MaterialPicker({
                 type="text"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
+                onKeyDown={keys.onKeyDown}
                 placeholder="Search by code or name…"
                 className="flex-1"
               />
             </div>
           </div>
-          <div className="max-h-72 overflow-y-auto">
+          {/* The panel above is the listbox; this is only its scrolling part. */}
+          <PickerList listRef={keys.listRef} role="presentation" className="max-h-72 overflow-y-auto">
             {isLoading ? (
               <div className="px-3 py-4 text-xs text-fg-muted">Loading…</div>
             ) : !shown.length ? (
@@ -193,12 +204,12 @@ export function MaterialPicker({
                 <span className="text-xs">No matching products</span>
               </div>
             ) : (
-              shown.map((m) => (
+              shown.map((m, i) => (
                 <MenuItem
                   key={m.id}
                   role="option"
                   aria-selected={m.code === value}
-                  active={m.code === value}
+                  active={keys.active >= 0 ? i === keys.active : m.code === value}
                   onClick={() => handleSelect(m)}
                   className="block border-b border-line-subtle last:border-0"
                 >
@@ -219,7 +230,7 @@ export function MaterialPicker({
                 +{overflow} more — keep typing to narrow
               </div>
             )}
-          </div>
+          </PickerList>
         </div>,
         document.body,
       )}

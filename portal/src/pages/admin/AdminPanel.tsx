@@ -416,9 +416,11 @@ function SecuritySettings() {
         </div>
       </div>
 
+      {/* Placeholder not "90": an emptied box still looked like 90 days;
+          blank means never (PWD-002, ISS-0452 D). */}
       <FormField label="Password Expiry (days)" hint="Leave blank to disable expiry.">
         <Input type="number" min="1" max="365" value={expiryVal}
-          onChange={(e) => setExpiry(e.target.value)} placeholder="90" />
+          onChange={(e) => setExpiry(e.target.value)} placeholder="Never" />
       </FormField>
 
       <div className="flex items-center gap-3">
@@ -705,9 +707,10 @@ export function UserManagement() {
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {/* Search */}
         <div className="relative min-w-[180px] max-w-xs flex-1">
+          {/* One clear button: the Shell's (ISS-0455 A4; the browser's own ×
+              showed next to a second one of the page's). */}
           <SearchInput placeholder="Search name or email…" aria-label="Search name or email"
-            value={search} onChange={(e) => handleSearch(e.target.value)} className="[&>input]:pr-9" />
-          {search && <IconButton label="Clear search" variant="subtle" size="icon-xs" className="absolute right-1.5 top-1/2 -translate-y-1/2" onClick={() => handleSearch('')} icon={<X className="h-3.5 w-3.5" />} />}
+            value={search} onChange={(e) => handleSearch(e.target.value)} onClear={() => handleSearch('')} />
         </div>
 
         {/* Role filter */}
@@ -1477,7 +1480,7 @@ function RemittanceSettings() {
               <Textarea className="resize-none" rows={4} value={tplFooterVal} onChange={(e) => setTplFooter(e.target.value)} />
             </FormField>
           </div>
-          <FormField label="Brand Colour">
+          <FormField label="Brand Color">
             <div className="flex items-center gap-2">
               <input type="color" value={tplBrandColorVal} onChange={(e) => setTplBrandColor(e.target.value)}
                 className="h-9 w-9 cursor-pointer rounded border border-line p-0.5" />

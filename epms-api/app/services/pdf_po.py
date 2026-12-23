@@ -139,9 +139,10 @@ def generate_po_pdf(
         ]
         delivery_str = fmt_date(min(line_dates)) if line_dates else "—"
 
-    delivery_address = po.delivery_address or (
-        default_delivery_address if po.source == "nc" and default_delivery_address else "—"
-    )
+    # PO-007: no address of its own means the company address (Company
+    # Settings) — for an NC PO and for a manual one saved before blank was
+    # stored as the company address (ISS-0453); "—" only when neither is set.
+    delivery_address = po.delivery_address or default_delivery_address or "—"
 
     meta = Table(
         [

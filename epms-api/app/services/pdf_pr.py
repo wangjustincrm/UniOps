@@ -46,6 +46,19 @@ def _s(name: str, **kw) -> ParagraphStyle:
     return ParagraphStyle(name, **kw)
 
 
+def line_item_col_widths(W: float, n_extra: int) -> list[float]:
+    """Line Items column widths. They fill the full usable width W, like the
+    tables above and below; narrower, ReportLab centered the table so it
+    started further right (ISS-0455 C2). n_extra = Material ID / Supplier ID
+    columns shown (0-2)."""
+    desc_w = W * (0.55 - 0.10 * n_extra)
+    return (
+        [W * 0.04, desc_w]
+        + [W * 0.10] * n_extra
+        + [W * 0.08, W * 0.07, W * 0.13, W * 0.13]
+    )
+
+
 def generate_pr_pdf(
     pr: PurchaseRequest,
     company_name: str = "EPMS",
@@ -196,12 +209,7 @@ def generate_pr_pdf(
         rows.append(row)
 
     n_extra = (1 if has_material else 0) + (1 if has_supplier else 0)
-    desc_w = W * (0.32 - 0.07 * n_extra)
-    col_widths = (
-        [W * 0.04, desc_w]
-        + [W * 0.10] * n_extra
-        + [W * 0.08, W * 0.07, W * 0.13, W * 0.13]
-    )
+    col_widths = line_item_col_widths(W, n_extra)
 
     items_tbl = Table(rows, colWidths=col_widths, repeatRows=1)
     items_tbl.setStyle(TableStyle([

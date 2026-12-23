@@ -680,6 +680,11 @@ function weekColumnShortLabel(col: WeekColumn): string {
 
 type MetricRow = 'Demand' | 'Available' | 'Planned'
 
+/** How to read the Demand row (ISS-0455 C3); shown under the matrix and as
+ *  the row label's hover text. */
+export const DEMAND_ROW_NOTE =
+  'Demand: when one month\'s demand is produced over several months, its full amount is shown in each of those months. Do not add the Demand row across months.'
+
 // Demand/Available context values: a real 0 is rendered as muted as the "—"
 // no-data dash so the (many) zero cells recede instead of shouting.
 function MetricValue({
@@ -770,6 +775,7 @@ function ProductRows({
           'z-10 border-b border-r border-line bg-surface-subtle px-3 py-1.5 text-left text-2xs font-medium text-fg-muted',
           borderTop && 'border-t-2 border-t-line-strong',
         )}
+        title={metric === 'Demand' ? DEMAND_ROW_NOTE : undefined}
       >
         {metric}
       </Td>

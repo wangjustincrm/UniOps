@@ -344,7 +344,7 @@ export function CourierInvoiceReview({ carrier, file, queueLabel, onBack, onClos
         <div className="flex flex-wrap gap-3 text-xs">
           <CheckChip ok={amountOk}
             okText={`Lines add up to the amount (${formatAmount(linesAmount, currency || 'CAD')})`}
-            badText={`Lines add up to ${formatAmount(linesAmount, currency || 'CAD')} before tax; the invoice says ${formatAmount(headerAmount, currency || 'CAD')} (difference ${formatAmount(cents(headerAmount - linesAmount), currency || 'CAD')}). The invoice cannot be finalised until they agree.`} />
+            badText={`Lines add up to ${formatAmount(linesAmount, currency || 'CAD')} before tax; the invoice says ${formatAmount(headerAmount, currency || 'CAD')} (difference ${formatAmount(cents(headerAmount - linesAmount), currency || 'CAD')}). The invoice cannot be finalized until they agree.`} />
           <CheckChip ok={taxOk} soft
             okText={`Line taxes add up to the tax (${formatAmount(linesTax, currency || 'CAD')})`}
             badText={`Line taxes add up to ${formatAmount(linesTax, currency || 'CAD')}; the invoice says ${formatAmount(headerTax, currency || 'CAD')}. The difference is spread over the lines by amount when you save.`} />

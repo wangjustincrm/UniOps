@@ -285,6 +285,10 @@ Confirm Order Placed
           )}
       </>}
     >
+          {/* At the top, where it is seen: under a long email body the red
+              line was out of view in a short window and Send seemed to do
+              nothing (ISS-0455 B3). */}
+          {error && <Alert tone="danger" className="mb-3">{error}</Alert>}
 
           {/* Step: Choose method */}
           {step === 'choose' && (
@@ -392,7 +396,7 @@ Confirm Order Placed
                 <span className="text-xs text-fg-muted">Auto-attached · cannot remove</span>
               </div>
               <p className="text-xs text-fg-muted">
-                Template customisable in Admin Panel → Email Templates.{resend
+                Template customizable in Admin Panel → Email Templates.{resend
                   ? ' The order is already placed; this sends the email again.'
                   : <> PO will be marked <strong>Issued</strong> on send.</>}
               </p>
@@ -445,7 +449,6 @@ Confirm Order Placed
             )
           })()}
 
-          {error && <Alert tone="danger" className="mt-3">{error}</Alert>}
     </Modal>
   )
 }
@@ -923,7 +926,9 @@ export default function PoDetailPage() {
                     // pre-fills it, so the detail shows it too (ISS-0183). Display
                     // only; nothing is written to the PO.
                     ['Delivery Address', po.delivery_address
-                      || (po.source === 'nc' && config?.delivery_address
+                      // PO-007: no address of its own = the company address,
+                      // as the PDF prints it, for a manual PO too (ISS-0453).
+                      || (config?.delivery_address
                         ? `${config.delivery_address} (company default)` : '—')],
                     ['PR Reference', po.pr_number || '—'],
                   ] as [string, string][]).map(([label, value]) => (

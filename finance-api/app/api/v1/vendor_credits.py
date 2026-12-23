@@ -108,6 +108,9 @@ async def create_vendor_credit(payload: VendorCreditCreate, user: CurrentUser,
 async def list_vendor_credits(user: CurrentUser,
                               status: str | None = Query(default=None),
                               vendor_id: uuid.UUID | None = Query(default=None),
+                              q: str | None = Query(
+                                  default=None, max_length=100,
+                                  description="Vendor name or credit number (ours or the vendor's), part of it"),
                               sort: str | None = Query(
                                   default=None,
                                   description="Key of crud.vendor_credit.VENDOR_CREDIT_SORTABLE; "
@@ -119,7 +122,8 @@ async def list_vendor_credits(user: CurrentUser,
     """Paged with limit/offset; `total` is the full count for the pager."""
     try:
         items, total = await crud.get_all(db, status=status, vendor_id=vendor_id,
-                                          sort=sort, dir=dir, limit=limit, offset=offset)
+                                          sort=sort, dir=dir, limit=limit, offset=offset,
+                                          search=q)
     except crud.UnknownSortKey as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     return VendorCreditListResponse(items=await _named(db, items), total=total)

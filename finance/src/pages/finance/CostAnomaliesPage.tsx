@@ -67,7 +67,7 @@ function Why({ a }: { a: Anomaly }) {
     staleTime: 60_000,
   })
   if (!enabled) return null
-  if (isLoading) return <p className="flex items-center gap-1 text-xs text-fg-muted"><Spinner className="h-3.5 w-3.5" /> Analysing…</p>
+  if (isLoading) return <p className="flex items-center gap-1 text-xs text-fg-muted"><Spinner className="h-3.5 w-3.5" /> Analyzing…</p>
   if (error || !data) return null
   return <DiagnosisPanel d={data} compact />
 }

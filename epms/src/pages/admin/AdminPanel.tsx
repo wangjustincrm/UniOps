@@ -2066,7 +2066,7 @@ function NotificationSettingsSection() {
       <section className="flex flex-col gap-3 pt-6 border-t border-line">
         <div>
           <h3 className="text-xs font-semibold text-fg-muted">Email Templates</h3>
-          <p className="text-sm text-fg-muted mt-1">Customise the subject and body for each notification event. Use <code className="text-xs bg-surface-sunken px-1 rounded">{'{variable}'}</code> placeholders.</p>
+          <p className="text-sm text-fg-muted mt-1">Customize the subject and body for each notification event. Use <code className="text-xs bg-surface-sunken px-1 rounded">{'{variable}'}</code> placeholders.</p>
         </div>
         <div className="flex flex-col gap-2">
           {Object.entries(EMAIL_TEMPLATE_LABELS).map(([key, label]) => {
