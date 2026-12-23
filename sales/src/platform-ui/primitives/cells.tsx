@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Mark } from './Mark'
 import { Badge } from './shell'
 import type { BadgeVariant } from './StatusBadge'
 import { Download, Eye } from 'lucide-react'
@@ -69,7 +70,7 @@ export function CountdownCell({ value, className }: { value: string | null | und
 /** Several short values side by side. */
 export function TagsCell({ values }: { values: (string | null | undefined)[] | null | undefined }) {
   const tags = (values ?? []).filter((v): v is string => !!v)
-  return <span className="inline-flex flex-wrap gap-1">{tags.map((t) => <Badge key={t} variant="neutral">{t}</Badge>)}</span>
+  return <span className="inline-flex flex-wrap gap-1">{tags.map((t) => <Mark key={t} of="column">{t}</Mark>)}</span>
 }
 
 /** A code a person copies: a lot, a reference. */

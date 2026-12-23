@@ -1,6 +1,4 @@
-import {
-  Badge, DateTimeCell, Tooltip, Callout, Muted, formatShortMoment, Cluster,
-} from '@/platform-ui'
+import { Mark, DateTimeCell, Tooltip, Callout, Muted, formatShortMoment, Cluster } from '@/platform-ui'
 import type { ConnectionRead } from './connectionsApi'
 import { useAutomaticRuns } from './connectionSettings'
 
@@ -25,7 +23,7 @@ export function NextRun({ c, compact = false }: { c: ConnectionRead; compact?: b
   return (
     <Cluster as="span" inline gap={1} align="center">
       {compact ? <span title={c.next_run_at}>{formatShortMoment(c.next_run_at)}</span> : <DateTimeCell value={c.next_run_at} />}
-      {c.overdue && <Badge variant="danger">Overdue</Badge>}
+      {c.overdue && <Mark of={null} tone="danger">Overdue</Mark>}
     </Cluster>
   )
 }

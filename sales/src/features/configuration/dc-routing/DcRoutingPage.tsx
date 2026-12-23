@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { Badge, CA_PROVINCES, CrudPage, type ColumnDef, type FieldSpec , columnsOf } from '@/platform-ui'
+import { Mark, CA_PROVINCES, CrudPage, type ColumnDef, type FieldSpec, columnsOf } from '@/platform-ui'
 import { partnerOptions } from '../lookups'
 import {
   dcRoutingClient, type DcRoutingCreate, type DcRoutingRead, type DcRoutingUpdate,
@@ -41,7 +41,7 @@ const columns: ColumnDef<DcRoutingRead, unknown>[] = [
   colDcRoutingRead.text('province', 'Province'),
   colDcRoutingRead.text('zip', 'Postal code'),
   { accessorKey: 'active', header: 'Status', meta: { card: 'badge' },
-    cell: ({ row }) => <Badge variant={row.original.active ? 'success' : 'neutral'}>{row.original.active ? 'Active' : 'Inactive'}</Badge> },
+    cell: ({ row }) => <Mark of="column" tone={row.original.active ? 'success' : 'neutral'}>{row.original.active ? 'Active' : 'Inactive'}</Mark> },
 ]
 
 /** Configuration → Partner locations (was DC routing, FR-OB-03; user 2026-12-10): a partner's place by the code its 850

@@ -1,4 +1,4 @@
-import { formatDate, formatDateTime } from '@/platform-ui'
+import { formatDate, formatDateTime, mark, type MarkOf } from '@/platform-ui'
 import type { Later945, OrderRead, ShipmentRead } from '../ordersApi'
 
 type Tone = 'neutral' | 'info' | 'success' | 'warning'
@@ -28,14 +28,25 @@ export function statusDetailText(o: Pick<OrderRead, 'status_detail' | 'status_de
 type ShopifyFacts = Pick<OrderRead, 'source_type' | 'shopify_financial_status' | 'shopify_fulfillment_status' | 'archived_in_shopify_at' | 'source_cancelled_at'>
 
 /** Shopify's facts as badges: only what has a value. */
-export function shopifyBadges(o: ShopifyFacts): { label: string; tone: Tone }[] {
+// The marks the Orders list can find (Mark `of`, column meta `marks`; user 2026-12-23: a label nobody can search
+// for is drawn grey): each is a filter on an Orders field.
+export const SHORT_SHIPPED = mark('Short shipped', { field: 'backordered_ea', op: 'gt', value: '0' })
+export const SHIPMENTS = mark('2 or more shipments', { field: 'applied_945s', op: 'gte', value: '2' })
+export const OVER_SHIPPED = mark('Over shipped', { field: 'over_shipped_ea', op: 'gt', value: '0' })
+export const STATUS_MARKS = [SHORT_SHIPPED, SHIPMENTS, OVER_SHIPPED]
+export const SHOPIFY_ARCHIVED = mark('Archived in Shopify', { field: 'archived_in_shopify_at', op: 'not_null', value: null })
+export const SHOPIFY_CANCELLED = mark('Cancelled in Shopify', { field: 'source_cancelled_at', op: 'not_null', value: null })
+export const SHOPIFY_MARKS = [SHOPIFY_ARCHIVED, SHOPIFY_CANCELLED]
+
+export function shopifyBadges(o: ShopifyFacts): { label: string; tone: Tone; of: MarkOf }[] {
   const pay = o.shopify_financial_status
   const words = (s: string) => { const t = s.replace(/_/g, ' '); return t[0].toUpperCase() + t.slice(1) }
   return [
-    ...(pay ? [{ label: words(pay), tone: (pay === 'paid' ? 'success' : pay.includes('refunded') ? 'warning' : 'neutral') as Tone }] : []),
-    ...(o.shopify_fulfillment_status ? [{ label: words(o.shopify_fulfillment_status), tone: 'neutral' as Tone }] : []),
-    ...(o.archived_in_shopify_at ? [{ label: 'Archived', tone: 'neutral' as Tone }] : []),
-    ...(o.source_cancelled_at ? [{ label: 'Cancelled', tone: 'warning' as Tone }] : []),
+    // Shopify's payment and fulfilment: values of the column's own fields (its search picks the field).
+    ...(pay ? [{ label: words(pay), tone: (pay === 'paid' ? 'success' : pay.includes('refunded') ? 'warning' : 'neutral') as Tone, of: 'column' as const }] : []),
+    ...(o.shopify_fulfillment_status ? [{ label: words(o.shopify_fulfillment_status), tone: 'neutral' as Tone, of: 'column' as const }] : []),
+    ...(o.archived_in_shopify_at ? [{ label: 'Archived', tone: 'neutral' as Tone, of: SHOPIFY_ARCHIVED }] : []),
+    ...(o.source_cancelled_at ? [{ label: 'Cancelled', tone: 'warning' as Tone, of: SHOPIFY_CANCELLED }] : []),
   ]
 }
 

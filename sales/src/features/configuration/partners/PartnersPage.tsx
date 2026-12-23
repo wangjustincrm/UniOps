@@ -1,4 +1,4 @@
-import { Badge, CrudPage, type ColumnDef , columnsOf } from '@/platform-ui'
+import { Mark, CrudPage, type ColumnDef, columnsOf } from '@/platform-ui'
 import { partnersClient, type PartnerCreate, type PartnerRead, type PartnerUpdate } from './partnersApi'
 import {
   partnerCreateSchema, partnerEmptyValues, partnerFields, partnerToFormValues, partnerUpdateSchema,
@@ -14,7 +14,7 @@ const columns: ColumnDef<PartnerRead, unknown>[] = [
   colPartnerRead.text('invoice_method', 'Invoice'),
   {
     accessorKey: 'active', header: 'Status', meta: { card: 'badge' },
-    cell: ({ row }) => <Badge variant={row.original.active ? 'success' : 'neutral'}>{row.original.active ? 'Active' : 'Inactive'}</Badge>,
+    cell: ({ row }) => <Mark of="column" tone={row.original.active ? 'success' : 'neutral'}>{row.original.active ? 'Active' : 'Inactive'}</Mark>,
   },
 ]
 

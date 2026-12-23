@@ -1,0 +1,59 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { describe, expect, it, vi } from 'vitest'
+import { ListPage, Mark, SHOWN_ONLY_TIP, ViewsProvider, mark, type ColumnDef } from './index'
+import type { ViewsClient } from './resource/viewsApi'
+import type { QuerySpec } from './resource/querySpec'
+
+// A label in a list is searchable (a Mark with its filter, or the column's own value) or drawn as shown only
+// (user 2026-12-23: "if something is not searchable and it is only a label we need to show it differently").
+type Row = { id: number; code: string; status: string; over: number }
+const OVER = mark('Over shipped', { field: 'over', op: 'gt', value: '0' })
+const views: ViewsClient = { list: async () => [], create: vi.fn(), update: vi.fn(), remove: vi.fn(), setDefault: vi.fn() } as unknown as ViewsClient
+const columns: ColumnDef<Row, unknown>[] = [
+  { accessorKey: 'code', header: 'Code' },
+  { accessorKey: 'status', header: 'Status', meta: { marks: [OVER] }, cell: ({ row: { original: r } }) => (
+    <span><Mark of="column" tone="success">{r.status}</Mark>{r.over > 0 && <Mark of={OVER} tone="warning">Over {r.over}</Mark>}
+      <Mark of={null}>note</Mark></span>) },
+]
+const field = (name: string, label: string, type: 'text' | 'number') => ({ name, label, type, enum_values: [], filterable: true,
+  sortable: true, groupable: false, operators: type === 'number' ? ['eq' as const, 'gt' as const] : ['eq' as const, 'contains' as const] })
+
+describe('Mark', () => {
+  it('searchable: a badge; shown only: grey and dashed, and its tip says it cannot be searched', () => {
+    render(<><Mark of="column" tone="success">Paid</Mark><Mark of={null} title="By the gateway">auto</Mark></>)
+    expect(screen.getByText('Paid').closest('[data-mark]')).toHaveAttribute('data-mark', 'searchable')
+    const only = screen.getByText('auto')
+    expect(only).toHaveAttribute('data-mark', 'shown-only')
+    expect(only.className).toMatch(/border-dashed/)
+    expect(only).toHaveAttribute('title', `By the gateway · ${SHOWN_ONLY_TIP}`)
+  })
+})
+
+describe("a column's marks", () => {
+  it("its search offers them; a mark ticked searches with its filter and its chip says the mark's name", async () => {
+    const list = vi.fn(async (spec: QuerySpec) => {
+      const rows: Row[] = [{ id: 1, code: 'A', status: 'Done', over: 3 }, { id: 2, code: 'B', status: 'Done', over: 0 }]
+      const hit = (spec.filters ?? []).some((f) => f.field === 'over') ? rows.filter((r) => r.over > 0) : rows
+      return { items: hit, total: hit.length }
+    })
+    const resource = { basePath: '/things', list,
+      meta: async () => ({ version: 1, searchable: true, default_sort: [], views: [],
+        fields: [field('code', 'Code', 'text'), field('status', 'Status', 'text'), field('over', 'Over shipped EA', 'number')] }) }
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={qc}><ViewsProvider client={views}>
+      <ListPage<Row> resource={resource} columns={columns} title="Things" />
+    </ViewsProvider></QueryClientProvider>)
+    await screen.findByText('B')
+    fireEvent.click(screen.getByRole('button', { name: 'Search Status' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Search Status' })
+    const box = within(dialog).getByRole('checkbox', { name: 'Over shipped' })
+    expect(box).not.toBeChecked()
+    fireEvent.click(box)
+    await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({
+      filters: [expect.objectContaining({ field: 'over', op: 'gt', value: '0' })] })))
+    await waitFor(() => expect(screen.queryByText('B')).toBeNull())
+    expect(screen.getAllByText('Over shipped').length).toBeGreaterThan(0)  // the chip: the mark's name, not "Over shipped EA > 0"
+    expect(screen.getByRole('button', { name: /Edit search: Over shipped/ })).toBeInTheDocument()  // the column shows it is searched
+  })
+})

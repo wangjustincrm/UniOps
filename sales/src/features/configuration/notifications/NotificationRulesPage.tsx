@@ -1,8 +1,6 @@
 import { useState } from 'react'
 import { z } from 'zod'
-import {
-  ActionButton, Badge, CrudPage, DetailList, formatDateTime, queryKeys, type ColumnDef, type FieldSpec, Hint, useLookup, Stack,
-} from '@/platform-ui'
+import { Mark, ActionButton, CrudPage, DetailList, formatDateTime, queryKeys, type ColumnDef, type FieldSpec, Hint, useLookup, Stack } from '@/platform-ui'
 import {
   CHANNELS, fetchEvents, fetchUsers, rulesClient, sendTest,
   type NotificationRuleCreate, type NotificationRuleRead, type NotificationRuleUpdate,
@@ -30,7 +28,7 @@ const columns: ColumnDef<NotificationRuleRead, unknown>[] = [
       .filter(Boolean).join(' · ') || 'the operator' },
   { accessorKey: 'tested_at', header: 'Last test', cell: ({ row }) => (row.original.tested_at ? formatDateTime(row.original.tested_at) : '—') },
   { accessorKey: 'active', header: 'Status', meta: { card: 'badge' },
-    cell: ({ row }) => <Badge variant={row.original.active ? 'success' : 'neutral'}>{row.original.active ? 'Active' : 'Inactive'}</Badge> },
+    cell: ({ row }) => <Mark of="column" tone={row.original.active ? 'success' : 'neutral'}>{row.original.active ? 'Active' : 'Inactive'}</Mark> },
 ]
 
 const errorMessages = {

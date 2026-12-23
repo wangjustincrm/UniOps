@@ -5,6 +5,7 @@ import { HelpTip, TourMark } from '../help'
 import { DataTable, type ColumnDef, type Grouping, type RemoteGroups } from '../primitives/DataTable'
 import type { OwnRecord } from '../primitives/cellLink'
 import { groupKey } from '../primitives/groupKey'
+import type { MarkDef } from '../primitives/Mark'
 import { formatMoney } from '../primitives/format'
 import { columnMismatch, useListMeta, type FieldMeta, type ListMeta } from '../resource/listMeta'
 import {
@@ -369,9 +370,15 @@ function QueryTableView<T>({
   // result (one line per currency); the first column says what the row is.
   // A column's filter-icon button: one of its header tools (faint, shown with them), or — searched — a header mark,
   // always there, solid, named by its search.
+  // A column's marks (column meta `marks`, Mark `of`): searchable as choices of its search; on = its filter is in the spec.
+  const marksOf = (id: string) => byId.get(id)?.meta?.marks ?? []
+  const isMark = (x: Filter, def: MarkDef) => x.field === def.filter.field && x.op === def.filter.op && JSON.stringify(x.value) === JSON.stringify(def.filter.value)
+  const markChoices = (id: string) => marksOf(id).map((def) => ({ def, on: (spec.filters ?? []).some((x) => isMark(x, def)) }))
+  const markFilters = (id: string) => (spec.filters ?? []).filter((x) => marksOf(id).some((def) => isMark(x, def)))
+  const onMark = (def: MarkDef, on: boolean) => change(setFieldFilters(spec, def.filter.field, on ? [def.filter as Filter] : []))
   const searchMark = (id: string, f: FieldMeta, searched: Filter[]) => {
     // A plain column's search says its header's words; a composite's, each field's own ("Payment: paid").
-    const words = searched.map((x) => filterText(x, x.field === id ? f : (fields.get(x.field) ?? f))).join('; ')
+    const words = searched.map((x) => x.label ?? filterText(x, x.field === id ? f : (fields.get(x.field) ?? f))).join('; ')
     return (
       <button type="button" data-column-search={id} aria-label={searched.length ? `Edit search: ${words}` : `Search ${f.label}`}
         title={searched.length ? words : `Search ${f.label}`}
@@ -386,7 +393,7 @@ function QueryTableView<T>({
 
   // A column's own search, opened from its filter icon (or its menu's Search), beside that icon.
   const columnSearch = (id: string, f: FieldMeta, searched: Filter[], anchor: ReactNode) => (
-    <FieldSearch field={f} filters={searched} suggest={suggest}
+    <FieldSearch field={f} filters={searched.filter((x) => x.field === id)} suggest={suggest} marks={markChoices(id)} onMark={onMark}
       open={fieldSearch?.field === id && fieldSearch.at === 'column'}
       onOpenChange={(open) => setFieldSearch(open ? { field: id, at: 'column' } : null)}
       onApply={(next) => change(setFieldFilters(spec, id, next))}
@@ -400,7 +407,7 @@ function QueryTableView<T>({
     const of = (name: string) => (spec.filters ?? []).filter((x) => x.field === name)
     const first = members.find((m) => searched.some((x) => x.field === m.name)) ?? members[0]
     return (
-      <FieldSearch field={first} choices={members} title={title} filters={of(first.name)} filtersOf={of} suggest={suggest}
+      <FieldSearch field={first} choices={members} title={title} filters={of(first.name)} filtersOf={of} suggest={suggest} marks={markChoices(id)} onMark={onMark}
         open={fieldSearch?.field === id && fieldSearch.at === 'column'}
         onOpenChange={(open) => setFieldSearch(open ? { field: id, at: 'column' } : null)}
         onApply={(next, name) => change(setFieldFilters(spec, name, next))}
@@ -498,7 +505,7 @@ function QueryTableView<T>({
             const c = byId.get(id)!
             const title = headerText(c)
             const names = new Set(members.map((m) => m.name))
-            const searched = (spec.filters ?? []).filter((x) => names.has(x.field))
+            const searched = [...(spec.filters ?? []).filter((x) => names.has(x.field) && !markFilters(id).includes(x)), ...markFilters(id)]
             const by = sortByOf(id)
             const self: FieldMeta = { ...members[0], name: id, label: title, filterable: true, sortable: !!by, groupable: false }
             const helpId = c.meta?.help
@@ -516,7 +523,7 @@ function QueryTableView<T>({
             return compositeSearch(id, title, members, searched, <>{searched.length === 0 && searchMark(id, self, searched)}{help}{menu}</>)
           }
           const f = shown(id)
-          const searched = (spec.filters ?? []).filter((x) => x.field === id)
+          const searched = [...(spec.filters ?? []).filter((x) => x.field === id), ...markFilters(id)]
           const helpId = byId.get(id)?.meta?.help
           const help = helpId ? <HelpTip id={helpId} /> : null  // its ? (the menu's "What this column means" opens it)
           const menu = f ? (
@@ -544,12 +551,12 @@ function QueryTableView<T>({
           const members = membersOf(id)
           if (members.length > 0) {
             const names = new Set(members.map((m) => m.name))
-            const searched = (spec.filters ?? []).filter((x) => names.has(x.field))
+            const searched = [...(spec.filters ?? []).filter((x) => names.has(x.field) && !markFilters(id).includes(x)), ...markFilters(id)]
             const title = headerText(byId.get(id)!)
             return searched.length > 0 ? searchMark(id, { ...members[0], name: id, label: title }, searched) : null
           }
           const f = shown(id)
-          const searched = (spec.filters ?? []).filter((x) => x.field === id)
+          const searched = [...(spec.filters ?? []).filter((x) => x.field === id), ...markFilters(id)]
           // A lock is not a mark: no lock icon in the headers (user 2026-11-18); Lock / Unlock column is in the menu.
           return f && searched.length > 0 && panelFields.some((p) => p.name === id) ? searchMark(id, f, searched) : null
         }}

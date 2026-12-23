@@ -1,7 +1,5 @@
 import { useState } from 'react'
-import {
-  AuditLogSheet, Badge, DateRangeField, FacetFilter, Kbd, ListPage, Tabs, Text, columnsOf, type ColumnDef, type DateRangeValue, type Filter,
-} from '@/platform-ui'
+import { Mark, AuditLogSheet, DateRangeField, FacetFilter, Kbd, ListPage, Tabs, Text, columnsOf, type ColumnDef, type DateRangeValue, type Filter } from '@/platform-ui'
 import { auditLogsClient, entityChangesClient, fetchAuditLog, type AuditLogRow, type EntityChangeRow } from './auditLogApi'
 
 const col = columnsOf<AuditLogRow>()
@@ -12,13 +10,13 @@ const OUTCOMES = [{ value: 'failed', label: 'Failed (4xx / 5xx)' }, { value: 'ex
 
 const logColumns: ColumnDef<AuditLogRow, unknown>[] = [
   col.datetime('execution_time', 'Time'),
-  { accessorKey: 'kind', header: 'Kind', cell: ({ row: { original: r } }) => <Badge variant="neutral">{r.kind}</Badge> },
+  { accessorKey: 'kind', header: 'Kind', cell: ({ row: { original: r } }) => <Mark of="column">{r.kind}</Mark> },
   { accessorKey: 'route', header: 'What', cell: ({ row: { original: r } }) => (
     <Text wrap="clamp2">{r.kind === 'request' ? `${r.http_method ?? ''} ${r.route ?? ''}` : r.name ?? ''}</Text>
   ) },
   col.text('user_name', 'User'),
   { accessorKey: 'http_status', header: 'Status', cell: ({ row: { original: r } }) => r.http_status == null ? ''
-    : <Badge variant={r.http_status >= 500 ? 'danger' : r.http_status >= 400 ? 'warning' : 'success'}>{r.http_status}</Badge> },
+    : <Mark of="column" tone={r.http_status >= 500 ? 'danger' : r.http_status >= 400 ? 'warning' : 'success'}>{r.http_status}</Mark> },
   col.text('error_code', 'Error'),
   col.number('execution_duration_ms', 'Duration (ms)'),
   col.number('entity_changes', 'Changes'),
