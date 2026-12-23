@@ -9,7 +9,8 @@ For each listed file, oldest first:
     the module's classify: not ours                        → a SKIPPED identity row; the file left where it is
     bytes already stored                                   → a DUPLICATE identity row
     otherwise                                              → stored: PENDING, or FAILED when the module cannot read it
-    → its unit commits → after read (move to the archive folder when the connection says so)
+    → its unit commits → after read: a file read, or a duplicate, to the archive folder when the connection says so; a
+      file nobody could read to its error folder when it has one (never the archive: that means done), else left
 
 Each file is its own unit of work: one bad file never stops the pass. A download that fails makes no row (the next pass
 tries it again). A move the write guard refuses is logged "would have written" and the file stays. A refused login
@@ -163,9 +164,12 @@ class FileRegister:
         if not outcome.ok:
             await self._to_error_folder(conn, f, run_id, sftp)
             return "failed"
-        result, file_id = outcome.result
+        result, file_id, done = outcome.result
         if result in ("stored", "duplicates"):
-            await self._after_read(conn, f, file_id, run_id, sftp)
+            if done:
+                await self._after_read(conn, f, file_id, run_id, sftp)
+            else:  # unreadable: never to the archive ("done"); to the error folder when there is one, else left
+                await self._to_error_folder(conn, f, run_id, sftp, file_id)
         return result
 
     async def _already_here(self, conn: Any, f: Any) -> bool:
@@ -194,7 +198,7 @@ class FileRegister:
         return "failed"
 
     async def _store(self, uow: Any, conn: Any, f: Any, data: bytes, sha: str, c: Classified,
-                     run_id: int | None) -> tuple[str, int]:
+                     run_id: int | None) -> tuple[str, int, bool]:
         s, m = uow.session, self.file_model
         say = lambda level, text, row: run_log.write(s, self.log_model, level, STEP, f"{conn.name}: {f.name} {text}",  # noqa: E731
                                                      run_id=run_id, connection_id=conn.id, file_id=row.id)
@@ -203,7 +207,7 @@ class FileRegister:
             s.add(row)
             await s.flush()
             await say(INFO, f"is not ours ({c.kind}): left where it is", row)
-            return "not_ours", row.id
+            return "not_ours", row.id, False
         original = (await s.execute(select(m.id).where(m.sha256 == sha, m.content.is_not(None)).limit(1))).scalar_one_or_none()
         if original is not None:
             row = self._row(conn, f, kind=c.kind, sha256=sha, status=DUPLICATE, error=f"the same bytes as file {original}",
@@ -211,7 +215,7 @@ class FileRegister:
             s.add(row)
             await s.flush()
             await say(INFO, f"has the same bytes as file {original}", row)
-            return "duplicates", row.id
+            return "duplicates", row.id, True
         row = self._row(conn, f, kind=c.kind, sha256=sha, content=data, has_content=True,
                         status=PENDING if c.readable else FAILED, error=None if c.readable else c.problem)
         s.add(row)
@@ -222,7 +226,7 @@ class FileRegister:
             self._task(uow, row)
         elif self.process is not None:
             await self.process(uow, row, data, c)
-        return "stored", row.id
+        return "stored", row.id, c.readable and row.status != FAILED  # the module's process may fail it too
 
     def _task(self, uow: Any, row: Any) -> None:
         if self.unreadable_kind is not None:
@@ -252,9 +256,9 @@ class FileRegister:
         if conn.after_read == MOVE and conn.processed_folder:
             await self._move(conn, f, conn.processed_folder, run_id, file_id, sftp)
 
-    async def _to_error_folder(self, conn: Any, f: Any, run_id: int | None, sftp: Any) -> None:
+    async def _to_error_folder(self, conn: Any, f: Any, run_id: int | None, sftp: Any, file_id: int | None = None) -> None:
         if conn.error_folder:
-            await self._move(conn, f, conn.error_folder, run_id, None, sftp)
+            await self._move(conn, f, conn.error_folder, run_id, file_id, sftp)
 
     async def _log_alone(self, level: str, message: str, conn: Any, run_id: int | None, **kw: Any) -> None:
         await run_log.write_alone(self.uow_factory, self.log_model, level, STEP, message, run_id=run_id,

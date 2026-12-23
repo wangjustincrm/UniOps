@@ -276,7 +276,8 @@ async def test_a_refused_move_writes_nothing_and_says_would_have_written(app):
     assert [m for m, _ in app.fake.calls if m in ("move", "put", "delete")] == []
     lines = await log_lines(app)
     assert any("would have written: move a.csv to /archive" in m for m in lines)
-    assert "/out/a.csv" in app.fake.files  # the file stays
+    assert not any("d.csv" in m and "would have written" in m for m in lines)  # unreadable, no error folder: left
+    assert "/out/a.csv" in app.fake.files and "/out/d.csv" in app.fake.files  # the files stay
     app.fake.calls.clear()
     again = await run_pass(app)  # every 5 minutes on the live demo: already here, so nothing is done or said again
     assert again.summary["already_here"] == 5 and gets(app.fake) == []
@@ -290,17 +291,18 @@ async def test_a_move_that_fails_while_writing_is_allowed_leaves_the_file_and_sa
     app.env.update({"FT_SFTP_WRITES": "1", "FT_SFTP_WRITE_HOSTS": FAKE_HOST})  # read at call time
     async with app.uow_factory(SYSTEM_ACTOR) as uow:
         await uow.session.execute(sa.update(Conn.__table__).values(after_read="move", processed_folder="/archive",
-                                                                   can_write=True))
+                                                                   error_folder="/errors", can_write=True))
         await uow.commit()
     app.fake.fail["move"] = RuntimeError(f"server said: {SECRET}")
     run = await run_pass(app)
-    # admit: the guard let each stored file's move through (d.csv too: kept with its bytes, so Read again works)
-    assert [a[0] for m, a in app.fake.calls if m == "move"] == ["/out/a.csv", "/out/b.csv", "/out/d.csv"]
+    # admit: the guard let each move through: a read file and a duplicate to the archive, the unreadable one to errors
+    assert [a for m, a in app.fake.calls if m == "move"] == [
+        ("/out/a.csv", "/archive/a.csv"), ("/out/b.csv", "/archive/b.csv"), ("/out/d.csv", "/errors/d.csv")]
     assert "/out/a.csv" in app.fake.files and (await files(app))["a.csv"].status == "PROCESSED"  # stored; it stays
     lines = await log_lines(app)
     moved = [m for m in lines if "could not be moved" in m]
-    assert moved == [f"Partner: {n} could not be moved to /archive: The connection failed (RuntimeError)."
-                     for n in ("a.csv", "b.csv", "d.csv")]
+    assert moved == [f"Partner: {n} could not be moved to {d}: The connection failed (RuntimeError)."
+                     for n, d in (("a.csv", "/archive"), ("b.csv", "/archive"), ("d.csv", "/errors"))]
     async with app.uow_factory(SYSTEM_ACTOR) as uow:
         contexts = [str(c) for c in (await uow.session.execute(select(LogEntry.context))).scalars()]
     for where in (*lines, *contexts, str(run.summary), str(run.error), caplog.text):
@@ -310,6 +312,47 @@ async def test_a_move_that_fails_while_writing_is_allowed_leaves_the_file_and_sa
     assert again.summary["already_here"] == 5 and gets(app.fake) == []
     assert [m for m, _ in app.fake.calls if m in ("move", "put", "delete")] == []
     assert [m for m in await log_lines(app) if "could not be moved" in m] == moved
+
+
+async def test_an_unreadable_file_goes_to_the_error_folder_never_the_archive(app):
+    app.env.update({"FT_SFTP_WRITES": "1", "FT_SFTP_WRITE_HOSTS": FAKE_HOST})
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        await uow.session.execute(sa.update(Conn.__table__).values(after_read="move", processed_folder="/archive",
+                                                                   error_folder="/errors", can_write=True))
+        await uow.commit()
+    await run_pass(app)
+    assert "/errors/d.csv" in app.fake.files and "/archive/d.csv" not in app.fake.files  # deny: never "done"
+    assert "/archive/a.csv" in app.fake.files and "/errors/a.csv" not in app.fake.files  # admit: a read file is
+    assert "/out/c.txt" in app.fake.files and "/out/big.csv" in app.fake.files  # not ours, too large: left
+    lines = await log_lines(app)
+    assert "Partner: d.csv moved to /errors" in lines
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        d = (await files(app))["d.csv"]
+        tied = (await uow.session.execute(select(LogEntry.file_id).where(LogEntry.message == "Partner: d.csv moved to /errors"))).scalar_one()
+    assert tied == d.id and d.status == "FAILED" and d.has_content  # still there to Read again
+    app.fake.calls.clear()
+    again = await run_pass(app)  # what stayed is already here: nothing fetched, moved or said
+    assert again.summary["already_here"] == 2 and gets(app.fake) == []
+    assert [m for m, _ in app.fake.calls if m in ("move", "put", "delete")] == []
+    assert await log_lines(app) == lines
+
+
+async def test_without_an_error_folder_an_unreadable_file_is_left_where_it_is(app):
+    app.env.update({"FT_SFTP_WRITES": "1", "FT_SFTP_WRITE_HOSTS": FAKE_HOST})
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        await uow.session.execute(sa.update(Conn.__table__).values(after_read="move", processed_folder="/archive",
+                                                                   error_folder=None, can_write=True))
+        await uow.commit()
+    await run_pass(app)
+    assert "/out/d.csv" in app.fake.files and "/archive/d.csv" not in app.fake.files  # deny: not archived
+    assert "/archive/a.csv" in app.fake.files  # admit: moves work here
+    assert [a for m, a in app.fake.calls if m == "move" and a[0] == "/out/d.csv"] == []
+    lines = await log_lines(app)
+    app.fake.calls.clear()
+    again = await run_pass(app)
+    assert again.summary["already_here"] == 3 and gets(app.fake) == []  # d.csv, c.txt and big.csv stayed
+    assert [m for m, _ in app.fake.calls if m in ("move", "put", "delete")] == []
+    assert await log_lines(app) == lines
 
 
 async def test_a_planted_secret_in_the_servers_error_is_nowhere(app, http, caplog):

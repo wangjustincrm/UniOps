@@ -75,7 +75,11 @@ async def test_the_files_clerk_and_the_administrator_see_them_and_nobody_else(ht
         assert (await http.get("/views", params={"resource": key}, headers=as_("dan"))).status_code == 200, key
         assert (await http.get("/views", params={"resource": key}, headers=as_("ray"))).status_code == 403, key
     h = await http.get(f"/files/{fid}/audit", headers=as_("dan"))  # a file's History (files.read)
-    assert h.status_code == 200 and isinstance(h.json(), list), h.text
+    assert h.status_code == 200, h.text
+    # its PENDING -> PROCESSED step, by the system (the state machine binds the status to the audit trail; the insert
+    # itself is no audit row, design §6)
+    assert [(e["action"], e["user_name"], e["before"], e["after"]) for e in h.json()] == [
+        ("update", "SYSTEM", {"status": "PENDING"}, {"status": "PROCESSED"})]
     assert (await http.get(f"/files/{fid}/audit", headers=as_("ray"))).status_code == 403
 
 
