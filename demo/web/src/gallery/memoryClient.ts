@@ -164,6 +164,11 @@ function page(all: Company[], spec: QuerySpec, fields: FieldMeta[]): Page<Compan
     return 0
   })
   const start = (spec.page - 1) * spec.pageSize
+  if (spec.within?.length && spec.group?.length) {  // one group's rows (a grouped list reads each open group so)
+    const at = (r: Company, f: string) => (r as unknown as Record<string, unknown>)[f] ?? null
+    const inside = sorted.filter((r) => spec.within!.every((v, i) => at(r, spec.group![i].field) === v))
+    return { items: inside.slice(start, start + spec.pageSize).map((r) => ({ ...r })), total: inside.length }
+  }
   const out: Page<Company> = { items: sorted.slice(start, start + spec.pageSize).map((r) => ({ ...r })), total: hit.length, totals: sumBy(hit) }
   if (spec.group?.length) {
     const groups = new Map<string, { key: (string | number | boolean | null)[]; rows: Company[] }>()
