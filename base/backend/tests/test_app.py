@@ -146,3 +146,27 @@ async def test_the_api_description_is_off_unless_the_application_turns_it_on(htt
             assert "/api/v1/widgets" in (await c.get("/openapi.json")).json()["paths"]
     finally:
         await on.engine.dispose()
+
+
+def _with_action(key: str) -> type:
+    """A widgets service whose one record action needs `key`."""
+    from uniops_base.bulk_actions import Action, ActionRegistry
+    from uniops_base.resource import Resource
+    from tests.conftest import WidgetRepository
+
+    async def poke(uow, record, data) -> None:  # noqa: ARG001
+        return None
+
+    class Poked(WidgetService):
+        resource = Resource(path="/widgets", actions=ActionRegistry(WidgetRepository, [
+            Action("poke", permission=key, run=poke, label="Poke", versioned=False)]))
+    return Poked
+
+
+def test_a_record_action_whose_key_no_module_declares_stops_the_start():
+    mods = lambda svc: [ModuleDef(name="widgets", services=(svc,), permissions=WidgetPermissions())]  # noqa: E731
+    with pytest.raises(ValueError, match=r"record action 'poke' of Poked \(module widgets\): its key 'pt.poke'"):
+        BaseApp(name="pt", database_url=ASYNC_URL, audit_model=AuditRow, actor=current_actor, grants=grants,
+                modules=mods(_with_action("pt.poke")))  # deny: a typo would refuse everyone, in silence
+    BaseApp(name="pt", database_url=ASYNC_URL, audit_model=AuditRow, actor=current_actor, grants=grants,
+            modules=mods(_with_action("pt.config")))  # admit: a declared key

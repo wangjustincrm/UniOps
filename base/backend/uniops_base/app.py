@@ -125,6 +125,7 @@ class BaseApp:
         self.network = network or ZoneResolver()
         self._check_zones()
         self._check_workflows()
+        self._check_actions()
         self.engine = create_async_engine(database_url, connect_args=CONNECT_ARGS)
         self.session_factory = async_sessionmaker(self.engine, **SESSION_OPTIONS)
         self._grants = grants
@@ -184,6 +185,19 @@ class BaseApp:
             for svc in m.services:
                 if (wf := resolve(svc).flow()) is not None:
                     wf.check_keys(self.permissions.keys())
+
+    def _check_actions(self) -> None:
+        """At start: every record action's key is a declared permission, as the workflows' (a typo would refuse
+        everyone, in silence). An action's `also` keys depend on its input: checked when it runs (unknown: denied)."""
+        from uniops_base.resource import resolve
+        declared = set(self.permissions.keys())
+        for m in self.modules:
+            for svc in m.services:
+                reg = resolve(svc).action_registry()
+                for a in (reg.actions.values() if reg is not None else ()):
+                    if a.permission not in declared:
+                        raise ValueError(f"record action {a.id!r} of {svc.__name__} (module {m.name}): its key "
+                                         f"{a.permission!r} is not declared by any module")
 
     def _check_zones(self) -> None:
         """At start: a zone the code names but a configured NETWORK_ZONES lacks is a typo (refused); with no zones
