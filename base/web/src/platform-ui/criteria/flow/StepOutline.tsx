@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AddStep, outletName, StepBody, StepHead } from './StepParts'
 import type { StepHost } from './stepHost'
 import { START_ID } from './stepLayout'
@@ -11,6 +11,7 @@ import { BRANCH_LABEL, NO_STEP, stepName } from './stepWords'
 export function StepOutline({ host }: { host: StepHost }) {
   const box = useRef<HTMLDivElement>(null)
   const done = useRef(0)
+  const [focused, setFocused] = useState(0)  // data-focus: whether the focus of the last edit is still to come
   const { focus, paused } = host
   useEffect(() => {
     if (!focus || paused || done.current === focus.n) return
@@ -19,11 +20,12 @@ export function StepOutline({ host }: { host: StepHost }) {
       const el = box.current?.querySelector<HTMLElement>(`[data-step="${focus.id}"]`)
       el?.focus({ preventScroll: true })
       el?.scrollIntoView?.({ block: 'nearest' })
+      setFocused(focus.n)
     })
     return () => clearTimeout(t)
   }, [focus, paused])
   return (
-    <div ref={box} data-step-outline>
+    <div ref={box} data-step-outline data-focus={focus && !paused && focused !== focus.n ? 'pending' : 'settled'}>
       <div role="group" aria-label={`Start: ${host.start.title}`} tabIndex={-1} data-step={START_ID}
         className="rounded-lg border border-neutral-200 bg-white p-3 text-sm font-semibold text-neutral-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-600">
         {host.start.title}

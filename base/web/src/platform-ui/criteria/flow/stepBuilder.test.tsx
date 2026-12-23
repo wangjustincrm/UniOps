@@ -44,9 +44,11 @@ function Page({ first = FLOW as StepNode | null, readOnly = false, kinds = [MAIL
 const ids = (s: StepNode | null) => walk(s).map((p) => p.node.id)
 const now = () => saved.mock.lastCall![0] as StepNode
 const cards = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>('[data-step]')].map((e) => e.dataset.step)
+/** The focus an edit sends to its step has got there (the view's data-focus), however slow the machine. */
+const settled = () => waitFor(() => expect(document.querySelector('[data-focus="pending"]')).toBeNull())
 /** Opens a menu by its trigger's name and picks an item (Radix opens on Enter). */
 async function pick(trigger: RegExp, item: RegExp) {
-  await act(async () => { await new Promise((r) => setTimeout(r, 20)) })  // the focus of the edit before has settled
+  await settled()  // the focus of the edit before has moved
   fireEvent.keyDown(screen.getByRole('button', { name: trigger }), { key: 'Enter' })
   fireEvent.click(await screen.findByRole('menuitem', { name: item }))
 }
@@ -307,7 +309,8 @@ describe('summary, review and save', () => {
     wide = false
     render(<Page />)
     await pick(/^Actions: Send e-mail to Sam/, /^Duplicate/)
-    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+    expect(document.querySelector('[data-focus="pending"]')).toBeTruthy()  // the state is real: the focus is on its way
+    await settled()
     const undo = screen.getByRole('button', { name: 'Undo' })
     undo.focus()
     fireEvent.click(undo)

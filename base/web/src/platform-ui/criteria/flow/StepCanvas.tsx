@@ -204,7 +204,9 @@ function Canvas({ host, label }: { host: StepHost; label: string }) {
   }, [flow, layout, heights, width, height])
 
   // After an edit the focus goes to its step: once its card is measured (React Flow hides it until then).
+  // data-focus says whether that is still to come: a test waits for it, not for a delay.
   const done = useRef(0)
+  const [focused, setFocused] = useState(0)
   const { focus, paused } = host
   useEffect(() => {
     if (!focus || paused || done.current === focus.n || !heights.has(focus.id)) return
@@ -213,6 +215,7 @@ function Canvas({ host, label }: { host: StepHost; label: string }) {
       if (!el) return
       done.current = focus.n
       el.focus({ preventScroll: true })
+      setFocused(focus.n)
       reveal(focus.id)
     })
     return () => clearTimeout(t)
@@ -223,7 +226,7 @@ function Canvas({ host, label }: { host: StepHost; label: string }) {
     if (id && byKeyboard(e.target)) reveal(id)
   }
   return (
-    <Sized.Provider value={sized}><div ref={box} data-step-canvas className="overflow-hidden rounded-lg border border-neutral-200" onFocus={onFocus}>
+    <Sized.Provider value={sized}><div ref={box} data-step-canvas data-focus={focus && !paused && focused !== focus.n ? 'pending' : 'settled'} className="overflow-hidden rounded-lg border border-neutral-200" onFocus={onFocus}>
       <div className="relative bg-neutral-100" style={{ height }}>
       <ReactFlow nodes={nodes} edges={[]} nodeTypes={NODE_TYPES}
         // React Flow calls itself an application, which turns a screen reader's reading keys off: it is a group of cards.
