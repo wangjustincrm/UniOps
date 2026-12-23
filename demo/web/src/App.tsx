@@ -1,5 +1,5 @@
 import { useQuery, MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { AllTasksPage, AppShell, ConnectionsPage, createConnectionsClient, AskHost, AUDIT_HELP, AuditLogPage, createTasksClient, MY_TASK_COUNT_KEY, MyTasksPage, TASK_HELP, changePasswordAction, Cluster, Collapsible, HelpProvider, PLATFORM_HELP, createAuditLogClient, createHealthClient, createViewsClient, HealthPage, RecordNavContext, useCan, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, SignInProviderPage, Text, ToastProvider, UsersPage, ViewsProvider, businessErrorOf, refetchOnWindowFocus, retryUnlessSignedOut, sessionAccess, signInFailedAccess, signOut, useSessionState, whyNotFromMe, type RecordKey, type RecordNav, type ShellAccess, type ShellPage } from '@uniops/base-ui'
+import { AllTasksPage, AppShell, ConnectionsPage, createConnectionsClient, createFilesClient, FilesPage, RunLogPage, RunsPage, AskHost, AUDIT_HELP, AuditLogPage, createTasksClient, MY_TASK_COUNT_KEY, MyTasksPage, TASK_HELP, changePasswordAction, Cluster, Collapsible, HelpProvider, PLATFORM_HELP, createAuditLogClient, createHealthClient, createViewsClient, HealthPage, RecordNavContext, useCan, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, SignInProviderPage, Text, ToastProvider, UsersPage, ViewsProvider, businessErrorOf, refetchOnWindowFocus, retryUnlessSignedOut, sessionAccess, signInFailedAccess, signOut, useSessionState, whyNotFromMe, type RecordKey, type RecordNav, type ShellAccess, type ShellPage } from '@uniops/base-ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BrowserRouter, useNavigate } from 'react-router-dom'
 import { api, identity, identityPolls, session, taskPolls, type Me } from './api'
@@ -31,16 +31,18 @@ const queryClient: QueryClient = new QueryClient({
 
 const auditLog = createAuditLogClient(api)
 const health = createHealthClient(api)
-// The lists' saved views and table settings (demo_app/lists.py): only Contacts, All tasks and Connections keep them, so only their
+// The lists' saved views and table settings (demo_app/lists.py): only Contacts, All tasks, Connections, Files, Runs and the Run log keep them, so only their
 // pages get the provider (another list would ask /views for a list the server does not know: 422).
 const views = createViewsClient(api)
 // Tasks (docs/design/tasks.md §7): My tasks for everyone, All tasks for tasks.read
 const tasks = createTasksClient(api)
 // Connections (docs/design/connections.md): the in-memory fake SFTP server only; no real network gateway in the demo
 const connections = createConnectionsClient(api)
+// The file register (docs/design/file-register.md): the files the Partner connection reads, the runs, the run log
+const files = createFilesClient(api)
 
 // The record types with a page here (its record route): a change of one links to it; any other is named only.
-const RECORD_PAGES: Record<string, string> = { 'contacts.contact': '/contacts', 'connections.connection': '/connections' }
+const RECORD_PAGES: Record<string, string> = { 'contacts.contact': '/contacts', 'connections.connection': '/connections', 'files.file': '/files' }
 const recordHref = (r: RecordKey) => (RECORD_PAGES[r.type] ? `${RECORD_PAGES[r.type]}/${encodeURIComponent(String(r.key))}` : null)
 
 const AUDIT_HELP_LAYERS = [PLATFORM_HELP, AUDIT_HELP]
@@ -52,6 +54,11 @@ function useRecordNav(): RecordNav {
   return useMemo<RecordNav>(() => ({
     href: recordHref, open: (r) => { const to = recordHref(r); if (to) navigate(to) }, isOpen: () => false, subscribe: () => () => {},
   }), [navigate])
+}
+
+/** Files, with a file's Log tab for whom may read the runs. */
+function FilesScreen() {
+  return <FilesPage client={files} runsReadable={useCan('runs.read')} />
 }
 
 /** My tasks or All tasks, with their help; the record a task is about opens on its page. */
@@ -110,6 +117,11 @@ const PAGES: ShellPage[] = [
   { path: '/audit-log', label: 'Audit log', icon: 'ScrollText', permission: 'audit.read', element: <AuditLogScreen />, section: 'Administration' },
   // Connections (gaps 5-6): connections.read to see, .run to Test and Run now, .manage to change (Dan, the administrator)
   { path: '/connections', label: 'Connections', icon: 'Plug', permission: 'connections.read', element: <ViewsProvider client={views}><ConnectionsPage client={connections} prefix="DEMO" /></ViewsProvider>, section: 'Administration', record: 'id' },
+  // The file register (gaps 7+11): files.read for Files (files.content.read for the original, files.retry for Read
+  // again / Ignore), runs.read for Runs and the Run log: the files clerk's, Dan's and the administrator's
+  { path: '/files', label: 'Files', icon: 'Files', permission: 'files.read', element: <ViewsProvider client={views}><FilesScreen /></ViewsProvider>, section: 'Administration', record: 'id' },
+  { path: '/runs', label: 'Runs', icon: 'History', permission: 'runs.read', element: <ViewsProvider client={views}><RunsPage client={files} /></ViewsProvider>, section: 'Administration' },
+  { path: '/run-log', label: 'Run log', icon: 'FileText', permission: 'runs.read', element: <ViewsProvider client={views}><RunLogPage client={files} /></ViewsProvider>, section: 'Administration' },
   // Health (phase 2 gap 11): system.health.read, the administrator's (the seed); not the Auditor's. Read-only.
   { path: '/health', label: 'Health', icon: 'HeartPulse', permission: 'system.health.read', element: <HealthPage client={health} />, section: 'Administration' },
   // Every base-ui component live (in-memory data only): for those who build the system, so shown to administrators

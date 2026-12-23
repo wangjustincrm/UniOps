@@ -46,7 +46,7 @@ def file_lists(register: FileRegister, run_model: type) -> dict[str, type]:
         return type(name, (), {"read_permission": key, "repo_cls": repo})
     return {"files": lst("FileList", FILES_READ, _repos(register, run_model)[0]),
             "runs": lst("RunList", RUNS_READ, _repos(register, run_model)[1]),
-            "run_log": lst("RunLogList", RUNS_READ, _repos(register, run_model)[2])}
+            "run-log": lst("RunLogList", RUNS_READ, _repos(register, run_model)[2])}
 
 
 _REPOS: dict[tuple[type, type], tuple[type, type, type]] = {}

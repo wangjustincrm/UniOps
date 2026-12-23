@@ -507,7 +507,9 @@ export const galleryHealth: HealthClient = {
       { key: 'expired_rules', label: 'Data rules expired over 30 days ago', result: 'PASSED', detail: 'none', count: 0 },
       { key: 'background', label: 'Background tasks', result: 'PASSED', detail: '2 seen, none failed', count: 0 },
       { key: 'outbox', label: 'Outgoing sends', result: 'NOT_APPLICABLE', detail: 'This app has no outbox', count: null },
-      { key: 'jobs', label: 'Scheduled jobs', result: 'NOT_APPLICABLE', detail: 'This app has no scheduled jobs', count: null },
+      { key: 'jobs', label: 'Scheduled jobs', result: 'PASSED', detail: '1 job, its last run succeeded', count: 0 },
+      { key: 'connections', label: 'Connections', result: 'WARNING', detail: '1 login refused (latched)', count: 1 },
+      { key: 'files', label: 'Files', result: 'PASSED', detail: 'none failed, none waiting over 60 min', count: 0 },
     ],
     features: [{ name: 'IDENTITY_IMPERSONATION', value: 'on' }],
     switches: [{ name: 'SIGN_IN', value: 'set' }, { name: 'WRITES', value: 'off' }],
@@ -517,5 +519,9 @@ export const galleryHealth: HealthClient = {
       { name: 'idp-forgot-mail', state: 'finished', started_at: '2026-12-18T16:10:00Z', ended_at: '2026-12-18T16:10:01Z', error_type: null },
     ],
     log_levels: [{ logger: '', level: 'INFO' }, { logger: 'gallery', level: 'INFO' }, { logger: 'asyncssh', level: 'WARNING' }],
+    last_runs: [
+      { id: 2, job: 'connection', scope: '1', trigger: 'SCHEDULE', status: 'SUCCEEDED', started_at: '2026-12-18T16:55:00Z', finished_at: '2026-12-18T16:55:02Z', error: null },
+      { id: 1, job: 'connection', scope: '3', trigger: 'MANUAL', status: 'FAILED', started_at: '2026-12-18T16:40:00Z', finished_at: '2026-12-18T16:40:01Z', error: 'The login was refused (user name or password).' },
+    ],
   }),
 }

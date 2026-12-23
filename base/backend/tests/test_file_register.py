@@ -274,8 +274,42 @@ async def test_a_refused_move_writes_nothing_and_says_would_have_written(app):
         await uow.commit()
     await run_pass(app)
     assert [m for m, _ in app.fake.calls if m in ("move", "put", "delete")] == []
-    assert any("would have written: move a.csv to /archive" in m for m in await log_lines(app))
+    lines = await log_lines(app)
+    assert any("would have written: move a.csv to /archive" in m for m in lines)
     assert "/out/a.csv" in app.fake.files  # the file stays
+    app.fake.calls.clear()
+    again = await run_pass(app)  # every 5 minutes on the live demo: already here, so nothing is done or said again
+    assert again.summary["already_here"] == 5 and gets(app.fake) == []
+    assert [m for m, _ in app.fake.calls if m in ("move", "put", "delete")] == []
+    assert len([m for m in await log_lines(app) if "would have written" in m]) == len(
+        [m for m in lines if "would have written" in m])
+
+
+async def test_a_move_that_fails_while_writing_is_allowed_leaves_the_file_and_says_words(app, caplog):
+    caplog.set_level(logging.DEBUG)
+    app.env.update({"FT_SFTP_WRITES": "1", "FT_SFTP_WRITE_HOSTS": FAKE_HOST})  # read at call time
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        await uow.session.execute(sa.update(Conn.__table__).values(after_read="move", processed_folder="/archive",
+                                                                   can_write=True))
+        await uow.commit()
+    app.fake.fail["move"] = RuntimeError(f"server said: {SECRET}")
+    run = await run_pass(app)
+    # admit: the guard let each stored file's move through (d.csv too: kept with its bytes, so Read again works)
+    assert [a[0] for m, a in app.fake.calls if m == "move"] == ["/out/a.csv", "/out/b.csv", "/out/d.csv"]
+    assert "/out/a.csv" in app.fake.files and (await files(app))["a.csv"].status == "PROCESSED"  # stored; it stays
+    lines = await log_lines(app)
+    moved = [m for m in lines if "could not be moved" in m]
+    assert moved == [f"Partner: {n} could not be moved to /archive: The connection failed (RuntimeError)."
+                     for n in ("a.csv", "b.csv", "d.csv")]
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        contexts = [str(c) for c in (await uow.session.execute(select(LogEntry.context))).scalars()]
+    for where in (*lines, *contexts, str(run.summary), str(run.error), caplog.text):
+        assert SECRET not in where and "server said" not in where
+    app.fake.calls.clear()
+    again = await run_pass(app)  # the next pass: already here, not fetched, not moved, nothing new said
+    assert again.summary["already_here"] == 5 and gets(app.fake) == []
+    assert [m for m, _ in app.fake.calls if m in ("move", "put", "delete")] == []
+    assert [m for m in await log_lines(app) if "could not be moved" in m] == moved
 
 
 async def test_a_planted_secret_in_the_servers_error_is_nowhere(app, http, caplog):
@@ -371,6 +405,10 @@ async def test_ignore_needs_a_reason_kept_in_one_line(app, http):
         state = (await uow.session.execute(select(Task.state).where(Task.record_id == str(bad)))).scalar_one()
     assert len(audit) == 1 and audit[0].startswith("ignored: a test file from the partner") and "\n" not in audit[0]
     assert state != OPEN  # its task closed
+    h = await http.get(f"{P}/files/{bad}/audit", headers=who("vic"))  # admit: files.read sees its History
+    assert h.status_code == 200 and h.json()[0]["reason"].startswith("ignored: a test file"), h.text
+    assert "SKIPPED" in str(h.json()[0])
+    assert (await http.get(f"{P}/files/{bad}/audit", headers=who("opi"))).status_code == 403  # deny: runs.read only
     r = await http.post(f"{P}/files/actions/ignore", json={"ids": {str(bad): None}, "reason": "again"}, headers=who("cal"))
     assert r.json()["results"][0]["status"] == "skipped"  # no longer stuck
 

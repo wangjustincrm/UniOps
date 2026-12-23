@@ -247,7 +247,7 @@ def build(register: FileRegister, *, run_model: type, link_types: Sequence[type]
         repo_cls = FileRepo
         read_schema = FileRead
         read_permission = FILES_READ
-        resource = Resource(path=path, tags=("files",), export=False, suggest=False, actions=actions,
+        resource = Resource(path=path, tags=("files",), export=False, suggest=False, history=True, actions=actions,
                             files=(RecordFile("original", "original", media_type=OCTET, inline=False, audited=True,
                                               permission=FILES_CONTENT_READ),))
 

@@ -70,6 +70,13 @@ async def test_the_files_clerk_and_the_administrator_see_them_and_nobody_else(ht
     assert r.headers["content-disposition"].startswith("attachment;")
     assert (r.headers["content-type"], r.headers["x-content-type-options"]) == ("application/octet-stream", "nosniff")
     assert (await http.get(f"/files/{fid}/original", headers=as_("ray"))).status_code == 403
+    # the pages' saved views: each list's key is its path (the web asks /views?resource=run-log)
+    for key in ("files", "runs", "run-log"):
+        assert (await http.get("/views", params={"resource": key}, headers=as_("dan"))).status_code == 200, key
+        assert (await http.get("/views", params={"resource": key}, headers=as_("ray"))).status_code == 403, key
+    h = await http.get(f"/files/{fid}/audit", headers=as_("dan"))  # a file's History (files.read)
+    assert h.status_code == 200 and isinstance(h.json(), list), h.text
+    assert (await http.get(f"/files/{fid}/audit", headers=as_("ray"))).status_code == 403
 
 
 async def test_a_link_names_its_contact_only_for_whom_may_open_it(http, demo):

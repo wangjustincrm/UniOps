@@ -46,6 +46,19 @@ export interface HealthRead {
   secrets_set: string[]
   tasks: HealthTask[]
   log_levels: { logger: string; level: string }[]
+  /** The five latest runs of the scheduled jobs (where the app has them): a failure in words, never a server's reply. */
+  last_runs?: HealthLastRun[]
+}
+
+export interface HealthLastRun {
+  id: number
+  job: string
+  scope: string | null
+  trigger: 'SCHEDULE' | 'MANUAL'
+  status: 'RUNNING' | 'SUCCEEDED' | 'PARTIAL' | 'FAILED'
+  started_at: string
+  finished_at: string | null
+  error: string | null
 }
 
 export interface HealthClient { read: () => Promise<HealthRead> }
@@ -70,6 +83,18 @@ const STATE: Record<HealthTask['state'], { label: string; variant: 'success' | '
   running: { label: 'Running', variant: 'info' }, finished: { label: 'Finished', variant: 'success' },
   failed: { label: 'Failed', variant: 'warning' }, cancelled: { label: 'Cancelled', variant: 'neutral' },
 }
+
+const RUN: Record<HealthLastRun['status'], { label: string; variant: 'success' | 'warning' | 'danger' | 'info' }> = {
+  RUNNING: { label: 'Running', variant: 'info' }, SUCCEEDED: { label: 'Succeeded', variant: 'success' },
+  PARTIAL: { label: 'Partly failed', variant: 'warning' }, FAILED: { label: 'Failed', variant: 'danger' },
+}
+const RUNS: ColumnDef<HealthLastRun, unknown>[] = [
+  { id: 'started', header: 'Started', cell: ({ row }) => formatDateTime(row.original.started_at) },
+  { id: 'job', header: 'Job', cell: ({ row }) => `${row.original.job}${row.original.scope ? ` · ${row.original.scope}` : ''}` },
+  { id: 'trigger', header: 'How', cell: ({ row }) => (row.original.trigger === 'MANUAL' ? 'Run now' : 'Scheduled') },
+  { id: 'status', header: 'Result', cell: ({ row }) => <Badge variant={RUN[row.original.status].variant}>{RUN[row.original.status].label}</Badge> },
+  { id: 'error', header: 'Error', cell: ({ row }) => row.original.error ?? '—' },
+]
 
 const TASKS: ColumnDef<HealthTask, unknown>[] = [
   { id: 'name', header: 'Task', cell: ({ row }) => <span className="font-mono text-xs">{row.original.name}</span> },
@@ -103,7 +128,8 @@ const counts = (checks: HealthCheck[]) => {
 
 const facts = (list: HealthFact[]): [string, string][] => list.map((f) => [f.name, f.value])
 
-/** Health (phase 2 gap 11): the checks with the worst first deciding the result; the background tasks; what the
+/** Health (phase 2 gap 11): the checks with the worst first deciding the result; the last runs of the scheduled jobs;
+ *  the background tasks; what the
  *  server runs with (on / off, the names of the secrets set: never a value); each logger's level now. A check that
  *  does not apply to this app (no outbox, no scheduled jobs) says so and never counts. Read-only. */
 export function HealthPage({ client }: { client: HealthClient }) {
@@ -118,6 +144,12 @@ export function HealthPage({ client }: { client: HealthClient }) {
               <Text size="sm">Checked {formatDateTime(h.checked_at)} — {counts(h.checks)}.</Text>
             </Callout>
             <Section title="Checks"><Checks checks={h.checks} /></Section>
+            {h.last_runs !== undefined && (
+              <Section title="Last runs">
+                <Text size="sm" tone="muted">The five latest runs of the scheduled jobs. A failure shows in words, never what a server answered.</Text>
+                <LocalTable<HealthLastRun> ariaLabel="Last runs" columns={RUNS} rows={h.last_runs} rowKey={(r) => String(r.id)} emptyTitle="No run yet" />
+              </Section>
+            )}
             <Section title="Background tasks">
               <Text size="sm" tone="muted">The latest task of each name in this server process. A failure shows the error's type only.</Text>
               <LocalTable<HealthTask> ariaLabel="Background tasks" columns={TASKS} rows={h.tasks} rowKey={(t) => t.name} emptyTitle="No background task started" />

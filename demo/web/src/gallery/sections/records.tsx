@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { z } from 'zod'
 import {
-  AllTasksPage, AutomaticRunsSwitch, ConnectionRunsTable, ConnectionsPage, ConnectionTestPanel, AuditLogPage, AuditLogSheet, Badge, MyTasksPage, TaskRecord, HealthPage, Button, CrudEditForm, CrudPage, CrudRecord, ListPage, NotificationsPage, PermissionProvider, QueryState, RecordActionBar,
+  AllTasksPage, AutomaticRunsSwitch, ConnectionRunsTable, ConnectionsPage, ConnectionTestPanel, FileLinks, FilesPage, RunLogPage, RunLogTable, RunsPage, AuditLogPage, AuditLogSheet, Badge, MyTasksPage, TaskRecord, HealthPage, Button, CrudEditForm, CrudPage, CrudRecord, ListPage, NotificationsPage, PermissionProvider, QueryState, RecordActionBar,
   RecordActionDialog, RecordContainerContext, RecordHistory, RecordSheet, Stack, Text, ViewsProvider,
   columnsOf, defineActions, formatDateTime, formatMoney, useRecord, useRecordActionItems,
   type ActionHost, type BarItem, type ColumnDef, type CrudPageProps, type FieldSpec, type RecordFact,
@@ -11,6 +11,7 @@ import { Sample } from '../Sample'
 import { galleryNotifications } from '../notificationsMemory'
 import { galleryTasks, galleryTasksSample } from '../tasksMemory'
 import { galleryConnection, galleryConnections } from '../connectionsMemory'
+import { galleryFile, galleryFiles } from '../filesMemory'
 import { CITIES, COMPANY_STATUSES, companiesClient, galleryAuditLog, galleryHealth, loadAuditLog, memoryViews, someCompanies, type Company, type CompanyInput } from '../memoryClient'
 
 // Everything here runs on companiesClient (memoryClient.ts): search, filters, views, edits, actions and history all
@@ -18,7 +19,8 @@ import { CITIES, COMPANY_STATUSES, companiesClient, galleryAuditLog, galleryHeal
 
 const MANAGE = 'companies.manage'
 const HOLD = 'companies.hold'
-const GRANTED = new Set([MANAGE, HOLD, 'notifications.rules.manage', 'tasks.read', 'tasks.manage', 'connections.read', 'connections.run', 'connections.manage'])
+const GRANTED = new Set([MANAGE, HOLD, 'notifications.rules.manage', 'tasks.read', 'tasks.manage', 'connections.read', 'connections.run', 'connections.manage',
+  'files.read', 'files.content.read', 'files.retry', 'runs.read'])
 
 const statusTone = (v: string) => (v === 'Active' ? 'success' : v === 'On hold' ? 'warning' : 'info')
 const col = columnsOf<Company>()
@@ -213,7 +215,8 @@ export const records: GallerySection = {
   // RowActionMenu: the ⋯ menu in the ListPage sample's last column (it only draws inside a list, which hosts its actions).
   shows: ['ListPage', 'RowActionMenu', 'CrudPage', 'CrudRecord', 'CrudEditForm', 'RecordSheet', 'RecordActionBar', 'RecordActionDialog', 'RecordHistory',
     'AuditLogSheet', 'AuditLogPage', 'HealthPage', 'NotificationsPage', 'MyTasksPage', 'TaskRecord', 'AllTasksPage',
-    'ConnectionsPage', 'AutomaticRunsSwitch', 'ConnectionTestPanel', 'ConnectionRunsTable'],
+    'ConnectionsPage', 'AutomaticRunsSwitch', 'ConnectionTestPanel', 'ConnectionRunsTable', 'FilesPage', 'FileLinks', 'RunsPage',
+    'RunLogPage', 'RunLogTable'],
   Demo: () => (
     <PermissionProvider can={(k) => GRANTED.has(k)}>
       <ViewsProvider client={memoryViews}>
@@ -275,6 +278,21 @@ export const records: GallerySection = {
           </Sample>
           <Sample name="ConnectionRunsTable" use="A connection's runs, newest first: how it started, its result, what happened in words">
             <ConnectionRunsTable client={galleryConnections} id={1} />
+          </Sample>
+          <Sample name="FilesPage" use="Files: each file received or sent, its status, the records it belongs to (a link only where you may open it) or why none; the record has its log, history and Download the original (files.content.read, recorded each time, always a download); Read again and Ignore on a received file nobody could read. Made-up here; the real one is Administration → Files">
+            <FilesPage client={galleryFiles} runsReadable />
+          </Sample>
+          <Sample name="FileLinks" use="The records a file belongs to: a link where you may open the record, its name only where not, or why it belongs to none">
+            <Stack gap={2}><FileLinks file={galleryFile(1)} /><FileLinks file={galleryFile(4)} /></Stack>
+          </Sample>
+          <Sample name="RunsPage" use="Runs: every scheduled job's runs, newest first, what happened in words; a run's record shows its log. Followed live while one runs">
+            <RunsPage client={galleryFiles} />
+          </Sample>
+          <Sample name="RunLogPage" use="The run log: what each run did, in words only (never a server's reply or a secret); append-only">
+            <RunLogPage client={galleryFiles} />
+          </Sample>
+          <Sample name="RunLogTable" use="Only one run's or one file's lines (a fixed filter), inside its record">
+            <RunLogTable client={galleryFiles} fixed={[{ field: 'file_id', op: 'eq', value: '1', label: 'File #1' }]} />
           </Sample>
         </Stack>
       </ViewsProvider>
