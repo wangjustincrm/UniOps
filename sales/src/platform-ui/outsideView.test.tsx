@@ -52,6 +52,25 @@ describe('an empty search in a view', () => {
     expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ filters: [expect.objectContaining({ field: 'pay' })] }))
   })
 
+  it('a new search still loading over the empty one asks for no count of its own', async () => {
+    const { list, count } = setup()
+    await screen.findByText('A')
+    fireEvent.click(screen.getByRole('button', { name: 'Search Pay' }))
+    const value = await screen.findByLabelText(/pay: value/i)
+    fireEvent.change(value, { target: { value: 'refunded' } })
+    fireEvent.keyDown(value, { key: 'Enter' })
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    expect(await screen.findByText(/2 rows match outside this view/)).toBeInTheDocument()
+    const asked = count.mock.calls.length
+    list.mockImplementation(() => new Promise(() => {}))  // the next list never arrives: the empty one stays as placeholder
+    const box = screen.getByRole('textbox', { name: 'Search' })
+    fireEvent.change(box, { target: { value: 'zzz' } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    await waitFor(() => expect(list.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ search: 'zzz' })))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(count).toHaveBeenCalledTimes(asked)
+  })
+
   it('the view alone empty: no count, no Search all', async () => {
     const { count } = setup()
     await screen.findByText('A')

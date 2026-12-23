@@ -474,7 +474,7 @@ function QueryTableView<T>({
   const sameFilter = (a: Filter, b: Filter) => a.field === b.field && a.op === b.op && JSON.stringify(a.value) === JSON.stringify(b.value)
   const outsideFilters = own.filter((f) => !viewFilters.some((v) => sameFilter(v, f)))
   const outsideSpec: QuerySpec = { ...spec, page: 1, filters: [...(spec.filters ?? []).filter((f) => locked.includes(f.field)), ...outsideFilters] }
-  const askOutside = !view.loading && !error && total === 0 && narrowed && !sameAsView && !!count
+  const askOutside = !view.loading && !view.stale && !error && total === 0 && narrowed && !sameAsView && !!count
     && outsideFilters.length < own.length && (outsideFilters.length > 0 || !!spec.search)
   const outsideKey = askOutside ? JSON.stringify(outsideSpec) : null
   const [outside, setOutside] = useState<{ key: string; n: number } | null>(null)

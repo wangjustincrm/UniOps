@@ -21,6 +21,15 @@ describe('labels in list cells', () => {
     expect(LIST_CELLS.every((f) => f in features)).toBe(true)
     const offenders = listFiles.filter(([, s]) => /<Badge\b/.test(s)).map(([f]) => f)
     expect(offenders).toEqual([])
+    // A StatusCell in a column shows that column's own value, so the column must be searchable: drawn from a field
+    // (accessorKey) or from fields (meta.fields). Not in a sheet's badges / detail rows. The Orders status cell is the
+    // Status column's own label (order_status_label of order_status).
+    const unsearched = listFiles.filter(([f]) => !f.endsWith('/cells/OrderStatusCells.tsx')).flatMap(([f, s]) => {
+      const lines = s.split('\n')
+      return lines.flatMap((l, i) => !l.includes('<StatusCell') || /badges=|key=/.test(l) ? []
+        : /accessorKey|fields:/.test(lines.slice(Math.max(0, i - 4), i + 1).join('\n')) ? [] : [`${f}:${i + 1}`])
+    })
+    expect(unsearched).toEqual([])
     // StatusCell's Badge is the column's own value by definition: the one Badge left in the list cells.
     const own = Object.values(cells)[0]
     expect(own.match(/<Badge\b/g)).toHaveLength(1)
