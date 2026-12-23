@@ -57,8 +57,10 @@ const columns: ColumnDef<ConnectionRead, unknown>[] = [
     </Stack>
   ) },
   { id: 'schedule', header: 'Schedule', cell: ({ row: { original: c } }) => c.schedule_paused
-    ? <Mark of={PAUSED} tone="warning">Paused</Mark> : scheduleLabel(c), meta: { marks: [PAUSED] } },
-  { accessorKey: 'last_run_at', header: 'Last run', cell: ({ row: { original: c } }) => !c.last_run_at ? '—' : (
+    ? <Mark of={PAUSED} tone="warning">Paused</Mark> : scheduleLabel(c),
+    meta: { fields: ['schedule_minutes', 'schedule_paused'], sortBy: 'schedule_minutes', marks: [PAUSED] } },
+  // The run's time and result: one column searching both (its status is a value of last_run_status).
+  { id: 'last_run', header: 'Last run', meta: { fields: ['last_run_at', 'last_run_status'], sortBy: 'last_run_at' }, cell: ({ row: { original: c } }) => !c.last_run_at ? '—' : (
     <Stack as="span" gap={0}>
       <Cluster as="span" gap={1} align="center"><DateTimeCell value={c.last_run_at} />{c.last_run_status && <StatusCell value={c.last_run_status} />}</Cluster>
       {c.last_run_summary && <Hint>{c.last_run_summary}</Hint>}

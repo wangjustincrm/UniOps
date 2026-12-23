@@ -56,4 +56,27 @@ describe("a column's marks", () => {
     expect(screen.getAllByText('Over shipped').length).toBeGreaterThan(0)  // the chip: the mark's name, not "Over shipped EA > 0"
     expect(screen.getByRole('button', { name: /Edit search: Over shipped/ })).toBeInTheDocument()  // the column shows it is searched
   })
+
+  it("a mark goes on and off alone (another search on its field stays), and a saved view's mark says its name", async () => {
+    const list = vi.fn(async () => ({ items: [{ id: 1, code: 'A', status: 'Done', over: 3 }], total: 1 }))
+    const saved: ViewsClient = { ...views, list: async () => [{ id: 1, resource: 'things', name: 'Mine', is_default: true, sort: 0, version: 1, stale: false,
+      state: { version: 1, sort: [], group: [], pageSize: 50, columns: [], hidden: [],
+        filters: [{ field: 'over', op: 'gt', value: '0' }, { field: 'over', op: 'lt', value: '9' }] } }] } as unknown as ViewsClient
+    const resource = { basePath: '/things', list,
+      meta: async () => ({ version: 1, searchable: true, default_sort: [], views: [],
+        fields: [field('code', 'Code', 'text'), field('status', 'Status', 'text'), field('over', 'Over shipped EA', 'number')] }) }
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={qc}><ViewsProvider client={saved}>
+      <ListPage<Row> resource={resource as never} columns={columns} title="Things" />
+    </ViewsProvider></QueryClientProvider>)
+    await screen.findByText('A')
+    expect(screen.getByRole('button', { name: /Edit search: Over shipped/ })).toBeInTheDocument()  // no label saved: the mark's name
+    fireEvent.click(screen.getByRole('button', { name: /Edit search: Over shipped/ }))
+    const box = within(await screen.findByRole('dialog', { name: 'Search Status' })).getByRole('checkbox', { name: 'Over shipped' })
+    expect(box).toBeChecked()
+    fireEvent.click(box)
+    await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({
+      filters: [expect.objectContaining({ field: 'over', op: 'lt', value: '9' })] })))  // only the mark's own filter went
+  })
 })
+

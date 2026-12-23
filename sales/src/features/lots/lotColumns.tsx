@@ -3,7 +3,8 @@ import { PartnerCell } from '@/features/common/PartnerCell'
 import type { LotRead } from './lotsApi'
 
 // A 945 kept but not applied (the second one): a mark the list can find (Mark `of`, column meta `marks`).
-const SECOND_945 = mark('Second 945 (not applied)', { field: 'applied', op: 'eq', value: 'false' })
+// One filter on the server (lots.py second_945: not applied and not a shadow run's): exactly the rows with the mark.
+const SECOND_945 = mark('Second 945 (not applied)', { field: 'second_945', op: 'eq', value: 'true' })
 
 const colLotRead = columnsOf<LotRead>()
 
