@@ -42,6 +42,22 @@ describe('TimeInput (24-hour, ISS-0448)', () => {
     expect(onValue).toHaveBeenLastCalledWith('14:15')
   })
 
+  it('typed key by key, 9-3-0 becomes 09:30 and 1-5-3-0 becomes 15:30', () => {
+    const onValue = vi.fn()
+    render(<Harness initial="08:00" onValue={onValue} />)
+    const box = screen.getByLabelText('Start') as HTMLInputElement
+    fireEvent.focus(box)
+    for (const v of ['9', '93', '930']) fireEvent.change(box, { target: { value: v } })
+    expect(box.value).toBe('930')
+    fireEvent.blur(box)
+    expect(box.value).toBe('09:30')
+    expect(onValue).toHaveBeenLastCalledWith('09:30')
+    fireEvent.focus(box)
+    for (const v of ['1', '15', '153', '1530']) fireEvent.change(box, { target: { value: v } })
+    expect(box.value).toBe('15:30')
+    expect(onValue).toHaveBeenLastCalledWith('15:30')
+  })
+
   it('a short entry is completed on blur; garbage goes back', () => {
     const onValue = vi.fn()
     render(<Harness initial="08:00" onValue={onValue} />)

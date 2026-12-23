@@ -8,7 +8,9 @@ import { Input, type InputProps } from './input'
 //
 //  - value / onChange carry "HH:MM" ('' when empty). A value with seconds
 //    ("08:00:00", as some APIs send it) is shown as "08:00".
-//  - Typing: digits only, the colon is added after the hour ("0930" → 09:30).
+//  - Typing: digits only; four digits get the colon ("1530" → 15:30), three
+//    stay as typed until the field is left ("930" → 09:30), so typing 9-3-0
+//    key by key never turns into "93:0".
 //    On leaving the field a short entry is completed: "9" → 09:00,
 //    "930" → 09:30, "9:5" → 09:05. Something that is not a time goes back to
 //    the last good value.
@@ -41,12 +43,14 @@ export function normalizeTime(raw: string): string | null {
   return h < 24 && m < 60 ? `${pad2(h)}:${pad2(m)}` : null
 }
 
-/** While typing: keep digits and one colon, add the colon after two digits. */
+/** While typing: keep digits and one colon; four digits without a colon get
+ *  one ("1530" → "15:30"). Three digits stay as they are ("930" is completed
+ *  to 09:30 on blur): adding the colon after two digits made "93:0". */
 function typing(raw: string): string {
   let s = raw.replace(/[^\d:]/g, '')
   const i = s.indexOf(':')
   if (i >= 0) s = s.slice(0, i + 1) + s.slice(i + 1).replace(/:/g, '')
-  else if (s.length > 2) s = `${s.slice(0, 2)}:${s.slice(2)}`
+  else if (s.length >= 4) s = `${s.slice(0, 2)}:${s.slice(2)}`
   return s.slice(0, 5)
 }
 
