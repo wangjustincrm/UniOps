@@ -33,7 +33,7 @@ function Item() {
 const routes: RouteDef[] = [
   { path: '/sheet', element: <OrdersWithSheet />, tab: { title: 'Orders', keyStrategy: 'static' } },
   { path: '/orders', element: <Orders />, tab: { title: 'Orders', keyStrategy: 'static' } },
-  { path: '/config/items', element: <p>Items list</p>, tab: { title: 'Items', keyStrategy: 'static' } },
+  { path: '/config/items', element: <p>Items list</p>, tab: { title: 'Items', keyStrategy: 'static' }, perm: 'sales.operations.read' } as RouteDef,
   { path: '/items/:code', element: <Item />, tab: { title: (p) => p.code, keyStrategy: 'param', paramName: 'code' } },
 ]
 
@@ -43,10 +43,10 @@ function Tabs() {
   return <ul aria-label="tabs">{tabs.map((t) => <li key={t.key} aria-current={t.key === active || undefined}>{t.title}</li>)}</ul>
 }
 
-function app(at: string) {
+function app(at: string, can: (key: string) => boolean = () => true) {
   const qc = new QueryClient()
   return render(
-    <QueryClientProvider client={qc}><PermissionProvider can={() => true}>
+    <QueryClientProvider client={qc}><PermissionProvider can={can}>
       <MemoryRouter initialEntries={[at]}>
         <TabStoreProvider options={{ initialTabs: [] }}>
           <ModuleRoutesContext.Provider value={routes}><RecordNavProvider routes={routes}>
@@ -98,6 +98,12 @@ describe('records in their own tabs', () => {
     app('/items/CF0093')
     const page = await screen.findByRole('region', { name: 'CF0093' })
     expect(within(page).getByRole('link', { name: '← Back to Items' })).toHaveAttribute('href', '/config/items')
+  })
+
+  it('reached from nowhere by someone its list is closed to (a Viewer on an Item): Back goes Home, not to "no access"', async () => {
+    app('/items/CF0093', (key) => key !== 'sales.operations.read')
+    const page = await screen.findByRole('region', { name: 'CF0093' })
+    expect(within(page).getByRole('link', { name: '← Back to Home' })).toHaveAttribute('href', '/home')
   })
 })
 

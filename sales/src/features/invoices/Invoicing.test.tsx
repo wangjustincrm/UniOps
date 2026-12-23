@@ -233,7 +233,7 @@ describe('Invoices', () => {
 })
 
 describe("an invoice's Activity (user 2026-11-24)", () => {
-  it.each([[['sales.read'], false], [['sales.read', 'sales.config'], true]])('%s: who changed what and why; its request only for those who may see the audit log (%s)', async (keys, link) => {
+  it.each([[['sales.read'], false], [['sales.read', 'sales.config'], false], [['sales.read', 'sales.operations.read'], true]])('%s: who changed what and why; its request only for those who may see the audit log (%s)', async (keys, link) => {
     Object.values(api).forEach((f) => f.mockReset())
     api.invList.mockResolvedValue({ items: [inv], total: 1 }); api.fetchInvoice.mockResolvedValue(invDetail)
     renderAs(keys, <InvoicesPage />)
