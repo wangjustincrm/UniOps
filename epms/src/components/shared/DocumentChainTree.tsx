@@ -48,12 +48,12 @@ import type { InvoiceStatus } from '@/services/invoices'
 import type { ApiPa, PaStatus } from '@/services/pa'
 import { RECEIPT_TYPE_LABELS, type ApiReceipt, type ReceiptStatus } from '@/services/agreementReceipts'
 import type { DocumentStatus } from '@/types'
-import { Button } from '@uniops/shell'
+import { Button, labelOf } from '@uniops/shell'
 
 // ─── Status maps ──────────────────────────────────────────────────────────────
 
 const GR_STATUS_LABELS: Record<GrStatus, string> = {
-  pending_ack:        'Pending Ack.',
+  pending_ack:        'Pending Acknowledgement',
   collection_pending: 'Collection Pending',
   collected:          'Collected',
   confirmed:          'Confirmed',
@@ -643,7 +643,7 @@ function ChainForPo({ currentType, id, poIdOverride }: DocumentChainTreeProps & 
               number={po?.number ?? currentPr?.po_number}
               meta={po?.vendor_name}
               statusDoc={po ? (po.status as DocumentStatus) : undefined}
-              statusLabel={po?.status ? (PO_STATUS_LABELS[po.status] ?? po.status) : undefined}
+              statusLabel={po?.status ? (labelOf(PO_STATUS_LABELS, po.status)) : undefined}
               href={po ? `/po/${po.id}` : undefined}
               isLast={idx === last}
             />,

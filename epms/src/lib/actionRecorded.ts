@@ -7,8 +7,18 @@
 
 const key = (docId: string) => `epms.actionRecorded.${docId}`
 
-export function rememberActionRecorded(docId: string, message: string): void {
-  try { sessionStorage.setItem(key(docId), message) } catch { /* storage off */ }
+export function rememberActionRecorded(docId: string, message: string, number?: string): void {
+  try {
+    sessionStorage.setItem(key(docId), message)
+    // The tab keeps the document number after a reload, not the id (ISS-0452).
+    if (number) sessionStorage.setItem(`${key(docId)}.number`, number)
+  } catch { /* storage off */ }
+}
+
+/** The number of a document whose action was recorded in this tab session. */
+export function recordedNumber(docId: string | undefined): string | null {
+  if (!docId) return null
+  try { return sessionStorage.getItem(`${key(docId)}.number`) } catch { return null }
 }
 
 export function recordedAction(docId: string | undefined): string | null {

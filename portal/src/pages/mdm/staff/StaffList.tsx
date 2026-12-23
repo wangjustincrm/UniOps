@@ -2,7 +2,7 @@ import { Fragment, useId, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, Plus, Search, UserPlus, X } from 'lucide-react'
-import { Button, IconButton, Checkbox, Input, Modal, Pagination, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Card, ClampText, TableScroll } from '@uniops/shell'
+import { Button, IconButton, Checkbox, Input, Modal, Pagination, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Card, ClampText, TableScroll, labelOf } from '@uniops/shell'
 import { epmsApi, mdmApi, mdmDownload } from '@/lib/api'
 import { formatDate } from '@/lib/utils'
 import { useConfirmDialog } from '@uniops/shell'
@@ -276,7 +276,7 @@ export default function StaffList() {
                         <span className="font-medium text-info-fg">ADP differs:</span>
                         {r.adp_pending.map((d) => (
                           <span key={d.field}>
-                            <span className="text-fg-muted">{FIELD_LABEL[d.field] ?? d.field}: </span>
+                            <span className="text-fg-muted">{labelOf(FIELD_LABEL, d.field)}: </span>
                             <span className="line-through">{fieldValue(d.field, d.current)}</span>
                             {' → '}<span className="font-medium text-fg">{fieldValue(d.field, d.adp)}</span>
                           </span>

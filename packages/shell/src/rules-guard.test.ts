@@ -124,6 +124,23 @@ describe('rules-guard', () => {
     expect(rules('def number_of_lines(x):\n    return len(x)\n')).toEqual([])
   })
 
+  it('UI-TAB-001: a route title never contains a route parameter (ISS-0452)', async () => {
+    const guard = await load()
+    const n = (src: string) => (guard.routeTitleHits(src) as Hit[]).length
+    expect(n("{ path: '/pr/:id', tab: { title: (p) => `PR ${short(p.id)}`, icon: 'X' } },")).toBe(1)
+    expect(n("{ path: '/:visitId', tab: { title: (p) => `Visit ${p.visitId}`, icon: 'X' } },")).toBe(1)
+    expect(n("{ path: '/pr/:id', tab: { title: loadingTitle('PR'), icon: 'X' } },")).toBe(0)
+    expect(n("{ path: '/chain/:material', tab: { title: (p) => `Chain ${p.material ?? ''}`, icon: 'X' } },")).toBe(0)
+    expect(n("tab: { title: 'Dashboard', icon: 'X' }")).toBe(0)
+  })
+
+  it('TASK-001: a task document_number is never made from an id (ISS-0452)', async () => {
+    const guard = await load()
+    const rules = (src: string) => (guard.backendHits(src, 'svc-api/app/services/tasks.py') as Hit[]).map((h) => h.rule)
+    expect(rules('        document_number=str(visit.id)[:8],')).toEqual(['TASK-001'])
+    expect(rules('        document_number=visit_reference(visit, visitor),')).toEqual([])
+  })
+
   it('NUM-001: a number put together by hand, wherever it is (08/12)', async () => {
     const guard = await load()
     const hits = (src: string) => (guard.backendHits(src, 'svc-api/app/crud/doc.py') as (Hit & { fn?: string })[])
@@ -245,6 +262,9 @@ describe('rules-guard', () => {
     expect(n("if (Array.isArray(detail)) {\n  return detail.map((d: any) => d.msg).join('; ')\n}")).toBe(1)
     expect(n("} else if (Array.isArray(err.detail) && err.detail.length > 0) {\n  detail = err.detail.map((e) => e.msg)\n}")).toBe(1)
     expect(n('throw new Error(detailText(err.detail, `HTTP ${res.status}`))')).toBe(0)
+    // raw JSON of a detail on screen (ISS-0452)
+    expect(n("detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail)")).toBe(1)
+    expect(n('body: JSON.stringify(body)')).toBe(0)
     // a list that is not a server detail is fine
     expect(n('if (Array.isArray(detail.locked)) setLocked(detail.locked)')).toBe(0)
   })

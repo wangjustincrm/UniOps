@@ -15,7 +15,7 @@ import {
   X as XIcon,
   Repeat,
 } from 'lucide-react'
-import { RowAction, PageTitle, SortTh, useSort, sortParams, Input, LoadingState, Pagination, Select, TBody, THead, Table, Td, Th, Tr, Button, IconButton, Modal, Badge, type BadgeTone, Card, ClampText, TableScroll } from '@uniops/shell'
+import { RowAction, PageTitle, SortTh, useSort, sortParams, Input, LoadingState, Pagination, Select, TBody, THead, Table, Td, Th, Tr, Button, IconButton, Modal, Badge, type BadgeTone, Card, ClampText, TableScroll, labelOf } from '@uniops/shell'
 import { cn, formatDate, formatTime } from '@/lib/utils'
 import {
   useAdminRoomList,
@@ -62,7 +62,7 @@ function BookingStatusBadge({ status }: { status: string }) {
 
 function SyncBadge({ syncStatus }: { syncStatus: string }) {
   const tone = SYNC_TONE[syncStatus] ?? 'neutral'
-  const label = SYNC_LABEL[syncStatus] ?? syncStatus
+  const label = labelOf(SYNC_LABEL, syncStatus)
   return (
     <Badge variant={tone} title="Calendar invite delivery" className="cursor-help">
       {label}

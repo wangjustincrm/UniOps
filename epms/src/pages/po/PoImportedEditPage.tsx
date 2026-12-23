@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { PageTitle, PageDescription, useReplaceTab, Checkbox, Select, Textarea } from '@uniops/shell'
+import { PageTitle, PageDescription, useReplaceTab, Checkbox, Select, Textarea, docTabTitle } from '@uniops/shell'
 import { ArrowLeft } from 'lucide-react'
 import { epmsRoutes } from '@/app/routes'
 import { Button } from '@/components/ui/button'
@@ -42,7 +42,7 @@ export default function PoImportedEditPage() {
   const { id } = useParams<{ id: string }>()
   const replaceTab = useReplaceTab(epmsRoutes)
   const { data: po, isLoading } = usePo(id ?? '')
-  useDocTabTitle(po?.number && `Edit Details ${po.number}`)
+  useDocTabTitle(docTabTitle('PO', { loading: isLoading, found: !!po, number: po?.number, prefix: 'Edit Details ' }))
   // useTaxCodes() returns the TaxCode[] array directly (not wrapped in a
   // query-result object) — see hooks/useTaxCodes.ts. PoEditPage.tsx consumes
   // it the same way.

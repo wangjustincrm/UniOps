@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Database, Download, RefreshCw, Paperclip, AlertTriangle, CheckCircle2, ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn, formatDateTime } from '@/lib/utils'
-import { Checkbox, MenuItem, Badge, Card, Spinner } from '@uniops/shell'
+import { Checkbox, MenuItem, Badge, Card, Spinner, errorText } from '@uniops/shell'
 import {
   pmsImportService as svc,
   type PmsConfig, type PmsRun, type PmsReport,
@@ -118,8 +118,8 @@ export function PmsImportPanel() {
   }, [])
 
   useEffect(() => {
-    svc.getConfig().then(setConfig).catch((e) => setError(String(e)))
-    refresh().catch((e) => setError(String(e)))
+    svc.getConfig().then(setConfig).catch((e) => setError(errorText(e, 'The PMS import settings could not be read.')))
+    refresh().catch((e) => setError(errorText(e, 'The PMS import list could not be read.')))
   }, [refresh])
 
   // Poll while a run is in progress.
@@ -144,7 +144,7 @@ export function PmsImportPanel() {
       setCurrent(run)
       await refresh()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(errorText(e, 'The PMS import could not be completed.'))
     } finally {
       setBusy(false)
     }

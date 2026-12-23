@@ -74,7 +74,7 @@ def _validate_duration(starts_at: datetime, ends_at: datetime, min_dur: int, max
     if ends_at <= starts_at:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="ends_at must be after starts_at",
+            detail="The end time must be after the start time.",
         )
     duration_minutes = (ends_at - starts_at).total_seconds() / 60
     if duration_minutes < min_dur:
@@ -274,7 +274,7 @@ async def create_booking(
     if body.ends_at <= body.starts_at:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="ends_at must be after starts_at",
+            detail="The end time must be after the start time.",
         )
 
     # 15-minute grid alignment (minute % 15 == 0, second == 0, microsecond == 0)
@@ -898,7 +898,8 @@ async def update_booking_series(
     if not future_bookings:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="series_fully_started",
+            # Words for the user, not a code (ISS-0452).
+            detail="Every meeting in this series has already started, so the series can no longer be changed.",
         )
 
     # ── Room resolution ───────────────────────────────────────────────────────

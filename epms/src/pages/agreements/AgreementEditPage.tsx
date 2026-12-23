@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import { statusLabel } from '@/components/ui/badge'
 import { useParams, Link } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { IconButton, PageTitle, PageDescription, useReplaceTab, FileInput, Select, Textarea, MenuItem, errorText } from '@uniops/shell'
+import { IconButton, PageTitle, PageDescription, useReplaceTab, FileInput, Select, Textarea, MenuItem, errorText, docTabTitle } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, Search, Upload, X, Paperclip } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -38,7 +39,7 @@ export default function AgreementEditPage() {
   const { id } = useParams<{ id: string }>()
   const replaceTab = useReplaceTab(epmsRoutes)
   const { data: agreement, isLoading } = useAgreement(id ?? '')
-  useDocTabTitle(agreement?.number && `Edit ${agreement.number}`)
+  useDocTabTitle(docTabTitle('Agreement', { loading: isLoading, found: !!agreement, number: agreement?.number, prefix: 'Edit ' }))
   const updateAgreement = useUpdateAgreement()
   const queryClient = useQueryClient()
   // Save & Submit only for the creator or a System Admin (ISS-0228): the
@@ -816,7 +817,7 @@ export default function AgreementEditPage() {
               </div>
               <div className="flex justify-between">
                 <dt className="text-fg-muted">Status</dt>
-                <dd className="capitalize text-fg-secondary">{agreement.status}</dd>
+                <dd className="text-fg-secondary">{statusLabel(agreement.status)}</dd>
               </div>
             </dl>
           </div>

@@ -4,7 +4,7 @@ import { useAuthStore } from '@/store/auth'
 import { useRolePermissions } from '@/hooks/useRolePermissions'
 import { PortalPageLayout } from '@/components/layout/PortalPageLayout'
 import { cn, formatDate } from '@/lib/utils'
-import { PageTitle, tabRowClass, tabClass, PageDescription, Badge } from '@uniops/shell'
+import { PageTitle, tabRowClass, tabClass, PageDescription, Badge, labelOf } from '@uniops/shell'
 
 export interface StaffRow {
   id: string
@@ -70,9 +70,9 @@ export const FIELD_LABEL: Record<string, string> = {
 /** A field value as people read it: labels for codes, the site's date format for dates. */
 export function fieldValue(field: string, value: string | null): string {
   if (value === null || value === '') return '—'
-  if (field === 'status') return STATUS_LABEL[value] ?? value
-  if (field === 'pay_type') return PAY_TYPE_LABEL[value] ?? value
-  if (field === 'source') return SOURCE_LABEL[value] ?? value
+  if (field === 'status') return labelOf(STATUS_LABEL, value)
+  if (field === 'pay_type') return labelOf(PAY_TYPE_LABEL, value)
+  if (field === 'source') return labelOf(SOURCE_LABEL, value)
   if (field === 'is_manager') return value === 'True' ? 'Yes' : value === 'False' ? 'No' : value
   if (field === 'hire_date' || field === 'left_on') return formatDate(value)
   return value
@@ -120,7 +120,7 @@ export { targetText }
 export function StatusPill({ status }: { status: string }) {
   return (
     <Badge variant={status === 'active' ? 'success' : status === 'on_leave' ? 'warning' : 'neutral'}>
-      {STATUS_LABEL[status] ?? status}
+      {labelOf(STATUS_LABEL, status)}
     </Badge>
   )
 }
@@ -128,7 +128,7 @@ export function StatusPill({ status }: { status: string }) {
 export function NcPill({ state }: { state: string }) {
   return (
     <Badge variant={state === 'in_step' ? 'success' : state === 'unknown' ? 'neutral' : 'warning'}>
-      {NC_STATE_LABEL[state] ?? state}
+      {labelOf(NC_STATE_LABEL, state)}
     </Badge>
   )
 }

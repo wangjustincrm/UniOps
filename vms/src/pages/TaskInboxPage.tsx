@@ -14,7 +14,7 @@ import { timeAgo } from '@/lib/utils'
 import { groupTasks } from '@/lib/groupTasks'
 import { vmsRoleLabel } from '@/lib/vmsRoles'
 
-import { PageTitle, PageDescription, Badge, Button, Card, cardClass } from '@uniops/shell'
+import { PageTitle, PageDescription, Badge, Button, Card, cardClass, labelOf } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 function taskHref(docType: string, docId: string): string {
   if (docType === 'vms_train' || docType === 'vms_ppe') {
@@ -57,7 +57,7 @@ export default function TaskInboxPage() {
   const groups = groupTasks(
     tasks,
     (t) => t.document_type,
-    (k) => VMS_GROUP_LABELS[k] ?? k,
+    (k) => labelOf(VMS_GROUP_LABELS, k),
     VMS_GROUP_ORDER,
   )
 

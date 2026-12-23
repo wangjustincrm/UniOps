@@ -16,11 +16,11 @@ import {
 } from '@/services/api'
 import { formatDateTime } from '@/lib/utils'
 
-import { Button, DetailBackButton, DetailHeader } from '@uniops/shell'
+import { Button, DetailBackButton, DetailHeader, docTabTitle } from '@uniops/shell'
 export default function VisitorCompliancePage() {
   const { visitorId } = useParams<{ visitorId: string }>()
   const { data: visitor, isLoading, error } = useVisitor(visitorId)
-  useDocTabTitle(visitor ? `Compliance ${visitor.first_name} ${visitor.last_name}` : undefined)
+  useDocTabTitle(docTabTitle('Visitor', { loading: isLoading, found: !!visitor, number: visitor && `${visitor.first_name} ${visitor.last_name}`, prefix: 'Compliance ' }))
   const confirmTraining = useConfirmTraining(visitorId ?? '')
   const confirmPpe      = useConfirmPpe(visitorId ?? '')
 

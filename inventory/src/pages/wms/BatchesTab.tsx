@@ -18,7 +18,7 @@ import {
   AlertTriangle, ChevronDown, ChevronUp, MapPin,
   Search, X,
 } from 'lucide-react'
-import { SortTh, sortParams, useSort, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, IconButton, Badge, ClampText, type BadgeTone, Pagination, errorText } from '@uniops/shell'
+import { SortTh, sortParams, useSort, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, IconButton, Badge, ClampText, type BadgeTone, Pagination, errorText, createStatusBadge } from '@uniops/shell'
 import { isApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import {
@@ -55,12 +55,14 @@ const BUCKET_TONE: Record<AgingBucketKey, BadgeTone> = {
   over_180: 'outline',
 }
 
-const STATUS_TONE: Record<string, BadgeTone> = {
-  available: 'success',
-  hold: 'warning',
-  expired: 'danger',
-  mixed: 'neutral',
-}
+// One table for the filter and the rows (ISS-0452: the filter said "On hold",
+// the rows "hold").
+const { StatusBadge: BatchStatusBadge, statusLabel: batchStatusLabel } = createStatusBadge({
+  available: { label: 'Available', tone: 'success' },
+  hold: { label: 'On hold', tone: 'warning' },
+  expired: { label: 'Expired', tone: 'danger' },
+  mixed: { label: 'Mixed', tone: 'neutral' },
+})
 
 /** The WAREHOUSE's own quality status (Flux QLT_STS), shown ALONGSIDE the
  *  derived one rather than instead of it: 278 lots are "Release" in the
@@ -242,9 +244,7 @@ export function BatchesTab({
            
           >
             <option value="">Any</option>
-            <option value="available">Available</option>
-            <option value="hold">On hold</option>
-            <option value="expired">Expired</option>
+            {STATUSES.map((s) => <option key={s} value={s}>{batchStatusLabel(s)}</option>)}
           </Select>
         </label>
 
@@ -365,7 +365,7 @@ export function BatchesTab({
                     // Not a band, and not rendered as one. Packaging has no
                     // expiry because it does not expire.
                     <span className="text-xs text-fg-muted" title="This material has no shelf life on file">
-                      no expiry
+                      No expiry
                     </span>
                   ) : (
                     <Badge size="sm" variant={BUCKET_TONE[lot.aging_bucket]}>
@@ -385,11 +385,8 @@ export function BatchesTab({
                   )}
                 </Td>
                 <Td>
-                  <Badge size="sm" variant={STATUS_TONE[lot.mapped_status] ?? 'outline'}
-                    title="Warehouse status with shelf life applied — what planning uses"
-                  >
-                    {lot.mapped_status}
-                  </Badge>
+                  <BatchStatusBadge size="sm" dot={false} status={lot.mapped_status}
+                    title="Warehouse status with shelf life applied — what planning uses" />
                 </Td>
               </Tr>,
               isOpen && (

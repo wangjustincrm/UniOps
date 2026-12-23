@@ -23,7 +23,7 @@ export default function ActiveVisitsPage() {
   const items = data ?? []
   // Whole list (/visits/active is not paged) → sorted here.
   const sorted = useSortableRows(data, {
-    visit: (v) => (v.visitor ? `${v.visitor.first_name} ${v.visitor.last_name}` : `Visit #${v.id.slice(0, 8)}`),
+    visit: (v) => (v.visitor ? `${v.visitor.first_name} ${v.visitor.last_name}` : 'Unknown visitor'),
     area: (v) => accessAreaLabel(v.access_area, areaRules),
     checked_in: (v) => v.actual_arrival,
     duration: (v) => (v.actual_arrival ? Date.now() - Date.parse(v.actual_arrival) : null),
@@ -119,7 +119,7 @@ export default function ActiveVisitsPage() {
                       <ClampText>
                         {v.visitor
                           ? `${v.visitor.first_name} ${v.visitor.last_name}`
-                          : `Visit #${v.id.slice(0, 8)}`}
+                          : 'Unknown visitor'}
                       </ClampText>
                     </Link>
                     {isVisitOverdue(v) && <OverdueBadge />}

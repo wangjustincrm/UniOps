@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Search, Receipt, Plus, Paperclip, AlertTriangle } from 'lucide-react'
-import { RowAction, PageTitle, PageDescription, ChipGroup, Input, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, type Sort, useSort, Badge, Card, ClampText, errorText } from '@uniops/shell'
+import { RowAction, PageTitle, PageDescription, ChipGroup, Input, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, type Sort, useSort, Badge, Card, ClampText, errorText, docRef } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { StatusBadge, statusLabel } from '@/components/ui/badge'
 import { Pagination } from '@/components/ui/Pagination'
@@ -436,11 +436,10 @@ function ReceiptRow({
       <Td>
         {receipt.invoice_id ? (
           <Link to={`/invoices/${receipt.invoice_id}`} className="text-primary-600 hover:underline font-mono text-xs whitespace-nowrap">
-            {/* Never a bare UUID (fix round 1, Important 2) — fall back to a
-                short id slice only when the server has no invoice_ref yet,
-                same x_number ?? x_id.slice(0, 8) convention as
-                InvoiceDetailPage.tsx's PO/agreement references. */}
-            {receipt.invoice_ref ?? receipt.invoice_id.slice(0, 8)}
+            {/* Never a UUID, not even a part of one (UI-USER-001, ISS-0452):
+                the Shell docRef shows "(no number)" when the server has no
+                invoice_ref yet. */}
+            {docRef(receipt.invoice_ref)}
           </Link>
         ) : (
           <span className="text-fg-faint">—</span>

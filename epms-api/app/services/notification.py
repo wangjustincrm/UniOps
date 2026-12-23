@@ -69,8 +69,14 @@ def _task_link(document_type: str, document_id: Any, task_type: str | None = Non
 
 # ── Template rendering ────────────────────────────────────────────────────────
 
-def _render(template: str, variables: dict[str, Any], *, escape: bool) -> str:
-    """Replace {var} placeholders; unknown vars are left as-is.
+def _render(template: str, variables: dict[str, Any], *, escape: bool, template_text: bool = True) -> str:
+    """Replace {var} placeholders.
+
+    In an admin template (``template_text``, the default) a variable this
+    email does not have is logged and left out, never mailed as "{name}"
+    (ISS-0452). Text that is not a template (a task's own title or
+    description, which may hold braces of its own) keeps an unknown
+    placeholder as it is, as before.
 
     ``escape`` is required so every caller has to decide what it is rendering:
     True for an HTML email body, False for plain text (an email subject, a
@@ -84,13 +90,21 @@ def _render(template: str, variables: dict[str, Any], *, escape: bool) -> str:
     EPMS mail arbitrary HTML — a fake login link, say — from the company's own
     address under the EPMS header.
     """
+    unknown: list[str] = []
+
     def replace(m: re.Match) -> str:
         key = m.group(1)
         val = variables.get(key)
         if val is None:
-            return m.group(0)
+            if not template_text:
+                return m.group(0)
+            unknown.append(key)
+            return ""
         return html.escape(str(val)) if escape else str(val)
-    return re.sub(r"\{(\w+)\}", replace, template)
+    out = re.sub(r"\{(\w+)\}", replace, template)
+    if unknown:
+        logger.warning("email template variables not filled (left out): %s", ", ".join(sorted(set(unknown))))
+    return out
 
 
 def _render_task_body(tpl: dict | None, task: Task, variables: dict[str, Any]) -> str:
@@ -105,6 +119,7 @@ def _render_task_body(tpl: dict | None, task: Task, variables: dict[str, Any]) -
     body = tpl.get("body") if tpl else None
     if body is None:
         body = html.escape(task.description or ("" if tpl else task.title))
+        return _render(body, variables, escape=True, template_text=False)
     return _render(body, variables, escape=True)
 
 
@@ -585,7 +600,7 @@ async def _dispatch(
             "recipient_name": f"{role_display_name(cfg, task.assigned_role)} Team",
         }
         subject = (
-            _render(tpl.get("subject", task.title), team_vars, escape=False)
+            _render(tpl.get("subject", task.title), team_vars, escape=False, template_text="subject" in tpl)
             if tpl else task.title
         )
         body_html = _build_email_html(_render_task_body(tpl, task, team_vars),
@@ -608,7 +623,7 @@ async def _dispatch(
         # ── Email ───────────────────────────────────────────────────────────
         if channel in ("email_only", "both") and user.email:
             subject = (
-                _render(tpl.get("subject", task.title), user_vars, escape=False)
+                _render(tpl.get("subject", task.title), user_vars, escape=False, template_text="subject" in tpl)
                 if tpl else task.title
             )
             # 与共享邮箱分支保持一致:无模板时也要渲染占位符,
@@ -624,11 +639,11 @@ async def _dispatch(
         # ── Teams ───────────────────────────────────────────────────────────
         if channel in ("teams_only", "both") and user.teams_account and teams_webhook:
             if tpl:
-                card_title = _render(tpl.get("subject", task.title), user_vars, escape=False)
-                card_body = _render(tpl.get("body", task.description or ""), user_vars, escape=False)
+                card_title = _render(tpl.get("subject", task.title), user_vars, escape=False, template_text="subject" in tpl)
+                card_body = _render(tpl.get("body", task.description or ""), user_vars, escape=False, template_text="body" in tpl)
             else:
                 card_title = task.title
-                card_body = _render(task.description or task.title, user_vars, escape=False)
+                card_body = _render(task.description or task.title, user_vars, escape=False, template_text=False)
 
             await _send_with_retry(
                 "teams", task, user, tpl_key, db,

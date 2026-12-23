@@ -1,7 +1,7 @@
 import { useState, type ChangeEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { PageTitle, PageDescription, Alert, Card, FormField, IconButton, Textarea, useReplaceTab } from '@uniops/shell'
+import { PageTitle, PageDescription, Alert, Card, FormField, IconButton, Textarea, useReplaceTab, docTabTitle } from '@uniops/shell'
 import { ArrowLeft } from 'lucide-react'
 import { epmsRoutes } from '@/app/routes'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
@@ -24,7 +24,7 @@ import { canSubmitDocument } from '@/lib/documentActions'
 export function DepositPaEditForm({ pa }: { pa: ApiPa }) {
   const replaceTab = useReplaceTab(epmsRoutes)
   const queryClient = useQueryClient()
-  useDocTabTitle(`Edit ${pa.pa_number}`)
+  useDocTabTitle(docTabTitle('PA', { loading: false, found: true, number: pa.pa_number, prefix: 'Edit ' }))
   const updatePa = useUpdatePa()
   // Save & Submit only for the creator or a System Admin (ISS-0245).
   const { user } = useAuthStore()

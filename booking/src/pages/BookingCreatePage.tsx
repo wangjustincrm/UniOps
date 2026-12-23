@@ -21,7 +21,7 @@ import { SuggestionPanel } from '@/components/SuggestionPanel'
 import type { RoomWithStatusOut } from '@/lib/types'
 import { useBookingAuth } from '@/store/auth'
 
-import { PageTitle, PageDescription, Button, Checkbox, FormField, Input, LoadingState, Section, Select, Spinner, Textarea, cardClass, useTabSaved } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, Checkbox, FormField, Input, LoadingState, Section, Select, Spinner, Textarea, cardClass, useTabSaved, docTabTitle } from '@uniops/shell'
 // ── Time options (15-min steps, 06:00–23:00) ──────────────────────────────────
 
 function buildTimeOptions(startHour: number, endHour: number): string[] {
@@ -65,7 +65,7 @@ export default function BookingCreatePage() {
   const currentUserId = useBookingAuth((s) => s.user?.id)
 
   const { data: room, isLoading: roomLoading } = useRoomDetail(roomId)
-  useDocTabTitle(room?.name && `Book ${room.name}`)
+  useDocTabTitle(docTabTitle('Room', { loading: roomLoading, found: !!room, number: room?.name, prefix: 'Book ' }))
 
   // ── Form state ──────────────────────────────────────────────────────────────
   const today = todayISO()

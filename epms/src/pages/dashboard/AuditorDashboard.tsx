@@ -1,4 +1,5 @@
 import { DashLink } from '@/components/dashboard/DashLink'
+import { statusLabel } from '@/components/ui/badge'
 import { StatCard } from '@/components/dashboard/StatCard'
 import { useDashboard } from '@/hooks/useDashboard'
 import { PageTitle, PageDescription } from '@uniops/shell'
@@ -8,7 +9,7 @@ function StatusCountList({ counts }: { counts: [string, number][] }) {
     <div className="flex flex-col gap-1.5 mt-3">
       {counts.map(([status, count]) => (
         <div key={status} className="flex justify-between text-sm">
-          <span className="capitalize text-fg-secondary">{status.replace(/_/g, ' ')}</span>
+          <span className="text-fg-secondary">{statusLabel(status)}</span>
           <span className="font-mono font-semibold text-fg">{count}</span>
         </div>
       ))}

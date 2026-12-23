@@ -18,7 +18,7 @@ import { useGrAttachments, useDeleteGrAttachment, useRegenerateGrPdf } from '@/h
 import { grAttachmentService } from '@/services/grAttachments'
 import { canCancelGr } from '@/lib/documentActions'
 import { linesNotedAtCollection, serviceHasIssues } from '@/lib/grNotes'
-import { IconButton, errorText, useConfirmDialog } from '@uniops/shell'
+import { IconButton, errorText, useConfirmDialog, docTabTitle } from '@uniops/shell'
 
 import { Input, Modal, Radio, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, type BadgeTone, Card, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
 // Statuses the backend accepts for POST /gr/{id}/attachments/regenerate-pdf
@@ -189,7 +189,7 @@ export default function GrDetailPage() {
   const { user } = useAuthStore()
 
   const { data: gr, isLoading } = useGr(id ?? '')
-  useDocTabTitle(gr?.number)
+  useDocTabTitle(docTabTitle('GR', { loading: isLoading, found: !!gr, number: gr?.number }))
   const grAction = useGrAction(id ?? '')
   // Cancel has its own mutation so its refusal shows next to the button.
   const grCancel = useGrAction(id ?? '')

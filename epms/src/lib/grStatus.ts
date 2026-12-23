@@ -1,4 +1,4 @@
-import type { BadgeTone } from '@uniops/shell'
+import { humanizeCode, type BadgeTone } from '@uniops/shell'
 import type { GrStatus } from '@/services/gr'
 
 /**
@@ -21,13 +21,13 @@ const GR_STATUS_BADGES: Record<GrStatus, { label: string; variant: BadgeTone }> 
 export function grStatusBadge(status: string): { label: string; variant: BadgeTone } {
   const known = (GR_STATUS_BADGES as Partial<Record<string, { label: string; variant: BadgeTone }>>)[status]
   if (known) return known
-  const words = status.replace(/_/g, ' ').trim()
-  return { label: words ? words[0].toUpperCase() + words.slice(1) : 'Unknown', variant: 'neutral' }
+  const words = humanizeCode(status)
+  return { label: words || 'Unknown', variant: 'neutral' }
 }
 
 export const GR_STATUS_FILTERS: { value: GrStatus | 'all'; label: string }[] = [
   { value: 'all',                label: 'All' },
-  { value: 'pending_ack',        label: 'Pending Ack.' },
+  { value: 'pending_ack',        label: 'Pending Acknowledgement' },
   { value: 'collection_pending', label: 'Collection Pending' },
   { value: 'collected',          label: 'Collected' },
   { value: 'confirmed',          label: 'Confirmed' },

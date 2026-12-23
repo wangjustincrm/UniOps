@@ -15,7 +15,7 @@ import { ActionModal } from '@/components/ui/ActionModal'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 import { CANCEL_MESSAGE } from '@/pages/expenses/ExpenseListPage'
 
-import { ConfirmDialog, FileInput, TBody, THead, Table, Td, Th, Tr, Button, IconButton, Badge, type BadgeTone, Card, ClampText, TableScroll, DetailHeader, DetailBackButton, DocAction, errorText } from '@uniops/shell'
+import { ConfirmDialog, FileInput, TBody, THead, Table, Td, Th, Tr, Button, IconButton, Badge, type BadgeTone, Card, ClampText, TableScroll, DetailHeader, DetailBackButton, DocAction, errorText, docTabTitle, labelOf } from '@uniops/shell'
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface ApprovalEvent {
@@ -240,7 +240,7 @@ function AttachmentsCard({ claimId, canUpload, canRegeneratePdf }: {
       URL.revokeObjectURL(url)
     } catch (err) {
       setDownloadError(downloadFailureMessage(att.file_name, err))
-      setDownloadErrorDetail(err instanceof Error ? err.message : String(err))
+      setDownloadErrorDetail(errorText(err, ''))
     }
   }
 
@@ -467,7 +467,7 @@ export default function ExpenseDetailPage() {
     queryKey: ['expense', id],
     queryFn: () => api.get<ExpenseClaim>(`/api/v1/expenses/${id}`),
   })
-  useDocTabTitle(claim?.claim_number)
+  useDocTabTitle(docTabTitle('Claim', { loading: isLoading, found: !!claim, number: claim?.claim_number }))
 
   // Shared with AttachmentsCard (same query key) — used to gate submit (EXP-007/TRV-008).
   const { data: attachments = [] } = useQuery<Attachment[]>({
@@ -914,7 +914,7 @@ export default function ExpenseDetailPage() {
                     <div className="flex flex-wrap items-center gap-x-2">
                       <span className="text-sm font-medium text-fg">{evt.actor_name}</span>
                       <span className="text-xs text-fg-muted">
-                        {ACTION_LABELS[evt.action] ?? evt.action}
+                        {labelOf(ACTION_LABELS, evt.action)}
                         {stepLabel(evt) && ` at ${stepLabel(evt)}`}
                       </span>
                     </div>

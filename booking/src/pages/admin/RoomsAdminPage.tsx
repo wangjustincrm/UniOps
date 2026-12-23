@@ -20,7 +20,7 @@ import {
   X as XIcon,
   CheckCircle2,
 } from 'lucide-react'
-import { RowAction, PageTitle, SortTh, useSortableRows, Input, LoadingState, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Button, IconButton, Modal, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { RowAction, PageTitle, SortTh, useSortableRows, Input, LoadingState, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Button, IconButton, Modal, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll, labelOf } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 import {
   useAdminRoomList,
@@ -30,7 +30,6 @@ import type { RoomOut } from '@/lib/types'
 import { ROOM_TYPE_LABELS } from '@/lib/types'
 import { RoomFormModal } from './RoomFormModal'
 import { RoomImportModal } from './RoomImportModal'
-import type { RoomType } from '@/lib/types'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -205,7 +204,7 @@ export default function RoomsAdminPage() {
     name: (r) => r.name,
     location: (r) => locationStr(r),
     capacity: (r) => r.capacity,
-    type: (r) => ROOM_TYPE_LABELS[r.room_type as RoomType] ?? r.room_type,
+    type: (r) => labelOf(ROOM_TYPE_LABELS, r.room_type),
     status: (r) => r.status,
   })
 
@@ -337,7 +336,7 @@ export default function RoomsAdminPage() {
                       </Td>
                       <Td className={tdCls}>{room.capacity}</Td>
                       <Td className={tdCls}>
-                        {ROOM_TYPE_LABELS[room.room_type as RoomType] ?? room.room_type}
+                        {labelOf(ROOM_TYPE_LABELS, room.room_type)}
                       </Td>
                       <Td className={tdCls}>
                         <RoomStatusBadge status={room.status} />

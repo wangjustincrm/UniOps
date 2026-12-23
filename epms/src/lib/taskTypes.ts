@@ -1,4 +1,5 @@
 import { financeHandoffHref, vmsHandoffHref } from './api'
+import { labelOf } from '@uniops/shell'
 
 // ─── Task types ────────────────────────────────────────────────────────────────
 //
@@ -134,7 +135,7 @@ export function isRetitledTask(task: { type: string; title?: string | null }): b
 /** Card heading: the type label, or the title of a retitled task. */
 export function taskCardLabel(task: { type: string; title?: string | null }): string {
   if (isRetitledTask(task)) return task.title as string
-  return TASK_TYPE_LABELS[task.type] ?? task.type
+  return labelOf(TASK_TYPE_LABELS, task.type)
 }
 
 // ─── Which tasks EPMS shows ────────────────────────────────────────────────────

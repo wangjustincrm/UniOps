@@ -11,7 +11,7 @@ import type { RoomWithStatusOut, RoomStatusNow, EquipmentOption } from '@/lib/ty
 import { EQUIPMENT_OPTIONS, EQUIPMENT_LABELS, ROOM_TYPES, ROOM_TYPE_LABELS } from '@/lib/types'
 import { ROOM_STATUS_TONE, ROOM_STATUS_LABEL } from '@/lib/roomStatus'
 
-import { PageTitle, PageDescription, Button, Checkbox, Input, Select, Badge, Card } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, Checkbox, Input, Select, Badge, Card, labelOf } from '@uniops/shell'
 // ── Equipment icon map ────────────────────────────────────────────────────────
 
 const EQUIPMENT_ICONS: Record<EquipmentOption, LucideIcon> = {
@@ -112,7 +112,7 @@ function RoomCard({
         <div className="flex flex-wrap gap-2">
           {room.equipment.map((eq) => {
             const Icon = EQUIPMENT_ICONS[eq as EquipmentOption]
-            const label = EQUIPMENT_LABELS[eq as EquipmentOption] ?? eq
+            const label = labelOf(EQUIPMENT_LABELS, eq)
             if (!Icon) return null
             return (
               <Badge variant="outline" key={eq} title={label}>

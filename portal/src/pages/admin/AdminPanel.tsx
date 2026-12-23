@@ -2,7 +2,7 @@ import { useEffect, useId, useState, useRef } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Building2, ShieldCheck, CreditCard, Bell, Plus, Pencil, Trash2, X, Check, Eye, EyeOff, Download, Upload, FileText, Workflow, ChevronDown, ChevronUp, Database, Ruler, Mail, DatabaseZap, Warehouse } from 'lucide-react'
-import { RowAction, PageTitle, PageDescription, ActionMessage, Button, IconButton, Checkbox, ChoiceCard, FileInput, FormField, Input, Modal as ShellModal, Pagination, SearchInput, Segmented, Select, Sidebar, SortTh, Spinner, Switch, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, type Sort, useSort, useSortableRows, Badge, Card, cardClass, THEMES, setSystemTheme, roleLabel, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { RowAction, PageTitle, PageDescription, ActionMessage, Button, IconButton, Checkbox, ChoiceCard, FileInput, FormField, Input, Modal as ShellModal, Pagination, SearchInput, Segmented, Select, Sidebar, SortTh, Spinner, Switch, TBody, THead, Table, Tabs, Td, Textarea, Th, Tr, sortParams, type Sort, useSort, useSortableRows, Badge, Card, cardClass, THEMES, setSystemTheme, roleLabel, ClampText, TableActions, TableScroll, errorText, humanizeCode } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { useRolePermissions } from '@/hooks/useRolePermissions'
 import { adminPageLinks } from '@/components/layout/navConfig'
@@ -1753,7 +1753,7 @@ function ApprovalWorkflows() {
       p = await epmsApi.post<RealignPreview>('/config/workflow-defs/preview', { workflow_defs: defs })
     } catch (e) {
       p = { changed_workflows: [], realigned: [], errors: [],
-            unavailable: e instanceof Error ? e.message : String(e) }
+            unavailable: errorText(e, 'The approval preview is not available right now.') }
     } finally {
       setSaving(false)
     }
@@ -2061,7 +2061,7 @@ function ErpSyncToolbar({ kind, onSearchChange, search, filters }: {
       qc.invalidateQueries({ queryKey: ['erp-sync-status'] })
       qc.invalidateQueries({ queryKey: ['erp', kind] })
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e)
+      const msg = errorText(e, 'the sync service did not answer')
       setToast({ ok: false, msg: `Sync failed: ${msg}` })
     } finally {
       setSyncing(null)
@@ -2073,7 +2073,7 @@ function ErpSyncToolbar({ kind, onSearchChange, search, filters }: {
       <div className="flex items-center gap-2 text-xs text-fg-muted">
         {s ? <>
           Last synced: {s.last_synced_at ? formatDateTime(s.last_synced_at) : '—'}
-          {' · '}<span className={cn(s.last_status === 'success' ? 'text-success-fg' : s.last_status === 'failed' ? 'text-danger-fg' : '')}>{s.last_status || 'never'}</span>
+          {' · '}<span className={cn(s.last_status === 'success' ? 'text-success-fg' : s.last_status === 'failed' ? 'text-danger-fg' : '')}>{s.last_status ? humanizeCode(s.last_status) : 'Never'}</span>
           {' · '}{s.last_row_count} rows
         </> : 'Never synced'}
       </div>
@@ -2392,7 +2392,7 @@ function ErpUserImportDrawer({ onClose }: { onClose: () => void }) {
       setResult(resp)
       qc.invalidateQueries({ queryKey: ['portal-users'] })
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(errorText(e, 'The users could not be imported.'))
     } finally {
       setSubmitting(false)
     }

@@ -1,11 +1,12 @@
 import { useState, useEffect, useRef, type ReactNode } from 'react'
+import { grStatusBadge } from '@/lib/grStatus'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useParams, Link } from 'react-router-dom'
 import { useBack, useDocTabTitle } from '@/components/BackLink'
 import { NotFoundState } from '@/components/shared/NotFoundState'
 import { FileText, ExternalLink, CheckCircle2, AlertTriangle, TrendingUp, X, Plus, Save, Upload, Unlink, Info, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
+import { Badge, statusLabel } from '@/components/ui/badge'
 import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
 import { EXPENSE_BASE } from '@/lib/api'
 import { computeSla } from '@/stores/invoice.store'
@@ -31,7 +32,7 @@ import { useStaticTabNav } from '@/hooks/useStaticTabNav'
 import { ATTACHMENT_RULE, uploadProblem } from '@/lib/uploadLimits'
 import { invoiceStatusCfg } from '@/lib/invoiceStatus'
 
-import { IconButton, Checkbox, FileInput, Input, Select, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, Card, DetailHeader, DetailBackButton, DocAction, useConfirmDialog, detailText } from '@uniops/shell'
+import { IconButton, Checkbox, FileInput, Input, Select, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, Card, DetailHeader, DetailBackButton, DocAction, useConfirmDialog, detailText, docTabTitle, docRef } from '@uniops/shell'
 // ─── Status badge ─────────────────────────────────────────────────────────────
 
 function InvoiceStatusBadge({ status }: { status: InvoiceStatus }) {
@@ -152,7 +153,7 @@ function DirectRouteCard({ inv, pa, canCreatePa, onCreatePa, unmatchAction }: {
       {pa ? (
         <p className="text-xs text-fg-secondary">
           Paid by <Link to={`/pa/${pa.id}`} className="font-mono font-semibold text-primary-700 hover:underline">{pa.number}</Link>
-          {pa.status && <span className="ml-1 capitalize text-fg-muted">({pa.status.replace(/_/g, ' ')})</span>}
+          {pa.status && <span className="ml-1 text-fg-muted">({statusLabel(pa.status)})</span>}
         </p>
       ) : canCreatePa ? (
         <div><Button size="sm" onClick={onCreatePa}>Create Direct PA</Button></div>
@@ -182,7 +183,7 @@ export default function InvoiceDetailPage() {
   const deleteInvoice = useDeleteInvoice()
 
   const { data: inv, isLoading } = useInvoice(id ?? '')
-  useDocTabTitle(inv?.internal_ref)
+  useDocTabTitle(docTabTitle('Invoice', { loading: isLoading, found: !!inv, number: inv?.internal_ref }))
   const { data: gr, isError: grUnreadable } = useGr(inv?.gr_id ?? '')
   // The blocking condition for an unmatch is "a non-cancelled PA still claims
   // this invoice", which lives in payment_applications.invoice_ids and cannot
@@ -621,7 +622,7 @@ export default function InvoiceDetailPage() {
                   </p>
                   <p className="text-xs text-fg-secondary">
                     {isAgreementRoute ? (
-                      <>Matched to Agreement {inv.agreement_number ?? inv.agreement_id?.slice(0, 8)}. </>
+                      <>Matched to Agreement {docRef(inv.agreement_number)}. </>
                     ) : (
                       <>
                         This invoice was matched with a variance{varianceScope} of {signed(decidingVariance)}{formatAmount(varianceAbs, inv.currency)}
@@ -708,7 +709,7 @@ export default function InvoiceDetailPage() {
                             to={`/agreements/${inv.agreement_id}`}
                             className="text-sm font-mono font-medium text-primary-600 hover:underline inline-flex items-center gap-1"
                           >
-                            {inv.agreement_number ?? inv.agreement_id.slice(0, 8)} <ExternalLink className="h-3 w-3" />
+                            {docRef(inv.agreement_number)} <ExternalLink className="h-3 w-3" />
                           </Link>
                           {inv.legacy_settlement ? (
                             <div className="flex flex-col gap-1 pt-1">
@@ -767,11 +768,11 @@ export default function InvoiceDetailPage() {
                     }
                     const linkedPos = Array.from(
                       new Map(
-                        (inv.allocations ?? []).map((a) => [a.po_id, a.po_number ?? a.po_id.slice(0, 8)]),
+                        (inv.allocations ?? []).map((a) => [a.po_id, docRef(a.po_number)]),
                       ).entries(),
                     )
                     if (linkedPos.length === 0 && inv.po_id) {
-                      linkedPos.push([inv.po_id, inv.po_number ?? inv.po_id.slice(0, 8)])
+                      linkedPos.push([inv.po_id, docRef(inv.po_number)])
                     }
                     return linkedPos.length > 0 ? (
                       <div className="rounded-lg border border-line px-3 py-2.5">
@@ -991,7 +992,7 @@ export default function InvoiceDetailPage() {
                                   <span className="font-mono text-sm font-medium text-fg">{g.number}</span>
                                   <span className="text-xs text-fg-muted flex-1 truncate">{g.title}</span>
                                   <span className="text-xs text-fg-muted shrink-0">
-                                    {g.status.replace(/_/g, ' ')}
+                                    {grStatusBadge(g.status).label}
                                   </span>
                                 </label>
                               )
@@ -1209,7 +1210,7 @@ export default function InvoiceDetailPage() {
                       : <CheckCircle2 className="h-8 w-8 text-success-fg flex-shrink-0" />}
                     <div className="flex-1">
                       <p className={cn('text-sm font-semibold', evidencePending ? 'text-warning-fg' : 'text-success-fg')}>
-                        Matched to Agreement {inv.agreement_number ?? inv.agreement_id?.slice(0, 8)} — {agreementEvidenceSummary}
+                        Matched to Agreement {docRef(inv.agreement_number)} — {agreementEvidenceSummary}
                       </p>
                       {inv.matched_at && (
                         <p className="text-xs text-fg-muted mt-0.5">
@@ -1360,7 +1361,7 @@ export default function InvoiceDetailPage() {
                           const allocs = inv.allocations ?? []
                           if (allocs.every((a) => a.po_reference != null)) {
                             for (const a of allocs) {
-                              const row = perPo.get(a.po_id) ?? { number: a.po_number ?? a.po_id.slice(0, 8), amount: 0, seen: new Set<string>() }
+                              const row = perPo.get(a.po_id) ?? { number: docRef(a.po_number), amount: 0, seen: new Set<string>() }
                               const key = a.po_line_id ?? 'header'
                               if (!row.seen.has(key)) {
                                 row.seen.add(key)
@@ -1468,10 +1469,10 @@ export default function InvoiceDetailPage() {
                             <Tr key={a.id}>
                               <Td>
                                 <Link to={`/po/${a.po_id}`} className="font-mono text-xs text-primary-600 hover:underline">
-                                  {a.po_number ?? a.po_id.slice(0, 8)}
+                                  {docRef(a.po_number)}
                                 </Link>
                               </Td>
-                              <Td className="text-xs text-fg-muted">{a.po_line_description ?? (a.po_line_id ? a.po_line_id.slice(0, 8) : 'PO header')}</Td>
+                              <Td className="text-xs text-fg-muted">{a.po_line_description ?? (a.po_line_id ? 'PO line' : 'PO header')}</Td>
                               <Td align="right" className="font-mono text-xs">{formatAmount(Number(a.allocated_total), inv.currency)}</Td>
                               <Td className={cn('px-4 py-3 text-right font-mono text-xs',
                                 Number(a.variance ?? 0) === 0 ? 'text-success-fg' : 'text-danger-fg')}>
@@ -1544,7 +1545,7 @@ export default function InvoiceDetailPage() {
                     action: isDirectRoute
                       ? 'Matched for a Direct PA — no PO or agreement'
                       : isAgreementRoute
-                      ? `Matched to Agreement ${inv.agreement_number ?? inv.agreement_id?.slice(0, 8) ?? ''} — ${agreementEvidenceSummary}`
+                      ? `Matched to Agreement ${docRef(inv.agreement_number)} — ${agreementEvidenceSummary}`
                       : `Matched to ${inv.po_number}${hasException || exceptionAccepted ? ' — Exception raised'
                           : `${partiallyInvoiced ? ' — partially invoiced' : hasGr ? ' — 3-way match passed' : ' — 2-way matched'}${awaitingGr ? ', awaiting goods receipt' : ''}`}`,
                     color: hasException || exceptionAccepted ? 'bg-danger-solid' : 'bg-success-solid',

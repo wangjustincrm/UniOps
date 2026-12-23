@@ -2,7 +2,7 @@ import { useState, useRef } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import { NotFoundState } from '@/components/shared/NotFoundState'
-import { IconButton, PageTitle, PageDescription, ChoiceCard, FileInput, Input, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Card } from '@uniops/shell'
+import { IconButton, PageTitle, PageDescription, ChoiceCard, FileInput, Input, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Card, docTabTitle } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, CheckCircle2, AlertTriangle, Upload, X, FileText } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -29,7 +29,7 @@ export default function ServiceGrConfirmPage() {
   const { id } = useParams<{ id: string }>()
   const replaceTab = useReplaceTab(epmsRoutes)
   const { data: gr, isLoading } = useGr(id ?? '')
-  useDocTabTitle(gr?.number && `Confirm ${gr.number}`)
+  useDocTabTitle(docTabTitle('GR', { loading: isLoading, found: !!gr, number: gr?.number, prefix: 'Confirm ' }))
   const grAction = useGrAction(id ?? '')
   const { user } = useAuthStore()
 

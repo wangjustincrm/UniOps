@@ -50,7 +50,7 @@ class PrecheckIn(BaseModel):
     @model_validator(mode="after")
     def _validate_window(self) -> "PrecheckIn":
         if self.ends_at <= self.starts_at:
-            raise ValueError("ends_at must be after starts_at")
+            raise ValueError("The end time must be after the start time.")
         return self
 
 

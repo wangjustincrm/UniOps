@@ -23,7 +23,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Landmark, Plus, RefreshCw, Upload } from 'lucide-react'
-import { RowAction, ActionMessage, SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button, Modal, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll, LoadingState } from '@uniops/shell'
+import { RowAction, ActionMessage, SortTh, useSortableRows, Checkbox, FileInput, Input, Radio, Select, TBody, THead, Table, Td, Th, Tr, Button, Modal, Badge, Card, ClampText, TableActions, TableScroll, LoadingState, docRef, createStatusBadge } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, financeUploadFields } from '@/lib/api'
 import { cn, formatAmount, formatDate } from '@/lib/utils'
@@ -70,13 +70,12 @@ function fmtMoney(v: string, ccy?: string | null): string {
   return formatAmount(Number(v), ccy || 'CAD')
 }
 
-function StatusPill({ status }: { status: string }) {
-  const tone: Record<string, BadgeTone> = {
-    matched: 'success', unmatched: 'warning',
-    excluded: 'neutral',
-  }
-  return <Badge variant={tone[status] ?? 'neutral'}>{status}</Badge>
-}
+// Statement line status, in words (ISS-0452: the rows read "matched").
+const { StatusBadge: LineStatusBadge } = createStatusBadge({
+  matched: { label: 'Matched', tone: 'success' },
+  unmatched: { label: 'Unmatched', tone: 'warning' },
+  excluded: { label: 'Excluded', tone: 'neutral' },
+})
 
 // ── header-row parse (tolerant of quoted commas) ─────────────────────────────────
 function parseHeader(line: string): string[] {
@@ -135,7 +134,7 @@ export default function BankStatementCsvPage() {
   })
   const unrecSort = useSortableRows(recon?.unreconciled_payments, {
     date: (p) => p.payment_date,
-    document: (p) => p.doc_number || p.payment_record_id.slice(0, 8),
+    document: (p) => docRef(p.doc_number),
     amount: (p) => Number(p.amount),
   })
 
@@ -297,7 +296,7 @@ export default function BankStatementCsvPage() {
                         <Td className={cn('px-3 py-2 text-right font-mono', amt < 0 ? 'text-danger-fg' : 'text-success-fg')}>
                           {fmtMoney(t.amount, t.currency)}
                         </Td>
-                        <Td><StatusPill status={t.status} /></Td>
+                        <Td><LineStatusBadge status={t.status} dot={false} /></Td>
                         <Td pin="end" className={cn(i % 2 === 1 && 'bg-surface-subtle')}>
                           {canManage && (
                             <TableActions align="end" className="gap-1.5">
@@ -349,7 +348,7 @@ export default function BankStatementCsvPage() {
                       {unrecSort.rows.map((p) => (
                         <Tr key={p.payment_record_id}>
                           <Td className="whitespace-nowrap font-mono text-xs text-fg-secondary">{formatDate(p.payment_date)}</Td>
-                          <Td className="whitespace-nowrap">{p.doc_number || p.payment_record_id.slice(0, 8)}</Td>
+                          <Td className="whitespace-nowrap">{docRef(p.doc_number)}</Td>
                           <Td align="right" className="font-mono">{fmtMoney(p.amount, p.currency)}</Td>
                         </Tr>
                       ))}
@@ -626,7 +625,7 @@ function ManualMatchModal({ txn, candidates, onClose, onMatched, onError }: {
                 return (
                   <Tr key={c.payment_record_id} className="first:border-t-0">
                     <Td className="whitespace-nowrap font-mono text-xs text-fg-muted">{formatDate(c.payment_date)}</Td>
-                    <Td className="whitespace-nowrap">{c.doc_number || c.payment_record_id.slice(0, 8)}</Td>
+                    <Td className="whitespace-nowrap">{docRef(c.doc_number)}</Td>
                     <Td align="right" className="font-mono">
                       {fmtMoney(c.amount, c.currency)}
                       {exact && <Badge variant="success" className="ml-2">exact</Badge>}

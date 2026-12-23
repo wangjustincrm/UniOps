@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
+import { grStatusBadge } from '@/lib/grStatus'
 import { useSearchParams } from 'react-router-dom'
 import { FreightPaCreate } from './FreightPaCreate'
 import { DirectPaCreate } from './DirectPaCreate'
@@ -1317,7 +1318,7 @@ function PoPaCreate() {
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-mono text-xs font-semibold text-primary-700">{gr.number}</span>
-                            <span className="text-xs capitalize text-fg-secondary">{gr.status.replace(/_/g, ' ')}</span>
+                            <span className="text-xs text-fg-secondary">{grStatusBadge(gr.status).label}</span>
                           </div>
                           <div className="text-xs text-fg-muted mt-0.5">
                             {gr.gr_type === 'physical' ? 'Physical' : 'Service'} · Received {formatDate(gr.received_at)}

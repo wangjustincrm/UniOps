@@ -27,7 +27,7 @@ import {
 } from '@/services/remittance'
 import { RemittanceEmailPreview } from './RemittanceEmailPreview'
 
-import { Checkbox, Input, TBody, THead, Table, Td, Th, Tr, Button, IconButton, Badge, type BadgeTone, ClampText, TableScroll, LoadingState } from '@uniops/shell'
+import { Checkbox, Input, TBody, THead, Table, Td, Th, Tr, Button, IconButton, Badge, type BadgeTone, ClampText, TableScroll, LoadingState, labelOf } from '@uniops/shell'
 type Recipient = { recipient_kind: string; party_id: string; resend: boolean }
 
 /** What the operator is looking at on the confirmation step, frozen at the
@@ -74,7 +74,7 @@ const BLOCK_REASON_LABEL: Record<string, string> = {
 }
 
 function blockReasonText(reasons: string[]): string {
-  return reasons.map((r) => BLOCK_REASON_LABEL[r] ?? r).join(', ')
+  return reasons.map((r) => labelOf(BLOCK_REASON_LABEL, r)).join(', ')
 }
 
 function payeeKey(kind: string, id: string): string {

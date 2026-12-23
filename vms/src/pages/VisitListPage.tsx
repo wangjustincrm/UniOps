@@ -83,7 +83,7 @@ export default function VisitListPage({ scope }: { scope: 'today' | 'all' }) {
                     <ClampText>
                       {v.visitor
                         ? `${v.visitor.first_name} ${v.visitor.last_name}`
-                        : `Visit #${v.id.slice(0, 8)}`}
+                        : 'Unknown visitor'}
                     </ClampText>
                   </Link>
                 </Td>

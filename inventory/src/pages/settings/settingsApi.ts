@@ -1,3 +1,4 @@
+import { labelOf } from '@uniops/shell'
 // inventory-api: Settings page endpoints (inventory-api/app/api/v1/settings.py
 // and admin_sync.py). Reads are gated inventory.view, writes inventory.admin.
 import type { SortDir } from '@uniops/shell'
@@ -65,7 +66,7 @@ export const TIEOUT_CHECK_LABELS: Record<string, string> = {
  *  wms_sync.CHECK). */
 export const WMS_TIEOUT_CHECKS = ['wms_moves_vs_inv_lot']
 
-export const tieoutCheckLabel = (check: string) => TIEOUT_CHECK_LABELS[check] ?? check
+export const tieoutCheckLabel = (check: string) => labelOf(TIEOUT_CHECK_LABELS, check)
 
 export interface NcSyncResult {
   status: 'success'

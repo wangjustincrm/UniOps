@@ -1265,7 +1265,7 @@ function BaselineSidebar({
             {formatAmount(grandTotal, 'CAD')}
           </p>
           <p className="text-2xs text-fg-muted mt-0.5">
-            Saved to plan_line.amount on Save.
+            Becomes the plan line amount when you save.
           </p>
         </Section>
       </div>

@@ -16,7 +16,7 @@ import { PortalSidebar } from '@/components/layout/PortalSidebar'
 import { TopHeader } from '@/components/layout/TopHeader'
 import { FINANCE_ACCESS_PERMS, BOOKING_ACCESS_PERMS, MRP_URL } from '@/components/layout/navConfig'
 
-import { PageTitle, PageDescription, Button, Badge, Card, cardClass, formatMoney } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, Badge, Card, cardClass, formatMoney, labelOf } from '@uniops/shell'
 // ── Config ────────────────────────────────────────────────────────────────────
 
 const EPMS_API = (import.meta.env.VITE_EPMS_API_URL as string | undefined) || 'http://localhost:8000'
@@ -626,7 +626,7 @@ export default function PortalHome() {
     const oaRows = (oaTasks.data?.items ?? []).map((t): UnifiedTask => ({
       id: `oa-${t.id}`,
       module: 'EXPENSE',
-      title: `${CLAIM_TYPE_LABEL[t.claim_type] ?? t.claim_type} — ${STATUS_LABEL[t.status] ?? t.status}`,
+      title: `${labelOf(CLAIM_TYPE_LABEL, t.claim_type)} — ${labelOf(STATUS_LABEL, t.status)}`,
       docNumber: t.claim_number,
       dedupKey: t.claim_number,
       amount: t.net_amount,

@@ -1,4 +1,5 @@
 import { EXPENSE_BASE, financeApi } from '@/lib/api'
+import { detailText } from '@uniops/shell'
 import { useAuthStore } from '@/stores/auth.store'
 
 export interface VendorCredit {
@@ -148,7 +149,8 @@ const ATT_BASE = `${EXPENSE_BASE}/api/v1/invoice-attachments`
 
 async function failure(res: Response, what: string): Promise<Error> {
   let detail = ''
-  try { detail = (await res.json())?.detail ?? '' } catch { /* not JSON */ }
+  // A FastAPI 422 list read "[object Object]" here (ISS-0452).
+  try { detail = detailText((await res.json())?.detail, '') } catch { /* not JSON */ }
   return new Error(`${what} (${res.status})${detail ? `: ${detail}` : ''}`)
 }
 

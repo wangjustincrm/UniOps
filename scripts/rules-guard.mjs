@@ -46,8 +46,18 @@
  *               `err instanceof …Error ? err.message : fallback`. (ISS-0350)
  *   UI-ERR-002  A server `detail` becomes text through detailText from
  *               @uniops/shell: no module copy that turns a FastAPI 422 list
- *               into text, and no `new Error(x.detail ?? …)` that shows a list
- *               as "[object Object]". (ISS-0407, ISS-0420 B4)
+ *               into text, no `new Error(x.detail ?? …)` that shows a list
+ *               as "[object Object]", and no JSON.stringify of a detail (raw
+ *               JSON on screen). (ISS-0407, ISS-0420 B4, ISS-0452)
+ *   UI-TAB-001  A route title never contains a route parameter (an id: "PR
+ *               d5e31cef", "Visit visits"): an id-keyed tab is titled
+ *               loadingTitle('<kind>') and the page names it with
+ *               docTabTitle() once the number is known. Only the readable
+ *               business keys in READABLE_TITLE_PARAMS may appear. (EPMS.md
+ *               UI-TAB-001, UI-USER-001, ISS-0452)
+ *   TASK-001    A backend task's document_number is a readable reference,
+ *               never (a part of) an id: no `document_number=str(x.id)[:8]`.
+ *               (ISS-0452)
  *   UI-BTN-004  A button or one-line field takes its height from the Shell
  *               size (xs / sm / md …): no h-[…px] / min-h-[…px] on a Button,
  *               IconButton, Select, Input or SearchInput. (ISS-0350; MRP's
@@ -342,8 +352,12 @@ export function errorHelperHits(src) {
 /** UI-ERR-002 hits in one source: a server detail turned into text by hand. */
 const RAW_DETAIL = /new[ \t]+Error\(\s*[\w$.]*\bdetail[ \t]*\?\?/g
 const OWN_DETAIL = /Array\.isArray\(\s*(?:[\w$]+\.)*detail\s*\)[\s\S]{0,400}?\.msg\b/g
+const JSON_DETAIL = /JSON\.stringify\(\s*(?:[\w$]+\??\.)*detail\b/g
 export function detailHits(src) {
   const out = []
+  for (const m of src.matchAll(JSON_DETAIL)) {
+    out.push({ line: lineOf(src, m.index), text: 'server detail shown as JSON: use detailText from @uniops/shell' })
+  }
   for (const m of src.matchAll(RAW_DETAIL)) {
     out.push({ line: lineOf(src, m.index), text: 'server detail put straight into an Error (a 422 list shows "[object Object]"): use detailText from @uniops/shell' })
   }
@@ -486,6 +500,8 @@ export const RULES = {
 /** A number field given an f-string that starts with a code: jv_number=f"JV-…",
  *  "po_number": f"PO-…". Group 1 = field, group 2 = the code. */
 const HAND_NUMBER = /\b([a-z_]*(?:number|_no))["']?\s*[=:]\s*f["']([A-Z]{2,}[-_]?)/g
+/** document_number=str(visit.id)[:8] (ISS-0452: "Open bdfc7b5e" in task emails). */
+const TASK_ID_NUMBER = /\bdocument_number\s*=\s*str\(\s*[\w.]*\bid\s*\)\s*\[/g
 
 // Component definitions: function Name( / const Name = forwardRef(( …
 const COMPONENT = /^(?:export[ \t]+)?(?:default[ \t]+)?(?:function[ \t]+([A-Z]\w*)[ \t]*[(<]|const[ \t]+([A-Z]\w*)[ \t]*(?::[^=\n]+)?=)/gm
@@ -716,9 +732,31 @@ export function backendHits(src, file) {
       out.push({ rule: 'NUM-001', line: start, text: `def ${m[2]} does not call uniops_numbering.next_number`, fn: m[2] })
     }
   }
+  for (const m of src.matchAll(TASK_ID_NUMBER)) {
+    out.push({ rule: 'TASK-001', line: lineOf(src, m.index), text: 'task document_number made from an id: use a readable reference (the number, or a name and date)' })
+  }
   for (const m of src.matchAll(HAND_NUMBER)) {
     const fn = `${m[1]}=${m[2]}`
     out.push({ rule: 'NUM-001', line: lineOf(src, m.index), text: `${m[1]} put together by hand (f"${m[2]}…"): use uniops_numbering.next_number`, fn })
+  }
+  return out
+}
+
+// UI-TAB-001 (ISS-0452): a route title is put together before the document is
+// read, so a parameter in it is an id. A material code is the business key the
+// user picked (Finance cost analysis, Inventory trace), not an id.
+export const READABLE_TITLE_PARAMS = {
+  material: 'a material code (the key users type and see), not an id',
+}
+const TITLE_FN = /\btitle:\s*\(\s*([A-Za-z_$][\w$]*)\s*\)\s*=>\s*(`[^`]*`|[^,}\n]+)/g
+export function routeTitleHits(src) {
+  const out = []
+  for (const m of src.matchAll(TITLE_FN)) {
+    const used = [...m[2].matchAll(new RegExp(String.raw`\b${m[1]}\.([A-Za-z_$][\w$]*)`, 'g'))].map((u) => u[1])
+    for (const p of used) {
+      if (READABLE_TITLE_PARAMS[p]) continue
+      out.push({ rule: 'UI-TAB-001', line: lineOf(src, m.index), text: `route title uses the parameter "${p}": use loadingTitle('<kind>') and docTabTitle() in the page` })
+    }
   }
   return out
 }
@@ -785,6 +823,7 @@ export function check() {
     const f = join(ROOT, app, 'src/app/routes.tsx')
     if (!existsSync(f)) continue
     for (const h of routeGuardHits(readFileSync(f, 'utf8'))) hits.push({ file: rel(f), ...h })
+    for (const h of routeTitleHits(readFileSync(f, 'utf8'))) hits.push({ file: rel(f), ...h })
   }
   for (const file of Object.keys(ESCAPE_OFF)) {
     if (![...sources.keys()].some((f) => rel(f) === file)) hits.push({ rule: 'UI-DLG-002', file, line: 0, text: 'file is gone: remove it from ESCAPE_OFF' })
@@ -813,7 +852,7 @@ export function check() {
 function main() {
   const hits = check()
   if (!hits.length) {
-    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-DLG-003, UI-DLG-004, UI-SHL-001, UI-BTN-002, UI-BTN-003, UI-BTN-004, UI-BTN-005, UI-ROW-001, UI-LDG-001, UI-PAG-001, UI-ERR-001, UI-ERR-002, UI-MSG-001, UI-TBL-003, UI-HDR-001, UI-TTL-001, UI-TAB-002, NUM-001)')
+    console.log('rules-guard: OK (UI-DLG-001, UI-DLG-002, UI-DLG-003, UI-DLG-004, UI-SHL-001, UI-BTN-002, UI-BTN-003, UI-BTN-004, UI-BTN-005, UI-ROW-001, UI-LDG-001, UI-PAG-001, UI-ERR-001, UI-ERR-002, UI-MSG-001, UI-TBL-003, UI-HDR-001, UI-TTL-001, UI-TAB-001, UI-TAB-002, NUM-001, TASK-001)')
     return 0
   }
   console.error('rules-guard: shared rules broken (see the header of scripts/rules-guard.mjs):\n')

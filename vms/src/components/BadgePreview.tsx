@@ -1,3 +1,4 @@
+import { labelOf } from '@uniops/shell'
 /** Printable visitor badge layout (PRD §2.3 VMS-LB-001..006).
  *
  * Config-driven: all text, field visibility, and styling come from
@@ -38,7 +39,7 @@ function metaValue(
     case 'accompanying_count':
       return visit.accompanying_count != null ? String(visit.accompanying_count) : null
     case 'visit_purpose':
-      return PURPOSE_LABEL[visit.visit_purpose] ?? visit.visit_purpose
+      return labelOf(PURPOSE_LABEL, visit.visit_purpose)
     default:
       return null
   }

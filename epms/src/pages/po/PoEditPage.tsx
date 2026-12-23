@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef } from 'react'
+import { statusLabel } from '@/components/ui/badge'
 import { DropdownPortal, useAnchorRect } from '@/components/ui/DropdownPortal'
 import { useParams, Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { IconButton, PageTitle, PageDescription, useReplaceTab, Checkbox, Select, Textarea, MenuItem, Badge, errorText } from '@uniops/shell'
+import { IconButton, PageTitle, PageDescription, useReplaceTab, Checkbox, Select, Textarea, MenuItem, Badge, errorText, docTabTitle } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, X, Calendar, Search, Receipt, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -45,7 +46,7 @@ export default function PoEditPage() {
   const replaceTab = useReplaceTab(epmsRoutes)
 
   const { data: po, isLoading } = usePo(id ?? '')
-  useDocTabTitle(po?.number && `Edit ${po.number}`)
+  useDocTabTitle(docTabTitle('PO', { loading: isLoading, found: !!po, number: po?.number, prefix: 'Edit ' }))
   const { data: config } = useConfig()
   const updatePo = useUpdatePo()
   const queryClient = useQueryClient()
@@ -507,7 +508,7 @@ export default function PoEditPage() {
               </div>
               <div className="flex justify-between">
                 <dt className="text-fg-muted">Status</dt>
-                <dd className="capitalize text-fg-secondary">{po.status}</dd>
+                <dd className="text-fg-secondary">{statusLabel(po.status)}</dd>
               </div>
               {po.pr_number && (
                 <div className="flex justify-between">

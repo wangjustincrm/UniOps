@@ -94,6 +94,21 @@ export const METRICS = {
   // on the row made headers differ page by page. Leave the row bare (UI-TBL-003).
   'thead-row-bg': new RegExp(
     String.raw`<THead\b(?:[^<>{}]|\{(?:[^{}]|\{[^{}]*\})*\})*>\s*<Tr\b(?:[^<>{}]|\{(?:[^{}]|\{[^{}]*\})*\})*?className=(?:"|\{)(?=[^>]{0,400}?(?<![\w-])bg-)`, 'g'),
+  // ── Codes and ids on screen (ISS-0452, baselines from 23/12) ──
+  // A part of an id as a reference ("PO a5f40064"): the Shell docRef shows
+  // "(no number)" instead (UI-USER-001).
+  'id-fragment': /(?:\.id|\w_id|\wId)\??\.slice\(\s*0\s*,\s*8\s*\)/g,
+  // MAP[key] ?? key prints the raw code when a label is missing: the Shell
+  // labelOf(MAP, key) turns it into words and warns in development.
+  'label-fallback': /\b[A-Z][A-Z0-9_]*\[([\w$.?]+)(?:\s+as\s+\w+)?\]\s*\?\?\s*\1\b(?![.\w$(\[])/g,
+  // CSS capitalize on a value ("Partially_received", "In_review"): the
+  // status table / humanizeCode gives the words.
+  'css-capitalize': /(?<![\w-])capitalize(?![\w-])/g,
+  // A status printed as it is stored: {po.status}</…>.
+  'raw-status': /\{\s*[\w$]+(?:\??\.[\w$]+)*\??\.status\s*\}(?=\s*<)/g,
+  // A page-level status table (const PO_STATUS_LABELS = {…}): one table per
+  // document type, shared by every page, is the goal.
+  'local-status-table': /^(?:export[ \t]+)?const[ \t]+\w*STATUS\w*[ \t]*(?::[^=\n]+)?=[ \t]*\{/gm,
   // emoji as icons / decoration
   'emoji': /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B50}\u{2705}\u{274C}\u{2B06}\u{27A1}]/gu,
 }

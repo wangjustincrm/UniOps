@@ -17,7 +17,7 @@ import { DocumentChainTree } from '@/components/shared/DocumentChainTree'
 import { PoSignoffPanel } from '@/components/po/PoSignoffPanel'
 import { PoFeePanel } from '@/components/po/PoFeePanel'
 import { generatePoHtml } from '@/lib/po-document'
-import { buildEmailVars, renderTemplate } from '@/lib/email-template'
+import { buildEmailVars, renderTemplate, templateUnknownVars } from '@/lib/email-template'
 import { useConfig, useRolePermissions } from '@/hooks/useConfig'
 import { downloadPdf } from '@/lib/pdf-utils'
 import { usePo, usePoAction, usePoAttachments, useUploadPoAttachment, useDeletePoAttachment, usePoEvents, usePlaceOrder, useResendPoEmail, usePoWorkflowSteps, useRegeneratePoPdf, usePoSignoff } from '@/hooks/usePos'
@@ -26,7 +26,7 @@ import { useGrs } from '@/hooks/useGrs'
 
 import { useTasks } from '@/hooks/useTasks'
 import { useCloseOnEscape } from '@/hooks/useCloseOnEscape'
-import { useConfirmDialog, LoadingState, errorText } from '@uniops/shell'
+import { useConfirmDialog, LoadingState, errorText, docTabTitle } from '@uniops/shell'
 import { poService } from '@/services/po'
 import type { ApiPo, ApiPoLineItem } from '@/services/po'
 import { useApprovalReminder } from '@/hooks/useApprovalReminder'
@@ -61,7 +61,7 @@ const TAX_LABELS: Record<number, string> = {
 const APPROVABLE_STATUSES = ['submitted', 'in_review']
 
 const GR_STATUS_LABELS: Record<GrStatus, string> = {
-  pending_ack:        'Pending Ack.',
+  pending_ack:        'Pending Acknowledgement',
   collection_pending: 'Collection Pending',
   collected:          'Collected',
   confirmed:          'Confirmed',
@@ -155,6 +155,8 @@ function PlaceOrderModal({ po, onClose, resend = false }: PlaceOrderModalProps) 
   const [emailCc, setEmailCc] = useState('')
   const [emailSubject, setEmailSubject] = useState('')
   const [emailBody, setEmailBody] = useState('')
+  // Template variables the system cannot fill: left out of the text and named here (ISS-0452).
+  const unknownVars = templateUnknownVars(config?.po_email_subject ?? '', config?.po_email_body ?? '')
 
   // Pre-fill email fields when vendor loads or user opens email step
   const fillEmail = (to: string) => {
@@ -376,6 +378,13 @@ Confirm Order Placed
                   className="w-full resize-none font-mono leading-relaxed"
                 />
               </Card>
+              {unknownVars.length > 0 && (
+                <Alert tone="warning">
+                  The PO email template uses {unknownVars.join(', ')}, which the system cannot fill in, so it was left
+                  out of the text above. Check the subject and body before sending, and ask an administrator to correct
+                  the template.
+                </Alert>
+              )}
               {/* PDF attachment indicator */}
               <div className="flex items-center gap-2 rounded-lg border border-line bg-surface-subtle px-3 py-2">
                 <FileText className="h-4 w-4 shrink-0 text-primary-500" />
@@ -542,7 +551,7 @@ type Tab = typeof TABS[number]
 export default function PoDetailPage() {
   const { id } = useParams()
   const { data: po, isLoading } = usePo(id ?? '')
-  useDocTabTitle(po?.number)
+  useDocTabTitle(docTabTitle('PO', { loading: isLoading, found: !!po, number: po?.number }))
   const { data: events } = usePoEvents(id ?? '')
   // ISS-0235: an NC-mirrored PO is signed off, not approved; its timeline and
   // History show the sign-off (same query as the Sign-off panel, so one fetch).

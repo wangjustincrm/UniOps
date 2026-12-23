@@ -21,7 +21,7 @@ import {
 } from '@/hooks/usePos'
 import type { PoSignoffState, PoSignoffStatus, PoSignoffStep } from '@/services/po'
 
-import { Textarea, Badge, Card, Spinner } from '@uniops/shell'
+import { Textarea, Badge, Card, Spinner, labelOf } from '@uniops/shell'
 export const STATUS_LABELS: Record<PoSignoffStatus, { label: string; className: string }> = {
   draft:      { label: 'Not started',       className: 'bg-surface-sunken text-fg-secondary' },
   submitted:  { label: 'Awaiting signature', className: 'bg-warning-soft text-warning-fg' },
@@ -227,7 +227,7 @@ export function PoSignoffPanel({ poId, source }: { poId: string; source: string 
                     <span className="font-medium text-fg-secondary">
                       {entry.actor_name ?? 'Unknown'}
                     </span>
-                    · {THREAD_LABELS[entry.action] ?? entry.action}
+                    · {labelOf(THREAD_LABELS, entry.action)}
                     · {formatDateTime(entry.at)}
                   </p>
                   {entry.comment && (

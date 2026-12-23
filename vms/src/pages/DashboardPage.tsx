@@ -194,7 +194,7 @@ export default function DashboardPage() {
                       <ClampText>
                         {v.visitor
                           ? `${v.visitor.first_name} ${v.visitor.last_name}`
-                          : `Visit #${v.id.slice(0, 8)}`}
+                          : 'Unknown visitor'}
                       </ClampText>
                     </Link>
                     {v.visitor?.company_name && (

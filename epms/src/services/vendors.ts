@@ -1,3 +1,4 @@
+import { detailText } from '@uniops/shell'
 import { api, fetchAllPages } from '@/lib/api'
 import type { PaymentTerms } from '@/lib/paymentTerms'
 
@@ -136,7 +137,7 @@ export const vendorService = {
       let detail = `${response.status} ${response.statusText}`
       try {
         const body = await response.json()
-        if (body?.detail) detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail)
+        if (body?.detail) detail = detailText(body.detail, detail)
       } catch {}
       throw new Error(`Vendor import failed: ${detail}`)
     }

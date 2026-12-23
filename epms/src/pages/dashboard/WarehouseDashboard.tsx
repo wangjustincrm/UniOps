@@ -6,7 +6,7 @@ import { useRolePermissions } from '@/hooks/useConfig'
 import { mayReceiveGoods } from '@/lib/documentActions'
 import { useAuthStore } from '@/stores/auth.store'
 import { displayTimeZone, formatDate } from '@/lib/utils'
-import { PageTitle, SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, ClampText } from '@uniops/shell'
+import { PageTitle, SortTh, useSortableRows, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, ClampText, labelOf } from '@uniops/shell'
 
 const GR_STATUS_TONE: Record<string, BadgeTone> = {
   pending_ack:        'warning',
@@ -18,7 +18,7 @@ const GR_STATUS_TONE: Record<string, BadgeTone> = {
 }
 
 const GR_STATUS_LABEL: Record<string, string> = {
-  pending_ack:        'Pending ACK',
+  pending_ack:        'Pending Acknowledgement',
   collection_pending: 'Collection Pending',
   collected:          'Collected',
   confirmed:          'Confirmed',
@@ -29,7 +29,7 @@ const GR_STATUS_LABEL: Record<string, string> = {
 function GrStatusBadge({ status }: { status: string }) {
   return (
     <Badge variant={GR_STATUS_TONE[status] ?? 'neutral'}>
-      {GR_STATUS_LABEL[status] ?? status}
+      {labelOf(GR_STATUS_LABEL, status)}
     </Badge>
   )
 }
@@ -47,7 +47,7 @@ export default function WarehouseDashboard() {
     gr_type: (g) => (g.gr_type === 'physical' ? 'Physical' : 'Service'),
     po_number: (g) => g.po_number,
     vendor_name: (g) => g.vendor_name,
-    status: (g) => GR_STATUS_LABEL[g.status] ?? g.status,
+    status: (g) => labelOf(GR_STATUS_LABEL, g.status),
     created_at: (g) => g.created_at,
   })
 

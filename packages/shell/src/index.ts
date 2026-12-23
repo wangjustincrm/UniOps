@@ -13,6 +13,7 @@ export { useTabSaved } from './tab/TabPane'
 export { useReplaceTab } from './tab/useReplaceTab'
 export { useBackTab } from './tab/useBackTab'
 export { useTabTitle } from './tab/useTabTitle'
+export { loadingTitle, docTabTitle, type DocTabTitleState } from './tab/docTitle'
 export { TabBackLink } from './tab/TabBackLink'
 export type { TabBackLinkProps } from './tab/TabBackLink'
 export { RouteRenderer } from './tab/RouteRenderer'
@@ -47,6 +48,9 @@ export {
 export { ROLE_LABELS, roleLabel } from './lib/roles'
 
 export { errorText, detailText } from './lib/errors'
+
+// Codes and ids as words (ISS-0452): no raw key, no id fragment on screen.
+export { humanizeCode, acronymCase, labelOf, docRef, warnMissingLabel } from './lib/labels'
 
 export { THEMES, getTheme, getThemeChoice, getSystemTheme, setTheme, setSystemTheme, useTheme, DEFAULT_THEME, THEME_COOKIE, THEME_DEFAULT_COOKIE, type ThemeDef, type ThemeState } from './theme/theme'
 

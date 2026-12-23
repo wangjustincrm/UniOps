@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import { CheckCircle2, ChevronDown, RotateCcw, XCircle, MessageSquare, X, FileText, AlertTriangle, ExternalLink, Upload, Paperclip, Info, Plus, SearchX } from 'lucide-react'
-import { IconButton, Alert, FileInput, FormField, MenuItem, Modal, SortTh, TBody, THead, Table, Td, Textarea, Tr, useSortableRows, DetailHeader, DetailBackButton, DocAction, errorText } from '@uniops/shell'
+import { IconButton, Alert, FileInput, FormField, MenuItem, Modal, SortTh, TBody, THead, Table, Td, Textarea, Tr, useSortableRows, DetailHeader, DetailBackButton, DocAction, errorText, docTabTitle } from '@uniops/shell'
 import { Button } from '@/components/ui/button'
 import { Badge, StatusBadge } from '@/components/ui/badge'
 import { ApprovalTimeline } from '@/components/pr/ApprovalTimeline'
@@ -231,7 +231,7 @@ function ApprovalModal({ action, agreementNumber, onConfirm, onClose, isPending,
 export default function AgreementDetailPage() {
   const { id } = useParams()
   const { data: agreement, isLoading } = useAgreement(id ?? '')
-  useDocTabTitle(agreement?.number)
+  useDocTabTitle(docTabTitle('Agreement', { loading: isLoading, found: !!agreement, number: agreement?.number }))
   const { data: config } = useConfig()
   const { data: deptData } = useDepartments()
   const departments = deptData?.items ?? []

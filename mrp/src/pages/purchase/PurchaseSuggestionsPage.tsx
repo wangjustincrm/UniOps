@@ -12,7 +12,7 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CalendarClock, Download, RefreshCw } from 'lucide-react'
-import { PageTitle, PageDescription, Badge, Button, SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, TableScroll, Td, Tr, Card, cardClass, errorText, ActionMessages, useActionMessages } from '@uniops/shell'
+import { PageTitle, PageDescription, Badge, Button, SortTh, useSortableRows, Checkbox, Select, TBody, THead, Table, TableScroll, Td, Tr, Card, cardClass, errorText, ActionMessages, useActionMessages, labelOf } from '@uniops/shell'
 import { isApiError } from '@/lib/api'
 import { saveBlob } from '@/pages/forecast/forecastApi'
 import { cn, formatDate, formatDateTime, todayISO, toLocalDate } from '@/lib/utils'
@@ -108,7 +108,7 @@ export default function PurchaseSuggestionsPage() {
     available: (l) => Number(l.available_qty),
     net: (l) => Number(l.net_qty),
     suggested: (l) => Number(l.suggested_qty),
-    status: (l) => STATUS_LABEL[l.status] ?? l.status,
+    status: (l) => labelOf(STATUS_LABEL, l.status),
   })
 
   const stats = run?.stats ?? null

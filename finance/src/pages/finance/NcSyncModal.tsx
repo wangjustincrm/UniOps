@@ -9,7 +9,7 @@ import { AlertTriangle, DatabaseZap } from 'lucide-react'
 import { financeApi } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
 
-import { Input, Radio, Modal as ShellModal, Button, Spinner } from '@uniops/shell'
+import { Input, Radio, Modal as ShellModal, Button, Spinner, humanizeCode } from '@uniops/shell'
 
 const FULL_CONFIRM = 'FULL RELOAD'
 
@@ -30,7 +30,7 @@ function RunSummary({ run, label }: { run: NcSyncRun; label: string }) {
   return (
     <div className="rounded-lg bg-surface-subtle px-3 py-2 text-xs text-fg-secondary">
       <span className="font-medium text-fg-secondary">{label}:</span>{' '}
-      {run.mode} · {run.status}
+      {humanizeCode(run.mode)} · {humanizeCode(run.status)}
       {run.started_at && ` · ${formatDateTime(run.started_at)}`}
       {run.status !== 'running' && (
         <> · inserted {Number(run.vouchers_inserted).toLocaleString()} vouchers
@@ -102,7 +102,7 @@ export function NcSyncModal({ onClose, onSynced }: { onClose: () => void; onSync
           <div className="rounded-lg border border-line px-3 py-3 text-sm">
             <div className="flex items-center gap-2 text-fg-secondary">
               <Spinner className="h-4 w-4 text-current" />
-              Sync in progress ({running.mode})…
+              Sync in progress ({humanizeCode(running.mode)})…
             </div>
             <div className="mt-2 font-mono text-xs text-fg-muted">
               {Number(running.vouchers_inserted).toLocaleString()} vouchers ·{' '}

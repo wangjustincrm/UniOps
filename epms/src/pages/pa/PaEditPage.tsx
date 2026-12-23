@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
+import { grStatusBadge } from '@/lib/grStatus'
 import { useParams } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { IconButton, PageTitle, PageDescription, Checkbox, Input, MenuItem, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Badge, Card } from '@uniops/shell'
+import { IconButton, PageTitle, PageDescription, Checkbox, Input, MenuItem, TBody, THead, Table, Td, Textarea, Th, Tr, useReplaceTab, Badge, Card, docTabTitle } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, AlertTriangle, CreditCard, Info, Package, FileText, CircleDot } from 'lucide-react'
@@ -68,7 +69,7 @@ function PoPaEditPage() {
   const replaceTab = useReplaceTab(epmsRoutes)
   const queryClient = useQueryClient()
   const { data: pa, isLoading } = usePa(id ?? '')
-  useDocTabTitle(pa?.pa_number && `Edit ${pa.pa_number}`)
+  useDocTabTitle(docTabTitle('PA', { loading: isLoading, found: !!pa, number: pa?.pa_number, prefix: 'Edit ' }))
   const updatePa = useUpdatePa()
   // Attachments hang off the saved PA, so upload/delete apply immediately
   // rather than waiting for Save (same semantics as the Detail page).
@@ -706,7 +707,7 @@ function PoPaEditPage() {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-mono text-xs font-semibold text-primary-700">{gr.number}</span>
-                          <span className="text-xs capitalize text-fg-secondary">{gr.status.replace(/_/g, ' ')}</span>
+                          <span className="text-xs text-fg-secondary">{grStatusBadge(gr.status).label}</span>
                         </div>
                         <div className="text-xs text-fg-muted mt-0.5">
                           {gr.gr_type === 'physical' ? 'Physical' : 'Service'} · Received {formatDate(gr.received_at)}

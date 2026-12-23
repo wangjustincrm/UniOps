@@ -1,3 +1,4 @@
+import { labelOf } from '@uniops/shell'
 /**
  * Read-only sign-off summary for the Edit Detail page.
  *
@@ -68,7 +69,7 @@ export function PoSignoffSummary({ poId, source }: { poId: string; source: strin
               <p className="flex items-center gap-1.5 text-xs text-fg-muted">
                 <Clock className="h-3 w-3 shrink-0" />
                 <span className="font-medium text-fg-secondary">{entry.actor_name ?? 'Unknown'}</span>
-                · {THREAD_LABELS[entry.action] ?? entry.action}
+                · {labelOf(THREAD_LABELS, entry.action)}
                 · {formatDateTime(entry.at)}
               </p>
               {entry.comment && (

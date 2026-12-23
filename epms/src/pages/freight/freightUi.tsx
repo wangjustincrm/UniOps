@@ -5,7 +5,8 @@ import type { ApiDepartment } from '@/services/departments'
 import type { MatchStatus } from '@/services/freight'
 import { billedBeforeLabel } from './shipmentInvoices'
 
-import { Select, type BadgeTone } from '@uniops/shell'
+import { Select, humanizeCode, type BadgeTone } from '@uniops/shell'
+import { invoiceStatusCfg } from '@/lib/invoiceStatus'
 
 // ─── Badges ───────────────────────────────────────────────────────────────────
 
@@ -18,18 +19,14 @@ const SHIPMENT_STATUS: Record<string, { label: string; variant: Variant }> = {
 }
 
 export function ShipmentStatusBadge({ status }: { status: string }) {
-  const c = SHIPMENT_STATUS[status] ?? { label: status, variant: 'neutral' as const }
+  const c = SHIPMENT_STATUS[status] ?? { label: humanizeCode(status), variant: 'neutral' as const }
   return <Badge variant={c.variant} dot>{c.label}</Badge>
 }
 
-const INVOICE_STATUS: Record<string, { label: string; variant: Variant }> = {
-  unmatched: { label: 'Matching', variant: 'warning' },
-  matched: { label: 'Matched', variant: 'success' },
-  paid: { label: 'Paid', variant: 'dark' },
-}
-
+// A courier invoice uses the invoice status table, so a not-finalized one is
+// "Unmatched" here as in the Invoices list (ISS-0452, Cassie 23/12).
 export function FreightInvoiceStatusBadge({ status }: { status: string }) {
-  const c = INVOICE_STATUS[status] ?? { label: status, variant: 'neutral' as const }
+  const c = invoiceStatusCfg(status)
   return <Badge variant={c.variant} dot>{c.label}</Badge>
 }
 

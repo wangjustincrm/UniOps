@@ -6,7 +6,7 @@ import { mdmApi, mdmDownload, mdmUpload } from '@/lib/api'
 import { formatDate, todayISO } from '@/lib/utils'
 import { FIELD_LABEL, StaffShell, fieldValue } from './shared'
 
-import { RowAction, Button, DisclosureButton, FileInput, Input, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { RowAction, Button, DisclosureButton, FileInput, Input, TBody, THead, Table, Td, Th, Tr, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll, labelOf } from '@uniops/shell'
 interface Change { field: string; old: string | null; new: string | null }
 interface Item {
   row?: number; employee_number?: string | null; display_name?: string; work_email?: string | null
@@ -65,7 +65,7 @@ function Groups({ view, onConvert }: { view: ImportView; onConvert?: (id: string
         <ul className="space-y-1">
           {g('changed').map((i) => (
             <li key={i.employee_number!}>{person(i)}
-              {i.changes?.map((c) => <div key={c.field} className="pl-4 text-xs text-fg-muted">{FIELD_LABEL[c.field] ?? c.field}: {fieldValue(c.field, c.old)} → {fieldValue(c.field, c.new)}</div>)}
+              {i.changes?.map((c) => <div key={c.field} className="pl-4 text-xs text-fg-muted">{labelOf(FIELD_LABEL, c.field)}: {fieldValue(c.field, c.old)} → {fieldValue(c.field, c.new)}</div>)}
             </li>
           ))}
         </ul>

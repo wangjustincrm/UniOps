@@ -899,8 +899,8 @@ function EmailTemplates() {
 
   const handleSave = () => { void cs.save({ po_email_subject: subject, po_email_body: body }, 'Template saved') }
   const handleReset = () => {
-    setSubject('Purchase Order {{po_number}} — {{company_name}}')
-    setBody(`Dear {{vendor_name}},\n\nPlease find below our Purchase Order for your reference.\n\nPO Number:          {{po_number}}\nPO Date:            {{po_date}}\nExpected Delivery:  {{expected_delivery}}\nDelivery Address:   {{delivery_address}}\n\nITEMS ORDERED\n{{line_items}}\n\nSubtotal:   {{subtotal}}\nTax:        {{tax}}\nTotal:      {{total}}\n\nPayment Terms: Net 30 days from invoice date.\n\nPlease confirm receipt of this order and advise of any issues with availability or delivery dates.\n\nThis PO was issued via {{company_name}} procurement system. Please reference the PO number on all correspondence and invoices.\n\nRegards,\n{{sender_name}}\n{{company_name}}\n`)
+    setSubject('Purchase Order {po_number} — {company_name}')
+    setBody(`Dear {vendor_name},\n\nPlease find below our Purchase Order for your reference.\n\nPO Number:          {po_number}\nPO Date:            {po_date}\nExpected Delivery:  {expected_delivery}\nDelivery Address:   {delivery_address}\n\nITEMS ORDERED\n{line_items}\n\nSubtotal:   {subtotal}\nTax:        {tax}\nTotal:      {total}\n\nPayment Terms: Net 30 days from invoice date.\n\nPlease confirm receipt of this order and advise of any issues with availability or delivery dates.\n\nThis PO was issued via {company_name} procurement system. Please reference the PO number on all correspondence and invoices.\n\nRegards,\n{sender_name}\n{company_name}\n`)
   }
 
   return (

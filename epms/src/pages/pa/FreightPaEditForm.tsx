@@ -1,6 +1,6 @@
 import { useState, type ChangeEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { IconButton, PageTitle, PageDescription, useReplaceTab, Textarea, Card } from '@uniops/shell'
+import { IconButton, PageTitle, PageDescription, useReplaceTab, Textarea, Card, docTabTitle } from '@uniops/shell'
 import { ArrowLeft, Info } from 'lucide-react'
 import { epmsRoutes } from '@/app/routes'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
@@ -16,7 +16,7 @@ import { canSubmitDocument } from '@/lib/documentActions'
 export function FreightPaEditForm({ pa }: { pa: ApiPa }) {
   const replaceTab = useReplaceTab(epmsRoutes)
   const queryClient = useQueryClient()
-  useDocTabTitle(`Edit ${pa.pa_number}`)
+  useDocTabTitle(docTabTitle('PA', { loading: false, found: true, number: pa.pa_number, prefix: 'Edit ' }))
   const updatePa = useUpdatePa()
   // Save & Submit only for the creator or a System Admin (ISS-0245).
   const { user } = useAuthStore()

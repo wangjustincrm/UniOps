@@ -5,7 +5,7 @@ import { Pencil } from 'lucide-react'
 import { epmsApi, mdmApi } from '@/lib/api'
 import { userResyncMessage } from '@/lib/routingResync'
 import { formatDate } from '@/lib/utils'
-import { RowAction, useConfirmDialog } from '@uniops/shell'
+import { RowAction, useConfirmDialog, labelOf } from '@uniops/shell'
 import { ActionMessage, Checkbox, FormField, Input, Select, TBody, THead, Table, Td, Textarea, Th, Tr, Button, Card, ClampText, TableScroll, DetailHeader, DetailBackButton, DocAction } from '@uniops/shell'
 import {
   FIELD_LABEL, NcPill, PAY_TYPE_LABEL, SOURCE_LABEL, STATUS_LABEL, StaffShell, fieldValue, StatusPill, TODO_LABEL, targetText, useStaffPerm, type Department, type NcTodoRow, type StaffRow,
@@ -19,7 +19,7 @@ function historyText(h: { field: string; old_value: string | null; new_value: st
   const kept = /^(Keep Current; ADP has )(.+)$/.exec(h.reason ?? '')
   const reason = kept && kept[2] !== 'empty' ? kept[1] + fieldValue(name, kept[2]) : h.reason
   return {
-    field: (FIELD_LABEL[name] ?? name) + (name === h.field ? '' : ' (kept)') + (reason ? ` (${reason})` : ''),
+    field: (labelOf(FIELD_LABEL, name)) + (name === h.field ? '' : ' (kept)') + (reason ? ` (${reason})` : ''),
     from: fieldValue(name, h.old_value),
     to: fieldValue(name, h.new_value),
   }
@@ -219,7 +219,7 @@ export default function StaffDetail() {
             <TBody>
               {e.adp_pending.map((d) => (
                 <Tr key={d.field}>
-                  <Td>{FIELD_LABEL[d.field] ?? d.field}</Td>
+                  <Td>{labelOf(FIELD_LABEL, d.field)}</Td>
                   <Td><ClampText>{fieldValue(d.field, d.current)}</ClampText></Td>
                   <Td className="font-medium"><ClampText>{fieldValue(d.field, d.adp)}</ClampText></Td>
                 </Tr>

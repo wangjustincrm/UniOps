@@ -19,7 +19,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Alert, Button, IconButton, Checkbox, Input, MenuItem, Select, SortTh, TBody, THead, Table, Td, Th, Tr, deriveTabMeta, sortParams, useOptionalTabStoreApi, useSort, Badge, type BadgeTone, Card, ClampText, TableScroll, Pagination } from '@uniops/shell'
+import { Alert, Button, IconButton, Checkbox, Input, MenuItem, Select, SortTh, TBody, THead, Table, Td, Th, Tr, deriveTabMeta, sortParams, useOptionalTabStoreApi, useSort, Badge, type BadgeTone, Card, ClampText, TableScroll, Pagination, humanizeCode } from '@uniops/shell'
 import { Download, Receipt, Send, X } from 'lucide-react'
 import { financeRoutes } from '@/app/routes'
 import { financeApi, financeDownload, isForbidden, mdmApi } from '@/lib/api'
@@ -164,8 +164,8 @@ const PAYMENT_STATUS_TONE: Record<string, BadgeTone> = {
  * shared `StatusBadge` in `@uniops/shell`. */
 function PaymentStatusBadge({ status }: { status: string }) {
   return (
-    <Badge variant={PAYMENT_STATUS_TONE[status] ?? 'neutral'} className="capitalize">
-      {status}
+    <Badge variant={PAYMENT_STATUS_TONE[status] ?? 'neutral'}>
+      {humanizeCode(status)}
     </Badge>
   )
 }

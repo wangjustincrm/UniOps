@@ -17,6 +17,21 @@ describe('ui-guard ratchet', () => {
       `${b.file}  ${b.metric}: ${b.allowed} -> ${b.now}`)
     expect(lines, 'Use @uniops/shell components / semantic tokens instead').toEqual([])
   })
+  it('codes and ids on screen (ISS-0452)', async () => {
+    const guard = await import(/* @vite-ignore */ guardPath)
+    const n = (metric: string, src: string) => src.match(guard.METRICS[metric])?.length ?? 0
+    expect(n('id-fragment', '{r.invoice_number ?? r.invoice_id.slice(0, 8)}')).toBe(1)
+    expect(n('id-fragment', '`Visit #${v.id.slice(0, 8)}`')).toBe(1)
+    expect(n('id-fragment', 'rows.slice(0, 8)')).toBe(0)
+    expect(n('label-fallback', '{SYNC_LABEL[syncStatus] ?? syncStatus}')).toBe(1)
+    expect(n('label-fallback', 'ROOM_TYPE_LABELS[r.room_type as RoomType] ?? r.room_type')).toBe(1)
+    expect(n('label-fallback', "ACTION_WORDS[s] ?? s.replace(/_/g, ' ')")).toBe(0)
+    expect(n('label-fallback', 'labelOf(SYNC_LABEL, syncStatus)')).toBe(0)
+    expect(n('css-capitalize', '<dd className="capitalize text-fg-secondary">')).toBe(1)
+    expect(n('raw-status', '<dd>{po.status}</dd>')).toBe(1)
+    expect(n('raw-status', '<dd>{statusLabel(po.status)}</dd>')).toBe(0)
+    expect(n('local-status-table', 'const PO_STATUS_LABELS: Record<string, string> = {')).toBe(1)
+  })
   it('detects a raw button and a raw colour (positive control)', async () => {
     const guard = await import(/* @vite-ignore */ guardPath)
     const src = '<button className="bg-red-500 text-neutral-400">x</button>'

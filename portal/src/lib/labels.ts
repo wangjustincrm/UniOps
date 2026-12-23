@@ -1,4 +1,4 @@
-import { roleLabel } from '@uniops/shell'
+import { humanizeCode, roleLabel } from '@uniops/shell'
 
 /**
  * Turning stored codes into words for the screen (ISS-0307). Display only: the
@@ -6,26 +6,13 @@ import { roleLabel } from '@uniops/shell'
  * data and stay as they are.
  */
 
-// Short forms that are written in capitals wherever they appear as a word.
-const ACRONYMS = new Set([
-  'ap', 'ar', 'bom', 'bp', 'coa', 'erp', 'gl', 'gr', 'id', 'jv', 'mfa', 'mrp',
-  'nc', 'oa', 'pa', 'po', 'pr', 'uom', 'vms', 'wms',
-])
-
-/** "View Pr" -> "View PR", "Pa Override Receipt" -> "PA Override Receipt". */
-export function acronymCase(label: string): string {
-  return label.replace(/[A-Za-z]+/g, (w) => (ACRONYMS.has(w.toLowerCase()) ? w.toUpperCase() : w))
-}
+// humanizeCode / acronymCase moved to the Shell (ISS-0452) so every module
+// and the Shell status badge turn a code into the same words.
+export { acronymCase, humanizeCode } from '@uniops/shell'
 
 /** The name of a Data Maintenance field: its own label when the schema gives one, else the field name as words. */
 export function fieldLabel(f: { name: string; label?: string | null }): string {
   return f.label && f.label !== f.name && f.label !== f.name.replace(/_/g, ' ') ? f.label : humanizeCode(f.name)
-}
-
-/** "vendor_name" -> "Vendor Name", "in_review" -> "In Review", "pa_number" -> "PA Number". */
-export function humanizeCode(code: string): string {
-  const words = code.replace(/_/g, ' ').trim().replace(/\s+/g, ' ')
-  return acronymCase(words.replace(/(^|\s)([a-z])/g, (_, sp: string, c: string) => sp + c.toUpperCase()))
 }
 
 // ── Data Maintenance code columns (ISS-0307, 30/11) ─────────────────────────

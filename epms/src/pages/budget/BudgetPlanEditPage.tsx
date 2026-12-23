@@ -27,7 +27,7 @@ import { budgetService, type ApiAccountPlanRow, type PlanImportResult } from '@/
 import type { DocumentStatus } from '@/types'
 import { BreakdownMatrixModal } from './BreakdownMatrixModal'
 import { planCsvFileName } from './planFiles'
-import { IconButton, ActionMessage, DetailBackButton, DetailHeader, DocAction, useConfirmDialog } from '@uniops/shell'
+import { IconButton, ActionMessage, DetailBackButton, DetailHeader, DocAction, useConfirmDialog, docTabTitle } from '@uniops/shell'
 
 import { Drawer, FileInput, Input, Modal, Textarea, Badge, Card } from '@uniops/shell'
 const MONTHS = [
@@ -94,7 +94,7 @@ export default function BudgetPlanEditPage() {
   // may resolve later than the plan (two independent queries), so this settles
   // in two steps rather than waiting for both.
   const ccCode = (ccData ?? []).find((c) => c.id === planGrid?.plan.cost_center_id)?.code
-  useDocTabTitle(planGrid ? `Plan ${ccCode ? `${ccCode} ` : ''}FY${planGrid.plan.fiscal_year}` : undefined)
+  useDocTabTitle(docTabTitle('Plan', { loading: isLoading, found: !!planGrid, number: planGrid && `Plan ${ccCode ? `${ccCode} ` : ''}FY${planGrid.plan.fiscal_year}` }))
 
   // Build a flat row array — alternating L1 headers + account rows
   const flatRows: FlatRow[] = useMemo(() => {

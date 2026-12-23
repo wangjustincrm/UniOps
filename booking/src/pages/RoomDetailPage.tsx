@@ -19,7 +19,7 @@ import { ROOM_STATUS_TONE, ROOM_STATUS_LABEL } from '@/lib/roomStatus'
 import { DayTimeline } from '@/components/DayTimeline'
 import { WeekStrip } from '@/components/WeekStrip'
 import { AuthImage } from '@/components/AuthImage'
-import { Badge, Card, DetailHeader, DetailBackButton, DocAction, Skeleton } from '@uniops/shell'
+import { Badge, Card, DetailHeader, DetailBackButton, DocAction, Skeleton, docTabTitle, labelOf } from '@uniops/shell'
 
 // ── Equipment icon map ────────────────────────────────────────────────────────
 
@@ -42,7 +42,7 @@ export default function RoomDetailPage() {
   const [selectedDay, setSelectedDay] = useState<string>(today)
 
   const { data: room, isLoading, error } = useRoomDetail(id)
-  useDocTabTitle(room?.name)
+  useDocTabTitle(docTabTitle('Room', { loading: isLoading, found: !!room, number: room?.name }))
 
   if (isLoading) {
     return (
@@ -157,7 +157,7 @@ export default function RoomDetailPage() {
               <div className="mt-4 flex flex-wrap gap-2">
                 {room.equipment.map((eq) => {
                   const Icon = EQUIPMENT_ICONS[eq as EquipmentOption]
-                  const label = EQUIPMENT_LABELS[eq as EquipmentOption] ?? eq
+                  const label = labelOf(EQUIPMENT_LABELS, eq)
                   return (
                     <span
                       key={eq}

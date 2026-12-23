@@ -19,7 +19,7 @@ import {
 } from '@/services/api'
 import { BadgePreview } from '@/components/BadgePreview'
 
-import { Button, Spinner } from '@uniops/shell'
+import { Button, Spinner, docTabTitle } from '@uniops/shell'
 /** Printed badge size as a fraction of the designed size (140mm wide).
  *  0.7 is what operators were setting by hand in the print dialog. */
 const BADGE_PRINT_SCALE = 0.7
@@ -30,8 +30,8 @@ export default function BadgePrintPage() {
   const reprintReason = searchParams.get('reason') || null
 
   const { data: visit, isLoading: vLoading, error } = useVisit(visitId)
-  const { data: visitor }                            = useVisitor(visit?.visitor_id)
-  useDocTabTitle(visitor ? `Badge ${visitor.first_name} ${visitor.last_name}` : undefined)
+  const { data: visitor, isLoading: visitorLoading } = useVisitor(visit?.visitor_id)
+  useDocTabTitle(docTabTitle('Visit', { loading: vLoading || visitorLoading, found: !!visitor, number: visitor && `${visitor.first_name} ${visitor.last_name}`, prefix: 'Badge ' }))
   const { data: host }                               = useUserBrief(visit?.host_id)
   const print                                        = usePrintBadge(visitId)
   const { data: badgeConfig } = useBadgeConfig()

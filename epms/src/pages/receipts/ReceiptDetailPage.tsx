@@ -25,7 +25,7 @@ import {
 } from '@/hooks/useAgreementReceipts'
 import { VOIDABLE_STATUSES } from '@/components/agreements/ReceiptTable'
 import { RejectReceiptDialog } from '@/components/agreements/RejectReceiptDialog'
-import { useConfirmDialog, errorText, IconButton } from '@uniops/shell'
+import { useConfirmDialog, errorText, IconButton, docTabTitle, docRef } from '@uniops/shell'
 import {
   ReceiptVendorPicker,
   type ReceiptVendorValue,
@@ -78,7 +78,7 @@ function lockReason(receipt: ApiReceiptWithAgreement): string {
 export default function ReceiptDetailPage() {
   const { id = '' } = useParams<{ id: string }>()
   const { data: receipt, isLoading, isError, error } = useReceipt(id)
-  useDocTabTitle(receipt?.receipt_ref && `Receipt ${receipt.receipt_ref}`)
+  useDocTabTitle(docTabTitle('Receipt', { loading: isLoading, found: !!receipt, number: receipt?.receipt_ref, prefix: 'Receipt ' }))
 
   const { user } = useAuthStore()
   const perms = useRolePermissions().data?.permissions
@@ -627,7 +627,7 @@ function ReceiptDetail({
                       {/* invoice_ref is resolved server-side; the short id slice
                           is only a fallback for a row whose invoice has no
                           internal_ref yet — same convention as InvoiceDetailPage. */}
-                      {receipt.invoice_ref ?? receipt.invoice_id.slice(0, 8)}
+                      {docRef(receipt.invoice_ref)}
                     </Link>
                   </div>
                   <Link to={`/invoices/${receipt.invoice_id}`}>

@@ -169,7 +169,11 @@ async def test_prepare_ppe_task_closes_once_visitor_arrives(test_engine):
         await visit_tasks.open_ppe_prep_task(
             db, visit=visit, visitor=visitor, janitor_id=janitor.id)
         await db.flush()
-        assert len(await _open(db, visit_tasks.TASK_PREPARE_PPE, visit.id)) == 1
+        opened = await _open(db, visit_tasks.TASK_PREPARE_PPE, visit.id)
+        assert len(opened) == 1
+        # ISS-0452: the task shows the visitor and the day, never part of the id.
+        assert opened[0].document_number == f"Jo {visitor.last_name} 2026-JUN-15"
+        assert str(visit.id)[:8] not in opened[0].document_number
 
         visit.status = VisitStatus.checked_in
         await db.flush()
@@ -189,6 +193,13 @@ async def test_no_task_when_contact_is_not_a_user(test_engine):
         assert await visit_tasks.open_ppe_prep_task(
             db, visit=visit, visitor=visitor, janitor_id=None) is None
         assert await _open(db, visit_tasks.TASK_PREPARE_PPE, visit.id) == []
+
+
+def test_task_reference_fits_the_column_and_is_never_empty():
+    long = visit_tasks.task_reference("A " + "B" * 80)
+    assert len(long) <= visit_tasks.DOC_NUMBER_MAX and long.endswith("…")
+    assert visit_tasks.task_reference("  Ann   Lee  ") == "Ann Lee"
+    assert visit_tasks.task_reference("") == "Visit"
 
 
 async def _true(**_kw):

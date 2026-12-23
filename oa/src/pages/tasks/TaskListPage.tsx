@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { PageTitle, PageDescription, Button, IconButton, Segmented, Select, Badge, type BadgeTone, EmptyState } from '@uniops/shell'
+import { PageTitle, PageDescription, Button, IconButton, Segmented, Select, Badge, type BadgeTone, EmptyState, labelOf } from '@uniops/shell'
 import {
   CheckCircle2, Clock, AlertTriangle, ArrowRight,
   Inbox, Receipt, RotateCcw, Banknote, RefreshCw, ChevronDown, ChevronRight,
@@ -168,7 +168,7 @@ function TaskCard({ task }: { task: OaTaskItem }) {
               {formatAmount(task.amount, task.currency)}
             </span>
             <Badge size="sm" variant={task.status === STATUS.RETURNED ? 'warning' : task.status === STATUS.APPROVED ? 'success' : 'neutral'}>
-              {STATUS_LABELS[task.status] ?? task.status}
+              {labelOf(STATUS_LABELS, task.status)}
             </Badge>
             {task.submitted_at && (
               <span className="flex items-center gap-1">

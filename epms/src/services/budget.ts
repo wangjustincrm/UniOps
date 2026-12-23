@@ -11,6 +11,7 @@
  *    plan_lines (annual_budget) and budget_ledger (committed/actual_spent).
  *    Use the /balance and /actuals/summary endpoints to get those numbers.
  */
+import { detailText } from '@uniops/shell'
 import { budgetApi } from '@/lib/api'
 
 // ── Catalog types ─────────────────────────────────────────────────────────────
@@ -381,7 +382,7 @@ export const budgetService = {
       let detail = `${res.status} ${res.statusText}`
       try {
         const body = await res.json()
-        if (body?.detail) detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail)
+        if (body?.detail) detail = detailText(body.detail, detail)
       } catch { /* ignore */ }
       throw new Error(`Plan export failed: ${detail}`)
     }
@@ -412,7 +413,7 @@ export const budgetService = {
       let detail = `${res.status} ${res.statusText}`
       try {
         const body = await res.json()
-        if (body?.detail) detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail)
+        if (body?.detail) detail = detailText(body.detail, detail)
       } catch { /* ignore */ }
       throw new Error(`Plan import failed: ${detail}`)
     }
@@ -535,7 +536,7 @@ export const budgetService = {
       let detail = `${response.status} ${response.statusText}`
       try {
         const body = await response.json()
-        if (body?.detail) detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail)
+        if (body?.detail) detail = detailText(body.detail, detail)
       } catch { /* ignore */ }
       throw new Error(`Budget import failed: ${detail}`)
     }

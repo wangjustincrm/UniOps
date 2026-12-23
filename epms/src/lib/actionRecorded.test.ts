@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { actionRecordedText, recordedAction, rememberActionRecorded } from './actionRecorded'
+import { actionRecordedText, recordedAction, recordedNumber, rememberActionRecorded } from './actionRecorded'
 
 describe('action recorded (ISS-0387)', () => {
   beforeEach(() => {
@@ -18,5 +18,10 @@ describe('action recorded (ISS-0387)', () => {
     expect(recordedAction('a')).toBe('Your approval of PR-1 was recorded.')
     expect(recordedAction('b')).toBeNull()
     expect(recordedAction(undefined)).toBeNull()
+  })
+  it('keeps the number for the tab title, never the id (ISS-0452)', () => {
+    rememberActionRecorded('d5e31cef-0000', 'Your approval of PR-20261218-0003 was recorded.', 'PR-20261218-0003')
+    expect(recordedNumber('d5e31cef-0000')).toBe('PR-20261218-0003')
+    expect(recordedNumber('other')).toBeNull()
   })
 })

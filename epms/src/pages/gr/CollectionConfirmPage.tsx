@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
 import { NotFoundState } from '@/components/shared/NotFoundState'
-import { PageTitle, PageDescription, useReplaceTab, Input, Radio, Textarea, Card } from '@uniops/shell'
+import { PageTitle, PageDescription, useReplaceTab, Input, Radio, Textarea, Card, docTabTitle } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, Truck, CheckCircle2, AlertTriangle, Package } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -35,7 +35,7 @@ export default function CollectionConfirmPage() {
   const { id } = useParams<{ id: string }>()
   const replaceTab = useReplaceTab(epmsRoutes)
   const { data: gr, isLoading } = useGr(id ?? '')
-  useDocTabTitle(gr?.number && `Collect ${gr.number}`)
+  useDocTabTitle(docTabTitle('GR', { loading: isLoading, found: !!gr, number: gr?.number, prefix: 'Collect ' }))
   const grAction = useGrAction(id ?? '')
   const { user } = useAuthStore()
   const collectionGateOn = !!useConfig().data?.collection_config?.collection_gate_enabled

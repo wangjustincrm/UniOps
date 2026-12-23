@@ -1,4 +1,4 @@
-import type { BadgeTone } from '@uniops/shell'
+import { humanizeCode, type BadgeTone } from '@uniops/shell'
 import type { InvoiceStatus } from '@/services/invoices'
 
 /** Label and colour of every invoice status (EPMS.md INV-009), for the invoice
@@ -22,5 +22,5 @@ export const INVOICE_STATUS_CFG: Record<InvoiceStatus, { label: string; variant:
 export function invoiceStatusCfg(status: string | null | undefined): { label: string; variant: BadgeTone } {
   if (!status) return { label: '—', variant: 'neutral' }
   return (INVOICE_STATUS_CFG as Record<string, { label: string; variant: BadgeTone }>)[status]
-    ?? { label: status.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase()), variant: 'neutral' }
+    ?? { label: humanizeCode(status), variant: 'neutral' }
 }

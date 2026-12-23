@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Checkbox, Drawer, Input, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Pagination } from '@uniops/shell'
+import { Button, Checkbox, Drawer, Input, Select, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, Pagination, errorText } from '@uniops/shell'
 import { mdmApi, api } from '@/lib/api'
 import { PRESET_PAYMENT_TERMS } from '@/lib/paymentTerms'
 
@@ -78,7 +78,7 @@ export function ErpVendorImportDrawer({ vendorCategories, onClose }: ErpVendorIm
       setResult(resp)
       qc.invalidateQueries({ queryKey: ['vendors'] })
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(errorText(e, 'The vendors could not be imported.'))
     } finally {
       setSubmitting(false)
     }
@@ -98,7 +98,7 @@ export function ErpVendorImportDrawer({ vendorCategories, onClose }: ErpVendorIm
       footer={result ? (
         <Button type="button" size="md" onClick={onClose}>Done</Button>
       ) : <>
-        <span className="mr-auto text-xs text-fg-muted">{selected.size} selected · Contact email will be set to a placeholder ({'{code}'}@erp.local); update it after import</span>
+        <span className="mr-auto text-xs text-fg-muted">{selected.size} selected · Imported vendors get no real contact email yet: add it in the vendor list after import</span>
         {error && <span className="text-xs text-danger-fg">{error}</span>}
         <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
         <Button type="button" size="md" onClick={submit} disabled={!selected.size || submitting} loading={submitting}>
@@ -117,7 +117,7 @@ export function ErpVendorImportDrawer({ vendorCategories, onClose }: ErpVendorIm
                 {result.errors.map((e, i) => <li key={i}>{e.erp_supplier_code}: {e.reason}</li>)}
               </ul>
             )}
-            <p className="text-xs text-fg-muted">Vendor contact emails are placeholders (<code>code@erp.local</code>). Update them in the vendor list.</p>
+            <p className="text-xs text-fg-muted">The imported vendors have no real contact email yet. Add it in the vendor list.</p>
           </div>
         ) : (
           <>

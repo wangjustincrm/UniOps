@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useParams, Link } from 'react-router-dom'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
-import { IconButton, PageTitle, PageDescription, useReplaceTab, Alert, Checkbox, Select, Textarea, MenuItem, Badge, Card, usePickerKeys, errorText } from '@uniops/shell'
+import { IconButton, PageTitle, PageDescription, useReplaceTab, Alert, Checkbox, Select, Textarea, MenuItem, Badge, Card, usePickerKeys, errorText, docTabTitle } from '@uniops/shell'
 import { epmsRoutes } from '@/app/routes'
 import { ArrowLeft, X, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -58,7 +58,7 @@ export default function PrEditPage() {
   const { data: pr, isLoading } = usePr(id ?? '')
   // Not draft / returned → back to the PR, which says why (PRD §3.2.2 Guard).
   const leaving = useNotEditableRedirect(pr?.status, `/pr/${id}`, replaceTab)
-  useDocTabTitle(pr?.number && `Edit ${pr.number}`)
+  useDocTabTitle(docTabTitle('PR', { loading: isLoading, found: !!pr, number: pr?.number, prefix: 'Edit ' }))
   const { data: budgetData } = useBudgetOverview()
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string | undefined>(undefined)
   const { data: departmentsData } = useDepartments()

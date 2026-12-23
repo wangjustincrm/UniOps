@@ -23,7 +23,7 @@ import {
   cents, num,
 } from '@/pages/freight/freightUi'
 import { useStaticTabNav } from '@/hooks/useStaticTabNav'
-import { useConfirmDialog, LoadingState, DescriptionList, errorText } from '@uniops/shell'
+import { useConfirmDialog, LoadingState, DescriptionList, errorText, labelOf } from '@uniops/shell'
 import { linkChoices, notOnThisInvoice } from './courierPending'
 import { otherPackages, trackingChangeNotice, trackingEdit } from './courierTracking'
 
@@ -440,7 +440,7 @@ function LineRow({
     <Tr className={cn('border-b border-line-subtle last:border-0 align-top', needsAttention && editable && 'bg-warning-50/40')}>
       <Td className="text-xs text-fg-muted">{index}</Td>
       <Td className="text-xs text-fg-secondary">
-        {CHARGE_TYPE_LABEL[l.charge_type] ?? l.charge_type}
+        {labelOf(CHARGE_TYPE_LABEL, l.charge_type)}
         <div className="mt-0.5 whitespace-nowrap text-2xs text-fg-muted">{formatDate(l.ship_date)}</div>
       </Td>
       <Td>

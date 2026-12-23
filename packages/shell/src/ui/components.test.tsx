@@ -57,10 +57,15 @@ describe('Badge / createStatusBadge', () => {
     expect(container.textContent).toBe('Removed')
     expect(statusLabel('approved')).toBe('Approved')
   })
-  it('unknown status falls back to the raw value, neutral', () => {
-    const { container } = render(<StatusBadge status="mystery" />)
-    expect(container.textContent).toBe('mystery')
+  it('unknown status reads as words, neutral, and warns once in development (ISS-0452)', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { container } = render(<><StatusBadge status="partially_received" /><StatusBadge status="partially_received" /></>)
+    expect(container.textContent).toBe('Partially ReceivedPartially Received')
     expect(container.firstElementChild!.className).toContain('bg-surface-sunken')
+    expect(statusLabel('mystery')).toBe('Mystery')
+    expect(statusLabel('constructor')).toBe('Constructor')
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes('partially_received'))).toHaveLength(1)
+    warn.mockRestore()
   })
   it('renders only semantic colour classes', () => {
     const { container } = render(<><Badge variant="danger" dot>x</Badge><Badge variant="warning">y</Badge></>)

@@ -21,7 +21,7 @@ import {
   AlertCircle,
   X as XIcon,
 } from 'lucide-react'
-import { RowAction, PageTitle, Button, IconButton, LoadingState, Modal, Pagination, SortTh, TableMessage, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, type Sort, useSort, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll } from '@uniops/shell'
+import { RowAction, PageTitle, Button, IconButton, LoadingState, Modal, Pagination, SortTh, TableMessage, TBody, THead, Table, Tabs, Td, Th, Tr, sortParams, type Sort, useSort, Badge, type BadgeTone, Card, ClampText, TableActions, TableScroll, labelOf } from '@uniops/shell'
 import { formatDate, formatTime } from '@/lib/utils'
 import { useMyBookingsPaged, useCancelBooking } from '@/services/api'
 import type { BookingOut } from '@/lib/types'
@@ -60,7 +60,7 @@ const SYNC_LABEL: Record<string, string> = {
 
 function SyncBadge({ syncStatus }: { syncStatus: string }) {
   const tone = SYNC_TONE[syncStatus] ?? 'neutral'
-  const label = SYNC_LABEL[syncStatus] ?? syncStatus
+  const label = labelOf(SYNC_LABEL, syncStatus)
   return (
     <Badge variant={tone} title="Calendar invite delivery" className="cursor-help">
       {label}

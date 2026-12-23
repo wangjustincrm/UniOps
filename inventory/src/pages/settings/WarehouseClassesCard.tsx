@@ -5,7 +5,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle } from 'lucide-react'
-import { RowAction, ActionMessages, useActionMessages, Badge, Card, CardContent, CardHeader, CardTitle, ClampText, Input, SortTh, useSortableRows, Select, TBody, THead, Table, TableScroll, Td, Th, Tr } from '@uniops/shell'
+import { RowAction, ActionMessages, useActionMessages, Badge, Card, CardContent, CardHeader, CardTitle, ClampText, Input, SortTh, useSortableRows, Select, TBody, THead, Table, TableScroll, Td, Th, Tr, labelOf } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 import { formatNumber } from '@/lib/time'
 import { settingsApi, type WarehouseClass, type WarehouseClassRow } from './settingsApi'
@@ -66,7 +66,7 @@ function Row({ row, canAdmin, msgs }: {
         ) : unclassified ? (
           <Badge variant="warning">Unclassified</Badge>
         ) : (
-          CLASS_LABELS[row.warehouse_class as WarehouseClass] ?? row.warehouse_class
+          labelOf(CLASS_LABELS, row.warehouse_class)
         )}
       </Td>
       <Td>
@@ -106,7 +106,7 @@ export function WarehouseClassesCard({ canAdmin }: {
     name: (r) => r.name,
     qty: (r) => (r.on_hand_qty == null ? null : Number(r.on_hand_qty)),
     cls: (r) => (r.warehouse_class === 'unclassified'
-      ? 'Unclassified' : CLASS_LABELS[r.warehouse_class as WarehouseClass] ?? r.warehouse_class),
+      ? 'Unclassified' : labelOf(CLASS_LABELS, r.warehouse_class)),
     note: (r) => r.note,
   })
   const th = 'py-2 font-medium'

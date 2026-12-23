@@ -3,7 +3,7 @@
 // on a past date the API sends quantities only (state_available false), and
 // those columns show "—" rather than a number that would be invented.
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Badge, Button, Chip, Segmented, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, type Sort, useSort, Card, SkeletonRow, Pagination } from '@uniops/shell'
+import { Badge, Button, Chip, Segmented, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, type Sort, useSort, Card, SkeletonRow, Pagination, labelOf } from '@uniops/shell'
 import { cn, formatDate } from '@/lib/utils'
 import { formatQty, isNegative } from '@/lib/number'
 import {
@@ -40,7 +40,7 @@ function Summary({ rows, residue }: { rows: StockSummaryRow[]; residue: number }
         {rows.map((s) => (
           <Card inset className="min-w-[9rem] px-3 py-2" key={s.warehouse_class}>
             <p className="text-2xs font-medium text-fg-muted">
-              {CLASS_LABEL[s.warehouse_class] ?? s.warehouse_class}
+              {labelOf(CLASS_LABEL, s.warehouse_class)}
             </p>
             <p className="mt-0.5 text-sm text-fg">
               {s.materials.toLocaleString('en-US')} materials · {s.lines.toLocaleString('en-US')} lines
@@ -108,7 +108,7 @@ function BatchTable({ items, stateAvailable, sort, onSort, loading, emptyText }:
               <span className="font-mono text-xs" title={r.warehouse_name ?? undefined}>{r.warehouse_code ?? '—'}</span>
               <span className="ml-1.5 inline-flex flex-wrap gap-1">
                 <Badge variant={CLASS_BADGE[r.warehouse_class] ?? 'neutral'} size="sm">
-                  {CLASS_LABEL[r.warehouse_class] ?? r.warehouse_class}
+                  {labelOf(CLASS_LABEL, r.warehouse_class)}
                 </Badge>
                 {r.costed === false && <Badge variant="warning" size="sm">Not costed</Badge>}
               </span>

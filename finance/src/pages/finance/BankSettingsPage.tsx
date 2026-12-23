@@ -13,7 +13,7 @@ import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, CreditCard, Landmark, Pencil, Plus } from 'lucide-react'
-import { ActionMessage, SortTh, useSortableRows, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, IconButton, Modal as ShellModal, Badge, ClampText, TableScroll, LoadingState } from '@uniops/shell'
+import { ActionMessage, SortTh, useSortableRows, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, IconButton, Modal as ShellModal, Badge, ClampText, TableScroll, LoadingState, labelOf } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -39,7 +39,7 @@ function KindBadge({ kind }: { kind: string }) {
   return (
     <Badge variant={card ? 'cat4' : 'blue'}>
       {card ? <CreditCard className="h-3 w-3" /> : <Landmark className="h-3 w-3" />}
-      {KIND_LABEL[kind] ?? kind}
+      {labelOf(KIND_LABEL, kind)}
     </Badge>
   )
 }
@@ -69,7 +69,7 @@ export default function BankSettingsPage() {
     [accounts, kindFilter])
   // Loaded whole; edits open a modal on the row object, so order is free.
   const { rows, sort, onSort } = useSortableRows(filtered, {
-    name: (a) => a.name, bank: (a) => a.bank_name, kind: (a) => KIND_LABEL[a.kind] ?? a.kind,
+    name: (a) => a.name, bank: (a) => a.bank_name, kind: (a) => labelOf(KIND_LABEL, a.kind),
     account: (a) => a.account_masked, currency: (a) => a.currency,
     gl: (a) => a.ledger_account_code, nc: (a) => a.nc_bank_account_code,
     status: (a) => (a.is_active ? 'active' : 'inactive'),

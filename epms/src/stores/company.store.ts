@@ -136,32 +136,32 @@ const DEFAULTS: CompanySettings = {
     gr: { showLogo: true, headerNote: '', footerNote: '', showTerms: false, termsText: '' },
     pa: { showLogo: true, headerNote: '', footerNote: '', showTerms: false, termsText: '' },
   },
-  poEmailSubject: 'Purchase Order {{po_number}} — {{company_name}}',
-  poEmailBody: `Dear {{vendor_name}},
+  poEmailSubject: 'Purchase Order {po_number} — {company_name}',
+  poEmailBody: `Dear {vendor_name},
 
 Please find below our Purchase Order for your reference.
 
-PO Number:          {{po_number}}
-PO Date:            {{po_date}}
-Expected Delivery:  {{expected_delivery}}
-Delivery Address:   {{delivery_address}}
+PO Number:          {po_number}
+PO Date:            {po_date}
+Expected Delivery:  {expected_delivery}
+Delivery Address:   {delivery_address}
 
 ITEMS ORDERED
-{{line_items}}
+{line_items}
 
-Subtotal:   {{subtotal}}
-Tax:        {{tax}}
-Total:      {{total}}
+Subtotal:   {subtotal}
+Tax:        {tax}
+Total:      {total}
 
 Payment Terms: Net 30 days from invoice date.
 
 Please confirm receipt of this order and advise of any issues with availability or delivery dates.
 
-This PO was issued via {{company_name}} procurement system. Please reference the PO number on all correspondence and invoices.
+This PO was issued via {company_name} procurement system. Please reference the PO number on all correspondence and invoices.
 
 Regards,
-{{sender_name}}
-{{company_name}}
+{sender_name}
+{company_name}
 `,
   workflowConfig: {
     escalationThresholdCAD: 60000,

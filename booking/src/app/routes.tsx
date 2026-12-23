@@ -1,4 +1,4 @@
-import type { RouteDef } from '@uniops/shell'
+import { loadingTitle, type RouteDef } from '@uniops/shell'
 import RoomsPage from '@/pages/RoomsPage'
 import RoomDetailPage from '@/pages/RoomDetailPage'
 import BookingCreatePage from '@/pages/BookingCreatePage'
@@ -12,8 +12,8 @@ import AdminSettingsPage from '@/pages/admin/SettingsPage'
 
 export const bookingRoutes: RouteDef[] = [
   { path: '/rooms',               element: <RoomsPage />,             tab: { title: 'Rooms',          icon: 'DoorOpen',    keyStrategy: 'static', pinned: true } },
-  { path: '/rooms/:id/book',      element: <BookingCreatePage />,     tab: { title: (p) => `Book ${p.id}`, icon: 'CalendarPlus', keyStrategy: 'param', paramName: 'id', guardUnsaved: true } },
-  { path: '/rooms/:id',           element: <RoomDetailPage />,        tab: { title: (p) => `Room ${p.id}`, icon: 'DoorOpen',     keyStrategy: 'param', paramName: 'id' } },
+  { path: '/rooms/:id/book',      element: <BookingCreatePage />,     tab: { title: loadingTitle('Book'), icon: 'CalendarPlus', keyStrategy: 'param', paramName: 'id', guardUnsaved: true } },
+  { path: '/rooms/:id',           element: <RoomDetailPage />,        tab: { title: loadingTitle('Room'), icon: 'DoorOpen',     keyStrategy: 'param', paramName: 'id' } },
   { path: '/summary',             element: <MeetingSummaryPage />,    tab: { title: 'Meeting Summary', icon: 'CalendarDays', keyStrategy: 'static' } },
   { path: '/my',                  element: <MyBookingsPage />,        tab: { title: 'My Bookings',    icon: 'CalendarDays', keyStrategy: 'static' } },
   { path: '/my/:id/edit',         element: <BookingEditPage />,       tab: { title: 'Edit Booking',   icon: 'Pencil',       keyStrategy: 'param', guardUnsaved: true,  paramName: 'id' } },

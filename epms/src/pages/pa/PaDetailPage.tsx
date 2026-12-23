@@ -45,7 +45,7 @@ import { historyLine } from '@/lib/approvalHistory'
 import { approvalNodeStates } from '@/lib/approvalTimeline'
 import { DEPOSIT_SETTLED_STEP, depositRefundSteps } from '@/lib/depositSteps'
 
-import { Alert, Checkbox, FormField, MenuItem, Modal, Select, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, type BadgeTone, Card, DetailHeader, DetailBackButton, DocAction, useConfirmDialog } from '@uniops/shell'
+import { Alert, Checkbox, FormField, MenuItem, Modal, Select, TBody, TFoot, THead, Table, Tabs, Td, Textarea, Th, Tr, type BadgeTone, Card, DetailHeader, DetailBackButton, DocAction, useConfirmDialog, docTabTitle, docRef } from '@uniops/shell'
 // ─── Status config ────────────────────────────────────────────────────────────
 
 const STATUS_CFG: Record<PaStatus, { label: string; variant: BadgeTone }> = {
@@ -431,7 +431,7 @@ export default function PaDetailPage() {
   const { data: pa, isLoading } = usePa(id ?? '')
   // Sent here by an Edit page the PA can no longer use (PA-EDIT-001).
   const cameFromRefusedEdit = useNotEditableNotice()
-  useDocTabTitle(pa?.pa_number)
+  useDocTabTitle(docTabTitle('PA', { loading: isLoading, found: !!pa, number: pa?.pa_number }))
   const { data: events } = usePaEvents(id ?? '')
   const paAction = usePaAction(id ?? '')
   // Withdraw / Recall get their own mutation so their refusal shows in the
@@ -1357,7 +1357,7 @@ function FreightCostAllocation({ pa }: { pa: ApiPa }) {
                 <Tr key={`${r.invoice_id}-${r.cost_center_id}`} className={cn('border-b border-line-subtle last:border-0', i % 2 === 1 && 'bg-surface-subtle/50')}>
                   <Td>
                     <Link to={`/invoices/${r.invoice_id}`} className="flex items-center gap-1 font-mono text-xs text-primary-700 hover:underline">
-                      {r.invoice_number ?? r.invoice_id.slice(0, 8)} <ExternalLink className="h-3 w-3" />
+                      {docRef(r.invoice_number)} <ExternalLink className="h-3 w-3" />
                     </Link>
                   </Td>
                   <Td className="text-xs text-fg-secondary">{r.department_name ?? '—'}</Td>
