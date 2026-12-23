@@ -181,6 +181,7 @@ def mask_change(table: str, side: dict[str, Any] | None) -> dict[str, Any] | Non
 # service name -> the model its request bodies follow (platform/services.py registers every service): the audit log's
 # action parameters are masked by it, when written and when read (old rows too).
 _BY_SERVICE: dict[str, Callable[[], type | None]] = {}
+HIDDEN = BULLET * 3
 
 
 def register_parameters(service_name: str, model: Callable[[], type | None]) -> None:
@@ -188,10 +189,16 @@ def register_parameters(service_name: str, model: Callable[[], type | None]) -> 
 
 
 def mask_parameters(service_name: str | None, parameters: Any) -> Any:
-    """An action's parameters (its request body) with its service's model's sensitive paths masked; the rest whole."""
+    """An action's parameters (its request body) with its service's model's sensitive paths masked, and its
+    `__hidden_parameters__` (top-level keys a person may mistype a secret into: kept whole on the record, never in the
+    audit log) replaced by HIDDEN; the rest whole."""
     get = _BY_SERVICE.get(service_name or "")
     model = get() if get else None
-    return mask_paths(parameters, sensitive_of(model)) if isinstance(parameters, dict) and model is not None else parameters
+    if not isinstance(parameters, dict) or model is None:
+        return parameters
+    out = mask_paths(parameters, sensitive_of(model))
+    hidden = [k for k in getattr(model, "__hidden_parameters__", ()) if k in out and out[k] not in (None, "")]
+    return {**out, **{k: HIDDEN for k in hidden}} if hidden else out
 
 
 class MaskedRead(BaseModel):

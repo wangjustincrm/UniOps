@@ -19,11 +19,13 @@ from datetime import datetime, time, timedelta, timezone
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.orm import DeclarativeBase
 
 from uniops_base.actors import SYSTEM_ACTOR
 from uniops_base.app import BaseApp
+from uniops_base.auditing import NullAuditingStore, use_store
+from uniops_base.auditing.sql_store import SqlAuditingStore
 from uniops_base.clock import FixedClock, clock, use_clock
 from uniops_base.connections import (
     CONNECTIONS_MANAGE, CONNECTIONS_READ, CONNECTIONS_RUN, PAUSED_KEY, ConnectionMixin, SftpFields, check_secret_name,
@@ -36,12 +38,14 @@ from uniops_base.identity.models import IdentityBase
 from uniops_base.identity.seed import ensure_role, ensure_user
 from uniops_base.jobs import RunRecordMixin
 from uniops_base.records import Record
+from uniops_base.sensitive import HIDDEN, mask_parameters
 from uniops_base.registry import Registry
 from uniops_base.settings_registry import SettingRecordMixin
 from uniops_base.sftp import FakeSftp, SftpAuthFailed
 from uniops_base.tasks import DONE, OPEN, TASK_RULE_FIELDS, TASKS_MANAGE, TASKS_READ, TaskMixin, tasks_module
 from tests import test_data_rules as dr
 from tests.conftest import AuditRow
+from tests.test_audit_log import AlAction, AlLog, al_tables  # noqa: F401 — the fixture (the audit log's tables)
 from tests.test_identity import identity_tables  # noqa: F401 — the fixture
 
 P, who = dr.P, dr.who
@@ -257,6 +261,39 @@ async def test_the_secret_value_is_in_no_answer_history_run_or_log(app, http, ca
     assert r["secret_present"] is False
     t = await run_test(http, cid)
     assert states(t) == [("secret", "failed")] and "CT_SECRET_CONN_PARTNER is not set" in t["steps"][0]["text"]
+
+
+async def test_a_password_typed_into_secret_name_stays_out_of_the_audit_log(app, http, al_tables, caplog):  # noqa: F811
+    """Refused, and not kept: the audit log's action parameters hold the request body, and audit.requests.read
+    readers see them. The name is hidden there when written (raw rows read), and still saved and shown on the
+    record."""
+    caplog.set_level(logging.DEBUG)
+    planted = "hunter2-PLANTED"
+    use_store(SqlAuditingStore(app.session_factory, AlLog, AlAction))
+    try:
+        r = await http.post(f"{P}/connections", json=partner(secret_name=planted), headers=who("max"))
+        assert r.status_code == 422 and r.json()["error"]["code"] == "connection.secret_name"
+        c = await made(http)  # admit: a valid name is saved, and a manager sees it on the record
+        r = await http.put(f"{P}/connections/{c['id']}?version={c['version']}", json={"secret_name": planted},
+                           headers=who("max"))
+        assert r.status_code == 422 and r.json()["error"]["code"] == "connection.secret_name"
+        got = (await http.get(f"{P}/connections/{c['id']}", headers=who("max"))).json()
+        assert got["secret_name"] == "CT_SECRET_CONN_PARTNER"
+    finally:
+        use_store(NullAuditingStore())
+    async with app.session_factory() as s:
+        raw = [x for t in ("al_audit_log_actions", "al_audit_logs", "pt_audit")
+               for x in (await s.execute(text(f"SELECT t::text FROM {t} t"))).scalars()]
+    assert raw and all(planted not in x for x in raw)
+    assert any("connection.secret_name" in x for x in raw)  # positive: the refused writes were kept, as failures
+    # CrudService's create / update note no action today, so their bodies are not stored at all. The hiding is what
+    # the middleware and the SQL store both apply when an action's body is stored (a later one, or a module's own):
+    body = {**partner(secret_name=planted), "reason": "why"}
+    hidden = mask_parameters("ConnectionService", body)
+    assert hidden["secret_name"] == HIDDEN and {k: v for k, v in hidden.items() if k != "secret_name"} == {
+        k: v for k, v in body.items() if k != "secret_name"}
+    assert mask_parameters("ConnectionService", {"fingerprint": "SHA256:x"}) == {"fingerprint": "SHA256:x"}
+    assert planted not in caplog.text
 
 
 # ── Test ─────────────────────────────────────────────────────────────────────

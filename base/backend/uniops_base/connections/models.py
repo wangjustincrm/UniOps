@@ -25,6 +25,9 @@ NAME_MAX, SECRET_NAME_MAX = 80, 120
 
 
 class ConnectionMixin(Audited, Versioned, Deactivatable):
+    # a password typed into Secret name by mistake (refused) must not stay in the audit log's parameters
+    __hidden_parameters__ = ("secret_name",)
+
     name: Mapped[str] = mapped_column(String(NAME_MAX), nullable=False, unique=True)
     kind: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
     host: Mapped[str | None] = mapped_column(String(255), nullable=True)
