@@ -34,5 +34,11 @@ export function unheldMemory({ you, users, roles, roleKeys, grants, direct, unit
       roles: roles.filter((r) => r.active && !had.has(r.id)).map((r) => ({ id: r.id, key: r.key, label: r.label, system: r.system, is_default: r.is_default })),
     }
   }
-  return { held: () => heldBy(you), unheld }
+  /** GET /identity/roles/{id}/starting-set: the gallery declares no starting set (its roles are the whole sample). */
+  const startingSet = (p: string) => {
+    const m = p.match(/^\/identity\/roles\/(\d+)\/starting-set$/)
+    const role = m ? roles.find((r) => r.id === Number(m[1])) : undefined
+    return role ? { role_id: role.id, role_key: role.key, version: role.version, declared: false, missing: [] } : undefined
+  }
+  return { held: () => heldBy(you), unheld, startingSet }
 }

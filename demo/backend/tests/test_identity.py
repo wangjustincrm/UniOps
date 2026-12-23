@@ -195,3 +195,51 @@ async def test_the_dev_header_lists_the_active_people_with_no_sign_in_and_drops_
     nia = await _id(demo, User, User.login, "nia")
     assert (await http.post(f"/identity/users/{nia}/deactivate", headers=as_("ava"))).status_code == 200
     assert "nia" not in {p["login"] for p in (await http.get("/dev/people")).json()}  # deny: no longer offered
+
+
+async def _before_the_release(demo) -> list[str]:
+    """As on :5198: the administrator's role was made before the connections and files keys existed."""
+    from uniops_base.actors import SYSTEM_ACTOR
+    from demo_app.roles import ADMIN_KEYS
+    admin = await _id(demo, Role, Role.key, "admin")
+    gone = sorted(k for k in ADMIN_KEYS if k.startswith(("connections.", "files.")))
+    assert gone  # the case is real
+    async with demo.uow_factory(SYSTEM_ACTOR) as uow:
+        await uow.session.execute(sa.delete(RolePermission).where(RolePermission.role_ref == admin,
+                                                                  RolePermission.permission_key.in_(gone)))
+        await uow.commit()
+    return gone
+
+
+async def _admin_keys(demo) -> set[str]:
+    admin = await _id(demo, Role, Role.key, "admin")
+    async with demo.session_factory() as s:
+        return set((await s.execute(sa.select(RolePermission.permission_key).where(
+            RolePermission.role_ref == admin, RolePermission.revoked_at.is_(None)))).scalars())
+
+
+async def test_a_second_seed_run_adds_no_key_to_a_role_that_exists(http, demo):
+    gone = await _before_the_release(demo)
+    assert await seed(URL) == 0
+    assert not await _admin_keys(demo) & set(gone)  # nothing changes by itself (permission-keys.md §4)
+
+
+async def test_ava_applies_the_administrator_s_starting_set_and_gets_the_new_keys(http, demo, caplog):
+    caplog.set_level(logging.INFO, logger="uniops_base.identity.security")
+    gone = await _before_the_release(demo)
+    admin = await _id(demo, Role, Role.key, "admin")
+    r = await http.get(f"/identity/roles/{admin}/starting-set", headers=as_("ava"))
+    assert r.status_code == 200 and [k["key"] for k in r.json()["missing"]] == gone
+    r = await http.post(f"/identity/roles/{admin}/starting-set", json={"reason": "after the release"},
+                        headers=as_("ray"))
+    assert r.status_code == 403  # deny: a contacts reader
+    r = await http.post(f"/identity/roles/{admin}/starting-set", json={"reason": "after the release"},
+                        headers=as_("ava"))
+    assert r.status_code == 200 and r.json()["missing"] == [], r.text  # admit: keys Ava did not hold
+    assert set(gone) <= set((await http.get("/me", headers=as_("ava"))).json()["permissions"])
+    assert any("starting_set_applied" in m.getMessage() and "'role': 'admin'" in m.getMessage()
+               for m in caplog.records)
+    async with demo.session_factory() as s:
+        reasons = set((await s.execute(sa.select(AuditRecord.reason).where(
+            AuditRecord.reason.like("starting set:%")))).scalars())
+    assert reasons == {"starting set: admin: after the release"}

@@ -25,7 +25,7 @@ from sqlalchemy import func, select, update
 
 from uniops_base.actors import SYSTEM_ACTOR
 from uniops_base.clock import clock, utc_now
-from uniops_base.identity import DataRule, OrgUnit, Role, RolePermission, User, opt_in
+from uniops_base.identity import DataRule, OrgUnit, Role, User, opt_in
 from uniops_base.identity.models import ExternalIdentity, FieldAccessLevel, OrgUnitAttribute, OrgUnitManager
 from uniops_base.identity.provider import hash_password
 from uniops_base.identity.provider.models import Credential
@@ -130,15 +130,12 @@ FILED = ["EAST", "TOR", "NORTH", None, None]
 
 async def seed_identity(app) -> None:
     async with app.uow_factory(SYSTEM_ACTOR, reason="seed") as uow:
-        for r in app.starting_roles.values():  # demo_app/roles.py, the one declaration the Roles screen reads too
-            key, keys = r.key, r.keys
-            role = await ensure_role(uow.session, app.permissions, key, keys, label=r.label, system=r.system,
-                                     default=r.default)
-            # A key new in the code (P1.2's identity.data_rules.*) reaches a role made before it: added once, only
-            # where it was never granted (a key revoked on the screens stays revoked). Nobody could give it otherwise.
-            ever = set((await uow.session.execute(select(RolePermission.permission_key)
-                                                  .where(RolePermission.role_ref == role.id))).scalars())
-            uow.session.add_all(RolePermission(role_ref=role.id, permission_key=k) for k in keys if k not in ever)
+        # demo_app/roles.py, the one declaration the Roles screen reads too. A role is made once with its whole
+        # starting set and never topped up: a key a release adds reaches a role made before it only through the
+        # Roles screen ("Apply the starting set", identity/starting_set.py) — nothing changes by itself.
+        for r in app.starting_roles.values():
+            await ensure_role(uow.session, app.permissions, r.key, r.keys, label=r.label, system=r.system,
+                              default=r.default)
         for login, (name, roles) in PEOPLE.items():
             await ensure_user(uow.session, login, name, email=f"{login}@example.com", roles=roles)
         for code, name, parent, roles, members in UNITS:

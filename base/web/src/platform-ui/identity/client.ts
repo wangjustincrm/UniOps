@@ -116,7 +116,15 @@ export interface UserKey { key: string; label: string | null; direct_grant_id: n
 export interface UserPermissions { user_id: number; user_active: boolean; keys: UserKey[]; history: PermissionGrant[] }
 export interface PermissionGroup { name: string; label: string; permissions: PermissionNode[] }
 /** A declared key no active person holds (identity/upgrade.py): a release added it and nobody has been given it. */
-export interface UnheldKey { key: string; label: string; group: string; group_label: string; parent: string | null; parent_label: string | null }
+/** `offer`: the active roles whose declared starting set has the key and that lack it ("Give to a role…" applies it
+ *  there); empty: only a release can give it. */
+export interface UnheldKey { key: string; label: string; group: string; group_label: string; parent: string | null; parent_label: string | null; offer?: OfferedRole[] }
+export interface OfferedRole { id: number; key: string; label: string }
+/** GET /identity/roles/{id}/starting-set: the keys the code declares for the role and the role lacks (`declared`:
+ *  the code declares a starting set for it at all). */
+export interface StartingSet { role_id: number; role_key: string; version: number; declared: boolean; missing: { key: string; label: string }[] }
+/** Apply the starting set: all missing keys (`keys` left out) or the ones named, with a reason. */
+export interface ApplyStartingSet { reason: string; base_version?: number; keys?: string[] }
 /** An active role no active person gets, directly or through a unit. */
 export interface RoleNobodyHas { id: number; key: string; label: string; system: boolean; is_default: boolean }
 export interface Unheld { keys: UnheldKey[]; roles: RoleNobodyHas[] }
@@ -373,6 +381,8 @@ export function createIdentityClient(http: IdentityHttp) {
     permissionTree: () => http.get<PermissionGroup[]>('/identity/permissions'),
     /** Keys nobody holds and roles nobody has (identity.roles.manage): worked out, never stored. */
     unheld: () => http.get<Unheld>('/identity/unheld'),
+    startingSet: (roleId: number) => http.get<StartingSet>(`/identity/roles/${roleId}/starting-set`),
+    applyStartingSet: (roleId: number, body: ApplyStartingSet) => http.post<StartingSet>(`/identity/roles/${roleId}/starting-set`, body),
     rolePermissions: (id: number) => http.get<RolePermissions>(`/identity/roles/${id}/permissions`),
     changeRolePermissions: (id: number, changes: PermissionChanges) => http.patch<RolePermissions>(`/identity/roles/${id}/permissions`, changes),
     /** Where the role's keys count from (null: anywhere). */
@@ -496,6 +506,9 @@ export const IDENTITY_ERRORS: Record<string, string> = {
   'role.system': 'A system role is never retired.',
   'role.permission_unknown': 'These permissions do not exist: {keys}.',
   'role.permission_escalation': 'You can only give a role permissions you hold yourself. You do not hold: {keys}.',
+  'role.no_starting_set': 'The code declares no starting set for this role.',
+  'role.not_in_starting_set': 'Not in this role\'s starting set: {keys}. Give it on the Access tab instead.',
+  'role.starting_set_nothing': 'The role already has every permission of its starting set.',
   'role.default_escalation': 'A default role is given to every new user, so only someone holding all its permissions makes it default. You do not hold: {keys}.',
   'role.zone_escalation': "Changing where a role counts changes what its holders may do, so it needs every permission of the role. You do not hold: {keys}.",
   'role.zone_unknown': 'This network zone is not configured.',

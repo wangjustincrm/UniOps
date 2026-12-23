@@ -8,6 +8,7 @@ import { AccessScreen } from './AccessScreen'
 import type { AccessRead, IdentityClient } from './client'
 import { isGiven, type Draft, type KeyInfo } from './accessModel'
 import { PermissionEditor } from './PermissionEditor'
+import { StartingSetPanel } from './StartingSetPanel'
 
 /** A role's Access tab: the matrix (AccessScreen). "Advanced: all keys" shows every key as the modules define them
  *  (the permission tree) instead of the matrix, on the same screen: its ticks go into the same unsaved changes, saved
@@ -19,8 +20,13 @@ export function RoleAccessTab({ client, roleId }: { client: IdentityClient; role
       {advanced ? 'Back to the matrix' : 'Advanced: all keys'}
     </Button>
   )
-  return <AccessScreen client={client} owner="role" ownerId={roleId}
-    slots={{ toolbar: () => link, replace: advanced ? (ctx) => <AllKeys client={client} {...ctx} /> : undefined }} />
+  return (
+    <Stack gap={3}>
+      <StartingSetPanel client={client} roleId={roleId} />
+      <AccessScreen client={client} owner="role" ownerId={roleId}
+        slots={{ toolbar: () => link, replace: advanced ? (ctx) => <AllKeys client={client} {...ctx} /> : undefined }} />
+    </Stack>
+  )
 }
 
 /** Every key as a tree; a tick changes the draft (as a box of the matrix does). */

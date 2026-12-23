@@ -106,7 +106,8 @@ SECURITY_ACTIONS = ("permission_denied", "transition_refused", "record_file_refu
                     "idp_session_ended", "idp_backchannel_failed", "backchannel_logout_refused",
                     "idp_password_expired", "idp_password_changed", "idp_password_change_refused",
                     "idp_reset_link_sent", "idp_reset_completed",
-                    "idp_reset_link_refused", "idp_key_created", "idp_key_dropped", "idp_key_rotated")
+                    "idp_reset_link_refused", "idp_key_created", "idp_key_dropped", "idp_key_rotated",
+                    "starting_set_applied")
 
 
 class AuditLogRead(BaseModel):

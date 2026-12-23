@@ -16,6 +16,7 @@ from uniops_base.app import BaseApp, ModuleDef
 from uniops_base.errors import BusinessError
 from uniops_base.identity.models import IdentityBase, Role, RolePermission, User, UserRole
 from uniops_base.identity.seed import ensure_role, ensure_user
+from uniops_base.starting_roles import StartingRole
 from uniops_base.permissions import PermissionDefinitionProvider
 from tests.conftest import ASYNC_URL, SYNC_URL, AuditRow
 
@@ -34,6 +35,12 @@ class Lab(PermissionDefinitionProvider):
         ctx.group("lab", "Lab").add("lab.preview", "Preview the lab", requires_feature="LAB_PREVIEW")
 
 
+# What the code declares (identity/starting_set.py): the administrator's starting set has the lab key, which a release
+# added (test_unheld's `released` takes it from the seeded role); the reader's has shop.operate, which the seed did not
+# give. The clerk declares none.
+STARTING = (StartingRole("admin", "Admin", ("lab.preview", "shop.read", "shop.operate"), system=True),
+            StartingRole("lab_role", "Lab", ("lab.preview",)),
+            StartingRole("reader", "Reader", ("shop.read", "shop.operate")))
 FEATURES_OFF: set[str] = set()  # a test turns a feature off here, and back on in its finally
 IMPERSONATE = "identity.users.impersonate"
 
@@ -65,7 +72,8 @@ def build() -> BaseApp:
     app = BaseApp(name="id", database_url=ASYNC_URL, audit_model=AuditRow, actor=current_actor,
                   grants=identity.grants, feature_on=lambda name: name not in FEATURES_OFF,
                   modules=[identity.MODULE, ModuleDef(name="shop", permissions=Shop()),
-                           ModuleDef(name="lab", permissions=Lab())])
+                           ModuleDef(name="lab", permissions=Lab()),
+                           ModuleDef(name="roles", starting_roles=STARTING)])
     holder["app"] = app
     return app
 

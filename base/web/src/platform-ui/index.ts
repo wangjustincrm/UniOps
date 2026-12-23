@@ -205,7 +205,7 @@ export {
   IDENTITY_ERRORS, IMPERSONATION_HEADER, IMPERSONATION_MINE_KEY, createIdentityClient, whyNotFromMe,
   type GrantRow, type ImpersonationMine, type ImpersonationRead, type ImpersonationStarted, type Impersonator, type IdentityClient, type InheritedRole, type OrgUnitMemberGrant, type OrgUnitMembers, type OrgUnitRoleGrant,
   type OrgUnitRoles, type UserOrgUnits, type IdentityHttp, type IdentityMe, type KeySource, type PermissionChanges,
-  type PermissionGrant, type PermissionGroup, type PermissionNode, type RoleNobodyHas, type Unheld, type UnheldKey, type RequestNetwork, type UserKey, type UserPermissions,
+  type PermissionGrant, type PermissionGroup, type PermissionNode, type RoleNobodyHas, type Unheld, type UnheldKey, type OfferedRole, type StartingSet, type ApplyStartingSet, type RequestNetwork, type UserKey, type UserPermissions,
   type RoleCreate, type RolePermissions, type RoleRead, type RoleUpdate, type UserCreate, type UserRead, type UserRoleGrant,
   type UserRoles, type SignInAccount, type SignInAccounts, type LiveSignInSession, type SignInLock, type PasswordLinkSent, type ProviderRead, type ProviderKey, type ProviderClientRead, type SignInSessions, type UserUpdate, type CellMode, type DataCellRead, type DataCells, type DataPreview,
   type DataRuleBlock, type DataRuleOwner, type DataRuleType, type RuleAtom, type RuleFieldInfo, type RuleNode,

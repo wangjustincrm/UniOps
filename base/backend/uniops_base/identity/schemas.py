@@ -127,6 +127,12 @@ class NetworkInfo(BaseModel):
     zones: list[str]
 
 
+class OfferedRole(BaseModel):
+    id: int
+    key: str
+    label: str
+
+
 class UnheldKey(BaseModel):
     """A declared key no active person holds (identity/upgrade.py)."""
     key: str
@@ -135,6 +141,31 @@ class UnheldKey(BaseModel):
     group_label: str
     parent: str | None = None
     parent_label: str | None = None
+    # the active roles whose declared starting set has it and that lack it: "Give to a role…" applies it there
+    # (identity/starting_set.py); empty: only a release can give it
+    offer: list[OfferedRole] = []
+
+
+class StartingKey(BaseModel):
+    key: str
+    label: str
+
+
+class StartingSet(BaseModel):
+    """A role's declared starting set, as far as the role lacks it (identity/starting_set.py)."""
+    role_id: int
+    role_key: str
+    version: int
+    declared: bool                # the code declares a starting set for this role
+    missing: list[StartingKey]    # its keys the role does not have (a feature that is off: not listed)
+
+
+class ApplyStartingSet(BaseModel):
+    """Give the role its missing starting keys: all of them (`keys` absent) or the ones named."""
+    model_config = ConfigDict(extra="forbid")
+    reason: str = Field(max_length=1000)
+    base_version: int | None = None
+    keys: list[PermissionKey] | None = Field(default=None, max_length=500)
 
 
 class RoleNobodyHas(BaseModel):

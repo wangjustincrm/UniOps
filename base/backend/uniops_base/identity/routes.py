@@ -10,6 +10,7 @@ from uniops_base.identity.schemas import (
     SetManager,
     UnitAttributeValue,
     AddMember,
+    ApplyStartingSet,
     ChangePermissions,
     DataCell,
     DataPreview,
@@ -30,6 +31,7 @@ from uniops_base.identity.schemas import (
     RolePermissions,
     RoleRead,
     RoleZone,
+    StartingSet,
     UnitAccessChange,
     UserOrgUnits,
     UserPermissions,
@@ -39,6 +41,7 @@ from uniops_base.identity.data_rules import DataRuleService
 from uniops_base.identity.role_access import RoleAccessService, app_entities
 from uniops_base.identity.impersonation import ImpersonationService
 from uniops_base.identity.services import GrantService
+from uniops_base.identity.starting_set import StartingSetService, roles_to_offer
 from uniops_base.identity.org_units import OrgUnitTree
 from uniops_base.routes import Router
 from uniops_base.tree_api import tree_router
@@ -71,7 +74,22 @@ def identity_router(app: Any) -> Router:
     @r.get("/unheld", response_model=Unheld)
     async def unheld(u: Any = Depends(get_uow)):  # noqa: B008
         """Keys nobody holds and roles nobody has: what a release added and an administrator has not given yet."""
-        return await svc(u).unheld()
+        out = await svc(u).unheld()  # behind identity.roles.manage
+        offer = await roles_to_offer(u.session, definitions, feature_on, app.starting_roles)
+        return {**out, "keys": [{**k, "offer": offer.get(k["key"], [])} for k in out["keys"]]}
+
+    def starting(u: Any) -> StartingSetService:
+        return StartingSetService(u, definitions, app.starting_roles, feature_on)
+
+    @r.get("/roles/{id}/starting-set", response_model=StartingSet)
+    async def role_starting_set(id: int, u: Any = Depends(get_uow)):  # noqa: B008
+        """The keys the code declares for this role and the role lacks (docs/design/permission-keys.md §4)."""
+        return await starting(u).starting_set(id)
+
+    @r.post("/roles/{id}/starting-set", response_model=StartingSet)
+    async def apply_starting_set(id: int, data: ApplyStartingSet, u: Any = Depends(get_uow)):  # noqa: B008
+        """Apply the starting set: only this role's declared keys pass without being held; audited, security event."""
+        return await starting(u).apply(id, data)
 
     @r.get("/network", response_model=NetworkInfo)
     async def network_zones(u: Any = Depends(get_uow)):  # noqa: B008

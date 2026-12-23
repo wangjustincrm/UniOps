@@ -67,7 +67,7 @@ class Refused extends Error {
 const ou = orgUnitMemory({ AT, users, roles, roleKeys, refused: (c, m, d) => new Refused(c, m, d), notHeld: (k) => notHeld(k), notHere: () => notHere() })
 const { units, unitsOf, unitRoles, treeGet, orgUnitPost, orgUnitPut, unitMembers, rolesOfUnit, userUnits } = ou
 const direct = new Map<number, string[]>([[2, ['shop.read']]])  // Dana: shop.read given directly, beside her role
-const { held, unheld } = unheldMemory({ you: 1, users, roles, roleKeys, grants, direct, unitsOf, unitRoles, tree: TREE, label: (k) => label(k) })
+const { held, unheld, startingSet } = unheldMemory({ you: 1, users, roles, roleKeys, grants, direct, unitsOf, unitRoles, tree: TREE, label: (k) => label(k) })
 const withHeld = (ns: Node[]): PermissionNode[] => ns.map((n) => ({ ...n, held: held().has(n.key), children: withHeld(n.children) }))
 const label = (key: string) => {
   const find = (ns: Node[]): Node | undefined => ns.flatMap((n) => [n, ...n.children]).find((n) => n.key === key)
@@ -124,7 +124,7 @@ function get(path: string): unknown {
   if (p === '/me') return { user_id: ME, name: 'You (gallery)', permissions: [...held()] }
   if (p === '/identity/network' || p === '/identity/unheld') return p.endsWith('network') ? { zones: ZONES } : unheld()
   if (p === '/identity/permissions') return TREE.map((g) => ({ ...g, permissions: withHeld(g.permissions) }))
-  const sign = signIn.get(p)
+  const sign = startingSet(p) ?? signIn.get(p)  // startingSet: undefined but for its own path
   if (sign !== undefined) return sign
   if (!m) return notHere()
   const [, kind, id, sub] = m

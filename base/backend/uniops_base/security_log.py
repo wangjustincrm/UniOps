@@ -76,6 +76,10 @@ def describe(e: SecurityEvent) -> str:
         text = f"data filter off: {who} turned \"{e.detail.get('filter')}\" off — {e.detail.get('reason')}"
     elif e.action == "server_started":
         text = str(e.detail.get("summary", "server started"))
+    elif e.action == "starting_set_applied":  # it can raise the actor's own role (permission-keys.md §4): said plainly
+        d = e.detail
+        text = (f"starting set applied: {d.get('role')}, {', '.join(d.get('keys') or [])} — by {e.user_name or 'someone'}"
+                f": {d.get('reason') or 'no reason given'}")
     elif e.action == "transition_refused":
         d = e.detail
         text = (f"refused: {who} tried \"{d.get('label')}\" on {d.get('record_type')} {d.get('id')}, "

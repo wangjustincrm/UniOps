@@ -310,6 +310,14 @@ async def test_a_demo_at_demo01_with_rows_goes_up_keeps_every_row_and_shows_the_
             assert c.execute(sa.text("SELECT to_regclass('demo_tasks')")).scalar() is not None
     finally:
         db.dispose()
+    # The keys the slice added are not given back by the seed (nothing changes by itself, permission-keys.md §4):
+    r = await step(http, await get(http, made["id"]), "archive", reason="a test")
+    assert r.status_code == 403, r.text                                                        # deny: not yet
+    admin = (await http.get("/identity/roles", params={"page_size": 200}, headers=as_("ava"))).json()["items"]
+    admin_id = next(x["id"] for x in admin if x["key"] == "admin")
+    r = await http.post(f"/identity/roles/{admin_id}/starting-set", json={"reason": "after the upgrade"},
+                        headers=as_("ava"))  # the Roles screen's "Apply the starting set"
+    assert r.status_code == 200 and r.json()["missing"] == [], r.text
     assert done(await step(http, await get(http, made["id"]), "archive", reason="a test"))     # and Ava has the key
 
 
