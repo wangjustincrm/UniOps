@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { NavLink, useLocation, Routes, Route, Navigate } from 'react-router-dom'
 import { TabStoreProvider, TabHost, TabRouterSync, useTabStore } from '@uniops/shell'
 import { SalesTabBar } from './SalesTabBar'
-import { moduleRoutes } from '@/app/routes'
+import { listRoutes, moduleRoutes } from '@/app/routes'
 import { ModuleRoutesContext } from '@/app/records/moduleRoutesContext'
 import { RecordNavProvider } from '@/app/records/RecordNavProvider'
 import { withTabActivity } from './tabRoutes'
@@ -48,43 +48,23 @@ function getStoredSession(): { token: string | null; user: { id?: string; full_n
 }
 
 // ── Navigation ────────────────────────────────────────────────────────────────
-// Each item carries the permission key that gates it; the sidebar shows only
-// the permitted ones and "/" lands on the first of those (design §7).
-// Configuration is listed for every reader (sales.read, design §6): the pages
-// open read-only without sales.config, which every write needs.
+// Derived from the routes (app/routes `listRoutes`): each page's permission is declared once there, and gates its
+// route and its menu item alike. The sidebar shows only the permitted ones, in the routes' order under their
+// sections, and "/" lands on the first of those (design §7).
 
 interface NavItem { label: string; href: string; icon: typeof Home; perm: string; section: string }
 
-const NAV: NavItem[] = [
-  { label: 'Home', href: '/home', icon: Home, perm: MODULE_PERMS[0], section: 'Sales' },
-  { label: 'Orders', href: '/orders', icon: ShoppingCart, perm: 'sales.read', section: 'Orders' },
-  { label: 'Sales by group', href: '/reports/sales-by-group', icon: ChartColumn, perm: 'sales.read', section: 'Orders' },
-  // Personal data (user 2026-12-01): only for whom holds the customers' key.
-  { label: 'Customers', href: '/customers', icon: Users, perm: 'sales.customer.read', section: 'Orders' },
-  { label: 'Transfers', href: '/transfers', icon: ArrowLeftRight, perm: 'sales.read', section: 'Transfers' },
-  { label: 'Delivery confirmation', href: '/deliveries', icon: Truck, perm: 'sales.read', section: 'Invoicing' },
-  { label: 'Invoices', href: '/invoices', icon: Receipt, perm: 'sales.read', section: 'Invoicing' },
-  { label: 'Payments', href: '/payments', icon: CreditCard, perm: 'sales.read', section: 'Invoicing' },
-  { label: 'Settlements', href: '/settlements', icon: Landmark, perm: 'sales.read', section: 'Invoicing' },
-  { label: 'Documents', href: '/documents', icon: FileText, perm: 'sales.read', section: 'Operations' },
-  { label: 'Runs and log', href: '/runs', icon: Activity, perm: 'sales.read', section: 'Operations' },
-  { label: 'Audit log', href: '/audit-log', icon: ScrollText, perm: 'sales.config', section: 'Operations' },  // sales.config for now (user 2026-11-23)
-  { label: 'Inventory', href: '/inventory', icon: Warehouse, perm: 'sales.read', section: 'Operations' },
-  { label: 'Lots', href: '/lots', icon: Boxes, perm: 'sales.read', section: 'Operations' },
-  { label: 'Shipped', href: '/shipped', icon: PackageCheck, perm: 'sales.read', section: 'Operations' },
-  { label: 'Health', href: '/health', icon: HeartPulse, perm: 'sales.read', section: 'Operations' },
-  { label: 'Notification history', href: '/notifications', icon: Mail, perm: 'sales.read', section: 'Operations' },
-  { label: 'Partners', href: '/config/partners', icon: Building2, perm: 'sales.read', section: 'Configuration' },
-  { label: 'Connections', href: '/config/connections', icon: Plug, perm: 'sales.read', section: 'Configuration' },
-  { label: 'Items', href: '/config/items', icon: Package, perm: 'sales.read', section: 'Configuration' },
-  { label: 'Partner codes', href: '/config/partner-codes', icon: Tags, perm: 'sales.read', section: 'Configuration' },
-  { label: 'Partner locations', href: '/config/dc-routing', icon: RouteIcon, perm: 'sales.read', section: 'Configuration' },
-  { label: 'Warehouses', href: '/config/warehouses', icon: Warehouse, perm: 'sales.read', section: 'Configuration' },
-  { label: 'Customer groups', href: '/config/customer-groups', icon: Network, perm: 'sales.read', section: 'Configuration' },
-  { label: 'Places', href: '/config/places', icon: MapPin, perm: 'sales.read', section: 'Configuration' },
-  { label: 'Carriers', href: '/config/carriers', icon: Truck, perm: 'sales.read', section: 'Configuration' },
-  { label: 'Notifications', href: '/config/notifications', icon: Bell, perm: 'sales.read', section: 'Configuration' },
-]
+// The lucide icon for each tab's icon name (the tabs and the menu show the same one).
+const ICONS: Record<string, typeof Home> = {
+  Home, Building2, Plug, FileText, Activity, ScrollText, ShoppingCart, Package, Tags, Route: RouteIcon, Truck, Receipt,
+  CreditCard, Landmark, ArrowLeftRight, Warehouse, HeartPulse, Network, MapPin, Users, Mail, Bell, Boxes, PackageCheck,
+  ChartColumn,
+}
+
+const NAV: NavItem[] = listRoutes.map((r) => ({
+  label: typeof r.tab?.title === 'string' ? r.tab.title : r.path, href: r.path, icon: ICONS[r.tab?.icon ?? ''] ?? FileText, perm: r.perm,
+  section: r.section,
+}))
 
 // ── Sidebar ───────────────────────────────────────────────────────────────────
 
