@@ -115,6 +115,11 @@ export interface KeySource {
 export interface UserKey { key: string; label: string | null; direct_grant_id: number | null; sources: KeySource[] }
 export interface UserPermissions { user_id: number; user_active: boolean; keys: UserKey[]; history: PermissionGrant[] }
 export interface PermissionGroup { name: string; label: string; permissions: PermissionNode[] }
+/** A declared key no active person holds (identity/upgrade.py): a release added it and nobody has been given it. */
+export interface UnheldKey { key: string; label: string; group: string; group_label: string; parent: string | null; parent_label: string | null }
+/** An active role no active person gets, directly or through a unit. */
+export interface RoleNobodyHas { id: number; key: string; label: string; system: boolean; is_default: boolean }
+export interface Unheld { keys: UnheldKey[]; roles: RoleNobodyHas[] }
 /** Where a request comes from, as the server resolved it: its address, the edge's entry point it came in through
  *  (null: none trusted) and the network zones it is in. `override`: the server takes a pretended address (a dev
  *  stack's peer override): only then may a page offer to pick one. */
@@ -366,6 +371,8 @@ export function createIdentityClient(http: IdentityHttp) {
     roles: createResourceClient<RoleRead, RoleCreate, RoleUpdate>(http, '/identity/roles'),
     me: () => http.get<IdentityMe>('/me'),
     permissionTree: () => http.get<PermissionGroup[]>('/identity/permissions'),
+    /** Keys nobody holds and roles nobody has (identity.roles.manage): worked out, never stored. */
+    unheld: () => http.get<Unheld>('/identity/unheld'),
     rolePermissions: (id: number) => http.get<RolePermissions>(`/identity/roles/${id}/permissions`),
     changeRolePermissions: (id: number, changes: PermissionChanges) => http.patch<RolePermissions>(`/identity/roles/${id}/permissions`, changes),
     /** Where the role's keys count from (null: anywhere). */

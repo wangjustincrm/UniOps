@@ -123,7 +123,7 @@ function get(path: string): unknown {
   if (unitSub) return unitSub[2] === 'members' ? unitMembers(Number(unitSub[1])) : rolesOfUnit(Number(unitSub[1]))
   const m = p.match(/^\/identity\/(users|roles)(?:\/(\w+))?(?:\/([\w-]+))?$/)
   if (p === '/me') return { user_id: ME, name: 'You (gallery)', permissions: [...held()] }
-  if (p === '/identity/network') return { zones: ZONES }
+  if (p === '/identity/network' || p === '/identity/unheld') return p.endsWith('network') ? { zones: ZONES } : { keys: [], roles: [] }
   if (p === '/identity/permissions') return TREE.map((g) => ({ ...g, permissions: withHeld(g.permissions) }))
   const sign = signIn.get(p)
   if (sign !== undefined) return sign

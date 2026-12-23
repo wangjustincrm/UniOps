@@ -205,7 +205,7 @@ export {
   IDENTITY_ERRORS, IMPERSONATION_HEADER, IMPERSONATION_MINE_KEY, createIdentityClient, whyNotFromMe,
   type GrantRow, type ImpersonationMine, type ImpersonationRead, type ImpersonationStarted, type Impersonator, type IdentityClient, type InheritedRole, type OrgUnitMemberGrant, type OrgUnitMembers, type OrgUnitRoleGrant,
   type OrgUnitRoles, type UserOrgUnits, type IdentityHttp, type IdentityMe, type KeySource, type PermissionChanges,
-  type PermissionGrant, type PermissionGroup, type PermissionNode, type RequestNetwork, type UserKey, type UserPermissions,
+  type PermissionGrant, type PermissionGroup, type PermissionNode, type RoleNobodyHas, type Unheld, type UnheldKey, type RequestNetwork, type UserKey, type UserPermissions,
   type RoleCreate, type RolePermissions, type RoleRead, type RoleUpdate, type UserCreate, type UserRead, type UserRoleGrant,
   type UserRoles, type SignInAccount, type SignInAccounts, type LiveSignInSession, type SignInLock, type PasswordLinkSent, type ProviderRead, type ProviderKey, type ProviderClientRead, type SignInSessions, type UserUpdate, type CellMode, type DataCellRead, type DataCells, type DataPreview,
   type DataRuleBlock, type DataRuleOwner, type DataRuleType, type RuleAtom, type RuleFieldInfo, type RuleNode,
@@ -216,6 +216,7 @@ export {
 export { UsersPage } from './identity/UsersPage'
 export { UserSignInTab } from './identity/UserSignInTab'
 export { RolesPage } from './identity/RolesPage'
+export { ONLY_A_RELEASE, UNHELD_KEY, UnheldNotice } from './identity/UnheldNotice'
 export { OrgUnitsPage } from './identity/OrgUnitsPage'
 export { SignInProviderPage } from './identity/SignInProviderPage'
 export { ExplainDialog } from './identity/ExplainDialog'

@@ -22,6 +22,7 @@ from uniops_base.identity.schemas import (
     JoinOrgUnit,
     PermissionGroupOut,
     NetworkInfo,
+    Unheld,
     OrgUnitMembers,
     OrgUnitRoles,
     RoleAccessChange,
@@ -66,6 +67,11 @@ def identity_router(app: Any) -> Router:
     @r.patch("/roles/{id}/zone", response_model=RoleRead)
     async def change_role_zone(id: int, data: RoleZone, u: Any = Depends(get_uow)):  # noqa: B008
         return await svc(u).change_role_zone(id, data)
+
+    @r.get("/unheld", response_model=Unheld)
+    async def unheld(u: Any = Depends(get_uow)):  # noqa: B008
+        """Keys nobody holds and roles nobody has: what a release added and an administrator has not given yet."""
+        return await svc(u).unheld()
 
     @r.get("/network", response_model=NetworkInfo)
     async def network_zones(u: Any = Depends(get_uow)):  # noqa: B008

@@ -127,6 +127,30 @@ class NetworkInfo(BaseModel):
     zones: list[str]
 
 
+class UnheldKey(BaseModel):
+    """A declared key no active person holds (identity/upgrade.py)."""
+    key: str
+    label: str
+    group: str
+    group_label: str
+    parent: str | None = None
+    parent_label: str | None = None
+
+
+class RoleNobodyHas(BaseModel):
+    id: int
+    key: str
+    label: str
+    system: bool
+    is_default: bool
+
+
+class Unheld(BaseModel):
+    """What an upgrade left without holders: keys nobody holds and roles nobody has (worked out, never stored)."""
+    keys: list[UnheldKey]
+    roles: list[RoleNobodyHas]
+
+
 class RoleZone(BaseModel):
     model_config = ConfigDict(extra="forbid")
     zone: Annotated[str, StringConstraints(max_length=50)] | None

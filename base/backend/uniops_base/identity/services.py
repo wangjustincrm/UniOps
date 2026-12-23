@@ -774,6 +774,13 @@ class GrantService(Service):
         await self.s.flush()
         return await self._unit_roles(unit)
 
+    @requires(ROLES_MANAGE)
+    async def unheld(self) -> dict[str, Any]:
+        """Keys nobody holds and roles nobody has (docs/design/permission-keys.md §4): for whoever manages roles."""
+        from uniops_base.identity.upgrade import roles_nobody_has, unheld_keys
+        return {"keys": await unheld_keys(self.s, self.definitions, self.feature_on),
+                "roles": await roles_nobody_has(self.s)}
+
     @requires(ROLES_READ)
     async def read_roles_key(self) -> None:
         """Only the check: the network zone names are shown to whoever may read roles."""

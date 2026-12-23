@@ -6,6 +6,7 @@ import type { ColumnDef } from '../primitives/DataTable'
 import { Badge } from '../primitives/shell'
 import { IDENTITY_ERRORS, type IdentityClient, type RoleCreate, type RoleRead, type RoleUpdate } from './client'
 import { RoleAccessTab } from './RoleAccessTab'
+import { UnheldNotice } from './UnheldNotice'
 
 const col = columnsOf<RoleRead>()
 const description = z.string().trim().max(1000).nullable().optional()
@@ -42,7 +43,7 @@ export function RolesPage({ client }: { client: IdentityClient }) {
       fields={fields} immutableOnEdit={['key']} deactivateLabel="Retire"
       emptyValues={{ key: '', label: '', description: '', is_default: false }}
       toFormValues={(r) => ({ ...r, description: r.description ?? '' })}
-      errorMessages={IDENTITY_ERRORS} openAfterCreate="access"
+      errorMessages={IDENTITY_ERRORS} openAfterCreate="access" notice={<UnheldNotice client={client} />}
       recordTitle={(r) => r.label} recordSubtitle={(r) => r.key}
       detailTabs={(r, details) => [{ ...details, label: 'Properties' },
         { id: 'access', label: 'Access', render: () => <RoleAccessTab client={client} roleId={r.id} /> }]}
