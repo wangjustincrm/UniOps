@@ -1,4 +1,4 @@
-import { Badge, HelpTip } from '@/platform-ui'
+import { Cluster, HelpTip, Mark } from '@/platform-ui'
 import type { OrderRead } from '../ordersApi'
 
 // Payment (user 2026-11-23): beside the Status, whether the money came. Settled is a finance user's mark
@@ -13,9 +13,13 @@ const isAuto = (o: Pick<OrderRead, 'payment_status' | 'settled_on' | 'auto_settl
 export function PaymentBadge({ o }: { o: Pick<OrderRead, 'payment_status' | 'settled_on' | 'auto_settlement_id'> }) {
   if (!o.payment_status) return null
   return (
-    <HelpTip id={`payment:${o.payment_status}`} label={`What "${o.payment_status}" means`}>
-      <Badge variant={VARIANT[o.payment_status] ?? 'neutral'}>{o.payment_status}{isAuto(o) ? ' (auto)' : ''}</Badge>
-    </HelpTip>
+    <Cluster as="span" inline gap={1} align="center">
+      <HelpTip id={`payment:${o.payment_status}`} label={`What "${o.payment_status}" means`}>
+        <Mark of="column" tone={VARIANT[o.payment_status] ?? 'neutral'}>{o.payment_status}</Mark>
+      </HelpTip>
+      {/* settled by a gateway settlement, not by a person: a note, not something the Payment search finds */}
+      {isAuto(o) && <Mark of={null} title="Settled by the gateway's settlement">auto</Mark>}
+    </Cluster>
   )
 }
 

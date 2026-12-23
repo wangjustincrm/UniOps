@@ -1,6 +1,9 @@
-import { Badge, type ColumnDef, columnsOf, Text, Cluster } from '@/platform-ui'
+import { Mark, mark, type ColumnDef, columnsOf, Text, Cluster } from '@/platform-ui'
 import { PartnerCell } from '@/features/common/PartnerCell'
 import type { LotRead } from './lotsApi'
+
+// A 945 kept but not applied (the second one): a mark the list can find (Mark `of`, column meta `marks`).
+const SECOND_945 = mark('Second 945 (not applied)', { field: 'applied', op: 'eq', value: 'false' })
 
 const colLotRead = columnsOf<LotRead>()
 
@@ -17,9 +20,9 @@ export const lotColumns: ColumnDef<LotRead, unknown>[] = [
   { accessorKey: 'ship_to_city', header: 'Ship to', cell: ({ row }) => [row.original.ship_to_city, row.original.ship_to_postal].filter(Boolean).join(' · ') },
   colLotRead.tracking('tracking', 'Tracking', { url: 'tracking_url' }),
   { accessorKey: 'sscc', header: 'Pallet (SSCC)', cell: ({ row }) => row.original.sscc ?? '—' },
-  { accessorKey: 'document_id', header: '945', cell: ({ row: { original: r } }) => (
+  { accessorKey: 'document_id', header: '945', meta: { marks: [SECOND_945] }, cell: ({ row: { original: r } }) => (
     <Cluster as="span" inline gap={1} align="center">#{r.document_id}
-      {!r.shadow && !r.applied && <Badge variant="warning">Second 945</Badge>}
+      {!r.shadow && !r.applied && <Mark of={SECOND_945} tone="warning">Second 945</Mark>}
     </Cluster>) },
 ]
 

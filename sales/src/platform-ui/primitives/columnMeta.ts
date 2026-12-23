@@ -1,6 +1,7 @@
 import type { ColumnDef, RowData } from '@tanstack/react-table'
 import type { HelpId } from '../help'
 import type { CellRef } from './cellLink'
+import type { MarkDef } from './Mark'
 
 // What a column says about itself, declared with the column (2026-11-10), so every table that
 // shows it reads the same thing: LocalTable and QueryTable / ListPage.
@@ -28,6 +29,9 @@ declare module '@tanstack/react-table' {
     fields?: string[]
     /** Such a column's sort: the one field it sorts by (none: not sortable). */
     sortBy?: string
+    /** The marks its cells show that the list can find (Mark `of`): its search offers each as a choice, beside the
+     *  field's own values — e.g. Status: Over shipped, Short shipped. */
+    marks?: MarkDef[]
   }
 }
 

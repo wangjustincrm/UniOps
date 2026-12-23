@@ -1,11 +1,13 @@
 import * as RP from '@radix-ui/react-popover'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Select } from '../primitives/Select'
+import { Checkbox } from '../primitives/Checkbox'
 import { submitOnEnter } from '../primitives/submitOnEnter'
 import { Button } from '../primitives/shell'
 import { Hint } from '../primitives/Text'
 import type { FieldMeta } from '../resource/listMeta'
 import type { Filter } from '../resource/querySpec'
+import type { MarkDef } from '../primitives/Mark'
 import { opLabel, panelOps } from './listView'
 import { cleared, draftFrom, filterFrom, type Draft, type DraftOp } from './searchDraft'
 import { ValueInput } from './ValueInput'
@@ -31,11 +33,14 @@ export interface FieldSearchProps {
   suggest?: (field: string, query: string) => Promise<string[]>
   /** Where it opens and where focus goes back on close: a column header's control, a Search chip. */
   children: ReactNode
+  /** The column's marks (column meta `marks`): each a choice of its own, on or off at once, beside the field's search. */
+  marks?: { def: MarkDef; on: boolean }[]
+  onMark?: (def: MarkDef, on: boolean) => void
 }
 
 /** One field's search, at its column or its chip (#32 a / c): only that field's operator and values; Search applies it,
  *  Clear empties it (Search then removes it), All fields… opens the panel. Escape closes; focus goes back to where it opened. */
-export function FieldSearch({ field, choices, filtersOf, title, filters, open, onOpenChange, onApply, onAllFields, suggest, children }: FieldSearchProps) {
+export function FieldSearch({ field, choices, filtersOf, title, filters, open, onOpenChange, onApply, onAllFields, suggest, children, marks, onMark }: FieldSearchProps) {
   const [picked, setPicked] = useState<string | null>(null)  // with choices: the field being searched now
   const current = (choices && picked ? choices.find((c) => c.name === picked) : undefined) ?? field
   const name = title ?? field.label
@@ -70,6 +75,14 @@ export function FieldSearch({ field, choices, filtersOf, title, filters, open, o
             )}
             onAllFields={onAllFields && (() => { elsewhere.current = true; onAllFields() })}
             onApply={(next) => { onApply(next, current.name); onOpenChange(false) }} />}
+          {open && marks && marks.length > 0 && onMark && (
+            <fieldset data-column-marks className="flex flex-col gap-1 border-t border-neutral-100 pt-2">
+              <legend className="mb-1 text-xs font-medium uppercase tracking-wide text-neutral-600">Marks</legend>
+              {marks.map(({ def, on }) => (
+                <Checkbox key={def.label} checked={on} onCheckedChange={(c) => onMark(def, c)} label={def.label} />
+              ))}
+            </fieldset>
+          )}
         </RP.Content>
       </RP.Portal>
     </RP.Root>

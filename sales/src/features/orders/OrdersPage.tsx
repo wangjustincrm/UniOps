@@ -3,6 +3,7 @@ import {
 } from '@/platform-ui'
 import { OrderSheet } from './OrderDetailView'
 import { OrderStatusBadge, ShopifyCell, StatusDetail } from './cells/OrderStatusCells'
+import { SHOPIFY_MARKS, STATUS_MARKS } from './model/orderStatus'
 import { ReturnAfterShipment } from '@/features/invoices/ReturnAfterShipment'
 import { SubmitDraft } from './actions/DraftActions'
 import { CREATE } from './model/draftRules'
@@ -23,11 +24,11 @@ const orderColumns: ColumnDef<OrderRead, unknown>[] = [
   { accessorKey: 'partner_name', header: 'Partner', cell: ({ row }) => <PartnerCell name={row.original.partner_name} code={row.original.partner_code} /> },
   withHelp(col.text('source_order_number', 'Customer PO / ref.'), 'term:Customer PO / reference'),
   col.date('order_date', 'Ordered'),
-  { accessorKey: 'order_status', header: 'Status', meta: { card: 'badge' }, cell: ({ row }) => <OrderStatusBadge o={row.original} /> },
+  { accessorKey: 'order_status', header: 'Status', meta: { card: 'badge', marks: STATUS_MARKS }, cell: ({ row }) => <OrderStatusBadge o={row.original} /> },
   { accessorKey: 'payment_status', header: 'Payment', meta: { help: 'term:Payment' }, cell: ({ row }) => <PaymentBadge o={row.original} /> },
   { id: 'status_detail', header: 'Detail', cell: ({ row }) => <StatusDetail o={row.original} /> },
   { id: 'shopify', header: 'Shopify', cell: ({ row }) => <ShopifyCell o={row.original} />,
-    meta: { fields: ['shopify_financial_status', 'shopify_fulfillment_status', 'archived_in_shopify_at', 'source_cancelled_at'] } },
+    meta: { fields: ['shopify_financial_status', 'shopify_fulfillment_status', 'archived_in_shopify_at', 'source_cancelled_at'], marks: SHOPIFY_MARKS } },
   col.money('total_amount', 'Total', { currency: 'currency' }),
   { accessorKey: 'returned_ea', header: 'Returned EA', cell: ({ row }) => row.original.returned_ea
     ? <Text tone="warning" weight="medium">{row.original.returned_ea}</Text> : '' },

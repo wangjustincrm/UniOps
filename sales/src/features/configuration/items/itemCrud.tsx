@@ -1,4 +1,4 @@
-import { Badge, type ColumnDef, type CrudPageProps, columnsOf } from '@/platform-ui'
+import { Mark, type ColumnDef, type CrudPageProps, columnsOf } from '@/platform-ui'
 import { itemsClient, unitsText, type ItemCreate, type ItemRead, type ItemUpdate } from './itemsApi'
 import { itemCreateSchema, itemEmptyValues, itemFields, itemToFormValues, itemUpdateSchema } from './itemSchema'
 
@@ -11,7 +11,7 @@ const columns: ColumnDef<ItemRead, unknown>[] = [
   colItemRead.text('gtin', 'GTIN'),
   { id: 'units', header: 'Units', cell: ({ row }) => unitsText(row.original.units) },
   { accessorKey: 'active', header: 'Status', meta: { card: 'badge' },
-    cell: ({ row }) => <Badge variant={row.original.active ? 'success' : 'neutral'}>{row.original.active ? 'Active' : 'Inactive'}</Badge> },
+    cell: ({ row }) => <Mark of="column" tone={row.original.active ? 'success' : 'neutral'}>{row.original.active ? 'Active' : 'Inactive'}</Mark> },
 ]
 
 const errorMessages: Record<string, string> = {

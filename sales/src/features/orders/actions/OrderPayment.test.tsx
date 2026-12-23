@@ -63,7 +63,8 @@ describe('Payment: Mark settled as a record action (user 2026-11-23)', () => {
     const auto = order({ payment_status: 'Settled', settled_on: null, auto_settlement_id: 12, auto_settlement_label: 'PayPal settlement 4X1', auto_settled_on: '2026-11-20' })
     renderAs(['sales.read', 'sales.settle'], <>
       <PaymentBadge o={auto} /><RecordActionButtons record={auto} actions={ORDER_ACTIONS} host={{ run: vi.fn(), name: () => '' }} /></>)
-    expect(screen.getByText('Settled (auto)')).toBeInTheDocument()
+    expect(screen.getByText('Settled')).toBeInTheDocument()
+    expect(screen.getByText('auto')).toHaveAttribute('data-mark', 'shown-only')  // a note, not a Payment the search finds
     expect(screen.queryByRole('button', { name: /settled/i })).toBeNull()
     expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull()
   })
