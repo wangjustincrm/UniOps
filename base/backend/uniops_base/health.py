@@ -340,6 +340,19 @@ class Health:
         else:
             self.add("record_files", "Record files", PASSED, "uploaded files are scanned")
 
+    async def unheld(self) -> None:
+        """Permissions no active person holds (identity's, permission-keys.md §4): a release added them and nobody has
+        given them yet. The count only; the Roles screen names them, for whoever manages roles."""
+        if not any(m.name == "identity" for m in self.app.modules):
+            self.add("identity.unheld", "Permissions nobody holds", NOT_APPLICABLE, "This app has no identity module")
+            return
+        from uniops_base.identity.upgrade import unheld_keys
+        n = len(await unheld_keys(self.s, self.app.permissions, self.app.feature_on))
+        self.add("identity.unheld", "Permissions nobody holds", WARNING if n else PASSED,
+                 f"{n} permission{'s' if n != 1 else ''} no role or person holds yet: a release added "
+                 f"{'them' if n != 1 else 'it'}. The Roles screen names {'them' if n != 1 else 'it'}."
+                 if n else "Every permission has a holder", count=n)
+
     def facts(self) -> tuple[list[FactRead], list[FactRead], list[str]]:
         features = [FactRead(name=f["name"], value=_on(bool(f["effective"]))) for f in self.app.features.state()]
         log = SecurityLog._current if SecurityLog._current is not None and SecurityLog._current.app is self.app else None
@@ -366,6 +379,7 @@ class Health:
         await self.connections(now)
         await self.files(now)
         self.scanning()
+        await self.unheld()
         features, switches, names = self.facts()
         counted = [c.result for c in self.checks if c.result != NOT_APPLICABLE]
         return HealthRead(result=max(counted, key=_RANK.__getitem__, default=PASSED), checked_at=now,

@@ -1,3 +1,4 @@
+import { useGoTo } from './openRecord'
 import { useLookup } from './useRecord'
 import { QueryState } from './QueryState'
 import { Section } from './Section'
@@ -104,7 +105,11 @@ const TASKS: ColumnDef<HealthTask, unknown>[] = [
   { id: 'error', header: 'Error', cell: ({ row }) => row.original.error_type ?? '—' },
 ]
 
-function Checks({ checks }: { checks: HealthCheck[] }) {
+/** Where a check's finding is dealt with, as the app routes it: `{ 'identity.unheld': { to: '/roles', label: 'Open Roles' } }`. */
+export type HealthCheckLinks = Record<string, { to: string; label: string }>
+
+function Checks({ checks, links = {} }: { checks: HealthCheck[]; links?: HealthCheckLinks }) {
+  const goTo = useGoTo()
   return (
     <ul aria-label="Checks" className="flex flex-col divide-y divide-neutral-100">
       {checks.map((c) => (
@@ -113,6 +118,9 @@ function Checks({ checks }: { checks: HealthCheck[] }) {
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-medium text-neutral-800">{c.label}</span>
             <span className="block text-sm text-neutral-600 wrap-anywhere">{c.detail}</span>
+            {links[c.key] && c.result !== 'PASSED' && c.result !== 'NOT_APPLICABLE' && (
+              <Button size="sm" variant="ghost" className="mt-1" onClick={() => goTo(links[c.key].to)}>{links[c.key].label}</Button>
+            )}
           </span>
         </li>
       ))}
@@ -132,7 +140,7 @@ const facts = (list: HealthFact[]): [string, string][] => list.map((f) => [f.nam
  *  the background tasks; what the
  *  server runs with (on / off, the names of the secrets set: never a value); each logger's level now. A check that
  *  does not apply to this app (no outbox, no scheduled jobs) says so and never counts. Read-only. */
-export function HealthPage({ client }: { client: HealthClient }) {
+export function HealthPage({ client, checkLinks }: { client: HealthClient; checkLinks?: HealthCheckLinks }) {
   const q = useLookup(['system', 'health'], client.read)
   return (
     <div className="flex flex-col gap-4">
@@ -143,7 +151,7 @@ export function HealthPage({ client }: { client: HealthClient }) {
             <Callout tone={SUMMARY[h.result].tone} title={SUMMARY[h.result].title} label="Result">
               <Text size="sm">Checked {formatDateTime(h.checked_at)} — {counts(h.checks)}.</Text>
             </Callout>
-            <Section title="Checks"><Checks checks={h.checks} /></Section>
+            <Section title="Checks"><Checks checks={h.checks} links={checkLinks} /></Section>
             {h.last_runs !== undefined && (
               <Section title="Last runs">
                 <Text size="sm" tone="muted">The five latest runs of the scheduled jobs. A failure shows in words, never what a server answered.</Text>

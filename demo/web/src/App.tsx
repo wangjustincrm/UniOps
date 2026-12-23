@@ -123,7 +123,7 @@ const PAGES: ShellPage[] = [
   { path: '/runs', label: 'Runs', icon: 'History', permission: 'runs.read', element: <ViewsProvider client={views}><RunsPage client={files} /></ViewsProvider>, section: 'Administration' },
   { path: '/run-log', label: 'Run log', icon: 'FileText', permission: 'runs.read', element: <ViewsProvider client={views}><RunLogPage client={files} /></ViewsProvider>, section: 'Administration' },
   // Health (phase 2 gap 11): system.health.read, the administrator's (the seed); not the Auditor's. Read-only.
-  { path: '/health', label: 'Health', icon: 'HeartPulse', permission: 'system.health.read', element: <HealthPage client={health} />, section: 'Administration' },
+  { path: '/health', label: 'Health', icon: 'HeartPulse', permission: 'system.health.read', element: <HealthPage client={health} checkLinks={{ 'identity.unheld': { to: '/roles', label: 'Open Roles' } }} />, section: 'Administration' },
   // Every base-ui component live (in-memory data only): for those who build the system, so shown to administrators
   // only (UX round 4 L3); the key is the one the Roles screen needs.
   { path: '/gallery', label: 'Components', icon: 'LayoutGrid', permission: 'identity.roles.read', element: <Gallery />, section: 'Base UI' },

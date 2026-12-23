@@ -264,3 +264,23 @@ async def test_scheduled_jobs(tables_app, rows, result, words):
     c = check(body, "jobs")
     assert c["result"] == result and c["detail"].startswith(words), c
     assert body["result"] == result
+
+
+async def test_a_permission_nobody_holds_is_a_warning_with_its_count(app):
+    from sqlalchemy import update
+    from uniops_base.identity.models import RolePermission
+    from uniops_base.clock import utc_now
+    body = (await read(app)).json()
+    assert check(body, "identity.unheld") == {"key": "identity.unheld", "label": "Permissions nobody holds",
+                                              "result": "PASSED", "detail": "Every permission has a holder",
+                                              "count": 0}  # admit: the seed gave every key
+    async with app.uow_factory(dr.SYSTEM_ACTOR) as uow:  # as after a release: only the admin role had led.write
+        s = uow.session
+        await s.execute(update(RolePermission).where(RolePermission.permission_key == "led.write").values(
+            revoked_at=utc_now()))
+        await uow.commit()
+    body = (await read(app)).json()
+    assert check(body, "identity.unheld") == {
+        "key": "identity.unheld", "label": "Permissions nobody holds", "result": "WARNING", "count": 1,
+        "detail": "1 permission no role or person holds yet: a release added it. The Roles screen names it."}
+    assert body["result"] == "WARNING"

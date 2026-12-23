@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
 import { HealthPage, createHealthClient, type HealthClient, type HealthRead } from './index'
+import { OpenRecordNavigate } from './patterns/openRecordContext'
 
 // Health (phase 2 gap 11): the checks with their results in words, not-applicable ones said and not counted, the
 // background tasks with the error's type only, the switches as on/off and the secrets' names only, the log levels.
@@ -68,5 +69,24 @@ describe('HealthPage', () => {
     const http = { get: vi.fn(async () => READ) }
     await createHealthClient(http as never).read()
     expect(http.get).toHaveBeenCalledWith('/system/health')
+  })
+  it('a check that needs a look links where it is dealt with; a passing one, or one without a link, has no button', async () => {
+    const go = vi.fn()
+    const read: HealthRead = { ...READ, checks: [
+      { key: 'identity.unheld', label: 'Permissions nobody holds', result: 'WARNING', detail: '2 permissions no role or person holds yet: a release added them. The Roles screen names them.', count: 2 },
+      { key: 'files', label: 'Files', result: 'PASSED', detail: 'none stuck', count: 0 },
+      { key: 'data_scope', label: 'Data scope', result: 'WARNING', detail: '2 statements', count: 2 }] }
+    const client = { read: vi.fn(async () => read) } as HealthClient
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <OpenRecordNavigate.Provider value={go}>
+        <HealthPage client={client} checkLinks={{ 'identity.unheld': { to: '/roles', label: 'Open Roles' }, files: { to: '/files', label: 'Open Files' } }} />
+      </OpenRecordNavigate.Provider>
+    </QueryClientProvider>)
+    const checks = await screen.findByRole('list', { name: 'Checks' })
+    const [unheld, files, scope] = within(checks).getAllByRole('listitem')
+    fireEvent.click(within(unheld).getByRole('button', { name: 'Open Roles' }))                  // admit
+    expect(go).toHaveBeenCalledWith('/roles')
+    expect(within(files).queryByRole('button')).toBeNull()                                       // deny: it passed
+    expect(within(scope).queryByRole('button')).toBeNull()                                       // no link given
   })
 })
