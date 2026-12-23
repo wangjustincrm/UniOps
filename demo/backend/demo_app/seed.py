@@ -81,7 +81,7 @@ ADMIN_KEYS = ("identity.users.read", "identity.users.manage", "identity.users.ro
               "identity.org_units.read", "identity.org_units.manage", "identity.org_units.members", "identity.data_rules.read", "identity.data_rules.manage",
               "contacts.read", "contacts.manage", "contacts.status", "contacts.archive", "audit.read", "identity.users.unlock", "identity.users.password_link",
               "identity.provider.read", "identity.provider.rotate", "system.health.read",
-              "tasks.read", "tasks.manage")
+              "tasks.read", "tasks.manage", "connections.read", "connections.run", "connections.manage")
 # Q9: the administrator does NOT hold Login-as; the Impersonator role carries it alone. Nobody can grant that role in
 # the screens (R2: granting a role needs every key of it, and no one else holds identity.users.impersonate), so the
 # seed gives it to Ivy, an administrator who may also log in as others.
@@ -96,6 +96,9 @@ ROLES = {  # key: (label, keys, system, default: given to every new user)
     "regional_viewer": ("Regional viewer", ("contacts.read",), False, False),
     # Tasks (docs/design/tasks.md §7): who gives a contact without an owner its owner (contacts/tasks.py)
     "contacts_manager": ("Contacts manager", ("contacts.read", "contacts.manage"), False, False),
+    # Connections (docs/design/connections.md §8): sees, tests, runs and changes them; a refused login's task is theirs
+    "connections_manager": ("Connections manager", ("connections.read", "connections.run", "connections.manage"),
+                            False, False),
     # P1.4: a lesser administrator who sees Phone hidden (probes 13–15): sets field levels, grants roles, logs in as
     # others — never past what she sees herself
     # The audit log (Q2): the administrator sees the changes of what they can read; every change and the request log
@@ -122,6 +125,7 @@ PEOPLE = {  # login: (name, roles)
     "rita": ("Rita Regional", ("regional_viewer",)),  # in East: the companies of East's region (Quebec)
     "fay": ("Fay Fields", ("field_delegate",)),  # P1.4: sees Phone hidden; sets levels, grants, logs in as others
     "cam": ("Cam Contacts", ("contacts_manager",)),  # tasks: the Contacts manager, whose My tasks lists the nobody's
+    "dan": ("Dan Connections", ("connections_manager",)),  # connections: the Connections manager
 }
 UNITS = [  # (code, name, parent, roles, members): North carries the contacts reader; Tom is in Toronto, below it;
     # Ray is in East (which gives no role: his contacts reader is his own)
@@ -440,6 +444,46 @@ async def seed_tasks(app) -> int:
         await uow.commit()
     return opened
 
+# Connections (docs/design/connections.md §8): all three on the in-memory fake (demo_app/connections.py). The partner's
+# Test passes; the carrier's secret is never set on the server; the old partner's pinned key is not the fake's.
+OTHER_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeOldPartnerKeyThatTheFakeNeverShows00000000"
+CONNECTIONS = [
+    dict(name="Partner SFTP (fake)", secret_name="DEMO_SECRET_CONN_PARTNER", host_key="FAKE", schedule_minutes=5,
+         schedule_paused=False),
+    dict(name="Carrier SFTP (fake, no secret)", secret_name="DEMO_SECRET_CONN_CARRIER", host_key="FAKE",
+         schedule_minutes=15, schedule_paused=True, inbound_folder="/out/carrier"),
+    dict(name="Old partner (key changed)", secret_name="DEMO_SECRET_CONN_PARTNER", host_key=OTHER_KEY,
+         schedule_minutes=60, schedule_paused=True, active_from=time(6), active_to=time(22),
+         active_days="Mon,Tue,Wed,Thu,Fri"),
+]
+
+
+async def seed_connections(app) -> int:
+    """The three connections, each once by name (one changed or removed on the screens is left as it is), and
+    automatic runs turned on once (a switch turned off on the screens stays off). Returns how many were added."""
+    from uniops_base.connections import PAUSED_KEY
+    from demo_app.connections import FAKE_HOST, GATEWAY, READ_FOLDER, Connection, DemoSetting
+    fake_key = (await GATEWAY.host_key(None)).line
+    GATEWAY.calls.clear()
+    added = 0
+    async with app.uow_factory(SYSTEM_ACTOR, reason="seed") as uow:
+        s = uow.session
+        have = set((await s.execute(select(Connection.name))).scalars())
+        for c in CONNECTIONS:
+            if c["name"] in have:
+                continue
+            values = {"kind": "SFTP", "host": FAKE_HOST, "username": "demo", "inbound_folder": READ_FOLDER,
+                      "processed_folder": None, **c}
+            values["host_key"] = fake_key if values["host_key"] == "FAKE" else values["host_key"]
+            s.add(Connection(**values))
+            added += 1
+        if not await s.scalar(select(func.count()).select_from(DemoSetting).where(DemoSetting.key == PAUSED_KEY)):
+            uow.set_reason("automatic runs on: the demo shows its runs")
+            s.add(DemoSetting(key=PAUSED_KEY, value=False))
+        await uow.commit()
+    return added
+
+
 async def seed(url: str, issuer: str | None = None, passwords: dict[str, str] | None = None) -> int:
     """Tables, the roles and people, then the contacts through the base's unit of work (audited, as SYSTEM): the
     contacts only into an empty table. With the provider's issuer, the people are bound to it (and given
@@ -465,6 +509,7 @@ async def seed(url: str, issuer: str | None = None, passwords: dict[str, str] | 
         await seed_field_access(app)
         await seed_workflow(app)
         await seed_tasks(app)
+        await seed_connections(app)
         if issuer:
             await seed_sign_in(app, issuer, passwords)
         return added

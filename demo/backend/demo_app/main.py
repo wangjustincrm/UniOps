@@ -39,6 +39,7 @@ from uniops_base.rollup import rollup_router
 from uniops_base.table_settings import table_settings_router
 from uniops_base.views import views_router
 
+from demo_app.connections import MODULE as CONNECTIONS
 from demo_app.contacts import MODULE as CONTACTS
 from demo_app.db import AuditRecord, DemoAuditLog, DemoAuditLogAction, DemoSecurityLog
 from demo_app.dev_identity import DevSignIn, demo_client_ip
@@ -63,10 +64,13 @@ MODULES = [with_provider(replace(identity.MODULE, zones=("intranet",))), CONTACT
            # tasks (phase 2 gap 4, demo_app/tasks.py): My tasks for everyone, All tasks for tasks.read; what opens
            # them is the contacts module's (a contact without an owner)
            TASKS,
+           # connections (phase 2 gaps 5–6, demo_app/connections.py): SFTP on the in-memory fake only
+           CONNECTIONS,
            # the gallery's samples (demo_app/samples.py): a PDF built from made-up data, no table read
            ModuleDef(name="samples", app_routers=(samples.router,)),
-           # Health (phase 2 gap 11): no outbox, no scheduled jobs here (no tables for them): those checks say so.
-           # From the intranet only, as identity's screens: it names the secret variables, call sites and tasks.
+           # Health (phase 2 gap 11): no outbox, no scheduled jobs counted here: those checks say so (the connections'
+           # runs join Health with gap 7's run log). From the intranet only, as identity's screens: it names the
+           # secret variables, call sites and tasks.
            health_module(zones=("intranet",)),
            # the demo's own migration chain (base and provider: identity.MODULE and with_provider): checked at start-up
            ModuleDef(name="demo_tables", chains=(DEMO_CHAIN,))]

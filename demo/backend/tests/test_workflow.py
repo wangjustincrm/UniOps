@@ -275,8 +275,9 @@ async def test_a_demo_at_demo01_with_rows_goes_up_keeps_every_row_and_shows_the_
     db = psycopg(URL)
     try:
         with db.begin() as c:  # back to demo01 as it was before the slice: no status, no key, no criteria, no history,
-            # and no task (demo03_tasks, later still)
+            # and no task (demo03_tasks, later still), no connection (demo04_connections, later again)
             c.execute(sa.text("DELETE FROM demo_tasks"))
+            c.execute(sa.text("DELETE FROM demo_connections; DELETE FROM demo_job_runs; DELETE FROM demo_settings"))
             c.execute(sa.text("DELETE FROM identity_data_rules WHERE action LIKE 'move:%'"))
             c.execute(sa.text("DELETE FROM identity_role_permissions WHERE permission_key IN ('contacts.status', 'contacts.archive')"))
             c.execute(sa.text("UPDATE contacts SET status = 'active', updated_at = NULL, version = 1"))
@@ -298,8 +299,9 @@ async def test_a_demo_at_demo01_with_rows_goes_up_keeps_every_row_and_shows_the_
             col = next(x for x in sa.inspect(c).get_columns("contacts") if x["name"] == "status")
             assert col["nullable"] is False and col["default"] is None
         assert await counts(demo) == {"lead": LEADS, "active": 121 - LEADS - ARCHIVED, "archived": ARCHIVED}
-        with db.begin() as c:  # the tasks the seed opened: demo03_tasks would refuse first
+        with db.begin() as c:  # what the seed made again: demo04 and demo03 would refuse first
             c.execute(sa.text("DELETE FROM demo_tasks"))
+            c.execute(sa.text("DELETE FROM demo_connections; DELETE FROM demo_job_runs; DELETE FROM demo_settings"))
         with pytest.raises(Exception, match=f"nothing was changed: {LEADS + ARCHIVED} contacts are not Active"):
             runner.downgrade(URL, DEMO, "demo01_tables")                                       # deny
         assert (await counts(demo))["lead"] == LEADS

@@ -247,10 +247,15 @@ up() {
     who=(-e DEMO_DEV_IDENTITY=1)
   fi
   bash "$BASE/scripts/cjk_font.sh" >/dev/null   # the PDF's CJK font (fetched once into the base's .fonts/)
+  # connections (demo_app/connections.py): the in-memory fake's own host is the only one reached; the partner's
+  # secret is a throwaway value made once (by name: never in argv); the carrier's is never set
+  [ -f "$STATE/conn.secret" ] || od -An -N12 -tx1 /dev/urandom | tr -d ' \n' > "$STATE/conn.secret"
+  export DEMO_SECRET_CONN_PARTNER; DEMO_SECRET_CONN_PARTNER="$(cat "$STATE/conn.secret")"
   docker run -d --name "$API" --network "$NET" --user "$(id -u):$(id -g)" -p "127.0.0.1:$API_PORT:8000" \
     -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PIP_NO_CACHE_DIR=1 -e DEMO_DATABASE_URL "${who[@]}" \
     -e PDF_CJK_FONT=/base/.fonts/wqy-zenhei.ttc \
     -e NETWORK_ZONES -e TRUSTED_PROXIES -e IDENTITY_IMPERSONATION=1 \
+    -e DEMO_SFTP_ALLOWED_HOSTS=fake.sftp.invalid -e DEMO_SECRET_CONN_PARTNER \
     -e PYTHONPATH=/base:/work -v "$BASE:/base:ro" -v "$HERE/backend:/work" -w /work \
     python:3.12-slim bash scripts/in_container.sh --serve >/dev/null
   echo "[dev.sh] waiting for the api (the first start builds its venv)"

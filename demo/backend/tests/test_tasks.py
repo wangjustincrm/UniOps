@@ -153,6 +153,8 @@ async def test_the_migration_s_downgrade_refuses_while_a_task_is_there(http, dem
     url = os.environ["DEMO_DATABASE_URL"]
     db = sa.create_engine(runner.sync_url(url))
     try:
+        with db.begin() as c:  # demo04_connections (later) would refuse first: its seeded rows go
+            c.execute(sa.text("DELETE FROM demo_connections; DELETE FROM demo_job_runs; DELETE FROM demo_settings"))
         with pytest.raises(Exception, match="nothing was changed: rows in demo_tasks"):  # deny: tasks there
             runner.downgrade(url, DEMO, "demo02_contact_status")
         with db.begin() as c:
@@ -162,7 +164,7 @@ async def test_the_migration_s_downgrade_refuses_while_a_task_is_there(http, dem
             assert c.execute(sa.text("SELECT to_regclass('demo_tasks')")).scalar() is None
         runner.migrate(url, (DEMO,))
         with db.connect() as c:
-            assert c.execute(sa.text("SELECT version_num FROM alembic_version_demo")).scalar() == "demo03_tasks"
+            assert c.execute(sa.text("SELECT version_num FROM alembic_version_demo")).scalar() == runner.head(DEMO)
     finally:
         db.dispose()
 

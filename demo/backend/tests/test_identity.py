@@ -86,8 +86,9 @@ async def test_the_seed_run_again_takes_nothing_back(http, demo):
                               .where(UserRole.user_ref == ray, UserRole.revoked_at.is_(None)))
         assert live == 0  # a dev stack seeds on every start: the revoke stays
         assert await s.scalar(sa.select(sa.func.count()).select_from(RolePermission)
-                              .where(RolePermission.revoked_at.is_(None))) == 53  # admin 25 (Unlock, password link, provider read/rotate, Health, tasks read/manage), reader 1, impersonator 2,
-        # editor 4, Ontario desk 2, Team lead 1, Regional viewer 1, Auditor 5, Field delegate 10, Contacts manager 2
+                              .where(RolePermission.revoked_at.is_(None))) == 59  # admin 28 (Unlock, password link, provider read/rotate, Health, tasks read/manage, connections read/run/manage), reader 1, impersonator 2,
+        # editor 4, Ontario desk 2, Team lead 1, Regional viewer 1, Auditor 5, Field delegate 10, Contacts manager 2,
+        # Connections manager 3
     assert (await http.get("/contacts", headers=as_("ray"))).status_code == 403
 
 
@@ -190,7 +191,7 @@ async def test_the_dev_header_lists_the_active_people_with_no_sign_in_and_drops_
     r = await http.get("/dev/people")  # admit: no header, no session
     assert r.status_code == 200
     people = {p["login"]: p["name"] for p in r.json()}
-    assert people["ava"] == "Ava Admin" and people["nia"] == "Nia Nobody" and len(people) == 12  # Cam: tasks
+    assert people["ava"] == "Ava Admin" and people["nia"] == "Nia Nobody" and len(people) == 13  # Cam: tasks; Dan: connections
     nia = await _id(demo, User, User.login, "nia")
     assert (await http.post(f"/identity/users/{nia}/deactivate", headers=as_("ava"))).status_code == 200
     assert "nia" not in {p["login"] for p in (await http.get("/dev/people")).json()}  # deny: no longer offered
