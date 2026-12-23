@@ -19,7 +19,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from pydantic import ConfigDict
-from sqlalchemy import String, select
+from sqlalchemy import String, func, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from uniops_base import documents, identity, security
@@ -254,7 +254,7 @@ def url(app, case: str = NAME, path: str = "/cases") -> str:
 
 
 async def printed(http, app, login: str, case: str = NAME, path: str = "/cases"):
-    return await http.get(url(app, case, path), headers=who(login))
+    return await http.post(url(app, case, path), headers=who(login))
 
 
 def everything(doc: Document) -> str:
@@ -297,7 +297,7 @@ async def test_a_record_outside_the_read_rule_is_404_nothing_drawn_and_no_histor
     assert r.status_code == 200, r.text
     r = await printed(http, app, "ray", "Other case")
     assert r.status_code == 404 and code(r) == "entity.not_found" and fake.documents == []
-    assert (await http.get(f"{P}/cases/999999/print.pdf", headers=who("ray"))).status_code == 404
+    assert (await http.post(f"{P}/cases/999999/print.pdf", headers=who("ray"))).status_code == 404
     assert (await printed(http, app, "ray", NAME)).status_code == 200            # the one they may see
     assert (await printed(http, app, "wes", "Other case")).status_code == 200    # another role: no rule
     async with app.session_factory() as s:
@@ -587,3 +587,59 @@ def test_reportlab_is_imported_only_by_the_layout_and_its_adapter():
             if any(n.split(".")[0] == "reportlab" or n == "uniops_base.pdf" for n in names):
                 found.add(f.relative_to(root).as_posix())
     assert found == allowed, found
+
+
+# ── a print writes: never from another site (§12.6) ─────────────────────────
+@pytest_asyncio.fixture
+async def session_stack(identity_tables, clean, al_tables, fake):  # noqa: F811
+    from uniops_base.clock import FixedClock, use_clock
+    from uniops_base.identity.oidc import OidcClient, OidcSettings
+    from uniops_base.identity.sign_in import OidcSignIn, SessionConfig
+    from tests.fake_idp import CLIENT_ID, CLIENT_SECRET, ISSUER, FakeIdp
+    from tests.test_sign_in import BASE, NETWORK, T0, Stack, link
+    use_clock(clock := FixedClock(T0))
+    idp = FakeIdp(clock, redirect_uri=f"{BASE}/auth/callback")
+    oidc = OidcClient(OidcSettings(issuer=ISSUER, client_id=CLIENT_ID, client_secret=CLIENT_SECRET,
+                                   redirect_uri=f"{BASE}/auth/callback"), transport=idp.transport())
+    si = OidcSignIn(oidc, base_url=BASE, config=SessionConfig())
+    app = BaseApp(name="prs", database_url=dr.ASYNC_URL, audit_model=AlChange, actor=si.current_actor,
+                  grants=identity.grants, network=NETWORK, environ={},
+                  modules=[identity.MODULE, ModuleDef(name="pr", permissions=Keys(), services=(CaseService,)),
+                           audit_log_module(log_model=AlLog, action_model=AlAction, change_model=AlChange)])
+    si.bind(app)
+    app.ids = await seed(app)
+    await link(app, "ray")
+    use_store(SqlAuditingStore(app.session_factory, AlLog, AlAction))
+    try:
+        yield Stack(idp, si, app, clock)
+    finally:
+        use_clock(None)
+        use_store(NullAuditingStore())
+        await app.engine.dispose()
+
+
+async def test_a_print_needs_the_session_csrf_token_so_another_site_cannot_plant_a_printed_line(session_stack, fake):
+    from uniops_base.identity.sign_in import CSRF_COOKIE
+    from tests.test_sign_in import BASE, sign_in, unsafe
+    st = session_stack
+    target = f"{P}/cases/{st.app.ids[NAME]}/print.pdf"
+
+    async def lines_and_actions() -> tuple[int, int]:
+        async with st.app.session_factory() as s:
+            lines = await s.scalar(select(func.count()).select_from(AlChange).where(AlChange.action == "print"))
+            acts = await s.scalar(select(func.count()).select_from(AlAction)
+                                  .where(AlAction.method_name == "record_printed"))
+        return lines, acts
+    async with st.browser() as http:
+        await sign_in(st, http, "ray")
+        r = await http.get(target)                                                 # a link, a top-level navigation
+        assert r.status_code == 405
+        for headers in ({}, {"Origin": BASE}, {"X-CSRF-Token": http.cookies.get(CSRF_COOKIE)},
+                        unsafe(http, Origin="https://evil.test"), unsafe(http, **{"X-CSRF-Token": "forged"})):
+            r = await http.post(target, headers=headers)                          # a form posted from another site
+            assert r.status_code == 403 and code(r) == "auth.csrf", headers
+        assert fake.documents == [] and await lines_and_actions() == (0, 0)       # nothing drawn, nothing written
+        r = await http.post(target, headers=unsafe(http))                          # admit: the page's own fetch
+        assert r.status_code == 200 and r.content == fake.data
+    assert await lines_and_actions() == (1, 1)
+

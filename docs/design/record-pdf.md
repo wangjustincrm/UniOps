@@ -131,7 +131,7 @@ Resource(path="/contacts", ..., print=RecordPrint(
 - `/meta` `capabilities.print = {path, allowed}`; `allowed` is false when the person lacks `permission`. The record's
   `/allowed` answer carries it per record (data rules), as `files` does.
 
-### 5.2 Route `GET {path}/{id}/print.pdf`, in this order
+### 5.2 Route `POST {path}/{id}/print.pdf` (§12.6; first designed as a GET), in this order
 
 1. **Read the record as the person**: `service.detail(id)` (or `get`) with its data rules. Not visible: **404**, no
    bytes, no audit row (the security log keeps the refusal as for any read).
@@ -293,8 +293,8 @@ Each slice is committed locally after green tests and sent for review. No push.
    fields.
 5. **No values in the audit row or the History line.** The request's audit row: action `record_printed`, `extra.
    record_print = {record_type, id, document, pages, bytes, renderer}`. The History line: a trail row, action `print`,
-   `after = {"document": <title>}`, the person's name, no before, no reason. The print endpoint commits that line itself
-   (`own_commit`; a GET commits nothing otherwise).
+   `after = {"document": <title>}`, the person's name, no before, no reason. It is committed as any write
+   (the print is a POST, §12.6).
 
 Built differently from §1–§11 (said here so the review sees them):
 
@@ -308,3 +308,11 @@ Built differently from §1–§11 (said here so the review sees them):
   reportlab itself.
 - Security log: `record_print_refused` for the limits only (too large, busy); a 403 is already `permission_denied`.
 
+
+6. **A print is a POST** (review of slice 1). It writes (its audit row, its History line), and the session cookie is
+   SameSite=Lax: as a GET, a link on another site could make a signed-in person "print" a record by a top-level
+   navigation, planting a false "Printed by" line. `POST {path}/{id}/print.pdf` falls under the session's CSRF check
+   (Origin and `X-CSRF-Token`), as every write does, and is committed as any write. The web fetches the bytes from
+   JavaScript (the blob preview) with the token. Tested with a real session: a GET is 405; a POST without the token,
+   with a forged one or from another origin is 403 `auth.csrf`, nothing drawn, no History line, no audit action; with
+   the page's token, 200.

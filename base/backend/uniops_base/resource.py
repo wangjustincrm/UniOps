@@ -64,7 +64,7 @@ class Resource:
     timeline: Any = INHERIT                  # its detail carries a `timeline` (its Activity): what it is read from
     attachments: Any = INHERIT               # a person's files on a record: its kind (entity_type, change, max_bytes, extensions)
     files: tuple[RecordFile, ...] = INHERIT  # what a record, or the list, gives as a file
-    # "Print / PDF" (documents/printing.py RecordPrint): GET /{id}/print.pdf, the record as this person may see it
+    # "Print / PDF" (documents/printing.py RecordPrint): POST /{id}/print.pdf, the record as this person may see it
     print: Any = INHERIT
     actions: Any = INHERIT                   # an ActionRegistry, or a function that gives it (import order)
     # A Workflow (workflow.py), or a function that gives it: its transitions join the record actions, /meta says it,

@@ -177,16 +177,16 @@ def _file_route(r: APIRouter, service_cls: type[ReadOnlyService], f: RecordFile,
 
 
 def _print_route(r: APIRouter, service_cls: type[ReadOnlyService], UoW: Any) -> None:
-    """"Print / PDF" (documents/printing.py, docs/design/record-pdf.md): always an attachment with the download headers
-    (the page shows it from a blob), always in the audit log; its History line is kept by this read's own commit."""
+    """"Print / PDF" (documents/printing.py, docs/design/record-pdf.md §12.6): always an attachment with the download
+    headers (the page shows it from a blob), always in the audit log. A POST: it writes the record's History line, so a
+    signed-in browser sends it only with the session's CSRF token (a link or a top-level navigation from another site
+    cannot plant "Printed by" lines); committed as any write, once, after the endpoint."""
     from uniops_base.documents.printing import PRINT_PATH
 
-    @r.get(f"/{{id}}/{PRINT_PATH}")
-    @own_commit("a print writes its line in the record's History")
+    @r.post(f"/{{id}}/{PRINT_PATH}")
     @audited  # who printed which record, when: always kept (never a value)
     async def print_record(u: UoW, id: int) -> Response:
         name, data, media_type = await service_cls(u).print_record(id)
-        await u.commit()
         return FileResult(data, name, media_type=media_type, inline=False)
 
 

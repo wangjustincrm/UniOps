@@ -4,7 +4,8 @@
         resource = Resource(path="/contacts", print=RecordPrint(name=("name",)))
         async def print_document(self, view: PrintView) -> Document: ...
 
-`GET {path}/{id}/print.pdf` (crud_router), in this order:
+`POST {path}/{id}/print.pdf` (crud_router; a POST: it writes a History line, so it needs the session CSRF token), in
+this order:
 
 1. the record read as this person (`service.get`: its read key, its data rules; not visible: 404, nothing printed);
 2. the declaration's stricter key, if any (403);
