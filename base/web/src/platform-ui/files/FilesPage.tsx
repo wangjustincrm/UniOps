@@ -11,7 +11,6 @@ import { columnsOf } from '../primitives/columns'
 import type { ColumnDef } from '../primitives/DataTable'
 import { DetailList, type DetailItem } from '../primitives/DetailList'
 import { formatDateTime } from '../primitives/format'
-import { Badge } from '../primitives/shell'
 import { StatusBadge } from '../primitives/StatusBadge'
 import { Text } from '../primitives/Text'
 import type { Filter } from '../resource/querySpec'
@@ -20,6 +19,8 @@ import {
   FILES_CONTENT_READ, FILES_RETRY, RUN_RECORD_TYPE, RUNS_READ, type FileRecord, type FilesClient, type FileStatus, type JobRun, type RunLogLevel,
   type RunLogLine,
 } from './client'
+import { Mark } from '../primitives/Mark'
+import { mark } from '../primitives/markDef'
 
 /** A file's status in words: a received file's, then a sent file's. */
 export const FILE_STATUS: Record<FileStatus, { label: string; variant: 'info' | 'success' | 'warning' | 'danger' | 'neutral' }> = {
@@ -85,10 +86,12 @@ export const filesHealthLinks = (page = '/files', resource = 'files'): HealthChe
 ]
 
 const f = columnsOf<FileRecord>()
+const RECEIVED = mark('Received', { field: 'direction', op: 'eq', value: 'IN' })
+const SENT = mark('Sent', { field: 'direction', op: 'eq', value: 'OUT' })
 const fileColumns: ColumnDef<FileRecord, unknown>[] = [
-  { accessorKey: 'remote_name', header: 'File', cell: ({ row: { original: r } }) => (
+  { accessorKey: 'remote_name', header: 'File', meta: { marks: [RECEIVED, SENT] }, cell: ({ row: { original: r } }) => (
     <span className="inline-flex flex-wrap items-center gap-1">
-      <Badge variant="neutral">{r.direction === 'IN' ? 'Received' : 'Sent'}</Badge>
+      <Mark of={r.direction === 'IN' ? RECEIVED : SENT}>{r.direction === 'IN' ? 'Received' : 'Sent'}</Mark>
       <Text wrap="words">{r.remote_name ?? `File #${r.id}`}</Text>
     </span>) },
   { accessorKey: 'kind', header: 'Kind', cell: ({ row }) => (row.original.kind === 'UNKNOWN' ? '—' : row.original.kind) },

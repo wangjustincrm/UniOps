@@ -17,7 +17,6 @@ import { DetailList, type DetailItem } from '../../primitives/DetailList'
 import { formatDateTime } from '../../primitives/format'
 import { Icon } from '../../primitives/Icon'
 import { Stack } from '../../primitives/Layout'
-import { Badge } from '../../primitives/shell'
 import { StatusBadge, type StatusStyle } from '../../primitives/StatusBadge'
 import { Tabs } from '../../primitives/Tabs'
 import { Text } from '../../primitives/Text'
@@ -29,6 +28,8 @@ import { externalsOf } from './emailStep'
 import { RuleSteps } from './RuleSteps'
 import { TryRule } from './TryRule'
 import './notifyHelp'
+import { Mark } from '../../primitives/Mark'
+import { mark } from '../../primitives/markDef'
 
 const MANAGE = 'notifications.rules.manage'
 const OUTCOME: Record<NotificationOutcome, StatusStyle> = {
@@ -54,7 +55,8 @@ const columns: ColumnDef<NotificationRule, unknown>[] = [
   col.text('name', 'Name'),
   { accessorKey: 'sentence', header: 'In words', enableSorting: false, cell: ({ row }) => <Text wrap="clamp2">{row.original.sentence}</Text> },
   { accessorKey: 'active', header: 'Status', meta: { card: 'badge' }, cell: ({ row: { original: r } }) => (
-    <Badge variant={!r.offered ? 'warning' : r.active ? 'success' : 'neutral'}>{!r.offered ? 'No longer offered' : r.active ? 'Active' : 'Inactive'}</Badge>
+    !r.offered ? <Mark of={null} title="Its event or channel is no longer offered">No longer offered</Mark>
+      : <Mark of="column" tone={r.active ? 'success' : 'neutral'}>{r.active ? 'Active' : 'Inactive'}</Mark>
   ) },
   { accessorKey: 'last_test_status', header: 'Last test', enableSorting: false, cell: ({ row: { original: r } }) => <LastTest rule={r} /> },
 ]
@@ -63,7 +65,8 @@ function LastTest({ rule }: { rule: NotificationRule }) {
   if (!rule.last_test_at) return <Text tone="soft">Not tested</Text>
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
-      <StatusBadge status={rule.last_test_status} map={OUTCOME} />
+      {/* the last test is read from the history, not a field of the list: shown only */}
+      <Mark of={null}>{(rule.last_test_status && OUTCOME[rule.last_test_status as keyof typeof OUTCOME]?.label) ?? rule.last_test_status}</Mark>
       <Text size="xs" tone="soft">{formatDateTime(rule.last_test_at)}</Text>
     </span>
   )
@@ -156,13 +159,15 @@ function RulesList({ client }: { client: NotificationClient }) {
 const EMPTY = { event: '', name: '', users: [], roles: [], record: [], external: '' }
 
 const h = columnsOf<NotificationRow>()
+const TEST = mark('Test', { field: 'test', op: 'eq', value: 'true' })
+const TASK = mark('Task', { field: 'channel', op: 'eq', value: 'TASK' })
 const historyColumns: ColumnDef<NotificationRow, unknown>[] = [
   h.datetime('at', 'When'),
   { accessorKey: 'outcome', header: 'Outcome', meta: { card: 'badge' }, cell: ({ row }) => <StatusBadge status={row.original.outcome} map={OUTCOME} /> },
-  { accessorKey: 'subject', header: 'Subject', cell: ({ row: { original: r } }) => (
+  { accessorKey: 'subject', header: 'Subject', meta: { marks: [TEST, TASK] }, cell: ({ row: { original: r } }) => (
     <span className="inline-flex flex-wrap items-center gap-1">
-      {r.test && <Badge variant="info">Test</Badge>}
-      {r.channel === 'TASK' && <Badge variant="neutral">Task</Badge>}
+      {r.test && <Mark of={TEST} tone="info">Test</Mark>}
+      {r.channel === 'TASK' && <Mark of={TASK}>Task</Mark>}
       <Text wrap="clamp2">{r.subject ?? r.event_label}</Text>
     </span>
   ) },

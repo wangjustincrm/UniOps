@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
-  Badge, Button, Cluster, ListPage, PermissionProvider, Stack, TableSettingsDialog, Text, ViewsProvider,
+  Button, Cluster, ListPage, Mark, PermissionProvider, Stack, TableSettingsDialog, Text, ViewsProvider,
   columnsOf, type ColumnDef, type TableSettingsTarget,
 } from '@uniops/base-ui'
 import type { GallerySection } from '../types'
@@ -19,7 +19,7 @@ const tone = (s: string) => (s === 'Done' ? 'success' : s === 'Failed' ? 'danger
 const col = columnsOf<Job>()
 const columns: ColumnDef<Job, unknown>[] = [
   col.text('name', 'Name'),
-  { accessorKey: 'status', header: 'Status', cell: ({ row: { original: j } }) => <Badge variant={tone(j.status)}>{j.status}</Badge> },
+  { accessorKey: 'status', header: 'Status', cell: ({ row: { original: j } }) => <Mark of="column" tone={tone(j.status)}>{j.status}</Mark> },
   col.bool('urgent', 'Urgent'),
   col.datetime('started_at', 'Started'),
 ]

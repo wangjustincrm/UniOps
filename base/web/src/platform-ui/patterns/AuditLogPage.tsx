@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Badge, Input } from '../primitives/shell'
+import { Input } from '../primitives/shell'
 import { DetailList } from '../primitives/DetailList'
 import { Sheet } from '../primitives/Sheet'
 import { DateRangeField, type DateRangeValue } from '../primitives/DateRangeField'
@@ -16,6 +16,8 @@ import './auditHelp'
 import { AuditChangesList, type AuditChangeEntry, type AuditChangeRow } from './AuditChanges'
 import { AuditLogSheet, type AuditLogDetailShape } from './AuditLogSheet'
 import { ListPage, type ListResource } from './ListPage'
+import { Mark } from '../primitives/Mark'
+import { mark } from '../primitives/markDef'
 
 /** A saved request or background scope, as the Requests list gives it (audit-log note §3.4). */
 export interface AuditLogRow {
@@ -99,20 +101,21 @@ const METHODS = ['POST', 'PUT', 'PATCH', 'DELETE', 'GET'].map((value) => ({ valu
 const OUTCOMES = [{ value: 'failed', label: 'Failed (4xx / 5xx)' }, { value: 'exception', label: 'Has an exception' },
   { value: 'login_as', label: 'Login-as' }]
 
+const LOGIN_AS = mark('Login-as', { field: 'login_as', op: 'eq', value: 'true' })
 const columns: ColumnDef<AuditLogRow, unknown>[] = [
   col.datetime('execution_time', 'Time'),
-  { accessorKey: 'kind', header: 'Kind', cell: ({ row: { original: r } }) => <Badge variant="neutral">{r.kind}</Badge> },
+  { accessorKey: 'kind', header: 'Kind', cell: ({ row: { original: r } }) => <Mark of="column">{r.kind}</Mark> },
   { accessorKey: 'route', header: 'What', cell: ({ row: { original: r } }) => (
     <Text wrap="clamp2">{r.kind === 'request' ? `${r.http_method ?? ''} ${r.route ?? ''}` : r.name ?? ''}</Text>
   ) },
-  { accessorKey: 'user_name', header: 'User', cell: ({ row: { original: r } }) => (
+  { accessorKey: 'user_name', header: 'User', meta: { marks: [LOGIN_AS] }, cell: ({ row: { original: r } }) => (
     <span className="inline-flex flex-wrap items-center gap-1">
       <span>{r.user_name ?? 'system'}</span>
-      {r.impersonator_name && <Badge variant="warning">Login-as by {r.impersonator_name}</Badge>}
+      {r.impersonator_name && <Mark of={LOGIN_AS} tone="warning">Login-as by {r.impersonator_name}</Mark>}
     </span>
   ) },
   { accessorKey: 'http_status', header: 'Status', cell: ({ row: { original: r } }) => r.http_status == null ? ''
-    : <Badge variant={r.http_status >= 500 ? 'danger' : r.http_status >= 400 ? 'warning' : 'success'}>{r.http_status}</Badge> },
+    : <Mark of="column" tone={r.http_status >= 500 ? 'danger' : r.http_status >= 400 ? 'warning' : 'success'}>{r.http_status}</Mark> },
   col.text('error_code', 'Error'),
   col.number('execution_duration_ms', 'Duration (ms)'),
   col.number('entity_changes', 'Changes'),
@@ -192,7 +195,7 @@ const sec = columnsOf<SecurityLogRow>()
 const securityColumns: ColumnDef<SecurityLogRow, unknown>[] = [
   sec.datetime('at', 'Time'),
   { accessorKey: 'level', header: 'Level', cell: ({ row: { original: r } }) =>
-    <Badge variant={r.level === 'WARNING' ? 'warning' : 'neutral'}>{r.level === 'WARNING' ? 'Warning' : 'Information'}</Badge> },
+    <Mark of="column" tone={r.level === 'WARNING' ? 'warning' : 'neutral'}>{r.level === 'WARNING' ? 'Warning' : 'Information'}</Mark> },
   { accessorKey: 'action', header: 'What', cell: ({ row: { original: r } }) => ACTION_LABEL[r.action] ?? r.action },
   { accessorKey: 'text', header: 'Event', cell: ({ row: { original: r } }) => <Text wrap="clamp2">{r.text}</Text> },
   { accessorKey: 'user_name', header: 'Person', cell: ({ row: { original: r } }) => r.user_name ?? '—' },

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { z } from 'zod'
 import {
-  AllTasksPage, AutomaticRunsSwitch, ConnectionRunsTable, ConnectionsPage, ConnectionTestPanel, FileLinks, FilesPage, RunLogPage, RunLogTable, RunsPage, AuditLogPage, AuditLogSheet, Badge, MyTasksPage, TaskRecord, HealthPage, Button, CrudEditForm, CrudPage, CrudRecord, ListPage, NotificationsPage, PermissionProvider, QueryState, RecordActionBar,
+  AllTasksPage, AutomaticRunsSwitch, ConnectionRunsTable, ConnectionsPage, ConnectionTestPanel, FileLinks, FilesPage, RunLogPage, RunLogTable, RunsPage, AuditLogPage, AuditLogSheet, Mark, MyTasksPage, TaskRecord, HealthPage, Button, CrudEditForm, CrudPage, CrudRecord, ListPage, NotificationsPage, PermissionProvider, QueryState, RecordActionBar,
   RecordActionDialog, RecordContainerContext, RecordFilesTab, RecordHistory, RecordSheet, Stack, Text, ViewsProvider,
   columnsOf, defineActions, formatDateTime, formatMoney, useRecord, useRecordActionItems,
   type ActionHost, type BarItem, type ColumnDef, type CrudPageProps, type FieldSpec, type RecordFact,
@@ -90,7 +90,7 @@ function CompanySheet({ row }: { row: Company }) {
   return (
     <>
       <RecordSheet title={row.name} subtitle={row.code} facts={facts(row)} bar={items}
-        badges={!row.active && <Badge variant="neutral">Inactive</Badge>}
+        badges={!row.active && <Mark of="column">Inactive</Mark>}
         tabs={[
           { id: 'overview', label: 'Overview', render: () => <Overview row={row} /> },
           { id: 'history', label: 'History', render: () => <RecordHistory resource={companiesClient} id={row.id} version={row.version} /> },

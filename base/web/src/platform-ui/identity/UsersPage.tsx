@@ -9,7 +9,6 @@ import { requestOpen } from '../resource/viewRequests'
 import type { FieldSpec } from '../patterns/SchemaForm'
 import { columnsOf } from '../primitives/columns'
 import type { ColumnDef } from '../primitives/DataTable'
-import { Badge } from '../primitives/shell'
 import { IDENTITY_ERRORS, IMPERSONATION_MINE_KEY, type IdentityClient, type ImpersonationStarted, type UserCreate, type UserRead, type UserUpdate } from './client'
 import { LoginAsDialog } from './LoginAsDialog'
 import { UserPermissionsTab } from './UserPermissionsTab'
@@ -18,6 +17,7 @@ import { UserRolesTab } from './UserRolesTab'
 import { UserSignInTab } from './UserSignInTab'
 import { useCan } from '../patterns/permissions'
 import { PersonAccess } from './AccessScreen'
+import { Mark } from '../primitives/Mark'
 
 const col = columnsOf<UserRead>()
 const email = z.string().trim().email('This is not a valid email address').max(255).nullable().optional().or(z.literal(''))
@@ -43,7 +43,7 @@ const columns: ColumnDef<UserRead, unknown>[] = [
   col.text('login', 'Login'),
   { accessorKey: 'email', header: 'Email', cell: ({ row }) => row.original.email ?? '—' },
   { accessorKey: 'active', header: 'Status', meta: { card: 'badge' },
-    cell: ({ row }) => <Badge variant={row.original.active ? 'success' : 'neutral'}>{row.original.active ? 'Active' : 'Deactivated'}</Badge> },
+    cell: ({ row }) => <Mark of="column" tone={row.original.active ? 'success' : 'neutral'}>{row.original.active ? 'Active' : 'Deactivated'}</Mark> },
 ]
 
 /** Users: who may sign in. Deactivated: refused on their next request. Their roles, organization units and their

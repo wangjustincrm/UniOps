@@ -25,7 +25,8 @@ import { createNoticeStore } from './notices'
 import { errorText } from '../resource/businessError'
 import { RecordSheet, type RecordFact, type RecordMenuItem, type RecordTab } from './RecordSheet'
 import { RecordContainerContext, type RecordKey } from './recordNav'
-import { Badge, Button } from '../primitives/shell'
+import { Button } from '../primitives/shell'
+import { Mark } from '../primitives/Mark'
 import { Callout } from '../primitives/Callout'
 import { useLookup } from './useRecord'
 import { withFieldLevels } from './fieldAccess'
@@ -358,8 +359,8 @@ function RecordForm<T extends Row, TCreate, TUpdate>({ row, close, canWrite, pro
         title={title}
         subtitle={props.recordSubtitle?.(row)}
         badges={<>
-          {row.active === false && <Badge variant="neutral">{props.inactiveLabel ?? 'Inactive'}</Badge>}
-          {readOnly && <Badge variant="neutral">Read only</Badge>}
+          {row.active === false && <Mark of="column">{props.inactiveLabel ?? 'Inactive'}</Mark>}
+          {readOnly && <Mark of={null} title="Your role or the record's rules">Read only</Mark>}
         </>}
         facts={props.recordFacts?.(row)}
         record={props.recordKey?.(row)}

@@ -15,12 +15,13 @@ import { DetailList, type DetailItem } from '../primitives/DetailList'
 import { formatDate, formatDateTime } from '../primitives/format'
 import { Icon } from '../primitives/Icon'
 import { Stack } from '../primitives/Layout'
-import { Badge } from '../primitives/shell'
 import { StatusBadge } from '../primitives/StatusBadge'
 import { Text } from '../primitives/Text'
 import type { Task, TasksClient } from './client'
 import { dueGroup, dueText } from './due'
 import { MY_TASKS_KEY, TaskRecord } from './MyTasksPage'
+import { Mark } from '../primitives/Mark'
+import { mark } from '../primitives/markDef'
 
 export const TASKS_READ = 'tasks.read'
 export const TASKS_MANAGE = 'tasks.manage'
@@ -32,11 +33,14 @@ const ERRORS: Record<string, string> = {
   'entity.stale': 'This task was changed meanwhile: close this and try again.',
 }
 
+const INACTIVE = mark('Assigned to someone inactive', { field: 'assignee_inactive', op: 'eq', value: 'true' })
+const URGENT = mark('Urgent', { field: 'priority', op: 'eq', value: 'urgent' })
+
 function Assignee({ task }: { task: Task }) {
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
       <Text wrap="words">{task.assignee_role_id !== null ? `Role: ${task.assignee}` : task.assignee || '—'}</Text>
-      {!task.assignee_active && task.state === 'open' && <Badge variant="warning">Inactive</Badge>}
+      {!task.assignee_active && task.state === 'open' && <Mark of={INACTIVE} tone="warning">Inactive</Mark>}
     </span>
   )
 }
@@ -49,14 +53,15 @@ function Due({ task }: { task: Task }) {
 
 const c = columnsOf<Task>()
 const columns: ColumnDef<Task, unknown>[] = [
-  { accessorKey: 'title', header: 'Task', cell: ({ row: { original: t } }) => (
+  { accessorKey: 'title', header: 'Task', meta: { marks: [URGENT] }, cell: ({ row: { original: t } }) => (
     <span className="inline-flex flex-wrap items-center gap-1">
-      <Text wrap="clamp2">{t.title}</Text>{t.priority === 'urgent' && <Badge variant="danger">Urgent</Badge>}
+      <Text wrap="clamp2">{t.title}</Text>{t.priority === 'urgent' && <Mark of={URGENT} tone="danger">Urgent</Mark>}
     </span>) },
   { accessorKey: 'record_id', header: 'Record', enableSorting: false, cell: ({ row }) => <TaskRecord task={row.original} /> },
   { accessorKey: 'kind', header: 'Kind', cell: ({ row }) => <Text wrap="clamp2">{row.original.kind_label}</Text> },
   { accessorKey: 'assignee_user_id', header: 'Assigned to', enableSorting: false, cell: ({ row }) => <Assignee task={row.original} /> },
-  { accessorKey: 'state', header: 'State', meta: { card: 'badge' }, cell: ({ row }) => <StatusBadge status={row.original.state} map={STATE} /> },
+  // Assigned to has no search of its own (its keys are not shown): its Inactive mark is offered in State's
+  { accessorKey: 'state', header: 'State', meta: { card: 'badge', marks: [INACTIVE] }, cell: ({ row }) => <StatusBadge status={row.original.state} map={STATE} /> },
   { accessorKey: 'due_on', header: 'Due', cell: ({ row }) => <Due task={row.original} /> },
   c.datetime('created_at', 'Opened'),
 ]

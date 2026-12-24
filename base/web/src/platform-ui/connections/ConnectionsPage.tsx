@@ -15,13 +15,14 @@ import { formatDateTime } from '../primitives/format'
 import { Icon } from '../primitives/Icon'
 import { Cluster, Stack } from '../primitives/Layout'
 import { LocalTable } from '../primitives/LocalTable'
-import { Badge } from '../primitives/shell'
 import { StatusBadge } from '../primitives/StatusBadge'
 import { Text } from '../primitives/Text'
 import {
   CONNECTIONS_MANAGE, CONNECTIONS_RUN, type Connection, type ConnectionRun, type ConnectionsClient, type ConnectionTest,
   type ConnectionWrite, type TestStep,
 } from './client'
+import { Mark } from '../primitives/Mark'
+import { mark } from '../primitives/markDef'
 
 export const RUN_STATUS = {
   RUNNING: { label: 'Running', variant: 'info' }, SUCCEEDED: { label: 'Succeeded', variant: 'success' },
@@ -124,17 +125,19 @@ function LastRun({ c }: { c: Connection }) {
   )
 }
 
+const LOGIN_REFUSED = mark('Login refused', { field: 'auth_failed_at', op: 'not_null', value: null })
 const columns: ColumnDef<Connection, unknown>[] = [
-  { accessorKey: 'name', header: 'Name', cell: ({ row: { original: c } }) => (
+  { accessorKey: 'name', header: 'Name', meta: { marks: [LOGIN_REFUSED] }, cell: ({ row: { original: c } }) => (
     <span className="inline-flex flex-wrap items-center gap-1">
       <Text wrap="words">{c.name}</Text>
-      {c.auth_failed_at && <Badge variant="danger">Login refused</Badge>}
-      {c.overdue && <Badge variant="warning">Overdue</Badge>}
+      {c.auth_failed_at && <Mark of={LOGIN_REFUSED} tone="danger">Login refused</Mark>}
+      {c.overdue && <Mark of={null} title="Not run within its schedule: worked out when read">Overdue</Mark>}
     </span>) },
   { accessorKey: 'kind', header: 'Kind', cell: ({ row }) => row.original.kind_label },
   { accessorKey: 'host', header: 'Host', cell: ({ row }) => row.original.host ?? '—' },
   { id: 'schedule_text', header: 'Schedule', enableSorting: false, cell: ({ row }) => <Text wrap="words">{row.original.schedule_text}</Text> },
-  { accessorKey: 'last_run_at', header: 'Last run', cell: ({ row }) => <LastRun c={row.original} /> },
+  // The run's time and result: one column searching both (its status is a value of last_run_status).
+  { id: 'last_run', header: 'Last run', meta: { fields: ['last_run_at', 'last_run_status'], sortBy: 'last_run_at' }, cell: ({ row }) => <LastRun c={row.original} /> },
   { accessorKey: 'next_run_at', header: 'Next run', cell: ({ row }) => (row.original.next_run_at ? formatDateTime(row.original.next_run_at) : '—') },
   { accessorKey: 'active', header: 'Active', cell: ({ row }) => <BooleanCell value={row.original.active} /> },
 ]

@@ -3,10 +3,10 @@ import { CrudPage } from '../patterns/CrudPage'
 import type { FieldSpec } from '../patterns/SchemaForm'
 import { columnsOf } from '../primitives/columns'
 import type { ColumnDef } from '../primitives/DataTable'
-import { Badge } from '../primitives/shell'
 import { IDENTITY_ERRORS, type IdentityClient, type RoleCreate, type RoleRead, type RoleUpdate } from './client'
 import { RoleAccessTab } from './RoleAccessTab'
 import { UnheldNotice } from './UnheldNotice'
+import { Mark } from '../primitives/Mark'
 
 const col = columnsOf<RoleRead>()
 const description = z.string().trim().max(1000).nullable().optional()
@@ -28,9 +28,9 @@ const columns: ColumnDef<RoleRead, unknown>[] = [
   col.text('label', 'Name'),
   col.text('key', 'Key'),
   { accessorKey: 'system', header: 'System', cell: ({ row }) => (row.original.system ? 'Yes' : '—') },
-  { accessorKey: 'is_default', header: 'Default', cell: ({ row }) => (row.original.is_default ? <Badge variant="info">Default</Badge> : '—') },
+  { accessorKey: 'is_default', header: 'Default', cell: ({ row }) => (row.original.is_default ? <Mark of={null} title="New people get this role">Default</Mark> : '—') },
   { accessorKey: 'active', header: 'Status', meta: { card: 'badge' },
-    cell: ({ row }) => <Badge variant={row.original.active ? 'success' : 'neutral'}>{row.original.active ? 'Active' : 'Retired'}</Badge> },
+    cell: ({ row }) => <Mark of="column" tone={row.original.active ? 'success' : 'neutral'}>{row.original.active ? 'Active' : 'Retired'}</Mark> },
 ]
 
 /** Roles: create, rename, mark Default, retire (a retired role grants nothing and is never brought back). What it gives is on the record's

@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Badge } from '../primitives/shell'
 import { DateRangeField, type DateRangeValue } from '../primitives/DateRangeField'
 import { DetailList } from '../primitives/DetailList'
 import { FacetFilter } from '../primitives/FacetFilter'
@@ -15,6 +14,8 @@ import { EntityChangeDiff, auditWho, type EntityChangeShape } from './AuditLogSh
 import { ListPage, type ListResource } from './ListPage'
 import { RefLink } from './RefLink'
 import type { RecordKey } from './recordNav'
+import { Mark } from '../primitives/Mark'
+import { mark } from '../primitives/markDef'
 
 /** One change as the Changes tab lists it (audit-log note §3.4): who changed which record, when, why. The server
  *  decides which rows the reader sees (§3.5) and how each record is named. */
@@ -80,23 +81,24 @@ export function ChangeRecord({ change }: { change: Named }) {
   return (
     <span className="inline-flex flex-wrap items-center gap-1" title={recordNote(change) ?? undefined}>
       <span>{change.record_title}</span>
-      {change.record_state === 'deleted' && <Badge variant="neutral">Deleted</Badge>}
+      {change.record_state === 'deleted' && <Mark of={null} title="The record no longer exists">Deleted</Mark>}
       {why && <Text as="span" size="xs" tone="soft">({why})</Text>}
     </span>
   )
 }
 
 const col = columnsOf<AuditChangeRow>()
+const LOGIN_AS_MARK = mark('Login-as', { field: 'login_as', op: 'eq', value: 'true' })
 const columns: ColumnDef<AuditChangeRow, unknown>[] = [
   col.datetime('at', 'Time'),
-  { accessorKey: 'user_name', header: 'Who', cell: ({ row: { original: r } }) => (
+  { accessorKey: 'user_name', header: 'Who', meta: { marks: [LOGIN_AS_MARK] }, cell: ({ row: { original: r } }) => (
     <span className="inline-flex flex-wrap items-center gap-1">
       <span>{r.user_name}</span>
-      {r.impersonator_name && <Badge variant="warning">Login-as by {r.impersonator_name}</Badge>}
+      {r.impersonator_name && <Mark of={LOGIN_AS_MARK} tone="warning">Login-as by {r.impersonator_name}</Mark>}
     </span>
   ) },
   { accessorKey: 'action', header: 'Action', cell: ({ row: { original: r } }) => (
-    <Badge variant={ACTION_BADGE[r.action] ?? 'neutral'}>{ACTIONS.find((a) => a.value === r.action)?.label ?? r.action}</Badge>
+    <Mark of="column" tone={ACTION_BADGE[r.action] ?? 'neutral'}>{ACTIONS.find((a) => a.value === r.action)?.label ?? r.action}</Mark>
   ) },
   // ids as the server names the fields, so Export CSV → Visible columns writes the same columns
   { id: 'record_type_label', header: 'Record type', enableSorting: false, cell: ({ row: { original: r } }) => r.record_type_label },

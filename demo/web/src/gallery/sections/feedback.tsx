@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import {
-  ActionButton, ActionErrors, ActionRefused, AutoGrid, Badge, Button, Callout, Cluster, CopyChip, DetailList, DisabledReason,
+  ActionButton, ActionErrors, ActionRefused, AutoGrid, Badge, Button, Mark, mark, Callout, Cluster, CopyChip, DetailList, DisabledReason,
   EmptyState, ErrorMessage, ErrorView, HelpProvider, HelpTip, Hint, NoticeScope, QueryState, SensitiveValue, Stack, StatCard,
   Text, Timeline, Tooltip, useNotices, type HelpEntry, type ListMeta, type RevealSource,
 } from '@uniops/base-ui'
@@ -274,12 +274,19 @@ export const feedback: GallerySection = {
   title: 'Status and feedback',
   intro: "What a page says about a record's state, an empty or failed read, what an action did, and why something "
     + 'cannot be done now. Statuses, standing facts, errors and notices each have one form, the same on every page.',
-  shows: ['Badge', 'Callout', 'EmptyState', 'ErrorMessage', 'ErrorView', 'QueryState', 'StatCard', 'Tooltip', 'HelpTip', 'DisabledReason',
+  shows: ['Badge', 'Mark', 'Callout', 'EmptyState', 'ErrorMessage', 'ErrorView', 'QueryState', 'StatCard', 'Tooltip', 'HelpTip', 'DisabledReason',
     'CopyChip', 'SensitiveValue', 'Timeline', 'ActionErrors', 'NoticeScope'],
   Demo: () => (
     <Stack gap={4}>
       <Sample name="Badge" use="A short status or tag beside a record: its state, its type, a flag">
         <BadgeDemo />
+      </Sample>
+      <Sample name="Mark" use="A label in a list's cell: one its search finds (coloured), or one shown only (grey, dashed: no search finds it)">
+        <Cluster gap={2}>
+          <Mark of="column" tone="success">Active</Mark>
+          <Mark of={mark('Login refused', { field: 'auth_failed_at', op: 'not_null', value: null })} tone="danger">Login refused</Mark>
+          <Mark of={null} title="Worked out when read">Overdue</Mark>
+        </Cluster>
       </Sample>
       <Sample name="Callout" use="A standing fact about the page or the record (on hold, runs are off), not news; optionally dismissible">
         <CalloutDemo />
