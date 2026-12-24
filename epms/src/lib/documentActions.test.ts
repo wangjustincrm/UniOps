@@ -131,6 +131,13 @@ describe('who may record a goods receipt (ISS-0370)', () => {
     }
   })
 
+  it('a PO mirrored from NC takes no receipt here, whatever its status', () => {
+    for (const status of ['issued', 'partially_received']) {
+      expect(canCreateGrForPo({ type: 1, status, source: 'nc' }, true, true)).toBe(false)
+      expect(canCreateGrForPo({ type: 1, status, source: null }, true, false)).toBe(true)
+    }
+  })
+
   it.each([4, 6])('a type %i (service / project) PO: receivers and the PR requester or owner, from approved', (type) => {
     for (const status of ['approved', 'issued', 'partially_received']) {
       expect(canCreateGrForPo({ type, status }, false, true)).toBe(true)

@@ -3,10 +3,10 @@ import { useQuery } from '@tanstack/react-query'
 import {
   UserCheck,
   ArrowRight, CheckCircle2, AlertCircle,
-  Briefcase, CreditCard, Activity, Cloud, ChevronDown, ChevronRight,
+  Briefcase, CreditCard, Activity, Cloud, ChevronDown, ChevronRight, Store,
 } from 'lucide-react'
 import { useAuthStore } from '@/store/auth'
-import { epmsApi, oaApi, EPMS_URL, OA_URL, VMS_URL, FINANCE_URL, BOOKING_URL, INVENTORY_URL, encodeSession } from '@/lib/api'
+import { epmsApi, oaApi, EPMS_URL, OA_URL, VMS_URL, FINANCE_URL, BOOKING_URL, INVENTORY_URL, SALES_URL, encodeSession } from '@/lib/api'
 import { cn, formatAgo } from '@/lib/utils'
 import { groupTasks } from '@/lib/groupTasks'
 import { usePortalSidebarCollapsed } from '@/lib/sidebarCollapsed'
@@ -14,7 +14,7 @@ import { MODULE, type ModuleKey } from '@/lib/modules'
 import { useRolePermissions } from '@/hooks/useRolePermissions'
 import { PortalSidebar } from '@/components/layout/PortalSidebar'
 import { TopHeader } from '@/components/layout/TopHeader'
-import { FINANCE_ACCESS_PERMS, BOOKING_ACCESS_PERMS, MRP_URL } from '@/components/layout/navConfig'
+import { FINANCE_ACCESS_PERMS, BOOKING_ACCESS_PERMS, SALES_ACCESS_PERMS, MRP_URL } from '@/components/layout/navConfig'
 
 import { PageTitle, PageDescription, Button, Badge, Card, cardClass, formatMoney, labelOf } from '@uniops/shell'
 // ── Config ────────────────────────────────────────────────────────────────────
@@ -59,7 +59,7 @@ interface OaTask {
 
 interface UnifiedTask {
   id: string
-  module: 'EPMS' | 'EXPENSE' | 'VMS'
+  module: 'EPMS' | 'EXPENSE' | 'SALES' | 'VMS'
   title: string
   docNumber: string
   /** Identity used to merge the same task echoed across feeds. Defaults to
@@ -287,17 +287,57 @@ const MODULE_STYLE: Record<string, { border: string; badge: string; label: strin
   EPMS:    { border: 'border-l-primary-500',  badge: 'text-primary-600',  label: 'EPMS' },
   EXPENSE: { border: 'border-l-warning-400',    badge: 'text-warning-fg',    label: 'Expense' },
   VMS:     { border: 'border-l-success-solid',  badge: 'text-success-fg',  label: 'Visitor' },
+  SALES:   { border: 'border-l-sky-500',      badge: 'text-sky-600',      label: 'Sales' },
 }
 
-const MODULE_ORDER: UnifiedTask['module'][] = ['EPMS', 'EXPENSE', 'VMS']
+const MODULE_ORDER: UnifiedTask['module'][] = ['EPMS', 'EXPENSE', 'VMS', 'SALES']
 
 const MODULE_HEADING: Record<UnifiedTask['module'], string> = {
   EPMS: 'EPMS', EXPENSE: 'Expense', VMS: 'Visitor',
+  SALES: 'Sales',
 }
 
 // EPMS engine task types → display labels (inlined; portal has no taskTypes.ts).
 // Names as in EPMS.md 3.7.1, one for every type the EPMS Task Inbox knows (ISS-0405).
 const EPMS_TYPE_LABELS: Record<string, string> = {
+  // Sales (sales-api, document_type 'sales'; sales-api app/domain/notifications.py),
+  // shown under the Sales heading.
+  sales_unreadable_file: 'Unreadable inbound file',
+  sales_sftp_fetch_failed: 'SFTP fetch failed',
+  sales_sftp_auth_failed: 'SFTP authentication failed',
+  sales_file_not_stored: 'Inbound file not stored',
+  sales_shopify_fetch_failed: 'Shopify fetch failed',
+  sales_shopify_auth_failed: 'Shopify authentication failed',
+  sales_amazon_fetch_failed: 'Amazon fetch failed',
+  sales_amazon_auth_failed: 'Amazon authentication failed',
+  sales_order_file_bad: 'Order file could not be read',
+  sales_order_review: 'Order needs review (unmapped item, unit, partner, DC, address)',
+  sales_order_archived: 'Paid order archived in Shopify before its 940',
+  sales_changed_after_940: 'Order changed after its 940',
+  sales_940_failed: '940 failed',
+  sales_940_rejected: '940 rejected by the warehouse (997)',
+  sales_940_timeout: 'No 997 for a 940 (ACK timeout)',
+  sales_997_unmatched: '997 matches no file',
+  sales_send_refused: 'A send was refused by the write guard',
+  sales_945_validation: '945 validation check',
+  sales_short_shipment: 'Short shipment',
+  sales_second_945: 'A second, different 945',
+  sales_945_no_order: '945 with no order',
+  sales_945_line: '945 line matches no order line',
+  sales_shopify_write: 'Shopify write-back failed',
+  sales_invoice_hold: 'Invoice on hold',
+  sales_invoice_failed: 'Invoice not sent',
+  sales_order_return: 'Return or cancellation after shipment',
+  sales_cancel_after_940: 'Cancelled at source after the 940',
+  sales_transfer_failed: 'Transfer 943 failed',
+  sales_943_rejected: '943 rejected by the warehouse (997)',
+  sales_943_timeout: 'No 997 for a 943 (ACK timeout)',
+  sales_transfer_discrepancy: 'Transfer discrepancy',
+  sales_partial_receipt: 'Transfer partially received',
+  sales_second_944: 'A second, different 944',
+  sales_944_no_transfer: '944 with no transfer',
+  sales_partner_no_abbrev: 'Partner without an abbreviation',
+  sales_test: 'Test notification',
   create_pr: 'Create Purchase Request',
   create_po: 'Create Purchase Order',
   create_pa: 'Create Payment Application',
@@ -408,6 +448,7 @@ function TaskRow({ task }: { task: UnifiedTask }) {
         {task.module === 'EPMS' && <Briefcase className="h-4 w-4 text-primary-500" />}
         {task.module === 'EXPENSE' && <CreditCard className="h-4 w-4 text-warning-fg" />}
         {task.module === 'VMS' && <UserCheck className="h-4 w-4 text-success-fg" />}
+        {task.module === 'SALES' && <Store className="h-4 w-4 text-sky-500" />}
       </div>
 
       {/* Content */}
@@ -586,6 +627,10 @@ export default function PortalHome() {
   // Inventory mirrors the sidebar (navConfig: gated on inventory.view).
   const hasInventoryAccess =
     role === 'system_admin' || !!perms?.['inventory.view']
+  // Sales mirrors the sidebar (navConfig: any of the seven sales.* keys).
+  const hasSalesAccess =
+    role === 'system_admin' ||
+    SALES_ACCESS_PERMS.some((p) => !!perms?.[p])
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsed, toggleCollapsed] = usePortalSidebarCollapsed()
   // Task Inbox groups the user folded away: a module ("EXPENSE") or one of its
@@ -617,6 +662,7 @@ export default function PortalHome() {
   // resolveNavHref('mrp'), separate origin so the session fragment rides along.
   const mrpHref = session ? `${MRP_URL}/#__session=${session}` : MRP_URL
   const inventoryHref = session ? `${INVENTORY_URL}/#__session=${session}` : INVENTORY_URL
+  const salesHref = session ? `${SALES_URL}/#__session=${session}` : SALES_URL
 
   const allTasks = useMemo<UnifiedTask[]>(() => {
     const withSession = (url: string) => (session ? `${url}#__session=${session}` : url)
@@ -658,6 +704,12 @@ export default function PortalHome() {
           path = ''
           selfHref = '/admin?section=nc_sync'
         }
+      } else if (t.document_type === 'sales') {
+        // Sales tasks: document_id is derived from the problem key, not a record.
+        // The key (document_number) opens the Sales page /inbox/<key>, which
+        // shows the order, transfer, file or connection the task is about.
+        module = 'SALES'; base = SALES_URL
+        path = `/inbox/${encodeURIComponent(t.document_number)}`
       } else if (t.document_type === 'nc_person') {
         path = ''
         selfHref = '/mdm/staff/nc-todo'
@@ -805,6 +857,12 @@ export default function PortalHome() {
     ...(hasInventoryAccess ? [{
       ...moduleCard('inventory'),
       href: inventoryHref,
+      healthy: undefined,
+      loading: false,
+    }] : []),
+    ...(hasSalesAccess ? [{
+      ...moduleCard('sales'),
+      href: salesHref,
       healthy: undefined,
       loading: false,
     }] : []),

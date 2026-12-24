@@ -8,9 +8,9 @@
  * (PortalHome / navConfig) — this file is words and icons only.
  */
 import type { LucideIcon } from 'lucide-react'
-import { Briefcase, CalendarClock, Landmark, Network, Receipt, UserCheck, Warehouse } from 'lucide-react'
+import { Briefcase, CalendarClock, Landmark, Network, Receipt, Store, UserCheck, Warehouse } from 'lucide-react'
 
-export type ModuleKey = 'epms' | 'oa' | 'finance' | 'vms' | 'booking' | 'mrp' | 'inventory'
+export type ModuleKey = 'epms' | 'oa' | 'finance' | 'vms' | 'booking' | 'mrp' | 'inventory' | 'sales'
 
 export interface ModuleInfo {
   key: ModuleKey
@@ -45,6 +45,9 @@ export const MODULES: readonly ModuleInfo[] = [
   { key: 'inventory', label: 'Inventory', icon: Warehouse,
     description: 'WMS and NC stock side by side — reconcile, explain differences, trace batches',
     summary: 'WMS and NC stock side by side' },
+  { key: 'sales', label: 'Sales', icon: Store,
+    description: 'Customer orders from Shopify, Amazon and EDI partners, through shipment to invoice',
+    summary: 'Orders, shipments, invoices' },
 ]
 
 export const MODULE: Record<ModuleKey, ModuleInfo> =

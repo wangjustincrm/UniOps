@@ -130,10 +130,13 @@ export const SERVICE_GR_PO_STATUSES = ['approved', 'issued', 'partially_received
  * Owner — enough on a service or project PO, not on a physical one.
  */
 export function canCreateGrForPo(
-  po: { type: number; status: string },
+  po: { type: number; status: string; source?: string | null },
   receiver: boolean,
   confirmsService: boolean,
 ): boolean {
+  // Mirrored from NC: every receipt on it is an NC arrival brought over by the
+  // sync, and POST /gr refuses one made here.
+  if (po.source === 'nc') return false
   const service = po.type === 4 || po.type === 6
   const statuses: readonly string[] = service ? SERVICE_GR_PO_STATUSES : PHYSICAL_GR_PO_STATUSES
   return statuses.includes(po.status) && (receiver || (service && confirmsService))

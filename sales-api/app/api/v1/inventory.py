@@ -1,0 +1,63 @@
+"""The Radiant inventory (design §15): by item, by lot, the moves (a stock card), CSV, and a
+person's adjustment. The services check the permissions."""
+from typing import Annotated, Any
+
+from datetime import datetime
+
+from fastapi import Depends, File, Form, UploadFile
+
+from app.core.deps import get_uow
+from app.platform.crud_router import resource_router
+from app.platform.files import read_upload
+from app.platform.routes import Router
+from app.schemas.stock import (AdjustIn, CountCompareRow, CountUpdateIn, StockCountLineRead,
+                               StockCountRead, StockMoveRead)
+from app.services.inventory.stock import StockItemService, StockLotService, StockMoveService
+from app.services.inventory.stock_counts import MAX_BYTES, StockCountService
+
+UoW = Annotated[Any, Depends(get_uow)]
+
+routes = Router(prefix="/inventory", tags=["inventory"])
+
+
+@routes.post("/adjust", response_model=StockMoveRead)
+async def adjust(u: UoW, body: AdjustIn):
+    return await StockMoveService(u).adjust(item_code=body.item_code, lot=body.lot, qty_ea=body.qty_ea, reason=body.reason)
+
+
+# ── Radiant's inventory reports (counts, user 2026-11-13) ────────────────────
+
+@routes.post("/counts", response_model=StockCountRead, status_code=201)
+async def upload_count(u: UoW, file: Annotated[UploadFile, File()], counted_at: Annotated[datetime, Form()],
+                       note: Annotated[str | None, Form()] = None):
+    data = await read_upload(file, MAX_BYTES)
+    return await StockCountService(u).create(name=file.filename or "inventory", data=data, counted_at=counted_at, note=note)
+
+
+@routes.get("/counts/{count_id}", response_model=StockCountRead)
+async def get_count(u: UoW, count_id: int):
+    return await StockCountService(u).get(count_id)
+
+
+@routes.put("/counts/{count_id}", response_model=StockCountRead)
+async def update_count(u: UoW, count_id: int, body: CountUpdateIn):
+    return await StockCountService(u).update(count_id, version=body.version, counted_at=body.counted_at, note=body.note)
+
+
+@routes.get("/counts/{count_id}/lines", response_model=list[StockCountLineRead])
+async def count_lines(u: UoW, count_id: int):
+    return await StockCountService(u).lines(count_id)
+
+
+@routes.get("/counts/{count_id}/compare", response_model=list[CountCompareRow])
+async def compare_count(u: UoW, count_id: int):
+    return await StockCountService(u).compare(count_id)
+
+
+router = Router()
+for r in (resource_router(StockItemService, uow=get_uow),
+          resource_router(StockLotService, uow=get_uow),
+          resource_router(StockMoveService, uow=get_uow),
+          resource_router(StockCountService, uow=get_uow),
+          routes):  # the lists' fixed paths before the hand-written ones
+    router.include_router(r)

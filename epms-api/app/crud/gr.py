@@ -149,7 +149,9 @@ async def receivable_pos(
     ).where(or_(
         and_(service, PurchaseOrder.status.in_(service_statuses)),
         and_(~service, PurchaseOrder.status.in_(physical_statuses)),
-    ))
+    # A PO mirrored from NC takes its receipts from NC arrivals only
+    # (api/v1/gr.py _refuse_nc_mirror).
+    ), PurchaseOrder.source.is_distinct_from("nc"))
     if confirmer_id is not None:
         q = q.where(service, PurchaseOrder.pr_id.in_(
             select(PurchaseRequest.id).where(or_(

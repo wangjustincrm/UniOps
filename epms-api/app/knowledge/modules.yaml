@@ -445,6 +445,227 @@ modules:
       - Only the plan currently in force is readable. A superseded run is not,
         which is deliberate — summing across runs double-counts.
 
+  # Sales (design docs/superpowers/specs/2026-10-23-order-bridge-design.md).
+  # Every phase that changes what a user can do updates this entry in the same
+  # change. Status names and rules are not copied here; if they are needed they
+  # are derived from sales-api's status module.
+  - key: sales
+    label: Sales
+    covers: >
+      Customer orders from the online store and from retail partners, from the
+      moment an order arrives through the warehouse shipment to the invoice,
+      plus stock transfers between warehouses. It is replacing the order
+      bridge that runs in Zoho today.
+    who: >
+      The sales operations team. Each part — orders, files, transfers,
+      invoices, configuration — has its own permission; reading needs one too.
+    typical:
+      - Look up an order from the Shopify store or a retailer and see its lines in EA, its Ship to and Bill to (with where each came from: Shopify, the retailer's 850 with its GLN and DC, or entered by hand), where it came from and what happened to it
+      - Work the orders that need review (Orders → view "Needs review") — held because an item, unit, case pack, partner, DC route or a ship-to postal code from another province needs a decision — and Re-check them after fixing the cause
+      - Enter a manual order (sample, phone order, staff purchase) as a draft and submit it — Orders → New manual order (the customer is a partner whose channel is Manual; the Ship to address is required — name, phone, address, city, province, and a postal code in that province; a PO box needs a confirmation; each line's unit is chosen from that item's own units); the drafts are the Orders view "Manual drafts"
+      - Maintain the partners, items with their units, retailer part numbers and partner locations (a ship-to's DC number, its address, or both, by the code its PO sends), also by CSV
+      - Set up the SFTP and Shopify connections, test them, and see the files received and each run's report
+      - See an order's 940s to the warehouse — whether the file was sent, and separately whether the warehouse acknowledged it (997) — and use Send 940 now, or Replace 940 for a live one
+      - See which orders the next cycle would send a 940 for (Orders → Next 940s)
+      - Move stock between warehouses (Transfers): create a draft with its lines in EA, set it Ready to send, and follow the 943 and the warehouse's 944; resend a failed one or cancel it before it is sent
+      - Keep the warehouses' names and addresses that the transfer file uses (Configuration → Warehouses)
+      - Confirm what was delivered (Invoicing → Delivery confirmation, one by one or all shown at once) — nothing is invoiced before that
+      - Check, correct and send an invoice (Invoicing → Invoices) — its prices beside the PO's (a changed price needs a reason), the delivery date and the retailer's delivery number — or release one that is on hold; record a retailer return or a cancellation after shipment on the order
+      - See what became of each line of an order in one table — ordered, shipped (945), backordered, delivered and invoiced, with its status — and open a line to see the pallets, lots, expiry, tracking and ship date packed for it; see the checks a 945 flagged and whether it was written to Shopify, retry a failed Shopify write, and print a shipment's packing list (Orders → the order → Shipments, Packing list)
+      - Set the invoice price of an order's lines before the invoice exists (Orders → the order → Lines, Edit invoice prices) — it starts as the PO price; a different price needs a reason and is kept in the history; the invoice draft takes it, after that the price is changed on the invoice
+      - Find the orders the warehouse shipped short (Orders → view "Backordered (partially shipped)", the Backordered EA column) — the order is marked Short shipped; the shortfall task says what was not shipped
+      - Find an order by its internal number — type it in the search of Orders, Invoices, Lots or Shadow compare (the Internal no. column is beside the Order ref)
+      - See the orders still open (Orders opens on the view "Open", unless you set another view as your default) — everything not finished, holds included
+      - See where every order stands — one Status (On Hold always with its reason), a Short shipped badge when the warehouse left something unshipped, and a Detail when there is more to say (a time, what is wrong), in Orders and at the top of the order; filter and sort by Status or On Hold reason, and by Shopify Payment, Shopify Fulfillment, Archived and Cancelled; the internal statuses are on the order's Overview, for diagnosis
+      - Cancel an order, with a reason (Orders → the order, Cancel order) — it changes Sales only and writes nothing to Shopify or a partner; a 940 already at the warehouse is cancelled through a hold
+      - Release a hold (the order, Release hold) — an order cancelled at source goes to cancelled, shipped or back where it was; for two 945s, Compare the 945s shows them side by side, then keep the applied one or cancel
+      - Resolve a 945 row that matches no order line (the order, Shipments & lots, Resolve) — link it to a line of the same item, or accept it with a reason (a different item adds nothing to the line or the invoice), and the invoice follows
+      - Make the order of a 945 that matched none, during the shadow run (Operations → Documents, view "945 with no order", the file's No order tab, Create order) — partner and PO come from the 945's reference, or you choose the partner; lines in EA, one per item, no prices; the order reads Created from 945 and stays Zoho's: it never gets a 940, a Shopify write, an invoice, an email or a task; a later part of the same warehouse order joins it
+      - Trace a lot or run a recall (Operations → Lots) — every pallet row the warehouse shipped with its lot, expiry, quantity, order, customer, ship-to city and postal code and tracking; views "Expiring soon" and "By lot"; Recall… takes one lot or a pasted list and shows every order and customer they went to, with Export CSV
+      - See what a Shopify order was paid and refunded (Orders → the order → Payments & refunds) — payment status, sales channel, tags, gateways, discount codes, subtotal, discounts, shipping, taxes, original total, refunded and net; every payment with its gateway, status and authorization; every refund with its lines, shipping and adjustments; and find refunded orders with the views "Refunded" and "Partially refunded" and the Net and Refunded columns
+      - See list totals — the sum of the amounts (the Total of Orders, the Amount of Invoices) or quantities (Lots) for everything the filter finds, per currency, under the list and in each group's header
+      - Choose the warehouse's SFTP connection and how long to wait for its 997 (Configuration → Connections, Warehouse EDI)
+      - Set how often each connection is read — every N minutes, paused, or only in certain hours and days (Toronto time) — see its last and next run, and pause, resume or run one now (Configuration → Connections: the icons on its row, or the connection's Schedule)
+      - Pause every scheduled job at once, set how often the system job runs, see each job's last and next run and which are overdue, and run the system job now (Operations → Health, Scheduler)
+      - During the shadow run, compare each 940 Zoho sent with the 940 Sales would send for the same order (Operations → Shadow compare), and mark a known difference as expected with a reason
+      - See at a glance how many orders are active, on hold, waiting for the warehouse or for invoicing, and what needs a person (Home) — each count opens its list
+      - Check the module's health — settings, connections (and test one), the scheduler, failed files, ACKs, sends, old tasks, the send switches and the go-live gate (Operations → Health)
+      - Choose who is told about each event and how — a Task Inbox task, an email or both, to users and outside addresses — and send a test (Configuration → Notifications); see every task and email sent (Operations → Notification history)
+      - Open a Sales task from the Task Inbox (Portal or EPMS): it opens the order, transfer, file or connection it is about
+    notes:
+      - >-
+        Sales is being built in phases. Orders are read from Shopify and from
+        retailer 850s. Sales can build and send the warehouse 940, read the
+        warehouse's 997 and 945 (shipment), fulfil and archive the order in
+        Shopify, and invoice retailers, but writing to the warehouse's and
+        TrueCommerce's servers, to Shopify, and sending email are switched off
+        until the release that turns them on; until then the 940s, Shopify
+        fulfillments and invoices still come from Zoho — so for a shipment or an
+        invoice, look in Zoho.
+      - >-
+        An order is known by its Order ref: the partner's abbreviation, a
+        hyphen and the source order number (LCL-4887314746, SHP-9471; a manual
+        order uses its internal number). It is set when the order arrives and
+        never changes, even if the abbreviation changes later. The internal
+        number is still shown as Internal no. — beside the Order ref in every
+        list, task and email about the order, and on the invoice and packing
+        list PDFs — and used in the 940 and the invoice number. Every partner needs an abbreviation; one without it
+        gets a task, and its new orders wait in review. Lists show partners by
+        name (the code is in the name's tooltip and on the detail), and can be
+        searched by either.
+      - >-
+        An order's Total is the source's total (Shopify) or, for a retailer or
+        manual order, its lines at the PO price. List totals are summed over
+        everything the filter finds, not just the page, and amounts in
+        different currencies are never added together. Lots lists every 945
+        row, also those of a second 945 (marked): those goods went out too. Shipment rows and the original 945 files are never deleted.
+      - >-
+        Backordered is what the warehouse's 945 did not ship: the line's EA
+        ordered minus shipped, once a 945 came (empty before; a removed line or
+        a second 945 count nothing). The warehouse sends
+        one 945 per order, so a short one still closes the fulfilment —
+        the order is Shipped, marked Short shipped, and the shortfall task
+        asks whether to send the rest; nothing is re-sent by itself. A line's
+        invoice price is per the unit it was ordered in, like the PO price;
+        the invoice is per case and converts it.
+      - >-
+        A Shopify order's payments and refunds are read from the store with
+        the order (and refreshed when a refund changes it); nothing is written
+        back. Net is the original total minus the successful refunds. The
+        order's "groups" are its Shopify tags and its sales channel; Shopify
+        customer groups are not read. No card details are kept — not the card
+        number, its first digits, the holder or the expiry.
+      - >-
+        Each connection has its own schedule; its job reads the connection and
+        takes what it stored straight through (orders, acknowledgements,
+        shipments, receipts). A separate system job sends the 940s and 943s,
+        times out acknowledgements and moves invoices on. Pausing the
+        scheduler on the Health page stops every job; Run now still works.
+        In dev and test stacks the scheduler does not run at all.
+      - >-
+        Who is told about a Sales problem follows Configuration → Notifications.
+        With no rule for an event, its task goes to the operator and no email
+        is sent. A problem that needs someone to act always has its task; the
+        rule can add an email (to users and outside addresses, once per
+        problem). Emails leave only where external email is switched on;
+        elsewhere they are recorded as not sent. A channel can be switched to
+        LIVE only once the go-live events (authentication failures, 940
+        failure / rejection / timeout, cancellation after the 940, paid order
+        archived) each have recipients and a test notification was sent.
+      - >-
+        During the shadow run orders show the same Statuses and figures as in
+        production, worked out from what Sales can see, and the same buttons;
+        using one says that it is a test run and nothing was sent or changed.
+        Only the Health page, the Connections setting and Shadow compare show
+        that the shadow run is on. Waiting for 997 and Waiting for Invoice do
+        not appear then.
+      - >-
+        While the shadow run is on (Configuration → Connections, Shadow run),
+        Zoho is the live system: Sales reads the partners' folders but leaves
+        every file where it is, the orders open when it was switched on and
+        every order received since are marked as Zoho's and never get a 940
+        from Sales (also after the shadow run ends), Sales makes and
+        sends no 940, acknowledgements are stored but not applied, and only
+        problems with reading files or connections raise tasks. Files Zoho sent
+        are copied into a reference folder on the server; Operations → Shadow
+        compare lists, per Zoho 940, Match, Differs, Expected difference, No
+        Sales order (no order with that number or PO), Sales only (Sales would
+        have sent a 940 that has no Zoho file) or Unreadable, and shows both
+        files side by side. Control numbers, dates and times, and each
+        system's own order number are not compared.
+      - >-
+        Transfers: a draft becomes a 943 to the warehouse when it is set Ready
+        to send (the next run). The warehouse's acknowledgement moves it to
+        Waiting for 944, a rejection to Failed with a task (it is never resent
+        by itself; Resend or Cancel). The 944 says what arrived: every pallet is
+        kept and the pallets of a line and lot are added up; the transfer is
+        Received, Partially Received, or Discrepancy (something over-received or
+        not on the transfer — a task lists the lines). A second, different 944
+        changes nothing and puts the transfer On Hold with a task. A transfer
+        can be cancelled before its 943 is sent, or after it was rejected.
+        During the shadow run no 943 is sent; a 944 is kept and compared with
+        Zoho's 943, never applied.
+      - >-
+        Invoicing: a shipped retailer order appears under Delivery confirmation
+        once its requested delivery date is reached (Walmart: its
+        do-not-deliver-after date); it stays there, without reminders, until
+        someone confirms what was delivered — the confirmed date becomes the
+        invoice date and the invoice states the delivered quantity, in cases at
+        the price on the retailer's order. An invoice is sent only when someone
+        presses Send (an 810 to TrueCommerce, or an email with the invoice, PO
+        and packing-list PDFs to the retailer's invoice address with the
+        internal copy). It goes on hold with a task when a quantity is not a
+        whole number of cases, a shipped item matched no order line, or a
+        return or cancellation after shipment was recorded; Release continues
+        after the decision. A cancellation at source after the 940 puts the
+        order On Hold with a task saying whether anything already shipped.
+      - >-
+        A 945 (the warehouse's shipment) closes the order's fulfilment: the order
+        is Shipped and each line shows what shipped, every pallet and lot kept.
+        Less than ordered raises a task (no second 940 is sent). A second,
+        different 945 for the same order changes nothing and puts the order On
+        Hold with a task; a 945 that matches no order is kept and raises a task.
+        The warehouse may add one letter to the order number (1000123a) — it
+        still matches. Checks such as more shipped than ordered, an item not on
+        the 940, an expired or short-dated lot, a different ship-to or an odd
+        ship date are listed on the shipment; an item not on the 940 also needs
+        a decision. For a Shopify order the fulfillment is created in Shopify
+        with the tracking number (the customer is told), or the tracking is
+        added to the fulfillment Zoho made, and then the order is archived
+        there; each is tried once — a failure raises a task with a Retry on the
+        order. During the shadow run a 945 or 997 is never applied and nothing
+        is written to Shopify: it is kept, matched to the Zoho 940 it answers,
+        and Operations → Shadow compare shows what Sales would have recorded.
+      - >-
+        A 940 shows two statuses: the file (Ready To Send, Sent, Failed when the
+        upload failed, Suppressed when sending is switched off, Cancelled when it
+        did not pass its checks — the order then shows 940 Failed and the reason)
+        and the warehouse's 997 (Waiting, Accepted, Rejected, Timeout when none
+        came in time). Sent is not accepted. A rejected, failed or timed-out 940 is never
+        resent by itself: each raises a task, and Send 940 now sends a new one.
+        A live 940 is changed only by Replace 940 (after a confirmation); a change
+        to the order after its 940 updates the order and raises a task instead.
+      - >-
+        Passwords and tokens are never entered in Sales: a connection only
+        names the server setting that holds them.
+      - >-
+        A Shopify line's unit comes from its variant title: a title containing
+        one of the item's unit names, or a Shopify title listed after that unit
+        in the Item Master (e.g. 2PACK=2 [2-Can, 2-Pack]), is that unit; any
+        other title ("Bib", "Can", "Default Title") is EA. A title that looks
+        like a pack no unit matches ("Box of 12", "3 x Can") waits in Review,
+        so a new pack size never ships as one each.
+      - >-
+        A Shopify line finds its item by SKU, then by the product's barcode in
+        Shopify against the item's GTIN, then UPC (leading zeros and the
+        12/13/14-digit forms do not matter). The item code is not used. A line
+        that matches nothing, or whose barcode Shopify could not return, waits
+        in Review — fix the item or the barcode, then Re-check.
+      - >-
+        New records are made the same way on every page: the New button at the
+        end of the list's toolbar opens a form on the side (for example New
+        manual order on Orders, New transfer on Transfers); after saving, the
+        new record opens. Editing a draft opens the same form in the record's
+        panel, and an action that needs a reason (cancel a transfer, release an
+        invoice) asks for it in a small confirmation window. A field that looks
+        up a record (an item, a customer, a warehouse) lists the first ones as
+        soon as it opens; typing narrows the list (an item also by its
+        description), and the chosen one shows with its description.
+      - >-
+        Every Sales list works the same way: the arrow on a column header
+        searches, sorts or hides that column; "Search" opens a panel to filter
+        on any field (several values of one field = any of them; several fields
+        = all of them); the chips above the table show the active sorting and
+        filters and remove them; the eye at the left shows or hides columns.
+        "Group ascending / descending" on a column (status, partner, kind…)
+        groups the rows under headers with the number of rows in each group;
+        a header folds its rows away; up to three levels. The view menu left of
+        the toolbar has the list's system views (e.g. Orders: All, Needs review,
+        Payment hold, Pending, Archive suppressed, Historical) and your own: change
+        the list, then Save as new; a dot means unsaved changes (Save, Save as new,
+        Reset); ⋯ renames, deletes or makes a view your default. Columns can be
+        dragged to a new place, or moved with the arrows in the eye menu.
+
   - key: booking
     label: Meeting Rooms
     covers: Booking meeting rooms.

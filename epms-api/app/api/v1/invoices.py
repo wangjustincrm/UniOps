@@ -505,6 +505,12 @@ async def _create_or_renotify_confirm_receipt(db, po, pr, invoice, physical: boo
     if await po_has_receipt_evidence(db, po.id):
         await _close_open_confirm_receipt(db, po.id)
         return
+    if po.source == "nc":
+        # Nobody here can answer this nudge: a PO mirrored from NC takes no
+        # receipt made in EPMS (api/v1/gr.py _refuse_nc_mirror). Its receipt
+        # arrives with the NC sync, which links it to this invoice and lets the
+        # Task Inbox raise create_pa.
+        return
     existing = (await db.execute(select(Task).where(
         Task.type == "confirm_receipt",
         Task.document_type == "po",

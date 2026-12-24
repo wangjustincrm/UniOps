@@ -75,7 +75,8 @@ def _attach_matched_invoice(cur, nc_pk):
     cur.execute("select id, vendor_id, vendor_name from purchase_orders "
                 "where nc_source_pk=%s and source='nc'", (nc_pk,))
     po_id, vid, vname = cur.fetchone()
-    cur.execute("select id from goods_receipts where source='nc' limit 1")
+    cur.execute("select id from goods_receipts where source='nc' and po_id=%s "
+                "order by number limit 1", (po_id,))
     gr_id = cur.fetchone()[0]
     cur.execute("select id from users where email=%s", ("nc-sync@epms.local",))
     uid = cur.fetchone()[0]
@@ -98,7 +99,8 @@ def _attach_invoice_with_status(cur, nc_pk, status):
     cur.execute("select id, vendor_id, vendor_name from purchase_orders "
                 "where nc_source_pk=%s and source='nc'", (nc_pk,))
     po_id, vid, vname = cur.fetchone()
-    cur.execute("select id from goods_receipts where source='nc' limit 1")
+    cur.execute("select id from goods_receipts where source='nc' and po_id=%s "
+                "order by number limit 1", (po_id,))
     gr_id = cur.fetchone()[0]
     cur.execute("select id from users where email=%s", ("nc-sync@epms.local",))
     uid = cur.fetchone()[0]
@@ -234,6 +236,278 @@ def test_upsert_skips_po_in_payment_flow(pg_cur, seeded_vendor, system_user_id, 
     qty, unit_price = pg_cur.fetchone()
     assert qty == Decimal("10.0000") and unit_price == Decimal("10.00")   # children untouched
     assert counts["skipped_consumed"] >= 1
+
+
+# ── new arrivals on an invoiced (locked) PO ──────────────────────────────────
+#
+# PO-057-2608-02: NC booked arrival DH2026121100024445 after the PO had an
+# invoice, and the mirror never showed it. The lock used to cover the whole PO;
+# it now covers the header, the lines' price / quantity and the receipts already
+# mirrored — a NEW arrival still comes over and the received quantity follows.
+
+def _payload_with_second_arrival(seeded_vendor, *, gr_number="GR-NC-A2"):
+    """The mini payload as NC reports it AFTER a second arrival (A2, 5 units on
+    OL1) — and with the header / line money changed, which must still not land."""
+    payload = _mini_payload(seeded_vendor)
+    payload["orders"][0]["total"] = Decimal("999")
+    payload["order_lines"][0]["qty"] = Decimal("555")
+    payload["order_lines"][0]["unit_price"] = Decimal("777")
+    payload["order_lines"][0]["received_qty"] = Decimal("15")
+    payload["grs"].append({
+        "nc_source_pk": "A2:O1", "po_nc_pk": "O1", "number": gr_number,
+        "title": "GR-NC-A2", "gr_type": "physical", "procurement_type": 1,
+        "status": "collected", "source": "nc",
+    })
+    payload["gr_lines"].append({
+        "nc_source_pk": "AL2", "gr_nc_pk": "A2:O1", "po_line_nc_pk": "OL1",
+        "material_id": "MAT-1", "description": "Widget",
+        "qty_ordered": Decimal("0"), "qty_received": Decimal("5"),
+        "unit_price": Decimal("10.00"), "line_total": Decimal("50.00"),
+        "sort_order": 1,
+    })
+    return payload
+
+
+def _received_qty(cur, line_pk="OL1"):
+    cur.execute("select received_qty from po_line_items where nc_source_pk=%s", (line_pk,))
+    return cur.fetchone()[0]
+
+
+def _hand_made_gr(cur, nc_po_pk, *, number="GR-20261201-0001", qty=Decimal("5"),
+                  on_po_line=True, status="collected"):
+    """A receipt somebody recorded in UniOps (source NULL) against the mirrored PO."""
+    cur.execute("select id, number, vendor_id, vendor_name from purchase_orders "
+                "where nc_source_pk=%s and source='nc'", (nc_po_pk,))
+    po_id, po_number, vid, vname = cur.fetchone()
+    cur.execute("select id from po_line_items where po_id=%s limit 1", (po_id,))
+    line_id = cur.fetchone()[0]
+    cur.execute("select id from users where email=%s", ("nc-sync@epms.local",))
+    uid = cur.fetchone()[0]
+    gid = uuid.uuid4()
+    cur.execute(
+        "insert into goods_receipts (id,number,title,po_id,po_number,vendor_id,"
+        "vendor_name,gr_type,procurement_type,currency,status,created_by,"
+        "created_at,updated_at) values (%s,%s,%s,%s,%s,%s,%s,'physical',1,'CAD',"
+        "%s,%s,now(),now())",
+        (gid, number, number, po_id, po_number, vid, vname, status, uid))
+    cur.execute(
+        "insert into gr_line_items (id,gr_id,po_line_id,description,qty_ordered,"
+        "qty_received,unit,unit_price,line_total,condition,sort_order) "
+        "values (%s,%s,%s,'Widget',0,%s,'EA',10,%s,'good',1)",
+        (uuid.uuid4(), gid, line_id if on_po_line else None, qty, qty * 10))
+    return gid
+
+
+def test_new_arrival_reaches_an_invoiced_po(pg_cur, seeded_vendor, system_user_id):
+    from app.services.nc_purchase_sync import writer
+    writer.upsert(pg_cur, _mini_payload(seeded_vendor), system_user_id)
+    _attach_matched_invoice(pg_cur, "O1")
+    pg_cur.execute("select total from purchase_orders where nc_source_pk='O1' and source='nc'")
+    total_before = pg_cur.fetchone()[0]
+
+    counts = writer.upsert(pg_cur, _payload_with_second_arrival(seeded_vendor),
+                           system_user_id)
+
+    pg_cur.execute("select g.status, l.qty_received, l.po_line_id is not null "
+                   "from goods_receipts g join gr_line_items l on l.gr_id=g.id "
+                   "where g.nc_source_pk='A2:O1' and g.source='nc'")
+    assert pg_cur.fetchall() == [("collected", Decimal("5.0000"), True)]
+    assert _received_qty(pg_cur) == Decimal("15")
+    assert counts["grs_upserted"] == 1 and counts["gr_lines_upserted"] == 1
+    # ...and the lock itself has not moved: header and line money stay.
+    pg_cur.execute("select total from purchase_orders where nc_source_pk='O1' and source='nc'")
+    assert pg_cur.fetchone()[0] == total_before != Decimal("999")
+    pg_cur.execute("select qty, unit_price from po_line_items where nc_source_pk='OL1'")
+    assert pg_cur.fetchone() == (Decimal("10.0000"), Decimal("10.00"))
+    assert counts["skipped_consumed"] == 1 and counts["pos_upserted"] == 0
+
+
+def test_new_arrival_on_an_invoiced_po_is_idempotent(pg_cur, seeded_vendor, system_user_id):
+    from app.services.nc_purchase_sync import writer
+    writer.upsert(pg_cur, _mini_payload(seeded_vendor), system_user_id)
+    _attach_matched_invoice(pg_cur, "O1")
+    writer.upsert(pg_cur, _payload_with_second_arrival(seeded_vendor), system_user_id)
+
+    counts = writer.upsert(pg_cur, _payload_with_second_arrival(seeded_vendor),
+                           system_user_id)
+
+    assert counts["grs_upserted"] == 0 and counts["gr_lines_upserted"] == 0
+    pg_cur.execute("select count(*) from goods_receipts where source='nc' "
+                   "and nc_source_pk in ('A1:O1', 'A2:O1')")
+    assert pg_cur.fetchone()[0] == 2
+    assert _received_qty(pg_cur) == Decimal("15")
+
+
+def test_received_qty_on_an_invoiced_po_counts_what_gr_resync_counts(
+        pg_cur, seeded_vendor, system_user_id):
+    """Same basis as crud.gr.resync_po_received_qty: the receipts on the PO in a
+    counted status, actual_qty before qty_received — not the figure NC sends.
+    A receipt somebody cancelled here stays out of the total."""
+    from app.crud.gr import COUNTED_GR_STATUSES
+    from app.services.nc_purchase_sync import writer
+    assert tuple(writer._COUNTED_GR_STATUSES) == tuple(COUNTED_GR_STATUSES)
+    writer.upsert(pg_cur, _mini_payload(seeded_vendor), system_user_id)
+    _attach_matched_invoice(pg_cur, "O1")
+    pg_cur.execute("update goods_receipts set status='cancelled' where nc_source_pk='A1:O1'")
+
+    writer.upsert(pg_cur, _payload_with_second_arrival(seeded_vendor), system_user_id)
+
+    assert _received_qty(pg_cur) == Decimal("5")      # A2 only; NC said 15
+    pg_cur.execute("update gr_line_items set actual_qty=4 where nc_source_pk='AL2'")
+    payload = _payload_with_second_arrival(seeded_vendor)
+    payload["grs"].append({**payload["grs"][1], "nc_source_pk": "A3:O1", "number": "GR-NC-A3"})
+    payload["gr_lines"].append({**payload["gr_lines"][1], "nc_source_pk": "AL3",
+                                "gr_nc_pk": "A3:O1", "qty_received": Decimal("2")})
+    writer.upsert(pg_cur, payload, system_user_id)
+    assert _received_qty(pg_cur) == Decimal("6")      # 4 (actual) + 2
+
+
+def test_receipts_already_on_an_invoiced_po_are_left_alone(pg_cur, seeded_vendor, system_user_id):
+    """No new arrival: nothing on the PO moves — not the receipt NC has since
+    edited, and not the received quantity NC now reports."""
+    from app.services.nc_purchase_sync import writer
+    writer.upsert(pg_cur, _mini_payload(seeded_vendor), system_user_id)
+    _attach_matched_invoice(pg_cur, "O1")
+    payload = _mini_payload(seeded_vendor)
+    payload["order_lines"][0]["received_qty"] = Decimal("99")
+    payload["grs"][0]["status"] = "collected"
+    payload["gr_lines"].append({**payload["gr_lines"][0], "nc_source_pk": "AL1b",
+                                "qty_received": Decimal("89")})
+
+    counts = writer.upsert(pg_cur, payload, system_user_id)
+
+    pg_cur.execute("select g.status, count(l.id) from goods_receipts g "
+                   "join gr_line_items l on l.gr_id=g.id "
+                   "where g.nc_source_pk='A1:O1' group by g.status")
+    assert pg_cur.fetchall() == [("confirmed", 1)]
+    assert _received_qty(pg_cur) == Decimal("10")
+    assert counts["grs_upserted"] == 0 and counts["gr_lines_upserted"] == 0
+
+
+def test_new_arrival_is_linked_to_the_matched_invoice(pg_cur, seeded_vendor, system_user_id):
+    """What crud.gr._autofill_gr_to_matched_invoices does for a receipt made by
+    hand: without the link the read-side create_pa backfill (which needs
+    invoice.gr_id) never fires and the 3-Way Match tab shows no receipt."""
+    from app.services.nc_purchase_sync import writer
+    writer.upsert(pg_cur, _mini_payload(seeded_vendor), system_user_id)
+    _attach_matched_invoice(pg_cur, "O1")            # holds A1 in gr_id, gr_ids NULL
+    _attach_invoice_with_status(pg_cur, "O1", "paid")
+    pg_cur.execute("update invoices set gr_id=null where internal_ref='INV-paid-O1'")
+    pg_cur.execute("select id from purchase_orders where nc_source_pk='O1'")
+    po_id = pg_cur.fetchone()[0]
+    pg_cur.execute(
+        "insert into tasks (id,type,priority,document_type,document_id,document_number,"
+        "assigned_role,title,is_completed,created_at,updated_at) values "
+        "(%s,'confirm_receipt','normal','po',%s,'PO-NC-O1','warehouse_staff','t',false,now(),now())",
+        (uuid.uuid4(), po_id))
+
+    writer.upsert(pg_cur, _payload_with_second_arrival(seeded_vendor), system_user_id)
+
+    pg_cur.execute("select id from goods_receipts where source='nc' "
+                   "and nc_source_pk in ('A1:O1', 'A2:O1') order by number")
+    a1, a2 = [r[0] for r in pg_cur.fetchall()]
+    pg_cur.execute("select gr_id, gr_ids, gr_number, gr_value from invoices "
+                   "where internal_ref='INV-O1'")
+    gr_id, gr_ids, gr_number, gr_value = pg_cur.fetchone()
+    assert gr_id == a1                               # the first receipt keeps the scalar
+    assert gr_ids == [str(a1), str(a2)]
+    assert gr_number == "GR-NC-A1, GR-NC-A2"
+    assert gr_value == Decimal("150.00")
+    # A paid invoice is settled history, as in the hand-made path.
+    pg_cur.execute("select gr_id, gr_ids from invoices where internal_ref='INV-paid-O1'")
+    assert pg_cur.fetchone() == (None, None)
+    pg_cur.execute("select is_completed from tasks where type='confirm_receipt' "
+                   "and document_id=%s", (po_id,))
+    assert pg_cur.fetchone()[0] is True
+
+
+def test_gr_number_already_taken_does_not_abort_the_run(pg_cur, seeded_vendor, system_user_id):
+    """goods_receipts.number is UNIQUE: one colliding arrival used to be able to
+    fail the whole run. It is mirrored under the next free suffix instead."""
+    from app.services.nc_purchase_sync import writer
+    writer.upsert(pg_cur, _mini_payload(seeded_vendor), system_user_id)
+    _attach_matched_invoice(pg_cur, "O1")
+    pg_cur.execute("update goods_receipts set number='GR-NC-A2' where nc_source_pk='A1:O1'")
+
+    counts = writer.upsert(pg_cur, _payload_with_second_arrival(seeded_vendor),
+                           system_user_id)
+
+    pg_cur.execute("select number, title from goods_receipts where nc_source_pk='A2:O1'")
+    assert pg_cur.fetchone() == ("GR-NC-A2-2", "GR-NC-A2")
+    assert counts["grs_upserted"] == 1
+
+
+def test_gr_number_collision_on_an_open_po_is_suffixed_too(pg_cur, seeded_vendor, system_user_id):
+    from app.services.nc_purchase_sync import writer
+    writer.upsert(pg_cur, _mini_payload(seeded_vendor), system_user_id)
+    pg_cur.execute("update goods_receipts set number='GR-NC-A2' where nc_source_pk='A1:O1'")
+
+    writer.upsert(pg_cur, _payload_with_second_arrival(seeded_vendor), system_user_id)
+
+    pg_cur.execute("select number from goods_receipts where nc_source_pk='A2:O1'")
+    assert pg_cur.fetchone()[0] == "GR-NC-A2-2"
+
+
+def test_arrival_is_held_while_a_hand_made_receipt_covers_the_same_line(
+        pg_cur, seeded_vendor, system_user_id):
+    """Someone who could not see the NC arrival may have recorded the delivery
+    by hand. Mirroring the arrival on top would count the goods twice, so it is
+    held and reported until a person settles which receipt stands."""
+    from app.services.nc_purchase_sync import writer
+    writer.upsert(pg_cur, _mini_payload(seeded_vendor), system_user_id)
+    _attach_matched_invoice(pg_cur, "O1")
+    _hand_made_gr(pg_cur, "O1")
+    before = _received_qty(pg_cur)
+
+    counts = writer.upsert(pg_cur, _payload_with_second_arrival(seeded_vendor),
+                           system_user_id)
+
+    pg_cur.execute("select count(*) from goods_receipts where nc_source_pk='A2:O1'")
+    assert pg_cur.fetchone()[0] == 0
+    assert _received_qty(pg_cur) == before
+    assert counts["held_arrivals"] == [
+        {"po_number": "PO-NC-O1", "po_nc_pk": "O1", "arrival": "GR-NC-A2",
+         "hand_made": ["GR-20261201-0001"]}]
+    assert "O1" not in counts["arrivals_synced_po_pks"]
+
+
+@pytest.mark.parametrize("status", ["cancelled", "rejected"])
+def test_a_dead_hand_made_receipt_does_not_hold_the_arrival(
+        pg_cur, seeded_vendor, system_user_id, status):
+    from app.services.nc_purchase_sync import writer
+    writer.upsert(pg_cur, _mini_payload(seeded_vendor), system_user_id)
+    _attach_matched_invoice(pg_cur, "O1")
+    _hand_made_gr(pg_cur, "O1", status=status)
+
+    counts = writer.upsert(pg_cur, _payload_with_second_arrival(seeded_vendor),
+                           system_user_id)
+
+    assert counts["grs_upserted"] == 1 and counts["held_arrivals"] == []
+    assert _received_qty(pg_cur) == Decimal("15")
+
+
+def test_an_invoiced_po_whose_arrivals_were_read_answers_its_refetch_request(
+        pg_cur, seeded_vendor, system_user_id):
+    """Arrivals NC booked before this rule existed sit behind the watermark; a
+    standing re-fetch request is what brings them in. A locked PO is never in
+    upserted_po_pks, so without its own signal the request would retry forever."""
+    from app.services.nc_purchase_sync import service, writer
+    writer.upsert(pg_cur, _mini_payload(seeded_vendor), system_user_id)
+    _attach_matched_invoice(pg_cur, "O1")
+    pg_cur.execute("insert into nc_purchase_refetch_requests "
+                   "(id, nc_source_pk, po_number, reason, created_at, updated_at) "
+                   "values (%s,'O1','PO-NC-O1','test',now(),now())", (uuid.uuid4(),))
+
+    counts = writer.upsert(pg_cur, _payload_with_second_arrival(seeded_vendor),
+                           system_user_id)
+    assert counts["upserted_po_pks"] == [] and counts["arrivals_synced_po_pks"] == ["O1"]
+    service.settle_refetch_requests(
+        pg_cur, ["O1"], set(counts["upserted_po_pks"]), {"O1"},
+        arrivals_synced_pks=set(counts["arrivals_synced_po_pks"]))
+
+    pg_cur.execute("select fulfilled_at is not null, outcome from "
+                   "nc_purchase_refetch_requests where nc_source_pk='O1'")
+    assert pg_cur.fetchone() == (True, "arrivals_synced")
 
 
 def test_upsert_heartbeat_called_during_write(pg_cur, seeded_vendor, system_user_id):
@@ -542,3 +816,242 @@ def test_upsert_takes_nc_tax_when_po_was_never_buyer_edited(pg_cur, seeded_vendo
     pg_cur.execute(
         "select tax_rate, tax_amount, total from purchase_orders where nc_source_pk='O1'")
     assert pg_cur.fetchone() == (Decimal("0.05"), Decimal("10.00"), Decimal("210.00"))
+
+
+def test_queue_script_lists_invoiced_nc_pos_only(pg_cur, seeded_vendor, system_user_id):
+    """scripts.queue_nc_arrival_refetch — the one-off for arrivals NC booked
+    before this rule: only POs the sync locks, and not ones already queued."""
+    from app.services.nc_purchase_sync import writer
+    from scripts import queue_nc_arrival_refetch as q
+    payload = _mini_payload(seeded_vendor)
+    payload["orders"].append({**payload["orders"][0], "nc_source_pk": "O2",
+                              "number": "PO-NC-O2", "place_order_reference": "PO-NC-O2"})
+    writer.upsert(pg_cur, payload, system_user_id)
+    _attach_matched_invoice(pg_cur, "O1")
+
+    rows = q.candidates(pg_cur)
+    assert ("O1", "PO-NC-O1") in rows
+    assert "O2" not in {pk for pk, _n in rows}       # no invoice: not locked
+    assert q.candidates(pg_cur, ["PO-NC-O2"]) == []
+
+    assert q.queue(pg_cur, [("O1", "PO-NC-O1")]) == 1
+    pg_cur.execute("select reason, fulfilled_at from nc_purchase_refetch_requests "
+                   "where nc_source_pk='O1'")
+    assert pg_cur.fetchone() == (q.REASON, None)
+    assert ("O1", "PO-NC-O1") not in q.candidates(pg_cur)   # already pending
+
+
+# ── orders NC deleted after approving them ───────────────────────────────────
+#
+# PO-034-2612-01 / PO-022-2612-02: approved in NC, mirrored as 'issued', then
+# deleted in NC (the row goes to dr=1). The mirror stayed 'issued'.
+
+def _po_state(cur, nc_pk):
+    cur.execute("select status, notes from purchase_orders "
+                "where nc_source_pk=%s and source='nc'", (nc_pk,))
+    return cur.fetchone()
+
+
+def test_a_po_nc_deleted_is_tagged_and_cancelled(pg_cur, seeded_vendor, system_user_id):
+    from app.services.nc_purchase_sync import writer
+    payload = _mini_payload(seeded_vendor)
+    payload["orders"].append({**payload["orders"][0], "nc_source_pk": "O2",
+                              "number": "PO-NC-O2", "place_order_reference": "PO-NC-O2",
+                              "notes": None})
+    writer.upsert(pg_cur, payload, system_user_id)
+    pg_cur.execute("select id from purchase_orders where nc_source_pk='O1'")
+    po_id = pg_cur.fetchone()[0]
+    pg_cur.execute(
+        "insert into tasks (id,type,priority,document_type,document_id,document_number,"
+        "assigned_role,title,is_completed,created_at,updated_at) values "
+        "(%s,'create_pa','normal','po',%s,'PO-NC-O1','erp_pa_officer','t',false,now(),now())",
+        (uuid.uuid4(), po_id))
+
+    result = writer.reconcile_deleted(pg_cur, {"O2"})       # NC still holds O2 only
+
+    assert result == {"cancelled": ["PO-NC-O1"], "kept": []}
+    assert _po_state(pg_cur, "O1") == ("cancelled", "nc order [NC Deleted]")
+    assert _po_state(pg_cur, "O2") == ("issued", None)
+    pg_cur.execute("select is_completed from tasks where document_id=%s", (po_id,))
+    assert pg_cur.fetchone()[0] is True
+    # A second pass finds nothing left to do.
+    assert writer.reconcile_deleted(pg_cur, {"O2"}) == {"cancelled": [], "kept": []}
+    assert _po_state(pg_cur, "O1") == ("cancelled", "nc order [NC Deleted]")
+
+
+def test_a_deleted_po_with_an_invoice_is_tagged_but_not_cancelled(
+        pg_cur, seeded_vendor, system_user_id):
+    """Money was recorded against it here: say what NC did, leave the status
+    for a person."""
+    from app.services.nc_purchase_sync import writer
+    writer.upsert(pg_cur, _mini_payload(seeded_vendor), system_user_id)
+    _attach_matched_invoice(pg_cur, "O1")
+
+    result = writer.reconcile_deleted(pg_cur, set())
+
+    assert result == {"cancelled": [], "kept": ["PO-NC-O1"]}
+    assert _po_state(pg_cur, "O1") == ("issued", "nc order [NC Deleted]")
+    writer.reconcile_deleted(pg_cur, set())
+    assert _po_state(pg_cur, "O1") == ("issued", "nc order [NC Deleted]")   # tagged once
+
+
+def test_reconcile_deleted_leaves_other_sources_alone(pg_cur, seeded_vendor, system_user_id):
+    from app.services.nc_purchase_sync import writer
+    writer.upsert(pg_cur, _mini_payload(seeded_vendor), system_user_id)
+    pg_cur.execute("update purchase_orders set source='pms' where nc_source_pk='O1'")
+
+    assert writer.reconcile_deleted(pg_cur, set()) == {"cancelled": [], "kept": []}
+
+
+def test_run_worker_cancels_a_po_nc_deleted(committed_nc_env):
+    from app.services.nc_purchase_sync import service
+    dsn, vid, vname, uid, con = committed_nc_env
+    service.start_run("incremental", uid, fetch=_raw_fetch(), pg_dsn=dsn, run_worker=True)
+    cur = con.cursor()
+    assert _po_state(cur, "O1")[0] == "issued"     # no live set reported: untouched
+
+    def fetch(cutover, watermark, refetch_pks=None):
+        raw = _empty_raw()
+        raw["max_modifiedtime"] = "2026-08-06 10:00:00"
+        raw["in_scope_pks"], raw["in_scope_numbers"] = set(), set()
+        raw["live_pks"] = {"SOME-OTHER-ORDER"}
+        return raw
+
+    rid = service.start_run("incremental", uid, fetch=fetch, pg_dsn=dsn, run_worker=True)
+    cur.execute("select status, error from nc_purchase_sync_runs where id=%s", (rid,))
+    assert cur.fetchone() == ("success", None)
+    status, notes = _po_state(cur, "O1")
+    assert status == "cancelled" and notes.endswith("[NC Deleted]")
+
+
+# ── invoiced PO: arrivals end to end ─────────────────────────────────────────
+
+def _raw_fetch_second_arrival(max_mt="2026-08-05 10:00:00"):
+    def fetch(cutover, watermark, refetch_pks=None):
+        raw = _raw_fetch(max_mt)(cutover, watermark)
+        raw["arrivals"].append({"pk_arriveorder": "A2", "vbillcode": "GR-NC-A2"})
+        raw["arrival_lines"].append({
+            "pk_arriveorder_b": "AL2", "pk_arriveorder": "A2", "pk_order": "O1",
+            "pk_order_b": "OL1", "crowno": "1", "pk_material": "M1",
+            "nastnum": Decimal("5"), "norigtaxprice": Decimal("10"),
+            "norigtaxmny": Decimal("50")})
+        raw["in_scope_pks"] = {"O1"}
+        raw["in_scope_numbers"] = {"PO-NC-O1"}
+        return raw
+    return fetch
+
+
+def test_run_worker_brings_a_new_arrival_to_an_invoiced_po(committed_nc_env):
+    from app.services.nc_purchase_sync import service
+    dsn, vid, vname, uid, con = committed_nc_env
+    service.start_run("incremental", uid, fetch=_raw_fetch(), pg_dsn=dsn, run_worker=True)
+    cur = con.cursor()
+    _attach_matched_invoice(cur, "O1")
+    cur.execute("delete from nc_purchase_refetch_requests where nc_source_pk='O1'")
+    cur.execute("insert into nc_purchase_refetch_requests "
+                "(id, nc_source_pk, po_number, reason, created_at, updated_at) "
+                "values (%s,'O1','PO-NC-O1','test',now(),now())", (uuid.uuid4(),))
+    try:
+        rid = service.start_run("incremental", uid, fetch=_raw_fetch_second_arrival(),
+                                pg_dsn=dsn, run_worker=True)
+        cur.execute("select status, error, grs_upserted, skipped_consumed "
+                    "from nc_purchase_sync_runs where id=%s", (rid,))
+        assert cur.fetchone() == ("success", None, 1, 1)
+        cur.execute("select count(*) from goods_receipts where source='nc'")
+        assert cur.fetchone()[0] == 2
+        cur.execute("select received_qty from po_line_items where nc_source_pk='OL1'")
+        assert cur.fetchone()[0] == Decimal("15")
+        cur.execute("select outcome from nc_purchase_refetch_requests where nc_source_pk='O1'")
+        assert cur.fetchone()[0] == "arrivals_synced"
+    finally:
+        cur.execute("delete from nc_purchase_refetch_requests where nc_source_pk='O1'")
+
+
+def test_run_worker_reports_a_held_arrival_and_keeps_asking_for_it(committed_nc_env):
+    """A held arrival is behind the watermark by the next run, so the run files
+    a standing re-fetch request for its PO and an Admin task that names both
+    receipts; both end by themselves once the hand-made receipt is out of the way."""
+    from app.services.nc_purchase_sync import error_tasks, service
+    dsn, vid, vname, uid, con = committed_nc_env
+    service.start_run("incremental", uid, fetch=_raw_fetch(), pg_dsn=dsn, run_worker=True)
+    cur = con.cursor()
+    _attach_matched_invoice(cur, "O1")
+    cur.execute("delete from nc_purchase_refetch_requests where nc_source_pk='O1'")
+    gid = _hand_made_gr(cur, "O1")
+    try:
+        service.start_run("incremental", uid, fetch=_raw_fetch_second_arrival(),
+                          pg_dsn=dsn, run_worker=True)
+        cur.execute("select count(*) from goods_receipts where nc_source_pk='A2:O1'")
+        assert cur.fetchone()[0] == 0
+        cur.execute("select fulfilled_at, reason from nc_purchase_refetch_requests "
+                    "where nc_source_pk='O1'")
+        assert cur.fetchone() == (None, error_tasks.HELD_ARRIVAL_REASON)
+        cur.execute("select title, description from tasks where document_type=%s "
+                    "and type=%s and document_number=%s and is_completed is false",
+                    (error_tasks.DOC_TYPE, error_tasks.FAILURE_TASK,
+                     error_tasks.held_arrival_key("GR-NC-A2")))
+        rows = cur.fetchall()
+        assert len(rows) == 1
+        assert "PO-NC-O1" in rows[0][0]
+        assert "GR-20261201-0001" in rows[0][1] and "GR-NC-A2" in rows[0][1]
+
+        # The same run again: one task, not two.
+        service.start_run("incremental", uid, fetch=_raw_fetch_second_arrival(),
+                          pg_dsn=dsn, run_worker=True)
+        cur.execute("select count(*) from tasks where document_type=%s and "
+                    "document_number=%s and is_completed is false",
+                    (error_tasks.DOC_TYPE, error_tasks.held_arrival_key("GR-NC-A2")))
+        assert cur.fetchone()[0] == 1
+
+        cur.execute("update goods_receipts set status='cancelled' where id=%s", (gid,))
+        service.start_run("incremental", uid, fetch=_raw_fetch_second_arrival(),
+                          pg_dsn=dsn, run_worker=True)
+        cur.execute("select count(*) from goods_receipts where nc_source_pk='A2:O1'")
+        assert cur.fetchone()[0] == 1
+        cur.execute("select outcome from nc_purchase_refetch_requests where nc_source_pk='O1'")
+        assert cur.fetchone()[0] == "arrivals_synced"
+        cur.execute("select count(*) from tasks where document_type=%s and "
+                    "document_number=%s and is_completed is false",
+                    (error_tasks.DOC_TYPE, error_tasks.held_arrival_key("GR-NC-A2")))
+        assert cur.fetchone()[0] == 0
+    finally:
+        cur.execute("delete from nc_purchase_refetch_requests where nc_source_pk='O1'")
+        cur.execute("delete from goods_receipts where id=%s", (gid,))
+
+
+@pytest.mark.asyncio
+async def test_create_pa_follows_an_arrival_on_an_invoiced_po(committed_nc_env):
+    """The invoice was matched before any goods arrived, so nothing asked for a
+    PA. The sync has no create_pa hook of its own; it links the receipt to the
+    invoice and the Task Inbox backfill — which admits a header-linked invoice
+    only with gr_id set — raises the task for the ERP PA Officers."""
+    from sqlalchemy import select
+
+    import app.db.session as sm
+    from app.crud.task import _backfill_create_pa_tasks
+    from app.models.task import Task
+    from app.services.nc_purchase_sync import service
+    dsn, vid, vname, uid, con = committed_nc_env
+    service.start_run("incremental", uid, fetch=_raw_fetch(), pg_dsn=dsn, run_worker=True)
+    cur = con.cursor()
+    _attach_matched_invoice(cur, "O1")
+    cur.execute("update invoices set gr_id=null where internal_ref='INV-O1'")
+    cur.execute("select id from purchase_orders where nc_source_pk='O1'")
+    po_id = cur.fetchone()[0]
+
+    async def _open_create_pa():
+        async with sm.AsyncSessionLocal() as db:
+            await _backfill_create_pa_tasks(db)
+            await db.flush()
+            rows = (await db.execute(select(Task.assigned_role).where(
+                Task.type == "create_pa", Task.document_id == po_id,
+                Task.is_completed.is_(False)))).scalars().all()
+            await db.rollback()
+            return rows
+
+    assert await _open_create_pa() == []          # precondition: nothing asks yet
+    service.start_run("incremental", uid, fetch=_raw_fetch_second_arrival(),
+                      pg_dsn=dsn, run_worker=True)
+    cur.execute("select gr_id is not null from invoices where internal_ref='INV-O1'")
+    assert cur.fetchone()[0] is True
+    assert await _open_create_pa() == ["erp_pa_officer"]
