@@ -171,8 +171,9 @@ def run_repository(run_model: type, jobs: Sequence[tuple[str, str]] = ()) -> typ
 
 
 def log_repository(log_model: type, file_model: type | None = None) -> type:
-    # A line's file is a record of the register's own type: /meta says whether this reader may read it (its read key
-    # and data rules), and the list links it only then (end of v1, item 3). Its run is no server record type.
+    # A line's file is a record of the register's own type: /meta says whether this reader holds the type's read key
+    # (ref_access: the key only), and the list links it only then (end of v1, item 3). Data rules apply on the file's
+    # own page, which answers 404 for a file outside them. Its run is no server record type.
     rt = record_type_of(file_model) if file_model is not None else None
 
     class LogRepository(Repository):
