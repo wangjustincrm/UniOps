@@ -42,7 +42,7 @@ from uniops_base.actors import Actor
 from uniops_base.audit import AuditTrail
 from uniops_base.auditing import AuditingMiddleware
 from uniops_base.crud_router import resource_router
-from uniops_base.data_filter import use_scope_policy
+from uniops_base.data_filter import Unrestricted, use_scope_policy
 from uniops_base.db import CONNECT_ARGS, SESSION_OPTIONS
 from uniops_base import schema_check
 from uniops_base.errors import install_error_handlers
@@ -152,8 +152,8 @@ class BaseApp:
         policies = [m.scope_policy for m in modules if m.scope_policy is not None]
         if len(policies) > 1:
             raise ValueError("app.scope_policy_duplicate: one module gives the data filter's policy")
-        if policies:
-            use_scope_policy(policies[0])
+        # Always set (D5, 2026-12-24): an app whose modules give no policy must not keep the last app's.
+        use_scope_policy(policies[0] if policies else Unrestricted())
         prepare = [m.scope_prepare(self) for m in modules if m.scope_prepare is not None]
         self.uow_factory = UnitOfWorkFactory(self.session_factory, audit=AuditTrail(audit_model),
                                              permissions=self.check_permission, explain=self.zones_where,
