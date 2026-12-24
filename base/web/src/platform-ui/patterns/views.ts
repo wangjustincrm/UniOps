@@ -2,6 +2,8 @@ import { createContext, useContext, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useListMeta, type ListMeta, type SystemView } from '../resource/listMeta'
 import type { Filter, QuerySpec } from '../resource/querySpec'
+import type { MarkDef } from '../primitives/Mark'
+import { isMarkFilter, markUsable } from '../primitives/markDef'
 import { takeViewRequest, useViewRequest } from '../resource/viewRequests'
 import { resourceKey, type SavedView, type ViewsClient } from '../resource/viewsApi'
 import type { TableSettingsClient } from '../resource/tableSettingsApi'
@@ -71,7 +73,7 @@ const AD_HOC = '__requested'
  *  views off. */
 export function useListView(
   resource: { basePath: string; meta: () => Promise<ListMeta> },
-  { pageSize = 50, fixed = [], scopeKind }: { pageSize?: number; fixed?: Filter[]; scopeKind?: string } = {},
+  { pageSize = 50, fixed = [], scopeKind, marks = [] }: { pageSize?: number; fixed?: Filter[]; scopeKind?: string; marks?: MarkDef[] } = {},
 ): ListView {
   const client = useContext(ViewsContext)
   const enabled = !!client && fixed.length === 0
@@ -91,6 +93,13 @@ export function useListView(
     ? { ...s, filters: [...fixed, ...(s.filters ?? []).filter((f) => !fixed.some((x) => x.field === f.field))] }
     : s)
 
+  // A view's filter that is a mark this person cannot search by (markUsable) is dropped on opening, as the server
+  // drops a hidden field's: never sent, and the view is not "changed" by it.
+  const full = (partial: Partial<ViewState>): ViewState => {
+    const s = fullState(partial, pageSize)
+    const gone = marks.filter((d) => !markUsable(d, meta.data))
+    return gone.length ? { ...s, filters: (s.filters ?? []).filter((f) => !gone.some((d) => isMarkFilter(f, d))) } : s
+  }
   const system = useMemo(() => meta.data?.views ?? [], [meta.data])
   const mine = useMemo(() => mineQ.data ?? [], [mineQ.data])
   const apply = (v: CurrentView, state: ViewState) => {
@@ -102,10 +111,10 @@ export function useListView(
   const stateOf = (v: CurrentView): ViewState | null => {
     if (v.kind === 'system') {
       const s = system.find((x) => x.key === v.key)
-      return s ? fullState(s.state, pageSize) : null
+      return s ? full(s.state) : null
     }
     const m = mine.find((x) => x.id === v.id)
-    return m ? fullState(m.state, pageSize) : null
+    return m ? full(m.state) : null
   }
 
   // Opening: a requested system view, else the user's default, else the
@@ -118,22 +127,22 @@ export function useListView(
     const asked = typeof request === 'string' ? system.find((s) => s.key === request) : undefined
     if (asked) {
       takeViewRequest(key)  // taken once, here; a request for an unknown view stays until one exists
-      apply({ kind: 'system', key: asked.key, name: asked.name }, fullState(asked.state, pageSize))
+      apply({ kind: 'system', key: asked.key, name: asked.name }, full(asked.state))
       if (!opened) setOpened(true)
     } else if (request && typeof request !== 'string') {  // a view made on the spot (a dashboard card)
       takeViewRequest(key)
-      apply({ kind: 'system', key: AD_HOC, name: request.name }, fullState(request.state, pageSize))
+      apply({ kind: 'system', key: AD_HOC, name: request.name }, full(request.state))
       if (!opened) setOpened(true)
     } else if (!opened && scopeKind) {
       // Inside a scope (an item's Orders) the list opens on all of the scope's rows, as the record's tab counts them:
       // the list's own default view (Open) would show fewer with no hint why. Its views are still a click away.
       const all = system.find((s) => !(s.state.filters?.length) && !s.state.search)
-      if (all) apply({ kind: 'system', key: all.key, name: all.name }, fullState(all.state, pageSize))
+      if (all) apply({ kind: 'system', key: all.key, name: all.name }, full(all.state))
       setOpened(true)
     } else if (!opened) {
       const def = mine.find((m) => m.is_default)
-      if (def) apply({ kind: 'mine', id: def.id, name: def.name }, fullState(def.state, pageSize))
-      else if (system[0]) apply({ kind: 'system', key: system[0].key, name: system[0].name }, fullState(system[0].state, pageSize))
+      if (def) apply({ kind: 'mine', id: def.id, name: def.name }, full(def.state))
+      else if (system[0]) apply({ kind: 'system', key: system[0].key, name: system[0].name }, full(system[0].state))
       setOpened(true)
     }
   }
@@ -156,14 +165,14 @@ export function useListView(
       const row = mine.find((x) => x.id === current.id)
       await run(async () => {
         const saved = await client!.update(current.id, { state: now }, row?.version)
-        setBaseline(fullState(saved.state, pageSize))
+        setBaseline(full(saved.state))
       })
     },
     saveAs: async (name) => {
       await run(async () => {
         const saved = await client!.create(key, name, now)
         setCurrent({ kind: 'mine', id: saved.id, name: saved.name })
-        setBaseline(fullState(saved.state, pageSize))
+        setBaseline(full(saved.state))
       })
     },
     rename: async (id, name) => {
@@ -175,7 +184,7 @@ export function useListView(
     remove: async (id) => {
       await run(() => client!.remove(id))
       if (current?.kind === 'mine' && current.id === id && system[0]) {
-        apply({ kind: 'system', key: system[0].key, name: system[0].name }, fullState(system[0].state, pageSize))
+        apply({ kind: 'system', key: system[0].key, name: system[0].name }, full(system[0].state))
       }
     },
     setDefault: (id, on) => run(() => client!.setDefault(id, on)),

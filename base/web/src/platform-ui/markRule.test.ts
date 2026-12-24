@@ -42,4 +42,14 @@ describe('labels in list cells', () => {
     expect(unsearchedStatus(list)).toEqual(['./x/Page.tsx:6', './x/Q.tsx:2'])
     expect(listFilesOf({ './y.tsx': 'ColumnDef <LocalTable rows={r} /> <Badge>x</Badge>' })).toEqual([])  // a LocalTable page: not a list
   })
+
+  it('and not over-eager: a status drawn from its own field passes, and a sheet outside any list is not scanned', () => {
+    const good = { './x/Own.tsx': "const c: ColumnDef<R>[] = [{ accessorKey: 'state', header: 'State',\n  cell: ({ row }) => <StatusBadge status={row.original.state} map={M} /> },\n"
+      + "  { id: 'pay', meta: { fields: ['paid', 'due'] }, cell: ({ row }) => <StatusCell value={row.original.paid} /> }]" }
+    const list = listFilesOf(good)
+    expect(list.map(([f]) => f)).toEqual(['./x/Own.tsx'])  // it is scanned
+    expect(unsearchedStatus(list)).toEqual([])  // and passes
+    const sheet = { './x/Sheet.tsx': "export function Sheet() { return <StatusBadge status={s} map={M} /> }\n  // cell: a record's header" }
+    expect(listFilesOf(sheet)).toEqual([])
+  })
 })

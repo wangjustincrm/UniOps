@@ -162,7 +162,7 @@ export function ListPage<T extends { id: number }>(props: ListPageProps<T>) {
   const qc = useQueryClient()
   const detailScope = useUnsavedScope()  // the open record's unsaved input: prev / next asks about it
   const scope = props.scope
-  const view = useListView(resource, { fixed, scopeKind: scope?.kind })
+  const view = useListView(resource, { fixed, scopeKind: scope?.kind, marks: columns.flatMap((c) => c.meta?.marks ?? []) })
   // Search on any field shows when the list has a filterable field the page didn't fix (as QueryTable decides).
   const meta = useListMeta(resource).data
   const canExport = (props.exportable ?? !!props.title) && !!meta?.capabilities?.export?.allowed && !!resource.exportCsv

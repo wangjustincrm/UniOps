@@ -6,7 +6,7 @@ import { DataTable, type ColumnDef, type Grouping, type RemoteGroups } from '../
 import type { OwnRecord } from '../primitives/cellLink'
 import { groupKey } from '../primitives/groupKey'
 import type { MarkDef } from '../primitives/Mark'
-import { sameFilterValue } from '../primitives/markDef'
+import { MarkUsableContext, isMarkFilter, markUsable, sameFilterValue } from '../primitives/markDef'
 import { formatMoney } from '../primitives/format'
 import { columnMismatch, enumLabel, useListMeta, type FieldMeta, type ListMeta } from '../resource/listMeta'
 import {
@@ -376,11 +376,14 @@ function QueryTableView<T>({
   // always there, solid, named by its search.
   // A column's marks (column meta `marks`, Mark `of`): searchable as choices of its search; on = its filter is in the spec.
   const marksOf = (id: string) => byId.get(id)?.meta?.marks ?? []
-  const isMark = (x: Filter, def: MarkDef) => x.field === def.filter.field && x.op === def.filter.op && sameFilterValue(x.value, def.filter.value)
-  const markChoices = (id: string) => marksOf(id).map((def) => ({ def, on: (spec.filters ?? []).some((x) => isMark(x, def)) }))
-  const markFilters = (id: string) => (spec.filters ?? []).filter((x) => marksOf(id).some((def) => isMark(x, def)))
+  const isMark = isMarkFilter
+  // Only a mark this person can search by is offered (markUsable); its cells read the same answer (MarkUsableContext).
+  const usable = (def: MarkDef) => markUsable(def, meta)
+  const markChoices = (id: string) => marksOf(id).filter(usable).map((def) => ({ def, on: (spec.filters ?? []).some((x) => isMark(x, def)) }))
+  const markFilters = (id: string) => (spec.filters ?? []).filter((x) => marksOf(id).some((def) => usable(def) && isMark(x, def)))
   // Only the mark's own filter goes on or off: another search on the same field (a range of it) stays.
   const onMark = (def: MarkDef, on: boolean) => {
+    if (!usable(def)) return
     const rest = (spec.filters ?? []).filter((x) => !isMark(x, def))
     change({ ...spec, page: 1, filters: on ? [...rest, def.filter as Filter] : rest })
   }
@@ -519,7 +522,7 @@ function QueryTableView<T>({
     ),
   } : {}
   return (
-    <>
+    <MarkUsableContext.Provider value={usable}>
       <DataTable<T>
         {...view}
         {...empty}
@@ -697,6 +700,6 @@ function QueryTableView<T>({
         }}
       />
       {!notices.inScope && said && <div role="status" className="sr-only">{said}</div>}
-    </>
+    </MarkUsableContext.Provider>
   )
 }

@@ -106,3 +106,50 @@ describe("a column's marks", () => {
     expect(list.mock.calls.every((c) => gone(c) <= 1)).toBe(true)
   })
 })
+
+// A mark is usable only when THIS person can search by its field (markUsable): else no choice, a shown-only cell, and
+// its filter is never sent — a view's is dropped.
+describe('a mark this person cannot search by', () => {
+  const setup = (over: Record<string, unknown>, access?: Record<string, { level: string; reason: null }>) => {
+    const list = vi.fn(async () => ({ items: [{ id: 1, code: 'A', status: 'Done', over: 3 }], total: 1 }))
+    const saved: ViewsClient = { ...views, list: async () => [{ id: 1, resource: 'things', name: 'Mine', is_default: true, sort: 0, version: 1, stale: false,
+      state: { version: 1, sort: [], group: [], pageSize: 50, columns: [], hidden: [], filters: [{ field: 'over', op: 'gt', value: '0' }] } }] } as unknown as ViewsClient
+    const resource = { basePath: '/things', list,
+      meta: async () => ({ version: 1, searchable: true, default_sort: [], views: [], field_access: access,
+        fields: [field('code', 'Code', 'text'), field('status', 'Status', 'text'), { ...field('over', 'Days late', 'number'), ...over }] }) }
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={qc}><ViewsProvider client={saved}>
+      <ListPage<Row> resource={resource as never} columns={columns} title="Things" />
+    </ViewsProvider></QueryClientProvider>)
+    return list
+  }
+  const sentOver = (list: ReturnType<typeof vi.fn>) => list.mock.calls.some((c) => ((c[0] as QuerySpec).filters ?? []).some((x) => x.field === 'over'))
+  const openStatus = async (name: RegExp) => {
+    fireEvent.click(screen.getByRole('button', { name }))
+    return within(await screen.findByRole('dialog', { name: 'Search Status' }))
+  }
+
+  it.each([
+    ['its field is not filterable', { filterable: false }, undefined],
+    ['its field is masked for this person', {}, { over: { level: 'masked', reason: null } }],
+  ])('%s: no choice, a dashed cell, and no request carries its filter (a view\'s is dropped)', async (_why, over, access) => {
+    const list = setup(over, access)
+    await screen.findByText('A')
+    expect(screen.getByText('Late 3')).toHaveAttribute('data-mark', 'shown-only')
+    expect(screen.getByText('Late 3').className).toMatch(/border-dashed/)
+    expect(screen.queryByRole('button', { name: /Edit search: Late/ })).toBeNull()
+    const dialog = await openStatus(/^Search Status/)
+    expect(dialog.queryByRole('checkbox', { name: 'Late' })).toBeNull()
+    expect(list).toHaveBeenCalled()
+    expect(sentOver(list)).toBe(false)
+  })
+
+  it('admit: the same list with the field usable offers the choice, draws a solid mark, and sends the view\'s filter', async () => {
+    const list = setup({})
+    await screen.findByText('A')
+    expect(screen.getByText('Late 3').closest('[data-mark]')).toHaveAttribute('data-mark', 'searchable')
+    expect(sentOver(list)).toBe(true)
+    const dialog = await openStatus(/Edit search: Late/)
+    expect(dialog.getByRole('checkbox', { name: 'Late' })).toBeChecked()
+  })
+})
