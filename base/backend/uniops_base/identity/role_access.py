@@ -45,7 +45,7 @@ from uniops_base.identity.models import (DataRule, OrgUnit, OrgUnitMember, OrgUn
 from uniops_base.identity.org_units import keys_of_roles
 from uniops_base.identity.permissions import (DATA_RULES_MANAGE, DATA_RULES_READ, ORG_UNITS_READ, ROLES_MANAGE,
                                               ROLES_READ, USERS_READ)
-from uniops_base.identity.services import _live_role_keys, _not_held
+from uniops_base.identity.access import live_role_keys, not_held
 from uniops_base.permissions import PermissionDefinitions
 from uniops_base.records import RECORD_TYPES, RecordType, record_types_of
 from uniops_base.services import Service
@@ -323,7 +323,7 @@ class RoleAccessService(Service):
             keys = _lock("no_manage", "you may not change roles")
         else:
             keys = None
-        missing = await _not_held(self.uow, await _live_role_keys(self.s, role.id)) if keys is None else []
+        missing = await not_held(self.uow, await live_role_keys(self.s, role.id)) if keys is None else []
         all_keys = _lock("not_all_held", f"you don't hold every permission of this role: {', '.join(missing)}") \
             if missing else None
         return {"keys": keys, "zone": keys or all_keys, "default": keys or (all_keys if not role.is_default else None)}
@@ -331,7 +331,7 @@ class RoleAccessService(Service):
     @requires(ROLES_READ)
     async def role_access(self, role_id: int) -> dict[str, Any]:
         role = await self._role(role_id)
-        given = set(await _live_role_keys(self.s, role.id))
+        given = set(await live_role_keys(self.s, role.id))
         locks = await self._role_locks(role)
         show = await may(self.uow, DATA_RULES_READ)
         modules = await self._matrix(given, locks["keys"], await self._owner_scopes("role", role, show),
@@ -485,7 +485,7 @@ class RoleAccessService(Service):
         live = {r.permission_key: r for r in (await self.s.execute(select(RolePermission).where(
             RolePermission.role_ref == role.id, RolePermission.revoked_at.is_(None)))).scalars().all()}
         adding = sorted(k for k in add - set(live) - set(both) if k in self.definitions)
-        refused = await _not_held(self.uow, adding)
+        refused = await not_held(self.uow, adding)
         for k in refused:
             refuse({"part": "key", "key": k}, BusinessError(
                 "role.permission_escalation", f"you cannot give a permission you do not hold: {k}", {"keys": [k]},
@@ -541,7 +541,7 @@ class RoleAccessService(Service):
                         refuse({"part": "scope", "record_type": sc.record_type, "action": sc.action}, e)
         await self._fields("role", role, data.fields, refuse)
         if changes_zone or changes_default:
-            missing = await _not_held(self.uow, await _live_role_keys(self.s, role.id)) if manage else []
+            missing = await not_held(self.uow, await live_role_keys(self.s, role.id)) if manage else []
         if changes_zone:
             if not manage:
                 refuse({"part": "zone"}, denied)
@@ -624,9 +624,9 @@ class RoleAccessService(Service):
         src = await self._role(role_id)
         if await self.s.scalar(select(func.count()).select_from(Role).where(Role.key == data.key)):
             raise BusinessError("role.key_taken", "a role with this key exists", {"field": "key"})
-        keys = sorted(set(await _live_role_keys(self.s, src.id)))
+        keys = sorted(set(await live_role_keys(self.s, src.id)))
         refusals: list[dict[str, Any]] = []
-        for k in await _not_held(self.uow, keys):
+        for k in await not_held(self.uow, keys):
             refusals.append({"part": "key", "key": k, "code": "role.permission_escalation",
                              "message": f"you cannot give a permission you do not hold: {k}", "details": {"keys": [k]},
                              "status": 403})

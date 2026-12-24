@@ -16,7 +16,7 @@ from uniops_base.actors import Actor
 from uniops_base.authorization import may, requires
 from uniops_base.clock import utc_now
 from uniops_base.errors import BusinessError, NotFound
-from uniops_base.identity.access import granted_keys, key_sources
+from uniops_base.identity.access import granted_keys, key_sources, live_role_keys, not_held
 from uniops_base.data_rules import MANAGER_VARIABLES, tree_named, unit_attributes
 from uniops_base.identity.data_rules import check_login_as_rows, check_rows, check_variable_rows
 from uniops_base.identity.field_access import check_fields, check_login_as_fields
@@ -79,16 +79,6 @@ from uniops_base.repository import Repository
 from uniops_base.resource import Resource
 from uniops_base.services import CrudService, Service
 from uniops_base.views import Preset
-
-async def _not_held(uow: Any, keys: Iterable[str]) -> list[str]:
-    """The keys the actor does not hold, by the same gate every operation is checked by (`authorization.may`)."""
-    return [k for k in sorted(set(keys)) if not await may(uow, k)]
-
-
-async def _live_role_keys(session: Any, role_id: int) -> list[str]:
-    return list((await session.execute(select(RolePermission.permission_key).where(
-        RolePermission.role_ref == role_id, RolePermission.revoked_at.is_(None)))).scalars().all())
-
 
 _ACTIVE = Preset("active", "Active", {"filters": [{"field": "active", "op": "eq", "value": "true"}]})
 
@@ -213,7 +203,7 @@ class RoleService(CrudService[Role, RoleRead, RoleCreate, RoleUpdate]):
             raise BusinessError("role.retired", "this role is retired")
         if changes.get("is_default") is True and not entity.is_default:
             # R5: every new user gets a default role, so making one default gives its keys away: hold them all
-            missing = await _not_held(self.uow, await _live_role_keys(self.s, entity.id))
+            missing = await not_held(self.uow, await live_role_keys(self.s, entity.id))
             if missing:
                 raise BusinessError("role.default_escalation",
                                     f"you do not hold every permission of this role: {', '.join(missing)}",
@@ -267,10 +257,10 @@ class GrantService(Service):
         return row
 
     async def _not_held(self, keys: Iterable[str]) -> list[str]:
-        return await _not_held(self.uow, keys)
+        return await not_held(self.uow, keys)
 
     async def _live_keys(self, role_id: int) -> list[str]:
-        return await _live_role_keys(self.s, role_id)
+        return await live_role_keys(self.s, role_id)
 
     def _delta(self, data: ChangePermissions, code: str) -> tuple[set[str], set[str]]:
         add, remove = set(data.add), set(data.remove)

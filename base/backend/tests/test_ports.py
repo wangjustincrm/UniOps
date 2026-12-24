@@ -16,12 +16,6 @@ KNOWN = {
         "change": ("_page", "_set"), "links": ("_FIND_PERSON", "_page", "_set", "_single"),
         "logout": ("_FORM", "_page", "_set", "_single"), "password": ("_page", "_set"),
         "second_step": ("_FORM", "_login_page", "_page", "_set", "_single")}.items() for n in ns},
-    # D3: the R3 gate belongs in identity/access.py
-    ("identity.org_units", "identity.services", "_not_held"),
-    ("identity.role_access", "identity.services", "_not_held"),
-    ("identity.role_access", "identity.services", "_live_role_keys"),
-    ("identity.starting_set", "identity.services", "_not_held"),
-    ("identity.starting_set", "identity.services", "_live_role_keys"),
     # D4: tasks and notifications need a directory port, not identity's data rules
     ("notifications.service", "identity.data_rules", "_Words"),
     ("notifications.steps", "identity.data_rules", "_day_start"),

@@ -24,7 +24,7 @@ from uniops_base.commands import check_version, require_reason, touch
 from uniops_base.errors import BusinessError, NotFound
 from uniops_base.identity.models import Role, RolePermission
 from uniops_base.identity.permissions import ROLES_MANAGE, ROLES_READ
-from uniops_base.identity.services import _live_role_keys, _not_held
+from uniops_base.identity.access import live_role_keys, not_held
 from uniops_base.permissions import PermissionDefinitions
 from uniops_base.services import Service
 from uniops_base.starting_roles import StartingRole
@@ -40,7 +40,7 @@ async def missing_keys(session: Any, definitions: PermissionDefinitions, feature
     declared = starting.get(role.key)
     if declared is None or not role.active:
         return []
-    live = set(await _live_role_keys(session, role.id))
+    live = set(await live_role_keys(session, role.id))
     return sorted(k for k in declared.keys if k not in live and _feature_on(definitions, feature_on, k))
 
 
@@ -108,10 +108,10 @@ class StartingSetService(Service):
         if unknown:
             raise BusinessError("role.permission_unknown", f"not a permission: {', '.join(unknown)}",
                                 {"keys": unknown}, status_code=422)
-        live = set(await _live_role_keys(self.s, role.id))
+        live = set(await live_role_keys(self.s, role.id))
         outside = sorted(chosen - missing - live)  # not this role's starting set (or its feature is off)
         if outside:  # refused whole: nothing outside the starting set rides along
-            refused = await _not_held(self.uow, outside)
+            refused = await not_held(self.uow, outside)
             if refused:
                 raise BusinessError("role.permission_escalation",
                                     f"you cannot give a permission you do not hold: {', '.join(refused)}",

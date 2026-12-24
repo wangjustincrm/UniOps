@@ -14,12 +14,15 @@ Both read through `text()` statements on the identity tables: the platform's own
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from uniops_base.actors import Actor
+from uniops_base.authorization import may
 from uniops_base.errors import BusinessError
+from uniops_base.identity.models import RolePermission
 
 # THE one place an actor's keys come from (P1.1b §2): every live source, one row per (key, source). `held_keys` is its
 # distinct keys (what the gate counts); `key_sources` is the same rows for the screens. Nothing else computes keys.
@@ -128,3 +131,15 @@ async def principal_by_login(session: Any, login: str) -> Actor:
 
 async def principal_by_id(session: Any, user_id: uuid.UUID) -> Actor:
     return _actor((await session.execute(PERSON_BY_ID, {"uid": user_id})).first())
+
+
+# R3, "you give only what you hold": the one gate every grant path asks (roles, people, units, the starting set).
+async def not_held(uow: Any, keys: Iterable[str]) -> list[str]:
+    """The keys the actor does not hold, by the same gate every operation is checked by (`authorization.may`)."""
+    return [k for k in sorted(set(keys)) if not await may(uow, k)]
+
+
+async def live_role_keys(session: Any, role_id: int) -> list[str]:
+    """The keys a role grants now (its unrevoked rows)."""
+    return list((await session.execute(select(RolePermission.permission_key).where(
+        RolePermission.role_ref == role_id, RolePermission.revoked_at.is_(None)))).scalars().all())
