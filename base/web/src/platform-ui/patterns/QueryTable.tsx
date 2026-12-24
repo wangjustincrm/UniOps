@@ -6,6 +6,7 @@ import { DataTable, type ColumnDef, type Grouping, type RemoteGroups } from '../
 import type { OwnRecord } from '../primitives/cellLink'
 import { groupKey } from '../primitives/groupKey'
 import type { MarkDef } from '../primitives/Mark'
+import { sameFilterValue } from '../primitives/markDef'
 import { formatMoney } from '../primitives/format'
 import { columnMismatch, enumLabel, useListMeta, type FieldMeta, type ListMeta } from '../resource/listMeta'
 import {
@@ -375,7 +376,7 @@ function QueryTableView<T>({
   // always there, solid, named by its search.
   // A column's marks (column meta `marks`, Mark `of`): searchable as choices of its search; on = its filter is in the spec.
   const marksOf = (id: string) => byId.get(id)?.meta?.marks ?? []
-  const isMark = (x: Filter, def: MarkDef) => x.field === def.filter.field && x.op === def.filter.op && JSON.stringify(x.value) === JSON.stringify(def.filter.value)
+  const isMark = (x: Filter, def: MarkDef) => x.field === def.filter.field && x.op === def.filter.op && sameFilterValue(x.value, def.filter.value)
   const markChoices = (id: string) => marksOf(id).map((def) => ({ def, on: (spec.filters ?? []).some((x) => isMark(x, def)) }))
   const markFilters = (id: string) => (spec.filters ?? []).filter((x) => marksOf(id).some((def) => isMark(x, def)))
   // Only the mark's own filter goes on or off: another search on the same field (a range of it) stays.
@@ -476,7 +477,7 @@ function QueryTableView<T>({
   // filters. Counted once per such empty search (the list's count), and only on the list's own answer: not while a
   // new search still loads over the last one (stale).
   const viewFilters = (viewState?.filters ?? []).filter((f) => !locked.includes(f.field))
-  const sameFilter = (a: Filter, b: Filter) => a.field === b.field && a.op === b.op && JSON.stringify(a.value) === JSON.stringify(b.value)
+  const sameFilter = (a: Filter, b: Filter) => a.field === b.field && a.op === b.op && sameFilterValue(a.value, b.value)
   const outsideFilters = own.filter((f) => !viewFilters.some((v) => sameFilter(v, f)))
   const outsideSpec: QuerySpec = { ...spec, page: 1, filters: [...(spec.filters ?? []).filter((f) => locked.includes(f.field)), ...outsideFilters] }
   const askOutside = !view.loading && !view.stale && !error && total === 0 && narrowed && !sameAsView && !!count

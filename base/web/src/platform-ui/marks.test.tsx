@@ -78,4 +78,31 @@ describe("a column's marks", () => {
     await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({
       filters: [expect.objectContaining({ field: 'over', op: 'lt', value: '9' })] })))  // only the mark's own filter went
   })
+
+  it("a view's filter with the server's typed value (true, not 'true') is the mark: lit, named, and ticking adds no second filter", async () => {
+    const GONE = mark('Assigned to someone gone', { field: 'gone', op: 'eq', value: 'true' })
+    const cols: ColumnDef<Row, unknown>[] = [{ accessorKey: 'code', header: 'Code' },
+      { accessorKey: 'status', header: 'Status', meta: { marks: [GONE] } }]
+    const list = vi.fn(async () => ({ items: [{ id: 1, code: 'A', status: 'Done', over: 0 }], total: 1 }))
+    const saved: ViewsClient = { ...views, list: async () => [{ id: 1, resource: 'things', name: 'Gone', is_default: true, sort: 0, version: 1, stale: false,
+      state: { version: 1, sort: [], group: [], pageSize: 50, columns: [], hidden: [], filters: [{ field: 'gone', op: 'eq', value: true }] } }] } as unknown as ViewsClient
+    const resource = { basePath: '/things', list,
+      meta: async () => ({ version: 1, searchable: true, default_sort: [], views: [],
+        fields: [field('code', 'Code', 'text'), field('status', 'Status', 'text'),
+          { name: 'gone', label: 'Gone', type: 'boolean', enum_values: [], filterable: true, sortable: false, groupable: false, operators: ['eq'] }] }) }
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={qc}><ViewsProvider client={saved}>
+      <ListPage<Row> resource={resource as never} columns={cols} title="Things" />
+    </ViewsProvider></QueryClientProvider>)
+    await screen.findByText('A')
+    const head = screen.getByRole('button', { name: /Edit search: Assigned to someone gone/ })  // named, not "Gone is true"
+    fireEvent.click(head)
+    const box = within(await screen.findByRole('dialog', { name: 'Search Status' })).getByRole('checkbox', { name: 'Assigned to someone gone' })
+    expect(box).toBeChecked()
+    const gone = (c: unknown[]) => ((c[0] as QuerySpec).filters ?? []).filter((x) => x.field === 'gone').length
+    expect(gone(list.mock.lastCall!)).toBe(1)
+    fireEvent.click(box)  // off: the one filter goes; it never became two
+    await waitFor(() => expect(gone(list.mock.lastCall!)).toBe(0))
+    expect(list.mock.calls.every((c) => gone(c) <= 1)).toBe(true)
+  })
 })
