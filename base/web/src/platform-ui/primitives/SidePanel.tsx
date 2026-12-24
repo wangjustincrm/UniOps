@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import { useContext, useEffect, useRef, type ReactNode } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
 import { IconButton } from './IconButton'
 import { INNER_ESCAPE, INNER_LAYER, SheetWidenContext } from './sheetLayer'
@@ -59,7 +59,7 @@ export function SidePanel({ children, open, title, onClose, panel, returnFocus, 
   // Escape from a sheet around it (Sheet sends it to its innermost layer): this panel closes, the sheet stays.
   const aside = useRef<HTMLElement>(null)
   const closeRef = useRef(close)
-  closeRef.current = close
+  useLayoutEffect(() => { closeRef.current = close })  // the latest close, kept after each render (never written during it)
   useEffect(() => {
     const el = aside.current
     if (!open || !el) return

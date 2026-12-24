@@ -17,7 +17,7 @@ const STEPS: ConnectionTest['steps'] = [
 ]
 
 function show(answer: ConnectionTest, granted: string[]) {
-  const post = vi.fn(async (url: string, ..._: unknown[]) => (url.endsWith('/test') ? answer : ROW))
+  const post = vi.fn<(url: string, ...rest: unknown[]) => Promise<unknown>>(async (url) => (url.endsWith('/test') ? answer : ROW))
   const http = { get: vi.fn(), post, put: post } as unknown as HttpClient
   render(<MemoryRouter><QueryClientProvider client={new QueryClient()}><AskHost />
     <PermissionProvider can={(k) => granted.includes(k)}><ConnectionTestPanel client={createConnectionsClient(http)} row={ROW} /></PermissionProvider>

@@ -2,11 +2,12 @@ import { useId, useState } from 'react'
 import { ListTodo } from 'lucide-react'
 import { Autocomplete } from '../../primitives/Autocomplete'
 import { Checkbox } from '../../primitives/Checkbox'
+import { NumberInput } from '../../primitives/FieldInputs'
 import { Icon } from '../../primitives/Icon'
 import { Stack } from '../../primitives/Layout'
 import { RadioList } from '../../primitives/RadioList'
 import { Select } from '../../primitives/Select'
-import { FormField, Input } from '../../primitives/shell'
+import { FormField } from '../../primitives/shell'
 import { Text } from '../../primitives/Text'
 import type { StepActionKind } from '../flow/stepWords'
 import type { EmailChoices } from './emailKind'
@@ -80,7 +81,7 @@ function TaskEditor({ choices: c, task, onChange }: { choices: EmailChoices; tas
           </FormField>) }] : []),
       ]} />
       <FormField label="Due in (days)" htmlFor={`${id}-d`} hint="Empty: no due date. 0: due the day it is opened.">
-        <Input id={`${id}-d`} type="number" min={0} max={365} step={1} inputMode="numeric" className="w-32" value={task.due_days ?? ''}
+        <NumberInput id={`${id}-d`} min={0} max={365} step={1} inputMode="numeric" className="w-32" value={task.due_days ?? ''}
           onChange={(e) => onChange({ ...task, due_days: e.target.value === '' ? null : Math.max(0, Math.min(365, Math.trunc(Number(e.target.value)))) })} />
       </FormField>
       <Checkbox checked={task.urgent} onCheckedChange={(v) => onChange({ ...task, urgent: v })} label="Urgent" />

@@ -36,8 +36,8 @@ function show(granted: string[] = [MANAGE], props: { rules?: boolean; history?: 
     const tested = post.mock.calls.some((c) => String(c[0]).endsWith('/test'))  // a test changes its Last test
     return { items: [tested ? { ...(rule as object), version: 5, last_test_status: 'SENT' } : rule], total: 1 }
   })
-  const post = vi.fn(async (..._: unknown[]) => RULE)
-  const patch = vi.fn(async (..._: unknown[]) => RULE)
+  const post = vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => RULE)
+  const patch = vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => RULE)
   const http = { get, post, patch, put: patch } as unknown as HttpClient
   const views = { list: async () => [], create: vi.fn(), update: vi.fn(), remove: vi.fn(), setDefault: vi.fn() }
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ViewsProvider client={views}>

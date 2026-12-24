@@ -90,7 +90,7 @@ function ActDialog({ acting, client, onClose }: { acting: Acting; client: TasksC
   const { task, what } = acting
   const people = useLookup(['tasks-assignees', ''], () => client.assignees(''), { enabled: what === 'reassign' })
   const find = useCallback(async (q: string) => (await client.assignees(q)).people, [client])
-  const roles = people.data?.roles ?? []
+  const roles = useMemo(() => people.data?.roles ?? [], [people.data])
   const form = useMemo((): { title: string; fields: FieldSpec[]; schema: z.ZodType<Record<string, unknown>, Record<string, unknown>>; defaults: Record<string, unknown>; submit: (v: Record<string, unknown>) => Promise<unknown>; label: string } => {
     if (what === 'reassign') return {
       title: 'Reassign', label: 'Reassign',

@@ -87,7 +87,6 @@ export function StepBuilder({ value, onChange, start, fields, actions, readOnly 
   }, [problems])
   const summary = useMemo(() => stepsSummary(steps, { criteria: (n) => (hasCriteria(n.criteria) ? describe(n.criteria, fields) : '(no criteria yet)'), action: (n) => stepName(n, fields, actions) }), [steps, fields, actions])
   const dirty = !!onSave && !readOnly && steps !== stored
-  useReportUnsaved(dirty, problems.length ? undefined : () => save())
   const go = (h: StepHistory) => { setKept(h); setChanged(null); onChange?.(h.now) }
   const show = (id: string | null) => setFocus((f) => ({ id: id ?? START_ID, n: (f?.n ?? 0) + 1 }))
   /** Does an edit: keeps it for undo, says it, and brings its step to the person. */
@@ -145,6 +144,8 @@ export function StepBuilder({ value, onChange, start, fields, actions, readOnly 
       return !no
     } finally { setSaving(false) }
   }
+  // Leaving with unsaved steps offers to save them first (once they have no problems).
+  useReportUnsaved(dirty, problems.length ? undefined : () => save())
   const edited = editing ? findStep(steps, editing)?.node : undefined
   const kind = edited?.kind === 'action' ? actions.find((k) => k.key === edited.action) : undefined
   const gone = removing ? findStep(steps, removing)?.node : undefined

@@ -39,7 +39,7 @@ function show(page: 'mine' | 'all', mine: unknown = MINE, granted: string[] = []
     if (url.startsWith('/tasks')) return { items: [TASK, { ...TASK, id: 4, state: 'done', assignee_active: false }], total: 2 }
     throw new Error(url)
   })
-  const post = vi.fn(async (..._: unknown[]) => ({ ...TASK, state: 'done' }))
+  const post = vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({ ...TASK, state: 'done' }))
   const http = { get, post, put: post } as unknown as HttpClient
   const client = createTasksClient(http)
   const views = { list: async () => [], create: vi.fn(), update: vi.fn(), remove: vi.fn(), setDefault: vi.fn() }

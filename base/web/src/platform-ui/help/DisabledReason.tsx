@@ -1,8 +1,19 @@
 import * as RP from '@radix-ui/react-popover'
-import { cloneElement, useEffect, useId, useRef, useState, type FocusEvent, type PointerEvent, type ReactElement } from 'react'
+import { cloneElement, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type PointerEvent, type ReactElement } from 'react'
 import { HelpContent } from './HelpContent'
 
 const HOVER_DELAY = 300
+
+/** The hover delay's one timer: `start` runs `then` after HOVER_DELAY (replacing any waiting one), `stop` drops it;
+ *  dropped on unmount too. Its ref is read in these callbacks only, never while rendering. */
+function useHoverTimer() {
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  return useMemo(() => ({
+    start: (then: () => void) => { clearTimeout(timer.current); timer.current = setTimeout(then, HOVER_DELAY) },
+    stop: () => clearTimeout(timer.current),
+  }), [])
+}
 
 type Handlers = {
   onClick?: unknown; type?: string
@@ -29,11 +40,16 @@ export function DisabledReason({ reason, children, title = 'Not available now', 
   const descId = useId()
   // 'hover' and 'focus' close when the pointer or focus leaves; 'tap' stays till Esc or a tap elsewhere.
   const [open, setOpen] = useState<null | 'hover' | 'focus' | 'tap'>(null)
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
+  const hover = useHoverTimer()
   if (!reason) return children
   const own = (children as ReactElement<Handlers>).props
   const close = (from: 'hover' | 'focus') => setOpen((o) => (o === from ? null : o))
+  function onPointerEnter(e: PointerEvent<HTMLElement>) {
+    own.onPointerEnter?.(e)
+    if (e.pointerType === 'touch') return  // a touch is a tap: the click opens it
+    hover.start(() => setOpen((o) => o ?? 'hover'))
+  }
+  function onPointerLeave(e: PointerEvent<HTMLElement>) { own.onPointerLeave?.(e); hover.stop(); close('hover') }
   return (
     <>
       <RP.Root open={open !== null} onOpenChange={(o) => { if (!o) setOpen(null) }}>
@@ -44,13 +60,8 @@ export function DisabledReason({ reason, children, title = 'Not available now', 
             ...(hint ? {} : { 'aria-disabled': 'true' }),
             'aria-describedby': descId,
             [hint ? 'data-hint' : 'data-disabled-reason']: '',
-            onPointerEnter: (e: PointerEvent<HTMLElement>) => {
-              own.onPointerEnter?.(e)
-              if (e.pointerType === 'touch') return  // a touch is a tap: the click opens it
-              clearTimeout(timer.current)
-              timer.current = setTimeout(() => setOpen((o) => o ?? 'hover'), HOVER_DELAY)
-            },
-            onPointerLeave: (e: PointerEvent<HTMLElement>) => { own.onPointerLeave?.(e); clearTimeout(timer.current); close('hover') },
+            onPointerEnter,
+            onPointerLeave,
             onFocus: (e: FocusEvent<HTMLElement>) => { own.onFocus?.(e); setOpen((o) => o ?? 'focus') },
             onBlur: (e: FocusEvent<HTMLElement>) => { own.onBlur?.(e); setOpen(null) },
           })}

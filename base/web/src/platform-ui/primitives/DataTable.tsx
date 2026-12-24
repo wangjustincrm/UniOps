@@ -221,6 +221,9 @@ export function DataTable<T>({
   const headRow = useRef<HTMLTableRowElement>(null)
   const [lockWidths, setLockWidths] = useState<number[]>([])
   const want = Math.max(0, Math.min(locked, columns.length))
+  // Measured after every render on purpose (a column's width follows its rows, not only `want`); the state is set only
+  // when a width moved, so it settles at once.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const ths = [...(headRow.current?.querySelectorAll<HTMLElement>('th[data-col]') ?? [])].slice(0, want)
     const next = ths.map((th) => th.getBoundingClientRect().width)
@@ -257,6 +260,8 @@ export function DataTable<T>({
   // Rows of the previous query (another page / sort / filter) while the new one loads: dimmed.
   const dim = busy && !!stale
 
+  // TanStack Table hands back functions that change in place: the React compiler leaves this component as written.
+  // eslint-disable-next-line react-hooks/incompatible-library
   const table = useReactTable({
     data: rows,
     columns,

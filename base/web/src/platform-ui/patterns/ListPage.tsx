@@ -259,15 +259,24 @@ export function ListPage<T extends { id: number }>(props: ListPageProps<T>) {
   const inAddress = !!address && !!renderDetail && takes
   const [missing, setMissing] = useState<string | null>(null)
   const wanted = inAddress ? address.id : undefined
+  const show = (row: T) => { setMissing(null); setOpening((n) => n + 1); setOpenRaw(row) }
+  // A new address is followed while rendering (state adjusted from what changed): no address closes the record, one
+  // this page lists opens it, one that is no record key says so. Only a record to read goes to the effect below.
+  const [followed, setFollowed] = useState<{ inAddress: boolean; wanted?: string } | null>(null)
+  if (followed?.inAddress !== inAddress || followed.wanted !== wanted) {
+    setFollowed({ inAddress, wanted })
+    if (inAddress && wanted === undefined) { setMissing(null); setOpenRaw(null) }
+    else if (inAddress && !(open && String(open.id) === wanted)) {
+      const listed = rows.find((r) => String(r.id) === wanted)
+      if (listed) show(listed)
+      else if (!Number.isSafeInteger(Number(wanted)) || !resource.get) setMissing(wanted!)
+    }
+  }
   useEffect(() => {
-    if (!inAddress) return
-    if (wanted === undefined) { setMissing(null); setOpenRaw(null); return }
+    if (!inAddress || wanted === undefined) return
     if (open && String(open.id) === wanted) return
-    const show = (row: T) => { setMissing(null); setOpening((n) => n + 1); setOpenRaw(row) }
-    const listed = rows.find((r) => String(r.id) === wanted)
-    if (listed) { show(listed); return }
     const id = Number(wanted)
-    if (!Number.isSafeInteger(id) || !resource.get) { setMissing(wanted); return }
+    if (!Number.isSafeInteger(id) || !resource.get || rows.some((r) => String(r.id) === wanted)) return  // done above
     let live = true
     resource.get(id).then((row) => { if (live) show(row) }, () => { if (live) { setOpenRaw(null); setMissing(wanted) } })
     return () => { live = false }

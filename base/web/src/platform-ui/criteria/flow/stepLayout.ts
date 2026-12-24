@@ -25,7 +25,7 @@ export interface StepLayout { cards: Placement[]; stubs: Placement[]; lines: Flo
 
 export function layoutSteps(steps: StepNode | null, heights: ReadonlyMap<string, number> = new Map()): StepLayout {
   const cards: Placement[] = [], stubs: Placement[] = [], lines: FlowLine[] = []
-  let width = START_W, height = 0
+  let width = START_W
   const line = (key: string, x1: number, y1: number, x2: number, y2: number, quiet = false) =>
     lines.push({ key, x1, y1, x2, y2, quiet })
   const stub = (key: string, x1: number, y1: number, x: number, y: number) => {
@@ -64,10 +64,8 @@ export function layoutSteps(steps: StepNode | null, heights: ReadonlyMap<string,
   const foot = h - CARD_FOOT - OUTLET_ROW / 2
   cards.push({ id: START_ID, x: 0, y: 0 })
   const first = START_W + COL_GAP
-  if (steps) {
-    line('start:next', START_W, foot, first, INLET_Y)
-    height = Math.max(h, place(steps, first, 0))
-  } else height = Math.max(h, stub('start:next', START_W, foot, first, foot))
+  if (steps) line('start:next', START_W, foot, first, INLET_Y)
+  const height = steps ? Math.max(h, place(steps, first, 0)) : Math.max(h, stub('start:next', START_W, foot, first, foot))
   return { cards, stubs, lines, width, height }
 }
 
