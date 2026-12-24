@@ -47,6 +47,10 @@ from uniops_base.authorization import authorize, requires
 from uniops_base.clock import clock, utc_now
 from uniops_base.data_filter import CONTEXT, POLICY, Specification
 from uniops_base.data_rules import (
+    day_start,
+    fields_named,
+    read_related,
+    read_subtrees,
     ACTIONS,
     FALSE,
     TRUE,
@@ -59,7 +63,6 @@ from uniops_base.data_rules import (
     actions_of,
     all_of,
     any_of,
-    Broken,
     compile_block,
     fields_of,
     is_move,
@@ -67,9 +70,6 @@ from uniops_base.data_rules import (
     OP_WORDS,
     _literal,
     _operand,
-    related_atoms,
-    related_cond,
-    related_key,
     related_type,
     tree_named,
     variable,
@@ -172,10 +172,6 @@ class RuleState:
         return self.own_blocks.get((record_type, action), [])
 
 
-def _day_start(day: Any) -> Any:
-    return clock().at(day, time(0))
-
-
 def counts_now(b: Any, zones: Iterable[str], now: datetime | None = None) -> bool:
     """Whether a stored block counts for this request: inside its window (§5.2) and from one of its zones (§5.3)."""
     now = now or clock().now()
@@ -202,31 +198,6 @@ def within(new: Mapping[str, Any], mine: Mapping[str, Any], action: str) -> bool
         return False
     return not (action == "export" and mine.get("max_rows") is not None
                 and (new.get("max_rows") is None or new["max_rows"] > mine["max_rows"]))
-
-
-async def read_related(session: Any, rt: RecordType, conditions: Iterable[Any], b: Bindings) -> None:
-    """The related keys each related atom of these conditions matches (§4), into `b.related`: one Core statement per
-    atom on the related table (its own data rules do not apply: the subquery is a condition, not a read). An atom that
-    cannot be evaluated is left out (its block is then broken: it denies)."""
-    fields = fields_of(rt)
-    for condition in conditions:
-        for name, rf, op, value in related_atoms(condition, fields):
-            key = related_key(name, op, value)
-            if key in b.related:
-                continue
-            try:
-                table, cond = related_cond(rt, name, rf, op, value, b)
-            except Broken:
-                continue
-            pk = list(table.primary_key.columns)[0]
-            if cond.const is False:
-                b.related[key] = frozenset()
-                continue
-            q = select(pk) if cond.const is True else select(pk).where(cond.where(table.c))
-            # a rule means the same related rows for everyone (they are only the IN list of the person's own spec, never
-            # shown): every row, said so (data_filter.CORE_BYPASS)
-            q = q.execution_options(unscoped="a data rule's related keys mean the same rows for everyone")
-            b.related[key] = frozenset((await session.execute(q)).scalars().all())
 
 
 async def _my_unit_paths(session: Any, user_id: uuid.UUID) -> list[tuple[int, str]]:
@@ -291,32 +262,8 @@ async def bind_person(session: Any, user_id: uuid.UUID, today: date) -> tuple[Bi
     for name, attr in unit_attributes().items():
         if attr.kind == "tree":
             named[attr.tree].update(v for v in attrs.get(name, ()) if isinstance(v, int))
-    return Bindings(user_id, tuple(i for i, _ in mine), (), today, {}, _day_start, managed_units=tuple(managed),
+    return Bindings(user_id, tuple(i for i, _ in mine), (), today, {}, day_start, managed_units=tuple(managed),
                     managed_people=tuple(people), unit_attrs=attrs), named
-
-
-async def read_subtrees(session: Any, rt: RecordType,
-                        named: Mapping[str, Iterable[int]]) -> dict[str, dict[int, frozenset[int]]]:
-    """For each tree, each named node → the ids at and below it (by path prefix; one statement per tree for the named
-    nodes' paths, one for what is below them). A node that does not exist names nothing."""
-    out: dict[str, dict[int, frozenset[int]]] = {}
-    for key, ids in named.items():
-        ids = sorted(set(ids))
-        tree = tree_type(rt, key)
-        if tree is None or not ids:
-            out[key] = {}
-            continue
-        t = tree.model.__table__
-        whole = {"unscoped": "a rule's subtree is the whole subtree, for everyone (only resolved, never shown)"}
-        paths = dict((await session.execute(select(t.c.id, t.c.path).where(t.c.id.in_(ids))
-                                            .execution_options(**whole))).all())
-        if not paths:
-            out[key] = {}
-            continue
-        nodes = (await session.execute(select(t.c.id, t.c.path).where(
-            or_(*(t.c.path.startswith(p, autoescape=True) for p in set(paths.values())))).execution_options(**whole))).all()
-        out[key] = {i: frozenset(n for n, path in nodes if path.startswith(p)) for i, p in paths.items()}
-    return out
 
 
 def _source_blocks(s: Any, by_role: Mapping[tuple[int, str, str], list[DataRule]],
@@ -938,7 +885,7 @@ class DataRuleService(Service):
             sources = list((await self.s.execute(select(OrgUnitRole.org_unit_ref).where(
                 OrgUnitRole.role_ref == owner.id, OrgUnitRole.revoked_at.is_(None)))).scalars().all())
         base = state.bindings if state is not None else Bindings(self.actor.user_id, (), (), clock().today(), {},
-                                                                     _day_start)
+                                                                     day_start)
         who, person_actor = None, None
         if for_user is not None:
             await authorize(self.uow, USERS_READ)
@@ -1017,23 +964,6 @@ def unseen_fields(session: Any, rt: RecordType, *, whole: bool = False) -> set[s
     return out
 
 
-def fields_named(condition: Any) -> set[str]:
-    """Every field a condition names."""
-    out: set[str] = set()
-
-    def walk(node: Any) -> None:
-        if isinstance(node, dict):
-            if isinstance(node.get("field"), str):
-                out.add(node["field"])
-            for k in ("all", "any"):
-                for child in node.get(k) or []:
-                    walk(child)
-            if "not" in node:
-                walk(node["not"])
-    walk(condition)
-    return out
-
-
 def refuse_unseen(session: Any, rt: RecordType, condition: Any, path: str = "") -> None:
     """§4.9: a condition on a field hidden for you is not stored nor previewed (its count would tell the value)."""
     bad = sorted(fields_named(condition) & unseen_fields(session, rt))
@@ -1042,7 +972,7 @@ def refuse_unseen(session: Any, rt: RecordType, condition: Any, path: str = "") 
 
 
 # ── the explainer (§10): why a person sees a row, or not ─────────────────────
-class _Words:
+class Words:
     """Values in words for the explainer: a tree's node names, people's names, a variable with its bound values."""
 
     def __init__(self, session: Any, rt: RecordType, b: Bindings) -> None:
@@ -1185,7 +1115,7 @@ async def explain(svc: Any, user_id: int, record_type: str, record_id: int, acti
         out["sources"] = edit["sources"]
         out["summary"] = (f"{person.display_name} may {verb} only what they may edit. {edit['summary']}")
         return out
-    words = _Words(svc.s, rt, g.base)
+    words = Words(svc.s, rt, g.base)
     fields = fields_of(rt)
     reasons: list[str] = []
     for s in (r for r in g.all_rows if r.key == akey):

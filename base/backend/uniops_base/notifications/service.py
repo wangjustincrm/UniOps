@@ -20,10 +20,11 @@ from sqlalchemy.orm.attributes import set_committed_value
 from uniops_base.authorization import may, requires
 from uniops_base.crud_router import resource_router
 from uniops_base.data_filter import integrity
-from uniops_base.data_rules import fields_of, tree_type, why_not
+from uniops_base.data_rules import fields_named, fields_of, tree_type, why_not
 from uniops_base.errors import BusinessError, InvalidInput, NotFound
 from uniops_base.field_access import hidden, plan_of, whole_value_only
-from uniops_base.identity.data_rules import DataRuleService, _Words, fields_named, unseen_fields
+# identity's field rules and names (what a person may see, people's names in the explainer): still identity's (D4b)
+from uniops_base.identity.data_rules import DataRuleService, Words, unseen_fields
 from uniops_base.notifications.engine import Notifications
 from uniops_base.notifications.events import BEFORE, MANAGERS, NotificationEvent
 from uniops_base.notifications.models import CHANNELS, EMAIL, STATUSES
@@ -496,7 +497,7 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
                     what = ", ".join(sorted(fields_of(rt)[f].label for f in names))
                     raise BusinessError("notification.unseen_field", f"this rule checks a field you cannot see: {what}")
             [flow], b = await flows(self.s, rt, [rule.steps], [k for k, _ in ev.before])
-            path, words, own = flow.path(row, before), _Words(self.s, rt, b), externals(rule.external)
+            path, words, own = flow.path(row, before), Words(self.s, rt, b), externals(rule.external)
             hits = [(row, rule, n) for n, _ in path if n["kind"] == ACTION and not stuck(path)]
             with integrity(self.s, "who a rule tells does not depend on who asks"):
                 reached = iter(await engine.reached(self.s, ev, hits))

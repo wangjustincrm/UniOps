@@ -16,9 +16,6 @@ KNOWN = {
         "change": ("_page", "_set"), "links": ("_FIND_PERSON", "_page", "_set", "_single"),
         "logout": ("_FORM", "_page", "_set", "_single"), "password": ("_page", "_set"),
         "second_step": ("_FORM", "_login_page", "_page", "_set", "_single")}.items() for n in ns},
-    # D4: tasks and notifications need a directory port, not identity's data rules
-    ("notifications.service", "identity.data_rules", "_Words"),
-    ("notifications.steps", "identity.data_rules", "_day_start"),
     # D6: small private reaches
     ("field_access", "data_filter", "_sync"),
     ("human_errors", "repository", "_humanise"),

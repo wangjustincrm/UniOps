@@ -185,11 +185,16 @@ async def test_my_roles_are_the_directory_s_for_the_request_s_zones():
     assert fake.asked == [(me, INTRANET)]  # and asks nobody
 
 
-def test_tasks_and_notifications_read_no_identity_table_but_the_one_documented_leftover():
+def test_tasks_and_notifications_reach_identity_only_where_documented():
     base = Path(__file__).resolve().parents[1] / "uniops_base"
     reach = {}
     for p in [*sorted((base / "tasks").glob("*.py")), *sorted((base / "notifications").glob("*.py"))]:
         for n in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
-            if isinstance(n, ast.ImportFrom) and n.module == "uniops_base.identity.models":
-                reach[p.relative_to(base).as_posix()] = sorted(a.name for a in n.names)
-    assert reach == {"tasks/service.py": ["Role", "User"]}  # All tasks' assignee_inactive filter (see Directory)
+            if isinstance(n, ast.ImportFrom) and (n.module or "").startswith("uniops_base.identity"):
+                reach.setdefault(p.relative_to(base).as_posix(), {})[n.module] = sorted(a.name for a in n.names)
+    assert reach == {
+        # All tasks' assignee_inactive filter (D4a leftover: see Directory.inactive_assignee)
+        "tasks/service.py": {"uniops_base.identity.models": ["Role", "User"]},
+        # what a person may see of a record's fields and people's names in the explainer: identity's field rules (D4b)
+        "notifications/service.py": {"uniops_base.identity.data_rules": ["DataRuleService", "Words", "unseen_fields"]},
+    }
