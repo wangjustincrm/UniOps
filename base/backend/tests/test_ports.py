@@ -11,11 +11,6 @@ from uniops_base.identity import sign_in
 BASE = Path(__file__).resolve().parents[1] / "uniops_base"
 
 KNOWN = {
-    # D2: the provider pages' helpers belong in provider/pages.py
-    *{(f"identity.provider.{m}", "identity.provider.endpoints", n) for m, ns in {
-        "change": ("_page", "_set"), "links": ("_FIND_PERSON", "_page", "_set", "_single"),
-        "logout": ("_FORM", "_page", "_set", "_single"), "password": ("_page", "_set"),
-        "second_step": ("_FORM", "_login_page", "_page", "_set", "_single")}.items() for n in ns},
     # D6: small private reaches
     ("field_access", "data_filter", "_sync"),
     ("human_errors", "repository", "_humanise"),
@@ -105,3 +100,23 @@ async def test_a_security_event_goes_to_the_log_line_and_the_installed_sink(capl
         "sessions_revoked", "7", "Ivy", "10.0.0.1", {"reason": "test", "sessions": 2})
     assert level == "WARNING" and (ok.user_id, ok_level) == (None, "INFO")
     assert [r.name for r in caplog.records].count("uniops_base.identity.security") == 2
+
+
+def test_the_provider_steps_reach_endpoints_only_for_types_and_pages_imports_none_of_them():
+    """D2: the step modules took endpoints' helpers through lazy imports (a cycle hidden at runtime); now they import
+    provider/pages.py, which imports none of them, and name endpoints only for type checking."""
+    provider = BASE / "identity" / "provider"
+    steps = ("change", "links", "logout", "password", "second_step")
+    runtime = {}
+    for name in steps:
+        tree = ast.parse((provider / f"{name}.py").read_text(encoding="utf-8"))
+        typing_only = {id(n) for node in ast.walk(tree) if isinstance(node, ast.If)
+                       and getattr(node.test, "id", None) == "TYPE_CHECKING" for n in ast.walk(node)}
+        runtime[name] = sorted({n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
+                                and n.module == "uniops_base.identity.provider.endpoints" and id(n) not in typing_only})
+        assert any(isinstance(n, ast.ImportFrom) and n.module == "uniops_base.identity.provider"
+                   and [a.name for a in n.names] == ["pages"] for n in tree.body), name  # the positive half
+    assert runtime == {name: [] for name in steps}
+    pages = ast.parse((provider / "pages.py").read_text(encoding="utf-8"))
+    assert not [n.module for n in ast.walk(pages) if isinstance(n, ast.ImportFrom)
+                and (n.module or "").startswith("uniops_base.identity.provider")]

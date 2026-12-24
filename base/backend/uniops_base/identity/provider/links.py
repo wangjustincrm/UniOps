@@ -28,6 +28,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import text
 
+from uniops_base.identity.provider import pages
 from uniops_base.clock import clock
 from uniops_base.identity.provider.crypto import hash_password
 from uniops_base.identity.provider.mail import EMAIL_CHANGED, FORGOT_PASSWORD, PASSWORD_LINK
@@ -152,20 +153,18 @@ class PasswordLinks:
 
     # the pages ───────────────────────────────────────────────────────────────────────────────────────────────────
     def _dead(self) -> Response:
-        from uniops_base.identity.provider.endpoints import _page
-        res = _page("Set your password", f"<p class='err' role='alert'>{html.escape(DEAD)}</p>", status=400)
+        res = pages.page("Set your password", f"<p class='err' role='alert'>{html.escape(DEAD)}</p>", status=400)
         res.delete_cookie(LINK_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
         return res
 
     def _form(self, name: str, *, error: str | None = None, status: int = 200) -> Response:
-        from uniops_base.identity.provider.endpoints import IDP_CSRF_COOKIE, _page, _set
         csrf, e = new_token(), html.escape
         body = (f"<p>for {e(name)}</p>" + (f"<p class='err' role='alert'>{e(error)}</p>" if error else "")
                 + new_password_form(f"{self.p.settings.prefix}/password/set", csrf,
                                     self.p.settings.limits.password_min_length, "Set password"))
-        res = _page("Set your password", body, status=status)
+        res = pages.page("Set your password", body, status=status)
         res.headers["Content-Security-Policy"] += f"; form-action {self.p.form_action}"
-        _set(res, IDP_CSRF_COOKIE, csrf, 3600, samesite="strict")
+        pages.set_cookie(res, pages.IDP_CSRF_COOKIE, csrf, 3600, samesite="strict")
         return res
 
     async def _live(self, secret: str, now: datetime) -> Any:
@@ -176,14 +175,13 @@ class PasswordLinks:
         return row if row is not None and row.active else None
 
     async def open(self, request: Request) -> Response:
-        from uniops_base.identity.provider.endpoints import _set
         now, given = clock().now(), request.query_params.get("t")
         if given is not None:  # from the mail: into the cookie, out of the address
             if await self._live(given, now) is None:
                 return self._dead()
             res = RedirectResponse(f"{self.p.settings.prefix}/password/set", status_code=303)
             # Lax: the mail's link is a navigation from another site, and its redirect must carry the cookie
-            _set(res, LINK_COOKIE, given, int(self.p.settings.limits.password_link_ttl.total_seconds()),
+            pages.set_cookie(res, LINK_COOKIE, given, int(self.p.settings.limits.password_link_ttl.total_seconds()),
                  samesite="lax")
             res.headers["Cache-Control"] = "no-store"
             res.headers["Referrer-Policy"] = "no-referrer"
@@ -192,7 +190,6 @@ class PasswordLinks:
         return self._dead() if row is None else self._form(row.display_name)
 
     async def set(self, request: Request) -> Response:
-        from uniops_base.identity.provider.endpoints import _page
         now, ip = clock().now(), self.p._ip(request)
         form, refused = await self.p.second_step._form(request)  # the same form checks: type, Origin, CSRF
         if form is None:
@@ -214,7 +211,7 @@ class PasswordLinks:
             await c.execute(_SET, {"uid": row.user_id, "hash": hashed, "now": now})
             await revoke_sessions(c, row.user_id, "password_changed", target_name=row.display_name)
         await emit("idp_reset_completed", user_id=row.user_id, user_name=row.display_name, ip=ip, kind=row.kind)
-        res = _page("Password set", "<p role='status'>Your password is set. Sign in from the application with "
+        res = pages.page("Password set", "<p role='status'>Your password is set. Sign in from the application with "
                                     "it.</p>")
         res.delete_cookie(LINK_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
         return res
@@ -222,7 +219,6 @@ class PasswordLinks:
     # "Forgot password" ─────────────────────────────────────────────────────────────────────────────────────────────
     def _forgot_page(self, client: Any, params: dict[str, str], *, error: str | None = None, login: str = "",
                      status: int = 200) -> Response:
-        from uniops_base.identity.provider.endpoints import IDP_CSRF_COOKIE, _page, _set
         csrf, e, prefix = new_token(), html.escape, self.p.settings.prefix
         body = (f"<p>to {e(client.name)}</p><p>Give your e-mail address or user name: if it is known, a link to set "
                 "a new password goes to the e-mail address on file.</p>"
@@ -232,9 +228,9 @@ class PasswordLinks:
                 f"<label for='login'>Email or user name</label><input id='login' name='login' value='{e(login)}' "
                 "autocomplete='username' required autofocus><button type='submit'>Send me a link</button></form>"
                 + self._back(params))
-        res = _page("Forgot password", body, status=status)
+        res = pages.page("Forgot password", body, status=status)
         res.headers["Content-Security-Policy"] += f"; form-action {self.p.form_action}"
-        _set(res, IDP_CSRF_COOKIE, csrf, 3600, samesite="strict")
+        pages.set_cookie(res, pages.IDP_CSRF_COOKIE, csrf, 3600, samesite="strict")
         return res
 
     def _back(self, params: dict[str, str]) -> str:
@@ -242,16 +238,14 @@ class PasswordLinks:
         return f"<p><a href='{e(self.p.settings.prefix)}/login?{e(urlencode(params))}'>Back to sign in</a></p>"
 
     def _client_params(self, query: str) -> tuple[Any, dict[str, str]]:
-        from uniops_base.identity.provider.endpoints import _single
-        params, repeated = _single(parse_qsl(query, keep_blank_values=True))
+        params, repeated = pages.single(parse_qsl(query, keep_blank_values=True))
         client = self.p.clients.get(params.get("client_id") or "")
         return (None if repeated else client), params
 
     async def forgot_page(self, request: Request) -> Response:
-        from uniops_base.identity.provider.endpoints import _page
         client, params = self._client_params(request.url.query)
         if client is None:
-            return _page("Request refused", "<p>Start again from the application.</p>", status=400)
+            return pages.page("Request refused", "<p>Start again from the application.</p>", status=400)
         return self._forgot_page(client, params)
 
     async def forgot(self, request: Request) -> Response:
@@ -259,7 +253,6 @@ class PasswordLinks:
         deactivated, without an address or over its hourly links; the mail, sent only for a known active person
         under the cap, goes after the answer (the process's background), so the answer's time tells nothing. Every
         request counts toward the address's limit (the sign-in's: too many lock the address)."""
-        from uniops_base.identity.provider.endpoints import _FIND_PERSON, LOCKED, _page
         now, ip = clock().now(), self.p._ip(request)
         form, refused = await self.p.second_step._form(request)  # type, Origin, CSRF
         if form is None:
@@ -267,17 +260,17 @@ class PasswordLinks:
             return refused
         client, params = self._client_params(form.get("authorize") or "")
         if client is None:
-            return _page("Request refused", "<p>Start again from the application.</p>", status=400)
+            return pages.page("Request refused", "<p>Start again from the application.</p>", status=400)
         name = (form.get("login") or "").strip()[:255]
         keys = [f"ip:{ip}"] if ip else []
         if keys:
             locked, _ = await self.p._reserve(keys, now)
             if locked:
                 await emit("idp_reset_link_refused", ip=ip, reason="locked")
-                return self._forgot_page(client, params, error=LOCKED, login=name, status=429)
+                return self._forgot_page(client, params, error=pages.LOCKED, login=name, status=429)
         lim, secret = self.p.settings.limits, new_token()
         async with self.p.app.engine.begin() as c:
-            rows = (await c.execute(_FIND_PERSON, {"name": name})).all() if name else []
+            rows = (await c.execute(pages.FIND_PERSON, {"name": name})).all() if name else []
             row = rows[0] if rows and (rows[0].by_login or len(rows) == 1) else None
             uid = row.user_id if row is not None else None
             new_id = (await c.execute(_FORGOT, {"uid": uid, "h": digest(secret), "now": now,
@@ -298,7 +291,7 @@ class PasswordLinks:
             await emit("idp_reset_link_refused", user_id=uid, user_name=row.display_name if row else None, ip=ip,
                          reason=why)
         minutes = int(lim.password_link_ttl.total_seconds() // 60)
-        return _page("Check your e-mail", "<p role='status'>If the address or user name is known, a link to set a "
+        return pages.page("Check your e-mail", "<p role='status'>If the address or user name is known, a link to set a "
                      f"new password is on its way to the e-mail address on file. It works once, for {minutes} "
                      "minutes.</p>" + self._back(params))
 

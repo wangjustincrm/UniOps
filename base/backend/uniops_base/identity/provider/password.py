@@ -26,6 +26,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import Response
 from sqlalchemy import text
 
+from uniops_base.identity.provider import pages
 from uniops_base.clock import clock
 from uniops_base.identity.provider.crypto import hash_password, new_password_problem, verify_password
 from uniops_base.security import emit
@@ -103,7 +104,6 @@ class PasswordStep:
 
     async def start(self, user_id: Any, client: ProviderClient, params: dict[str, str], amr: tuple[str, ...],
                     now: datetime, why: str) -> Response:
-        from uniops_base.identity.provider.endpoints import _set
         secret, lim = new_token(), self.p.settings.limits
         async with self.p.app.engine.begin() as c:
             await c.execute(_PURGE, {"before": now - timedelta(days=1)})
@@ -111,27 +111,25 @@ class PasswordStep:
                                       "authorize": urlencode(params), "amr": list(amr), "now": now,
                                       "expires": now + lim.password_change_ttl})
         res = self._with_csrf(client, notice=why)
-        _set(res, STEP_COOKIE, secret, int(lim.password_change_ttl.total_seconds()), samesite="strict")
+        pages.set_cookie(res, STEP_COOKIE, secret, int(lim.password_change_ttl.total_seconds()), samesite="strict")
         return res
 
     def _page(self, client: ProviderClient | None, csrf: str, *, notice: str | None = None,
               error: str | None = None, status: int = 200) -> Response:
-        from uniops_base.identity.provider.endpoints import _page
         e, prefix = html.escape, self.p.settings.prefix
         n = self.p.settings.limits.password_min_length
         body = ((f"<p>to {e(client.name)}</p>" if client else "")
                 + (f"<p role='status'>{e(notice)}</p>" if notice else "")
                 + (f"<p class='err' role='alert'>{e(error)}</p>" if error else "")
                 + new_password_form(f"{prefix}/password", csrf, n, "Save and continue"))
-        res = _page("Choose a new password", body, status=status)
+        res = pages.page("Choose a new password", body, status=status)
         res.headers["Content-Security-Policy"] += f"; form-action {self.p.form_action}"  # the redirect after it
         return res
 
     def _with_csrf(self, client: ProviderClient | None, **kw: Any) -> Response:
-        from uniops_base.identity.provider.endpoints import IDP_CSRF_COOKIE, _set
         csrf = new_token()
         res = self._page(client, csrf, **kw)
-        _set(res, IDP_CSRF_COOKIE, csrf, 3600, samesite="strict")
+        pages.set_cookie(res, pages.IDP_CSRF_COOKIE, csrf, 3600, samesite="strict")
         return res
 
     async def choose(self, request: Request) -> Response:
