@@ -1,5 +1,6 @@
 """The demo's people are database users now (P1.1): the header only says who, the grants say what — and a change made
 on the identity screens counts on the very next request."""
+import asyncio
 import logging
 import os
 from dataclasses import replace
@@ -243,3 +244,35 @@ async def test_ava_applies_the_administrator_s_starting_set_and_gets_the_new_key
         reasons = set((await s.execute(sa.select(AuditRecord.reason).where(
             AuditRecord.reason.like("starting set:%")))).scalars())
     assert reasons == {"starting set: admin: after the release"}
+
+
+# ── roles/access gap #1: nobody locks out a stronger administrator; break-glass is the recorded way back ──────────
+async def test_the_administrator_deactivates_the_auditor_but_not_the_impersonator(http, demo):
+    """The demo's seeds as they are: only identity keys count, so Ava may deactivate Ada (audit keys only), not Ivy
+    (Login-as); Ivy, holding all of Ava's, may deactivate Ava."""
+    ivy, ada = await _id(demo, User, User.login, "ivy"), await _id(demo, User, User.login, "ada")
+    r = await http.post(f"/identity/users/{ivy}/deactivate", headers=as_("ava"))  # deny
+    assert r.status_code == 403 and r.json()["error"]["code"] == "user.deactivate_escalation"
+    assert r.json()["error"]["details"] == {"keys": ["identity.users.impersonate"]}
+    assert (await http.post(f"/identity/users/{ada}/deactivate", headers=as_("ava"))).status_code == 200  # admit
+
+
+async def test_break_glass_gives_ava_the_administrator_back_through_the_demo_app(http, demo, capsys):
+    from demo_app.db import DemoSecurityLog
+    from uniops_base.identity.break_glass import main
+    ava = await _id(demo, User, User.login, "ava")
+    assert (await http.post(f"/identity/users/{ava}/deactivate", headers=as_("ivy"))).status_code == 200
+    # as on the server: its own process' event loop (a thread here: asyncio.run cannot nest in the test's loop)
+    code = await asyncio.to_thread(main, ["demo_app.main:build", "--login", "ava", "--reason", "drill"])  # dry run
+    out = capsys.readouterr().out
+    assert code == 0 and '"apply": false' in out, out
+    assert (await http.get("/me", headers=as_("ava"))).status_code == 401
+    code = await asyncio.to_thread(main, ["demo_app.main:build", "--login", "ava", "--reason", "drill", "--apply"])
+    out = capsys.readouterr().out
+    assert code == 0 and '"changed": ["reactivated"]' in out, out
+    assert (await http.get("/me", headers=as_("ava"))).status_code == 200
+    async with demo.session_factory() as s:
+        [row] = (await s.execute(sa.select(DemoSecurityLog).where(DemoSecurityLog.action == "break_glass_admin"))).scalars()
+        assert row.text == "break-glass: ava given the admin role back (reactivated): drill"
+        assert await s.scalar(sa.select(AuditRecord.reason).where(AuditRecord.user_name == "break-glass")) == \
+            "break-glass: drill"

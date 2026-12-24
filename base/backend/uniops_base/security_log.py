@@ -80,6 +80,10 @@ def describe(e: SecurityEvent) -> str:
         d = e.detail
         text = (f"starting set applied: {d.get('role')}, {', '.join(d.get('keys') or [])} — by {e.user_name or 'someone'}"
                 f": {d.get('reason') or 'no reason given'}")
+    elif e.action == "break_glass_admin":  # the recorded way back (identity/break_glass.py): what it changed, and why
+        d = e.detail
+        text = (f"break-glass: {d.get('login')} given the {d.get('role')} role back "
+                f"({'; '.join(d.get('changed') or [])}): {d.get('reason') or 'no reason given'}")
     elif e.action == "transition_refused":
         d = e.detail
         text = (f"refused: {who} tried \"{d.get('label')}\" on {d.get('record_type')} {d.get('id')}, "

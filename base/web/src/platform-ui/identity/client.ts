@@ -283,7 +283,8 @@ export interface AccessSource {
 }
 export interface AccessKeyCell {
   key: string; key_label: string; given: boolean; parent: string | null
-  /** Why you cannot give it (taking a given key away needs no lock). */
+  /** Why you cannot give it, or take it away when given (both need holding it; a key whose feature is off is taken
+   *  away freely). */
   lock: AccessLock | null
   /** The other verbs this key also gives (one permission, two cells). */
   shared_with?: Verb[]
@@ -501,11 +502,15 @@ export const IDENTITY_ERRORS: Record<string, string> = {
   'user.inactive': 'This person is deactivated.',
   'user.login_taken': 'A user with this login already exists.',
   'user.deactivate_self': 'You cannot deactivate yourself.',
+  'user.deactivate_escalation': 'This person holds identity permissions you do not hold, so you cannot deactivate them: {keys}.',
+  'user.reactivate_escalation': 'This person would hold identity permissions you do not hold, so you cannot reactivate them: {keys}.',
+  'role.retire_escalation': 'Retiring a role takes it from everyone holding it, so only someone holding all its permissions retires it. You do not hold: {keys}.',
+  'identity.last_holder': 'This would leave nobody who can manage roles or give people their roles. Give someone else these permissions first: {keys}.',
   'role.key_taken': 'A role with this key already exists.',
   'role.retired': 'This role is retired.',
   'role.system': 'A system role is never retired.',
   'role.permission_unknown': 'These permissions do not exist: {keys}.',
-  'role.permission_escalation': 'You can only give a role permissions you hold yourself. You do not hold: {keys}.',
+  'role.permission_escalation': 'You can only give a role, or take from it, permissions you hold yourself. You do not hold: {keys}.',
   'role.no_starting_set': 'The code declares no starting set for this role.',
   'role.not_in_starting_set': 'Not in this role\'s starting set: {keys}. Give it on the Access tab instead.',
   'role.starting_set_nothing': 'The role already has every permission of its starting set.',

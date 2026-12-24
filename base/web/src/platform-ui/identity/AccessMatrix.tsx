@@ -10,7 +10,7 @@ import { SheetWidenContext } from '../primitives/sheetLayer'
 import { includedWords, type AccessEntity, type AccessModule, type AccessMoreKey, type AccessMove, type AccessRead, type AccessRefusal, type DataRuleType, type KeyRef, type ScopeAction, type ScopeMode, type Verb } from './client'
 import { RowSources } from './RowSources'
 import {
-  COLUMNS, VERB_ACTION, actionLabel, endsSoon, entityKeys, hasScope, insideOf, movesOf, rowsOf, isGiven, moduleKeys, mayGive, refusalId, scopeKey, scopeOf, scopeValue,
+  COLUMNS, VERB_ACTION, actionLabel, endsSoon, entityKeys, hasScope, insideOf, movesOf, rowsOf, isGiven, moduleKeys, mayGive, mayTake, refusalId, scopeKey, scopeOf, scopeValue,
   scopeWords, setScope, sourceWords, templates, toggleKeys, yoursOf, type ColId, type Draft, type KeyInfo,
 } from './accessModel'
 
@@ -258,7 +258,7 @@ export function AccessMatrix({ read, types, idx, draft, onDraft, onOpenPanel, re
     }
     if (!keys.length) return <span className="text-neutral-400">—</span>
     const s = stateOf(keys)
-    const lockedAll = keys.every((k) => !isGiven(idx, draft, k) && !mayGive(idx, k))
+    const lockedAll = keys.every((k) => (isGiven(idx, draft, k) ? !mayTake(idx, k) : !mayGive(idx, k)))
     const entityCell = ref.kind === 'entity' && colId !== 'access' && colId !== 'more' ? ref.e.cells[colId as Verb] : null
     const box = summary
       ? <Mark state={s} from={entityCell?.sources?.length ? `From ${entityCell.sources.map(sourceWords).join(', ')}` : null} />
@@ -340,7 +340,7 @@ function More({ m, idx, draft, keysEditable, toggle, openChip, setOpenChip }: {
         {m.more.map((k) => (
           <li key={k.key}>
             <Checkbox checked={isGiven(idx, draft, k.key)} onCheckedChange={() => toggle([k.key])}
-              disabled={!keysEditable || (!isGiven(idx, draft, k.key) && !mayGive(idx, k.key))}
+              disabled={!keysEditable || (isGiven(idx, draft, k.key) ? !mayTake(idx, k.key) : !mayGive(idx, k.key))}
               label={<>{k.key_label}{k.lock && !isGiven(idx, draft, k.key) && <span className="text-xs text-neutral-500"> · {k.lock.message}</span>}
                 {k.included_in?.length ? <span className="text-xs text-neutral-500"> · {includedHere(idx, draft, k.included_in)}</span> : null}</>} />
           </li>

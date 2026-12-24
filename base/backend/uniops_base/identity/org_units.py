@@ -117,7 +117,11 @@ class OrgUnitTree(TreeService):
             from uniops_base.identity.field_access import check_fields  # P1.4 §6: and the fields they show
             await check_fields(self.s, roles=after - before, units=gained, code="org_unit.move_field_escalation",
                                what="this move")
-        return await super().move(node_id, parent_id)
+        from uniops_base.identity.lockout import guarded_held, still_managed
+        before = await guarded_held(self.s)
+        out = await super().move(node_id, parent_id)
+        await still_managed(self.s, before)  # what the units above give may have been the last way to manage access
+        return out
 
     async def _guard_members(self, node_id: int) -> None:
         unit = await self._get(node_id)
@@ -130,7 +134,11 @@ class OrgUnitTree(TreeService):
     async def deactivate(self, node_id: int) -> dict[str, Any]:
         await self._authorize(self.write_permission)
         await self._guard_members(node_id)
-        return await super().deactivate(node_id)
+        from uniops_base.identity.lockout import guarded_held, still_managed
+        before = await guarded_held(self.s)
+        out = await super().deactivate(node_id)
+        await still_managed(self.s, before)
+        return out
 
     async def activate(self, node_id: int) -> dict[str, Any]:
         await self._authorize(self.write_permission)

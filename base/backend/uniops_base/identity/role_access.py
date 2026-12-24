@@ -45,7 +45,8 @@ from uniops_base.identity.models import (DataRule, OrgUnit, OrgUnitMember, OrgUn
 from uniops_base.identity.org_units import keys_of_roles
 from uniops_base.identity.permissions import (DATA_RULES_MANAGE, DATA_RULES_READ, ORG_UNITS_READ, ROLES_MANAGE,
                                               ROLES_READ, USERS_READ)
-from uniops_base.identity.services import _live_role_keys, _not_held
+from uniops_base.identity.lockout import guarded_held, still_managed
+from uniops_base.identity.services import _holdable, _lacks, _live_role_keys, _not_held
 from uniops_base.permissions import PermissionDefinitions
 from uniops_base.records import RECORD_TYPES, RecordType, record_types_of
 from uniops_base.services import Service
@@ -163,7 +164,7 @@ class RoleAccessService(Service):
         here = net.zones if net is not None else frozenset()
         if zones and not set(zones) & set(here):
             return _lock("zone", f"“{self._label(key)}” counts only from {' or '.join(zones)}; you are outside")
-        return _lock("not_held", f"you don't hold “{self._label(key)}”, so you can't give it")
+        return _lock("not_held", f"you don't hold “{self._label(key)}”, so you can't give it or take it away")
 
     async def _key_cell(self, key: str, given: bool, locked: dict[str, str] | None,
                         sources: Any = None) -> dict[str, Any]:
@@ -490,7 +491,14 @@ class RoleAccessService(Service):
             refuse({"part": "key", "key": k}, BusinessError(
                 "role.permission_escalation", f"you cannot give a permission you do not hold: {k}", {"keys": [k]},
                 status_code=403))
-        for k in (remove & set(live)) - set(both):
+        removing = (remove & set(live)) - set(both)
+        # taking a key away strips everyone holding the role, as a revoke: it must be held (a dead key needs nothing)
+        kept = await _lacks(self.uow, _holdable(removing, self.definitions, self.feature_on))
+        for k in kept:
+            refuse({"part": "key", "key": k}, BusinessError(
+                "role.permission_escalation", f"you cannot take away a permission you do not hold: {k}", {"keys": [k]},
+                status_code=403))
+        for k in removing - set(kept):
             row = live[k]
             row.revoked_at, row.revoked_by, row.revoked_by_name = utc_now(), self.actor.user_id, self.actor.name
         # only what may be given is added: a refused key would only make the checks after it (the zone, Default) noisy
@@ -513,6 +521,7 @@ class RoleAccessService(Service):
         if not (add or remove or data.scopes or data.fields or changes_zone or changes_default):
             raise BusinessError("role_access.nothing", "nothing to change", status_code=422)
         refusals: list[dict[str, Any]] = []
+        before = await guarded_held(self.s)
 
         def refuse(where: dict[str, Any], e: BusinessError) -> None:
             refusals.append({**where, "code": e.code, "message": str(e), "details": e.details or {},
@@ -571,7 +580,7 @@ class RoleAccessService(Service):
                                 f"— {refusals[0]['message']}", {"cells": refusals}, status_code=status)
         self.audit_reason(reason)
         touch(self.uow, role)  # the role's version moves with any part of the change
-        await self.s.flush()
+        await still_managed(self.s, before)  # nobody left who can manage roles or give them: refused (lockout.py)
         return await self.role_access(role.id)
 
     @requires(ORG_UNITS_READ)

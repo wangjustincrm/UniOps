@@ -34,7 +34,7 @@ export function RolePermissionsTab({ client, roleId }: { client: IdentityClient;
               onAction={async () => { await client.changeRolePermissions(roleId, changes); setDraft(null) }}>Save</ActionButton>}>
             {!data.role_active && <Text size="sm" tone="muted">Retired: these grants count for nothing and are kept as history.</Text>}
             <QueryState q={tree}>
-              {(groups) => <PermissionEditor groups={groups} value={keys} onChange={setDraft} disabled={!canManage || !data.role_active} />}
+              {(groups) => <PermissionEditor groups={groups} value={keys} onChange={setDraft} removeNeedsHeld disabled={!canManage || !data.role_active} />}
             </QueryState>
           </Section>
           <RoleZone client={client} role={data} zones={network.data?.zones ?? []} canManage={canManage} />

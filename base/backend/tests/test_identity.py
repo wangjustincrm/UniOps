@@ -386,14 +386,17 @@ async def test_a_role_is_revoked_only_by_someone_holding_all_its_keys(http, app)
     assert r.status_code == 200 and r.json()["live"] == []
 
 
-async def test_a_key_added_to_a_role_must_be_held_taking_one_away_never_needs_it(http, app):
+async def test_a_key_added_to_a_role_or_taken_from_it_must_be_held(http, app):
     clerk, reader, blank = [await ids(app, Role, Role.key, k) for k in ("clerk", "reader", "blank")]
     r = await set_keys(http, reader, ["shop.read", "shop.operate"], "uma")  # deny: adds shop.operate
     assert r.status_code == 403 and r.json()["error"]["code"] == "role.permission_escalation"
     assert r.json()["error"]["details"] == {"keys": ["shop.operate"]}
     r = await set_keys(http, blank, ["shop.read"], "uma")  # admit: adds a held key
     assert r.status_code == 200 and r.json()["keys"] == ["shop.read"]
-    r = await set_keys(http, clerk, ["shop.read"], "uma")  # admit: takes away shop.operate, which uma lacks
+    # deny: takes away shop.operate, which uma lacks (gap #1: as a revoke, it strips everyone holding the role)
+    r = await set_keys(http, clerk, ["shop.read"], "uma")
+    assert r.status_code == 403 and r.json()["error"]["details"] == {"keys": ["shop.operate"]}
+    r = await set_keys(http, clerk, ["shop.read"], "ava")  # admit: the admin holds it
     assert r.status_code == 200 and r.json()["keys"] == ["shop.read"]
     assert await me(http, "cal") == ["shop.read"]
 

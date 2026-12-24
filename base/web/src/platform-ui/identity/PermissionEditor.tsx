@@ -18,7 +18,8 @@ export interface PermissionEditorProps {
   onChange: (next: Set<string>) => void
   /** Keys that come from elsewhere (a person's roles): ticked and locked, with where they come from. */
   locked?: Map<string, string[]>
-  /** A person's key is taken away only by someone holding it (R4); a role's key by anyone who may edit it (R3). */
+  /** A key is taken away only by someone holding it: a person's (R4) and a role's (it is taken from everyone holding
+   *  the role, roles/access gap #1). Off: anyone who may edit takes any key away. */
   removeNeedsHeld?: boolean
   disabled?: boolean
   /** "Grant all permissions" and "Select all in this group" (default on). Off on a role's Advanced: all keys, whose

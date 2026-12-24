@@ -62,7 +62,11 @@ async def test_a_weaker_administrator_cannot_move_a_stronger_person_s_mail(stack
 
 async def test_deactivating_first_does_not_open_the_way(stack):
     await with_manager(stack)
-    assert (await patch(stack, "ava", "max", active=False)).status_code == 200  # (deactivating needs nothing more)
+    r = await patch(stack, "ava", "max", active=False)  # (gap #1: deactivating Ava needs her identity keys too)
+    assert r.status_code == 403 and r.json()["error"]["code"] == "user.deactivate_escalation"
+    async with stack.app.uow_factory(SYSTEM_ACTOR) as uow:  # deactivated anyway (as by a stronger administrator)
+        await uow.session.execute(sa.update(User).where(User.login == "ava").values(active=False))
+        await uow.commit()
     r = await patch(stack, "ava", "max", email="max-owns@evil.test", active=True)
     assert r.status_code == 403 and r.json()["error"]["code"] == "user.email_escalation"  # deny: active or not
     r = await patch(stack, "ava", "max", email="max-owns@evil.test")

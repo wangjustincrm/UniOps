@@ -152,7 +152,7 @@ async def test_one_refused_part_saves_nothing_and_names_every_refused_cell(app, 
     assert (after["version"], after["zone"]) == (before["version"], before["zone"])  # nothing saved
     assert ledger(after)["cells"]["view"]["given"] is True and ledger(after)["scope"]["mode"] == "all"
     r = await change(http, app, "kim", {"keys": {"add": [], "remove": ["led.read"]}, "zone": "intranet"})
-    assert r.status_code == 200, r.text  # admit: taking away needs no holding; the zone needs every key (kim has)
+    assert r.status_code == 200, r.text  # admit: taking a key away needs it held, the zone every key (kim holds them)
     assert ledger(r.json())["cells"]["view"]["given"] is False and r.json()["zone"] == "intranet"
 
 

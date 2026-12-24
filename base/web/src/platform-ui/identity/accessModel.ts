@@ -109,9 +109,15 @@ export function childrenOf(idx: Map<string, KeyInfo>): Map<string, string[]> {
 export const isGiven = (idx: Map<string, KeyInfo>, draft: Draft, key: string) => draft.keys[key] ?? idx.get(key)?.cell.given ?? false
 /** Whether you may give it now: not locked, or it was given when read (ticking it again only undoes your change). */
 export const mayGive = (idx: Map<string, KeyInfo>, key: string) => { const c = idx.get(key)?.cell; return !!c && (!c.lock || c.given) }
+/** Whether you may take it away now: a key given when read needs holding too (it is taken from everyone holding the
+ *  role), unless its feature is off (it gives nothing); one you ticked in this draft is only unticked. */
+export const mayTake = (idx: Map<string, KeyInfo>, key: string) => {
+  const c = idx.get(key)?.cell
+  return !!c && (!c.given || !c.lock || c.lock.code === 'feature_off')
+}
 
 /** Give or take keys. Giving also gives their parents (where you may); taking takes their children. A key you may not
- *  give is left as it was: `skipped` counts them. */
+ *  give or take is left as it was: `skipped` counts them. */
 export function setKeys(idx: Map<string, KeyInfo>, draft: Draft, keys: string[], on: boolean): { draft: Draft; skipped: number } {
   const next = { ...draft.keys }
   const kids = childrenOf(idx)
@@ -127,7 +133,10 @@ export function setKeys(idx: Map<string, KeyInfo>, draft: Draft, keys: string[],
       if (!mayGive(idx, key)) { skipped++; continue }
       for (let k: string | null = key; k; k = idx.get(k)?.cell.parent ?? null) if (!cur(k) && mayGive(idx, k)) put(k, true)
     } else {
-      const walk = (k: string) => { if (cur(k)) put(k, false); (kids.get(k) ?? []).forEach(walk) }
+      const walk = (k: string) => {
+        if (cur(k)) { if (mayTake(idx, k)) put(k, false); else skipped++ }
+        (kids.get(k) ?? []).forEach(walk)
+      }
       walk(key)
     }
   }

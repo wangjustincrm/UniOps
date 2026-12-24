@@ -5,7 +5,7 @@ import { NoticeScope, PermissionProvider, type AccessRead, type DataRuleType, ty
 import { AccessScreen, PersonAccess } from './identity/AccessScreen'
 import { chooseOption } from './testing'
 import { RoleAccessTab } from './identity/RoleAccessTab'
-import { changeLines, dayWords, endsSoon, keyIndex, refusalId, rowsOf, savedScope, scopeWords, setKeys, setScope, templates, toPatch, EMPTY_DRAFT, type ScopeState } from './identity/accessModel'
+import { changeLines, dayWords, endsSoon, keyIndex, mayTake, refusalId, rowsOf, savedScope, scopeWords, setKeys, setScope, templates, toPatch, EMPTY_DRAFT, type ScopeState } from './identity/accessModel'
 
 // The role screen's matrix (role-management-ux.md, option C) over a fake client: the read drawn as a grid (shared keys
 // linked, a child as a line, Security & system at the end), Space and Enter, locks, the View chip and
@@ -108,6 +108,23 @@ describe('accessModel', () => {
     expect(given.draft.keys).toEqual({ 'contacts.manage': true })  // its parent back as it was
     expect(setKeys(idx, EMPTY_DRAFT, ['contacts.import', 'identity.users.read'], true)).toMatchObject({ skipped: 1,
       draft: { keys: { 'identity.users.read': true } } })
+  })
+  it('takes a given key only when you hold it (a feature-off one freely), and always unticks your own tick', () => {
+    const r = read()
+    const lockOf = (code: string) => ({ code, message: code })
+    r.modules[1].more = [
+      { ...key('identity.roles.manage', 'Manage roles', true, { lock: lockOf('not_held') }), depth: 0 },
+      { ...key('identity.users.impersonate', 'Log in as', true, { lock: lockOf('feature_off') }), depth: 0 },
+      { ...key('identity.users.read', 'View users', true), depth: 0 },
+      { ...key('identity.users.manage', 'Manage users', false, { lock: lockOf('not_held') }), depth: 0 },
+    ]
+    const at = keyIndex(r)
+    expect(mayTake(at, 'identity.roles.manage')).toBe(false)  // deny: given, and you do not hold it
+    expect(setKeys(at, EMPTY_DRAFT, ['identity.roles.manage'], false)).toMatchObject({ skipped: 1, draft: { keys: {} } })
+    expect(mayTake(at, 'identity.users.impersonate')).toBe(true)  // admit: its feature is off, it gives nothing
+    expect(mayTake(at, 'identity.users.read')).toBe(true)  // admit: you hold it
+    expect(setKeys(at, EMPTY_DRAFT, ['identity.users.read'], false).draft.keys).toEqual({ 'identity.users.read': false })
+    expect(mayTake(at, 'identity.users.manage')).toBe(true)  // not given when read: unticking only undoes a tick
   })
   it('makes templates from the fields, and your own conditions when you see only some rows', () => {
     expect(templates(TYPES[0]).map((t) => t.label)).toEqual(['Own', 'My unit and below', 'Own or my unit'])

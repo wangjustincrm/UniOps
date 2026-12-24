@@ -20,6 +20,7 @@ from uniops_base.identity.access import granted_keys, key_sources
 from uniops_base.data_rules import MANAGER_VARIABLES, tree_named, unit_attributes
 from uniops_base.identity.data_rules import check_login_as_rows, check_rows, check_variable_rows
 from uniops_base.identity.field_access import check_fields, check_login_as_fields
+from uniops_base.identity.lockout import guarded_held, still_managed
 from uniops_base.identity.org_units import (actor_is_in_subtree, ancestor_ids, check_holds, membership_keys, roles_of,
                                             self_refused)
 from uniops_base.identity.models import (
@@ -90,6 +91,33 @@ async def _live_role_keys(session: Any, role_id: int) -> list[str]:
         RolePermission.role_ref == role_id, RolePermission.revoked_at.is_(None)))).scalars().all())
 
 
+async def _lacks(uow: Any, keys: Iterable[str]) -> list[str]:
+    """THE holding gate of the lockout checks (R2/R4: deactivate and reactivate a person, retire a role, take a key
+    from a role): the keys the actor does not hold. One place, so it becomes `identity.access.not_held` in one line."""
+    return await _not_held(uow, keys)
+
+
+def _holdable(keys: Iterable[str], definitions: PermissionDefinitions | None,
+              feature_on: Callable[[str], bool]) -> list[str]:
+    """The keys someone could hold now: defined by a module, every feature along its parent chain on. A dead key (no
+    module defines it any more, or its feature is off) counts for nobody, so it neither blocks a check nor needs one.
+    No definitions known: every key counts (fail closed)."""
+    if definitions is None:
+        return sorted(set(keys))
+    return [k for k in sorted(set(keys)) if k in definitions
+            and all(feature_on(d.requires_feature) for d in definitions.chain(k) if d.requires_feature)]
+
+
+def _app_definitions(uow: Any) -> tuple[PermissionDefinitions | None, Callable[[str], bool]]:
+    """The application's definitions and features, for the CRUD services (built with the unit of work only): the
+    unit's checker is the application's `check_permission`."""
+    app = getattr(getattr(uow, "permissions", None), "__self__", None)
+    definitions, feature_on = getattr(app, "permissions", None), getattr(app, "feature_on", None)
+    if isinstance(definitions, PermissionDefinitions) and callable(feature_on):
+        return definitions, feature_on
+    return None, lambda _name: True
+
+
 _ACTIVE = Preset("active", "Active", {"filters": [{"field": "active", "op": "eq", "value": "true"}]})
 
 
@@ -112,6 +140,8 @@ class UserService(CrudService[User, UserRead, UserCreate, UserUpdate]):
     resource = Resource(path="/identity/users", tags=("identity",), history=True)
     unique_constraints = {"identity_users_login_key": ("user.login_taken", "login")}
 
+    _leaving: User | None = None
+
     def _not_yourself(self, entity: User) -> None:
         if entity.user_id == self.actor.user_id:
             raise BusinessError("user.deactivate_self", "you cannot deactivate yourself")
@@ -125,12 +155,39 @@ class UserService(CrudService[User, UserRead, UserCreate, UserUpdate]):
                               target_name=entity.display_name)
         await end_login_as_of(self.s, entity.user_id, "user_deactivated")
 
+    async def _holds_person(self, entity: User, code: str, verb: str) -> None:
+        """Deactivating or reactivating someone else needs every identity key they could hold (a defined
+        `identity.*` key, from any zone, active or not): a lesser administrator neither locks out a stronger one nor
+        brings one back. Only the identity keys count (lockout and takeover need them): someone leaving with a key
+        nobody else holds (an auditor's) can still be deactivated; a dead key counts for nobody."""
+        if entity.user_id == self.actor.user_id:
+            return
+        definitions, feature_on = _app_definitions(self.uow)
+        keys = [k for k in _holdable(await granted_keys(self.s, entity.user_id), definitions, feature_on)
+                if k.startswith("identity.")]
+        missing = await _lacks(self.uow, keys)
+        if missing:
+            raise BusinessError(code, f"this person holds identity permissions you do not hold: you cannot {verb} "
+                                f"them: {', '.join(missing)}", {"keys": missing}, status_code=403)
+
     async def before_update(self, entity: User, changes: dict[str, Any]) -> None:
         if "email" in changes and (changes["email"] or None) != (entity.email or None):
             await self._email_changes(entity, changes["email"])
         if changes.get("active") is False:
             self._not_yourself(entity)
-            await self._signed_out(entity)
+            await self._holds_person(entity, "user.deactivate_escalation", "deactivate")
+            self._leaving = entity  # signed out once the change is known to keep someone who manages access
+        elif changes.get("active") is True and not entity.active:
+            await self._holds_person(entity, "user.reactivate_escalation", "reactivate")
+
+    async def update(self, id: int, data: UserUpdate, version: int | None = None) -> UserRead:
+        self._leaving = None
+        before = await guarded_held(self.s)
+        out = await super().update(id, data, version)
+        await still_managed(self.s, before)
+        if self._leaving is not None:
+            await self._signed_out(self._leaving)
+        return out
 
     async def _email_changes(self, entity: User, new: str | None) -> None:
         """The e-mail address is where "Forgot password?" and the e-mailed code go: changing someone else's is
@@ -169,7 +226,10 @@ class UserService(CrudService[User, UserRead, UserCreate, UserUpdate]):
         await self._authorize(self.write_permission)
         entity = await self.repo.get(id)
         self._not_yourself(entity)
+        await self._holds_person(entity, "user.deactivate_escalation", "deactivate")
+        before = await guarded_held(self.s)
         out = await super().deactivate(id)
+        await still_managed(self.s, before)
         await self._signed_out(entity)
         return out
 
@@ -225,10 +285,21 @@ class RoleService(CrudService[Role, RoleRead, RoleCreate, RoleUpdate]):
             raise BusinessError("role.system", "a system role is never retired")
         if not role.active:
             raise BusinessError("role.retired", "this role is already retired")
+        # retiring takes the role from everyone holding it: as revoking it (R2), every key it gives (a dead one gives
+        # nothing) must be held
+        definitions, feature_on = _app_definitions(self.uow)
+        missing = await _lacks(self.uow, _holdable(await _live_role_keys(self.s, role.id), definitions, feature_on))
+        if missing:
+            raise BusinessError("role.retire_escalation",
+                                f"you do not hold every permission of this role: {', '.join(missing)}",
+                                {"keys": missing}, status_code=403)
+        before = await guarded_held(self.s)
         if role.is_default:
             role.is_default = False  # a retired role is never default (flushed now: deactivate reads the row again)
             await self.s.flush()
-        return await super().deactivate(id)
+        out = await super().deactivate(id)
+        await still_managed(self.s, before)
+        return out
 
 
 def _grant(row: Any) -> dict[str, Any]:
@@ -242,11 +313,14 @@ class GrantService(Service):
     nobody gives away what they do not hold themselves:
     - nobody grants or revokes their own roles (`user_role.self`);
     - granting or revoking a role needs every live key of that role (`user_role.escalation`);
-    - a key added to a role must be held (`role.permission_escalation`); taking a key away is always allowed.
+    - a key added to a role or taken from it must be held (`role.permission_escalation`): taking one away removes
+      it from everyone holding the role, as a revoke does — except a dead key (no module defines it, or its feature
+      is off), which gives nothing and is taken away freely;
+    - nothing leaves nobody active who can manage roles or give people roles (lockout.py, `identity.last_holder`).
     "Held" is the real gate's answer (`authorization.may` → the unit of work's checker: parent chain, features, an
     unknown key denied), never a second calculation. This fails closed: a role with a live key nobody holds (no module
     defines it any more, or its feature is off) cannot be granted or revoked by anyone — remove that key from the role
-    first (taking a key away needs no holding), then revoke."""
+    first (a dead key is taken away without holding it), then revoke."""
 
     def __init__(self, uow: Any, definitions: PermissionDefinitions,
                  feature_on: Callable[[str], bool] = lambda _name: True,
@@ -314,8 +388,8 @@ class GrantService(Service):
     @requires(ROLES_MANAGE)
     async def change_role_permissions(self, role_id: int, data: ChangePermissions) -> RolePermissions:
         """Grant the keys in `add` and revoke those in `remove`; every other key is untouched (its grant keeps who
-        gave it and when). An unknown key added is refused; a key added must be held by the actor (R3) — a key taken
-        away never needs it."""
+        gave it and when). An unknown key added is refused; a key added or taken away must be held by the actor (R3,
+        and R4 for a removal) — a dead key taken away needs nothing."""
         role = await self._get(Role, role_id, lock=True)  # one change of a role's keys at a time
         if not role.active:
             raise BusinessError("role.retired", "a retired role's permissions are not changed")
@@ -327,11 +401,18 @@ class GrantService(Service):
             raise BusinessError("role.permission_escalation",
                                 f"you cannot give a permission you do not hold: {', '.join(missing)}",
                                 {"keys": missing}, status_code=403)
+        removing = remove & set(live)
+        missing = await _lacks(self.uow, _holdable(removing, self.definitions, self.feature_on))
+        if missing:
+            raise BusinessError("role.permission_escalation",
+                                f"you cannot take away a permission you do not hold: {', '.join(missing)}",
+                                {"keys": missing}, status_code=403)
+        before = await guarded_held(self.s)
         self.audit_reason("change role permissions")
-        for key in remove & set(live):
+        for key in removing:
             self._revoke(live[key])
         self.s.add_all(RolePermission(role_ref=role_id, permission_key=k) for k in sorted(add - set(live)))
-        await self.s.flush()
+        await still_managed(self.s, before)
         return await self.role_permissions(role_id)
 
     @requires(ROLES_MANAGE)
@@ -411,11 +492,12 @@ class GrantService(Service):
         live = await self._live_direct(user_id)
         adding, revoking = add - set(live), remove & set(live)
         await self._holds_all(adding | revoking)
+        before = await guarded_held(self.s)
         self.audit_reason("change user permissions")
         for key in revoking:
             self._revoke(live[key])
         self.s.add_all(UserPermission(user_ref=user_id, permission_key=k) for k in sorted(adding))
-        await self.s.flush()
+        await still_managed(self.s, before)
         return await self._user_permissions(user)
 
     @requires(USERS_PERMISSIONS)
@@ -425,10 +507,11 @@ class GrantService(Service):
         self._not_own_permissions(user)
         live = await self._live_direct(user_id)
         await self._holds_all(live)
+        before = await guarded_held(self.s)
         self.audit_reason("reset user permissions")
         for row in live.values():
             self._revoke(row)
-        await self.s.flush()
+        await still_managed(self.s, before)
         return await self._user_permissions(user)
 
     # ── a person's roles ────────────────────────────────────────────────────
@@ -474,9 +557,10 @@ class GrantService(Service):
         if row.revoked_at is not None:
             raise BusinessError("user_role.revoked", "this grant is already revoked")
         await self._holds_role(await self._get(Role, row.role_ref))
+        before = await guarded_held(self.s)
         self.audit_reason("revoke role")
         self._revoke(row)
-        await self.s.flush()
+        await still_managed(self.s, before)
         return await self._user_roles(user_id)
 
     # ── organization units: members and roles (P1.1b slice 3; the rules: org_units.py) ─────────
@@ -564,6 +648,7 @@ class GrantService(Service):
         if row.revoked_at is not None:
             raise BusinessError("org_unit_member.revoked", "this membership is already ended")
         await self._holds_membership(await self._get(OrgUnit, row.org_unit_ref))  # R8
+        before = await guarded_held(self.s)
         manager = (await self.s.execute(select(OrgUnitManager).where(
             OrgUnitManager.org_unit_ref == row.org_unit_ref, OrgUnitManager.user_ref == row.user_ref,
             OrgUnitManager.revoked_at.is_(None)).with_for_update())).scalar_one_or_none()
@@ -573,7 +658,7 @@ class GrantService(Service):
             self._revoke(manager)
         self.audit_reason("remove org unit member")
         self._revoke(row)
-        await self.s.flush()
+        await still_managed(self.s, before)
         return row.org_unit_ref
 
     @requires(ORG_UNITS_MEMBERS)
@@ -769,9 +854,10 @@ class GrantService(Service):
         if row.revoked_at is not None:
             raise BusinessError("org_unit_role.revoked", "this role is already removed from the unit")
         await self._holds_unit_role(await self._get(Role, row.role_ref))  # R7
+        before = await guarded_held(self.s)
         self.audit_reason("remove org unit role")
         self._revoke(row)
-        await self.s.flush()
+        await still_managed(self.s, before)
         return await self._unit_roles(unit)
 
     @requires(ROLES_MANAGE)

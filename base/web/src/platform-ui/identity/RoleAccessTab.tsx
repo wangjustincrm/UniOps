@@ -44,7 +44,7 @@ function AllKeys({ client, read, draft, setDraft, idx }: {
         return (
           <Stack gap={2}>
             <Text size="sm" tone="muted">Every permission as the modules define it. Ticks here wait in the unsaved changes below, as in the matrix.</Text>
-            <PermissionEditor groups={groups} value={keys} bulk={false} disabled={!!read.locks.keys || !read.owner_active}
+            <PermissionEditor groups={groups} value={keys} bulk={false} removeNeedsHeld disabled={!!read.locks.keys || !read.owner_active}
               onChange={(next) => {
                 const changed = { ...draft.keys }
                 const all = new Set([...keys, ...next])
