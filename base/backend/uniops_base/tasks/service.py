@@ -27,9 +27,9 @@ from uniops_base.crud_router import resource_router
 from uniops_base.data_filter import integrity, spec_for
 from uniops_base.errors import BusinessError, InvalidInput, NotFound
 from uniops_base.field_access import hidden, plan_of
-from uniops_base.identity.access import counts_from, key_sources
+# D4 leftover: only All tasks' assignee_inactive filter reads identity's tables (its repository is built at import,
+# before any app); it moves behind Directory.inactive_assignee when lists become app-scoped.
 from uniops_base.identity.models import Role, User
-from uniops_base.notifications.recipients import people
 from uniops_base.permissions import PermissionDefinitionProvider
 from uniops_base.record_access import RecordAccess
 from uniops_base.records import RecordType
@@ -149,14 +149,12 @@ def _zones(actor: Any) -> frozenset[str]:
     return net.zones if net is not None else frozenset()
 
 
-async def my_roles(uow: Any) -> set[int]:
+async def my_roles(uow: Any, directory: Any) -> set[int]:
     """The roles that count for this person on this request, as the permission gate counts them."""
     actor = uow.actor
     if actor.is_system:
         return set()
-    zones = _zones(actor)
-    return {r.role_id for r in await key_sources(uow.session, actor.user_id)
-            if r.role_id is not None and counts_from(r, zones)}
+    return await directory.groups_held(uow.session, actor.user_id, _zones(actor))
 
 
 class Describer:
@@ -177,10 +175,9 @@ class Describer:
 
     async def __call__(self, rows: list[TaskRead], mine: set[int] | None = None) -> None:
         s, kinds, types = self.uow.session, self.engine.kinds, self.types()
-        users = await people(s, (r.assignee_user_id for r in rows if r.assignee_user_id is not None))
-        ids = {r.assignee_role_id for r in rows if r.assignee_role_id is not None}
-        roles = {x.id: x for x in (await s.execute(select(Role.id, Role.label, Role.active)
-                                                   .where(Role.id.in_(ids)))).all()} if ids else {}
+        d = self.engine.directory
+        users = await d.people(s, (r.assignee_user_id for r in rows if r.assignee_user_id is not None))
+        roles = await d.groups(s, {r.assignee_role_id for r in rows if r.assignee_role_id is not None})
         me = self.uow.actor.user_id
         for r in rows:
             k = kinds.get(r.kind)
@@ -336,12 +333,9 @@ def routers(engine: Tasks, get_uow: Any) -> list[Any]:
         async def assignees(self, q: str) -> Assignees:
             """Whom a task may be given to: the active people whose name contains `q` (the first 50), every active role."""
             with integrity(self.s, "a task may be given to anyone who is active"):
-                people = (await self.s.execute(
-                    select(User.user_id, User.display_name)
-                    .where(User.active, User.display_name.icontains(q.strip(), autoescape=True))
-                    .order_by(User.display_name).limit(50))).all()
-                roles = (await self.s.execute(select(Role.id, Role.label).where(Role.active).order_by(Role.label))).all()
-            return Assignees(people=[Option(value=str(p.user_id), label=p.display_name) for p in people],
+                people = await engine.directory.find_people(self.s, q.strip(), limit=50)
+                roles = await engine.directory.active_groups(self.s)
+            return Assignees(people=[Option(value=str(p.user_id), label=p.name) for p in people],
                              roles=[Option(value=str(r.id), label=r.label) for r in roles])
 
         @requires(TASKS_MANAGE)
@@ -350,13 +344,13 @@ def routers(engine: Tasks, get_uow: Any) -> list[Any]:
                 raise InvalidInput("tasks.one_assignee", "Give it to one person or one role", {"field": "user_id"})
             e = await self._open(id, body.version)
             if body.user_id is not None:
-                ok = (await self.s.execute(select(User.active).where(User.user_id == body.user_id))).scalar()
-                if not ok:
+                p = (await engine.directory.people(self.s, [body.user_id])).get(body.user_id)
+                if p is None or not p.active:
                     raise InvalidInput("tasks.inactive_assignee", "This person is not an active user",
                                        {"field": "user_id"})
             else:
-                ok = (await self.s.execute(select(Role.active).where(Role.id == body.role_id))).scalar()
-                if not ok:
+                g = (await engine.directory.groups(self.s, [body.role_id])).get(body.role_id)
+                if g is None or not g.active:
                     raise InvalidInput("tasks.inactive_assignee", "This role is retired or does not exist",
                                        {"field": "role_id"})
             e.assignee_user_id, e.assignee_role_id = body.user_id, body.role_id
@@ -386,7 +380,7 @@ def routers(engine: Tasks, get_uow: Any) -> list[Any]:
             return self.uow.actor.user_id
 
         async def mine(self) -> MyTasks:
-            uid, roles = self._me(), await my_roles(self.uow)
+            uid, roles = self._me(), await my_roles(self.uow, engine.directory)
             since = clock().now() - timedelta(days=RECENT_DAYS)
             m = model
             with integrity(self.s, _WHY):
@@ -404,7 +398,7 @@ def routers(engine: Tasks, get_uow: Any) -> list[Any]:
 
         async def count(self) -> MyCount:
             """Only the person's own: never a number about anyone else's tasks."""
-            uid, roles = self._me(), await my_roles(self.uow)
+            uid, roles = self._me(), await my_roles(self.uow, engine.directory)
             today, m = clock().today(), model
             with integrity(self.s, _WHY):
                 due = list((await self.s.execute(select(m.due_on).where(
@@ -412,7 +406,7 @@ def routers(engine: Tasks, get_uow: Any) -> list[Any]:
             return MyCount(overdue=sum(d < today for d in due), today=sum(d == today for d in due))
 
         async def done(self, id: int, version: int) -> TaskRead:
-            uid, roles = self._me(), await my_roles(self.uow)
+            uid, roles = self._me(), await my_roles(self.uow, engine.directory)
             m = model
             with integrity(self.s, _WHY):
                 e = (await self.s.execute(select(m).where(m.id == id, mine_where(uid, roles)))).scalar_one_or_none()

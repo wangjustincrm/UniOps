@@ -22,7 +22,7 @@ from sqlalchemy import func, select, update
 
 from uniops_base.clock import clock
 from uniops_base.data_filter import integrity
-from uniops_base.identity.models import Role, User
+from uniops_base.directory import missing as directory_missing
 from uniops_base.tasks.kinds import NOBODY, TaskClose, TaskKind, TaskOpen, notify_kind, record_id_of
 from uniops_base.tasks.models import DONE, OPEN
 from uniops_base.uow import Savepoint
@@ -56,8 +56,11 @@ class TaskSink(Protocol):
 
 
 class Tasks:
-    def __init__(self, app: Any, *, task_model: type, sinks: Mapping[str, TaskSink] | None = None) -> None:
-        self.app, self.model, self.sinks = app, task_model, dict(sinks or {})
+    def __init__(self, app: Any, *, task_model: type, sinks: Mapping[str, TaskSink] | None = None,
+                 directory: Any = None) -> None:
+        if directory is None:  # whom a task is for: never a default directory, never "nobody"
+            raise directory_missing(["tasks"])
+        self.app, self.model, self.sinks, self.directory = app, task_model, dict(sinks or {}), directory
         self.kinds: dict[str, TaskKind] = {}
         for k in (k for m in app.modules for k in getattr(m, "task_kinds", ())):
             if k.key in self.kinds:
@@ -126,19 +129,24 @@ class Tasks:
         async def person(uid: uuid.UUID | None) -> uuid.UUID | None:
             if uid is None:
                 return None
-            ok = (await s.execute(select(User.active).where(User.user_id == uid))).scalar_one_or_none()
-            return uid if ok else None
+            p = (await d.people(s, [uid])).get(uid)
+            return uid if p is not None and p.active else None
 
-        async def role(by: Any) -> tuple[int, str] | None:
-            row = (await s.execute(select(Role.id, Role.key).where(by, Role.active))).first()
-            return (row.id, row.key) if row else None
+        async def role_by_id(id: int) -> tuple[int, str] | None:
+            g = (await d.groups(s, [id])).get(id)
+            return (g.id, g.key) if g is not None and g.active else None
+
+        async def role_by_key(key: str) -> tuple[int, str] | None:
+            g = await d.group_by_key(s, key)
+            return (g.id, g.key) if g is not None else None
+        d = self.directory
         if (u := await person(e.user)) is not None:
             return u, None, None
-        if e.role is not None and (r := await role(Role.id == e.role)) is not None:
+        if e.role is not None and (r := await role_by_id(e.role)) is not None:
             return None, *r
         if e.kind.assign is not None and (u := await person(e.kind.assign(e.record))) is not None:
             return u, None, None
-        if e.kind.assign_role is not None and (r := await role(Role.key == e.kind.assign_role)) is not None:
+        if e.kind.assign_role is not None and (r := await role_by_key(e.kind.assign_role)) is not None:
             return None, *r
         return None
 

@@ -46,9 +46,9 @@ from uniops_base.notifications.events import (
     record_url, subject_line,
 )
 from uniops_base.notifications.flow_events import StepValues, step_values
-from uniops_base.identity.models import Role
+from uniops_base.directory import missing as directory_missing
 from uniops_base.notifications.models import EMAIL, FAILED, NO_RECIPIENT, QUEUED, SENT, SUPPRESSED, TASK
-from uniops_base.notifications.recipients import Person, addresses, holders, managers_of, people
+from uniops_base.notifications.recipients import Person, addresses
 from uniops_base.notifications.steps import ACTION, TASK_ACTION, Flow, externals, flows, stuck
 from uniops_base.outbox import AcceptedThenFailed, NotAccepted
 from uniops_base.uow import Savepoint, on_committed
@@ -108,7 +108,7 @@ class Notifications:
     def __init__(self, app: Any, *, rule_model: type, record_model: type, email: Any,
                  internal_domains: Callable[[], frozenset[str]], public_url: str, title: str,
                  backoff: tuple[float, ...] = BACKOFF_SECONDS, mails_per_commit: int = MAILS_PER_COMMIT,
-                 addresses_per_mail: int = ADDRESSES_PER_MAIL) -> None:
+                 addresses_per_mail: int = ADDRESSES_PER_MAIL, directory: Any = None) -> None:
         if mails_per_commit < 1 or addresses_per_mail < 1:
             raise ValueError("mails_per_commit and addresses_per_mail are at least 1")
         self.mails_per_commit, self.addresses_per_mail = mails_per_commit, addresses_per_mail
@@ -120,6 +120,9 @@ class Notifications:
             if ev.key in self.events:
                 raise ValueError(f"notification event {ev.key!r} is declared twice")
             self.events[ev.key] = ev
+        if directory is None:  # whom a rule tells: never a default directory, never "nobody"
+            raise directory_missing(["notifications"])
+        self.directory = directory
         self.background = Background()
         self._waiting: list[_Message] = []
         app.shutdown.append(self.background.drain)
@@ -313,7 +316,8 @@ class Notifications:
         role = c["roles"][0] if c.get("roles") else None
         person = reached[0] if role is None and reached else None
         if role is not None and role not in unit.roles:
-            unit.roles[role] = (await s.execute(select(Role.label).where(Role.id == role, Role.active))).scalar()
+            g = (await self.directory.groups(s, [role])).get(role)
+            unit.roles[role] = g.label if g is not None and g.active else None
         if (person is None and role is None) or (role is not None and unit.roles[role] is None):
             self._row(s, ev, rule, record_id, step=step, channel=TASK, status=NO_RECIPIENT,
                       detail="No task was opened: nobody to give it to (no active person or role)")
@@ -395,8 +399,8 @@ class Notifications:
         for _, rule, node in pairs:
             if (key := (rule.id, node["id"])) not in unit.named:
                 unit.named[key] = ({uuid.UUID(u) for u in node["config"].get("users", [])}
-                                   | await holders(s, node["config"].get("roles", [])))
-        managers = await managers_of(s, {i for record, _, node in pairs for x in sources(node) if x.endswith(MANAGERS)
+                                   | await self.directory.group_members(s, node["config"].get("roles", [])))
+        managers = await self.directory.managers_of(s, {i for record, _, node in pairs for x in sources(node) if x.endswith(MANAGERS)
                                          for i in [getattr(record, x.removesuffix(MANAGERS))] if i is not None})
         found: list[set[uuid.UUID]] = []
         for record, rule, node in pairs:
@@ -405,7 +409,7 @@ class Notifications:
                 if (who := getattr(record, x.removesuffix(MANAGERS))) is not None:
                     ids |= managers.get(who, set()) if x.endswith(MANAGERS) else {who}
             found.append(ids)
-        known = await people(s, {i for ids in found for i in ids})
+        known = await self.directory.people(s, {i for ids in found for i in ids})
         return [sorted((known[i] for i in ids if i in known and known[i].active), key=lambda p: (p.name, p.user_id))
                 for ids in found]
 
