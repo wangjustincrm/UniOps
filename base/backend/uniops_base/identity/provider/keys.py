@@ -33,7 +33,7 @@ from joserfc.jwk import KeySet, RSAKey
 from sqlalchemy import text
 
 from uniops_base.identity.provider.crypto import SigningKey, SigningKeyError
-from uniops_base.identity.sign_in import _event
+from uniops_base.security import emit
 
 if TYPE_CHECKING:
     from uniops_base.identity.provider.endpoints import IdentityProvider
@@ -182,9 +182,9 @@ class KeyRing:
             if kind == "administrator":  # its event is the administrator's, with the reason (admin.py)
                 new_key = next(k for k in self._keys if k.kid == kid)
             else:
-                await _event("idp_key_created", kid=kid, until=signs_from.isoformat(), reason=kind)
+                await emit("idp_key_created", kid=kid, until=signs_from.isoformat(), reason=kind)
         for kid in dropped:
-            await _event("idp_key_dropped", kid=kid)
+            await emit("idp_key_dropped", kid=kid)
         return new_key
 
     def _live(self) -> list[RingKey]:

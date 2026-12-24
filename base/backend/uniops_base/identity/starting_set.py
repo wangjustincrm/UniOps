@@ -127,7 +127,7 @@ class StartingSetService(Service):
         self.s.add_all(RolePermission(role_ref=role.id, permission_key=k) for k in adding)
         touch(self.uow, role)
         await self.s.flush()
-        from uniops_base.identity.sign_in import _event
-        await _event("starting_set_applied", user_id=self.actor.user_id, user_name=self.actor.name,
+        from uniops_base.security import emit
+        await emit("starting_set_applied", user_id=self.actor.user_id, user_name=self.actor.name,
                      role=role.key, keys=adding, reason=reason)
         return await self._read(role)

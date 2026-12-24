@@ -32,7 +32,8 @@ from uniops_base.clock import clock
 from uniops_base.identity.provider.crypto import hash_password
 from uniops_base.identity.provider.mail import EMAIL_CHANGED, FORGOT_PASSWORD, PASSWORD_LINK
 from uniops_base.identity.provider.password import new_password_form, new_password_refused
-from uniops_base.identity.sign_in import _event, digest, new_token, revoke_sessions
+from uniops_base.security import emit
+from uniops_base.identity.sign_in import digest, new_token, revoke_sessions
 from uniops_base.sentences import one_line
 from uniops_base.uow import on_committed
 
@@ -212,7 +213,7 @@ class PasswordLinks:
             await c.execute(_END_LIVE, {"uid": row.user_id, "now": now, "cause": "replaced"})
             await c.execute(_SET, {"uid": row.user_id, "hash": hashed, "now": now})
             await revoke_sessions(c, row.user_id, "password_changed", target_name=row.display_name)
-        await _event("idp_reset_completed", user_id=row.user_id, user_name=row.display_name, ip=ip, kind=row.kind)
+        await emit("idp_reset_completed", user_id=row.user_id, user_name=row.display_name, ip=ip, kind=row.kind)
         res = _page("Password set", "<p role='status'>Your password is set. Sign in from the application with "
                                     "it.</p>")
         res.delete_cookie(LINK_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
@@ -272,7 +273,7 @@ class PasswordLinks:
         if keys:
             locked, _ = await self.p._reserve(keys, now)
             if locked:
-                await _event("idp_reset_link_refused", ip=ip, reason="locked")
+                await emit("idp_reset_link_refused", ip=ip, reason="locked")
                 return self._forgot_page(client, params, error=LOCKED, login=name, status=429)
         lim, secret = self.p.settings.limits, new_token()
         async with self.p.app.engine.begin() as c:
@@ -288,13 +289,13 @@ class PasswordLinks:
             await self.p._failed(keys, None, None, now, ip)  # the reservation stays: one more toward the limit
         if new_id is not None:
             assert row is not None
-            await _event("idp_reset_link_sent", user_id=row.user_id, user_name=row.display_name, ip=ip,
+            await emit("idp_reset_link_sent", user_id=row.user_id, user_name=row.display_name, ip=ip,
                          reason="forgot")
             self._later(self.send(row.email, secret, kind=FORGOT_PASSWORD))
         else:
             why = ("unknown_name" if row is None else "user_inactive" if not row.active
                    else "no_email" if not row.email else "hourly")
-            await _event("idp_reset_link_refused", user_id=uid, user_name=row.display_name if row else None, ip=ip,
+            await emit("idp_reset_link_refused", user_id=uid, user_name=row.display_name if row else None, ip=ip,
                          reason=why)
         minutes = int(lim.password_link_ttl.total_seconds() // 60)
         return _page("Check your e-mail", "<p role='status'>If the address or user name is known, a link to set a "

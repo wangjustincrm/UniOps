@@ -28,7 +28,8 @@ from sqlalchemy import text
 
 from uniops_base.clock import clock
 from uniops_base.identity.provider.crypto import hash_password, new_password_problem, verify_password
-from uniops_base.identity.sign_in import _event, digest, new_token, revoke_sessions
+from uniops_base.security import emit
+from uniops_base.identity.sign_in import digest, new_token, revoke_sessions
 
 if TYPE_CHECKING:
     from uniops_base.identity.provider.endpoints import IdentityProvider
@@ -97,7 +98,7 @@ class PasswordStep:
             if not self.expired(row.changed_at, now):
                 return None
             await c.execute(_MARK, {"uid": user_id})  # as today: an expired password sets "must change"
-        await _event("idp_password_expired", user_id=user_id, user_name=person.name, ip=ip)
+        await emit("idp_password_expired", user_id=user_id, user_name=person.name, ip=ip)
         return EXPIRED
 
     async def start(self, user_id: Any, client: ProviderClient, params: dict[str, str], amr: tuple[str, ...],
@@ -159,7 +160,7 @@ class PasswordStep:
             # every other session ends (the new one opens below, after this): the base's, and by its hook the
             # provider's, whose modules the back-channel tells once this commits
             await revoke_sessions(c, step.user_id, "password_changed", target_name=step.display_name)
-        await _event("idp_password_changed", user_id=step.user_id, user_name=step.display_name, ip=ip)
+        await emit("idp_password_changed", user_id=step.user_id, user_name=step.display_name, ip=ip)
         if not step.active or client is None:  # deactivated meanwhile: the password is set, nobody signs in
             return self.p.second_step._ended()
         params = dict(parse_qsl(step.authorize, keep_blank_values=True))

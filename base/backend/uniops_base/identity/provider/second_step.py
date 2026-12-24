@@ -36,7 +36,8 @@ from uniops_base.clock import clock
 from uniops_base.features import FeatureDefinition
 from uniops_base.identity.provider.mail import SIGN_IN_CODE
 from uniops_base.identity.provider.oauth import Person
-from uniops_base.identity.sign_in import _event, digest, new_token, origin_of
+from uniops_base.security import emit
+from uniops_base.identity.sign_in import digest, new_token, origin_of
 
 if TYPE_CHECKING:
     from uniops_base.identity.provider.endpoints import IdentityProvider
@@ -163,7 +164,7 @@ class SecondStep:
         from uniops_base.identity.provider.endpoints import _set
         lim = self.p.settings.limits
         if not person.email:
-            await _event("idp_sign_in_failed", user_id=user_id, user_name=person.name, ip=ip, reason="no_email",
+            await emit("idp_sign_in_failed", user_id=user_id, user_name=person.name, ip=ip, reason="no_email",
                          client_id=client.client_id)
             return self._login_again(client, params, NO_EMAIL, 403)
         secret = new_token()
@@ -180,12 +181,12 @@ class SecondStep:
                                           "expires": now + lim.code_ttl})
                 await c.execute(_SENT, {"uid": user_id, "now": now})
         if refused:
-            await _event("idp_code_resend_refused", user_id=user_id, user_name=person.name, ip=ip, reason="hourly")
+            await emit("idp_code_resend_refused", user_id=user_id, user_name=person.name, ip=ip, reason="hourly")
             return self._login_again(client, params, "Too many codes were sent in the last hour. Try again later.",
                                      429)
         if not await self._send(person, code):
             return self._login_again(client, params, NOT_SENT, 503)
-        await _event("idp_code_sent", user_id=user_id, user_name=person.name, ip=ip, client_id=client.client_id)
+        await emit("idp_code_sent", user_id=user_id, user_name=person.name, ip=ip, client_id=client.client_id)
         res = self._with_csrf(client, person.email)
         _set(res, STEP_COOKIE, secret, _cookie_life(now, now), samesite="strict")
         return res
@@ -214,7 +215,7 @@ class SecondStep:
         if repeated:
             return None, _page("Sign-in refused", "<p>Start again from the application.</p>", status=400)
         if not self._csrf_ok(request, form):
-            await _event("idp_sign_in_failed", ip=self.p._ip(request), reason="csrf")
+            await emit("idp_sign_in_failed", ip=self.p._ip(request), reason="csrf")
             return None, _page("Sign-in refused", "<p>This form did not come from this page. Start again from the "
                                                   "application.</p>", status=403)
         return form, None
@@ -244,13 +245,13 @@ class SecondStep:
         keys = [f"user:{step.user_id}", *([f"ip:{ip}"] if ip else [])]
         locked, reserved = await self.p._reserve(keys, now)
         if locked:
-            await _event("idp_sign_in_failed", user_id=step.user_id,
+            await emit("idp_sign_in_failed", user_id=step.user_id,
                          user_name=step.display_name, ip=ip, reason="locked",
                          locked="account" if keys[0] in locked else "address", client_id=step.client_id)
             return self._with_csrf(client, step.email, error=LOCKED, status=429)
         if step.expires_at <= now:
             await self.p._release(keys, reserved, now)  # not a guess: nothing was compared
-            await _event("idp_sign_in_failed", user_id=step.user_id,
+            await emit("idp_sign_in_failed", user_id=step.user_id,
                          user_name=step.display_name, ip=ip, reason="code_expired",
                          client_id=step.client_id)
             return self._with_csrf(client, step.email, error=CODE_EXPIRED, status=401)
@@ -258,12 +259,12 @@ class SecondStep:
             tries = (await c.execute(_TRY, {"h": step.id_hash, "max": lim.code_tries})).scalar_one_or_none()
         if tries is None:  # this code's tries are spent (or it was just used)
             await self.p._release(keys, reserved, now)
-            await _event("idp_sign_in_failed", user_id=step.user_id,
+            await emit("idp_sign_in_failed", user_id=step.user_id,
                          user_name=step.display_name, ip=ip, reason="code_spent",
                          client_id=step.client_id)
             return self._with_csrf(client, step.email, error=CODE_SPENT, status=401)
         if not hmac.compare_digest(digest(f"{secret}:{typed}").encode(), step.code_hash.encode()):
-            await _event("idp_sign_in_failed", user_id=step.user_id,
+            await emit("idp_sign_in_failed", user_id=step.user_id,
                          user_name=step.display_name, ip=ip, reason="code_wrong",
                          client_id=step.client_id)
             if await self.p._failed(keys, step.user_id, step.display_name, now, ip):
@@ -276,12 +277,12 @@ class SecondStep:
         if not used:
             return self._ended()
         if locked:
-            await _event("idp_sign_in_failed", user_id=step.user_id,
+            await emit("idp_sign_in_failed", user_id=step.user_id,
                          user_name=step.display_name, ip=ip, reason="locked",
                          locked="account" if keys[0] in locked else "address", client_id=step.client_id)
             return self._with_csrf(client, step.email, error=LOCKED, status=429)
         if not step.active or client is None:  # deactivated while the code was on its way
-            await _event("idp_sign_in_failed", user_id=step.user_id,
+            await emit("idp_sign_in_failed", user_id=step.user_id,
                          user_name=step.display_name, ip=ip, reason="user_inactive",
                          client_id=step.client_id)
             return self._ended()
@@ -315,14 +316,14 @@ class SecondStep:
                 await c.execute(_SENT, {"uid": step.user_id, "now": now})
         person = Person(str(step.user_id), step.display_name, step.email)
         if why is not None:
-            await _event("idp_code_resend_refused", user_id=step.user_id, user_name=step.display_name, ip=ip,
+            await emit("idp_code_resend_refused", user_id=step.user_id, user_name=step.display_name, ip=ip,
                          reason=why)
             error = (f"Wait {math.ceil(wait.total_seconds())} seconds before asking for another code." if why == "wait"
                      else "Too many codes were sent in the last hour. Try again later.")
             return self._with_csrf(client, step.email, error=error, status=429)
         if not await self._send(person, code):
             return self._with_csrf(client, step.email, error=NOT_SENT, status=503)
-        await _event("idp_code_sent", user_id=step.user_id, user_name=step.display_name, ip=ip,
+        await emit("idp_code_sent", user_id=step.user_id, user_name=step.display_name, ip=ip,
                      client_id=step.client_id, resent=True)
         from uniops_base.identity.provider.endpoints import _set
         res = self._with_csrf(client, step.email, notice="A new code was sent. The old one no longer works.")

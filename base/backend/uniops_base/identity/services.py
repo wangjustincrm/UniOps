@@ -139,7 +139,8 @@ class UserService(CrudService[User, UserRead, UserCreate, UserUpdate]):
         (`impersonation.data_escalation` / `impersonation.field_escalation`, as Login-as). Then whatever was
         pending under the old one ends (links, codes, "choose a new password": the provider's hook), with a security
         event in words. (Login-as changes nothing in users: refused before here.)"""
-        from uniops_base.identity.sign_in import _event, email_changed, recovery_changed
+        from uniops_base.security import emit
+        from uniops_base.identity.sign_in import email_changed, recovery_changed
         actor = self.uow.actor
         if entity.user_id != actor.user_id:
             stronger = await granted_keys(self.s, entity.user_id) - await granted_keys(self.s, actor.user_id)
@@ -160,9 +161,9 @@ class UserService(CrudService[User, UserRead, UserCreate, UserUpdate]):
         await email_changed(self.s, entity.user_id, entity.email,
                             None if entity.user_id == actor.user_id else actor.name, removed=not new)
         if entity.user_id == actor.user_id:
-            await _event("user_email_changed", user_id=actor.user_id, user_name=actor.name)
+            await emit("user_email_changed", user_id=actor.user_id, user_name=actor.name)
         else:
-            await _event("user_email_changed", user_id=actor.user_id, user_name=actor.name,
+            await emit("user_email_changed", user_id=actor.user_id, user_name=actor.name,
                          target_name=entity.display_name, target_user_id=str(entity.user_id))
 
     async def deactivate(self, id: int) -> UserRead:

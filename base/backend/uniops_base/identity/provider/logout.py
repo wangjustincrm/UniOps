@@ -40,7 +40,8 @@ from joserfc.errors import JoseError
 from sqlalchemy import text
 
 from uniops_base.clock import clock
-from uniops_base.identity.sign_in import _event, new_token, origin_of
+from uniops_base.security import emit
+from uniops_base.identity.sign_in import new_token, origin_of
 
 if TYPE_CHECKING:
     from uniops_base.identity.provider.endpoints import IdentityProvider
@@ -116,7 +117,7 @@ class Logout:
         if not sids:
             return
         await self.queue(c, sids, cause, now)
-        await _event("idp_session_ended", user_id=user_id, cause=cause, sessions=len(sids))
+        await emit("idp_session_ended", user_id=user_id, cause=cause, sessions=len(sids))
         if self._wake is not None:
             self._wake.set()
 
@@ -181,7 +182,7 @@ class Logout:
             await c.execute(_GAVE_UP if last else _FAILED, {"id": row.id, "now": now, "error": error[:200]})
         _log.warning("back-channel logout to %s, try %d: %s", row.client_id, row.tries, error)
         if last:
-            await _event("idp_backchannel_failed", user_id=row.user_id, user_name=row.name, client_id=row.client_id,
+            await emit("idp_backchannel_failed", user_id=row.user_id, user_name=row.name, client_id=row.client_id,
                          tries=row.tries,
                          reason=error, cause=row.cause)
         return False
@@ -299,7 +300,7 @@ class Logout:
                     await self.queue(c, [row.sid], "signed_out", now)
             if row is not None:
                 await self.deliver([row.sid])
-                await _event("idp_session_ended", user_id=row.user_id, user_name=row.name, ip=self.p._ip(request),
+                await emit("idp_session_ended", user_id=row.user_id, user_name=row.name, ip=self.p._ip(request),
                              cause="signed_out",
                              client_id=client.client_id if client else None)
         return self._done(after)

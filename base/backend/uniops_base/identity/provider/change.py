@@ -28,7 +28,8 @@ from sqlalchemy import text
 from uniops_base.clock import clock
 from uniops_base.identity.provider.crypto import hash_password, verify_password
 from uniops_base.identity.provider.password import new_password_refused
-from uniops_base.identity.sign_in import _event, new_token, origin_of, revoke_sessions, safe_return_to
+from uniops_base.security import emit
+from uniops_base.identity.sign_in import new_token, origin_of, revoke_sessions, safe_return_to
 
 if TYPE_CHECKING:
     from uniops_base.identity.provider.endpoints import IdentityProvider
@@ -129,18 +130,18 @@ class ChangePassword:
 
         locked, reserved = await self.p._reserve(keys, now)
         if locked:
-            await _event("idp_password_change_refused", user_id=uid, user_name=name, ip=ip, reason="locked")
+            await emit("idp_password_change_refused", user_id=uid, user_name=name, ip=ip, reason="locked")
             return await again(LOCKED, 429)
         async with self.p.app.engine.connect() as c:
             current_hash = (await c.execute(_HASH, {"uid": uid})).scalar_one_or_none()
         if not await asyncio.to_thread(verify_password, form.get("current") or "", current_hash):
-            await _event("idp_password_change_refused", user_id=uid, user_name=name, ip=ip,
+            await emit("idp_password_change_refused", user_id=uid, user_name=name, ip=ip,
                          reason="wrong_current_password")
             if await self.p._failed(keys, uid, name, now, ip):
                 return await again(LOCKED, 429)
             return await again(WRONG_CURRENT, 401)
         if await self.p._release(keys, reserved, now):  # locked meanwhile by failures in parallel
-            await _event("idp_password_change_refused", user_id=uid, user_name=name, ip=ip, reason="locked")
+            await emit("idp_password_change_refused", user_id=uid, user_name=name, ip=ip, reason="locked")
             return await again(LOCKED, 429)
         new = form.get("new") or ""
         problem = await new_password_refused(new, form.get("again") or "", current_hash,
@@ -151,7 +152,7 @@ class ChangePassword:
         async with self.p.app.engine.begin() as c:
             await c.execute(_SET, {"hash": hashed, "uid": uid, "now": now})
             await revoke_sessions(c, uid, "password_changed", target_name=name, keep_idp_sid=live.sid)
-        await _event("idp_password_changed", user_id=uid, user_name=name, ip=ip)
+        await emit("idp_password_changed", user_id=uid, user_name=name, ip=ip)
         e = html.escape
         return _page("Password changed", f"<p role='status'>{e(CHANGED)}</p>"
                                          f"<p><a href='{e(back)}'>Back to {e(client.name)}</a></p>")

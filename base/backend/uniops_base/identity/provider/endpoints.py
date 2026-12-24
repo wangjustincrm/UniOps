@@ -59,7 +59,8 @@ from uniops_base.identity.provider.change import ChangePassword
 from uniops_base.identity.provider.links import PasswordLinks, recovery_changed
 from uniops_base.identity.provider.password import PasswordStep
 from uniops_base.identity.provider.second_step import SecondStep
-from uniops_base.identity.sign_in import (_event, client_ip, digest, new_token, on_email_changed, on_recovery_changed, on_revoke_all,
+from uniops_base.security import emit
+from uniops_base.identity.sign_in import (client_ip, digest, new_token, on_email_changed, on_recovery_changed, on_revoke_all,
                                          origin_of)
 from uniops_base.network import network_of
 
@@ -281,7 +282,7 @@ class IdentityProvider:
         return ProviderRequest(method, uri, request.headers, query, form)
 
     async def _refused(self, request: Request, reason: str, client_id: str | None) -> None:
-        await _event("idp_client_refused", ip=self._ip(request), reason=reason,
+        await emit("idp_client_refused", ip=self._ip(request), reason=reason,
                      client_id=(client_id or "")[:100] or None)
 
     def _error_redirect(self, e: OAuth2Error, params: dict[str, str]) -> Response:
@@ -396,7 +397,7 @@ class IdentityProvider:
                     await c.execute(_CLEAR_FAILURES, {"key": key})
                     locked_now.append(key)
         for key in locked_now:
-            await _event("idp_account_locked" if not key.startswith("ip:") else "idp_address_locked",
+            await emit("idp_account_locked" if not key.startswith("ip:") else "idp_address_locked",
                          user_id=user_id if key.startswith("user:") else None,
                          user_name=user_name if key.startswith("user:") else None, ip=ip, by="limit",
                          until=(now + cfg.lock_for).isoformat())
@@ -431,7 +432,7 @@ class IdentityProvider:
                 "idle": min(now + cfg.session_idle, now + cfg.session_absolute),
                 "absolute": now + cfg.session_absolute, "ip": ip,
                 "ua": (request.headers.get("user-agent") or None) and request.headers["user-agent"][:512]})
-        await _event("idp_sign_in_succeeded", user_id=user_id, user_name=person.name, ip=ip, client_id=client_id,
+        await emit("idp_sign_in_succeeded", user_id=user_id, user_name=person.name, ip=ip, client_id=client_id,
                      amr="pwd+email_code" if "mfa" in amr else "pwd")
         live = _Live(digest(cookie_value), sid, person, now, amr)
         res = await self._authorize(request, params, live, fresh=True)
@@ -512,7 +513,7 @@ class IdentityProvider:
             source = origin_of(h.get("origin")) if h.get("origin") is not None else origin_of(h.get("referer"))
             token, cookie = form.get("csrf") or "", request.cookies.get(IDP_CSRF_COOKIE) or ""
             if source != me.settings.origin or not token or not hmac.compare_digest(token.encode(), cookie.encode()):
-                await _event("idp_sign_in_failed", ip=ip, reason="csrf")
+                await emit("idp_sign_in_failed", ip=ip, reason="csrf")
                 return _page("Sign-in refused", "<p>This form did not come from this page. Start again from the "
                              "application.</p>", status=403)
             if client is None or repeated or repeated_in:
@@ -533,7 +534,7 @@ class IdentityProvider:
                 return res
 
             def refused(locked: set[str]) -> Any:
-                return _event("idp_sign_in_failed", user_id=row.user_id if row is not None else None,
+                return emit("idp_sign_in_failed", user_id=row.user_id if row is not None else None,
                               user_name=row.display_name if row is not None else None, ip=ip,
                               reason="locked", locked="account" if account in locked else "address",
                               client_id=client.client_id)
@@ -549,7 +550,7 @@ class IdentityProvider:
             reason = ("unknown_name" if row is None else "no_password" if row.password_hash is None
                       else "wrong_password" if not ok else "user_inactive" if not row.active else None)
             if reason is not None:
-                await _event("idp_sign_in_failed", user_id=row.user_id if row is not None else None,
+                await emit("idp_sign_in_failed", user_id=row.user_id if row is not None else None,
                              user_name=row.display_name if row is not None else None, ip=ip,
                              reason=reason, client_id=client.client_id)
                 if reason == "user_inactive":  # the right password: nothing guessed, nothing counted (the same
