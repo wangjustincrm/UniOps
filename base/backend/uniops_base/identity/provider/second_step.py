@@ -32,11 +32,13 @@ from fastapi import APIRouter, Request
 from fastapi.responses import Response
 from sqlalchemy import text
 
+from uniops_base.identity.provider import pages
 from uniops_base.clock import clock
 from uniops_base.features import FeatureDefinition
 from uniops_base.identity.provider.mail import SIGN_IN_CODE
 from uniops_base.identity.provider.oauth import Person
-from uniops_base.identity.sign_in import _event, digest, new_token, origin_of
+from uniops_base.security import emit
+from uniops_base.identity.sign_in import digest, new_token, origin_of
 
 if TYPE_CHECKING:
     from uniops_base.identity.provider.endpoints import IdentityProvider
@@ -123,7 +125,6 @@ class SecondStep:
 
     def _page(self, client: ProviderClient | None, email: str | None, csrf: str, *, error: str | None = None,
               notice: str | None = None, status: int = 200) -> Response:
-        from uniops_base.identity.provider.endpoints import _page
         e, prefix, lim = html.escape, self.p.settings.prefix, self.p.settings.limits
         minutes = int(lim.code_ttl.total_seconds() // 60)
         outbox = self.p.settings.outbox_url
@@ -141,15 +142,14 @@ class SecondStep:
                 "<button type='submit' class='secondary'>Send a new code</button></form>"
                 + (f"<p class='err' role='note'>{e(DEV_BANNER)} <a href='{e(outbox)}' target='_blank' "
                    "rel='noopener'>Open the dev outbox</a></p>" if outbox else ""))
-        res = _page("Enter the code", body, status=status)
+        res = pages.page("Enter the code", body, status=status)
         res.headers["Content-Security-Policy"] += f"; form-action {self.p.form_action}"
         return res
 
     def _with_csrf(self, client: ProviderClient | None, email: str | None, **kw: Any) -> Response:
-        from uniops_base.identity.provider.endpoints import IDP_CSRF_COOKIE, _set
         csrf = new_token()
         res = self._page(client, email, csrf, **kw)
-        _set(res, IDP_CSRF_COOKIE, csrf, 3600, samesite="strict")
+        pages.set_cookie(res, pages.IDP_CSRF_COOKIE, csrf, 3600, samesite="strict")
         return res
 
     async def _purge(self, c: Any, now: datetime) -> None:
@@ -160,10 +160,9 @@ class SecondStep:
     async def start(self, request: Request, user_id: Any, person: Person, client: ProviderClient,
                     params: dict[str, str], now: datetime, ip: str | None) -> Response:
         """The right password: a code to the person's address, and the page that asks for it."""
-        from uniops_base.identity.provider.endpoints import _set
         lim = self.p.settings.limits
         if not person.email:
-            await _event("idp_sign_in_failed", user_id=user_id, user_name=person.name, ip=ip, reason="no_email",
+            await emit("idp_sign_in_failed", user_id=user_id, user_name=person.name, ip=ip, reason="no_email",
                          client_id=client.client_id)
             return self._login_again(client, params, NO_EMAIL, 403)
         secret = new_token()
@@ -180,52 +179,47 @@ class SecondStep:
                                           "expires": now + lim.code_ttl})
                 await c.execute(_SENT, {"uid": user_id, "now": now})
         if refused:
-            await _event("idp_code_resend_refused", user_id=user_id, user_name=person.name, ip=ip, reason="hourly")
+            await emit("idp_code_resend_refused", user_id=user_id, user_name=person.name, ip=ip, reason="hourly")
             return self._login_again(client, params, "Too many codes were sent in the last hour. Try again later.",
                                      429)
         if not await self._send(person, code):
             return self._login_again(client, params, NOT_SENT, 503)
-        await _event("idp_code_sent", user_id=user_id, user_name=person.name, ip=ip, client_id=client.client_id)
+        await emit("idp_code_sent", user_id=user_id, user_name=person.name, ip=ip, client_id=client.client_id)
         res = self._with_csrf(client, person.email)
-        _set(res, STEP_COOKIE, secret, _cookie_life(now, now), samesite="strict")
+        pages.set_cookie(res, STEP_COOKIE, secret, _cookie_life(now, now), samesite="strict")
         return res
 
     def _login_again(self, client: ProviderClient, params: dict[str, str], error: str, status: int) -> Response:
-        from uniops_base.identity.provider.endpoints import IDP_CSRF_COOKIE, _login_page, _set
         csrf = new_token()
-        res = _login_page(self.p.settings.prefix, client.name, params, csrf, error=error, status=status,
+        res = pages.login_page(self.p.settings.prefix, client.name, params, csrf, error=error, status=status,
                           form_action=self.p.form_action)
-        _set(res, IDP_CSRF_COOKIE, csrf, 3600, samesite="strict")
+        pages.set_cookie(res, pages.IDP_CSRF_COOKIE, csrf, 3600, samesite="strict")
         return res
 
     def _csrf_ok(self, request: Request, form: dict[str, str]) -> bool:
-        from uniops_base.identity.provider.endpoints import IDP_CSRF_COOKIE
         h = request.headers
         source = origin_of(h.get("origin")) if h.get("origin") is not None else origin_of(h.get("referer"))
-        token, cookie = form.get("csrf") or "", request.cookies.get(IDP_CSRF_COOKIE) or ""
+        token, cookie = form.get("csrf") or "", request.cookies.get(pages.IDP_CSRF_COOKIE) or ""
         return source == self.p.settings.origin and bool(token) and hmac.compare_digest(token.encode(),
                                                                                          cookie.encode())
 
     async def _form(self, request: Request) -> tuple[dict[str, str] | None, Response | None]:
-        from uniops_base.identity.provider.endpoints import _FORM, _page, _single
-        if request.headers.get("content-type", "").split(";")[0].strip().lower() != _FORM:
-            return None, _page("Sign-in refused", "<p>Start again from the application.</p>", status=400)
-        form, repeated = _single((await request.form()).multi_items())
+        if request.headers.get("content-type", "").split(";")[0].strip().lower() != pages.FORM:
+            return None, pages.page("Sign-in refused", "<p>Start again from the application.</p>", status=400)
+        form, repeated = pages.single((await request.form()).multi_items())
         if repeated:
-            return None, _page("Sign-in refused", "<p>Start again from the application.</p>", status=400)
+            return None, pages.page("Sign-in refused", "<p>Start again from the application.</p>", status=400)
         if not self._csrf_ok(request, form):
-            await _event("idp_sign_in_failed", ip=self.p._ip(request), reason="csrf")
-            return None, _page("Sign-in refused", "<p>This form did not come from this page. Start again from the "
+            await emit("idp_sign_in_failed", ip=self.p._ip(request), reason="csrf")
+            return None, pages.page("Sign-in refused", "<p>This form did not come from this page. Start again from the "
                                                   "application.</p>", status=403)
         return form, None
 
     @staticmethod
     def _ended() -> Response:
-        from uniops_base.identity.provider.endpoints import _page
-        return _page("Sign-in ended", "<p>This sign-in has ended. Start again from the application.</p>", status=400)
+        return pages.page("Sign-in ended", "<p>This sign-in has ended. Start again from the application.</p>", status=400)
 
     async def code(self, request: Request) -> Response:
-        from uniops_base.identity.provider.endpoints import LOCKED
         now, ip = clock().now(), self.p._ip(request)
         form, refused = await self._form(request)
         if form is None:
@@ -244,13 +238,13 @@ class SecondStep:
         keys = [f"user:{step.user_id}", *([f"ip:{ip}"] if ip else [])]
         locked, reserved = await self.p._reserve(keys, now)
         if locked:
-            await _event("idp_sign_in_failed", user_id=step.user_id,
+            await emit("idp_sign_in_failed", user_id=step.user_id,
                          user_name=step.display_name, ip=ip, reason="locked",
                          locked="account" if keys[0] in locked else "address", client_id=step.client_id)
-            return self._with_csrf(client, step.email, error=LOCKED, status=429)
+            return self._with_csrf(client, step.email, error=pages.LOCKED, status=429)
         if step.expires_at <= now:
             await self.p._release(keys, reserved, now)  # not a guess: nothing was compared
-            await _event("idp_sign_in_failed", user_id=step.user_id,
+            await emit("idp_sign_in_failed", user_id=step.user_id,
                          user_name=step.display_name, ip=ip, reason="code_expired",
                          client_id=step.client_id)
             return self._with_csrf(client, step.email, error=CODE_EXPIRED, status=401)
@@ -258,16 +252,16 @@ class SecondStep:
             tries = (await c.execute(_TRY, {"h": step.id_hash, "max": lim.code_tries})).scalar_one_or_none()
         if tries is None:  # this code's tries are spent (or it was just used)
             await self.p._release(keys, reserved, now)
-            await _event("idp_sign_in_failed", user_id=step.user_id,
+            await emit("idp_sign_in_failed", user_id=step.user_id,
                          user_name=step.display_name, ip=ip, reason="code_spent",
                          client_id=step.client_id)
             return self._with_csrf(client, step.email, error=CODE_SPENT, status=401)
         if not hmac.compare_digest(digest(f"{secret}:{typed}").encode(), step.code_hash.encode()):
-            await _event("idp_sign_in_failed", user_id=step.user_id,
+            await emit("idp_sign_in_failed", user_id=step.user_id,
                          user_name=step.display_name, ip=ip, reason="code_wrong",
                          client_id=step.client_id)
             if await self.p._failed(keys, step.user_id, step.display_name, now, ip):
-                return self._with_csrf(client, step.email, error=LOCKED, status=429)
+                return self._with_csrf(client, step.email, error=pages.LOCKED, status=429)
             return self._with_csrf(client, step.email, error=CODE_SPENT if tries >= lim.code_tries else CODE_WRONG,
                                    status=401)
         async with self.p.app.engine.begin() as c:  # used once: a second post of the same code finds no step
@@ -276,12 +270,12 @@ class SecondStep:
         if not used:
             return self._ended()
         if locked:
-            await _event("idp_sign_in_failed", user_id=step.user_id,
+            await emit("idp_sign_in_failed", user_id=step.user_id,
                          user_name=step.display_name, ip=ip, reason="locked",
                          locked="account" if keys[0] in locked else "address", client_id=step.client_id)
-            return self._with_csrf(client, step.email, error=LOCKED, status=429)
+            return self._with_csrf(client, step.email, error=pages.LOCKED, status=429)
         if not step.active or client is None:  # deactivated while the code was on its way
-            await _event("idp_sign_in_failed", user_id=step.user_id,
+            await emit("idp_sign_in_failed", user_id=step.user_id,
                          user_name=step.display_name, ip=ip, reason="user_inactive",
                          client_id=step.client_id)
             return self._ended()
@@ -315,18 +309,17 @@ class SecondStep:
                 await c.execute(_SENT, {"uid": step.user_id, "now": now})
         person = Person(str(step.user_id), step.display_name, step.email)
         if why is not None:
-            await _event("idp_code_resend_refused", user_id=step.user_id, user_name=step.display_name, ip=ip,
+            await emit("idp_code_resend_refused", user_id=step.user_id, user_name=step.display_name, ip=ip,
                          reason=why)
             error = (f"Wait {math.ceil(wait.total_seconds())} seconds before asking for another code." if why == "wait"
                      else "Too many codes were sent in the last hour. Try again later.")
             return self._with_csrf(client, step.email, error=error, status=429)
         if not await self._send(person, code):
             return self._with_csrf(client, step.email, error=NOT_SENT, status=503)
-        await _event("idp_code_sent", user_id=step.user_id, user_name=step.display_name, ip=ip,
+        await emit("idp_code_sent", user_id=step.user_id, user_name=step.display_name, ip=ip,
                      client_id=step.client_id, resent=True)
-        from uniops_base.identity.provider.endpoints import _set
         res = self._with_csrf(client, step.email, notice="A new code was sent. The old one no longer works.")
-        _set(res, STEP_COOKIE, secret, _cookie_life(step.created_at, now), samesite="strict")
+        pages.set_cookie(res, STEP_COOKIE, secret, _cookie_life(step.created_at, now), samesite="strict")
         return res
 
     def routes(self, r: APIRouter) -> None:

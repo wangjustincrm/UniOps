@@ -37,7 +37,8 @@ from uniops_base.identity.models import ExternalIdentity, SessionRevocation, Sig
 from uniops_base.identity.permissions import USERS_SESSIONS, USERS_SIGN_IN
 from uniops_base.identity.schemas import (LinkAccount, LiveSignInSession, SessionRevocationRead, SignInAccount,
                                           SignInAccounts, SignInSessions, UnlinkAccount, WithReason)
-from uniops_base.identity.sign_in import _event, revoke_sessions
+from uniops_base.security import emit
+from uniops_base.identity.sign_in import revoke_sessions
 from uniops_base.network import RequestNetwork
 from uniops_base.routes import Router
 from uniops_base.services import Service
@@ -125,7 +126,7 @@ class SignInAdminService(Service):
             raise BusinessError("sign_in.account_taken", "this account already signs in another person",
                                 status_code=409) from None
         # the person is who did it; the one it was done to is in the sentence (and by id in the detail)
-        await _event("sign_in_account_linked", user_id=self.uow.actor.user_id, user_name=self.uow.actor.name,
+        await emit("sign_in_account_linked", user_id=self.uow.actor.user_id, user_name=self.uow.actor.name,
                      issuer=data.issuer, target_name=user.display_name, target_user_id=str(user.user_id))
         return await self._accounts(user)
 
@@ -148,7 +149,7 @@ class SignInAdminService(Service):
         await self.s.flush()
         if data.sign_out:  # the sessions it may have opened: ended too, the same path as "Sign out everywhere"
             await self._sign_out(user, reason)
-        await _event("sign_in_account_unlinked", user_id=actor.user_id, user_name=actor.name, issuer=row.issuer,
+        await emit("sign_in_account_unlinked", user_id=actor.user_id, user_name=actor.name, issuer=row.issuer,
                      target_name=user.display_name, target_user_id=str(user.user_id))
         return await self._accounts(user)
 

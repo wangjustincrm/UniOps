@@ -26,13 +26,12 @@ import hashlib
 import hmac
 import html
 import ipaddress
-import logging
 import secrets
 import unicodedata
 import uuid
 import weakref
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode, urlsplit
@@ -49,7 +48,6 @@ from uniops_base.identity.access import principal_by_id
 from uniops_base.identity.oidc import OidcClient, OidcError, Pkce
 from uniops_base.network import network_of
 from uniops_base import security
-from uniops_base.security import SecurityEvent
 
 if TYPE_CHECKING:
     from uniops_base.app import BaseApp
@@ -62,7 +60,6 @@ KIND_HEADER = "x-request-kind"
 MAX_RETURN_TO = 2000
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _DEFAULT_PORTS = {"http": 80, "https": 443}
-security_log = logging.getLogger("uniops_base.identity.security")
 
 
 # ── small pieces ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -132,12 +129,8 @@ def csrf_refused() -> BusinessError:
     return BusinessError("auth.csrf", "the request is not from this application's page", status_code=403)
 
 
-async def _event(action: str, *, user_id: Any = None, user_name: str | None = None, ip: str | None = None,
-           **detail: Any) -> None:
-    e = SecurityEvent(action=action, user_id=str(user_id) if user_id else None, user_name=user_name,
-                      correlation_id=correlation.current(), client_ip=ip, detail=detail)
-    security_log.warning("security event %s", asdict(e))
-    await security.record(e)
+# Kept for one release (D1, 2026-12-24): the port is security.emit, the same function, not a copy.
+_event = security.emit
 
 
 @dataclass(frozen=True)
@@ -274,10 +267,10 @@ async def revoke_sessions(session: Any, user_id: uuid.UUID, reason: str, *, by: 
         await (hook(session, user_id, reason, now) if keep_idp_sid is None
                else hook(session, user_id, reason, now, keep_idp_sid=keep_idp_sid))
     if n and by is not None and by.user_id is not None:
-        await _event("sessions_revoked", user_id=by.user_id, user_name=by.name, reason=reason, sessions=n,
+        await security.emit("sessions_revoked", user_id=by.user_id, user_name=by.name, reason=reason, sessions=n,
                      target_name=target_name, target_user_id=str(user_id))
     elif n:
-        await _event("sessions_revoked", user_id=user_id, user_name=target_name, reason=reason, sessions=n)
+        await security.emit("sessions_revoked", user_id=user_id, user_name=target_name, reason=reason, sessions=n)
     return n
 
 
@@ -377,7 +370,7 @@ class OidcSignIn:
             return client_ip(str(net) if net is not None else None), request.headers.get("user-agent")
 
         async def failed(request: Request, reason: str) -> Response:
-            await _event("login_failed", ip=meta(request)[0], reason=reason)
+            await security.emit("login_failed", ip=meta(request)[0], reason=reason)
             res = RedirectResponse(f"{me.failed_path}?{urlencode({'cid': correlation.current() or ''})}",
                                    status_code=303)
             _clear(res, LOGIN_COOKIE, httponly=True, samesite="lax")
@@ -460,7 +453,7 @@ class OidcSignIn:
                     "idle": min(now + me.config.idle, now + me.config.absolute),
                     "absolute": now + me.config.absolute, "ip": ip, "ua": (ua or None) and ua[:512],
                     "sid": claims.sid, "id_token": id_token if claims.sid else None})
-            await _event("login_succeeded", user_id=user.user_id, user_name=user.display_name, ip=ip)
+            await security.emit("login_succeeded", user_id=user.user_id, user_name=user.display_name, ip=ip)
             res = RedirectResponse(return_to, status_code=302)
             age = int(me.config.absolute.total_seconds())  # the cookies never outlive the absolute expiry
             _set(res, SESSION_COOKIE, session, age, httponly=True, samesite="lax")
@@ -483,7 +476,7 @@ class OidcSignIn:
                 async with me.app.engine.begin() as c:
                     hint = (await c.execute(HINT, {"h": live.id_hash})).scalar()
                     await me._end(c, live.id_hash, now, "logout")
-                await _event("logout", user_id=live.user_id, ip=meta(request)[0])
+                await security.emit("logout", user_id=live.user_id, ip=meta(request)[0])
             try:
                 end = await me.oidc.end_session_url(hint) if live is not None else None
             except OidcError:  # the provider cannot be reached: this module's session has ended all the same
@@ -516,7 +509,7 @@ class OidcSignIn:
                 if first is None:
                     raise OidcError("logout_token_replayed")
             except OidcError as e:
-                await _event("backchannel_logout_refused", ip=meta(request)[0], reason=e.reason)
+                await security.emit("backchannel_logout_refused", ip=meta(request)[0], reason=e.reason)
                 return JSONResponse({"error": "invalid_request"}, status_code=400, headers=no_store)
             sid, sub = lt.sid, lt.sub
             async with me.app.engine.begin() as c:
@@ -525,7 +518,7 @@ class OidcSignIn:
                     for row in rows:
                         await me._end(c, row.id_hash, now, "provider_signed_out")
                     for uid in {(row.user_id, row.display_name) for row in rows}:
-                        await _event("sessions_revoked", user_id=uid[0], user_name=uid[1],
+                        await security.emit("sessions_revoked", user_id=uid[0], user_name=uid[1],
                                      reason="provider_signed_out",
                                      sessions=sum(1 for row in rows if row.user_id == uid[0]))
                 else:
@@ -556,7 +549,7 @@ class OidcSignIn:
             ended = (await c.execute(END_LOGIN_AS, {"id": row.impersonation_id, "now": now,
                                                     "cause": "signed_out"})).rowcount
             if ended:
-                await _event("impersonation_ended", session_id=str(row.impersonation_id), cause="signed_out")
+                await security.emit("impersonation_ended", session_id=str(row.impersonation_id), cause="signed_out")
 
 
 def _set(res: Response, name: str, value: str, max_age: int, *, httponly: bool, samesite: str) -> None:

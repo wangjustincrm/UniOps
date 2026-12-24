@@ -39,8 +39,10 @@ from joserfc import jwt
 from joserfc.errors import JoseError
 from sqlalchemy import text
 
+from uniops_base.identity.provider import pages
 from uniops_base.clock import clock
-from uniops_base.identity.sign_in import _event, new_token, origin_of
+from uniops_base.security import emit
+from uniops_base.identity.sign_in import new_token, origin_of
 
 if TYPE_CHECKING:
     from uniops_base.identity.provider.endpoints import IdentityProvider
@@ -116,7 +118,7 @@ class Logout:
         if not sids:
             return
         await self.queue(c, sids, cause, now)
-        await _event("idp_session_ended", user_id=user_id, cause=cause, sessions=len(sids))
+        await emit("idp_session_ended", user_id=user_id, cause=cause, sessions=len(sids))
         if self._wake is not None:
             self._wake.set()
 
@@ -181,7 +183,7 @@ class Logout:
             await c.execute(_GAVE_UP if last else _FAILED, {"id": row.id, "now": now, "error": error[:200]})
         _log.warning("back-channel logout to %s, try %d: %s", row.client_id, row.tries, error)
         if last:
-            await _event("idp_backchannel_failed", user_id=row.user_id, user_name=row.name, client_id=row.client_id,
+            await emit("idp_backchannel_failed", user_id=row.user_id, user_name=row.name, client_id=row.client_id,
                          tries=row.tries,
                          reason=error, cause=row.cause)
         return False
@@ -249,12 +251,11 @@ class Logout:
         return Hint(aud, sid if isinstance(sid, str) else None, sub if isinstance(sub, str) else None)
 
     async def _params(self, request: Request) -> tuple[dict[str, str], bool]:
-        from uniops_base.identity.provider.endpoints import _FORM, _single
         if request.method == "POST":
-            if request.headers.get("content-type", "").split(";")[0].strip().lower() != _FORM:
+            if request.headers.get("content-type", "").split(";")[0].strip().lower() != pages.FORM:
                 return {}, True
-            return _single((await request.form()).multi_items())
-        return _single(request.query_params.multi_items())
+            return pages.single((await request.form()).multi_items())
+        return pages.single(request.query_params.multi_items())
 
     def _where(self, params: dict[str, str]) -> tuple[ProviderClient | None, str | None, Hint | None, str | None]:
         """(the client, the redirect after, the hint, an error): an error is shown on our page, never redirected."""
@@ -280,18 +281,16 @@ class Logout:
         return client, after, hint, None
 
     def _done(self, after: str | None) -> Response:
-        from uniops_base.identity.provider.endpoints import IDP_COOKIE, IDP_CSRF_COOKIE, _page
         res: Response = RedirectResponse(after, status_code=302, headers={"Cache-Control": "no-store"}) if after \
-            else _page("Signed out", f"<p role='status'>{html.escape(SIGNED_OUT)}</p>")
-        res.delete_cookie(IDP_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
-        res.delete_cookie(IDP_CSRF_COOKIE, path="/", secure=True, httponly=True, samesite="strict")
+            else pages.page("Signed out", f"<p role='status'>{html.escape(SIGNED_OUT)}</p>")
+        res.delete_cookie(pages.IDP_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
+        res.delete_cookie(pages.IDP_CSRF_COOKIE, path="/", secure=True, httponly=True, samesite="strict")
         return res
 
     async def end(self, request: Request, client: ProviderClient | None, after: str | None) -> Response:
         """This browser's provider session ends (when it has one), then the browser goes on."""
-        from uniops_base.identity.provider.endpoints import IDP_COOKIE
         from uniops_base.identity.sign_in import digest
-        now, cookie = clock().now(), request.cookies.get(IDP_COOKIE)
+        now, cookie = clock().now(), request.cookies.get(pages.IDP_COOKIE)
         if cookie:
             async with self.p.app.engine.begin() as c:
                 row = (await c.execute(_END_LIVE, {"h": digest(cookie), "now": now, "cause": "signed_out"})).first()
@@ -299,13 +298,12 @@ class Logout:
                     await self.queue(c, [row.sid], "signed_out", now)
             if row is not None:
                 await self.deliver([row.sid])
-                await _event("idp_session_ended", user_id=row.user_id, user_name=row.name, ip=self.p._ip(request),
+                await emit("idp_session_ended", user_id=row.user_id, user_name=row.name, ip=self.p._ip(request),
                              cause="signed_out",
                              client_id=client.client_id if client else None)
         return self._done(after)
 
     def _ask(self, client: ProviderClient | None, params: dict[str, str], csrf: str) -> Response:
-        from uniops_base.identity.provider.endpoints import _page
         e, prefix = html.escape, self.p.settings.prefix
         keep = {k: v for k, v in params.items() if k in ("id_token_hint", "client_id", "post_logout_redirect_uri",
                                                          "state")}
@@ -317,20 +315,19 @@ class Logout:
                 "<button type='submit'>Sign out</button></form>"
                 + (f"<p><a href='{e(home)}'>Stay signed in</a> and go back to {e(client.name)}.</p>"
                    if client and (home := _home(client)) else "<p>To stay signed in, close this tab.</p>"))
-        return _page("Sign out of UniOps?", body)
+        return pages.page("Sign out of UniOps?", body)
 
     def routes(self, r: APIRouter) -> None:
         me = self
 
         async def end_session(request: Request) -> Response:
-            from uniops_base.identity.provider.endpoints import IDP_CSRF_COOKIE, _page, _set
             params, bad = await me._params(request)
             if bad:
-                return _page("Sign-out request refused", "<p>This sign-out request is not valid.</p>", status=400)
+                return pages.page("Sign-out request refused", "<p>This sign-out request is not valid.</p>", status=400)
             await me.p.keys.fresh(clock().now())  # the hint is checked against every published key
             client, after, hint, error = me._where(params)
             if error is not None:
-                return _page("Sign-out request refused", f"<p>{html.escape(error)}</p>", status=400)
+                return pages.page("Sign-out request refused", f"<p>{html.escape(error)}</p>", status=400)
             live = await me.p._live(request, clock().now())
             if live is None:
                 return me._done(after)  # nothing to end
@@ -338,27 +335,26 @@ class Logout:
                 return await me.end(request, client, after)
             csrf = new_token()
             res = me._ask(client, params, csrf)
-            _set(res, IDP_CSRF_COOKIE, csrf, 3600, samesite="strict")
+            pages.set_cookie(res, pages.IDP_CSRF_COOKIE, csrf, 3600, samesite="strict")
             return res
 
         async def confirm(request: Request) -> Response:
             from urllib.parse import parse_qsl
 
-            from uniops_base.identity.provider.endpoints import IDP_CSRF_COOKIE, _FORM, _page, _single
-            if request.headers.get("content-type", "").split(";")[0].strip().lower() != _FORM:
-                return _page("Sign-out refused", "<p>Start again from the application.</p>", status=400)
-            form, repeated = _single((await request.form()).multi_items())
+            if request.headers.get("content-type", "").split(";")[0].strip().lower() != pages.FORM:
+                return pages.page("Sign-out refused", "<p>Start again from the application.</p>", status=400)
+            form, repeated = pages.single((await request.form()).multi_items())
             h = request.headers
             source = origin_of(h.get("origin")) if h.get("origin") is not None else origin_of(h.get("referer"))
-            token, cookie = form.get("csrf") or "", request.cookies.get(IDP_CSRF_COOKIE) or ""
+            token, cookie = form.get("csrf") or "", request.cookies.get(pages.IDP_CSRF_COOKIE) or ""
             if source != me.p.settings.origin or not token or not hmac.compare_digest(token.encode(), cookie.encode()):
-                return _page("Sign-out refused", "<p>This form did not come from this page. Start again from the "
+                return pages.page("Sign-out refused", "<p>This form did not come from this page. Start again from the "
                              "application.</p>", status=403)
-            params, repeated_in = _single(parse_qsl(form.get("request", ""), keep_blank_values=True))
+            params, repeated_in = pages.single(parse_qsl(form.get("request", ""), keep_blank_values=True))
             await me.p.keys.fresh(clock().now())
             client, after, _hint, error = me._where(params)
             if repeated or repeated_in or error is not None:
-                return _page("Sign-out request refused", f"<p>{html.escape(error or 'Start again.')}</p>", status=400)
+                return pages.page("Sign-out request refused", f"<p>{html.escape(error or 'Start again.')}</p>", status=400)
             return await me.end(request, client, after)
 
         r.add_api_route("/end_session", end_session, methods=["GET", "POST"], include_in_schema=False)

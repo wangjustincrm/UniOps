@@ -59,6 +59,26 @@ def _parts_written_under_their_root_s_lock():
     assert root_locks.violations == []
 
 
+# The process-wide ports (D5): whatever a test installs — a scope policy, a security sink, an audit store, a scanner,
+# a principal-status provider, a clock — is put back after it, so no test runs on the last one's choice.
+@pytest.fixture(autouse=True)
+def _ports_put_back():
+    from uniops_base import clock as _clock, data_filter as _df, principal as _principal, security as _security
+    from uniops_base.auditing import store as _store
+    from uniops_base.options import ClockOptions, options
+    from uniops_base.record_files import service as _files
+    saved = (_df.scope_policy(), _security.current_sink(), _store.current_store(), _files.scanner(),
+             _principal.current_principal_status(), options(ClockOptions).provider)
+    yield
+    policy, sink, store, scanner, status, clk = saved
+    _df.use_scope_policy(policy)
+    _security.use_sink(sink)
+    _store.use_store(store)
+    _files.use_scanner(scanner)
+    _principal.use_principal_status(status)
+    _clock.use_clock(clk)
+
+
 @pytest.fixture(scope="session")
 def migrated_db():
     eng = sa.create_engine(SYNC_URL, isolation_level="AUTOCOMMIT")

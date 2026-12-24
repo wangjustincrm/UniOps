@@ -46,9 +46,10 @@ from types import MappingProxyType
 from typing import Any
 
 from sqlalchemy import (Boolean, Date, DateTime, Float, Integer, Numeric, String, Text, Uuid, and_, false, not_, or_,
-                        true)
+                        select, true)
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 
+from uniops_base.clock import clock
 from uniops_base.records import Capability, RecordType, record_type_of
 
 log = logging.getLogger(__name__)
@@ -922,3 +923,75 @@ def why_not(condition: Any, model: type, fields: Mapping[str, RuleField], b: Bin
     if not isinstance(condition, dict):
         return [Miss(None, None, None, broken="not a condition")]
     return walk(condition, False)
+
+
+# Read by every module that evaluates a rule's criteria (identity's data rules, notifications' checks): moved
+# here from identity.data_rules (DIP D4b, 2026-12-24), unchanged.
+def day_start(day: Any) -> Any:
+    return clock().at(day, time(0))
+
+
+async def read_related(session: Any, rt: RecordType, conditions: Iterable[Any], b: Bindings) -> None:
+    """The related keys each related atom of these conditions matches (§4), into `b.related`: one Core statement per
+    atom on the related table (its own data rules do not apply: the subquery is a condition, not a read). An atom that
+    cannot be evaluated is left out (its block is then broken: it denies)."""
+    fields = fields_of(rt)
+    for condition in conditions:
+        for name, rf, op, value in related_atoms(condition, fields):
+            key = related_key(name, op, value)
+            if key in b.related:
+                continue
+            try:
+                table, cond = related_cond(rt, name, rf, op, value, b)
+            except Broken:
+                continue
+            pk = list(table.primary_key.columns)[0]
+            if cond.const is False:
+                b.related[key] = frozenset()
+                continue
+            q = select(pk) if cond.const is True else select(pk).where(cond.where(table.c))
+            # a rule means the same related rows for everyone (they are only the IN list of the person's own spec, never
+            # shown): every row, said so (data_filter.CORE_BYPASS)
+            q = q.execution_options(unscoped="a data rule's related keys mean the same rows for everyone")
+            b.related[key] = frozenset((await session.execute(q)).scalars().all())
+
+
+async def read_subtrees(session: Any, rt: RecordType,
+                        named: Mapping[str, Iterable[int]]) -> dict[str, dict[int, frozenset[int]]]:
+    """For each tree, each named node → the ids at and below it (by path prefix; one statement per tree for the named
+    nodes' paths, one for what is below them). A node that does not exist names nothing."""
+    out: dict[str, dict[int, frozenset[int]]] = {}
+    for key, ids in named.items():
+        ids = sorted(set(ids))
+        tree = tree_type(rt, key)
+        if tree is None or not ids:
+            out[key] = {}
+            continue
+        t = tree.model.__table__
+        whole = {"unscoped": "a rule's subtree is the whole subtree, for everyone (only resolved, never shown)"}
+        paths = dict((await session.execute(select(t.c.id, t.c.path).where(t.c.id.in_(ids))
+                                            .execution_options(**whole))).all())
+        if not paths:
+            out[key] = {}
+            continue
+        nodes = (await session.execute(select(t.c.id, t.c.path).where(
+            or_(*(t.c.path.startswith(p, autoescape=True) for p in set(paths.values())))).execution_options(**whole))).all()
+        out[key] = {i: frozenset(n for n, path in nodes if path.startswith(p)) for i, p in paths.items()}
+    return out
+
+
+def fields_named(condition: Any) -> set[str]:
+    """Every field a condition names."""
+    out: set[str] = set()
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            if isinstance(node.get("field"), str):
+                out.add(node["field"])
+            for k in ("all", "any"):
+                for child in node.get(k) or []:
+                    walk(child)
+            if "not" in node:
+                walk(node["not"])
+    walk(condition)
+    return out

@@ -20,15 +20,15 @@ from sqlalchemy.orm.attributes import set_committed_value
 from uniops_base.authorization import may, requires
 from uniops_base.crud_router import resource_router
 from uniops_base.data_filter import integrity
-from uniops_base.data_rules import fields_of, tree_type, why_not
+from uniops_base.data_rules import fields_named, fields_of, tree_type, why_not
 from uniops_base.errors import BusinessError, InvalidInput, NotFound
 from uniops_base.field_access import hidden, plan_of, whole_value_only
-from uniops_base.identity.data_rules import DataRuleService, _Words, fields_named, unseen_fields
-from uniops_base.identity.models import Role, User
+# identity's field rules and names (what a person may see, people's names in the explainer): still identity's (D4b)
+from uniops_base.identity.data_rules import DataRuleService, Words, unseen_fields
 from uniops_base.notifications.engine import Notifications
 from uniops_base.notifications.events import BEFORE, MANAGERS, NotificationEvent
 from uniops_base.notifications.models import CHANNELS, EMAIL, STATUSES
-from uniops_base.notifications.recipients import Person, addresses, check_addresses, managers_of, people, unmasked
+from uniops_base.notifications.recipients import Person, addresses, check_addresses, unmasked
 from uniops_base.notifications.steps import (
     ACTION, ACTION_KINDS, CHECK, TASK_ACTION, VARIABLES, actions_of, check_steps, external_text, externals, flows, given, stuck,
     walk, with_externals, without_externals,
@@ -260,10 +260,9 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
 
         async def enrich(self, rows: list[Any], entities: list[Any]) -> None:
             configs = [[n["config"] for n in actions_of(e.steps)] for e in entities]
-            users = await people(self.s, (uuid.UUID(u) for x in configs for c in x for u in c.get("users", [])))
+            users = await engine.directory.people(self.s, (uuid.UUID(u) for x in configs for c in x for u in c.get("users", [])))
             ids = {i for x in configs for c in x for i in c.get("roles", [])}
-            roles = {x.id: x for x in (await self.s.execute(select(Role).where(Role.id.in_(ids)))).scalars()} \
-                if ids else {}
+            roles = await engine.directory.groups(self.s, ids)
             named = await self._named_fields(entities)
 
             def of(ev: NotificationEvent | None, c: dict[str, Any]) -> list[RecipientRead]:
@@ -321,7 +320,7 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
                         persons |= {uuid.UUID(v) for v in values if isinstance(v, str)}
                     elif rf is not None and rf.kind == "tree":
                         nodes.setdefault((key, rf.tree), set()).update(v for v in values if isinstance(v, int))
-            names = [{"value": str(p.user_id), "label": p.name} for p in (await people(self.s, persons)).values()]
+            names = [{"value": str(p.user_id), "label": p.name} for p in (await engine.directory.people(self.s, persons)).values()]
             trees: dict[tuple[str, str], list[dict[str, Any]]] = {}
             for (key, tree), ids in nodes.items():
                 if (t := tree_type(events[key].record_type, tree)) is not None and ids:
@@ -370,10 +369,9 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
             acts = [n for n in actions_of(clean) if "action" in n]
             stored = externals(was_external)
             own: dict[str, str | None] = {}
-            found = await people(self.s, {uuid.UUID(u) for n in acts for u in n["config"].get("users", [])})
+            found = await engine.directory.people(self.s, {uuid.UUID(u) for n in acts for u in n["config"].get("users", [])})
             roles = {i for n in acts for i in n["config"].get("roles", [])}
-            live = set((await self.s.execute(select(Role.id).where(Role.id.in_(roles), Role.active))).scalars()) \
-                if roles else set()
+            live = {g.id for g in (await engine.directory.groups(self.s, roles)).values() if g.active}
             for n in acts:
                 id, c = n["id"], n["config"]
                 task = n["action"] == TASK_ACTION
@@ -409,7 +407,7 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
 
         @requires(RULES_READ)
         async def options(self) -> RuleOptions:
-            roles = (await self.s.execute(select(Role.id, Role.label).where(Role.active).order_by(Role.label))).all()
+            roles = await engine.directory.active_groups(self.s)
             offered: dict[str, list[dict[str, Any]]] = {}
             if await may(self.uow, RULES_MANAGE):  # the people and the units a check may name: for who writes one
                 every: list[dict[str, Any]] = []
@@ -431,11 +429,8 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
         async def people(self, q: str) -> list[PersonOption]:
             """The active people with an address whose name contains `q`: the picker's (never the address)."""
             with integrity(self.s, "a rule may name anyone who is active"):
-                rows = await self.s.execute(
-                    select(User.user_id, User.display_name)
-                    .where(User.active, User.email.is_not(None), User.display_name.icontains(q, autoescape=True))
-                    .order_by(User.display_name).limit(MAX_PEOPLE))
-            return [PersonOption(user_id=r.user_id, name=r.display_name) for r in rows]
+                found = await engine.directory.find_people(self.s, q, limit=MAX_PEOPLE, with_email=True)
+            return [PersonOption(user_id=p.user_id, name=p.name) for p in found]
 
         @requires(RULES_MANAGE)
         async def send_test(self, id: int) -> None:
@@ -451,7 +446,7 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
             if kinds == {TASK_ACTION}:
                 raise BusinessError("notification.test_tasks_only", "This rule only opens tasks: there is no mail to "
                                     "test. Use Try to see who would get the task.")
-            me = (await people(self.s, [self.actor.user_id])).get(self.actor.user_id)
+            me = (await engine.directory.people(self.s, [self.actor.user_id])).get(self.actor.user_id)
             if me is None or not me.email:
                 raise BusinessError("notification.no_address", "you have no e-mail address to send the test to")
             await engine.test(self.s, ev, rule, me, tasks=TASK_ACTION in kinds)
@@ -502,7 +497,7 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
                     what = ", ".join(sorted(fields_of(rt)[f].label for f in names))
                     raise BusinessError("notification.unseen_field", f"this rule checks a field you cannot see: {what}")
             [flow], b = await flows(self.s, rt, [rule.steps], [k for k, _ in ev.before])
-            path, words, own = flow.path(row, before), _Words(self.s, rt, b), externals(rule.external)
+            path, words, own = flow.path(row, before), Words(self.s, rt, b), externals(rule.external)
             hits = [(row, rule, n) for n, _ in path if n["kind"] == ACTION and not stuck(path)]
             with integrity(self.s, "who a rule tells does not depend on who asks"):
                 reached = iter(await engine.reached(self.s, ev, hits))
@@ -531,8 +526,8 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
                 if n["action"] == TASK_ACTION:  # one person or role; nobody is e-mailed
                     found = next(reached)
                     if roles := n["config"].get("roles"):
-                        label = (await self.s.execute(select(Role.label).where(Role.id == roles[0], Role.active))) \
-                            .scalar()
+                        g = (await engine.directory.groups(self.s, [roles[0]])).get(roles[0])
+                        label = g.label if g is not None and g.active else None
                         step.people = [f"everyone with the role {label}"] if label else []
                     else:
                         step.people = [came_from(p, came.get(n["id"], {}).get(p.user_id, [])) for p in found[:1]]
@@ -571,7 +566,7 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
                     field = x.removesuffix(MANAGERS)
                     if x not in offered or field in shut or (who := getattr(row, field, None)) is None:
                         continue
-                    ids = (await managers_of(self.s, [who])).get(who, set()) if x.endswith(MANAGERS) else {who}
+                    ids = (await engine.directory.managers_of(self.s, [who])).get(who, set()) if x.endswith(MANAGERS) else {who}
                     for i in ids:
                         mine.setdefault(i, []).append(offered[x].lower())
             return out

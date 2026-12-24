@@ -19,12 +19,11 @@ from typing import Any
 
 from sqlalchemy import select
 
-from uniops_base import correlation, security
+from uniops_base import security
 from uniops_base.actors import Actor
 from uniops_base.identity.lockout import GUARDED
 from uniops_base.identity.models import Role, RolePermission, User, UserRole
 from uniops_base.scripts import ScriptArgs, script_main
-from uniops_base.security import SecurityEvent
 
 BREAK_GLASS = Actor(user_id=None, name="break-glass")
 
@@ -72,10 +71,8 @@ async def break_glass(app: Any, login: str, reason: str, *, role_key: str = "adm
         if not apply or not changed:
             return out  # the unit ends without a commit: nothing is written
         await uow.commit()
-    await security.record(SecurityEvent(action="break_glass_admin", user_name=BREAK_GLASS.name,
-                                        correlation_id=correlation.current(),
-                                        detail={"login": login, "target_user_id": str(user.user_id), "role": role_key,
-                                                "changed": changed, "reason": reason}))
+    await security.emit("break_glass_admin", user_name=BREAK_GLASS.name, login=login,
+                        target_user_id=str(user.user_id), role=role_key, changed=changed, reason=reason)
     return out
 
 

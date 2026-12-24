@@ -42,7 +42,8 @@ from uniops_base.actors import Actor
 from uniops_base.audit import AuditTrail
 from uniops_base.auditing import AuditingMiddleware
 from uniops_base.crud_router import resource_router
-from uniops_base.data_filter import use_scope_policy
+from uniops_base.data_filter import Unrestricted, use_scope_policy
+from uniops_base.directory import missing as directory_missing
 from uniops_base.db import CONNECT_ARGS, SESSION_OPTIONS
 from uniops_base import schema_check
 from uniops_base.errors import install_error_handlers
@@ -82,6 +83,10 @@ class ModuleDef:
     # the data filter's policy (data_filter.ScopePolicy), installed when the application is built, and what it reads
     # per unit of work (built with the application; run by every unit of work once its scope context is set)
     scope_policy: Any = None
+    # who the people and roles are (uniops_base.directory.Directory): one module gives it (identity); a module that
+    # names people or roles (tasks, notifications) sets needs_directory and the app is refused without one
+    directory: Any = None
+    needs_directory: bool = False
     scope_prepare: Callable[[BaseApp], Prepare] | None = None
     # its tables (a declarative base's metadata): checked against the database at start-up (schema_check.py)
     tables: Any = None
@@ -152,8 +157,8 @@ class BaseApp:
         policies = [m.scope_policy for m in modules if m.scope_policy is not None]
         if len(policies) > 1:
             raise ValueError("app.scope_policy_duplicate: one module gives the data filter's policy")
-        if policies:
-            use_scope_policy(policies[0])
+        # Always set (D5, 2026-12-24): an app whose modules give no policy must not keep the last app's.
+        use_scope_policy(policies[0] if policies else Unrestricted())
         prepare = [m.scope_prepare(self) for m in modules if m.scope_prepare is not None]
         self.uow_factory = UnitOfWorkFactory(self.session_factory, audit=AuditTrail(audit_model),
                                              permissions=self.check_permission, explain=self.zones_where,
@@ -178,6 +183,13 @@ class BaseApp:
         self.actor_here = actor_here
         self.get_uow = get_uow
         self._resolvers = [build(self) for m in modules for build in m.actor_resolvers]
+        directories = [m.directory for m in modules if m.directory is not None]
+        if len(directories) > 1:
+            raise ValueError("app.directory_duplicate: one module gives the directory (people and roles)")
+        if not directories and (needing := [m.name for m in modules if m.needs_directory]):
+            raise directory_missing(needing)
+        # set before any setup: the engines that need it take it at build (never a lookup later)
+        self.directory = directories[0] if directories else None
         for m in modules:
             if m.setup is not None:
                 m.setup(self)

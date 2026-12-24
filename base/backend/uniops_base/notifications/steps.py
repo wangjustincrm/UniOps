@@ -23,7 +23,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from uniops_base.clock import clock
 from uniops_base.data_rules import (
-    Bindings, Broken, Cond, RuleField, compile_condition, fields_of, tree_ids_named, validate, variable, variables_named,
+    Bindings, Broken, Cond, RuleField, compile_condition, day_start, fields_named, fields_of, read_related, read_subtrees,
+    tree_ids_named, validate, variable, variables_named,
 )
 from uniops_base.notifications.events import BEFORE, MANAGERS
 from uniops_base.records import RecordType
@@ -263,13 +264,12 @@ def stuck(path: list[tuple[dict[str, Any], bool | None]]) -> bool:
 
 async def bind(session: Any, rt: RecordType, conditions: Iterable[Any]) -> Bindings:
     """What the criteria need, read once: today, the subtrees they name, the related records they match."""
-    from uniops_base.identity.data_rules import _day_start, read_related, read_subtrees
     conditions = list(conditions)
     named: dict[str, set[int]] = {}
     for c in conditions:
         for tree, ids in tree_ids_named(c, fields_of(rt)).items():
             named.setdefault(tree, set()).update(ids)
-    b = Bindings(None, today=clock().today(), zone_of_day=_day_start)
+    b = Bindings(None, today=clock().today(), zone_of_day=day_start)
     b.subtrees = await read_subtrees(session, rt, named)
     await read_related(session, rt, conditions, b)
     return b
@@ -278,7 +278,6 @@ async def bind(session: Any, rt: RecordType, conditions: Iterable[Any]) -> Bindi
 async def flows(session: Any, rt: RecordType, trees: Iterable[Any],
                 befores: Iterable[str] = ()) -> tuple[list[Flow], Bindings]:
     """`befores`: the states the event's step may leave."""
-    from uniops_base.identity.data_rules import fields_named
     trees, befores = list(trees), tuple(befores)
     checks = [[n for n in walk(t) if n["kind"] == CHECK] for t in trees]
     b = await bind(session, rt, [n["criteria"] for found in checks for n in found])

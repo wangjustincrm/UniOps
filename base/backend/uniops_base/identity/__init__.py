@@ -16,6 +16,7 @@ the module's data filter policy: the rules of roles and units, read per unit of 
 from uniops_base.app import ModuleDef
 from uniops_base.identity.access import (grants, held_keys, key_sources, principal_by_id, principal_by_login,
                                          role_names)
+from uniops_base.identity.directory import IdentityDirectory
 from uniops_base.identity.data_rules import POLICY_INSTANCE, DataRuleService, opt_in, prepare_rules
 from uniops_base.identity.field_access import prepare_fields
 from uniops_base.identity.impersonation import impersonation_resolver
@@ -60,7 +61,7 @@ MODULE = ModuleDef(name="identity", services=(UserService, RoleService),
                    permissions=IdentityPermissions(), features=(IMPERSONATION,),
                    actor_resolvers=(impersonation_resolver,),
                    scope_policy=POLICY_INSTANCE, scope_prepare=prepare_identity, tables=IdentityBase.metadata,
-                   chains=(CHAIN,))
+                   chains=(CHAIN,), directory=IdentityDirectory())
 
 __all__ = ["IMPERSONATION", "MODULE", "DataRule", "DataRuleOptIn", "DataRuleService", "FieldAccessLevel",
            "GrantService", "IdentityBase",

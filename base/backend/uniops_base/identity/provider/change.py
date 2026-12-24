@@ -25,10 +25,12 @@ from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import text
 
+from uniops_base.identity.provider import pages
 from uniops_base.clock import clock
 from uniops_base.identity.provider.crypto import hash_password, verify_password
 from uniops_base.identity.provider.password import new_password_refused
-from uniops_base.identity.sign_in import _event, new_token, origin_of, revoke_sessions, safe_return_to
+from uniops_base.security import emit
+from uniops_base.identity.sign_in import new_token, origin_of, revoke_sessions, safe_return_to
 
 if TYPE_CHECKING:
     from uniops_base.identity.provider.endpoints import IdentityProvider
@@ -69,12 +71,10 @@ class ChangePassword:
 
     @staticmethod
     def _refused() -> Response:
-        from uniops_base.identity.provider.endpoints import _page
-        return _page("Request refused", "<p>Start again from the application.</p>", status=400)
+        return pages.page("Request refused", "<p>Start again from the application.</p>", status=400)
 
     def _form(self, client: ProviderClient, back: str, q: dict[str, str], csrf: str, *, error: str | None = None,
               status: int = 200) -> Response:
-        from uniops_base.identity.provider.endpoints import IDP_CSRF_COOKIE, _page, _set
         e, n = html.escape, self.p.settings.limits.password_min_length
         action = f"{self.p.settings.prefix}/password/change?{urlencode(q)}"
         body = (f"<p>for {e(client.name)}</p>"
@@ -88,8 +88,8 @@ class ChangePassword:
                 "<label for='again'>The new password again</label><input id='again' name='again' type='password' "
                 "autocomplete='new-password' required><button type='submit'>Change password</button></form>"
                 f"<p><a href='{e(back)}'>Cancel</a></p>")
-        res = _page("Change your password", body, status=status)
-        _set(res, IDP_CSRF_COOKIE, csrf, 3600, samesite="strict")
+        res = pages.page("Change your password", body, status=status)
+        pages.set_cookie(res, pages.IDP_CSRF_COOKIE, csrf, 3600, samesite="strict")
         return res
 
     async def page(self, request: Request) -> Response:
@@ -105,7 +105,6 @@ class ChangePassword:
         return self._form(client, back, q, new_token())
 
     async def change(self, request: Request) -> Response:
-        from uniops_base.identity.provider.endpoints import LOCKED, _page
         now, ip = clock().now(), self.p._ip(request)
         q = dict(request.query_params)
         where = self._where(q)
@@ -119,7 +118,7 @@ class ChangePassword:
         live = await self.p._live(request, now)
         if live is None:
             e = html.escape
-            return _page("Signed out", f"<p>Your sign-in has ended. <a href='{e(sign_in)}'>Sign in again</a> to "
+            return pages.page("Signed out", f"<p>Your sign-in has ended. <a href='{e(sign_in)}'>Sign in again</a> to "
                                        "change your password.</p>", status=401)
         uid, name = uuid.UUID(live.person.user_id), live.person.name
         keys = [f"user:{uid}", *([f"ip:{ip}"] if ip else [])]
@@ -129,19 +128,19 @@ class ChangePassword:
 
         locked, reserved = await self.p._reserve(keys, now)
         if locked:
-            await _event("idp_password_change_refused", user_id=uid, user_name=name, ip=ip, reason="locked")
-            return await again(LOCKED, 429)
+            await emit("idp_password_change_refused", user_id=uid, user_name=name, ip=ip, reason="locked")
+            return await again(pages.LOCKED, 429)
         async with self.p.app.engine.connect() as c:
             current_hash = (await c.execute(_HASH, {"uid": uid})).scalar_one_or_none()
         if not await asyncio.to_thread(verify_password, form.get("current") or "", current_hash):
-            await _event("idp_password_change_refused", user_id=uid, user_name=name, ip=ip,
+            await emit("idp_password_change_refused", user_id=uid, user_name=name, ip=ip,
                          reason="wrong_current_password")
             if await self.p._failed(keys, uid, name, now, ip):
-                return await again(LOCKED, 429)
+                return await again(pages.LOCKED, 429)
             return await again(WRONG_CURRENT, 401)
         if await self.p._release(keys, reserved, now):  # locked meanwhile by failures in parallel
-            await _event("idp_password_change_refused", user_id=uid, user_name=name, ip=ip, reason="locked")
-            return await again(LOCKED, 429)
+            await emit("idp_password_change_refused", user_id=uid, user_name=name, ip=ip, reason="locked")
+            return await again(pages.LOCKED, 429)
         new = form.get("new") or ""
         problem = await new_password_refused(new, form.get("again") or "", current_hash,
                                              self.p.settings.limits.password_min_length)
@@ -151,9 +150,9 @@ class ChangePassword:
         async with self.p.app.engine.begin() as c:
             await c.execute(_SET, {"hash": hashed, "uid": uid, "now": now})
             await revoke_sessions(c, uid, "password_changed", target_name=name, keep_idp_sid=live.sid)
-        await _event("idp_password_changed", user_id=uid, user_name=name, ip=ip)
+        await emit("idp_password_changed", user_id=uid, user_name=name, ip=ip)
         e = html.escape
-        return _page("Password changed", f"<p role='status'>{e(CHANGED)}</p>"
+        return pages.page("Password changed", f"<p role='status'>{e(CHANGED)}</p>"
                                          f"<p><a href='{e(back)}'>Back to {e(client.name)}</a></p>")
 
     def routes(self, r: APIRouter) -> None:

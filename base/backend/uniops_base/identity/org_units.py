@@ -81,8 +81,8 @@ def self_refused() -> BusinessError:
 
 
 async def check_holds(service: Any, keys: Iterable[str], code: str, what: str) -> None:
-    from uniops_base.identity.services import _not_held  # one gate for every rule
-    missing = await _not_held(service.uow, keys)
+    from uniops_base.identity.access import not_held  # one gate for every rule
+    missing = await not_held(service.uow, keys)
     if missing:
         raise BusinessError(code, f"{what}: you do not hold {', '.join(missing)}", {"keys": missing}, status_code=403)
 

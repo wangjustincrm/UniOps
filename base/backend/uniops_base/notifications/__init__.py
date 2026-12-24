@@ -38,7 +38,7 @@ def notifications_module(*, rule_model: type, record_model: type, email: Any,
         engines[id(app)] = Notifications(app, rule_model=rule_model, record_model=record_model, email=email,
                                          internal_domains=internal_domains, public_url=public_url, title=title,
                                          backoff=backoff, mails_per_commit=mails_per_commit,
-                                         addresses_per_mail=addresses_per_mail)
+                                         addresses_per_mail=addresses_per_mail, directory=app.directory)
 
     def router(app: Any) -> Any:
         from fastapi import APIRouter
@@ -47,7 +47,8 @@ def notifications_module(*, rule_model: type, record_model: type, email: Any,
             both.include_router(r)
         return both
 
-    return ModuleDef(name=name, setup=setup, app_routers=(router,), permissions=NotificationPermissions(), zones=zones)
+    return ModuleDef(name=name, setup=setup, app_routers=(router,), permissions=NotificationPermissions(), zones=zones,
+                     needs_directory=True)
 
 
 __all__ = ["ACTION", "EMAIL", "FAILED", "HISTORY_READ", "NOTIFY", "NO_RECIPIENT", "QUEUED", "RULES_MANAGE", "RULES_READ",

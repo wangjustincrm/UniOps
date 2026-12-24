@@ -16,11 +16,11 @@ from uniops_base.actors import Actor
 from uniops_base.authorization import may, requires
 from uniops_base.clock import utc_now
 from uniops_base.errors import BusinessError, NotFound
-from uniops_base.identity.access import granted_keys, key_sources
+from uniops_base.identity.access import granted_keys, key_sources, live_role_keys, not_held
 from uniops_base.data_rules import MANAGER_VARIABLES, tree_named, unit_attributes
 from uniops_base.identity.data_rules import check_login_as_rows, check_rows, check_variable_rows
 from uniops_base.identity.field_access import check_fields, check_login_as_fields
-from uniops_base.identity.lockout import guarded_held, still_managed
+from uniops_base.identity.lockout import guarded_held, holdable, lacks, still_managed
 from uniops_base.identity.org_units import (actor_is_in_subtree, ancestor_ids, check_holds, membership_keys, roles_of,
                                             self_refused)
 from uniops_base.identity.models import (
@@ -81,32 +81,6 @@ from uniops_base.resource import Resource
 from uniops_base.services import CrudService, Service
 from uniops_base.views import Preset
 
-async def _not_held(uow: Any, keys: Iterable[str]) -> list[str]:
-    """The keys the actor does not hold, by the same gate every operation is checked by (`authorization.may`)."""
-    return [k for k in sorted(set(keys)) if not await may(uow, k)]
-
-
-async def _live_role_keys(session: Any, role_id: int) -> list[str]:
-    return list((await session.execute(select(RolePermission.permission_key).where(
-        RolePermission.role_ref == role_id, RolePermission.revoked_at.is_(None)))).scalars().all())
-
-
-async def _lacks(uow: Any, keys: Iterable[str]) -> list[str]:
-    """THE holding gate of the lockout checks (R2/R4: deactivate and reactivate a person, retire a role, take a key
-    from a role): the keys the actor does not hold. One place, so it becomes `identity.access.not_held` in one line."""
-    return await _not_held(uow, keys)
-
-
-def _holdable(keys: Iterable[str], definitions: PermissionDefinitions | None,
-              feature_on: Callable[[str], bool]) -> list[str]:
-    """The keys someone could hold now: defined by a module, every feature along its parent chain on. A dead key (no
-    module defines it any more, or its feature is off) counts for nobody, so it neither blocks a check nor needs one.
-    No definitions known: every key counts (fail closed)."""
-    if definitions is None:
-        return sorted(set(keys))
-    return [k for k in sorted(set(keys)) if k in definitions
-            and all(feature_on(d.requires_feature) for d in definitions.chain(k) if d.requires_feature)]
-
 
 def _app_definitions(uow: Any) -> tuple[PermissionDefinitions | None, Callable[[str], bool]]:
     """The application's definitions and features, for the CRUD services (built with the unit of work only): the
@@ -163,9 +137,9 @@ class UserService(CrudService[User, UserRead, UserCreate, UserUpdate]):
         if entity.user_id == self.actor.user_id:
             return
         definitions, feature_on = _app_definitions(self.uow)
-        keys = [k for k in _holdable(await granted_keys(self.s, entity.user_id), definitions, feature_on)
+        keys = [k for k in holdable(await granted_keys(self.s, entity.user_id), definitions, feature_on)
                 if k.startswith("identity.")]
-        missing = await _lacks(self.uow, keys)
+        missing = await lacks(self.uow, keys)
         if missing:
             raise BusinessError(code, f"this person holds identity permissions you do not hold: you cannot {verb} "
                                 f"them: {', '.join(missing)}", {"keys": missing}, status_code=403)
@@ -196,7 +170,8 @@ class UserService(CrudService[User, UserRead, UserCreate, UserUpdate]):
         (`impersonation.data_escalation` / `impersonation.field_escalation`, as Login-as). Then whatever was
         pending under the old one ends (links, codes, "choose a new password": the provider's hook), with a security
         event in words. (Login-as changes nothing in users: refused before here.)"""
-        from uniops_base.identity.sign_in import _event, email_changed, recovery_changed
+        from uniops_base.security import emit
+        from uniops_base.identity.sign_in import email_changed, recovery_changed
         actor = self.uow.actor
         if entity.user_id != actor.user_id:
             stronger = await granted_keys(self.s, entity.user_id) - await granted_keys(self.s, actor.user_id)
@@ -217,9 +192,9 @@ class UserService(CrudService[User, UserRead, UserCreate, UserUpdate]):
         await email_changed(self.s, entity.user_id, entity.email,
                             None if entity.user_id == actor.user_id else actor.name, removed=not new)
         if entity.user_id == actor.user_id:
-            await _event("user_email_changed", user_id=actor.user_id, user_name=actor.name)
+            await emit("user_email_changed", user_id=actor.user_id, user_name=actor.name)
         else:
-            await _event("user_email_changed", user_id=actor.user_id, user_name=actor.name,
+            await emit("user_email_changed", user_id=actor.user_id, user_name=actor.name,
                          target_name=entity.display_name, target_user_id=str(entity.user_id))
 
     async def deactivate(self, id: int) -> UserRead:
@@ -272,7 +247,7 @@ class RoleService(CrudService[Role, RoleRead, RoleCreate, RoleUpdate]):
             raise BusinessError("role.retired", "this role is retired")
         if changes.get("is_default") is True and not entity.is_default:
             # R5: every new user gets a default role, so making one default gives its keys away: hold them all
-            missing = await _not_held(self.uow, await _live_role_keys(self.s, entity.id))
+            missing = await not_held(self.uow, await live_role_keys(self.s, entity.id))
             if missing:
                 raise BusinessError("role.default_escalation",
                                     f"you do not hold every permission of this role: {', '.join(missing)}",
@@ -288,7 +263,7 @@ class RoleService(CrudService[Role, RoleRead, RoleCreate, RoleUpdate]):
         # retiring takes the role from everyone holding it: as revoking it (R2), every key it gives (a dead one gives
         # nothing) must be held
         definitions, feature_on = _app_definitions(self.uow)
-        missing = await _lacks(self.uow, _holdable(await _live_role_keys(self.s, role.id), definitions, feature_on))
+        missing = await lacks(self.uow, holdable(await live_role_keys(self.s, role.id), definitions, feature_on))
         if missing:
             raise BusinessError("role.retire_escalation",
                                 f"you do not hold every permission of this role: {', '.join(missing)}",
@@ -340,10 +315,10 @@ class GrantService(Service):
         return row
 
     async def _not_held(self, keys: Iterable[str]) -> list[str]:
-        return await _not_held(self.uow, keys)
+        return await not_held(self.uow, keys)
 
     async def _live_keys(self, role_id: int) -> list[str]:
-        return await _live_role_keys(self.s, role_id)
+        return await live_role_keys(self.s, role_id)
 
     def _delta(self, data: ChangePermissions, code: str) -> tuple[set[str], set[str]]:
         add, remove = set(data.add), set(data.remove)
@@ -402,7 +377,7 @@ class GrantService(Service):
                                 f"you cannot give a permission you do not hold: {', '.join(missing)}",
                                 {"keys": missing}, status_code=403)
         removing = remove & set(live)
-        missing = await _lacks(self.uow, _holdable(removing, self.definitions, self.feature_on))
+        missing = await lacks(self.uow, holdable(removing, self.definitions, self.feature_on))
         if missing:
             raise BusinessError("role.permission_escalation",
                                 f"you cannot take away a permission you do not hold: {', '.join(missing)}",

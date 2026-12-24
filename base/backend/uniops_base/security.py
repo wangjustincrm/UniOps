@@ -4,8 +4,10 @@ MFA and role changes are identity's. The module's store is its own (nothing shar
 identity's security log is the swap when the project decides it."""
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any, Protocol
+
+from uniops_base import correlation
 
 
 @dataclass
@@ -36,6 +38,7 @@ class SecurityLogStore(Protocol):
 Sink = Callable[[SecurityEvent, str], Awaitable[None]]
 _sink: Sink | None = None
 _log = logging.getLogger(__name__)
+_event_log = logging.getLogger("uniops_base.identity.security")  # the name the sign-in events always had
 # the rest are WARNING
 INFO_ACTIONS = frozenset({"login_succeeded", "logout", "idp_sign_in_succeeded", "idp_code_sent",
                           "idp_session_ended", "idp_password_expired", "idp_password_changed",
@@ -60,3 +63,13 @@ async def record(event: SecurityEvent) -> None:
         await _sink(event, "INFO" if event.action in INFO_ACTIONS else "WARNING")
     except Exception:  # noqa: BLE001
         _log.exception("could not save the security event %s", event.action)
+
+
+async def emit(action: str, *, user_id: Any = None, user_name: str | None = None, ip: str | None = None,
+               **detail: Any) -> None:
+    """The one way a module raises a security event (sign-in, sessions, keys, roles...): the logger line, then the
+    installed sink (record). Modules depend on this port, never on identity's sign-in internals."""
+    e = SecurityEvent(action=action, user_id=str(user_id) if user_id else None, user_name=user_name,
+                      correlation_id=correlation.current(), client_ip=ip, detail=detail)
+    _event_log.warning("security event %s", asdict(e))
+    await record(e)

@@ -42,7 +42,7 @@ from urllib.parse import parse_qsl, unquote_plus, urlencode, urlsplit
 from authlib.oauth2 import OAuth2Error
 from authlib.oidc.core.errors import LoginRequiredError
 from fastapi import APIRouter, FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy import text
 
 from uniops_base.clock import clock
@@ -52,6 +52,8 @@ from uniops_base.identity.provider.crypto import SigningKey, hash_password, need
 from uniops_base.identity.provider.oauth import (SCOPES, HookContext, IssuedCode, Person, ProviderClient,
                                                  ProviderRequest, build_server, run_with, user_info)
 from uniops_base.identity.provider.limits import ProviderLimits
+from uniops_base.identity.provider import pages
+from uniops_base.identity.provider.pages import IDP_COOKIE, IDP_CSRF_COOKIE, LOCKED  # noqa: F401 — re-exported
 from uniops_base.identity.provider.logout import Logout
 from uniops_base.identity.provider.mail import Mailer
 from uniops_base.identity.provider.keys import KeyRing
@@ -59,18 +61,15 @@ from uniops_base.identity.provider.change import ChangePassword
 from uniops_base.identity.provider.links import PasswordLinks, recovery_changed
 from uniops_base.identity.provider.password import PasswordStep
 from uniops_base.identity.provider.second_step import SecondStep
-from uniops_base.identity.sign_in import (_event, client_ip, digest, new_token, on_email_changed, on_recovery_changed, on_revoke_all,
+from uniops_base.security import emit
+from uniops_base.identity.sign_in import (client_ip, digest, new_token, on_email_changed, on_recovery_changed, on_revoke_all,
                                          origin_of)
 from uniops_base.network import network_of
 
 if TYPE_CHECKING:
     from uniops_base.app import BaseApp
 
-LOCKED = "Too many attempts. Try again later or ask an administrator."
-IDP_COOKIE = "__Host-idp"
-IDP_CSRF_COOKIE = "__Host-idp-csrf"
 WRONG = "Email or password is wrong."
-_FORM = "application/x-www-form-urlencoded"
 _log = logging.getLogger(__name__)
 _HOSTED: weakref.WeakKeyDictionary[Any, IdentityProvider] = weakref.WeakKeyDictionary()
 
@@ -82,8 +81,7 @@ def hosted_provider(app: Any) -> IdentityProvider | None:
 # POST (Fetch: the request's referrer policy decides the serialised origin), and the sign-in's origin check refuses
 # every browser (12-17, found in Chromium; a client like curl sends what it is told). same-origin: the full referrer to
 # the provider itself, nothing to any other site.
-_PAGE_HEADERS = {"Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin",
-                 "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"}
+
 
 
 @dataclass(frozen=True)
@@ -146,11 +144,6 @@ WHERE id_hash = :h AND ended_at IS NULL""")
 _INSERT_SESSION = text("""INSERT INTO identity_provider_sessions (id_hash, sid, user_id, auth_time, amr, created_at,
     last_seen_at, idle_expires_at, absolute_expires_at, ip, user_agent)
 VALUES (:h, :sid, :uid, :now, :amr, :now, :now, :idle, :absolute, :ip, :ua)""")
-# by login first (unique), else by an e-mail that only one person has
-_FIND_PERSON = text("""SELECT u.user_id, u.display_name, u.email, u.active, c.password_hash,
-    lower(u.login) = lower(:name) AS by_login
-FROM identity_users u LEFT JOIN identity_credentials c ON c.user_id = u.user_id
-WHERE lower(u.login) = lower(:name) OR lower(u.email) = lower(:name) ORDER BY by_login DESC LIMIT 2""")
 _LOCKED = text("""SELECT key FROM identity_provider_locks
 WHERE key = ANY(:keys) AND until > :now AND unlocked_at IS NULL""")
 _KEY_LOCK = text("SELECT pg_advisory_xact_lock(4243, hashtext(:key))")  # 4243: the lockout's own space
@@ -281,7 +274,7 @@ class IdentityProvider:
         return ProviderRequest(method, uri, request.headers, query, form)
 
     async def _refused(self, request: Request, reason: str, client_id: str | None) -> None:
-        await _event("idp_client_refused", ip=self._ip(request), reason=reason,
+        await emit("idp_client_refused", ip=self._ip(request), reason=reason,
                      client_id=(client_id or "")[:100] or None)
 
     def _error_redirect(self, e: OAuth2Error, params: dict[str, str]) -> Response:
@@ -312,7 +305,7 @@ class IdentityProvider:
         except OAuth2Error as e:
             if not e.redirect_uri:
                 await self._refused(request, "unknown_client" if client is None else e.error, params.get("client_id"))
-                return _page("Sign-in request refused", "<p>This sign-in request is not valid, and the application "
+                return pages.page("Sign-in request refused", "<p>This sign-in request is not valid, and the application "
                              "that sent it could not be told.</p>" f"<p><code>{html.escape(e.error)}</code></p>",
                              status=400)
             return self._error_redirect(e, params)
@@ -339,7 +332,7 @@ class IdentityProvider:
                         "amr": list(live.amr), "now": now, "expires": now + self.settings.code_ttl})
         except Exception:  # noqa: BLE001 — the code was not stored: it must not leave
             _log.exception("could not store an authorization code")
-            return _page("Sign-in could not finish", "<p>Something went wrong on our side. Try again from the "
+            return pages.page("Sign-in could not finish", "<p>Something went wrong on our side. Try again from the "
                          "application.</p>", status=500)
         response.headers["Cache-Control"] = "no-store"
         return response
@@ -396,7 +389,7 @@ class IdentityProvider:
                     await c.execute(_CLEAR_FAILURES, {"key": key})
                     locked_now.append(key)
         for key in locked_now:
-            await _event("idp_account_locked" if not key.startswith("ip:") else "idp_address_locked",
+            await emit("idp_account_locked" if not key.startswith("ip:") else "idp_address_locked",
                          user_id=user_id if key.startswith("user:") else None,
                          user_name=user_name if key.startswith("user:") else None, ip=ip, by="limit",
                          until=(now + cfg.lock_for).isoformat())
@@ -431,11 +424,11 @@ class IdentityProvider:
                 "idle": min(now + cfg.session_idle, now + cfg.session_absolute),
                 "absolute": now + cfg.session_absolute, "ip": ip,
                 "ua": (request.headers.get("user-agent") or None) and request.headers["user-agent"][:512]})
-        await _event("idp_sign_in_succeeded", user_id=user_id, user_name=person.name, ip=ip, client_id=client_id,
+        await emit("idp_sign_in_succeeded", user_id=user_id, user_name=person.name, ip=ip, client_id=client_id,
                      amr="pwd+email_code" if "mfa" in amr else "pwd")
         live = _Live(digest(cookie_value), sid, person, now, amr)
         res = await self._authorize(request, params, live, fresh=True)
-        _set(res, IDP_COOKIE, cookie_value, int(cfg.session_absolute.total_seconds()), samesite="lax")
+        pages.set_cookie(res, IDP_COOKIE, cookie_value, int(cfg.session_absolute.total_seconds()), samesite="lax")
         res.delete_cookie(IDP_CSRF_COOKIE, path="/", secure=True, httponly=True, samesite="strict")
         return res
 
@@ -477,63 +470,63 @@ class IdentityProvider:
             POST from another site carries no SameSite=Lax cookie: it finds no provider session and asks for the
             password."""
             if request.method == "POST":
-                if request.headers.get("content-type", "").split(";")[0].strip().lower() != _FORM \
+                if request.headers.get("content-type", "").split(";")[0].strip().lower() != pages.FORM \
                         or request.url.query:
-                    return _page("Sign-in request refused", "<p>This sign-in request is not valid.</p>", status=400)
-                params, repeated = _single((await request.form()).multi_items())
+                    return pages.page("Sign-in request refused", "<p>This sign-in request is not valid.</p>", status=400)
+                params, repeated = pages.single((await request.form()).multi_items())
             else:
-                params, repeated = _single(request.query_params.multi_items())
+                params, repeated = pages.single(request.query_params.multi_items())
             if repeated:
-                return _page("Sign-in request refused", "<p>This sign-in request is not valid (a parameter is "
+                return pages.page("Sign-in request refused", "<p>This sign-in request is not valid (a parameter is "
                              "repeated).</p>", status=400)
             return await me._authorize(request, params, await me._live(request, clock().now()))
 
         @r.get("/login", include_in_schema=False)
         async def login_page(request: Request) -> Response:
-            params, repeated = _single(request.query_params.multi_items())
+            params, repeated = pages.single(request.query_params.multi_items())
             client = me.clients.get(params.get("client_id") or "")
             if client is None or repeated:
-                return _page("Sign-in request refused", "<p>Start again from the application.</p>", status=400)
+                return pages.page("Sign-in request refused", "<p>Start again from the application.</p>", status=400)
             csrf = new_token()
-            res = _login_page(me.settings.prefix, client.name, params, csrf, error=None, form_action=me.form_action)
-            _set(res, IDP_CSRF_COOKIE, csrf, 3600, samesite="strict")
+            res = pages.login_page(me.settings.prefix, client.name, params, csrf, error=None, form_action=me.form_action)
+            pages.set_cookie(res, IDP_CSRF_COOKIE, csrf, 3600, samesite="strict")
             return res
 
         @r.post("/login", include_in_schema=False)
         async def login(request: Request) -> Response:
             now = clock().now()
             ip = me._ip(request)
-            if request.headers.get("content-type", "").split(";")[0].strip().lower() != _FORM:
-                return _page("Sign-in refused", "<p>Start again from the application.</p>", status=400)
-            form, repeated = _single((await request.form()).multi_items())
-            params, repeated_in = _single(parse_qsl(form.get("authorize", ""), keep_blank_values=True))
+            if request.headers.get("content-type", "").split(";")[0].strip().lower() != pages.FORM:
+                return pages.page("Sign-in refused", "<p>Start again from the application.</p>", status=400)
+            form, repeated = pages.single((await request.form()).multi_items())
+            params, repeated_in = pages.single(parse_qsl(form.get("authorize", ""), keep_blank_values=True))
             client = me.clients.get(params.get("client_id") or "")
             h = request.headers
             source = origin_of(h.get("origin")) if h.get("origin") is not None else origin_of(h.get("referer"))
             token, cookie = form.get("csrf") or "", request.cookies.get(IDP_CSRF_COOKIE) or ""
             if source != me.settings.origin or not token or not hmac.compare_digest(token.encode(), cookie.encode()):
-                await _event("idp_sign_in_failed", ip=ip, reason="csrf")
-                return _page("Sign-in refused", "<p>This form did not come from this page. Start again from the "
+                await emit("idp_sign_in_failed", ip=ip, reason="csrf")
+                return pages.page("Sign-in refused", "<p>This form did not come from this page. Start again from the "
                              "application.</p>", status=403)
             if client is None or repeated or repeated_in:
-                return _page("Sign-in request refused", "<p>Start again from the application.</p>", status=400)
+                return pages.page("Sign-in request refused", "<p>Start again from the application.</p>", status=400)
 
             name, password = (form.get("login") or "").strip()[:255], form.get("password") or ""
             async with me.app.engine.connect() as c:
-                rows = (await c.execute(_FIND_PERSON, {"name": name})).all() if name else []
+                rows = (await c.execute(pages.FIND_PERSON, {"name": name})).all() if name else []
             row = rows[0] if rows and (rows[0].by_login or len(rows) == 1) else None
             account = f"user:{row.user_id}" if row is not None else "name:" + digest(name.lower())
             keys = [account, *([f"ip:{ip}"] if ip else [])]
 
             def again(message: str, status: int) -> Response:
                 csrf = new_token()
-                res = _login_page(me.settings.prefix, client.name, params, csrf, error=message, login=name,
+                res = pages.login_page(me.settings.prefix, client.name, params, csrf, error=message, login=name,
                                   status=status, form_action=me.form_action)
-                _set(res, IDP_CSRF_COOKIE, csrf, 3600, samesite="strict")
+                pages.set_cookie(res, IDP_CSRF_COOKIE, csrf, 3600, samesite="strict")
                 return res
 
             def refused(locked: set[str]) -> Any:
-                return _event("idp_sign_in_failed", user_id=row.user_id if row is not None else None,
+                return emit("idp_sign_in_failed", user_id=row.user_id if row is not None else None,
                               user_name=row.display_name if row is not None else None, ip=ip,
                               reason="locked", locked="account" if account in locked else "address",
                               client_id=client.client_id)
@@ -549,7 +542,7 @@ class IdentityProvider:
             reason = ("unknown_name" if row is None else "no_password" if row.password_hash is None
                       else "wrong_password" if not ok else "user_inactive" if not row.active else None)
             if reason is not None:
-                await _event("idp_sign_in_failed", user_id=row.user_id if row is not None else None,
+                await emit("idp_sign_in_failed", user_id=row.user_id if row is not None else None,
                              user_name=row.display_name if row is not None else None, ip=ip,
                              reason=reason, client_id=client.client_id)
                 if reason == "user_inactive":  # the right password: nothing guessed, nothing counted (the same
@@ -579,9 +572,9 @@ class IdentityProvider:
         @r.post("/token", include_in_schema=False)
         async def token(request: Request) -> Response:
             now = clock().now()
-            if request.headers.get("content-type", "").split(";")[0].strip().lower() != _FORM:
+            if request.headers.get("content-type", "").split(";")[0].strip().lower() != pages.FORM:
                 return _oauth_json({"error": "invalid_request", "error_description": "a form body is required"}, 400)
-            form, repeated = _single((await request.form()).multi_items())
+            form, repeated = pages.single((await request.form()).multi_items())
             if repeated:
                 return _oauth_json({"error": "invalid_request", "error_description": "a parameter is repeated"}, 400)
             client_id, secret = _basic(request.headers.get("authorization"))
@@ -660,15 +653,7 @@ class IdentityProvider:
 
 # ── helpers ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def _single(items: Any) -> tuple[dict[str, str], bool]:
-    """The parameters, and whether one was given twice (RFC 6749 §3.1: refused; which value would count is not
-    something to guess)."""
-    out: dict[str, str] = {}
-    repeated = False
-    for k, v in items:
-        repeated = repeated or k in out
-        out.setdefault(k, v)
-    return out, repeated
+
 
 
 def _too_old(max_age: str | None, auth_time: datetime, now: datetime) -> bool:
@@ -699,41 +684,12 @@ def _oauth_json(body: dict, status: int) -> JSONResponse:
     return JSONResponse(body, status_code=status, headers={"Cache-Control": "no-store"})
 
 
-def _set(res: Response, name: str, value: str, max_age: int, *, samesite: str) -> None:
-    res.set_cookie(name, value, max_age=max_age, path="/", secure=True, httponly=True, samesite=samesite)
 
 
-_STYLE = ("body{font-family:system-ui,sans-serif;background:#f5f6f8;color:#1f2933;margin:0}"
-          "main{max-width:360px;margin:12vh auto;background:#fff;border:1px solid #dde1e6;border-radius:8px;"
-          "padding:28px}h1{font-size:20px;margin:0 0 16px}label{display:block;font-size:14px;margin:12px 0 4px}"
-          "input{width:100%;box-sizing:border-box;padding:8px;border:1px solid #c1c7cd;border-radius:4px;"
-          "font-size:14px}button{margin-top:20px;width:100%;padding:9px;border:0;border-radius:4px;"
-          "background:#0f62fe;color:#fff;font-size:14px;cursor:pointer}.err{color:#a2191f;font-size:14px}"
-          "p{font-size:14px}button.secondary{background:#fff;color:#0f62fe;border:1px solid #0f62fe}")
 
 
-def _page(title: str, body: str, *, status: int = 200) -> HTMLResponse:
-    t = html.escape(title)
-    return HTMLResponse("<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' "
-                        f"content='width=device-width, initial-scale=1'><title>{t}</title><style>{_STYLE}</style>"
-                        f"</head><body><main><h1>{t}</h1>{body}</main></body></html>",
-                        status_code=status, headers=dict(_PAGE_HEADERS))
 
 
-def _login_page(prefix: str, client_name: str, params: dict[str, str], csrf: str, *, error: str | None,
-                form_action: str, login: str = "", status: int = 200) -> HTMLResponse:
-    e = html.escape
-    body = (f"<p>to {e(client_name)}</p>"
-            + (f"<p class='err' role='alert'>{e(error)}</p>" if error else "")
-            + f"<form method='post' action='{e(prefix)}/login'>"
-            f"<input type='hidden' name='csrf' value='{e(csrf)}'>"
-            f"<input type='hidden' name='authorize' value='{e(urlencode(params))}'>"
-            f"<label for='login'>Email or user name</label><input id='login' name='login' value='{e(login)}' "
-            "autocomplete='username' required autofocus>"
-            "<label for='password'>Password</label><input id='password' name='password' type='password' "
-            "autocomplete='current-password' required>"
-            "<button type='submit'>Sign in</button></form>"
-            f"<p><a href='{e(prefix)}/forgot?{e(urlencode(params))}'>Forgot password?</a></p>")
-    res = _page("Sign in", body, status=status)
-    res.headers["Content-Security-Policy"] += f"; form-action {form_action}"
-    return res
+
+
+

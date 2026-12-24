@@ -33,7 +33,8 @@ from uniops_base.identity.models import User
 from uniops_base.identity.permissions import USERS_READ
 from uniops_base.identity.provider.models import ProviderFailure, ProviderLock, ProviderPasswordLink, ProviderUnlock
 from uniops_base.identity.schemas import WithReason
-from uniops_base.identity.sign_in import _event, digest, new_token
+from uniops_base.security import emit
+from uniops_base.identity.sign_in import digest, new_token
 from uniops_base.identity.sign_in_admin import SignInAdminService, _reason
 from uniops_base.permissions import PermissionDefinitionContext, PermissionDefinitionProvider
 from uniops_base.routes import Router
@@ -112,7 +113,7 @@ class UnlockService(SignInAdminService):
         self.s.add(ProviderUnlock(user_id=user.user_id, reason=reason, created_at=now))
         await self.s.flush()
         actor = self.uow.actor
-        await _event("idp_account_unlocked", user_id=actor.user_id, user_name=actor.name, reason=reason,
+        await emit("idp_account_unlocked", user_id=actor.user_id, user_name=actor.name, reason=reason,
                      target_name=user.display_name, target_user_id=str(user.user_id))
         return await self._state(user)
 
@@ -159,7 +160,7 @@ class PasswordLinkService(SignInAdminService):
         if not await provider.links.send(user.email, secret):  # nothing is kept: the request rolls back
             raise BusinessError("mail.not_sent", "the mail could not be sent: try again later", status_code=503)
         actor = self.uow.actor
-        await _event("idp_reset_link_sent", user_id=actor.user_id, user_name=actor.name, reason=reason,
+        await emit("idp_reset_link_sent", user_id=actor.user_id, user_name=actor.name, reason=reason,
                      target_name=user.display_name, target_user_id=str(user.user_id))
         return PasswordLinkSent(user_id=user.id, sent_to=masked(user.email), expires_at=expires)
 
@@ -244,7 +245,7 @@ class ProviderService(SignInAdminService):
             raise BusinessError("provider.key_pending", "a next key is already waiting to sign",
                                 {"signs_from": e.signs_from.isoformat()}, status_code=409) from None
         assert made is not None
-        await _event("idp_key_rotated", user_id=actor.user_id, user_name=actor.name, reason=reason, kid=made.kid,
+        await emit("idp_key_rotated", user_id=actor.user_id, user_name=actor.name, reason=reason, kid=made.kid,
                      until=made.signs_from.isoformat())
         return self._read(provider, now)
 

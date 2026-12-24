@@ -25,7 +25,7 @@ def tasks_module(*, task_model: type, sinks: Mapping[str, TaskSink] | None = Non
     engines: dict[int, Tasks] = {}  # one per application built with this module
 
     def setup(app: Any) -> None:
-        engines[id(app)] = Tasks(app, task_model=task_model, sinks=sinks)
+        engines[id(app)] = Tasks(app, task_model=task_model, sinks=sinks, directory=app.directory)
         app.tasks = engines[id(app)]
 
     def router(app: Any) -> Any:
@@ -35,7 +35,8 @@ def tasks_module(*, task_model: type, sinks: Mapping[str, TaskSink] | None = Non
             both.include_router(r)
         return both
 
-    return ModuleDef(name=name, setup=setup, app_routers=(router,), permissions=TaskPermissions(), zones=zones)
+    return ModuleDef(name=name, setup=setup, app_routers=(router,), permissions=TaskPermissions(), zones=zones,
+                     needs_directory=True)
 
 
 __all__ = ["CODE", "DISMISSED", "DONE", "NORMAL", "OPEN", "PERSON", "TASKS_MANAGE", "TASKS_READ", "TASK_RULE_FIELDS",
