@@ -471,7 +471,40 @@ function QueryTableView<T>({
     return JSON.stringify([n.filters, n.search ?? ''])
   }
   const sameAsView = !!viewState && narrowing({ filters: spec.filters, search: spec.search }) === narrowing(viewState)
-  const empty = narrowed && sameAsView ? { emptyTitle: 'Nothing in this view', emptyText: undefined, emptyAction: undefined } : narrowed ? {
+  // Empty in a view with filters of its own while the person's search finds rows outside it (2026-12-23: a value whose
+  // rows the view's filters leave out found nothing): say how many, and offer the same search without the view's
+  // filters. Counted once per such empty search (the list's count), and only on the list's own answer: not while a
+  // new search still loads over the last one (stale).
+  const viewFilters = (viewState?.filters ?? []).filter((f) => !locked.includes(f.field))
+  const sameFilter = (a: Filter, b: Filter) => a.field === b.field && a.op === b.op && JSON.stringify(a.value) === JSON.stringify(b.value)
+  const outsideFilters = own.filter((f) => !viewFilters.some((v) => sameFilter(v, f)))
+  const outsideSpec: QuerySpec = { ...spec, page: 1, filters: [...(spec.filters ?? []).filter((f) => locked.includes(f.field)), ...outsideFilters] }
+  const askOutside = !view.loading && !view.stale && !error && total === 0 && narrowed && !sameAsView && !!count
+    && outsideFilters.length < own.length && (outsideFilters.length > 0 || !!spec.search)
+  const outsideKey = askOutside ? JSON.stringify(outsideSpec) : null
+  const [outside, setOutside] = useState<{ key: string; n: number } | null>(null)
+  useEffect(() => {
+    if (!outsideKey || !count) return
+    let live = true
+    count(outsideSpec).then((r) => { if (live) setOutside({ key: outsideKey, n: r.total }) }, () => {})
+    return () => { live = false }
+  }, [outsideKey])  // eslint-disable-line react-hooks/exhaustive-deps
+  const outsideN = outside && outside.key === outsideKey ? outside.n : 0
+  const clearFilters = (
+    <Button variant="secondary" size="sm" onClick={() => change({ ...spec, page: 1, search: undefined, filters: (spec.filters ?? []).filter((f) => locked.includes(f.field)) })}>
+      Clear filters
+    </Button>
+  )
+  const empty = narrowed && sameAsView ? { emptyTitle: 'Nothing in this view', emptyText: undefined, emptyAction: undefined } : narrowed && outsideN > 0 ? {
+    emptyTitle: `No rows match in "${picker?.current?.name ?? 'this view'}"`,
+    emptyText: `${outsideN} ${outsideN === 1 ? 'row matches' : 'rows match'} outside this view (its own filters leave ${outsideN === 1 ? 'it' : 'them'} out).`,
+    emptyAction: (
+      <span className="inline-flex flex-wrap justify-center gap-2">
+        <Button size="sm" onClick={() => change(outsideSpec)}>Search all ({outsideN})</Button>
+        {clearFilters}
+      </span>
+    ),
+  } : narrowed ? {
     emptyTitle: 'No rows match the current filters',
     // UX round 4 H1: a search that finds nothing says what it did not look in, and where those are searched
     emptyText: spec.search && notSearched(meta) ? `The search does not look in ${notSearched(meta)}.` : undefined,
@@ -480,9 +513,7 @@ function QueryTableView<T>({
         {spec.search && notSearched(meta) && panelFields.length > 0 && (
           <Button variant="secondary" size="sm" onClick={() => setPanel({ open: true, focus: panelFields[0]!.name })}>Search a field</Button>
         )}
-        <Button variant="secondary" size="sm" onClick={() => change({ ...spec, page: 1, search: undefined, filters: (spec.filters ?? []).filter((f) => locked.includes(f.field)) })}>
-          Clear filters
-        </Button>
+        {clearFilters}
       </span>
     ),
   } : {}
