@@ -14,11 +14,7 @@ from typing import Any, Callable
 
 from sqlalchemy import text
 
-from uniops_base.identity.access import _KEY_SOURCES
-
-_ONE = "WHERE u.user_id = :uid AND u.active\n"
-# every active person's keys, from the one definition of where keys come from
-_HELD = text("SELECT DISTINCT key FROM (" + _KEY_SOURCES.replace(_ONE, "WHERE u.active\n") + ") s")
+from uniops_base.identity.access import HELD_BY_SOMEONE
 
 _NOBODY_HAS = text("""
 SELECT r.id, r.key, r.label, r.system, r.is_default FROM identity_roles r
@@ -35,12 +31,11 @@ WHERE r.active
                                     WHERE mine.path LIKE up_.path || '%' AND NOT up_.active))
 ORDER BY r.label, r.id
 """)
-assert _KEY_SOURCES.count(_ONE) == 3
 
 
 async def held_by_someone(session: Any) -> frozenset[str]:
     """Every key some active person holds a live grant of (any zone)."""
-    return frozenset((await session.execute(_HELD)).scalars().all())
+    return frozenset((await session.execute(HELD_BY_SOMEONE)).scalars().all())
 
 
 async def unheld_keys(session: Any, definitions: Any, feature_on: Callable[[str], bool]) -> list[dict[str, Any]]:

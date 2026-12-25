@@ -1,6 +1,6 @@
 """Dependency inversion (DIP review 2026-12-24): a module of the base depends on another's public port, never on its
-private names. Each private name still reached across modules is listed in KNOWN with the finding that removes it;
-a new reach fails, and a fixed one must leave the list (it can only shrink)."""
+private names. KNOWN listed each reach still open with the finding that removed it; D1–D7 emptied it, so any
+reach now fails (the planted-package test below proves the walk sees one)."""
 import ast
 import logging
 from pathlib import Path
@@ -10,10 +10,7 @@ from uniops_base.identity import sign_in
 
 BASE = Path(__file__).resolve().parents[1] / "uniops_base"
 
-KNOWN = {
-    # D7: upgrade.py edits the key sources' SQL as text
-    ("identity.upgrade", "identity.access", "_KEY_SOURCES"),
-}
+KNOWN: set[tuple[str, str, str]] = set()  # D7 (12-25) removed the last entry; keep it empty
 
 
 def private_reaches(base: Path = BASE) -> tuple[set[tuple[str, str, str]], int]:
@@ -44,7 +41,6 @@ def private_reaches(base: Path = BASE) -> tuple[set[tuple[str, str, str]], int]:
 def test_no_module_reaches_a_new_private_name_of_another():
     found, files = private_reaches()
     assert files >= 40, "the walk found too few base modules — is the path right?"
-    assert found, "no private reach at all: the walk is broken (KNOWN is not empty yet)"
     assert found - KNOWN == set()
 
 

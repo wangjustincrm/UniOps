@@ -33,19 +33,21 @@ from uniops_base.identity.models import RolePermission
 #              that carries the role.
 # `role_zone`: the network zone the role counts from (None: anywhere); held_keys keeps a role or org-unit row only when
 # the request is in that zone. Only an active person holds anything.
-_KEY_SOURCES = """
+def _key_sources(person: str) -> str:
+    """The three places a key comes from (direct, role, unit), for the people `person` picks."""
+    return f"""
 SELECT up.permission_key AS key, 'direct' AS kind, up.id AS grant_id, NULL::int AS role_id, NULL::text AS role_label,
        NULL::text AS role_zone, NULL::int AS org_unit_id, NULL::text AS org_unit_name
 FROM identity_users u
 JOIN identity_user_permissions up ON up.user_ref = u.id AND up.revoked_at IS NULL
-WHERE u.user_id = :uid AND u.active
+WHERE {person}
 UNION ALL
 SELECT rp.permission_key, 'role', NULL, r.id, r.label, r.zone, NULL, NULL
 FROM identity_users u
 JOIN identity_user_roles ur ON ur.user_ref = u.id AND ur.revoked_at IS NULL
 JOIN identity_roles r ON r.id = ur.role_ref AND r.active
 JOIN identity_role_permissions rp ON rp.role_ref = r.id AND rp.revoked_at IS NULL
-WHERE u.user_id = :uid AND u.active
+WHERE {person}
 UNION ALL
 SELECT rp.permission_key, 'org_unit', NULL, r.id, r.label, r.zone, ou.id, ou.name
 FROM identity_users u
@@ -55,14 +57,17 @@ JOIN identity_org_units ou ON mine.path LIKE ou.path || '%' AND ou.active
 JOIN identity_org_unit_roles our ON our.org_unit_ref = ou.id AND our.revoked_at IS NULL
 JOIN identity_roles r ON r.id = our.role_ref AND r.active
 JOIN identity_role_permissions rp ON rp.role_ref = r.id AND rp.revoked_at IS NULL
-WHERE u.user_id = :uid AND u.active
+WHERE {person}
   AND NOT EXISTS (SELECT 1 FROM identity_org_units up_ WHERE mine.path LIKE up_.path || '%' AND NOT up_.active)
 """
-KEY_SOURCES = text(_KEY_SOURCES)
-assert _KEY_SOURCES.count("WHERE u.user_id = :uid AND u.active\n") == 3  # the three sources below
+
+
+KEY_SOURCES = text(_key_sources("u.user_id = :uid AND u.active"))
 # the same, whether or not the person is active now: what they would hold once active again (an escalation check on
 # a deactivated person must not see nothing)
-KEY_SOURCES_ANY_STATE = text(_KEY_SOURCES.replace("WHERE u.user_id = :uid AND u.active\n", "WHERE u.user_id = :uid\n"))
+KEY_SOURCES_ANY_STATE = text(_key_sources("u.user_id = :uid"))
+# every key some active person holds, from any zone (what an upgrade left without holders, the lockout guard)
+HELD_BY_SOMEONE = text("SELECT DISTINCT key FROM (" + _key_sources("u.active") + ") s")
 
 PERSON_BY_LOGIN = text("SELECT user_id, display_name, login, active FROM identity_users WHERE login = :login")
 PERSON_BY_ID = text("SELECT user_id, display_name, login, active FROM identity_users WHERE user_id = :uid")
