@@ -171,8 +171,8 @@ download_permission=None, write_permission=None)`. None means the server setting
 - A module may narrow the allowlist (`types=`), never widen it past the table. A new type is a base change with its
   own tests.
 - No virus scan in v1 (Q9). A `scan(bytes) -> verdict` hook is in the interface. With no scanner configured it does
-  nothing, and Health says "no virus scanner is set: uploaded files are not scanned" (NOT_APPLICABLE, not counted;
-  §12.6).
+  nothing, and Health says "no virus scanner is set: uploaded files are not scanned" (a WARNING, 2026-12-25: Health
+  must not say every check passed; §12.6).
 
 ### 6.3 What is kept, what is said
 
@@ -373,4 +373,5 @@ Each slice is committed locally after green tests and sent for review. No push.
    app. Deny: the uploader, a manager and the administrator each get 404 on a removed file's content. Admit: the
    History lists the removal.
 6. **No virus scanning in v1.** This is a known gap the coordinator tells the user. Health's line, while no scanner is
-   set: "no virus scanner is set: uploaded files are not scanned" (NOT_APPLICABLE, so it never turns Health red).
+   set: "no virus scanner is set: uploaded files are not scanned" (a WARNING since 2026-12-25: amber, never red, and
+   never "Every check passed" while uploads go unscanned).

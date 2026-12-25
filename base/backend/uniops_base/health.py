@@ -19,8 +19,9 @@ jobs): that one never counts toward the result. The worst check decides.
   latest runs (`last_runs`: the error's words, as the run keeps them).
 - **Connections** (a `ConnectionMixin` model, when the app gives one; gap 11): a login refused (latched) or an active
   connection overdue (automatic runs on) is a WARNING; every automatic run paused is said, not counted.
-- **Record files** (`record_files=True`, an app whose records take a person's files): no virus scanner set is said,
-  NOT_APPLICABLE, so it never turns Health red (record-files.md §12.6).
+- **Record files** (`record_files=True`, an app whose records take a person's files): no virus scanner set is a
+  WARNING (uploaded files are not scanned: Health must not say every check passed); a scanner set is PASSED
+  (record-files.md §12.6).
 - **Files** (a `FileRecordMixin` model, when the app gives one): a received file FAILED, or PENDING for longer than
   `pending_minutes`, or a sent file FAILED or SUPPRESSED, is a WARNING.
 
@@ -330,13 +331,13 @@ class Health:
                  count=bad)
 
     def scanning(self) -> None:
-        """Record files (record-files.md §12.6): whether uploads are scanned. No scanner is the known v1 gap: said,
-        never counted."""
+        """Record files (record-files.md §12.6): whether uploads are scanned. No scanner is the known v1 gap: a
+        WARNING, so Health never says every check passed while uploads go unscanned (amber, never red)."""
         if not self.record_files:
             return
         from uniops_base.record_files.service import scanner
         if scanner() is None:
-            self.add("record_files", "Record files", NOT_APPLICABLE,
+            self.add("record_files", "Record files", WARNING,
                      "no virus scanner is set: uploaded files are not scanned")
         else:
             self.add("record_files", "Record files", PASSED, "uploaded files are scanned")

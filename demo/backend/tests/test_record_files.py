@@ -122,11 +122,12 @@ async def test_each_refusal_beside_an_admission_and_one_audit_action_per_downloa
                                         "name": "notes.pdf", "size": len(PDF)}
 
 
-async def test_health_says_no_virus_scanner_is_set(http):
+async def test_health_warns_while_no_virus_scanner_is_set(http):
     body = (await http.get("/system/health", headers=as_("ava"))).json()
     check = next(c for c in body["checks"] if c["key"] == "record_files")
-    assert (check["result"], check["detail"]) == ("NOT_APPLICABLE",
+    assert (check["result"], check["detail"]) == ("WARNING",
                                                   "no virus scanner is set: uploaded files are not scanned")
+    assert body["result"] in ("WARNING", "FAILED")  # never "Every check passed" while uploads go unscanned
 
 
 async def test_the_migrations_downgrade_refuses_while_a_file_is_there(http):

@@ -709,18 +709,22 @@ async def test_a_replace_under_the_count_cap_counts_the_old_file_out(app, http):
 
 
 # ── Health and the scanner hook (§12.6) ─────────────────────────────────────
-async def test_health_says_no_virus_scanner_is_set_and_never_counts_it(app, http):
+async def test_health_warns_while_no_virus_scanner_is_set(app, http):
     r = await http.get(f"{P}/system/health", headers=who("ava"))
     assert r.status_code == 200, r.text
     [check] = [c for c in r.json()["checks"] if c["key"] == "record_files"]
-    assert (check["result"], check["detail"]) == ("NOT_APPLICABLE", "no virus scanner is set: uploaded files are not scanned")
+    assert (check["result"], check["detail"]) == ("WARNING", "no virus scanner is set: uploaded files are not scanned")
+    assert r.json()["result"] == "WARNING"                     # deny: never "every check passed" while not scanned
 
     async def scan(data, name):
         return f"{name} holds a virus." if b"EICAR" in data else None
     use_scanner(scan)
-    [check] = [c for c in (await http.get(f"{P}/system/health", headers=who("ava"))).json()["checks"]
-               if c["key"] == "record_files"]
-    assert check["result"] == "PASSED"
+    body = (await http.get(f"{P}/system/health", headers=who("ava"))).json()
+    [check] = [c for c in body["checks"] if c["key"] == "record_files"]
+    assert check["result"] == "PASSED"                        # admit: a scanner set
+    rank = {"PASSED": 0, "WARNING": 1, "FAILED": 2}
+    others = [c["result"] for c in body["checks"] if c["result"] in rank and c["key"] != "record_files"]
+    assert body["result"] == max(others, key=rank.__getitem__, default="PASSED")  # the other checks decide again
     r = await upload(http, app, "wes", "bad.txt", b"EICAR test")
     assert (r.status_code, code(r), words(r)) == (422, "record_file.scan_refused", "bad.txt holds a virus.")
     assert (await upload(http, app, "wes", "good.txt", b"clean")).status_code == 201
