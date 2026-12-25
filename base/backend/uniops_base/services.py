@@ -45,7 +45,7 @@ from uniops_base.options import ResourceOptions, options
 from uniops_base.query import Page, QuerySpec
 from uniops_base.record_access import RECORD_ACCESS, RecordAccess
 from uniops_base.records import record_type_of
-from uniops_base.repository import Repository, _humanise
+from uniops_base.repository import Repository, humanise
 from uniops_base.resource import ResolvedResource, Resource, resolve
 from uniops_base.sensitive import (MaskedRead, mask_change, mask_paths, meta_of, register_parameters,
                                    reveal_permission_of, reveal_value, sensitive_of)
@@ -258,7 +258,7 @@ class ReadOnlyService(Service, Generic[T, R]):
         repo, computed = cls.repo_cls, cls.resolved().computed
         place = f" ({cls.export_timezone.rsplit('/', 1)[-1].replace('_', ' ')})" if cls.export_timezone else ""
         return [computed[c].label if c in computed else VERSION_LABEL if c == "version" else
-                (repo.labels.get(c) or _humanise(c)) + (place if repo.field_kind(c) == "datetime" else "") for c in columns]
+                (repo.labels.get(c) or humanise(c)) + (place if repo.field_kind(c) == "datetime" else "") for c in columns]
 
     async def _export_columns(self, spec: QuerySpec, columns: list[str]) -> bytes:
         computed = self.resolved().computed

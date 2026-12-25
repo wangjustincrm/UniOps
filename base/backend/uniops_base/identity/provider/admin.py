@@ -35,7 +35,7 @@ from uniops_base.identity.provider.models import ProviderFailure, ProviderLock, 
 from uniops_base.identity.schemas import WithReason
 from uniops_base.security import emit
 from uniops_base.identity.sign_in import digest, new_token
-from uniops_base.identity.sign_in_admin import SignInAdminService, _reason
+from uniops_base.identity.sign_in_admin import SignInAdminService, clean_reason
 from uniops_base.permissions import PermissionDefinitionContext, PermissionDefinitionProvider
 from uniops_base.routes import Router
 
@@ -99,7 +99,7 @@ class UnlockService(SignInAdminService):
     @requires(USERS_UNLOCK)
     async def unlock(self, user_id: int, data: WithReason) -> SignInLock:
         user = await self._user(user_id, lock=True)
-        reason = _reason(data.reason)
+        reason = clean_reason(data.reason)
         await self._check(user)
         now = clock().now()
         ended = (await self.s.execute(
@@ -135,7 +135,7 @@ class PasswordLinkService(SignInAdminService):
         from uniops_base.identity.provider.endpoints import hosted_provider
         from uniops_base.identity.provider.second_step import masked
         user = await self._user(user_id, lock=True)
-        reason = _reason(data.reason)
+        reason = clean_reason(data.reason)
         await self._may_act_on(user, self_code="user.password_link_self",
                                self_message="you cannot send yourself a password link: another administrator has to",
                                escalation_code="user.password_link_escalation")
@@ -232,7 +232,7 @@ class ProviderService(SignInAdminService):
         does (a client must be able to read it first). Refused while a next key is already waiting."""
         from uniops_base.identity.provider.keys import KeyPending
         provider, now = self._provider(), clock().now()
-        reason = _reason(data.reason)
+        reason = clean_reason(data.reason)
         if not provider.keys.rotating:
             raise BusinessError("provider.not_rotating", "the keys do not rotate here: no key-encryption key is set",
                                 status_code=409)

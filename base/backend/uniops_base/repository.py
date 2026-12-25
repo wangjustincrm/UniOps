@@ -501,7 +501,7 @@ class Repository(Generic[T]):
         out = []
         for n in names:
             out.append({
-                "name": n, "label": cls.labels.get(n) or _humanise(n), "type": cls.field_kind(n),
+                "name": n, "label": cls.labels.get(n) or humanise(n), "type": cls.field_kind(n),
                 "enum_values": list(cls.enums.get(n, ())), "filterable": n in cls.filterable,
                 "sortable": n in cls.sortable, "groupable": n in cls.groupable, "operators": list(cls.field_ops(n)),
                 **({"enum_labels": dict(e)} if isinstance(e := cls.enums.get(n), Mapping) else {}),
@@ -606,7 +606,7 @@ class Repository(Generic[T]):
 
 
 
-def _humanise(name: str) -> str:
+def humanise(name: str) -> str:
     """`source_order_number` → "Source order number"; `id` words → "ID"."""
     words = ["ID" if w == "id" else w for w in name.split("_") if w]
     text = " ".join(words)

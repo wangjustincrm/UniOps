@@ -77,8 +77,8 @@ def _not_for_all(repo: Any) -> set[str]:
 
 
 def _label(repo: Any, name: str) -> str:
-    from uniops_base.repository import _humanise
-    return repo.labels.get(name) or _humanise(name)
+    from uniops_base.repository import humanise
+    return repo.labels.get(name) or humanise(name)
 
 
 def _check_rule(i: int, rule: Any, repo: Any, in_row: set[str] | None) -> dict[str, Any]:

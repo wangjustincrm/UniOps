@@ -138,7 +138,7 @@ def prepare_fields(app: Any) -> Callable[[Any], Any]:  # noqa: ARG001
     return prepare
 
 
-def _mine(session: Any) -> tuple[bool, dict[str, dict[str, str]]]:
+def my_field_plans(session: Any) -> tuple[bool, dict[str, dict[str, str]]]:
     """(whether levels are checked, the actor's plans): not for the system or where no type declares access fields."""
     ctx = session.sync_session.info.get(CONTEXT)
     if ctx is None or ctx.grant is not POLICY or not access_types():
@@ -177,7 +177,7 @@ async def set_level(session: Any, actor: Actor, kind: str, owner_id: int, record
     old = live.level if live is not None else None
     if old == lv:
         return False
-    checked, plans = _mine(session)
+    checked, plans = my_field_plans(session)
     if checked:
         yours = my_level(plans, record_type, name)
         top = max(RANK[old or fields[name].default], RANK[lv or fields[name].default])
@@ -213,7 +213,7 @@ async def check_fields(session: Any, *, roles: Iterable[int] = (), units: Iterab
     """Granting a role, giving a unit a role, adding a member: every level these roles and units would give (a role
     giving a type's read key: its setting or the default, Read-only at most without the write key; a unit's own
     setting) must not be above your own; else `code` (403) with the fields."""
-    checked, plans = _mine(session)
+    checked, plans = my_field_plans(session)
     roles, units = sorted(set(roles)), sorted(set(units))
     if not checked or not (roles or units):
         return
@@ -245,7 +245,7 @@ async def check_fields(session: Any, *, roles: Iterable[int] = (), units: Iterab
 
 async def check_login_as_fields(session: Any, target: Actor) -> None:
     """Login-as (§4.8, F4): the target's plan, read and write side (the effective level), not above yours."""
-    checked, plans = _mine(session)
+    checked, plans = my_field_plans(session)
     if not checked:
         return
     theirs = await compute_plans(session, target)

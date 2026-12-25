@@ -68,8 +68,8 @@ from uniops_base.data_rules import (
     is_move,
     moves_of,
     OP_WORDS,
-    _literal,
-    _operand,
+    rule_literal,
+    rule_operand,
     related_type,
     tree_named,
     variable,
@@ -546,7 +546,7 @@ def _last_day(until: datetime | None) -> date | None:
     return None if until is None else clock().to_business(until - timedelta(microseconds=1)).date()
 
 
-def _block_out(b: DataRule) -> dict[str, Any]:
+def block_out(b: DataRule) -> dict[str, Any]:
     """A block as the screens show it: its rows, its limits (the window also as business days: from, until —
     inclusive), and where the window stands now ("pending": not started; "expired": counts for nobody, N6)."""
     now = clock().now()
@@ -668,8 +668,8 @@ class DataRuleService(Service):
                 mine = [r for r in rows if r.record_type == key and r.action == action]
                 out.append({"record_type": key, "action": action, "key": k, "key_label": self._label(k),
                             "gives_key": k in gives,
-                            "blocks": [_block_out(b) for b in mine if b.revoked_at is None],
-                            "history": [_block_out(b) for b in mine]})
+                            "blocks": [block_out(b) for b in mine if b.revoked_at is None],
+                            "history": [block_out(b) for b in mine]})
         return {"owner": kind, "owner_id": owner.id, "owner_label": owner.label if kind == "role" else owner.name,
                 "owner_active": owner.active, "cells": out}
 
@@ -947,8 +947,8 @@ def unseen_fields(session: Any, rt: RecordType, *, whole: bool = False) -> set[s
     """The rule fields of `rt` naming a field hidden for the acting person (`whole`: or not seen whole — masked too),
     a related record's field through its own type's levels. None for the system or where no type declares any."""
     from uniops_base.field_access import access_fields_of
-    from uniops_base.identity.field_access import _mine, my_level
-    checked, plans = _mine(session)
+    from uniops_base.identity.field_access import my_field_plans, my_level
+    checked, plans = my_field_plans(session)
     if not checked:
         return set()
     out = set()
@@ -1004,12 +1004,12 @@ class Words:
                 return "an unknown variable"
             if var.name == "today":
                 return var.label if not v.get("days") else f"{var.label} {v['days']:+d} days"
-            bound = _operand(rf, "in", v, self.b)
+            bound = rule_operand(rf, "in", v, self.b)
             bound = bound if isinstance(bound, list) else [bound]
             shown = await self._names(rf, bound)
             return f"{var.label} ({', '.join(shown) if shown else 'none'})"
         if isinstance(v, list):
-            vals = [None if x is None else _literal(rf, x) if not isinstance(x, dict) else x for x in v]
+            vals = [None if x is None else rule_literal(rf, x) if not isinstance(x, dict) else x for x in v]
             parts = [await self.operand(rf, x) if isinstance(x, dict) else
                      ("open" if x is None else (await self._names(rf, [x]))[0]) for x in vals]
             return ", ".join(parts)
@@ -1017,7 +1017,7 @@ class Words:
             return f'"{v}"'
         if rf.kind == "enum":
             return dict(rf.choices).get(v, str(v))
-        return (await self._names(rf, [_literal(rf, v)]))[0]
+        return (await self._names(rf, [rule_literal(rf, v)]))[0]
 
     async def row_value(self, name: str, rf: RuleField, row: Any) -> str:
         if name in self.unseen:
