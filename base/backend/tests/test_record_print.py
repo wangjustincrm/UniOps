@@ -647,14 +647,14 @@ async def test_a_print_needs_the_session_csrf_token_so_another_site_cannot_plant
 
 # ── the reveal of a type in its own registry (end of v1, item 5) ──────────────
 async def test_the_reveal_uses_the_type_s_own_registry_admits_a_reader_and_refuses_outside(app, http):
-    reveal = lambda login, case=NAME: http.get(f"{P}/cases/{app.ids[case]}/reveal", params={"field": "phone"},  # noqa: E731
+    reveal = lambda login, case=NAME: http.post(f"{P}/cases/{app.ids[case]}/reveal", params={"field": "phone"},  # noqa: E731
                                                headers=who(login))
     r = await reveal("rex")
     assert r.status_code == 200 and r.json() == {"field": "phone", "value": PHONE}            # admit (was 404)
     r = await reveal("ray")                                                                  # reads, no reveal key
     assert r.status_code == 403 and code(r) == "auth.forbidden" and PHONE not in r.text
     for field in ("phone", "city", "nothing"):                                               # may not read the type:
-        r = await http.get(f"{P}/cases/{app.ids[NAME]}/reveal", params={"field": field}, headers=who("nob"))
+        r = await http.post(f"{P}/cases/{app.ids[NAME]}/reveal", params={"field": field}, headers=who("nob"))
         assert r.status_code == 403 and code(r) == "auth.forbidden", field                    # the same answer, any field
         assert PHONE not in r.text and "allowed" not in r.json()["error"]["details"]
     r = await http.put(f"{P}/identity/roles/{await dr.role_id(app, 'revealer')}/data-rules/{T}/read",
@@ -662,6 +662,33 @@ async def test_the_reveal_uses_the_type_s_own_registry_admits_a_reader_and_refus
                              "reason": "test"}, headers=who("ava"))
     assert r.status_code == 200, r.text
     for field in ("phone", "city", "nothing"):                                               # outside his read rule:
-        r = await http.get(f"{P}/cases/{app.ids['Other case']}/reveal", params={"field": field}, headers=who("rex"))
+        r = await http.post(f"{P}/cases/{app.ids['Other case']}/reveal", params={"field": field}, headers=who("rex"))
         assert r.status_code == 404 and code(r) == "entity.not_found" and "613" not in r.text, field  # any field alike
     assert (await reveal("rex")).json()["value"] == PHONE                                    # admit: the one he sees
+
+
+async def test_a_reveal_is_a_post_with_the_session_csrf_token_so_no_link_or_other_site_writes_its_audit_row(
+        session_stack, fake):
+    """Review #10: a reveal writes an audit row (who looked at which field), so it is a POST: a GET (a link, a
+    prefetch, an <img>) is no route, and a POST from another site is refused before anything is read or written."""
+    from uniops_base.identity.sign_in import CSRF_COOKIE
+    from tests.test_sign_in import BASE, link, sign_in, unsafe
+    st = session_stack
+    await link(st.app, "rex")
+    target = f"{P}/cases/{st.app.ids[NAME]}/reveal?field=phone"
+
+    async def reveals() -> int:
+        async with st.app.session_factory() as s:
+            return await s.scalar(select(func.count()).select_from(AlAction).where(AlAction.method_name == "reveal"))
+    async with st.browser() as http:
+        await sign_in(st, http, "rex")
+        r = await http.get(target)                                                 # a link, a top-level navigation
+        assert r.status_code == 405 and PHONE not in r.text
+        for headers in ({}, {"Origin": BASE}, {"X-CSRF-Token": http.cookies.get(CSRF_COOKIE)},
+                        unsafe(http, Origin="https://evil.test"), unsafe(http, **{"X-CSRF-Token": "forged"})):
+            r = await http.post(target, headers=headers)                          # a form posted from another site
+            assert r.status_code == 403 and code(r) == "auth.csrf" and PHONE not in r.text, headers
+        assert await reveals() == 0                                                # nothing shown, nothing written
+        r = await http.post(target, headers=unsafe(http))                          # admit: the page's own fetch
+        assert r.status_code == 200 and r.json() == {"field": "phone", "value": PHONE}
+    assert await reveals() == 1

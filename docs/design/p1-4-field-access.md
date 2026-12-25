@@ -15,7 +15,7 @@ set, everything works as it does today.
   - `declare(Model, {path: kind}, reveal=permission)` marks a field as sensitive.
   - A sensitive field is masked in every JSON answer, in export (unless you hold the reveal key), in the record
     history, in the audit log and in the request log's parameters.
-  - The "eye" (`GET /{id}/reveal?field=`) shows the real value. It needs the reveal key, goes through the record's
+  - The "eye" (`POST /{id}/reveal?field=`, a POST since it writes the audit row) shows the real value. It needs the reveal key, goes through the record's
     read contract, and is logged without the value.
   - A write that sends a masked value back keeps the stored value; any other bullet-shaped value is refused.
 - **Gated fields** (`Repository.gated`: field → permission).

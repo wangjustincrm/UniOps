@@ -380,9 +380,9 @@ async def test_history_withholds_a_hidden_change_and_says_how_many(app, http):
 async def test_the_eye_is_not_offered_on_a_masked_field(app, http, monkeypatch):
     monkeypatch.setattr(RECORD_ACCESS, "types", C.__record_registry__)  # the reveal's row check finds the test type
     cid = await card_id(app)
-    r = await http.get(f"{P}/cards/{cid}/reveal", params={"field": "phone"}, headers=who("ray"))
+    r = await http.post(f"{P}/cards/{cid}/reveal", params={"field": "phone"}, headers=who("ray"))
     assert r.status_code == 403 and code(r) == "field_access.denied"                         # deny: masked level
-    r = await http.get(f"{P}/cards/{cid}/reveal", params={"field": "phone"}, headers=who("wes"))
+    r = await http.post(f"{P}/cards/{cid}/reveal", params={"field": "phone"}, headers=who("wes"))
     assert r.status_code == 200 and r.json()["value"] == PHONE, r.text                        # admit
     sens = (await http.get(f"{P}/cards/meta", headers=who("ray"))).json()["sensitive"]
     assert sens == [{"path": "phone", "kind": "phone", "revealable": False}]

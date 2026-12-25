@@ -96,7 +96,7 @@ def resource_router(
             in one query; a row this person may not see is left out."""
             return await service_cls(u).transitions(ids)
     if sensitive_of(service_cls.repo_cls.model):
-        @r.get("/{id}/reveal")
+        @r.post("/{id}/reveal")  # a POST: it writes an audit row, so no prefetch, cache or cross-site GET may run it
         @audited  # who revealed which field of which record: always kept (never the value)
         async def reveal(u: UoW, id: int, field: Annotated[str, Query(max_length=80)]) -> dict:
             return await service_cls(u).reveal(id, field)

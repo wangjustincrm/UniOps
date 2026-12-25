@@ -728,7 +728,7 @@ async def test_each_key_opens_its_own_part_only(app, http):
     calls = {RULES_READ: [("GET", RULES), ("GET", one), ("GET", f"{RULES}/options"), ("GET", f"{one}/audit")],
              RULES_MANAGE: [("GET", f"{RULES}/people?q=ray"), ("POST", f"{one}/test"),
                             ("GET", f"{one}/try?record={app.ids['Ottawa']}"), ("GET", f"{one}/records?q=o"),
-                            ("GET", f"{one}/reveal?field=external"), ("PUT", one), ("POST", f"{one}/deactivate")],
+                            ("POST", f"{one}/reveal?field=external"), ("PUT", one), ("POST", f"{one}/deactivate")],
              HISTORY_READ: [("GET", f"{P}/notifications")]}
     await give(app, "ray", RULES_READ)
     await give(app, "wes", HISTORY_READ)
@@ -756,12 +756,12 @@ async def test_an_external_address_is_masked_until_revealed_everywhere(app, http
                  (RULES, one, f"{one}/audit", f"{P}/notifications")]]
     assert "lab@out" not in str(seen) and "l•••@o•••.example" in str(seen[1]) and "l•••@o•••.example" in str(seen[4])
     assert "1 external address" in r["sentence"]
-    got = await http.get(f"{one}/reveal", params={"field": "external"}, headers=who("ava"))
+    got = await http.post(f"{one}/reveal", params={"field": "external"}, headers=who("ava"))
     assert got.json()["value"] == "s1: lab@out.example"
     # sent back as it was read, it stays; a mask that is not its own is refused
     kept = await put(http, one, {"steps": mail(app, external="l•••@o•••.example, new@out.example")})
     assert kept.status_code == 200, kept.text
-    assert (await http.get(f"{one}/reveal", params={"field": "external"}, headers=who("ava"))).json()["value"] \
+    assert (await http.post(f"{one}/reveal", params={"field": "external"}, headers=who("ava"))).json()["value"] \
         == "s1: lab@out.example, new@out.example"
     unknown = mail(app, external="z•••@z•••.example")
     said = [{"node": "s1", "problem": "number 1 of the external addresses is hidden: type it again"}]
@@ -781,7 +781,7 @@ async def test_the_request_log_never_holds_an_external_address(app, http, caplog
         assert (await http.post(RULES, json={"event": CLOSED.key, "name": "x", "steps": steps},
                                 headers=who("ava"))).status_code == 422
         assert (await put(http, one, {"steps": steps})).status_code == 422
-    await http.get(f"{one}/reveal", params={"field": "external"}, headers=who("ava"))
+    await http.post(f"{one}/reveal", params={"field": "external"}, headers=who("ava"))
     await close(app)
     async with app.session_factory() as s:
         logs = (await s.execute(sa.text("SELECT row_to_json(l)::text FROM nt_audit_logs l"))).scalars().all()
@@ -942,7 +942,7 @@ async def test_masked_addresses_come_back_to_their_own_step_and_are_never_guesse
     one = f"{RULES}/{r['id']}"
 
     async def value() -> str:
-        return (await http.get(f"{one}/reveal", params={"field": "external"}, headers=who("ava"))).json()["value"]
+        return (await http.post(f"{one}/reveal", params={"field": "external"}, headers=who("ava"))).json()["value"]
     assert await value() == "a: lab@out.example\nb: leo@out.example"
     got = await put(http, one, {"steps": r["steps"]})  # as it was read: each step keeps its own
     assert got.status_code == 200 and await value() == "a: lab@out.example\nb: leo@out.example"
@@ -978,7 +978,7 @@ async def test_an_address_under_a_branch_is_masked_in_every_place(app, http):
         assert "lab@" not in str(x) and "two@" not in str(x), x
     assert r2.json()["steps"]["otherwise"]["config"]["external"] == "l•••@o•••.example, t•••@o•••.example"
     assert str(audit).count("l•••@") >= 3  # admit: created, and changed from and to
-    got = await http.get(f"{one}/reveal", params={"field": "steps.**.external"}, headers=who("ava"))
+    got = await http.post(f"{one}/reveal", params={"field": "steps.**.external"}, headers=who("ava"))
     assert got.status_code in (404, 422), got.text
     async with app.session_factory() as s:
         [row] = (await s.execute(sa.text("SELECT steps::text FROM nt_rules"))).scalars()

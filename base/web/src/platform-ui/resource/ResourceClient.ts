@@ -98,7 +98,7 @@ export interface ResourceClient<TRead, TCreate, TUpdate> {
   action: (actionId: string, body: ActionRunBody) => Promise<ActionOut>
   /** A record's audit history, newest first (`GET <resource>/<id>/audit`, where the list offers it). */
   history: (id: number) => Promise<AuditEntry[]>
-  /** One sensitive path's real value (`GET <resource>/<id>/reveal?field=`, where /meta says it is revealable); the
+  /** One sensitive path's real value (`POST <resource>/<id>/reveal?field=`, where /meta says it is revealable); the
    *  server checks the reveal permission and the record's read, and logs who looked, never the value. */
   reveal: (id: number, field: string) => Promise<{ field: string; value: unknown }>
   /** A person's files on a record (`<resource>/<id>/files`, where /meta capabilities.attachments says so). */
@@ -167,7 +167,7 @@ export function createResourceClient<TRead, TCreate, TUpdate = TCreate>(
       return http.download(exportPath(spec, undefined, columns), name ?? fallback, name !== undefined)
     },
     history: (id) => http.get<AuditEntry[]>(`${base}/${id}/audit`),
-    reveal: (id, field) => http.get<{ field: string; value: unknown }>(`${base}/${id}/reveal?${new URLSearchParams({ field })}`),
+    reveal: (id, field) => http.post<{ field: string; value: unknown }>(`${base}/${id}/reveal?${new URLSearchParams({ field })}`),
     action: (actionId, body) => http.post<ActionOut>(`${base}/actions/${actionId}`, body),
     files: createRecordFilesClient(http, base),
     print: async (id) => {
