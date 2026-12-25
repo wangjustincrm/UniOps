@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { pageHeaders } from '@uniops/base-ui/serving'
 
 // The base UI and the shell are served as live source (not pre-bundled), as Sales serves the shell.
 // /api and /auth go to the demo backend (DEMO_API_URL), so the page, the API and the sign-in's cookies share one
@@ -19,6 +20,8 @@ export default defineConfig({
     allowedHosts: true,
     port: Number(process.env.DEMO_WEB_PORT ?? 5199),
     strictPort: true,
+    // the page's policy (review #4: only the page frames itself); dev: the refresh preamble and hot reload's socket
+    headers: pageHeaders({ dev: true }),
     https: tls ? { cert: readFileSync(`${tls}/server.crt`), key: readFileSync(`${tls}/server.key`) } : undefined,
     // xfwd: the browser's address in X-Forwarded-For (the api trusts it from this stack's network only: dev.sh)
     proxy: {
@@ -28,4 +31,5 @@ export default defineConfig({
       '/idp': { target: api, changeOrigin: true, xfwd: true },
     },
   },
+  preview: { headers: pageHeaders() },
 })
