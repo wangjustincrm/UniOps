@@ -11,17 +11,6 @@ from uniops_base.identity import sign_in
 BASE = Path(__file__).resolve().parents[1] / "uniops_base"
 
 KNOWN = {
-    # D6: small private reaches
-    ("field_access", "data_filter", "_sync"),
-    ("human_errors", "repository", "_humanise"),
-    ("services", "repository", "_humanise"),
-    ("table_settings", "repository", "_humanise"),
-    ("identity.data_rules", "data_rules", "_literal"),
-    ("identity.data_rules", "data_rules", "_operand"),
-    ("identity.data_rules", "identity.field_access", "_mine"),
-    ("identity.role_access", "identity.field_access", "_mine"),
-    ("identity.role_access", "identity.data_rules", "_block_out"),
-    ("identity.provider.admin", "identity.sign_in_admin", "_reason"),
     # D7: upgrade.py edits the key sources' SQL as text
     ("identity.upgrade", "identity.access", "_KEY_SOURCES"),
 }

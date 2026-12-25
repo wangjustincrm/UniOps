@@ -216,7 +216,7 @@ def context_for(actor: Actor) -> ScopeContext:
 
 
 def set_context(session: AsyncSession | Session, ctx: ScopeContext) -> None:
-    _sync(session).info[CONTEXT] = ctx
+    sync_of(session).info[CONTEXT] = ctx
 
 
 def grant_system(session: AsyncSession | Session, why: str) -> None:
@@ -452,7 +452,7 @@ INACTIVE_HIDDEN = Filter("inactive_hidden", lambda c: issubclass(c, Deactivatabl
 FILTERS: dict[str, Filter] = {f.name: f for f in (SCOPED, SOFT_DELETED, INACTIVE_HIDDEN)}
 
 
-def _sync(session: AsyncSession | Session) -> Session:
+def sync_of(session: AsyncSession | Session) -> Session:
     return session.sync_session if isinstance(session, AsyncSession) else session
 
 
@@ -608,7 +608,7 @@ def _derived(s: Session, cls: type) -> bool:
 
 def admitted(session: AsyncSession | Session, row: Any) -> bool:
     """The Python side: whether every active filter admits this loaded row for the session's context."""
-    s = _sync(session)
+    s = sync_of(session)
     cls = type(row)
     ctx = s.info.get(CONTEXT)
     for f in _active(s):
@@ -629,7 +629,7 @@ def admitted(session: AsyncSession | Session, row: Any) -> bool:
 def spec_for(session: AsyncSession | Session, cls: type, action: str = "read") -> Specification | None:
     """The scoped filter's Specification for this session, class and action (None: unrestricted) — RecordAccess
     asks it."""
-    s = _sync(session)
+    s = sync_of(session)
     if not SCOPED.on or s.info.get(_INTEGRITY) or (s.info.get(_OFF) or {}).get(SCOPED.name):
         return None
     ctx = s.info.get(CONTEXT)
@@ -643,7 +643,7 @@ def spec_for(session: AsyncSession | Session, cls: type, action: str = "read") -
 
 def action_words(session: AsyncSession | Session, cls: type, action: str) -> list[str]:
     """The names of the person's blocks that narrow `action` on `cls` (a refusal's words; empty: none known)."""
-    s = _sync(session)
+    s = sync_of(session)
     ask = getattr(_policy, "action_words", None)
     rt = record_type_of(cls)
     ctx = s.info.get(CONTEXT)
@@ -654,7 +654,7 @@ def action_words(session: AsyncSession | Session, cls: type, action: str) -> lis
 
 def action_blocks(session: AsyncSession | Session, cls: type, action: str) -> list[dict[str, Any]]:
     """The person's blocks that narrow `action` on `cls`, as {mode, label, condition} (empty: none known)."""
-    s = _sync(session)
+    s = sync_of(session)
     ask = getattr(_policy, "action_blocks", None)
     rt = record_type_of(cls)
     ctx = s.info.get(CONTEXT)
@@ -700,7 +700,7 @@ def row_reason(rt: Any, action: str, blocks: list[dict[str, Any]]) -> str:
 def export_cap(session: AsyncSession | Session, cls: type) -> int | None:
     """The most rows one export of `cls` may hold for this session's person (P1.2 §3.4; None: no cap): the policy's
     `export_cap`, for a type it restricts, where the scoped filter is on."""
-    s = _sync(session)
+    s = sync_of(session)
     ask = getattr(_policy, "export_cap", None)
     rt = record_type_of(cls)
     if ask is None or rt is None or not SCOPED.on or s.info.get(_INTEGRITY) \
@@ -717,7 +717,7 @@ def acting(session: AsyncSession | Session, action: str):
     """The SELECTs of the block serve `action` (an export reads the rows its export cell admits, §3.3)."""
     if action not in ACTIONS:
         raise ValueError(action)
-    s = _sync(session)
+    s = sync_of(session)
     before = s.info.get(_ACTION)
     s.info[_ACTION] = action
     try:
@@ -813,7 +813,7 @@ def _admits_by_parent(session: Session, ctx: ScopeContext, rt: RecordType, row: 
 async def parent_admits(session: AsyncSession, row: Any, action: str = "write") -> bool:
     """A child row: whether the person's `action` cell admits its parent, as the flush will judge it (True for a type
     without a parent and wherever the flush check is off) — so a question can say so before the step is taken."""
-    if getattr(_policy, "action_spec", None) is None or SCOPED not in _active(_sync(session)):
+    if getattr(_policy, "action_spec", None) is None or SCOPED not in _active(sync_of(session)):
         return True
     ctx = session.info.get(CONTEXT)
     rt = record_type_of(type(row))
@@ -900,7 +900,7 @@ async def disabled(session: AsyncSession | Session, name: str, *, reason: str):
         raise ValueError("disabling a data filter needs a reason")
     if not _disabled_listeners:
         raise RuntimeError("no listener records a data filter's bypass (the security log): refused")
-    s = _sync(session)
+    s = sync_of(session)
     ctx = s.info.get(CONTEXT)
     for listener in list(_disabled_listeners):
         await listener(ctx.actor if ctx else None, name, reason)
@@ -920,7 +920,7 @@ def integrity(session: AsyncSession | Session, reason: str):
     they may see. `reason` says why, in the code."""
     if not reason or not reason.strip():
         raise ValueError("integrity needs a reason")
-    s = _sync(session)
+    s = sync_of(session)
     s.info[_INTEGRITY] = s.info.get(_INTEGRITY, 0) + 1
     try:
         yield

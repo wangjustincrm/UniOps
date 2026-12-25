@@ -47,7 +47,7 @@ if TYPE_CHECKING:
     from uniops_base.app import BaseApp
 
 
-def _reason(text: str) -> str:
+def clean_reason(text: str) -> str:
     if not text.strip():
         raise BusinessError("sign_in.reason_required", "say why", status_code=422)
     return text.strip()
@@ -105,7 +105,7 @@ class SignInAdminService(Service):
     @requires(USERS_SIGN_IN)
     async def link(self, user_id: int, data: LinkAccount) -> SignInAccounts:
         user = await self._user(user_id, lock=True)
-        reason = _reason(data.reason)
+        reason = clean_reason(data.reason)
         target = await self._may_act_on(user)
         if not user.active:
             raise BusinessError("user.inactive", "this person is deactivated", status_code=409)
@@ -133,7 +133,7 @@ class SignInAdminService(Service):
     @requires(USERS_SIGN_IN)
     async def unlink(self, user_id: int, account_id: int, data: UnlinkAccount) -> SignInAccounts:
         user = await self._user(user_id, lock=True)
-        reason = _reason(data.reason)
+        reason = clean_reason(data.reason)
         if data.sign_out:
             await authorize(self.uow, USERS_SESSIONS)  # signing out is the sessions key's: asked before anything changes
         await self._may_act_on(user)
@@ -179,7 +179,7 @@ class SignInAdminService(Service):
     @requires(USERS_SESSIONS)
     async def sign_out_everywhere(self, user_id: int, data: WithReason) -> SignInSessions:
         user = await self._user(user_id, lock=True)
-        reason = _reason(data.reason)
+        reason = clean_reason(data.reason)
         await self._may_act_on(user)
         await self._sign_out(user, reason)
         return await self._sessions(user)

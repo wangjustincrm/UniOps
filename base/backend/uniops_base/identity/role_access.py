@@ -37,7 +37,7 @@ from uniops_base.data_rules import moves_of, rule_types
 from uniops_base.entities import Audited
 from uniops_base.errors import BusinessError, NotFound
 from uniops_base.identity.access import counts_from, key_sources
-from uniops_base.identity.data_rules import DataRuleService, _block_out, limits_of
+from uniops_base.identity.data_rules import DataRuleService, block_out, limits_of
 from uniops_base.identity.field_access import owner_fields, person_fields, set_level
 from uniops_base.field_access import access_fields_of, access_types, masked_allowed
 from uniops_base.identity.models import (DataRule, OrgUnit, OrgUnitMember, OrgUnitRole, Revocable, Role, RolePermission,
@@ -251,17 +251,17 @@ class RoleAccessService(Service):
         async def scope_of(e: Entity) -> Any:
             if e.key not in types or not show:
                 return None
-            blocks = [_block_out(b) for b in rows if b.record_type == e.key and b.action == "read"]
+            blocks = [block_out(b) for b in rows if b.record_type == e.key and b.action == "read"]
             actions = {}
             for verb, action in ACTION_OF.items():
                 if e.keys[verb] is None:
                     continue
-                mine = [_block_out(b) for b in rows if b.record_type == e.key and b.action == action]
+                mine = [block_out(b) for b in rows if b.record_type == e.key and b.action == action]
                 actions[action] = {"mode": _scope_mode(mine, action), "blocks": mine,
                                    "yours": self._yours(e.key, action)}
             moves = self._moves(types[e.key])
             for m in moves:
-                mine = [_block_out(b) for b in rows if b.record_type == e.key and b.action == m["action"]]
+                mine = [block_out(b) for b in rows if b.record_type == e.key and b.action == m["action"]]
                 actions[m["action"]] = {"mode": _scope_mode(mine, m["action"]), "blocks": mine,
                                         "yours": self._yours(e.key, m["action"])}
             return {"mode": _scope_mode(blocks), "blocks": blocks, "lock": lock, "yours": self._yours(e.key),
@@ -279,8 +279,8 @@ class RoleAccessService(Service):
         if not show:
             return None
         mine = await owner_fields(self.s, kind, owner_id)
-        from uniops_base.identity.field_access import _mine, my_level
-        checked, plans = _mine(self.s)
+        from uniops_base.identity.field_access import my_field_plans, my_level
+        checked, plans = my_field_plans(self.s)
 
         def fields_of(e: Entity) -> list[dict[str, Any]]:
             rt = access_types()[e.key]
@@ -402,7 +402,7 @@ class RoleAccessService(Service):
                     or (s.kind == "org_unit" and b.org_unit_ref == s.org_unit_id))]
                 out.append({"kind": s.kind, "role_label": s.role_label, "org_unit_name": s.org_unit_name,
                             "role_zone": s.role_zone, "counts_here": counts_from(s, here),
-                            "blocks": [_block_out(b) for b in mine]})
+                            "blocks": [block_out(b) for b in mine]})
             return out
 
         async def scope_of(e: Entity) -> Any:

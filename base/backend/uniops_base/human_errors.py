@@ -48,14 +48,14 @@ def human_errors(exc: ValidationError, schemas: Sequence[type[BaseModel]],
                  labels: Mapping[str, str]) -> list[tuple[str | None, str]]:
     """Each error of `exc` as (field, sentence): the field's label from `labels` (else its name in words), its
     example and what it is from the first of `schemas` that declares it."""
-    from uniops_base.repository import _humanise
+    from uniops_base.repository import humanise
     out: list[tuple[str | None, str]] = []
     for err in exc.errors():
         name = str(err["loc"][0]) if err.get("loc") else None
         info = next((s.model_fields[name] for s in schemas if name in s.model_fields), None) if name else None
         extra = info.json_schema_extra if info is not None and isinstance(info.json_schema_extra, dict) else {}
         example = info.examples[0] if info is not None and info.examples else None
-        label = (labels.get(name) or _humanise(name)) if name else "The row"
+        label = (labels.get(name) or humanise(name)) if name else "The row"
         what = extra.get("what")
         out.append((name, said(err, label, example, what if isinstance(what, str) else None)))
     return out
@@ -64,7 +64,7 @@ def human_errors(exc: ValidationError, schemas: Sequence[type[BaseModel]],
 def said_of_body_field(err: Mapping[str, Any], schema: type[BaseModel] | None) -> str | None:
     """A request body's field error in people's words (a form's server-side 422; H2 for forms): "Price is not a
     number". None for anything else (a query or path parameter, the body as a whole): that keeps pydantic's text."""
-    from uniops_base.repository import _humanise
+    from uniops_base.repository import humanise
     loc = [str(p) for p in err.get("loc") or ()]
     if len(loc) < 2 or loc[0] != "body":
         return None
@@ -72,4 +72,4 @@ def said_of_body_field(err: Mapping[str, Any], schema: type[BaseModel] | None) -
     extra = info.json_schema_extra if info is not None and isinstance(info.json_schema_extra, dict) else {}
     example = info.examples[0] if info is not None and info.examples else None
     what = extra.get("what")
-    return said(err, _humanise(loc[-1]), example, what if isinstance(what, str) else None)
+    return said(err, humanise(loc[-1]), example, what if isinstance(what, str) else None)

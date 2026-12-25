@@ -471,7 +471,7 @@ class Problems(list):
         self.append({"path": path, "problem": problem})
 
 
-def _literal(rf: RuleField, v: Any) -> Any:
+def rule_literal(rf: RuleField, v: Any) -> Any:
     """The JSON literal as the field's Python value; ValueError when it is not one."""
     if v is None or isinstance(v, (dict, list)):
         raise ValueError("a value is required")
@@ -584,7 +584,7 @@ def validate(condition: Any, fields: Mapping[str, RuleField]) -> Problems:
                     p.add(path, f"{op}: a list of 1 to {MAX_LIST} values, or a variable")
                 else:
                     for x in v:
-                        _literal(rf, x)
+                        rule_literal(rf, x)
             elif op == "between":
                 if not isinstance(v, list) or len(v) != 2 or (v[0] is None and v[1] is None):
                     p.add(path, "between: [from, to], either side open (null)")
@@ -593,12 +593,12 @@ def validate(condition: Any, fields: Mapping[str, RuleField]) -> Problems:
                         if isinstance(x, dict):
                             _var_ok(rf, "gte", x, p, path)
                         elif x is not None:
-                            _literal(rf, x)
+                            rule_literal(rf, x)
             elif op in ("contains", "starts_with"):
                 if not isinstance(v, str) or not v.strip() or len(v) > 255:
                     p.add(path, f"{op}: text of 1 to 255 characters")
             else:
-                _literal(rf, v)
+                rule_literal(rf, v)
         except (ValueError, TypeError) as e:
             p.add(path, f"{rf.label}: {e}")
 
@@ -752,7 +752,7 @@ def _day(b: Bindings, operand: dict, rf: RuleField) -> Any:
     return b.zone_of_day(day) if b.zone_of_day else datetime.combine(day, time(0)).astimezone()
 
 
-def _operand(rf: RuleField, op: str, v: Any, b: Bindings) -> list[Any] | Any:
+def rule_operand(rf: RuleField, op: str, v: Any, b: Bindings) -> list[Any] | Any:
     """A literal or a variable as the field's value(s): a list for in / under / a many variable."""
     if isinstance(v, dict):
         name = v.get("var")
@@ -772,8 +772,8 @@ def _operand(rf: RuleField, op: str, v: Any, b: Bindings) -> list[Any] | Any:
             return _day(b, v, rf)
         raise Broken(f"variable {name!r}")
     if isinstance(v, list):
-        return [_literal(rf, x) for x in v]
-    return _literal(rf, v)
+        return [rule_literal(rf, x) for x in v]
+    return rule_literal(rf, v)
 
 
 def _atom(model: type, name: str, rf: RuleField, op: str, v: Any, b: Bindings, negated: bool) -> Cond:
@@ -799,7 +799,7 @@ def _atom(model: type, name: str, rf: RuleField, op: str, v: Any, b: Bindings, n
             return made(lambda c: or_(c.is_(None), c == ""), lambda x: x is None or x == "")
         return made(lambda c: c.is_(None), lambda x: x is None)
     if op == "between":
-        lo, hi = (None if x is None else _operand(rf, "gte", x, b) for x in v)
+        lo, hi = (None if x is None else rule_operand(rf, "gte", x, b) for x in v)
         parts = []
         if lo is not None:
             parts.append(made(lambda c, lo=lo: c >= lo, lambda x, lo=lo: x is not None and x >= lo))
@@ -812,7 +812,7 @@ def _atom(model: type, name: str, rf: RuleField, op: str, v: Any, b: Bindings, n
             return made(lambda c: c.icontains(s, autoescape=True), lambda x: x is not None and s.lower() in x.lower())
         return made(lambda c: c.istartswith(s, autoescape=True),
                     lambda x: x is not None and x.lower().startswith(s.lower()))
-    val = _operand(rf, op, v, b)
+    val = rule_operand(rf, op, v, b)
     if op == "under":
         ids = b.below(rf.tree, val)
         if not ids:

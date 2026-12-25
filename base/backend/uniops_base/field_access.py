@@ -134,11 +134,11 @@ def effective(read_levels: Iterable[str], write_levels: Iterable[str]) -> str | 
 
 def plan_of(session: Any, model: Any) -> Mapping[str, str]:
     """The acting person's plan for `model`'s record type: {field: level} for the fields below editable (§3)."""
-    from uniops_base.data_filter import CONTEXT, POLICY, _sync
+    from uniops_base.data_filter import CONTEXT, POLICY, sync_of
     rt = model if isinstance(model, RecordType) else record_type_of(model)
     if rt is None or "fields" not in rt.capabilities:
         return {}
-    ctx = _sync(session).info.get(CONTEXT)
+    ctx = sync_of(session).info.get(CONTEXT)
     if ctx is None or ctx.grant is not POLICY:
         return {}  # the system actor; a person where no policy restricts (no identity): as rows, unrestricted
     plans = ctx.data.get(STATE)
@@ -150,11 +150,11 @@ def plan_of(session: Any, model: Any) -> Mapping[str, str]:
 def reasons_of(session: Any, model: Any) -> Mapping[str, str]:
     """Why each field of the acting person's plan is below editable, in words naming its sources (identity's; slice 2:
     the form's reason). Empty where nothing says (the system, no identity)."""
-    from uniops_base.data_filter import CONTEXT, _sync
+    from uniops_base.data_filter import CONTEXT, sync_of
     rt = model if isinstance(model, RecordType) else record_type_of(model)
     if rt is None or "fields" not in rt.capabilities:
         return {}
-    ctx = _sync(session).info.get(CONTEXT)
+    ctx = sync_of(session).info.get(CONTEXT)
     if ctx is None:
         return {}
     return (ctx.data.get(REASONS) or {}).get(rt.key, {})
