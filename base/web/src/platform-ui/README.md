@@ -161,6 +161,27 @@ group both ways (a planted violation is reported, the library's way is clean).
 **Plan:** the demo is the first user. Every other module opts in later, one at a time, starting as warnings. The first
 module keeps its own `eslint.config.js` until it moves onto base-ui.
 
+## Serving the page (`@uniops/base-ui/serving`)
+
+`pageHeaders()` / `contentSecurityPolicy({ frameAncestors, connect, dev })`: the page's Content-Security-Policy
+(review #4). Only the page's own origin may frame it, plus the origins named in `frameAncestors`. Scripts may come
+from its own origin only. `dev: true` is for the dev server only: it allows the React refresh inline script and hot
+reload's websocket. Options take origins only.
+
+```ts
+// vite.config.ts
+import { pageHeaders } from '@uniops/base-ui/serving'
+server: { headers: pageHeaders({ dev: true }) }, preview: { headers: pageHeaders() },
+```
+
+A server that cannot import it, such as nginx, writes the same string on every location that serves the page. The
+app's own test keeps the two equal, as `demo/web/src/serving.test.ts` does.
+
+**An app that uses this policy must import a `z.config({ jitless: true })` module first in its entry**, as
+`demo/web/src/zodJitless.ts` is imported first in `demo/web/src/main.tsx`. The policy allows no eval. Without that
+module, zod calls `new Function()` once to check whether it may compile its schemas, and the browser reports a CSP
+violation on every page. The checks give the same results without it.
+
 ## Third-party dependencies
 
 Declared in `sales/package.json` only: `@radix-ui/react-dialog`, `@radix-ui/react-popover`, `@radix-ui/react-tabs`, `@radix-ui/react-toast`, `@tanstack/react-table`, `@tanstack/react-query`, `react-hook-form`, `zod` (with a small resolver of its own in `patterns/zodResolver.ts` — `@hookform/resolvers` breaks `npm ci`), `lucide-react`, `clsx`, `tailwind-merge`, and `@uniops/shell`.
