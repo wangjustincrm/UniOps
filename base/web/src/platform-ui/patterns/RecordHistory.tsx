@@ -42,7 +42,7 @@ const OPERATION_WORDS: Record<string, string | null> = {
 }
 export function reasonWords(reason: string | null | undefined): string | null {
   if (!reason) return null
-  return reason in OPERATION_WORDS ? OPERATION_WORDS[reason] : reason
+  return Object.hasOwn(OPERATION_WORDS, reason) ? OPERATION_WORDS[reason] : reason  // own keys only: not "constructor"
 }
 
 function Changes({ e, id, values }: { e: AuditEntry; id: number; values?: HistoryValues }) {

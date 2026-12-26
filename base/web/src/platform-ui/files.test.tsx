@@ -10,6 +10,7 @@ import type { ListMeta } from './resource/listMeta'
 import type { HttpClient } from './resource/ResourceClient'
 import type { ViewsClient } from './resource/viewsApi'
 import { openTab } from './testing'
+import { linksRepeatWhy } from './files/FilesPage'
 
 // The file register's pages (docs/design/file-register.md §5): a file's records named only for whom may open them,
 // the original only with files.content.read (a download, never shown), Read again / Ignore only on a stuck received
@@ -53,7 +54,8 @@ describe('file register', () => {
     show(<><FileLinks file={FILE} /><FileLinks file={STUCK} /></>, [])
     expect(screen.getByRole('link', { name: 'Ann Lee' })).toHaveAttribute('href', '/contacts/1')  // admit
     expect(screen.queryByRole('link', { name: '#2' })).toBeNull()                                // deny: named only
-    expect(screen.getByText('#2')).toHaveAttribute('title', 'Contact: you may not open it')
+    // UX 13: said in the text (touch and keyboard never see the title), with the record's type
+    expect(screen.getByTitle('Contact: you may not open it')).toHaveTextContent(/^Contact #2 \(no access\)$/)
     expect(screen.getByText('Not read: row 2 has no number')).toBeTruthy()
   })
 
@@ -137,5 +139,31 @@ describe('file register', () => {
     const row = within(table).getByText('The server refused the login').closest('tr') as HTMLElement
     expect(within(row).getByText('Failed')).toBeTruthy()
     expect(within(row).getByText('Scheduled')).toBeTruthy()
+  })
+})
+
+describe('Files list, UX pass 12-24 (items 11-13)', () => {
+  const DUP: Omit<FileRecord, 'version'> = { ...FILE, id: 7, remote_name: 'notes-1-again.csv', status: 'DUPLICATE', has_content: false,
+    error: 'the same bytes as file 5', links: [], links_total: 0, no_link_reason: 'the same bytes as file 5' }
+
+  it('12: Belongs to repeats nothing Why says; a file with links, or a reason Why does not hold, still shows', () => {
+    expect(linksRepeatWhy(DUP)).toBe(true)
+    expect(linksRepeatWhy(STUCK)).toBe(true)                                   // "Not read: <the error>"
+    expect(linksRepeatWhy(FILE)).toBe(false)                                   // deny: it has links
+    expect(linksRepeatWhy({ ...DUP, error: null, no_link_reason: 'A duplicate of a file already received' })).toBe(false)  // Why is empty
+  })
+
+  it('11 + 12: the direction is a column of its own, and a duplicate says "—" under Belongs to', async () => {
+    const { http } = fakeHttp([FILE, DUP])
+    show(<FilesPage client={createFilesClient(http)} />, ['files.read'])
+    await screen.findByText('notes-1-again.csv')
+    expect(screen.getByRole('columnheader', { name: /Direction/ })).toBeInTheDocument()
+    const name = screen.getByText('notes-1.csv').closest('td')!
+    expect(name.textContent).toBe('notes-1.csv')                                // no "Received" before the name
+    const dup = screen.getByText('notes-1-again.csv').closest('tr')!
+    const cells = [...dup.querySelectorAll('td')].map((c) => c.textContent)
+    expect(cells).toContain('—')
+    expect(cells.filter((c) => c?.includes('the same bytes as file 5'))).toHaveLength(1)   // once: under Why only
+    expect(within(dup).getByText('Received')).toBeInTheDocument()               // the direction is still said, in its column
   })
 })

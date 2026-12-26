@@ -66,7 +66,10 @@ export function FileLinks({ file, max = 50 }: { file: Pick<FileRecord, 'links' |
     <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
       {shown.map((l) => (
         <Text key={`${l.type}:${l.key}`} size="sm">
-          {l.open ? <RefLink record={{ type: l.type, key: l.key }} readable>{l.title}</RefLink> : <span title={`${l.type_label}: you may not open it`}>{l.title}</span>}
+          {l.open ? <RefLink record={{ type: l.type, key: l.key }} readable>{l.title}</RefLink> : (
+            // said in the text, not only on hover (touch and keyboard never see a title): "Contact #3 (no access)"
+            <span title={`${l.type_label}: you may not open it`}>{l.type_label} {l.title} <Text tone="muted">(no access)</Text></span>
+          )}
         </Text>
       ))}
       {more > 0 && <Text tone="muted" size="sm">and {more} more</Text>}
@@ -88,15 +91,17 @@ export const filesHealthLinks = (page = '/files', resource = 'files'): HealthChe
 const f = columnsOf<FileRecord>()
 const RECEIVED = mark('Received', { field: 'direction', op: 'eq', value: 'IN' })
 const SENT = mark('Sent', { field: 'direction', op: 'eq', value: 'OUT' })
+/** Belongs to says nothing a row's Why already says: a skipped or duplicate file (nothing stored) shows "—" there. */
+export const linksRepeatWhy = (r: Pick<FileRecord, 'links' | 'error' | 'no_link_reason'>) =>
+  !r.links.length && !!r.error && !!r.no_link_reason?.includes(r.error)
 const fileColumns: ColumnDef<FileRecord, unknown>[] = [
-  { accessorKey: 'remote_name', header: 'File', meta: { marks: [RECEIVED, SENT] }, cell: ({ row: { original: r } }) => (
-    <span className="inline-flex flex-wrap items-center gap-1">
-      <Mark of={r.direction === 'IN' ? RECEIVED : SENT}>{r.direction === 'IN' ? 'Received' : 'Sent'}</Mark>
-      <Text wrap="words">{r.remote_name ?? `File #${r.id}`}</Text>
-    </span>) },
+  { accessorKey: 'remote_name', header: 'File', cell: ({ row: { original: r } }) => <Text wrap="words">{r.remote_name ?? `File #${r.id}`}</Text> },
+  // its own column (the column chooser can hide it), not a badge before every name
+  { accessorKey: 'direction', header: 'Direction', meta: { marks: [RECEIVED, SENT] }, cell: ({ row: { original: r } }) => (
+    <Mark of={r.direction === 'IN' ? RECEIVED : SENT}>{r.direction === 'IN' ? 'Received' : 'Sent'}</Mark>) },
   { accessorKey: 'kind', header: 'Kind', cell: ({ row }) => (row.original.kind === 'UNKNOWN' ? '—' : row.original.kind) },
   { accessorKey: 'status', header: 'Status', meta: { card: 'badge' }, cell: ({ row }) => <StatusBadge status={row.original.status} map={FILE_STATUS} /> },
-  { id: 'links', header: 'Belongs to', enableSorting: false, cell: ({ row }) => <FileLinks file={row.original} max={3} /> },
+  { id: 'links', header: 'Belongs to', enableSorting: false, cell: ({ row }) => (linksRepeatWhy(row.original) ? '—' : <FileLinks file={row.original} max={3} />) },
   { accessorKey: 'size', header: 'Size', cell: ({ row }) => bytes(row.original.size) },
   f.datetime('created_at', 'Received or made'),
   { accessorKey: 'error', header: 'Why', enableSorting: false, cell: ({ row }) => <Text wrap="clamp2">{row.original.error ?? '—'}</Text> },

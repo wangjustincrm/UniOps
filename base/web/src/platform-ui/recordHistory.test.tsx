@@ -86,4 +86,11 @@ describe('History, UX pass 12-24 (items 6 and 7)', () => {
     expect(await item(4)).not.toMatch(/ · create/)                 // deny: was "· create" above "Created"
     expect(await item(4)).toMatch(/Created$/)
   })
+
+  it('7: a reason that names a property of every object ("constructor") is a reason like any other', async () => {
+    many([{ id: 2, action: 'update', before: { name: 'A' }, after: { name: 'B' }, reason: 'constructor' },
+      { id: 1, action: 'update', before: { name: 'B' }, after: { name: 'C' }, reason: 'toString' }])
+    expect(await item(0)).toContain(' · constructor')
+    expect(await item(1)).toContain(' · toString')
+  })
 })
