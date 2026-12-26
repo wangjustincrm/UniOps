@@ -501,6 +501,7 @@ export const IDENTITY_ERRORS: Record<string, string> = {
   'impersonation.ended': 'The Login-as session has ended: you are yourself again.',
   'user.inactive': 'This person is deactivated.',
   'user.login_taken': 'A user with this login already exists.',
+  'user.email_taken': 'Another user already has this e-mail address.',
   'user.deactivate_self': 'You cannot deactivate yourself.',
   'user.deactivate_escalation': 'This person holds identity permissions you do not hold, so you cannot deactivate them: {keys}.',
   'user.reactivate_escalation': 'This person would hold identity permissions you do not hold, so you cannot reactivate them: {keys}.',

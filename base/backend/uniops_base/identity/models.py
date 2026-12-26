@@ -2,8 +2,8 @@
 
 - `User`: a person who signs in. `user_id` (uuid) is who the person is everywhere else (`Actor.user_id`, `created_by`);
   `id` is the row's. `login` names the person to the identity provider's adapter (the demo's picker today, OIDC's
-  issuer + subject in P1.3) and is never changed. Deactivated (`active = false`): refused on the next request, and
-  holds nothing.
+  issuer + subject in P1.3) and is never changed. `email` is one person's, whatever its case (none or blank: no
+  one's). Deactivated (`active = false`): refused on the next request, and holds nothing.
 - `Role`: a named set of permission keys. Its `key` is never changed; its label is. Retired (`active = false`): grants
   nothing, and a retired role is never brought back (create a new one) — so what a role granted on a day stays true.
 - `UserRole` / `RolePermission` / `UserPermission`: who holds a role, which keys a role grants, which keys a person
@@ -36,7 +36,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint,
-                        text)
+                        func, text)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -65,6 +65,9 @@ class User(Record, Audited, Versioned, Deactivatable, IdentityBase, record_type=
     login: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
     display_name: Mapped[str] = mapped_column(String(255), nullable=False)
     email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # #12: one person per address, whatever its case; no address (NULL or blank) is no one's (base03_user_email)
+    __table_args__ = (Index("uq_identity_users_email", func.lower(email), unique=True,
+                            postgresql_where=text("email IS NOT NULL AND email <> ''")),)
 
 
 class Role(Record, Audited, Versioned, Deactivatable, IdentityBase, record_type="identity.role", label="Role",

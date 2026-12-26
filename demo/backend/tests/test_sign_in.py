@@ -420,7 +420,8 @@ async def test_the_dev_outbox_shows_only_codes_and_password_links_under_a_banner
 # the base chain's changes since its first revision, taken back (create_all makes today's tables)
 BEFORE_BASE02 = ("ALTER TABLE identity_data_rules DROP CONSTRAINT ck_identity_data_rules_action, "
                  "ALTER COLUMN action TYPE varchar(10), ADD CONSTRAINT ck_identity_data_rules_action "
-                 "CHECK (action IN ('read', 'write', 'delete', 'export'))")
+                 "CHECK (action IN ('read', 'write', 'delete', 'export')); "
+                 "DROP INDEX uq_identity_users_email")  # and base03_user_email's
 # the same for the demo chain (demo02_contact_status, demo03_tasks, demo04_connections, demo05_files,
 # demo06_record_files)
 BEFORE_DEMO02 = ("ALTER TABLE contacts DROP COLUMN status; DROP TABLE demo_tasks; "

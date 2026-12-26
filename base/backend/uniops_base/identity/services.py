@@ -112,7 +112,8 @@ class UserService(CrudService[User, UserRead, UserCreate, UserUpdate]):
     read_permission = USERS_READ
     write_permission = USERS_MANAGE
     resource = Resource(path="/identity/users", tags=("identity",), history=True)
-    unique_constraints = {"identity_users_login_key": ("user.login_taken", "login")}
+    unique_constraints = {"identity_users_login_key": ("user.login_taken", "login"),
+                          "uq_identity_users_email": ("user.email_taken", "email")}  # #12: any case
 
     _leaving: User | None = None
 

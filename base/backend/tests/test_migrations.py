@@ -67,7 +67,8 @@ def tables(url: str) -> set[str]:
 BEFORE_BASE02 = ("ALTER TABLE identity_data_rules DROP CONSTRAINT ck_identity_data_rules_action",
                  "ALTER TABLE identity_data_rules ALTER COLUMN action TYPE varchar(10)",
                  "ALTER TABLE identity_data_rules ADD CONSTRAINT ck_identity_data_rules_action "
-                 "CHECK (action IN ('read', 'write', 'delete', 'export'))")
+                 "CHECK (action IN ('read', 'write', 'delete', 'export'))",
+                 "DROP INDEX uq_identity_users_email")  # and base03's
 
 
 def create_all(url: str, *, today: bool = False) -> None:
@@ -356,7 +357,7 @@ def test_base01_to_base02_keeps_every_row_and_admits_a_transition_s_rule():
         before = run(url, rows)
         assert len(before) == 4
         assert [(o.action, o.before, o.after) for o in runner.migrate(url, [BASE])] == [
-            ("upgraded", "base01_identity", "base02_transition_rules")]
+            ("upgraded", "base01_identity", "base03_user_email")]
         assert run(url, rows) == before  # admit: every row, every column
         add_rule(url, "move:contact.archive", mode="none")
         for other in ("approve", "move", "xmove:a.b"):  # deny: nothing else
@@ -371,10 +372,39 @@ def test_base02_goes_down_only_without_a_transition_s_rule():
         add_rule(url, "move:contact.archive", mode="none", revoked="2026-12-01T00:00:00Z")
         with pytest.raises(DowngradeRefused, match="1 transition rules in identity_data_rules"):  # deny, retired too
             runner.downgrade(url, BASE, "base01_identity")
-        assert run(url, "SELECT version_num FROM alembic_version_base") == [("base02_transition_rules",)]
+        assert run(url, "SELECT version_num FROM alembic_version_base") == [("base03_user_email",)]  # one transaction
         assert run(url, "SELECT count(*) FROM identity_data_rules") == [(2,)]
         run(url, "DELETE FROM identity_data_rules WHERE action LIKE 'move:%'")
         runner.downgrade(url, BASE, "base01_identity")  # admit: the rows that fit are kept
         assert run(url, "SELECT action FROM identity_data_rules") == [("write",)]
         with pytest.raises(sa.exc.DBAPIError):
             add_rule(url, "move:a.b")
+
+
+USER = ("INSERT INTO identity_users (user_id, login, display_name, email, active, version, created_by_name) "
+        "VALUES (gen_random_uuid(), :login, :login, :email, true, 1, 'SYSTEM')")
+
+
+def test_base03_refuses_a_shared_address_changing_nothing_then_keeps_one_person_per_address():
+    """#12: an address is one person's whatever its case; none or blank is no one's."""
+    has_index = "SELECT to_regclass('uq_identity_users_email') IS NOT NULL"
+    with scratch_db() as url:
+        runner.migrate(url, CHAINS)
+        runner.downgrade(url, BASE, "base02_transition_rules")
+        for login, email in (("a", "Ray@Example.com"), ("b", "ray@example.COM"), ("c", None), ("d", None),
+                             ("e", ""), ("f", "")):
+            run(url, USER, login=login, email=email)
+        with pytest.raises(RuntimeError, match="upgrade refused, nothing was changed: 1 e-mail addresses are shared"):
+            runner.migrate(url, [BASE])  # deny: two people, one address in two cases
+        assert run(url, "SELECT version_num FROM alembic_version_base") == [("base02_transition_rules",)]
+        assert run(url, has_index) == [(False,)]
+        run(url, "UPDATE identity_users SET email = 'bea@example.com' WHERE login = 'b'")
+        assert [o.after for o in runner.migrate(url, [BASE])] == ["base03_user_email"]  # admit: none, blank repeat
+        assert run(url, has_index) == [(True,)]
+        with pytest.raises(sa.exc.IntegrityError):  # deny: the same address in another case
+            run(url, USER, login="g", email="RAY@example.com")
+        run(url, USER, login="h", email=None)  # admit: no address, and a blank one, again
+        run(url, USER, login="i", email="")
+        runner.downgrade(url, BASE, "base02_transition_rules")
+        assert run(url, has_index) == [(False,)]
+        assert run(url, "SELECT count(*) FROM identity_users") == [(8,)]  # every row kept

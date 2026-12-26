@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
-import { CrudPage, IDENTITY_ERRORS, NoticeScope, PermissionProvider, ViewsProvider, createIdentityClient, messageFor, type IdentityClient } from './index'
+import { CrudPage, IDENTITY_ERRORS, NoticeScope, PermissionProvider, SchemaForm, ViewsProvider, createIdentityClient, messageFor, type IdentityClient } from './index'
 import { errorText } from './resource/businessError'
 import { UserRolesTab } from './identity/UserRolesTab'
 import type { HttpClient, ResourceClient } from './resource/ResourceClient'
@@ -25,6 +25,18 @@ describe('a message names the refusal\'s details', () => {
     expect(errorText(refusal('user_role.escalation'), IDENTITY_ERRORS)).toBe('server: user_role.escalation')
     expect(messageFor({ code: 'x', message: 'm', details: { n: 3 } }, { x: 'n is {n}' })).toBe('n is 3')
     expect(messageFor({ code: 'y', message: 'm', details: {} }, { x: 'n is {n}' })).toBe('m')  // no message of its own
+  })
+})
+
+describe('#12: an e-mail address someone else has', () => {
+  it('is said on the Email field, in plain words', async () => {
+    const onSubmit = vi.fn(async () => { throw refusal('user.email_taken', { field: 'email' }) })
+    render(<SchemaForm schema={z.object({ email: z.string() })} fields={[{ name: 'email', label: 'Email' }]}
+      defaultValues={{ email: 'Ray@Example.com' }} errorMessages={IDENTITY_ERRORS} onSubmit={onSubmit} />)
+    fireEvent.click(screen.getByText('Save'))
+    expect(await screen.findByText('Another user already has this e-mail address.')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Email' })).toHaveAttribute('aria-invalid', 'true')  // on the field itself
+    expect(screen.queryByText('server: user.email_taken')).toBeNull()  // deny: never the server's code words
   })
 })
 

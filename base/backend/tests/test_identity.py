@@ -661,3 +661,39 @@ async def test_a_business_error_is_a_401_for_the_sign_in():
         from uniops_base.identity.access import _actor
         _actor(None)
     assert e.value.status_code == 401
+
+
+async def test_an_e_mail_address_is_one_person_s_whatever_its_case(http, app):
+    """#12: a second person with an address someone has (any case) is refused on the Email field, made or changed;
+    no address is no one's."""
+    def taken(r) -> bool:
+        e = r.json()["error"]
+        return r.status_code == 409 and e["code"] == "user.email_taken" and e["details"]["field"] == "email"
+
+    async def put(uid: int, body: dict):
+        v = (await http.get(f"{P}/identity/users/{uid}", headers=who("ava"))).json()["version"]
+        return await http.put(f"{P}/identity/users/{uid}?version={v}", json=body, headers=who("ava"))
+    r = await http.post(f"{P}/identity/users", json={"login": "rae", "display_name": "Rae", "email": "Rae@Example.com"},
+                        headers=who("ava"))
+    assert r.status_code == 201 and r.json()["email"] == "rae@example.com", r.text  # admit; kept lower case
+    r = await http.post(f"{P}/identity/users", json={"login": "rex", "display_name": "Rex", "email": "RAE@example.com"},
+                        headers=who("ava"))
+    assert taken(r), r.text  # deny: made with it, another case
+    rex = await new_user(http, "rex")  # admit: no address, twice (nia has none either)
+    nia = await ids(app, User, User.login, "nia")
+    for uid in (rex, nia):
+        r = await http.get(f"{P}/identity/users/{uid}", headers=who("ava"))
+        assert r.status_code == 200 and r.json()["email"] is None
+    r = await put(rex, {"email": "rae@EXAMPLE.com"})
+    assert taken(r), r.text  # deny: changed to it
+    r = await put(rex, {"email": "rex@example.com"})
+    assert r.status_code == 200, r.text  # admit: an address of his own
+    rae = await ids(app, User, User.login, "rae")
+    r = await put(rae, {"email": "RAE@example.com", "display_name": "Rae R"})
+    assert r.status_code == 200 and r.json()["email"] == "rae@example.com", r.text  # admit: her own, saved again
+    r = await put(rex, {"email": None})
+    assert r.status_code == 200 and r.json()["email"] is None  # admit: given up
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:  # a blank address (only a seed or an import writes one)
+        await ensure_user(uow.session, "bo", "Bo", email="")
+        await ensure_user(uow.session, "bi", "Bi", email="")
+        await uow.commit()  # admit: blank is no one's either
