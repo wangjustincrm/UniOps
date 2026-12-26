@@ -49,6 +49,7 @@ from uniops_base.data_filter import CORE_BYPASS, MISSING
 from uniops_base.log_levels import effective as levels_now
 from uniops_base.options import LoggingOptions, options
 from uniops_base.permissions import PermissionDefinitionProvider
+from uniops_base.records import record_type_of
 from uniops_base.routes import Router
 from uniops_base.security_log import NOT_SECRETS, SECRET_PATTERNS, SecurityLog, secrets_set
 from uniops_base.services import Service
@@ -304,16 +305,23 @@ class Health:
         await self._scope_labels()
 
     async def _scope_labels(self) -> None:
-        """A connection's run is scoped \"connection:<id>\" (connections/scheduler.py): its name instead, in one read."""
+        """A connection's run is scoped \"connection:<id>\" (connections/scheduler.py): its name instead, in one read,
+        the way a task names its record (tasks.Describer): only for a reader who may open connections, and only the
+        rows its data rules let it see. The Health key alone shows counts, never a connection's name."""
         m = self.connection_model
-        ids = {int(r.scope.split(":", 1)[1]) for r in self.last_runs
+        rt = record_type_of(m) if m is not None else None
+        key = {r.id: r.scope.split(":", 1)[1] for r in self.last_runs
                if r.scope and r.scope.startswith("connection:") and r.scope.split(":", 1)[1].isdigit()}
-        if m is None or not ids:
+        if rt is None or not key:
             return
-        names = dict((await self.s.execute(select(m.id, m.name).where(m.id.in_(ids)))).all())
+        from uniops_base.tasks.service import Describer
+        names = Describer(self.uow, None)
+        if not await names.may_open(rt):
+            return
+        titles = await names._titles(rt, sorted(set(key.values())))
         for r in self.last_runs:
-            if r.scope and r.scope.startswith("connection:") and r.scope.split(":", 1)[1].isdigit():
-                r.scope_label = names.get(int(r.scope.split(":", 1)[1]))
+            got = titles.get(key.get(r.id, ""))
+            r.scope_label = got if isinstance(got, str) else None
 
     async def connections(self, now: datetime) -> None:
         m = self.connection_model

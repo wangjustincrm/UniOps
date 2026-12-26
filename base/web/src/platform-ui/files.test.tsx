@@ -120,6 +120,19 @@ describe('file register', () => {
     expect(screen.queryByRole('link', { name: '#5' })).toBeNull()
   })
 
+  it('UX 9: a log line says its file by name and its run by job and start where the server gives them', async () => {
+    const line = { id: 1, at: '2026-12-23T10:05:00Z', run_id: 49, level: 'INFO', step: 'read', message: 'read notes-1.csv',
+      connection_id: 1, file_id: 5, record_type: null, record_key: null, file_title: 'notes-1.csv', run_job: 'connection', run_started_at: '2026-12-23T10:00:00Z' }
+    const fileField = { name: 'file_id', label: 'File', type: 'number', enum_values: [], filterable: true, sortable: true, groupable: false,
+      operators: ['eq'], ref: { type: 'files.file', key: 'file_id' } } as ListMeta['fields'][number]
+    const { http } = fakeHttp([line, { ...line, id: 2, file_title: null, run_job: null }], [], { ...meta, fields: [fileField], refs: { 'files.file': { readable: true } } })
+    show(<RunLogPage client={createFilesClient(http)} />, ['runs.read', 'files.read'])
+    expect(await screen.findByRole('link', { name: 'notes-1.csv' })).toHaveAttribute('href', '/contacts/5')
+    expect(screen.getByRole('link', { name: /^connection · Dec 23, 2026/ })).toHaveAttribute('href', '/contacts/49')
+    expect(screen.getByRole('link', { name: '#5' })).toBeInTheDocument()     // no name given: the number, as before
+    expect(screen.getByRole('link', { name: '#49' })).toBeInTheDocument()
+  })
+
   it('lists the runs with what happened in words', async () => {
     const run: JobRun = { id: 9, job: 'connection', scope: '1', trigger: 'MANUAL', status: 'PARTIAL', started_at: '2026-12-23T10:00:00Z',
       heartbeat_at: '2026-12-23T10:00:05Z', finished_at: '2026-12-23T10:00:06Z', summary: { text: '4 listed: 2 stored, 1 duplicate, 1 not ours' }, error: null }

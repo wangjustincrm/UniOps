@@ -107,9 +107,10 @@ const fileColumns: ColumnDef<FileRecord, unknown>[] = [
   { accessorKey: 'error', header: 'Why', enableSorting: false, cell: ({ row }) => <Text wrap="clamp2">{row.original.error ?? '—'}</Text> },
 ]
 
-/** A log line's run: a link to it for whom may read the runs (where the app has a page for runs), else its number. */
-function RunRef({ id }: { id: number }) {
-  return <RefLink record={{ type: RUN_RECORD_TYPE, key: id }} readable={useCan(RUNS_READ)}>#{id}</RefLink>
+/** A log line's run: a link to it for whom may read the runs (where the app has a page for runs), named by its job and
+ *  start where the server says them (UX 9), else its number. */
+function RunRef({ id, job, at }: { id: number; job?: string | null; at?: string | null }) {
+  return <RefLink record={{ type: RUN_RECORD_TYPE, key: id }} readable={useCan(RUNS_READ)}>{job ? `${job} · ${formatDateTime(at)}` : `#${id}`}</RefLink>
 }
 
 const l = columnsOf<RunLogLine>()
@@ -117,9 +118,10 @@ const logColumns: ColumnDef<RunLogLine, unknown>[] = [
   l.datetime('at', 'When'),
   { accessorKey: 'level', header: 'Level', meta: { card: 'badge' }, cell: ({ row }) => <StatusBadge status={row.original.level} map={LEVEL} /> },
   { accessorKey: 'message', header: 'What happened', enableSorting: false, cell: ({ row }) => <Text wrap="words">{row.original.message}</Text> },
-  { accessorKey: 'run_id', header: 'Run', meta: { ref: false }, cell: ({ row }) => (row.original.run_id == null ? '—' : <RunRef id={row.original.run_id} />) },
-  // the file: a link by the list's /meta (`ref`, readable for this person), else this text
-  { accessorKey: 'file_id', header: 'File', cell: ({ row }) => (row.original.file_id == null ? '—' : `#${row.original.file_id}`) },
+  { accessorKey: 'run_id', header: 'Run', meta: { ref: false }, cell: ({ row: { original: r } }) => (r.run_id == null ? '—' : <RunRef id={r.run_id} job={r.run_job} at={r.run_started_at} />) },
+  // the file: a link by the list's /meta (`ref`, readable for this person), else this text; its name where the server
+  // gives it (only to whom may open it), else its number
+  { accessorKey: 'file_id', header: 'File', cell: ({ row: { original: r } }) => (r.file_id == null ? '—' : r.file_title ?? `#${r.file_id}`) },
 ]
 
 /** The run log (runs.read): words only, newest first; inside a run's or a file's record, only its own lines

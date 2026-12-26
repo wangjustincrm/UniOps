@@ -71,6 +71,11 @@ export interface RunLogLine {
   file_id: number | null
   record_type: string | null
   record_key: string | null
+  /** The file's name, only for a reader who may open it (else absent: the page says "#4"). */
+  file_title?: string | null
+  /** The run's job and start, in words on the page. */
+  run_job?: string | null
+  run_started_at?: string | null
 }
 
 export interface FilesClient {
