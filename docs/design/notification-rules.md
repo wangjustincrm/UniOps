@@ -25,6 +25,10 @@ VMS), and it does not copy a weakness.
   the same. A variable that shows a field names it (`Variable(..., field=)`): a reader it is hidden from reads "—", a
   sensitive one is masked; readers who see the same fields share a mail. A rule's author must hold the read key of
   what it is about to save its steps or turn it on.
+- **Open after #3** (not built, for the owner to decide):
+  - A task given to a role is not filtered per member: its title follows the field defaults, as for someone outside.
+  - External addresses get the field defaults and masking, with no read check (they are nobody's account).
+  - The demo application does not mount notifications: #3 is tested in the base only.
 - **Steps instead of a scope and one list of people** (`steps.py`; the shape is components.md §8's): checks with a Then
   and an Otherwise, and actions one after the other; at most 30 steps and 6 checks deep. The criteria are P1.2's, on the
   record as committed; of the variables only Today, since nobody is asking. A person two steps reach is told once, and
