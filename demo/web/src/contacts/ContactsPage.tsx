@@ -79,7 +79,7 @@ export default function ContactsPage() {
       // the status and its steps above the form, its history on a tab of its own (the form never carries the status)
       detailTabs={(r, details) => [
         { ...details, render: () => <Stack gap={4}><ContactStatus row={r} />{details.render()}</Stack> },
-        { id: 'status', label: 'Status history', render: () => <ContactStatusHistory row={r} /> },
+        { id: 'status', label: 'Status changes', render: () => <ContactStatusHistory row={r} /> },
       ]}
       recordMore={(r) => [{ label: 'Set owner…', permission: 'contacts.manage', opensDialog: true,
         hint: 'Who looks after this contact', onSelect: () => setOwning(r) }, { label: 'Who can see this?…', permission: 'identity.data_rules.read', opensDialog: true,

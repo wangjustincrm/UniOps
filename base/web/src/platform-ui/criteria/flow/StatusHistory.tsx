@@ -28,7 +28,7 @@ export function statusSteps(workflow: WorkflowMeta, entries: AuditEntry[]): Stat
 
 /** A record's way through its workflow (components.md §4) on the Timeline: "Archive, by Dana Clarke", then
  *  "Active → Archived · moved abroad". */
-export function StatusHistory({ workflow, entries, label = 'Status history', className }: {
+export function StatusHistory({ workflow, entries, label = 'Status changes', className }: {
   workflow: WorkflowMeta; entries: AuditEntry[]; label?: string; className?: string
 }) {
   const labelOf = (key: string | null) => (key === null ? '' : workflow.states.find((s) => s.key === key)?.label ?? key)

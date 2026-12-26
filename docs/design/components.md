@@ -306,7 +306,7 @@ stands on, and the server's check is unchanged.
 - **Archive's criteria**, seeded once on the Contacts editor: "Own, or nobody's", inside its Edit cell.
 - **The seed**, that same once: 12 Leads and 6 Archived (by the workflow's own step, so their history says it) among
   the made-up, enabled contacts nobody ever changed.
-- **Screens:** the status and its steps above the form, a Status history tab, the Status column (filter, group), and
+- **Screens:** the status and its steps above the form, a Status changes tab, the Status column (filter, group), and
   Administration › Workflow, whose "who" is read from the roles that hold each key (a permission given to one person
   on Users is not named).
 - **In the base for this:** `Repository.enums` may be a mapping value → label (`/meta` `enum_labels`: filter, chips,
