@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from uniops_base.actors import Actor
 from uniops_base.audit import AuditTrail
-from uniops_base.data_filter import context_for, set_context
+from uniops_base.data_filter import CONTEXT, ScopeContext, context_for, set_context, sync_of
 from uniops_base.authorization import PermissionChecker
 from uniops_base.events import MAX_DISPATCH_ROUNDS, EventBuffer, HandlerRegistry
 from uniops_base.parts import RootVersions
@@ -229,3 +229,26 @@ class UnitOfWorkFactory:
             self.session_factory, actor, handlers=self.handlers, audit=self.audit, reason=reason,
             permissions=self.permissions, explain=self.explain, prepare=self.prepare,
         )
+
+    async def context_of(self, session: AsyncSession, actor: Actor) -> ScopeContext:
+        """Another person's data scope, read as their own unit of work would read it (the same `prepare`), in this
+        session: for a decision about them inside someone else's transaction (whom a notification may tell). The
+        session's own context is put back; the answer is never installed."""
+        ctx = context_for(actor)
+        s = sync_of(session)
+        mine = s.info.get(CONTEXT)
+        s.info[CONTEXT] = ctx  # what `prepare` reads, for this person
+        try:
+            them = _AsPerson(session, actor, self.permissions)
+            for prepare in self.prepare:
+                await prepare(them)
+        finally:
+            s.info[CONTEXT] = mine
+        return ctx
+
+
+class _AsPerson:
+    """What a `prepare` reads of a unit of work, for `context_of`: the session, the person, the permission gate."""
+
+    def __init__(self, session: AsyncSession, actor: Actor, permissions: Any) -> None:
+        self.session, self.actor, self.permissions = session, actor, permissions

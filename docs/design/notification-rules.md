@@ -19,7 +19,12 @@ VMS), and it does not copy a weakness.
   (`mails_per_commit`), then one closing mail for the rest ("… and 480 more"). The history has **one row** for that mail,
   saying how many records it stands for and why; a row each would bury the history under the import and repeat one
   sentence. The queries do not grow with the records (read 1,000 at a time).
-- **A mail does not know field access**: an event's body names no field a role may be denied (events.py).
+- **Only who may read the record is told** (#3, 2026-12-26): the record type's read key and its parents', and the
+  person's data rules, judged as the record's read route judges them, in the change's own transaction (a record it made
+  counts). No request, so no network zone: a key a role gives only from a zone does not count, as for a job. Try says
+  the same. A variable that shows a field names it (`Variable(..., field=)`): a reader it is hidden from reads "—", a
+  sensitive one is masked; readers who see the same fields share a mail. A rule's author must hold the read key of
+  what it is about to save its steps or turn it on.
 - **Steps instead of a scope and one list of people** (`steps.py`; the shape is components.md §8's): checks with a Then
   and an Otherwise, and actions one after the other; at most 30 steps and 6 checks deep. The criteria are P1.2's, on the
   record as committed; of the variables only Today, since nobody is asking. A person two steps reach is told once, and

@@ -604,16 +604,16 @@ async def test_many_of_the_company_s_people_are_told_in_parts_and_one_part_may_f
             raise AcceptedThenFailed("x")
     app.mail.script = script
     await close(app)
-    rows = await history(app)
-    assert [h.status for h in rows] == ["SENT", "FAILED", "SENT", "SENT"]
-    assert [len(m.to) for m in app.mail.sent] == [2, 1, 1]
+    rows = await history(app)  # zed reads ledgers from the intranet only: a mail has no zone, so he is not told (#3)
+    assert [h.status for h in rows] == ["SENT", "FAILED", "SENT"]
+    assert [len(m.to) for m in app.mail.sent] == [2, 1]
     assert [h.detail.split(". ")[0] if h.detail else None for h in rows] == [
-        "Part 1 of 3 of one message", "Part 2 of 3 of one message", "Part 3 of 3 of one message", None]
+        "Part 1 of 2 of one message", "Part 2 of 2 of one message", None]
     assert "may have arrived" in rows[1].detail
     engine_of(app).addresses_per_mail, app.mail.script = 5, None  # as many as fit: one mail, no parts
     await close(app, status="open")
     await close(app)
-    assert [h.detail for h in (await history(app))[4:]] == [None, None]
+    assert [h.detail for h in (await history(app))[3:]] == [None, None]
 
 
 async def test_two_rules_on_one_event_have_a_cap_each_and_a_person_is_told_once(app, http):
@@ -685,7 +685,8 @@ async def test_the_queries_do_not_grow_with_the_records(app, http):
         finally:
             sa.event.remove(app.engine.sync_engine, "before_cursor_execute", hook)
         await settle(app)
-    assert counted[0] == counted[1] and 0 < counted[0] < 15, counted
+    # the same for 30 records as for 300; each person told adds their keys and data scope, read once a commit (#3)
+    assert counted[0] == counted[1] and 0 < counted[0] < 40, counted
 
 
 async def test_one_broken_record_leaves_the_others_told_and_many_are_counted(app, http):

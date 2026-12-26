@@ -14,9 +14,11 @@
   `safe_for_subject` (a code, a date, a record's number: never something a person typed); it is refused here, when the
   module loads. Every value loses its line breaks, control characters and text-direction marks; in the HTML part each
   is escaped, and the text part always goes beside it.
-- A mail does not know field access: everyone the rule names reads the same text, whatever their role may see of the
-  record. So a body names NO field a role may be denied or shown masked (a phone number, an e-mail address, an
-  amount): a number and a name, and the link, where the reader's own access decides.
+- Who may read the record decides who is told (engine.py): a person the record's own read would refuse is not told.
+  A variable that shows a field of the record says which (`Variable(..., field="amount")`): a reader the field is
+  hidden from reads "—" in its place, and a sensitive field (`sensitive.declare`) is always masked, as everywhere. A
+  variable that names no field is shown to everyone the rule tells: give it only what no role may be denied (a number,
+  a name, a state).
 - `link` is the record's page in the application, `{id}` the record's key: built from the application's own address,
   never from a value.
 """
@@ -50,6 +52,7 @@ class Variable:
     name: str
     label: str
     safe_for_subject: bool = False
+    field: str | None = None  # the record's column it shows: hidden from a reader whose level hides it, masked if sensitive
 
 
 @dataclass(frozen=True)
@@ -86,6 +89,8 @@ class NotificationEvent:
             refuse(f"its body names {sorted(unknown)}, which it does not declare")
         if unsafe := places(self.subject) - {v.name for v in self.variables if v.safe_for_subject}:
             refuse(f"its subject names {sorted(unsafe)}, not marked safe_for_subject")
+        if stray := {v.field for v in self.variables if v.field is not None} - set(self.model.__mapper__.columns.keys()):
+            refuse(f"variables name fields that are not columns: {sorted(stray)}")
         if self.link is not None and (not self.link.startswith("/") or self.link.startswith("//")
                                       or places(self.link) - {"id"}):
             refuse("its link is a path of the application, with {id} at most")
@@ -174,6 +179,26 @@ def plain(value: Any) -> str:
     return one_line(value)
 
 
+def shown(event: NotificationEvent, values: Mapping[str, Any], plan: Mapping[str, str]) -> dict[str, Any]:
+    """The values as one reader may read them (`plan`: their field levels for the record's type): a field hidden
+    from them is "—", a sensitive one masked (for everyone)."""
+    from uniops_base.sensitive import mask, sensitive_of
+    kinds, out = sensitive_of(event.model), dict(values)
+    for v in event.variables:
+        if v.field is None or v.name not in out:
+            continue
+        if plan.get(v.field, "editable") == "hidden":
+            out[v.name] = None
+        elif v.field in kinds:
+            out[v.name] = mask(kinds[v.field], out[v.name])
+    return out
+
+
+def variant(event: NotificationEvent, plan: Mapping[str, str]) -> tuple[str, ...]:
+    """Which of the event's fields this reader is not shown: readers with the same one read the same mail."""
+    return tuple(sorted(v.field for v in event.variables if v.field is not None and plan.get(v.field) == "hidden"))
+
+
 def fill(template: str, values: Mapping[str, Any]) -> str:
     """The template with its values, in one pass: a value that looks like a placeholder stays as it is."""
     return _PLACE.sub(lambda m: plain(values[m.group(1)]), template)
@@ -224,4 +249,4 @@ def record_url(public_url: str, event: NotificationEvent, record_id: Any) -> str
 
 __all__ = ["ACTION", "BEFORE", "CREATED", "MANAGERS", "NOTIFY", "UPDATED", "NotificationEvent", "NotificationRaised", "Variable",
            "bodies", "fill", "list_url", "message", "more_line", "more_subject", "notify", "places", "plain",
-           "record_url", "subject_line"]
+           "record_url", "shown", "subject_line", "variant"]

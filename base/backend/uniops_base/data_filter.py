@@ -606,6 +606,20 @@ def _derived(s: Session, cls: type) -> bool:
     return ctx is not None and _scoped_spec(ctx, cls) is not None
 
 
+async def readable_as(session: AsyncSession, ctx: ScopeContext, rt: RecordType, keys: list[Any]) -> set[Any]:
+    """Of `keys` (the type's key_field values), those the person of `ctx` may read — their data scope, a child's
+    through its parents — asked in this session, so a row written in its transaction and not committed yet counts.
+    The session's own person is set aside for the statement (its criterion would narrow theirs): the condition is
+    theirs alone. No rule for the type: every key."""
+    spec = _scoped_spec(ctx, rt.model) if SCOPED.on else None
+    if spec is None or not keys:
+        return set(keys)
+    column = rt.model.__mapper__.get_property_by_column(rt.model.__mapper__.columns[rt.key_field]).class_attribute
+    with integrity(session, "the person asked about decides, not the session's own"):
+        return set((await session.execute(select(column).where(column.in_(list(keys)), spec.where(rt.model))))
+                   .scalars())
+
+
 def admitted(session: AsyncSession | Session, row: Any) -> bool:
     """The Python side: whether every active filter admits this loaded row for the session's context."""
     s = sync_of(session)

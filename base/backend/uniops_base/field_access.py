@@ -134,11 +134,17 @@ def effective(read_levels: Iterable[str], write_levels: Iterable[str]) -> str | 
 
 def plan_of(session: Any, model: Any) -> Mapping[str, str]:
     """The acting person's plan for `model`'s record type: {field: level} for the fields below editable (§3)."""
-    from uniops_base.data_filter import CONTEXT, POLICY, sync_of
+    from uniops_base.data_filter import CONTEXT, sync_of
+    return plan_in(sync_of(session).info.get(CONTEXT), model)
+
+
+def plan_in(ctx: Any, model: Any) -> Mapping[str, str]:
+    """The plan of the person of a data-filter context (`plan_of` reads the session's own; a notification another
+    person's, `UnitOfWorkFactory.context_of`)."""
+    from uniops_base.data_filter import POLICY
     rt = model if isinstance(model, RecordType) else record_type_of(model)
     if rt is None or "fields" not in rt.capabilities:
         return {}
-    ctx = sync_of(session).info.get(CONTEXT)
     if ctx is None or ctx.grant is not POLICY:
         return {}  # the system actor; a person where no policy restricts (no identity): as rows, unrestricted
     plans = ctx.data.get(STATE)

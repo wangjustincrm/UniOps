@@ -20,8 +20,12 @@ their people found and the messages written to the history as QUEUED. After the 
 - A broken event (its `values` raises, say) never stops the business change: what it wrote is undone, the history gets
   a FAILED row and the log the error's type.
 
-What the mail says is what the event declares, the same for everyone the rule names: whether each of them may open the
-record is not asked (the link asks)."""
+Who is told is who may read the record, as its own read route judges (#3): the type's read key and its parents', and
+the person's data rules, asked of the record in this transaction (so a record made by this change counts). There is
+no request, so no network zone: a key a role gives only from a zone does not count (as for a job). A person the read
+refuses is not told, by mail or by a task of their own, and Try says the same. What the mail says is what the event
+declares, with a field the reader may not see left out ("—") and a sensitive one masked (events.py `shown`): readers
+who see the same fields share a mail."""
 from __future__ import annotations
 
 import asyncio
@@ -34,16 +38,17 @@ from typing import Any
 
 from sqlalchemy import select, update
 
-from uniops_base.actors import SYSTEM_ACTOR
+from uniops_base.actors import SYSTEM_ACTOR, Actor
 from uniops_base.clock import clock
-from uniops_base.data_filter import integrity
+from uniops_base.data_filter import integrity, readable_as
 from uniops_base.email import ExternalEmail, is_internal
 from uniops_base.events import DomainEvent, RecordCreated, RecordUpdated
 from uniops_base.guard import Suppressed
 from uniops_base.jobs import Background
+from uniops_base.field_access import defaults_of, plan_in
 from uniops_base.notifications.events import (
     CREATED, MANAGERS, UPDATED, NotificationEvent, NotificationRaised, bodies, list_url, message, more_line, more_subject,
-    record_url, subject_line,
+    record_url, shown, subject_line, variant,
 )
 from uniops_base.notifications.flow_events import StepValues, step_values
 from uniops_base.directory import missing as directory_missing
@@ -102,6 +107,7 @@ class _Unit:
     tallies: dict[int, _Tally] = field(default_factory=dict)
     tasks: list[dict[str, Any]] = field(default_factory=list)  # a rule's "Open a task": raised once its rows are kept
     roles: dict[int, str | None] = field(default_factory=dict)  # a role's label, by id
+    readers: dict[uuid.UUID, Any] = field(default_factory=dict)  # a person's data scope, None: lacks the read keys
 
 
 class Notifications:
@@ -268,7 +274,9 @@ class Notifications:
                     await self._task(s, unit, ev, rule, record, record_id, values, node, next(reached),
                                      (ways[rule.id].order[node["id"]], node["id"]))
                     continue
-                who = {p.email.lower(): (p.name, p.email) for p in next(reached) if p.email}
+                people = [p for p in next(reached) if p.email]
+                who = {p.email.lower(): (p.name, p.email) for p in people}
+                plans = {p.email.lower(): self._plan(unit, ev, p) for p in people}
                 outside = addresses(externals(rule.external).get(node["id"]))
                 who |= {a.lower(): (None, a) for a in outside if a.lower() not in who}
                 new = {k: v for k, v in who.items() if k not in told}
@@ -277,9 +285,15 @@ class Notifications:
                 if not own:
                     unit.tallies[rule.id].to |= new
                 elif new:
-                    rows += self._write(s, ev, rule, record_id, new, subject_line(f"{self.title}: ", ev, values),
-                                        message(ev, values), f"You were told by the notification rule “{rule.name}”.",
-                                        url=record_url(self.public_url, ev, record_id), step=step)
+                    groups: dict[tuple[str, ...], dict[str, tuple[str | None, str]]] = {}
+                    plan = {k: plans[k] if k in plans else self._outside(ev) for k in new}
+                    for k, v in new.items():  # who sees the same fields reads the same mail
+                        groups.setdefault(variant(ev, plan[k]), {})[k] = v
+                    for part in groups.values():
+                        vals = shown(ev, values, plan[next(iter(part))])
+                        rows += self._write(s, ev, rule, record_id, part, subject_line(f"{self.title}: ", ev, vals),
+                                            message(ev, vals), f"You were told by the notification rule “{rule.name}”.",
+                                            url=record_url(self.public_url, ev, record_id), step=step)
                 else:
                     self._row(s, ev, rule, record_id, step=step, status=NO_RECIPIENT,
                               detail="Everyone was already told, by an earlier step or another rule"
@@ -322,7 +336,8 @@ class Notifications:
             self._row(s, ev, rule, record_id, step=step, channel=TASK, status=NO_RECIPIENT,
                       detail="No task was opened: nobody to give it to (no active person or role)")
             return
-        title = subject_line("", ev, values) if isinstance(values, Mapping) else ev.label
+        plan = self._plan(unit, ev, person) if person is not None else self._outside(ev)  # a role's: no one reader's
+        title = subject_line("", ev, shown(ev, values, plan)) if isinstance(values, Mapping) else ev.label
         days, whom = c.get("due_days"), person.name if person else unit.roles[role]
 
         def answer(session: Any, task_id: int | None, why: str | None) -> None:
@@ -410,8 +425,35 @@ class Notifications:
                     ids |= managers.get(who, set()) if x.endswith(MANAGERS) else {who}
             found.append(ids)
         known = await self.directory.people(s, {i for ids in found for i in ids})
-        return [sorted((known[i] for i in ids if i in known and known[i].active), key=lambda p: (p.name, p.user_id))
-                for ids in found]
+        out = [sorted((known[i] for i in ids if i in known and known[i].active), key=lambda p: (p.name, p.user_id))
+               for ids in found]
+        return await self._readers(s, unit, ev, [record for record, _, _ in pairs], out)
+
+    async def _readers(self, s: Any, unit: _Unit, ev: NotificationEvent, records: list[Any],
+                       people: list[list[Person]]) -> list[list[Person]]:
+        """Of each record's people, those who may read it, as its read route judges (see the module)."""
+        rt, chain = ev.record_type, [ev.record_type]
+        while chain[-1].parent is not None:
+            chain.append(chain[-1].model.__record_registry__.get(chain[-1].parent))
+        for p in {p.user_id: p for ps in people for p in ps}.values():
+            if p.user_id not in unit.readers:
+                actor = Actor(user_id=p.user_id, name=p.name)  # no request: no network zone
+                held = [await self.app.check_permission(s, actor, t.read) for t in chain]
+                unit.readers[p.user_id] = await self.app.uow_factory.context_of(s, actor) if all(held) else None
+        keys = list({getattr(r, rt.key_field) for r in records})
+        seen = {u: await readable_as(s, unit.readers[u], rt, keys)
+                for u in {p.user_id for ps in people for p in ps} if unit.readers[u] is not None}
+        return [[p for p in ps if getattr(r, rt.key_field) in seen.get(p.user_id, ())]
+                for r, ps in zip(records, people, strict=True)]
+
+    @staticmethod
+    def _plan(unit: _Unit, ev: NotificationEvent, person: Person) -> Any:
+        return plan_in(unit.readers.get(person.user_id), ev.model)
+
+    @staticmethod
+    def _outside(ev: NotificationEvent) -> Any:
+        """An external address: no person, so the fields' own defaults (a field hidden by default stays out)."""
+        return defaults_of(ev.record_type) if "fields" in ev.record_type.capabilities else {}
 
     def _write(self, s: Any, ev: NotificationEvent, rule: Any, record_id: str | None,
                to: Mapping[str, tuple[str | None, str]], subject: str, paragraphs: list[str], footer: str, *,

@@ -17,7 +17,7 @@ from sqlalchemy import String, cast, or_, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm.attributes import set_committed_value
 
-from uniops_base.authorization import may, requires
+from uniops_base.authorization import authorize, may, requires
 from uniops_base.crud_router import resource_router
 from uniops_base.data_filter import integrity
 from uniops_base.data_rules import fields_named, fields_of, tree_type, why_not
@@ -349,7 +349,16 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
         async def validate_create(self, data: RuleCreate) -> None:
             if data.event not in events:
                 raise InvalidInput("notification.unknown_event", "pick one of the events offered", {"field": "event"})
+            await self._reads(events[data.event])
             self._checked = await self._check(events[data.event], data.steps, None)
+
+        async def _reads(self, ev: NotificationEvent) -> None:
+            """Who writes a rule may read what it is about (#3): the record type's read key and its parents'. A rule
+            tells others of records; its author must not be one who could not open them."""
+            rt = ev.record_type
+            while rt is not None:
+                await authorize(self.uow, rt.read)
+                rt = rt.model.__record_registry__.get(rt.parent) if rt.parent is not None else None
 
         async def before_update(self, entity: Any, changes: dict[str, Any]) -> None:
             if "steps" not in changes and not changes.get("active"):
@@ -357,6 +366,7 @@ def routers(engine: Notifications, get_uow: Any) -> list[Any]:
             ev = events.get(entity.event)
             if ev is None:
                 raise BusinessError("notification.event_gone", "this event is no longer offered: retire the rule")
+            await self._reads(ev)
             steps = changes.get("steps", with_externals(entity.steps, entity.external))
             changes |= await self._check(ev, steps, entity.external)
 
