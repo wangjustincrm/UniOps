@@ -509,9 +509,15 @@ start, with a message that names the variable. The values in effect are in the s
 - **The demo:**
   - It mails nothing. `DEMO_DEV_OUTBOX=1` (dev.sh's `up`) keeps the codes in memory in `demo_app/outbox.py`, never
     in the base.
-  - `/idp/dev-outbox` shows them under the banner "Demo only: every code sent is visible here to anyone who can
-    open this page."
-  - It shows only sign-in codes' bodies; any other kind of mail shows who it was for and its subject.
+  - `/idp/dev-outbox` shows a mail only to whom it is for (#13, 2026-12-26):
+    - A sign-in code, only in the browser of that sign-in: the one holding its step cookie (`__Host-idp-step`).
+      That person's codes since the step began, none once it is used. The code page's popup is that browser.
+    - The password links (sent or asked for) and the address-change notices, only to someone signed in to the demo
+      who holds `identity.users.manage`, so an administrator can hand a link over. Never a code.
+    - Anyone else (a stranger, an ordinary user) sees "No messages for this browser.", and not whether any exist.
+  - It shows only the bodies of those kinds; any other kind of mail shows who it was for and its subject.
+  - The base's banner on the code page still says every code is visible to anyone who can open the page: the base
+    does not know the demo's outbox, and it was left as it is.
   - The code page links the outbox under its own banner. The start-up row records `DEMO_DEV_OUTBOX`.
 - **Events:** `idp_code_sent` (INFO), `idp_code_resend_refused` (`wait`, `hourly`), and `idp_sign_in_failed`
   with `code_wrong`, `code_expired`, `code_spent` or `no_email`.

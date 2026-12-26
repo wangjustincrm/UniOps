@@ -103,7 +103,7 @@ class DemoApp(BaseApp):
         if self.provider is not None:
             self.provider.mount(api)
             if isinstance(self.provider.settings.mailer, DevOutbox):  # DEV ONLY (DEMO_DEV_OUTBOX=1)
-                api.include_router(self.provider.settings.mailer.router())
+                api.include_router(self.provider.settings.mailer.router(self))
         if self._in_process is not None:
             self._in_process.api = api  # the sign-in reaches the provider through this very application
         return api

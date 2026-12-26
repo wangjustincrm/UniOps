@@ -389,28 +389,98 @@ async def test_probe_10_with_the_switch_on_ray_signs_in_with_the_code_from_the_d
         await app.engine.dispose()
 
 
-async def test_the_dev_outbox_shows_only_codes_and_password_links_under_a_banner_and_only_when_on():
-    from uniops_base.identity.provider import FORGOT_PASSWORD, PASSWORD_LINK, SIGN_IN_CODE
-    from demo_app.outbox import BANNER, DevOutbox
+async def at_the_code(http: AsyncClient, login: str) -> str:
+    """The password taken and the code sent: the code page (no session yet, the step cookie set)."""
+    r = await http.get("/auth/login", params={"return_to": "/contacts"})
+    r = await http.get(r.headers["location"])
+    page = (await http.get(r.headers["location"])).text
+    form = {k: html.unescape(v) for k, v in re.findall(r"name='(csrf|authorize)' value='([^']*)'", page)}
+    r = await http.post("/idp/login", data={**form, "login": login, "password": PASSWORDS[login]},
+                        headers={"Origin": BASE})
+    assert r.status_code == 200 and "Enter the code" in r.text, r.text[:300]
+    return r.text
+
+
+def codes(page: str) -> list[str]:
+    return re.findall(r"code is (\d{6})\.", page)
+
+
+async def test_13_the_dev_outbox_shows_a_code_only_in_the_browser_whose_sign_in_it_is(stack):
+    """#13: the code page's popup is this browser: it holds the step cookie, and sees that person's code only."""
+    from uniops_base.identity.provider import SIGN_IN_CODE
+    from demo_app.outbox import BANNER, NOTHING, PATH
     app = build(URL, {**environ(), "IDENTITY_EMAIL_CODE": "1", "DEMO_DEV_OUTBOX": "1"}, idp_key=KEY)
+    try:
+        api = app.create()
+
+        def browser() -> AsyncClient:
+            return AsyncClient(transport=ASGITransport(app=api, raise_app_exceptions=False, client=(INTRANET, 50000)),
+                               base_url=BASE)
+        async with browser() as ray, browser() as ivy, browser() as ava, browser() as stranger:
+            page = await at_the_code(ray, "ray")
+            await at_the_code(ivy, "ivy")
+            sent = {m.to: codes(m.text)[0] for m in app.provider.settings.mailer.mails() if m.kind == SIGN_IN_CODE}
+            assert set(sent) == {"ray@example.com", "ivy@example.com"}
+            mine = (await ray.get(PATH)).text
+            assert BANNER in mine and codes(mine) == [sent["ray@example.com"]]  # admit: his own, only
+            assert "ivy@example.com" not in mine  # deny: another person's sign-in, not even its address
+            assert codes((await ivy.get(PATH)).text) == [sent["ivy@example.com"]]  # admit: hers
+            out = (await stranger.get(PATH)).text
+            assert codes(out) == [] and NOTHING in out and "example.com" not in out  # deny: no step, nothing
+            csrf = html.unescape(re.search(r"name='csrf' value='([^']*)'", page).group(1))
+            r = await ray.post("/idp/code", data={"csrf": csrf, "code": sent["ray@example.com"]},
+                               headers={"Origin": BASE})
+            assert r.status_code == 302, r.text[:300]
+            assert (await ray.get(r.headers["location"])).headers["location"] == "/contacts"
+            assert codes((await ray.get(PATH)).text) == []  # the step used: its code is gone from the page
+            page = await at_the_code(ava, "ava")  # an administrator, signed in with her own code
+            ava_code = codes((await ava.get(PATH)).text)
+            assert len(ava_code) == 1 and ava_code[0] not in sent.values()
+            csrf = html.unescape(re.search(r"name='csrf' value='([^']*)'", page).group(1))
+            r = await ava.post("/idp/code", data={"csrf": csrf, "code": ava_code[0]}, headers={"Origin": BASE})
+            assert (await ava.get(r.headers["location"])).headers["location"] == "/contacts"
+            assert (await ava.get(f"{P}/me")).json()["name"] == "Ava Admin"
+            assert codes((await ava.get(PATH)).text) == []  # deny: managing users shows no one's code (Ivy's waits)
+    finally:
+        await app.engine.dispose()
+
+
+async def test_13_the_password_links_show_only_to_someone_signed_in_who_manages_users(stack):
+    """#13: the link mails (sent, asked for) and the address-change notices are an administrator's to hand over;
+    a stranger and an ordinary user see none, and no one sees a code here that is not their sign-in's."""
+    from uniops_base.identity.provider import EMAIL_CHANGED, FORGOT_PASSWORD, PASSWORD_LINK, SIGN_IN_CODE
+    from demo_app.outbox import BANNER, NOTHING, PATH, DevOutbox
+    app = build(URL, {**environ(), "DEMO_DEV_OUTBOX": "1"}, idp_key=KEY)
     off = build(URL, environ(), idp_key=KEY)
     try:
         box = app.provider.settings.mailer
-        assert isinstance(box, DevOutbox) and app.provider.settings.outbox_url == "/idp/dev-outbox"
+        assert isinstance(box, DevOutbox) and app.provider.settings.outbox_url == PATH
         await box.send("ray@example.com", "Your UniOps sign-in code", "Your UniOps sign-in code is 123456.",
                        kind=SIGN_IN_CODE)
         await box.send("ray@example.com", "Reset your password", "https://x/reset?token=SECRET", kind="reset_link")
-        await box.send("ray@example.com", "Set your UniOps password", "https://x/idp/password/set?t=LINK1",
+        await box.send("nia@example.com", "Set your UniOps password", "https://x/idp/password/set?t=LINK1",
                        kind=PASSWORD_LINK)
-        await box.send("ray@example.com", "Set your UniOps password", "https://x/idp/password/set?t=LINK2",
+        await box.send("nia@example.com", "Set your UniOps password", "https://x/idp/password/set?t=LINK2",
                        kind=FORGOT_PASSWORD)
-        async with AsyncClient(transport=ASGITransport(app=app.create()), base_url=BASE) as http:
-            page = (await http.get("/idp/dev-outbox")).text
-        assert BANNER in page and "123456" in page and "Reset your password" in page  # admit: a code, the subject
-        assert "password/set?t=LINK1" in page and "t=LINK2" in page  # admit: the password links' bodies
-        assert "SECRET" not in page  # deny: any other kind of mail shows no body
+        await box.send("old@example.com", "Your address was changed", "It is now nia@example.com.", kind=EMAIL_CHANGED)
+        api = app.create()
+
+        def browser() -> AsyncClient:
+            return AsyncClient(transport=ASGITransport(app=api, raise_app_exceptions=False, client=(INTRANET, 50000)),
+                               base_url=BASE)
+        async with browser() as ava, browser() as ray, browser() as stranger:
+            await sign_in(stack, ava, "ava")
+            await sign_in(stack, ray, "ray")
+            page = (await ava.get(PATH)).text
+            assert BANNER in page and "t=LINK1" in page and "t=LINK2" in page  # admit: the links, to hand over
+            assert "It is now nia@example.com." in page and "Reset your password" in page  # the notice; a subject
+            assert "SECRET" not in page  # deny: any other kind of mail shows no body
+            assert "123456" not in page  # deny: a code is its sign-in's browser's only
+            for who in (ray, stranger):  # deny: an ordinary user, and a stranger, see no mail at all
+                page = (await who.get(PATH)).text
+                assert NOTHING in page and "LINK" not in page and "123456" not in page and "example.com" not in page
         async with AsyncClient(transport=ASGITransport(app=off.create()), base_url=BASE) as http:
-            assert (await http.get("/idp/dev-outbox")).status_code == 404  # deny: no outbox, no page
+            assert (await http.get(PATH)).status_code == 404  # deny: no outbox, no page
         assert off.provider.settings.outbox_url is None
     finally:
         await app.engine.dispose()
