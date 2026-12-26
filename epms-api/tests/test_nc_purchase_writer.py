@@ -1055,3 +1055,258 @@ async def test_create_pa_follows_an_arrival_on_an_invoiced_po(committed_nc_env):
     cur.execute("select gr_id is not null from invoices where internal_ref='INV-O1'")
     assert cur.fetchone()[0] is True
     assert await _open_create_pa() == ["erp_pa_officer"]
+
+
+# ── arrivals NC has deleted ──────────────────────────────────────────────────
+#
+# PO-057-2610-01: the warehouse booked the same delivery twice in NC and deleted
+# DH2026121600024442. The mirror had both by then and kept counting both.
+
+def _two_arrivals(cur, seeded_vendor, system_user_id):
+    """O1 with A1 (10) and A2 (5), both mirrored. Returns (po_id, a1_id, a2_id)."""
+    from app.services.nc_purchase_sync import writer
+    writer.upsert(cur, _payload_with_second_arrival(seeded_vendor), system_user_id)
+    cur.execute("select id from purchase_orders where nc_source_pk='O1'")
+    po_id = cur.fetchone()[0]
+    ids = []
+    for pk in ("A1:O1", "A2:O1"):
+        cur.execute("select id from goods_receipts where nc_source_pk=%s", (pk,))
+        ids.append(cur.fetchone()[0])
+    return po_id, *ids
+
+
+def _link_invoice(cur, *gr_ids, status="matched"):
+    import json
+    cur.execute("update invoices set status=%s, gr_id=%s, gr_ids=%s::jsonb, "
+                "gr_number='both', gr_value=150 where internal_ref='INV-O1'",
+                (status, gr_ids[0], json.dumps([str(g) for g in gr_ids])))
+
+
+def _invoice_links(cur):
+    cur.execute("select status, gr_id, gr_ids, gr_number, gr_value from invoices "
+                "where internal_ref='INV-O1'")
+    return cur.fetchone()
+
+
+def _add_pa(cur, po_id, *, status="approved", pa_type="regular", number="PA-T-1"):
+    cur.execute("select vendor_id, vendor_name, created_by from purchase_orders where id=%s",
+                (po_id,))
+    vid, vname, uid = cur.fetchone()
+    from app.models.pa import PaymentApplication
+    values = {"id": uuid.uuid4(), "pa_number": number, "title": "t", "po_id": po_id,
+              "vendor_id": vid, "vendor_name": vname, "pa_type": pa_type,
+              "status": status, "currency": "CAD", "subtotal": 100,
+              "payment_amount": 100, "created_by": uid}
+    for c in PaymentApplication.__table__.columns:      # the other NOT NULL columns
+        if c.name in values or c.nullable or c.server_default is not None:
+            continue
+        d = c.default.arg if c.default is not None else None
+        values[c.name] = "[]" if "JSON" in str(c.type) else (None if callable(d) else d)
+    values = {k: v for k, v in values.items() if v is not None}
+    cols = ",".join(values)
+    cur.execute(f"insert into payment_applications ({cols},created_at,updated_at) values "
+                f"({','.join(['%s'] * len(values))},now(),now())", list(values.values()))
+
+
+def _gr_state(cur, gr_id):
+    cur.execute("select status, notes from goods_receipts where id=%s", (gr_id,))
+    return cur.fetchone()
+
+
+def test_a_deleted_arrival_is_cancelled_and_no_longer_counted(
+        pg_cur, seeded_vendor, system_user_id):
+    from app.services.nc_purchase_sync import writer
+    _, a1, a2 = _two_arrivals(pg_cur, seeded_vendor, system_user_id)
+    pg_cur.execute(
+        "insert into tasks (id,type,priority,document_type,document_id,document_number,"
+        "assigned_role,title,is_completed,created_at,updated_at) values "
+        "(%s,'x','normal','gr',%s,'GR-NC-A2','requester','t',false,now(),now())",
+        (uuid.uuid4(), a2))
+    assert _received_qty(pg_cur) == Decimal("15")
+
+    result = writer.reconcile_deleted_arrivals(pg_cur, {"A1"})
+
+    assert result == [{"gr_number": "GR-NC-A2", "po_number": "PO-NC-O1",
+                       "paid_invoices": [], "unreceived_pas": []}]
+    assert _gr_state(pg_cur, a2) == ("cancelled", "[NC Deleted]")
+    assert _gr_state(pg_cur, a1)[0] == "confirmed"      # NC still holds A1
+    assert _received_qty(pg_cur) == Decimal("10")
+    pg_cur.execute("select is_completed from tasks where document_id=%s", (a2,))
+    assert pg_cur.fetchone()[0] is True
+    assert _po_state(pg_cur, "O1")[0] == "issued"
+    # Idempotent, and reading the order again does not bring it back.
+    assert writer.reconcile_deleted_arrivals(pg_cur, {"A1"}) == []
+    writer.upsert(pg_cur, _mini_payload(seeded_vendor), system_user_id)
+    assert _gr_state(pg_cur, a2)[0] == "cancelled"
+    assert _received_qty(pg_cur) == Decimal("10")
+
+
+def test_a_deleted_arrival_comes_off_a_matched_invoice(pg_cur, seeded_vendor, system_user_id):
+    from app.services.nc_purchase_sync import writer
+    po_id, a1, a2 = _two_arrivals(pg_cur, seeded_vendor, system_user_id)
+    _attach_matched_invoice(pg_cur, "O1")
+    _link_invoice(pg_cur, a2, a1)                 # the deleted one is also gr_id
+    _add_pa(pg_cur, po_id)
+
+    result = writer.reconcile_deleted_arrivals(pg_cur, {"A1"})
+
+    # Goods remain, so the approved PA needs nobody's attention.
+    assert result[0]["paid_invoices"] == [] and result[0]["unreceived_pas"] == []
+    assert _invoice_links(pg_cur) == ("matched", a1, [str(a1)], "GR-NC-A1", Decimal("100.00"))
+    assert _received_qty(pg_cur) == Decimal("10")
+    pg_cur.execute("select status, payment_amount from payment_applications where po_id=%s",
+                   (po_id,))
+    assert pg_cur.fetchone() == ("approved", Decimal("100.00"))
+
+
+@pytest.mark.parametrize("status", ["approved", "partially_paid", "paid"])
+def test_an_invoice_in_payment_keeps_its_receipt_and_is_reported(
+        pg_cur, seeded_vendor, system_user_id, status):
+    from app.services.nc_purchase_sync import writer
+    _, a1, a2 = _two_arrivals(pg_cur, seeded_vendor, system_user_id)
+    _attach_matched_invoice(pg_cur, "O1")
+    _link_invoice(pg_cur, a1, a2, status=status)
+
+    result = writer.reconcile_deleted_arrivals(pg_cur, {"A1"})
+
+    assert result[0]["paid_invoices"] == ["INV-O1"]
+    assert _gr_state(pg_cur, a2)[0] == "cancelled"
+    assert _invoice_links(pg_cur) == (status, a1, [str(a1), str(a2)], "both", Decimal("150.00"))
+
+
+@pytest.mark.parametrize("pa_status,pa_type,reported", [
+    ("approved", "regular", ["PA-T-1"]),
+    ("cancelled", "regular", []),
+    ("approved", "prepayment", []),
+])
+def test_a_po_left_with_nothing_received(pg_cur, seeded_vendor, system_user_id,
+                                         pa_status, pa_type, reported):
+    from app.services.nc_purchase_sync import writer
+    po_id, a1, a2 = _two_arrivals(pg_cur, seeded_vendor, system_user_id)
+    _attach_matched_invoice(pg_cur, "O1")
+    _link_invoice(pg_cur, a1, a2)
+    _add_pa(pg_cur, po_id, status=pa_status, pa_type=pa_type)
+    pg_cur.execute(
+        "insert into tasks (id,type,priority,document_type,document_id,document_number,"
+        "assigned_role,title,is_completed,created_at,updated_at) values "
+        "(%s,'create_pa','normal','po',%s,'PO-NC-O1','erp_pa_officer','t',false,now(),now())",
+        (uuid.uuid4(), po_id))
+
+    result = writer.reconcile_deleted_arrivals(pg_cur, {"SOME-OTHER"})
+
+    assert [r["unreceived_pas"] for r in result] == [reported, reported]
+    assert _received_qty(pg_cur) == 0
+    assert _invoice_links(pg_cur) == ("matched", None, None, None, None)
+    pg_cur.execute("select is_completed, completed_by from tasks where document_id=%s", (po_id,))
+    # No completed_by: a system close, so the inbox may raise it again.
+    assert pg_cur.fetchone() == (True, None)
+
+
+def test_hand_made_receipts_are_never_cancelled_as_deleted(
+        pg_cur, seeded_vendor, system_user_id):
+    from app.services.nc_purchase_sync import writer
+    writer.upsert(pg_cur, _mini_payload(seeded_vendor), system_user_id)
+    gid = _hand_made_gr(pg_cur, "O1")
+    assert writer.reconcile_deleted_arrivals(pg_cur, {"A1"}) == []
+    assert _gr_state(pg_cur, gid)[0] == "collected"
+
+
+def test_run_worker_cancels_a_receipt_nc_deleted(committed_nc_env):
+    """End to end on an invoiced PO, with the Admin task a paid invoice raises.
+    A run whose reader reports no arrivals at all changes nothing."""
+    from app.services.nc_purchase_sync import error_tasks, service
+    dsn, vid, vname, uid, con = committed_nc_env
+
+    def fetch_with(live):
+        def fetch(cutover, watermark, refetch_pks=None):
+            raw = _raw_fetch()(cutover, watermark)
+            raw["in_scope_pks"], raw["in_scope_numbers"] = {"O1"}, {"PO-NC-O1"}
+            raw["live_arrival_pks"] = live
+            return raw
+        return fetch
+
+    service.start_run("incremental", uid, fetch=_raw_fetch_second_arrival(), pg_dsn=dsn,
+                      run_worker=True)
+    cur = con.cursor()
+    cur.execute("select id from goods_receipts where nc_source_pk='A2:O1'")
+    a2 = cur.fetchone()[0]
+    _attach_matched_invoice(cur, "O1")
+    _link_invoice(cur, a2, status="paid")
+
+    service.start_run("incremental", uid, fetch=fetch_with(set()), pg_dsn=dsn, run_worker=True)
+    assert _gr_state(cur, a2)[0] == "collected"
+
+    key = error_tasks.deleted_arrival_key("GR-NC-A2")
+    for _ in range(2):          # the task outlives the next, uneventful run
+        rid = service.start_run("incremental", uid, fetch=fetch_with({"A1"}), pg_dsn=dsn,
+                                run_worker=True)
+        cur.execute("select status, error from nc_purchase_sync_runs where id=%s", (rid,))
+        assert cur.fetchone() == ("success", None)
+        assert _gr_state(cur, a2)[0] == "cancelled"
+        assert _received_qty(cur) == Decimal("10")
+        cur.execute("select description from tasks where document_number=%s "
+                    "and is_completed is false", (key,))
+        rows = cur.fetchall()
+        assert len(rows) == 1 and "INV-O1" in rows[0][0]
+
+
+def test_recount_migration_moves_only_wrong_nc_lines(pg_cur, seeded_vendor, system_user_id):
+    import importlib.util
+    from pathlib import Path
+    path = (Path(__file__).parents[1] / "alembic" / "versions"
+            / "nc08_recount_nc_received_qty.py")
+    spec = importlib.util.spec_from_file_location("nc08", path)
+    nc08 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(nc08)
+    po_id, _, _ = _two_arrivals(pg_cur, seeded_vendor, system_user_id)
+    pg_cur.execute(
+        "insert into po_line_items (id,po_id,description,qty,unit,unit_price,line_total,"
+        "received_qty,sort_order) values (%s,%s,'Mould',1,'EA',5,5,1,9)", (uuid.uuid4(), po_id))
+    pg_cur.execute("update po_line_items set received_qty=30 where nc_source_pk='OL1'")
+
+    pg_cur.execute(nc08.RECOUNT_SQL)
+    assert pg_cur.rowcount == 1
+    assert _received_qty(pg_cur) == Decimal("15")
+    pg_cur.execute("select received_qty from po_line_items where po_id=%s and nc_source_pk is null",
+                   (po_id,))
+    assert pg_cur.fetchone()[0] == 1            # a buyer-added line is not NC's
+    pg_cur.execute(nc08.RECOUNT_SQL)
+    assert pg_cur.rowcount == 0
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_receipt_does_not_ask_for_a_pa(committed_nc_env):
+    """An invoice matched by allocation: the inbox backfill used to accept any GR
+    row on the PO, cancelled ones too, and would raise a create_pa the PA receipt
+    gate then refuses."""
+    from sqlalchemy import select
+
+    import app.db.session as sm
+    from app.crud.task import _backfill_create_pa_tasks
+    from app.models.task import Task
+    from app.services.nc_purchase_sync import service
+    dsn, vid, vname, uid, con = committed_nc_env
+    service.start_run("incremental", uid, fetch=_raw_fetch(), pg_dsn=dsn, run_worker=True)
+    cur = con.cursor()
+    _attach_matched_invoice(cur, "O1")
+    cur.execute("select id, po_id from invoices where internal_ref='INV-O1'")
+    inv_id, po_id = cur.fetchone()
+    cur.execute("update invoices set gr_id=null where id=%s", (inv_id,))
+    cur.execute("insert into invoice_po_allocations (id,invoice_id,invoice_line_id,po_id,allocated_amount,"
+                "allocated_tax,allocated_total,variance,variance_pct,created_at,updated_at) "
+                "values (%s,%s,%s,%s,100,0,100,0,0,now(),now())",
+                (uuid.uuid4(), inv_id, uuid.uuid4(), po_id))
+
+    async def _asked():
+        async with sm.AsyncSessionLocal() as db:
+            await _backfill_create_pa_tasks(db)
+            await db.flush()
+            rows = (await db.execute(select(Task.id).where(
+                Task.type == "create_pa", Task.document_id == po_id,
+                Task.is_completed.is_(False)))).scalars().all()
+            await db.rollback()
+            return len(rows)
+
+    assert await _asked() == 1                  # a live receipt: ask
+    cur.execute("update goods_receipts set status='cancelled' where po_id=%s", (po_id,))
+    assert await _asked() == 0

@@ -145,6 +145,13 @@ _IN_SCOPE = (
 #: superseded version is not a deleted order. Nothing read here is mirrored.
 _LIVE_PKS_SQL = "select o.pk_order from NCSC.PO_ORDER o where nvl(o.dr,0)=0"
 
+#: Every PO_ARRIVEORDER row NC has not deleted, whatever its status or date —
+#: the arrival-side twin of ``_LIVE_PKS_SQL``, for
+#: ``writer.reconcile_deleted_arrivals``. Un-approved arrivals are included on
+#: purpose: an arrival pulled back for correction is not a deleted one.
+_LIVE_ARRIVAL_PKS_SQL = ("select ah.pk_arriveorder from NCSC.PO_ARRIVEORDER ah "
+                         "where nvl(ah.dr,0)=0")
+
 #: When this order last changed, as NC actually records it.
 #:
 #: ``modifiedtime`` is NULL on the large majority of orders — NC simply does not
@@ -250,6 +257,9 @@ def fetch_nc(cutover: str, watermark: str | None, refetch_pks=None) -> dict:
         cur.execute(_LIVE_PKS_SQL)
         live_pks = {r[0] for r in cur.fetchall()}
 
+        cur.execute(_LIVE_ARRIVAL_PKS_SQL)
+        live_arrival_pks = {r[0] for r in cur.fetchall()}
+
         if watermark:
             # INCREMENTAL: union of (a) orders whose OWN change time advanced and
             # (b) orders that have a new arrival (NC may not bump order.modifiedtime
@@ -339,7 +349,7 @@ def fetch_nc(cutover: str, watermark: str | None, refetch_pks=None) -> dict:
             order_lines += [dict(zip(lcols, r)) for r in cur.fetchall()]
             cur.execute(
                 "select pk_arriveorder, vbillcode, dbilldate, pk_supplier, fbillstatus, modifiedtime "
-                "from NCSC.PO_ARRIVEORDER ah where fbillstatus=3 and exists("
+                "from NCSC.PO_ARRIVEORDER ah where fbillstatus=3 and nvl(ah.dr,0)=0 and exists("
                 "select 1 from NCSC.PO_ARRIVEORDER_B ab where ab.pk_arriveorder=ah.pk_arriveorder "
                 f"and ab.pk_order in ({ph}))", b)
             acols = [c[0].lower() for c in cur.description]
@@ -347,7 +357,10 @@ def fetch_nc(cutover: str, watermark: str | None, refetch_pks=None) -> dict:
             cur.execute(
                 "select pk_arriveorder_b, pk_arriveorder, pk_order, pk_order_b, crowno, "
                 "pk_material, castunitid, nastnum, norigtaxprice, norigtaxmny, norigmny "
-                f"from NCSC.PO_ARRIVEORDER_B where pk_order in ({ph})", b)
+                # Deleting an arrival in NC keeps its lines, flagged dr=1. Read
+                # without this they were summed into the PO line's received
+                # quantity: PO-057-2610-01 showed 12,510 for 6,300 delivered.
+                f"from NCSC.PO_ARRIVEORDER_B where nvl(dr,0)=0 and pk_order in ({ph})", b)
             albcols = [c[0].lower() for c in cur.description]
             arrival_lines += [dict(zip(albcols, r)) for r in cur.fetchall()]
             # Which arrivals (GRs) are already invoiced downstream in NC. NC pays
@@ -385,7 +398,7 @@ def fetch_nc(cutover: str, watermark: str | None, refetch_pks=None) -> dict:
             "suppliers": suppliers, "materials": materials, "uoms": uoms,
             "currencies": currencies, "max_modifiedtime": maxmt,
             "in_scope_pks": in_scope_pks, "in_scope_numbers": in_scope_numbers,
-            "live_pks": live_pks,
+            "live_pks": live_pks, "live_arrival_pks": live_arrival_pks,
             "supplier_names": supplier_names,
         }
     finally:
