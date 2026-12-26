@@ -144,6 +144,16 @@ describe('column order', () => {
     fireEvent.dragOver(th('Code'), { dataTransfer })
     fireEvent.drop(th('Code'), { dataTransfer })
     await waitFor(() => expect(headers()).toEqual(['Price', 'Code', 'Name']))
-    expect(await screen.findByRole('button', { name: 'View: All (unsaved changes)' })).toBeInTheDocument()
+    const picker = await screen.findByRole('button', { name: 'View: All (unsaved changes)' })
+    // UX 20: the dot says what it means, in words and in a tooltip
+    expect(picker.querySelector('[data-unsaved]')).toHaveTextContent('unsaved')
+    expect(picker).toHaveAttribute('title', expect.stringMatching(/^Unsaved changes to this view: Save or Save as new keeps them/))
+  })
+
+  it('UX 20: a view as saved shows no unsaved word and no tooltip', async () => {
+    renderList(fakeViews([]))
+    const picker = await screen.findByRole('button', { name: 'View: All' })
+    expect(picker.querySelector('[data-unsaved]')).toBeNull()
+    expect(picker).not.toHaveAttribute('title')
   })
 })

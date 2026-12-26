@@ -48,9 +48,12 @@ export function ViewPicker({ model }: { model: ViewPickerModel }) {
         className="w-72 p-1"
         trigger={
           <button type="button" aria-label={`View: ${current?.name ?? 'none'}${dirty ? ' (unsaved changes)' : ''}`}
+            title={dirty ? 'Unsaved changes to this view: Save or Save as new keeps them; a reload drops them' : undefined}
             className="inline-flex h-10 max-w-[16rem] items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 text-sm font-medium text-neutral-800 hover:bg-neutral-50">
             <span className="truncate">{current?.name ?? 'Views'}</span>
+            {/* the dot says what it means in words too (UX 20): a phone has no tooltip */}
             {dirty && <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-warning-500" />}
+            {dirty && <span aria-hidden className="shrink-0 text-xs font-normal text-warning-700" data-unsaved>unsaved</span>}
             <ChevronDown className="h-4 w-4 shrink-0 text-neutral-500" />
           </button>
         }

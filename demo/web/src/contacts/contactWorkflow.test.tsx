@@ -99,7 +99,7 @@ it('a contact shows its state, its steps and their history; its form has Enabled
   fireEvent.change(within(sheet).getByLabelText('City'), { target: { value: 'Regina' } })
   fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(sent).toEqual([{ path: '/contacts/7', method: 'PUT', body: { city: 'Regina' } }]))
-  fireEvent.mouseDown(within(sheet).getByRole('tab', { name: 'Status history' }), { button: 0 })
+  fireEvent.mouseDown(within(sheet).getByRole('tab', { name: 'Status changes' }), { button: 0 })
   expect(await within(sheet).findByText('Created, by Dana')).toBeInTheDocument()
 })
 

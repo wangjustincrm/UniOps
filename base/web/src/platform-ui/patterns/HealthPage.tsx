@@ -61,6 +61,8 @@ export interface HealthLastRun {
   started_at: string
   finished_at: string | null
   error: string | null
+  /** What `scope` names, in words (a connection's name), where the server knows it. */
+  scope_label?: string | null
 }
 
 export interface HealthClient { read: () => Promise<HealthRead> }
@@ -92,7 +94,7 @@ const RUN: Record<HealthLastRun['status'], { label: string; variant: 'success' |
 }
 const RUNS: ColumnDef<HealthLastRun, unknown>[] = [
   { id: 'started', header: 'Started', cell: ({ row }) => formatDateTime(row.original.started_at) },
-  { id: 'job', header: 'Job', cell: ({ row }) => `${row.original.job}${row.original.scope ? ` · ${row.original.scope}` : ''}` },
+  { id: 'job', header: 'Job', cell: ({ row: { original: r } }) => { const what = r.scope_label ?? r.scope; return `${r.job}${what ? ` · ${what}` : ''}` } },
   { id: 'trigger', header: 'How', cell: ({ row }) => (row.original.trigger === 'MANUAL' ? 'Run now' : 'Scheduled') },
   { id: 'status', header: 'Result', cell: ({ row }) => <Badge variant={RUN[row.original.status].variant}>{RUN[row.original.status].label}</Badge> },
   { id: 'error', header: 'Error', cell: ({ row }) => row.original.error ?? '—' },

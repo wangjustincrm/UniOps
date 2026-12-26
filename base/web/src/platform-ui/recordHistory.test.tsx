@@ -43,3 +43,54 @@ describe('History in words', () => {
     expect(screen.getByText('status').parentElement!.textContent).toBe('status: PENDING → PROCESSED')
   })
 })
+
+describe('History, UX pass 12-24 (items 6 and 7)', () => {
+  type E = { id: number; action: 'create' | 'update'; after: Record<string, unknown> | null; before?: Record<string, unknown> | null; reason: string | null }
+  function many(entries: E[], id = 39) {
+    const history = vi.fn(async () => entries.map((e) => ({ at: '2026-12-23T12:00:00Z', user_name: 'Op', before: null, ...e })))
+    return render(<QueryClientProvider client={new QueryClient()}>
+      <RecordHistory resource={{ basePath: `/h-${Math.random()}`, history }} id={id} />
+    </QueryClientProvider>)
+  }
+  const item = async (n: number) => { await screen.findAllByRole('listitem'); return document.querySelectorAll('ol > li')[n].textContent }  // an entry, not its change lines
+
+  it('6: a file attached to the record is not "Created"; its own creation still is', async () => {
+    many([
+      { id: 3, action: 'create', after: { id: 1, name: 'visit-notes.txt', record_type: 'contacts.contact', record_key: '39' }, reason: 'file attached: visit-notes.txt (12 bytes)' },
+      { id: 2, action: 'create', after: { id: 7, name: 'x' }, reason: null },
+      { id: 1, action: 'create', after: { id: 39, name: 'Ava' }, reason: 'sample contacts' },
+    ])
+    expect(await item(0)).toMatch(/file attached: visit-notes\.txt \(12 bytes\)$/)
+    expect(await item(0)).not.toContain('Created')                 // deny: was "Created" under a file
+    expect(await item(1)).toMatch(/Added$/)                        // another row with no reason: "Added"
+    expect(await item(2)).toMatch(/sample contacts.*Created$/)    // admit: the record's own creation
+  })
+
+  it('6: an attached row whose id happens to equal the record id is still not "Created"', async () => {
+    many([{ id: 1, action: 'create', after: { id: 39, record_key: '39' }, reason: 'file attached: a.pdf (1 KB)' }])
+    expect(await item(0)).not.toContain('Created')
+  })
+
+  it('7: an operation key is in words or left out; a workflow step and a person\'s reason stay', async () => {
+    many([
+      { id: 5, action: 'update', before: { active: true }, after: { active: false }, reason: 'deactivate' },
+      { id: 4, action: 'update', before: { status: 'lead' }, after: { status: 'active' }, reason: 'Activate' },
+      { id: 3, action: 'update', before: { name: 'A' }, after: { name: 'B' }, reason: 'update' },
+      { id: 2, action: 'create', after: { id: 39 }, reason: 'import.csv' },
+      { id: 1, action: 'create', after: { id: 39 }, reason: 'create' },
+    ])
+    expect(await item(0)).toContain(' · Deactivated')
+    expect(await item(1)).toContain(' · Activate')
+    expect(await item(2)).not.toMatch(/ · update/)                 // deny: the raw key
+    expect(await item(3)).toContain(' · Imported from a CSV file')
+    expect(await item(4)).not.toMatch(/ · create/)                 // deny: was "· create" above "Created"
+    expect(await item(4)).toMatch(/Created$/)
+  })
+
+  it('7: a reason that names a property of every object ("constructor") is a reason like any other', async () => {
+    many([{ id: 2, action: 'update', before: { name: 'A' }, after: { name: 'B' }, reason: 'constructor' },
+      { id: 1, action: 'update', before: { name: 'B' }, after: { name: 'C' }, reason: 'toString' }])
+    expect(await item(0)).toContain(' · constructor')
+    expect(await item(1)).toContain(' · toString')
+  })
+})

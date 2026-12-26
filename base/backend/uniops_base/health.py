@@ -49,6 +49,7 @@ from uniops_base.data_filter import CORE_BYPASS, MISSING
 from uniops_base.log_levels import effective as levels_now
 from uniops_base.options import LoggingOptions, options
 from uniops_base.permissions import PermissionDefinitionProvider
+from uniops_base.records import record_type_of
 from uniops_base.routes import Router
 from uniops_base.security_log import NOT_SECRETS, SECRET_PATTERNS, SecurityLog, secrets_set
 from uniops_base.services import Service
@@ -57,6 +58,12 @@ HEALTH_READ = "system.health.read"
 PASSED, WARNING, FAILED, NOT_APPLICABLE = "PASSED", "WARNING", "FAILED", "NOT_APPLICABLE"
 _RANK = {PASSED: 0, WARNING: 1, FAILED: 2}
 NO_OUTBOX, NO_JOBS = "This app has no outbox", "This app has no scheduled jobs"
+
+
+def moment(t: datetime) -> str:
+    """A time in a check's words as the page says its other times, in the business zone: "Dec 18, 2026, 6:56 a.m."."""
+    b = clock().to_business(t)
+    return f"{b:%b} {b.day}, {b.year}, {b.hour % 12 or 12}:{b:%M} {'a.m.' if b.hour < 12 else 'p.m.'}"
 
 
 class HealthPermissions(PermissionDefinitionProvider):
@@ -101,6 +108,8 @@ class LastRunRead(BaseModel):
     started_at: datetime
     finished_at: datetime | None = None
     error: str | None = None
+    # what `scope` names, in words, where it is known (a connection's name for "connection:7"); else None
+    scope_label: str | None = None
 
 
 class HealthRead(BaseModel):
@@ -276,22 +285,43 @@ class Health:
         bad = [r for r in last if r.status == jobs.FAILED]
         ok_at = (await self.s.execute(select(func.max(m.finished_at)).where(
             m.status.in_((jobs.SUCCEEDED, jobs.PARTIAL))))).scalar_one()
-        since = f"last successful run {ok_at:%Y-%m-%d %H:%M} UTC" if ok_at else "no successful run yet"
+        since = f"last successful run {moment(ok_at)}" if ok_at else "no successful run yet"
         if twice:
             self.add("jobs", "Scheduled jobs", FAILED, f"running twice at once: {', '.join(twice)}", count=len(twice))
         elif stale:
             self.add("jobs", "Scheduled jobs", FAILED,
-                     f"{stale[0].job} has had no heartbeat since {stale[0].heartbeat_at:%Y-%m-%d %H:%M} UTC",
+                     f"{stale[0].job} has had no heartbeat since {moment(stale[0].heartbeat_at)}",
                      count=len(stale))
         elif bad:
             self.add("jobs", "Scheduled jobs", WARNING,
                      f"last run failed: {', '.join(r.job for r in bad)}; {since}", count=len(bad))
         else:
-            self.add("jobs", "Scheduled jobs", PASSED, f"{len(last)} jobs, none failing; {since}", count=0)
+            self.add("jobs", "Scheduled jobs", PASSED, f"{len(last)} job{'' if len(last) == 1 else 's'}, none failing; {since}",
+                     count=0)
         latest = (await self.s.execute(select(m).order_by(m.started_at.desc(), m.id.desc()).limit(5))).scalars()
         self.last_runs = [LastRunRead.model_validate(r, from_attributes=True) for r in latest]
         for r in self.last_runs:
             r.error = run_words(r.error)
+        await self._scope_labels()
+
+    async def _scope_labels(self) -> None:
+        """A connection's run is scoped \"connection:<id>\" (connections/scheduler.py): its name instead, in one read,
+        the way a task names its record (tasks.Describer): only for a reader who may open connections, and only the
+        rows its data rules let it see. The Health key alone shows counts, never a connection's name."""
+        m = self.connection_model
+        rt = record_type_of(m) if m is not None else None
+        key = {r.id: r.scope.split(":", 1)[1] for r in self.last_runs
+               if r.scope and r.scope.startswith("connection:") and r.scope.split(":", 1)[1].isdigit()}
+        if rt is None or not key:
+            return
+        from uniops_base.tasks.service import Describer
+        names = Describer(self.uow, None)
+        if not await names.may_open(rt):
+            return
+        titles = await names._titles(rt, sorted(set(key.values())))
+        for r in self.last_runs:
+            got = titles.get(key.get(r.id, ""))
+            r.scope_label = got if isinstance(got, str) else None
 
     async def connections(self, now: datetime) -> None:
         m = self.connection_model

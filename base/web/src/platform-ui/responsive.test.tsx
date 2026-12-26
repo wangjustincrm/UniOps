@@ -129,6 +129,26 @@ describe('DataTable card view (narrow)', () => {
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Ref ↑' }))
     expect(sort).toHaveBeenCalledWith({ id: 'ref', desc: true })
   })
+  it('UX 19: the cards have no headers, so the Sort menu also groups with the header\'s toggle; a refused column is left out', async () => {
+    stubWidth(360)
+    const toggle = vi.fn()
+    const columnGroup = (id: string) => id === 'city' ? { level: 0, refusal: null, icon: null, onToggle: toggle }
+      : id === 'qty' ? { level: 0, refusal: 'Too many values to group by', icon: null, onToggle: vi.fn() } : undefined
+    render(<DataTable columns={columns} rows={rows} rowKey={(r) => r.id} ariaLabel="Orders"
+      sortable={['ref']} sort={{ id: 'ref', desc: false }} onSortChange={vi.fn()} columnGroup={columnGroup} />)
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Sort or group by' }), { key: 'Enter' })
+    const menu = await screen.findByRole('menu')
+    expect([...menu.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent)).toEqual(['Ref ↑', 'Group by City'])  // deny: Qty is refused
+    fireEvent.click(within(menu).getByRole('menuitem', { name: /Group by City/ }))
+    expect(toggle).toHaveBeenCalledTimes(1)                                                   // admit
+  })
+  it('UX 19: grouped, the menu offers the next step of the same toggle', async () => {
+    stubWidth(360)
+    render(<DataTable columns={columns} rows={rows} rowKey={(r) => r.id} ariaLabel="Orders"
+      columnGroup={(id) => (id === 'city' ? { level: 1, desc: false, refusal: null, icon: null, onToggle: vi.fn() } : undefined)} />)
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Group by' }), { key: 'Enter' })
+    expect(await screen.findByRole('menuitem', { name: /Group by City descending/ })).toBeInTheDocument()
+  })
   it('cardsBelow={false} keeps the table on a phone', () => {
     stubWidth(360)
     render(<DataTable columns={columns} rows={rows} rowKey={(r) => r.id} ariaLabel="Orders" cardsBelow={false} />)

@@ -227,7 +227,7 @@ describe('StatusHistory', () => {
     expect(statusSteps(FLOW, ENTRIES).map((s) => [s.label, s.from, s.to, s.reason])).toEqual([
       ['Archive', 'active', 'archived', 'moved abroad'], ['Activate', 'lead', 'active', null], ['Created', null, 'lead', null]])
     wrap(<StatusHistory workflow={FLOW} entries={ENTRIES} />)
-    const list = screen.getByRole('list', { name: 'Status history' })
+    const list = screen.getByRole('list', { name: 'Status changes' })
     const items = within(list).getAllByRole('listitem')
     expect(items).toHaveLength(3)
     expect(items[0]).toHaveTextContent('Archive, by Dana Clarke')

@@ -239,7 +239,12 @@ export function RecordSheet(props: RecordSheetProps) {
             <>
               <IconButton label="Previous record (K)" icon={<ChevronUp className="h-4 w-4" />} disabled={!host.prev} onClick={() => host.prev?.()} />
               <IconButton label="Next record (J)" icon={<ChevronDown className="h-4 w-4" />} disabled={!host.next} onClick={() => host.next?.()} />
-              {host.position && <span className="hidden px-1 text-xs tabular-nums text-neutral-500 sm:inline">{host.position}</span>}
+              {host.position && (  // a phone keeps a short "1/105" beside the arrows (UX 5); the words stay for readers
+                <span className="px-1 text-xs tabular-nums text-neutral-500" data-position>
+                  <span aria-hidden className="sm:hidden">{shortPosition(host.position)}</span>
+                  <span className="sr-only sm:not-sr-only">{host.position}</span>
+                </span>
+              )}
             </>
           )}
           {!inTab && (
@@ -347,4 +352,10 @@ export function FormSheet({ open, onOpenChange, title, description, children, si
   size?: RecordSheetSize
 }) {
   return <Sheet open={open} onOpenChange={onOpenChange} title={title} description={description} size={size}>{children}</Sheet>
+}
+
+/** "12 of 105" (or "3 of 40 shown") as "12/105": the place in the list where the words do not fit. */
+export function shortPosition(position: string): string {
+  const m = /^(\d+) of (\d+)/.exec(position)
+  return m ? `${m[1]}/${m[2]}` : position
 }

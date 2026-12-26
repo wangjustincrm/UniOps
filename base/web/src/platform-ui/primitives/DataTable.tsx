@@ -5,10 +5,10 @@ import {
 } from '@tanstack/react-table'
 import { ArrowUpDown, ChevronDown, ChevronLeft, ChevronRight, GripVertical } from 'lucide-react'
 import { Button, Input, Pagination, Skeleton, SkeletonRow } from './shell'
-import { DropdownMenu } from './DropdownMenu'
+import { DropdownMenu, type MenuItem } from './DropdownMenu'
 import { useElementWidth } from './useResponsive'
 import { HelpTip, TourMark, useTourStop } from '../help'
-import { ColumnHeader, type ColumnHeaderProps } from './ColumnHeader'
+import { ColumnHeader, groupName, type ColumnHeaderProps } from './ColumnHeader'
 import { cn } from '../lib/cn'
 import { CellLinkContext, RowRecordContext, type CellRef, type OwnRecord } from './cellLink'
 import { EmptyState, ErrorState } from './States'
@@ -398,13 +398,22 @@ export function DataTable<T>({
     const def = headerById.get(id)?.column.columnDef.header
     return typeof def === 'string' ? def : id
   }
-  const sortMenu = cards && onSortChange && sortable.some((id) => headerById.has(id)) ? (
-    <DropdownMenu label="Sort by" align="start"
-      items={sortable.filter((id) => headerById.has(id)).map((id) => {
-        const cur = sorting[0]?.id === id ? sorting[0] : null
-        return { label: `${headerLabel(id)}${cur ? (cur.desc ? ' ↓' : ' ↑') : ''}`, onSelect: () => onSortChange({ id, desc: cur ? !cur.desc : false }) }
-      })}
-      trigger={<Button variant="secondary" size="sm" aria-label="Sort by" ref={phoneStop.attach} data-help="list.phone"><ArrowUpDown className="h-3.5 w-3.5" aria-hidden />Sort</Button>} />
+  const sortItems: MenuItem[] = cards && onSortChange ? sortable.filter((id) => headerById.has(id)).map((id) => {
+    const cur = sorting[0]?.id === id ? sorting[0] : null
+    return { label: `${headerLabel(id)}${cur ? (cur.desc ? ' ↓' : ' ↑') : ''}`, onSelect: () => onSortChange({ id, desc: cur ? !cur.desc : false }) }
+  }) : []
+  // the cards have no headers, so their Group by is here too (UX 19): the header's own toggle; a column that cannot be
+  // grouped is left out (a phone menu of refusals is noise; the wide header still says why)
+  const groupItems: MenuItem[] = cards && columnGroup ? headerIds.flatMap((id) => {
+    const g = columnGroup(id)
+    if (!g || (g.level === 0 && g.refusal !== null)) return []
+    return [{ label: groupName(headerLabel(id), g.level, !!g.desc), onSelect: g.onToggle }]
+  }) : []
+  if (sortItems.length && groupItems.length) groupItems[0] = { ...groupItems[0], separated: true }
+  const menuName = groupItems.length ? (sortItems.length ? 'Sort or group by' : 'Group by') : 'Sort by'
+  const sortMenu = sortItems.length || groupItems.length ? (
+    <DropdownMenu label={menuName} align="start" items={[...sortItems, ...groupItems]}
+      trigger={<Button variant="secondary" size="sm" aria-label={menuName} ref={phoneStop.attach} data-help="list.phone"><ArrowUpDown className="h-3.5 w-3.5" aria-hidden />{groupItems.length ? (sortItems.length ? 'Sort, group' : 'Group') : 'Sort'}</Button>} />
   ) : null
   const cardLead = cards && leadingHeader !== undefined ? leadingHeader : null
 

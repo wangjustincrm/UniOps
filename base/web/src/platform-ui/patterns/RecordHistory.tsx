@@ -35,8 +35,23 @@ const show = (v: unknown, labels?: Record<string, string>): string => {
   return labels?.[String(v)] ?? String(v)  // a value with no label (an old one, say) as it is
 }
 
-function Changes({ e, values }: { e: AuditEntry; values?: HistoryValues }) {
-  if (e.action === 'create') return <Muted as="p">Created</Muted>
+/** The reason a plain create / edit / import writes is the operation's key (services.py `_reason`): in words, or left
+ *  out where the entry already says it ("Created", the changes). A workflow step or a person's reason stays as written. */
+const OPERATION_WORDS: Record<string, string | null> = {
+  create: null, update: null, deactivate: 'Deactivated', 'import.csv': 'Imported from a CSV file',
+}
+export function reasonWords(reason: string | null | undefined): string | null {
+  if (!reason) return null
+  return Object.hasOwn(OPERATION_WORDS, reason) ? OPERATION_WORDS[reason] : reason  // own keys only: not "constructor"
+}
+
+function Changes({ e, id, values }: { e: AuditEntry; id: number; values?: HistoryValues }) {
+  // the record's own creation; a create of something else on it is not: a row attached to a record carries its
+  // record_key (a record file; its reason says which file), or the id is another's
+  if (e.action === 'create') {
+    const other = typeof e.after?.record_key === 'string' || (e.after?.id !== undefined && String(e.after.id) !== String(id))
+    return other ? (e.reason ? null : <Muted as="p">Added</Muted>) : <Muted as="p">Created</Muted>
+  }
   // a print (record-pdf.md §12.5): who and which document, never a value
   if (e.action === 'print') return <Muted as="p">Printed{typeof e.after?.document === 'string' ? `: ${e.after.document}` : ''}</Muted>
   const keys = Object.keys(e.after ?? e.before ?? {})
@@ -68,9 +83,9 @@ export function RecordHistory({ resource, id, version, values }: {
             <li key={e.id} className="rounded-md border border-neutral-100 p-2">
               <Text as="p" tone="body">
                 {formatDateTime(e.at)} · {e.user_name}
-                {e.reason && <Text tone="faint"> · {e.reason}</Text>}
+                {reasonWords(e.reason) && <Text tone="faint"> · {reasonWords(e.reason)}</Text>}
               </Text>
-              <Changes e={e} values={values} />
+              <Changes e={e} id={id} values={values} />
             </li>
           ))}
         </Stack>

@@ -195,3 +195,59 @@ describe('RecordFilesTab', () => {
     await waitFor(() => expect(client.remove).toHaveBeenCalledWith(7, 1, 'wrong record'))
   })
 })
+
+describe('RecordFilesTab, UX pass 12-24 (items 1-4)', () => {
+  afterEach(() => vi.restoreAllMocks())
+  const boxWidth = (px: number) => vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+    { width: px, height: 600, top: 0, left: 0, right: px, bottom: 600, x: 0, y: 0, toJSON: () => ({}) } as DOMRect)
+
+  it('1: says the size in one line and lists the types only when asked', async () => {
+    show(memory([]))
+    expect(await screen.findByText(/^One file at a time, at most 1000 bytes\.$/)).toBeInTheDocument()
+    const list = screen.getByText('PDF, text, PNG picture.')
+    expect(list).not.toBeVisible()                                   // deny: not shown at first
+    const ask = screen.getByRole('button', { name: 'Which file types?' })
+    expect(ask).toHaveAttribute('aria-expanded', 'false')
+    expect(ask.getAttribute('aria-controls')).toBe(list.id)
+    fireEvent.click(ask)
+    expect(list).toBeVisible()                                       // admit: shown when asked
+    expect(screen.getByRole('button', { name: 'Hide the file types' })).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('2: Replace and Remove are the same quiet button', async () => {
+    show(memory([row(1, 'a.pdf', 'application/pdf')]))
+    const remove = await screen.findByRole('button', { name: 'Remove…' })
+    const replace = screen.getByText('Replace…').closest('button')!
+    expect(replace.className).toBe(remove.className)
+    expect(screen.getByText('Attach a file').closest('button')!.className).not.toBe(remove.className)  // Attach stays the bordered one
+  })
+
+  it('3: the name opens a viewable file; on a phone View and Download say so in words', async () => {
+    boxWidth(390)
+    const client = memory([row(1, 'notes.txt', 'text/plain'), row(2, 'report.docx', 'application/msword')], { 1: 'hello' })
+    show(client)
+    const list = await screen.findByRole('list', { name: 'Files' })
+    fireEvent.click(within(list).getByRole('button', { name: 'notes.txt' }))
+    expect(await screen.findByLabelText('notes.txt contents')).toHaveTextContent('hello')
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    expect(within(list).queryByRole('button', { name: 'report.docx' })).toBeNull()   // deny: not drawn, so not a link
+    expect(within(list).getByRole('button', { name: 'View notes.txt' })).toHaveTextContent('View')
+    expect(within(list).getByRole('button', { name: 'Download report.docx' })).toHaveTextContent('Download')
+  })
+
+  it('3: wide, the buttons stay icons; names only, the name is not a link', async () => {
+    boxWidth(900)
+    const wide = show(memory([row(1, 'notes.txt', 'text/plain')]))
+    expect(await screen.findByRole('button', { name: 'View notes.txt' })).toHaveTextContent('')
+    expect(screen.getByRole('button', { name: 'notes.txt' })).toBeInTheDocument()
+    wide.unmount()
+    show(memory([row(1, 'notes.txt', 'text/plain')]), { ...CAP, download: false })
+    expect(await screen.findByText('notes.txt')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'notes.txt' })).toBeNull()
+  })
+
+  it('4: the note says it is for the next file', async () => {
+    show(memory([]))
+    expect(await screen.findByText('Note for the next file (optional)')).toBeInTheDocument()
+  })
+})

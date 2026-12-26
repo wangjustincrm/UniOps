@@ -183,10 +183,12 @@ async def app(identity_tables, clean, al_tables):  # noqa: F811
         await ensure_role(s, d, "clerk", [FILES_READ, FILES_CONTENT_READ, FILES_RETRY, RUNS_READ, TASKS_READ])
         await ensure_role(s, d, "operator", [RUNS_READ])
         await ensure_role(s, d, "admin", [HEALTH_READ, AUDIT_READ, AUDIT_REQUESTS_READ])
+        await ensure_role(s, d, "watcher", [HEALTH_READ, CONNECTIONS_READ])
         await ensure_user(s, "vic", "Vic Viewer", roles=["viewer"])
         await ensure_user(s, "cal", "Cal Clerk", roles=["clerk"])
         await ensure_user(s, "opi", "Opi Operator", roles=["operator"])
         await ensure_user(s, "ada", "Ada Admin", roles=["admin"])
+        await ensure_user(s, "wes", "Wes Watcher", roles=["watcher"])
         s.add(Thing(code="T1", name="Thing one"))
         s.add(Conn(name="Partner", kind="SFTP", host=FAKE_HOST, username="demo", secret_name="FT_SECRET_CONN_PARTNER",
                    host_key=FAKE_KEY, inbound_folder="/out", schedule_paused=False))
@@ -404,6 +406,35 @@ async def test_the_run_log_names_its_file_as_a_ref_readable_only_with_the_files_
     assert metas["opi"]["refs"] == {"ft.file": {"readable": False}}   # deny: the text only
 
 
+async def test_the_run_log_says_its_file_by_name_only_to_whom_may_open_it_and_its_run_by_job(app, http):
+    """UX 9: a line's file by its name for a reader who may open files (the clerk), "#id" kept for the operator
+    (runs.read only: no name in the answer at all); its run by job and start for both."""
+    run = await run_pass(app)
+    rows = {login: (await http.get(f"{P}/run-log?page_size=200", headers=who(login))).json()["items"] for login in ("cal", "opi")}
+    names = {f.id: f.remote_name for f in (await files(app)).values()}
+    filed = [x for x in rows["cal"] if x["file_id"] is not None]
+    assert filed and all(x["file_title"] == names[x["file_id"]] for x in filed)                     # admit
+    assert all(x["file_title"] is None for x in rows["opi"])                                       # deny
+    assert not any(n in str([{k: v for k, v in x.items() if k != "message"} for x in rows["opi"]]) for n in names.values())
+    ran = [x for x in rows["cal"] + rows["opi"] if x["run_id"] == run.id]
+    assert ran and all(x["run_job"] == run.job and x["run_started_at"] for x in ran)
+
+
+async def test_the_run_logs_names_cost_the_same_statements_for_one_line_or_a_page(app, http):
+    from tests.test_directory import Statements
+    await run_pass(app)
+    await run_pass(app)
+    await http.get(f"{P}/run-log?page_size=1", headers=who("cal"))  # warm
+    counts = {}
+    for size in (1, 200):
+        with Statements(app.engine) as st:
+            r = await http.get(f"{P}/run-log?page_size={size}", headers=who("cal"))
+        assert r.status_code == 200
+        counts[size] = (st.n, len(r.json()["items"]))
+    assert counts[200][1] > counts[1][1] >= 1, counts
+    assert counts[200][0] == counts[1][0], counts
+
+
 async def test_the_original_needs_its_key_and_each_download_is_recorded(app, http):
     use_store(SqlAuditingStore(app.session_factory, AlLog, AlAction))
     await run_pass(app)
@@ -520,4 +551,8 @@ async def test_health_counts_connections_files_and_lists_the_last_runs(app, http
     assert (checks["files"]["result"], checks["files"]["count"]) == ("WARNING", 2)
     assert "2 received not read" in checks["files"]["detail"]
     assert [(x["job"], x["status"]) for x in r["last_runs"]] == [("connection", "PARTIAL")]
+    # UX 16: the run's scope in words (the connection's name) only for a reader who may open connections
+    assert [(x["scope"].split(":")[0], x["scope_label"]) for x in r["last_runs"]] == [("connection", None)]  # deny: Health key only
+    w = (await http.get(f"{P}/system/health", headers=who("wes"))).json()
+    assert [(x["scope"].split(":")[0], x["scope_label"]) for x in w["last_runs"]] == [("connection", "Partner")]  # admit
     assert (await http.get(f"{P}/system/health", headers=who("cal"))).status_code == 403

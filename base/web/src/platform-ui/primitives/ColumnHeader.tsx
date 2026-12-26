@@ -64,7 +64,7 @@ export interface ColumnHeaderProps {
 
 const sortName = (label: string, dir: SortDir) =>
   dir === 'asc' ? `Sort ${label} descending` : dir === 'desc' ? `Clear the sort on ${label}` : `Sort ${label} ascending`
-const groupName = (label: string, level: number, desc: boolean) =>
+export const groupName = (label: string, level: number, desc: boolean) =>
   level === 0 ? `Group by ${label}` : desc ? `Stop grouping by ${label}` : `Group by ${label} descending`
 
 export function ColumnHeader({ id, name, label, marks, sort, group, tools, help, grip, width, resize, cell, narrow = false, least = MIN_WIDTH }: ColumnHeaderProps) {

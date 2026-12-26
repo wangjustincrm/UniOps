@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Download, Eye, Paperclip } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { saveFile } from '../lib/files'
 import { Callout } from '../primitives/Callout'
 import { FilePicker } from '../primitives/FilePicker'
@@ -44,6 +44,8 @@ export function RecordFilesTab({ client, id, capability, change }: {
   const [viewing, setViewing] = useState<FileSource | null>(null)
   const [removing, setRemoving] = useState<RecordFileRow | null>(null)
   const [replacing, setReplacing] = useState<{ old: RecordFileRow; file: File } | null>(null)
+  const [typesOpen, setTypesOpen] = useState(false)
+  const typesId = useId()
   const canChange = capability.allowed && change?.allowed !== false
   const why = !capability.allowed ? null : change?.allowed === false ? change.reason : null
   const accept = capability.types.flatMap((t) => t.extensions.map((e) => `.${e}`)).join(',')
@@ -75,19 +77,27 @@ export function RecordFilesTab({ client, id, capability, change }: {
     try { saveFile(await client.content(id, f)) } catch (e) { setRefused(`${f.name}: ${errorText(e)}`) }
   }
 
+  const viewable = (f: RecordFileRow) => capability.download && recordFileKind(f.media_type) !== 'other'
+  /** The name itself opens the file where it can be viewed (a phone has no tooltip on the icon). */
+  const fileName = (f: RecordFileRow, weight?: 'medium') => viewable(f) ? (
+    <Button size="md" variant="link" className="whitespace-normal text-left" onClick={() => setViewing(view(f))}>
+      <Text weight={weight} wrap="words">{f.name}</Text>
+    </Button>
+  ) : <Text weight={weight} wrap="words">{f.name}</Text>
+  /** On a phone the View and Download buttons say so in words; wide, the icons with their names. */
   const actions = (f: RecordFileRow) => (<>
-    {capability.download && recordFileKind(f.media_type) !== 'other' && (
+    {viewable(f) && (
       <Button size="sm" variant="ghost" onClick={() => setViewing(view(f))} aria-label={`View ${f.name}`}>
-        <Eye className="h-4 w-4" aria-hidden />
+        <Eye className="h-4 w-4" aria-hidden />{narrow && <span className="ml-1">View</span>}
       </Button>
     )}
     {capability.download && (
       <Button size="sm" variant="ghost" onClick={() => { void download(f) }} aria-label={`Download ${f.name}`}>
-        <Download className="h-4 w-4" aria-hidden />
+        <Download className="h-4 w-4" aria-hidden />{narrow && <span className="ml-1">Download</span>}
       </Button>
     )}
     {canChange && (
-      <FilePicker label={`New file for ${f.name}`} accept={accept} onFile={(file) => {
+      <FilePicker variant="ghost" label={`New file for ${f.name}`} accept={accept} onFile={(file) => {
         const early = precheck(file, capability)
         if (early) setRefused(early); else setReplacing({ old: f, file })
       }}>Replace…</FilePicker>
@@ -104,15 +114,20 @@ export function RecordFilesTab({ client, id, capability, change }: {
       {canChange && (
         <div className="mb-3 flex flex-wrap items-end gap-2">
           <label className="flex min-w-[16rem] flex-1 flex-col gap-1 text-xs text-neutral-600">
-            Note (optional)
+            Note for the next file (optional)
             <Input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} aria-label="Note for the next file" />
           </label>
           <FilePicker label="File to attach" accept={accept} onFile={(f) => { void attach(f) }} disabled={sending !== null}>
             <><Paperclip className="mr-1 h-4 w-4" aria-hidden />{sending ? `Sending ${sending}…` : 'Attach a file'}</>
           </FilePicker>
           <Muted as="p" className="w-full">
-            One file at a time, at most {sizeWords(capability.max_bytes)}: {capability.types.map((t) => t.label).join(', ')}.
+            One file at a time, at most {sizeWords(capability.max_bytes)}.{' '}
+            <Button size="md" variant="link" aria-expanded={typesOpen} aria-controls={typesId}
+              onClick={() => setTypesOpen((o) => !o)}>{typesOpen ? 'Hide the file types' : 'Which file types?'}</Button>
           </Muted>
+          <Text as="p" tone="muted" id={typesId} hidden={!typesOpen} className="w-full">
+            {capability.types.map((t) => t.label).join(', ')}.
+          </Text>
         </div>
       )}
       <ErrorLine message={refused} />
@@ -123,7 +138,7 @@ export function RecordFilesTab({ client, id, capability, change }: {
         <ul className="divide-y divide-neutral-100 border-t border-neutral-100" aria-label="Files">
           {q.data.map((f) => (
             <li key={f.id} className="flex flex-col gap-0.5 py-2" data-file={f.id}>
-              <Text weight="medium" wrap="words">{f.name}</Text>
+              <div>{fileName(f, 'medium')}</div>
               {f.note && <Text tone="soft" wrap="words">{f.note}</Text>}
               <Muted as="p">{sizeWords(f.size)} · {formatDateTime(f.created_at)} · {f.created_by_name}</Muted>
               <div className="-ml-2 flex flex-wrap items-center gap-1">{actions(f)}</div>
@@ -139,7 +154,7 @@ export function RecordFilesTab({ client, id, capability, change }: {
           <tbody>
             {q.data.map((f) => (
               <tr key={f.id} className="border-t border-neutral-100 align-top">
-                <td className="py-1.5 pr-2"><Text wrap="words">{f.name}</Text></td>
+                <td className="py-1.5 pr-2">{fileName(f)}</td>
                 <td className="pr-2"><Text tone="soft" wrap="words">{f.note ?? '—'}</Text></td>
                 <td className="whitespace-nowrap pr-2">{sizeWords(f.size)}</td>
                 <td className="pr-2"><Text tone="soft">{formatDateTime(f.created_at)} · {f.created_by_name}</Text></td>

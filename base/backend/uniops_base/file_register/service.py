@@ -99,6 +99,11 @@ class LogRead(BaseModel):
     file_id: int | None = None
     record_type: str | None = None
     record_key: str | None = None
+    # in words, for the page (UX 9), filled per page: the file's name only for a reader who may open it (else None, and
+    # the page keeps "#4"); the run's job and start (the page needs runs.read already)
+    file_title: str | None = None
+    run_job: str | None = None
+    run_started_at: datetime | None = None
 
 
 def no_link_reason(r: FileRead) -> str:
@@ -308,11 +313,33 @@ def build(register: FileRegister, *, run_model: type, link_types: Sequence[type]
         read_permission = RUNS_READ
         resource = Resource(path=runs_path, tags=("runs",), export=False, suggest=False)
 
+    file_type = record_type_of(register.file_model)
+
     class RunLogService(ReadOnlyService):
         repo_cls = log_repository(register.log_model, register.file_model)
         read_schema = LogRead
         read_permission = RUNS_READ
         resource = Resource(path=log_path, tags=("run log",), export=False, suggest=False)
+
+        async def enrich(self, rows: list[LogRead], entities: list[Any]) -> None:  # noqa: ARG002
+            """The page's files by name and runs by job and start: two reads per page, whatever its size. A file's name goes
+            the way a file's links do (FileService.enrich): only where this reader may open the type, and only rows its
+            data rules let it see."""
+            file_ids = sorted({str(r.file_id) for r in rows if r.file_id is not None})
+            if file_ids and file_type is not None:
+                names = Describer(self.uow, None)
+                titles = await names._titles(file_type, file_ids) if await names.may_open(file_type) else {}
+                for r in rows:
+                    got = titles.get(str(r.file_id)) if r.file_id is not None else None
+                    r.file_title = got if isinstance(got, str) else None
+            run_ids = {r.run_id for r in rows if r.run_id is not None}
+            if run_ids:
+                m = run_model
+                runs = {i: (job, at) for i, job, at in (await self.s.execute(
+                    select(m.id, m.job, m.started_at).where(m.id.in_(run_ids)))).all()}
+                for r in rows:
+                    if r.run_id in runs:
+                        r.run_job, r.run_started_at = runs[r.run_id]
 
     return FileService, RunService, RunLogService
 
