@@ -140,6 +140,19 @@ describe('file register', () => {
     expect(within(row).getByText('Failed')).toBeTruthy()
     expect(within(row).getByText('Scheduled')).toBeTruthy()
   })
+
+  it('UX 16: a run\'s job says the connection by name where the server names it, else its scope as stored', async () => {
+    const run = { trigger: 'SCHEDULE' as const, status: 'SUCCEEDED' as const, started_at: '2026-12-23T09:00:00Z', finished_at: null, error: null }
+    const read: HealthRead = { result: 'PASSED', checked_at: '2026-12-23T10:00:00Z', app: 'demo', checks: [], features: [], switches: [],
+      secrets_set: [], tasks: [], log_levels: [], last_runs: [{ ...run, id: 4, job: 'connection', scope: 'connection:1', scope_label: 'Partner SFTP' },
+        { ...run, id: 3, job: 'connection', scope: 'connection:9', scope_label: null }, { ...run, id: 2, job: 'cleanup', scope: null }] }
+    render(<QueryClientProvider client={new QueryClient()}><HealthPage client={{ read: async () => read } as HealthClient} /></QueryClientProvider>)
+    const table = await screen.findByRole('table', { name: 'Last runs' })
+    expect(within(table).getByText('connection · Partner SFTP')).toBeTruthy()
+    expect(within(table).queryByText('connection · connection:1')).toBeNull()   // deny: not the raw key where a name is known
+    expect(within(table).getByText('connection · connection:9')).toBeTruthy()   // no name: as stored
+    expect(within(table).getByText('cleanup')).toBeTruthy()
+  })
 })
 
 describe('Files list, UX pass 12-24 (items 11-13)', () => {

@@ -59,6 +59,12 @@ _RANK = {PASSED: 0, WARNING: 1, FAILED: 2}
 NO_OUTBOX, NO_JOBS = "This app has no outbox", "This app has no scheduled jobs"
 
 
+def moment(t: datetime) -> str:
+    """A time in a check's words as the page says its other times, in the business zone: "Dec 18, 2026, 6:56 a.m."."""
+    b = clock().to_business(t)
+    return f"{b:%b} {b.day}, {b.year}, {b.hour % 12 or 12}:{b:%M} {'a.m.' if b.hour < 12 else 'p.m.'}"
+
+
 class HealthPermissions(PermissionDefinitionProvider):
     def define(self, ctx):
         ctx.group("system", "System").add(
@@ -101,6 +107,8 @@ class LastRunRead(BaseModel):
     started_at: datetime
     finished_at: datetime | None = None
     error: str | None = None
+    # what `scope` names, in words, where it is known (a connection's name for "connection:7"); else None
+    scope_label: str | None = None
 
 
 class HealthRead(BaseModel):
@@ -276,22 +284,36 @@ class Health:
         bad = [r for r in last if r.status == jobs.FAILED]
         ok_at = (await self.s.execute(select(func.max(m.finished_at)).where(
             m.status.in_((jobs.SUCCEEDED, jobs.PARTIAL))))).scalar_one()
-        since = f"last successful run {ok_at:%Y-%m-%d %H:%M} UTC" if ok_at else "no successful run yet"
+        since = f"last successful run {moment(ok_at)}" if ok_at else "no successful run yet"
         if twice:
             self.add("jobs", "Scheduled jobs", FAILED, f"running twice at once: {', '.join(twice)}", count=len(twice))
         elif stale:
             self.add("jobs", "Scheduled jobs", FAILED,
-                     f"{stale[0].job} has had no heartbeat since {stale[0].heartbeat_at:%Y-%m-%d %H:%M} UTC",
+                     f"{stale[0].job} has had no heartbeat since {moment(stale[0].heartbeat_at)}",
                      count=len(stale))
         elif bad:
             self.add("jobs", "Scheduled jobs", WARNING,
                      f"last run failed: {', '.join(r.job for r in bad)}; {since}", count=len(bad))
         else:
-            self.add("jobs", "Scheduled jobs", PASSED, f"{len(last)} jobs, none failing; {since}", count=0)
+            self.add("jobs", "Scheduled jobs", PASSED, f"{len(last)} job{'' if len(last) == 1 else 's'}, none failing; {since}",
+                     count=0)
         latest = (await self.s.execute(select(m).order_by(m.started_at.desc(), m.id.desc()).limit(5))).scalars()
         self.last_runs = [LastRunRead.model_validate(r, from_attributes=True) for r in latest]
         for r in self.last_runs:
             r.error = run_words(r.error)
+        await self._scope_labels()
+
+    async def _scope_labels(self) -> None:
+        """A connection's run is scoped \"connection:<id>\" (connections/scheduler.py): its name instead, in one read."""
+        m = self.connection_model
+        ids = {int(r.scope.split(":", 1)[1]) for r in self.last_runs
+               if r.scope and r.scope.startswith("connection:") and r.scope.split(":", 1)[1].isdigit()}
+        if m is None or not ids:
+            return
+        names = dict((await self.s.execute(select(m.id, m.name).where(m.id.in_(ids)))).all())
+        for r in self.last_runs:
+            if r.scope and r.scope.startswith("connection:") and r.scope.split(":", 1)[1].isdigit():
+                r.scope_label = names.get(int(r.scope.split(":", 1)[1]))
 
     async def connections(self, now: datetime) -> None:
         m = self.connection_model

@@ -253,9 +253,10 @@ def _run(job, status, minutes_ago, scope=None, heartbeat_ago=None):
 
 @pytest.mark.parametrize(("rows", "result", "words"), [
     ([("sync", "SUCCEEDED", 60), ("sync", "FAILED", 10), ("pull", "SUCCEEDED", 5)], "WARNING",
-     "last run failed: sync; last successful run 2026-12-18 11:56 UTC"),
-    ([("sync", "FAILED", 60), ("sync", "SUCCEEDED", 10)], "PASSED", "1 jobs, none failing"),
-    ([("sync", "RUNNING", 50, None, 45)], "FAILED", "sync has had no heartbeat since 2026-12-18 11:15 UTC"),
+     "last run failed: sync; last successful run Dec 18, 2026, 6:56 a.m."),
+    ([("sync", "FAILED", 60), ("sync", "SUCCEEDED", 10)], "PASSED", "1 job, none failing"),
+    ([("sync", "SUCCEEDED", 10), ("pull", "SUCCEEDED", 5)], "PASSED", "2 jobs, none failing"),  # the plural stays
+    ([("sync", "RUNNING", 50, None, 45)], "FAILED", "sync has had no heartbeat since Dec 18, 2026, 6:15 a.m."),
     ([("sync", "RUNNING", 5, "a"), ("sync", "RUNNING", 3, "a"), ("sync", "RUNNING", 3, "b")], "FAILED",
      "running twice at once: sync · a"),
 ])
@@ -267,6 +268,7 @@ async def test_scheduled_jobs(tables_app, rows, result, words):
     c = check(body, "jobs")
     assert c["result"] == result and c["detail"].startswith(words), c
     assert body["result"] == result
+    assert all(r["scope_label"] is None for r in body["last_runs"])  # deny: a scope no connection names stays unnamed
 
 
 async def test_a_permission_nobody_holds_is_a_warning_with_its_count(app):

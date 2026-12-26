@@ -520,4 +520,6 @@ async def test_health_counts_connections_files_and_lists_the_last_runs(app, http
     assert (checks["files"]["result"], checks["files"]["count"]) == ("WARNING", 2)
     assert "2 received not read" in checks["files"]["detail"]
     assert [(x["job"], x["status"]) for x in r["last_runs"]] == [("connection", "PARTIAL")]
+    # UX 16: the run's scope in words (the connection's name), the key kept beside it
+    assert [(x["scope"].split(":")[0], x["scope_label"]) for x in r["last_runs"]] == [("connection", "Partner")]
     assert (await http.get(f"{P}/system/health", headers=who("cal"))).status_code == 403
