@@ -76,6 +76,12 @@ describe('RecordSheet in a ListPage', () => {
     fireEvent.click(await screen.findByText('A1'))
     let sheet = await screen.findByRole('dialog', { name: 'A1' })
     expect(within(sheet).getByText('1 of 3')).toBeInTheDocument()
+    // UX 5: a phone keeps a short place beside the arrows; the words stay for a screen reader (and show from sm)
+    const place = sheet.querySelector('[data-position]')!
+    expect(place.className).not.toMatch(/(^|\s)hidden(\s|$)/)   // was hidden below sm: stepping blind
+    expect(within(sheet).getByText('1/3')).toHaveAttribute('aria-hidden', 'true')
+    expect(within(sheet).getByText('1/3').className).toContain('sm:hidden')
+    expect(within(sheet).getByText('1 of 3').className).toContain('sm:not-sr-only')
     expect(within(sheet).getByRole('button', { name: 'Previous record (K)' })).toBeDisabled()
     await openTab(sheet, 'Lines')
     fireEvent.keyDown(sheet, { key: 'j' })
@@ -190,5 +196,12 @@ describe('every list: Refresh and auto-refresh', () => {
     wrap(<ListPage<Row> resource={resource('/again')} title="Things" columns={[{ accessorKey: 'code', header: 'Code' }]} />)
     await screen.findByText('A1')
     expect(document.querySelector('[data-auto-interval]')).toHaveTextContent('5m')  // on the refresh icon
+  })
+})
+
+describe('shortPosition', () => {
+  it('keeps the numbers of the place, whatever follows, and leaves other words alone', async () => {
+    const { shortPosition } = await import('./patterns/RecordSheet')
+    expect([shortPosition('12 of 105'), shortPosition('3 of 40 shown'), shortPosition('first')]).toEqual(['12/105', '3/40', 'first'])
   })
 })
