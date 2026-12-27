@@ -38,6 +38,7 @@ from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from sqlalchemy import text
 
 from uniops_base import correlation
@@ -175,10 +176,35 @@ WHERE user_id = :uid AND revoked_at IS NULL""")
 REVOKE_ALL_BUT = text("""UPDATE identity_sessions SET revoked_at = :now, revoked_reason = :reason
 WHERE user_id = :uid AND revoked_at IS NULL AND idp_sid IS DISTINCT FROM CAST(:keep AS text)""")
 INSERT_SESSION = text("""INSERT INTO identity_sessions (id_hash, user_id, csrf_hash, created_at, last_seen_at,
-    idle_expires_at, absolute_expires_at, ip, user_agent, idp_sid, id_token) VALUES (:h, :uid, :csrf, :now, :now, :idle,
-    :absolute, :ip, :ua, :sid, :id_token)""")
-# the ID token is kept for one thing: the hint of the provider's sign-out (never read by an API, never logged)
-HINT = text("SELECT id_token FROM identity_sessions WHERE id_hash = :h")
+    idle_expires_at, absolute_expires_at, ip, user_agent, idp_sid, id_token_sealed) VALUES (:h, :uid, :csrf, :now, :now,
+    :idle, :absolute, :ip, :ua, :sid, :sealed)""")
+# the ID token is kept for one thing: the hint of the provider's sign-out (never read by an API, never logged), sealed
+HINT = text("SELECT id_token_sealed FROM identity_sessions WHERE id_hash = :h")
+_HINT_LABEL = b"uniops sign-in: the provider's sign-out hint, v1"
+
+
+def _hint_key(cookie: str) -> bytes:
+    """From the session cookie, which the browser holds and the server keeps only as its SHA-256: a copy of the
+    table cannot open a hint (#15). The cookie is a random token, so one labelled hash is the key."""
+    return hashlib.sha256(_HINT_LABEL + cookie.encode()).digest()
+
+
+def seal_hint(cookie: str, id_hash: str, id_token: str) -> bytes:
+    """AES-GCM, a random 96-bit nonce each time, the session's row (its cookie's digest) as associated data: a blob
+    copied to another row does not open there."""
+    nonce = secrets.token_bytes(12)
+    return nonce + AESGCM(_hint_key(cookie)).encrypt(nonce, id_token.encode(), id_hash.encode())
+
+
+def open_hint(cookie: str, id_hash: str, sealed: bytes | None) -> str | None:
+    """The hint, or None: none kept, another cookie, another row, or a changed blob (the sign-out goes on without
+    it; the provider then asks before it signs the browser out)."""
+    if not sealed or len(sealed) < 13:
+        return None
+    try:
+        return AESGCM(_hint_key(cookie)).decrypt(bytes(sealed[:12]), bytes(sealed[12:]), id_hash.encode()).decode()
+    except Exception:  # noqa: BLE001 — InvalidTag, or bytes that are not text: never the blob in a message
+        return None
 SEEN = text("""INSERT INTO identity_logout_tokens_seen (jti_hash, until) VALUES (:h, :until)
 ON CONFLICT (jti_hash) DO NOTHING RETURNING jti_hash""")
 PURGE_SEEN = text("DELETE FROM identity_logout_tokens_seen WHERE until < :now")
@@ -452,7 +478,8 @@ class OidcSignIn:
                     "h": digest(session), "uid": user.user_id, "csrf": digest(csrf), "now": now,
                     "idle": min(now + me.config.idle, now + me.config.absolute),
                     "absolute": now + me.config.absolute, "ip": ip, "ua": (ua or None) and ua[:512],
-                    "sid": claims.sid, "id_token": id_token if claims.sid else None})
+                    "sid": claims.sid,
+                    "sealed": seal_hint(session, digest(session), id_token) if claims.sid else None})
             await security.emit("login_succeeded", user_id=user.user_id, user_name=user.display_name, ip=ip)
             res = RedirectResponse(return_to, status_code=302)
             age = int(me.config.absolute.total_seconds())  # the cookies never outlive the absolute expiry
@@ -474,7 +501,7 @@ class OidcSignIn:
             if live is not None:
                 me._verify_csrf(request, live)
                 async with me.app.engine.begin() as c:
-                    hint = (await c.execute(HINT, {"h": live.id_hash})).scalar()
+                    hint = open_hint(cookie, live.id_hash, (await c.execute(HINT, {"h": live.id_hash})).scalar())
                     await me._end(c, live.id_hash, now, "logout")
                 await security.emit("logout", user_id=live.user_id, ip=meta(request)[0])
             try:

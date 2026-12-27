@@ -575,8 +575,12 @@ start, with a message that names the variable. The values in effect are in the s
 ### 17.3 The base's side (`OidcSignIn`, `OidcClient`)
 
 - **The module session knows its provider session:** `identity_sessions.idp_sid` (the ID token's `sid`) and
-  `identity_sessions.id_token`, the hint of the provider's sign-out. The token stays server-side: no API read, audit
-  detail or export carries it (the sessions read has its own schema; a test pins it). The ID token carries `sub` alone
+  `identity_sessions.id_token_sealed`, the hint of the provider's sign-out. Since #15 (base04_sealed_hint) it is kept
+  sealed, never raw: AES-GCM with a key from the session cookie (which only the browser holds; the server keeps its
+  SHA-256), a random 96-bit nonce, the row's cookie digest as associated data. A copy of the table opens nothing; a blob
+  moved to another row, or changed, does not open, and the sign-out goes on without the hint (the provider then asks).
+  The cookie is set only when a sign-in completes (a new row, sealed then); Login-as never sets it. The token stays
+  server-side: no API read, audit detail or export carries it (the sessions read has its own schema; a test pins it). The ID token carries `sub` alone
   of the person's claims (34dd91965). Old databases: the demo's UPGRADE adds both columns and the index.
 - **Sign out:** `POST /auth/logout` ends the module's session as before. When the provider has an
   `end_session_endpoint`, it answers 200 `{"end_session_url"}` (`client_id`, the hint, `post_logout_redirect_uri`

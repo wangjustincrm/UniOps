@@ -23,7 +23,7 @@ from uniops_base.identity.provider import IDP_COOKIE, crypto
 from uniops_base.identity.provider.crypto import SigningKey
 from uniops_base.identity.provider.logout import LOGOUT_EVENT
 from uniops_base.identity.provider.models import ProviderSession
-from uniops_base.identity.sign_in import SESSION_COOKIE
+from uniops_base.identity.sign_in import SESSION_COOKIE, open_hint, seal_hint
 from tests.test_identity import identity_tables  # noqa: F401 — the fixture
 from tests.test_provider import (BASE, CLIENT_ID, ISSUER, KEY, PASSWORD, SECURITY, client, events, make_stack,
                                  submit)
@@ -74,13 +74,17 @@ async def test_the_module_s_sign_out_goes_on_to_the_provider_s_with_its_hint_and
         [row] = await sessions(stack)
         async with stack.app.session_factory() as s:
             sid = await s.scalar(sa.select(ProviderSession.sid))
-        assert row.idp_sid == sid and row.id_token  # kept on the module's session
+        assert row.idp_sid == sid and row.id_token_sealed  # kept on the module's session, sealed (#15)
+        cookie = http.cookies.get(SESSION_COOKIE)
         out = await sign_out(http)
         assert out.status_code == 200 and (await http.get("/api/v1/me")).status_code == 401
         url = out.json()["end_session_url"]
         q = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
         assert url.startswith(f"{ISSUER}/end_session?") and q["client_id"] == CLIENT_ID
-        assert q["id_token_hint"] == row.id_token and q["post_logout_redirect_uri"] == HOME
+        hint = q["id_token_hint"]
+        assert hint.count(".") == 2 and hint.encode() not in bytes(row.id_token_sealed)  # the token; not as kept
+        assert open_hint(cookie, row.id_hash, row.id_token_sealed) == hint
+        assert q["post_logout_redirect_uri"] == HOME
         r = await http.get(url)  # the browser goes there
         assert r.status_code == 302 and r.headers["location"] == HOME  # admit: at once, back to the module
         assert (await sessions(stack))[0].revoked_reason == "logout"
@@ -217,7 +221,7 @@ async def test_the_sign_out_hint_is_never_in_a_session_read(stack):
             uid = await s.scalar(sa.select(User.id).where(User.user_id == row.user_id))
         r = await http.get(f"/api/v1/identity/users/{uid}/sessions")
         assert r.status_code == 200 and r.json()["live"]  # admit: the read works
-        assert row.id_token not in r.text and "id_token" not in r.text and row.idp_sid not in r.text  # deny
+        assert "id_token" not in r.text and row.idp_sid not in r.text  # deny
 
 
 async def test_an_expired_module_session_s_sign_out_still_goes_to_the_provider(stack):
@@ -250,3 +254,59 @@ async def test_a_logout_token_needs_exp_and_jti_is_fresh_and_counts_once(stack, 
     reasons = [m.split("'reason': '")[1].split("'")[0] for m in events(caplog, "backchannel_logout_refused")]
     assert reasons == ["logout_token_invalid", "logout_token_invalid", "logout_token_too_old",
                        "logout_token_replayed"]
+
+
+# ── #15: the hint is sealed with the browser's own cookie, bound to its row ──────────────────────────────────────────
+def hint_of(out) -> str | None:
+    q = parse_qs(urlsplit(out.json()["end_session_url"]).query)
+    return q["id_token_hint"][0] if "id_token_hint" in q else None
+
+
+async def test_15_a_copy_of_the_table_opens_no_hint(stack):
+    async with stack.browser() as http:
+        await sign_in(http)
+        [row] = await sessions(stack)
+        cookie = http.cookies.get(SESSION_COOKIE)
+        assert open_hint(cookie, row.id_hash, row.id_token_sealed)  # admit: the browser's cookie opens it
+        for wrong in (cookie + "x", row.id_hash):  # deny: another cookie, the row's own digest (all a copy holds)
+            assert open_hint(wrong, row.id_hash, row.id_token_sealed) is None
+        assert open_hint(cookie, "another-row", row.id_token_sealed) is None  # deny: bound to its row
+        a, b = seal_hint(cookie, row.id_hash, "t"), seal_hint(cookie, row.id_hash, "t")
+        assert a[:12] != b[:12] and a != b  # a random nonce each time
+
+
+async def test_15_a_blob_moved_to_another_session_or_changed_signs_out_without_the_hint_never_a_500(stack):
+    async with stack.browser() as first, stack.browser() as second:
+        await sign_in(first)
+        second.cookies.set(IDP_COOKIE, first.cookies.get(IDP_COOKIE), domain="demo.test")
+        await sign_in(second)
+        one, two = await sessions(stack)
+        async with stack.app.engine.begin() as c:  # the first session's blob copied onto the second's row
+            await c.execute(sa.update(SignInSession).where(SignInSession.id_hash == two.id_hash)
+                            .values(id_token_sealed=one.id_token_sealed))
+            flipped = bytearray(one.id_token_sealed)
+            flipped[-1] ^= 1
+            await c.execute(sa.update(SignInSession).where(SignInSession.id_hash == one.id_hash)
+                            .values(id_token_sealed=bytes(flipped)))
+        for http in (second, first):  # deny: moved (opens only on its own row); changed (the tag fails)
+            out = await sign_out(http)
+            assert out.status_code == 200 and hint_of(out) is None  # signed out all the same, the provider asks
+            assert (await http.get("/api/v1/me")).status_code == 401
+    assert {s.revoked_reason for s in await sessions(stack)} == {"logout"}
+
+
+async def test_15_signing_in_again_in_the_browser_seals_the_hint_with_the_new_cookie(stack):
+    """The cookie is set only when a sign-in completes, with a new row each time (the old one ends, "rotated"): the
+    hint is sealed then, with that cookie. Nothing else sets it (Login-as rides on the row: test_sign_in in the demo)."""
+    async with stack.browser() as http:
+        await sign_in(http)
+        before = http.cookies.get(SESSION_COOKIE)
+        await sign_in(http)  # the provider's session answers: a new module session, a new cookie
+        assert http.cookies.get(SESSION_COOKIE) != before
+        old, new = await sessions(stack)
+        assert old.revoked_reason == "rotated"
+        now = http.cookies.get(SESSION_COOKIE)
+        assert open_hint(before, new.id_hash, new.id_token_sealed) is None  # deny: the old cookie opens nothing
+        out = await sign_out(http)
+        assert hint_of(out) is not None and hint_of(out) == open_hint(now, new.id_hash, new.id_token_sealed)  # admit
+
