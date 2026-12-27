@@ -65,6 +65,8 @@ class RecordType:
     capabilities: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
     parent_key: str | None = None  # a child's column that names its parent (a foreign key to the parent's key)
     title: str | None = None  # the column that names one record to a person (a contact's name); None: "#<id>"
+    # its own key for deleting a record for good (deletion.py), a child of `write`; None: it cannot be deleted
+    delete: str | None = None
 
     @property
     def is_child(self) -> bool:
@@ -137,7 +139,7 @@ class Record:
     def __init_subclass__(cls, *, record_type: str | None = None, label: str | None = None,
                           read: str | None = None, write: str | None = None, parent: str | None = None,
                           parent_key: str | None = None, key_field: str = "id", title: str | None = None,
-                          **kw: Any) -> None:
+                          delete: str | None = None, **kw: Any) -> None:
         caps = _capabilities_of(cls)
         cap_kw: dict[type[Capability], dict[str, Any]] = {}
         for cap in caps:
@@ -145,7 +147,7 @@ class Record:
         if record_type is None:
             stray = {k for c in cap_kw.values() for k in c} | {
                 k for k, v in (("label", label), ("read", read), ("write", write), ("parent", parent),
-                               ("parent_key", parent_key), ("title", title)) if v}
+                               ("parent_key", parent_key), ("title", title), ("delete", delete)) if v}
             if key_field != "id":
                 stray.add("key_field")
             if stray:
@@ -165,6 +167,8 @@ class Record:
             raise ValueError(f"{cls.__name__}: record type {record_type!r} is its own parent (a tree of one type is `Hierarchical`, app/platform/tree.py)")
         if parent_key is not None and parent is None:
             raise ValueError(f"{cls.__name__}: parent_key {parent_key!r} without parent=")
+        if delete is not None and write is None:
+            raise ValueError(f"{cls.__name__}: a delete key ({delete!r}) needs a write key: it is the write key's child")
 
         super().__init_subclass__(**kw)  # the declarative base maps the class here
         if cls.__dict__.get("__mapper__") is None:
@@ -182,7 +186,7 @@ class Record:
         capabilities = {cap.capability: cap.configure(cls, **cap_kw[cap]) for cap in caps}
         rt = RecordType(key=record_type, model=cls, label=label, read=read, write=write, parent=parent,
                         key_field=key_field, id_type=id_type, capabilities=MappingProxyType(capabilities),
-                        parent_key=parent_key, title=title)
+                        parent_key=parent_key, title=title, delete=delete)
         cls.__record_registry__.register(record_type, rt)
         cls.__record_type__ = rt
         if caps:
@@ -229,19 +233,22 @@ def pending_finalize(registry: Registry[str, RecordType] = RECORD_TYPES) -> list
     return [rt.key for reg, rt, _caps in _PENDING if reg is registry]
 
 
-def validate_record_types(types: Iterable[RecordType], known_permissions: Iterable[str]) -> list[str]:
+def validate_record_types(types: Iterable[RecordType], known_permissions: Iterable[str],
+                          parents: Mapping[str, str | None] | None = None) -> list[str]:
     """Every problem of a set of record types, in words (empty: all fine): a permission that is not known,
     a parent that is not a record type, a parent chain that comes back to itself or is longer than MAX_DEPTH, a child
     whose `parent_key` is not a foreign key to its parent's key, a part (`__part_of__`) whose record parent says
-    otherwise."""
+    otherwise; a delete key whose parent (`parents`: each key's) is not the type's write key."""
     types = list(types)
     known = set(known_permissions)
     by_key = {t.key: t for t in types}
     problems: list[str] = []
     for t in types:
-        for what, perm in (("read", t.read), ("write", t.write)):
+        for what, perm in (("read", t.read), ("write", t.write), ("delete", t.delete)):
             if perm is not None and perm not in known:
                 problems.append(f"{t.key}: {what} permission {perm!r} is not a known permission")
+        if t.delete is not None and t.delete in known and parents is not None and parents.get(t.delete) != t.write:
+            problems.append(f"{t.key}: delete permission {t.delete!r} must be a child of its write key {t.write!r}")
         if t.parent is not None and t.parent not in by_key:
             problems.append(f"{t.key}: parent {t.parent!r} is not a record type")
         mapped = hasattr(t.model, "__mapper__")  # a type built by hand (a test of permissions or parents) has no columns

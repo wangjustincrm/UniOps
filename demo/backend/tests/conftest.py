@@ -35,19 +35,21 @@ def _fresh_schema():
 @pytest.fixture(autouse=True)
 def _ports_put_back():
     from uniops_base import clock as _clock, data_filter as _df, principal as _principal, security as _security
+    from uniops_base import deletion as _deletion
     from uniops_base.auditing import store as _store
     from uniops_base.options import ClockOptions, options
     from uniops_base.record_files import service as _files
     saved = (_df.scope_policy(), _security.current_sink(), _store.current_store(), _files.scanner(),
-             _principal.current_principal_status(), options(ClockOptions).provider)
+             _principal.current_principal_status(), options(ClockOptions).provider, _deletion.references())
     yield
-    policy, sink, store, scanner, status, clk = saved
+    policy, sink, store, scanner, status, clk, refs = saved
     _df.use_scope_policy(policy)
     _security.use_sink(sink)
     _store.use_store(store)
     _files.use_scanner(scanner)
     _principal.use_principal_status(status)
     _clock.use_clock(clk)
+    _deletion.use_references(refs)
 
 
 @pytest_asyncio.fixture

@@ -174,7 +174,7 @@ export { AuditLogPage, createAuditLogClient, type AuditLogClient, type AuditLogR
 export { HealthPage, createHealthClient, type HealthCheck, type HealthCheckLink, type HealthCheckLinks, type HealthClient, type HealthLastRun, type HealthFact, type HealthRead, type HealthResult, type HealthTask } from './patterns/HealthPage'
 export type { AuditChangeEntry, AuditChangeRow } from './patterns/AuditChanges'
 export { AUDIT_HELP } from './patterns/auditHelp'
-export { defineActions, useActionHost, type RecordAction, type ActionPlacement, type ActionInput, type ActionHost } from './patterns/recordActions'
+export { defineActions, deleteAction, useActionHost, type RecordAction, type ActionPlacement, type ActionInput, type ActionHost } from './patterns/recordActions'
 export { RowActionMenu } from './patterns/RecordActions'
 export { useRecordActionItems } from './patterns/recordActionItems'
 export { RecordActionDialog, type ActionTarget } from './patterns/RecordActionDialog'

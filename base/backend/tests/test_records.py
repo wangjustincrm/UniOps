@@ -202,6 +202,34 @@ def test_validate_names_an_unknown_permission():
     assert problems == ["pt.head: read permission 'pt.typo' is not a known permission"]
 
 
+def test_a_delete_key_is_known_and_the_write_keys_child_else_named():
+    """Security review #7 (deletion.py): a type's own delete key; refused unknown, or hanging anywhere but its write key."""
+    ok = RecordType(key="pt.head", model=object, label="H", read="pt.read", write="pt.write", delete="pt.delete")
+    keys = {"pt.read", "pt.write", "pt.delete"}
+    assert validate_record_types([ok], keys, {"pt.read": None, "pt.write": "pt.read", "pt.delete": "pt.write"}) == []
+    assert validate_record_types([ok], keys, {"pt.read": None, "pt.write": "pt.read", "pt.delete": "pt.read"}) == [
+        "pt.head: delete permission 'pt.delete' must be a child of its write key 'pt.write'"]
+    assert validate_record_types([ok], {"pt.read", "pt.write"}) == [
+        "pt.head: delete permission 'pt.delete' is not a known permission"]
+
+
+def test_a_delete_key_needs_a_write_key_and_a_record_type():
+    Base, R = _fresh()
+    with pytest.raises(ValueError, match="needs a write key"):
+        class Thing(R, Base, record_type="pt.thing", label="T", read="pt.read", delete="pt.delete"):
+            __tablename__ = "pt_rec_del"
+            id: Mapped[int] = mapped_column(primary_key=True)
+    with pytest.raises(TypeError, match="delete"):
+        class Loose(R, Base, delete="pt.delete"):
+            __tablename__ = "pt_rec_loose"
+            id: Mapped[int] = mapped_column(primary_key=True)
+
+    class Kept(R, Base, record_type="pt.kept", label="K", read="pt.read", write="pt.write", delete="pt.delete"):
+        __tablename__ = "pt_rec_kept"
+        id: Mapped[int] = mapped_column(primary_key=True)
+    assert record_type_of(Kept).delete == "pt.delete"                                                     # admit
+
+
 def test_validate_names_a_missing_parent():
     assert validate_record_types([_rt("pt.line", parent="pt.ghost")], {"pt.read"}) == [
         "pt.line: parent 'pt.ghost' is not a record type"]

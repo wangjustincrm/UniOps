@@ -59,6 +59,18 @@ export function defineActions<T>(actions: RecordAction<T>[]): RecordAction<T>[] 
   return actions
 }
 
+/** "Delete" for good (security review #7; the server's deletion.py): the list's record action under the type's own
+ *  delete key, which nobody holds until an administrator gives it. Shown only to holders; its confirm step names the
+ *  record and, from the server's dry run, says what points at one before anything goes (a task, an attached file). */
+export function deleteAction<T>(noun: { one: string; many: string }, permission: string): RecordAction<T> {
+  return {
+    id: 'delete', label: 'Delete', permission, scope: 'group', placement: ['header', 'row', 'bulk'], tone: 'destructive', order: 99,
+    description: 'Deleted for good: it cannot be undone. What it was stays in the audit log.',
+    will: (n) => `${n} ${n === 1 ? noun.one : noun.many} will be deleted for good`,
+    done: (n) => `${n} ${n === 1 ? noun.one : noun.many} deleted`,
+  }
+}
+
 /** The actions this person may use, for one placement. */
 export function useActionsFor<T>(actions: RecordAction<T>[] | undefined, placement: ActionPlacement): RecordAction<T>[] {
   const can = useContext(PermissionContext)

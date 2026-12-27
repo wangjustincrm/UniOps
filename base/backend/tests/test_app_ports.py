@@ -41,3 +41,16 @@ def test_two_modules_giving_a_policy_are_still_refused():
         assert "app.scope_policy_duplicate" in str(e)
     else:
         raise AssertionError("two policies were accepted")
+
+
+def test_the_references_are_the_modules_of_this_app_only():
+    """Security review #7 (deletion.py): what points at a record comes from this app's modules, and a second app built
+    without them does not keep the first's."""
+    from uniops_base import deletion
+
+    ref = deletion.Reference("thing", "things", object)
+    BaseApp(name="refs", database_url=ASYNC_URL, audit_model=object, actor=_nobody, grants=_grants, environ={},
+            modules=[ModuleDef(name="r", references=(ref,))])
+    assert deletion.references() == (ref,)  # admit
+    _app("none")
+    assert deletion.references() == ()     # deny: not the first app's

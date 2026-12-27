@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { z } from 'zod'
-import { BooleanCell, CrudPage, ExplainDialog, RecordActionDialog, Stack, columnsOf, defineActions, useStepActions, type ColumnDef, type FieldSpec, type ActionHost } from '@uniops/base-ui'
+import { BooleanCell, CrudPage, ExplainDialog, RecordActionDialog, Stack, columnsOf, defineActions, deleteAction, useStepActions, type ColumnDef, type FieldSpec, type ActionHost } from '@uniops/base-ui'
 import { identity } from '../api'
 import { contactsClient, findOwners, type ContactCreate, type ContactRead, type ContactUpdate } from './contactsApi'
 import { ContactStatus, ContactStatusHistory, StatusCell } from './ContactStatus'
@@ -51,7 +51,9 @@ const ACTIONS = defineActions<ContactRead>([{
       hint: 'An active person. A contact with an owner no longer asks the Contacts manager for one.' }],
     defaults: () => ({ owner_id: '' }), toBody: (v) => ({ owner_id: String(v.owner_id) }) },
   will: (n) => `${n} will get this owner`, done: (n) => `Owner set on ${n}`,
-}])
+},
+// deleting for good (contacts.delete): nobody holds it until an administrator gives it
+deleteAction<ContactRead>({ one: 'contact', many: 'contacts' }, 'contacts.delete')])
 const SET_OWNER = ACTIONS.find((a) => a.id === 'set_owner')!
 // the open contact's "Set owner…" (its ⋯): the same action, run on that one contact
 const ownerHost: ActionHost<ContactRead> = { run: contactsClient.action, name: (r) => r.name }
