@@ -256,6 +256,7 @@ async def test_criteria_are_checked_when_it_runs_a_hand_built_request_is_refused
     """The Edit cell lets the writer change Ottawa only: Toronto rent is shown, never offered; a request built by hand
     is refused (403, naming the transition) and leaves a security log row; the dry run only says so."""
     await write_cell(http, app, dr.OTTAWA)
+    events.clear()  # the setup's own data_access_changed (#14b): only what follows is asserted
     words = "You may not close this ledger: it is outside the ledgers you may change."
     r = await http.get(f"{P}/ledgers/{app.ids['Toronto rent']}/allowed", headers=who("wes"))
     assert r.json()["transitions"] == [{"id": "close", "label": "Close", "to": "done", "reason": "optional",
@@ -278,6 +279,7 @@ async def test_criteria_are_checked_when_it_runs_a_hand_built_request_is_refused
 
 async def test_a_step_refused_in_login_as_names_the_real_person(app, http, events):
     await write_cell(http, app, dr.OTTAWA)
+    events.clear()  # the setup's own data_access_changed (#14b): only what follows is asserted
     body = {"json": {"ids": {app.ids["Toronto rent"]: None}}}
     for extra in ({"X-Real": "ava"}, {}):
         r = await http.post(f"{P}/ledgers/actions/close", headers={**who("wes"), **extra}, **body)

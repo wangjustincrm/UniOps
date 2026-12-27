@@ -108,6 +108,11 @@ async def told(service: Any, action: str, whom: User | None = None, **what: Any)
     after_committed(service.s, lambda: send(e))
 
 
+def owner_named(kind: str, owner: Any) -> dict[str, Any]:
+    """#14b: whose access a data-access or field-level event is about: a role (its key) or a unit (its code)."""
+    return {"role_key": owner.key} if kind == "role" else {"org_unit": owner.code}
+
+
 class UserRepository(Repository[User]):
     model = User
     search_fields = ("login", "display_name", "email")
@@ -294,6 +299,7 @@ class RoleService(CrudService[Role, RoleRead, RoleCreate, RoleUpdate]):
             await self.s.flush()
         out = await super().deactivate(id)
         await still_managed(self.s, before)
+        await told(self, "role_retired", role_key=role.key)
         return out
 
 
@@ -431,6 +437,7 @@ class GrantService(Service):
                                 f"you do not hold every permission of this role: {', '.join(missing)}",
                                 {"keys": missing}, status_code=403)
         self.audit_reason("change role zone")
+        await told(self, "role_zone_changed", role_key=role.key, zone_from=role.zone, zone_to=data.zone)
         role.zone = data.zone
         await self.s.flush()
         await self.s.refresh(role)

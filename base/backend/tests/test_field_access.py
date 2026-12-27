@@ -37,6 +37,7 @@ from uniops_base.services import CrudService
 from uniops_base.views import Preset, UserViewMixin, ViewService, views_router
 from tests.conftest import ASYNC_URL, AuditRow
 from tests.test_identity import identity_tables  # noqa: F401 — the fixture
+from tests.test_access_events import events, said  # noqa: F401 — the events fixture
 
 P = "/api/v1"
 INSIDE, OUTSIDE = "10.10.1.5", "203.0.113.9"  # placeholders
@@ -690,3 +691,18 @@ async def test_changing_the_e_mail_of_someone_who_sees_more_fields_is_refused(ap
     assert r.status_code == 200, r.text                                                           # admit: the same
     r = await put("moe", "moe", "moe-new@example.com")
     assert r.status_code == 200, r.text                                                           # admit: your own
+
+
+async def test_14b_a_field_level_change_says_from_and_to_and_a_refused_one_says_nothing(app, http, events):
+    async with app.session_factory() as s:
+        west = await s.scalar(select(OrgUnit.id).where(OrgUnit.code == "WEST"))
+        version = await s.scalar(select(OrgUnit.version).where(OrgUnit.id == west))
+    change = {"reason": "west desk", "base_version": version,
+              "fields": [{"record_type": T, "field": "note", "level": "editable"}]}
+    r = await http.patch(f"{P}/identity/org-units/{west}/access", json=change, headers=who("del"))
+    assert r.status_code == 403 and said(events, "field_access_changed") == []  # deny: refused, nothing said
+    r = await http.patch(f"{P}/identity/org-units/{west}/access", json=change, headers=who("ava"))
+    assert r.status_code == 200, r.text
+    [e] = said(events, "field_access_changed")
+    assert (e["org_unit"], e["record_type"], e["field"], e["level_from"], e["level_to"], e["reason"]) == (
+        "WEST", T, "note", "default", "editable", "west desk")

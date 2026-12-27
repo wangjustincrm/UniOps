@@ -122,7 +122,11 @@ what, and why (`reason`: the change's audit reason).
 |---|---|---|
 | `user_role_granted` / `user_role_revoked` | `role_key` | a person's roles |
 | `user_permissions_changed` | `added`, `removed` (a reset: everything removed) | a person's own keys |
-| `role_permissions_changed` | `role_key`, `added`, `removed` | a role's keys |
+| `role_permissions_changed` | `role_key`, `added`, `removed` | a role's keys (its own route, and the role screen's one change) |
+| `role_retired` | `role_key` | a role retired (everyone holding it loses it) |
+| `role_zone_changed` | `role_key`, `zone_from`, `zone_to` (null: anywhere) | where a role's keys count from |
+| `data_access_changed` | `role_key` or `org_unit`, `record_type`, `rule_action`, `mode` | the rows a role or a unit gives (one per cell) |
+| `field_access_changed` | `role_key` or `org_unit`, `record_type`, `field`, `level_from`, `level_to` (`default`: none set) | a field level of a role or a unit |
 | `org_unit_role_added` / `org_unit_role_removed` | `org_unit`, `role_key` | a unit's roles |
 | `org_unit_member_added` / `org_unit_member_removed` | `org_unit` | a unit's members (they hold its roles) |
 | `user_deactivated` / `user_reactivated` | — | a person |
@@ -133,8 +137,9 @@ what, and why (`reason`: the change's audit reason).
 
 The access-change events above (from `user_role_granted` to `user_reactivated`) are sent once the change is
 committed (`uow.after_committed`, #14a): a refusal or failure later in the same request, or an undone savepoint,
-undoes the rows and drops the event with them. The other identity events are sent as they happen. Not evented (their own screens keep a history with a reason): a role's zone, a role retired, a
-role's or a unit's data access and field levels, a unit's manager or attribute.
+undoes the rows and drops the event with them. The other identity events are sent as they happen. Not evented
+(their own screens keep a history with a reason): a unit's manager or attribute, a role's Default switch, a role
+created or cloned (it gives nothing until granted, and its grant is evented).
 
 ## How another module would adopt these (the user, 2026-11-30: built for any module, used by Sales only for now)
 
