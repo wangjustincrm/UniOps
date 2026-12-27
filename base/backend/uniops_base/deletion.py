@@ -22,10 +22,11 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
+from uniops_base.authorization import may
 from uniops_base.bulk_actions import Action
 from uniops_base.data_filter import REFUSALS, integrity, spec_for
 from uniops_base.errors import BusinessError
-from uniops_base.records import RecordType
+from uniops_base.records import RecordType, record_type_of
 
 DELETE = "delete"  # the action's id
 
@@ -38,6 +39,9 @@ class Reference:
     model: type
     type_column: str = "record_type"
     key_column: str = "record_key"
+    # the key that lets a person read these rows, where they are no record type of their own (a received file's link:
+    # files.read); a record type's own read chain otherwise; None for neither (the record's own files: read with it)
+    read: str | None = None
 
 
 _references: tuple[Reference, ...] = ()
@@ -53,17 +57,33 @@ def references() -> tuple[Reference, ...]:
     return _references
 
 
-async def pointing_at(session: Any, rt: RecordType, key: Any, extra: Sequence[Reference] = ()) -> list[str]:
-    """What points at this record, in words ("2 tasks"), one count per table that names records: every row, whatever
-    the person may see (a task they cannot read still points at it), so only counts, never what the rows say."""
+async def _may_read(uow: Any, ref: Reference) -> bool:
+    own = record_type_of(ref.model)
+    if own is not None:  # the type's read and its parents' (the record's read contract)
+        chain = []
+        while own is not None:
+            chain.append(own.read)
+            own = own.model.__record_registry__.get(own.parent) if own.parent is not None else None
+        return all([await may(uow, k) for k in chain])
+    return ref.read is None or await may(uow, ref.read)
+
+
+async def pointing_at(uow: Any, rt: RecordType, key: Any, extra: Sequence[Reference] = ()) -> list[str]:
+    """What points at this record, in words, one per table that names records. Every row counts, whatever the person
+    may see (a task they cannot read still points at it): `integrity` decides. The words say a number only of rows
+    the person may read ("2 tasks"); of others only that there are some ("a task"), never how many or what."""
     out = []
     for ref in (*_references, *extra):
         m = ref.model
-        with integrity(session, "a row the person cannot see still points at the record"):
-            n = await session.scalar(select(func.count()).select_from(m).where(
+        with integrity(uow.session, "a row the person cannot see still points at the record"):
+            n = await uow.session.scalar(select(func.count()).select_from(m).where(
                 getattr(m, ref.type_column) == rt.key, getattr(m, ref.key_column) == str(key)))
-        if n:
+        if not n:
+            continue
+        if await _may_read(uow, ref):
             out.append(f"{n} {ref.one if n == 1 else ref.many}")
+        else:
+            out.append(f"{'an' if ref.one[0] in 'aeiou' else 'a'} {ref.one}")
     return out
 
 
@@ -75,9 +95,10 @@ def delete_action(rt: RecordType, extra: Sequence[Reference] = ()) -> Action:
         spec = spec_for(uow.session, rt.model, "delete")
         if spec is not None and not spec.admits(record):
             return BusinessError("data_rule.delete_denied", REFUSALS["delete_denied"])
-        what = await pointing_at(uow.session, rt, getattr(record, rt.key_field), extra)
+        what = await pointing_at(uow, rt, getattr(record, rt.key_field), extra)
         if what:
-            verb = "points" if len(what) == 1 and what[0].startswith("1 ") else "point"
+            one = len(what) == 1 and (what[0].startswith("1 ") or not what[0][0].isdigit())  # "1 task", "a task"
+            verb = "points" if one else "point"
             return BusinessError("entity.referenced", f"{' and '.join(what)} {verb} at this {label}: it cannot be deleted",
                                  {"references": what})
         return None

@@ -84,7 +84,7 @@ def files_module(*, register: FileRegister, run_model: type, link_types: Sequenc
 
     kinds = (register.unreadable_kind,) if register.unreadable_kind is not None else ()
     return ModuleDef(name=name, setup=setup, app_routers=(router,), permissions=FilesPermissions(), zones=zones,
-                     task_kinds=kinds, references=(Reference("received file", "received files", register.link_model),))
+                     task_kinds=kinds, references=(Reference("received file", "received files", register.link_model, read=FILES_READ),))
 
 
 __all__ = ["APP", "CONNECTION", "DEFAULT_MAX_BYTES", "DIRECTIONS", "DUPLICATE", "FAILED", "FILES_CONTENT_READ",

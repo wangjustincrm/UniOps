@@ -47,8 +47,8 @@ async def free(demo, n: int = 1, **where) -> list[Contact]:
         return list((await s.execute(q.limit(n))).scalars())
 
 
-def task(c: Contact, assignee) -> Task:
-    return Task(kind="contacts.no_owner", record_type="contacts.contact", record_id=str(c.id), problem="test",
+def task(c: Contact, assignee, problem: str = "test") -> Task:
+    return Task(kind="contacts.no_owner", record_type="contacts.contact", record_id=str(c.id), problem=problem,
                 title="A contact without an owner", assignee_user_id=assignee)
 
 
@@ -102,8 +102,9 @@ async def test_what_points_at_a_contact_stops_its_delete_and_the_dry_run_says_so
     r = await http.post(f"/contacts/{b.id}/files", files={"file": ("x.pdf", PDF, "application/octet-stream")},
                         headers=as_("cam"))
     assert r.status_code == 201, r.text
-    for x, words in ((a, "1 task points at this contact"), (b, "1 attached file points at this contact"),
-                     (d, "1 received file points at this contact")):
+    # Cam reads neither tasks nor files: that there are some, never how many; the contact's own files: counted
+    for x, words in ((a, "a task points at this contact"), (b, "1 attached file points at this contact"),
+                     (d, "a received file points at this contact")):
         for dry in (True, False):
             row = (await delete(http, "cam", [x], dry_run=dry)).json()["results"][0]
             assert (row["status"], row["code"]) == ("skipped", "entity.referenced"), row               # deny
@@ -112,6 +113,27 @@ async def test_what_points_at_a_contact_stops_its_delete_and_the_dry_run_says_so
     row = (await delete(http, "cam", [c], dry_run=True)).json()["results"][0]
     assert row["status"] == "done"                                                                    # admit (dry)
     assert (await http.get(f"/contacts/{c.id}", headers=as_("cam"))).status_code == 200                 # kept nothing
+
+
+async def test_a_reader_of_tasks_and_files_is_told_how_many_who_is_not_only_that_some_do(http, demo):
+    """Review of 151085ac4: a count only of rows the person may read (Ava: tasks.read, files.read); Cam (neither) is
+    told that something points at it, never how many."""
+    await give(demo, "ava")
+    await give(demo, "cam")
+    [c] = await free(demo)
+    async with demo.uow_factory(SYSTEM_ACTOR, reason="test: references") as uow:
+        cam = await uow.session.scalar(sa.select(User.user_id).where(User.login == "cam"))
+        uow.session.add_all([task(c, cam, "one"), task(c, cam, "two")])
+        f = StoredFile(direction="IN", origin="CONNECTION", kind="OTHER", status="PROCESSED", remote_name="n.csv",
+                       content=b"a,b", has_content=True, sha256="1" * 64)
+        uow.session.add(f)
+        await uow.session.flush()
+        uow.session.add(FileLink(record_type="contacts.contact", record_key=str(c.id), file_id=f.id))
+        await uow.commit()
+    said = {login: (await delete(http, login, [c], dry_run=True)).json()["results"][0]["reason"] for login in ("ava", "cam")}
+    assert said["ava"] == "2 tasks and 1 received file point at this contact: it cannot be deleted", said      # admit
+    assert said["cam"] == "a task and a received file point at this contact: it cannot be deleted", said      # deny
+    assert not any(ch.isdigit() for ch in said["cam"]), said
 
 
 async def test_a_mixed_batch_goes_record_by_record_and_the_engines_limit_holds(http, demo):
