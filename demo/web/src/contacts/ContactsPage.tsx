@@ -52,7 +52,7 @@ const ACTIONS = defineActions<ContactRead>([{
     defaults: () => ({ owner_id: '' }), toBody: (v) => ({ owner_id: String(v.owner_id) }) },
   will: (n) => `${n} will get this owner`, done: (n) => `Owner set on ${n}`,
 },
-// deleting for good (contacts.delete): nobody holds it until an administrator gives it
+// deleting for good (contacts.delete): the administrator's starting set; anyone else once an administrator gives it
 deleteAction<ContactRead>({ one: 'contact', many: 'contacts' }, 'contacts.delete')])
 const SET_OWNER = ACTIONS.find((a) => a.id === 'set_owner')!
 // the open contact's "Set owner…" (its ⋯): the same action, run on that one contact

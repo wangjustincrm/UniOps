@@ -5,10 +5,12 @@ from uniops_base.starting_roles import StartingRole
 ADMIN_KEYS = ("identity.users.read", "identity.users.manage", "identity.users.roles", "identity.users.permissions",
               "identity.users.sign_in", "identity.users.sessions", "identity.roles.read", "identity.roles.manage",
               "identity.org_units.read", "identity.org_units.manage", "identity.org_units.members", "identity.data_rules.read", "identity.data_rules.manage",
-              "contacts.read", "contacts.manage", "contacts.status", "contacts.archive", "audit.read", "identity.users.unlock", "identity.users.password_link",
+              "contacts.read", "contacts.manage", "contacts.status", "contacts.archive", "contacts.delete", "audit.read", "identity.users.unlock", "identity.users.password_link",
               "identity.provider.read", "identity.provider.rotate", "system.health.read",
               "tasks.read", "tasks.manage", "connections.read", "connections.run", "connections.manage",
               "files.read", "files.content.read", "files.retry", "runs.read")
+# contacts.delete (security review #7, deleting for good): in the administrator's starting set, so a database made
+# before it gets it through "Apply the starting set" (identity/starting_set.py), and the administrator can give it on.
 # Q9: the administrator does NOT hold Login-as; the Impersonator role carries it alone. Nobody can grant that role in
 # the screens (R2: granting a role needs every key of it, and no one else holds identity.users.impersonate), so the
 # seed gives it to Ivy, an administrator who may also log in as others.
