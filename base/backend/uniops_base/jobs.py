@@ -52,6 +52,23 @@ class RunRecordMixin:
     scope: Mapped[str | None] = mapped_column(String(60), nullable=True, index=True)
 
 
+async def scope_names(uow: Any, connection_model: type | None, scopes: Any) -> dict[str, str]:
+    """Runs' scopes in words, by scope: "connection:<id>" (connections/scheduler.py) as the connection's name, the way
+    a task names its record (tasks.Describer): only for a reader who may open connections, and only the rows its data
+    rules let it see. Anyone else gets nothing and the page keeps the scope as it is. Two reads, whatever the count."""
+    ids = {s: s.split(":", 1)[1] for s in scopes if s and s.startswith("connection:") and s.split(":", 1)[1].isdigit()}
+    from uniops_base.records import record_type_of
+    rt = record_type_of(connection_model) if connection_model is not None else None
+    if rt is None or not ids:
+        return {}
+    from uniops_base.tasks.service import Describer
+    names = Describer(uow, None)
+    if not await names.may_open(rt):
+        return {}
+    titles = await names._titles(rt, sorted(set(ids.values())))
+    return {s: t for s, i in ids.items() if isinstance(t := titles.get(i), str)}
+
+
 @dataclass
 class RunSummary:
     counts: dict[str, int] = field(default_factory=dict)

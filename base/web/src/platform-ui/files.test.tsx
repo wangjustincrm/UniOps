@@ -143,6 +143,16 @@ describe('file register', () => {
     expect(screen.getByText('Run now')).toBeTruthy()
   })
 
+  it("a run says its connection by name where the server gives one, else its scope as stored", async () => {
+    const run: JobRun = { id: 9, job: 'connection', scope: 'connection:1', scope_label: 'Partner SFTP', trigger: 'MANUAL', status: 'SUCCEEDED',
+      started_at: '2026-12-23T10:00:00Z', heartbeat_at: '2026-12-23T10:00:05Z', finished_at: '2026-12-23T10:00:06Z', summary: null, error: 'one' }
+    const { http } = fakeHttp([run, { ...run, id: 8, scope: 'connection:2', scope_label: null, error: 'two' }])
+    show(<RunsPage client={createFilesClient(http)} />, ['runs.read'])
+    expect(await screen.findByText('connection · Partner SFTP')).toBeTruthy()
+    expect(screen.queryByText('connection · connection:1')).toBeNull()   // deny: not the raw scope where a name is known
+    expect(screen.getByText('connection · connection:2')).toBeTruthy()   // no name: as stored
+  })
+
   it('Health lists the last runs, a failure in words', async () => {
     const read: HealthRead = { result: 'PASSED', checked_at: '2026-12-23T10:00:00Z', app: 'demo', checks: [], features: [], switches: [],
       secrets_set: [], tasks: [], log_levels: [], last_runs: [{ id: 3, job: 'connection', scope: '1', trigger: 'SCHEDULE', status: 'FAILED',

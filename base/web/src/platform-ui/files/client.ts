@@ -47,6 +47,8 @@ export interface JobRun {
   job: string
   /** What it ran for (a connection's id), or null. */
   scope: string | null
+  /** The scope in words (a connection's name), only for a reader who may open it; else absent or null. */
+  scope_label?: string | null
   trigger: 'SCHEDULE' | 'MANUAL'
   status: RunStatus
   started_at: string

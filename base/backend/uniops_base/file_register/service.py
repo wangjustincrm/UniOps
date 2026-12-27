@@ -19,6 +19,7 @@ from uniops_base.file_register.models import (
     DIRECTIONS, DUPLICATE, FAILED, IN, IN_FILE, IN_STATUSES, LEVELS, ORIGINS, OUT, OUT_STATUSES, PENDING, SKIPPED,
     SUPPRESSED, UNKNOWN,
 )
+from uniops_base.jobs import scope_names
 from uniops_base.permissions import PermissionDefinitionProvider
 from uniops_base.query import FilterRule, parse_bool
 from uniops_base.record_types import Ref
@@ -85,6 +86,9 @@ class RunRead(BaseModel):
     finished_at: datetime | None = None
     summary: dict | None = None
     error: str | None = None
+    # the scope in words (jobs.scope_names): a connection's name only for a reader who may open connections, else None
+    # and the page keeps "connection:1"
+    scope_label: str | None = None
 
 
 class LogRead(BaseModel):
@@ -200,7 +204,8 @@ def log_repository(log_model: type, file_model: type | None = None) -> type:
 
 def build(register: FileRegister, *, run_model: type, link_types: Sequence[type] = (), path: str = "/files",
           runs_path: str = "/runs", log_path: str = "/run-log", jobs: Sequence[tuple[str, str]] = (),
-          content_permission: Callable[[str], str | None] | None = None) -> tuple[type, type, type]:
+          content_permission: Callable[[str], str | None] | None = None,
+          connection_model: type | None = None) -> tuple[type, type, type]:
     """The Files, Runs and Run log services over the module's own models."""
     FileRepo = file_repository(register.file_model, register.link_model)
     Link = register.link_model
@@ -312,6 +317,11 @@ def build(register: FileRegister, *, run_model: type, link_types: Sequence[type]
         read_schema = RunRead
         read_permission = RUNS_READ
         resource = Resource(path=runs_path, tags=("runs",), export=False, suggest=False)
+
+        async def enrich(self, rows: list[RunRead], entities: list[Any]) -> None:  # noqa: ARG002
+            got = await scope_names(self.uow, connection_model, [r.scope for r in rows])
+            for r in rows:
+                r.scope_label = got.get(r.scope or "")
 
     file_type = record_type_of(register.file_model)
 

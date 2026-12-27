@@ -156,7 +156,7 @@ def build(fake: Fake, env: dict[str, str]) -> BaseApp:
                   modules=[dr.identity.MODULE, tasks_module(task_model=Task),
                            connections_module(connection_model=Conn, run_model=Run, settings_model=SettingRow,
                                               kinds=(sftp,), prefix="FT", environ=env, loop_seconds=None),
-                           files_module(register=register, run_model=Run, link_types=(Thing,)),
+                           files_module(register=register, run_model=Run, link_types=(Thing,), connection_model=Conn),
                            health_module(run_model=Run, connection_model=Conn, file_model=StoredFile, environ={}),
                            audit_log_module(log_model=AlLog, action_model=AlAction, change_model=AlChange)])
     holder["app"] = app
@@ -184,11 +184,13 @@ async def app(identity_tables, clean, al_tables):  # noqa: F811
         await ensure_role(s, d, "operator", [RUNS_READ])
         await ensure_role(s, d, "admin", [HEALTH_READ, AUDIT_READ, AUDIT_REQUESTS_READ])
         await ensure_role(s, d, "watcher", [HEALTH_READ, CONNECTIONS_READ])
+        await ensure_role(s, d, "runner", [RUNS_READ, CONNECTIONS_READ])
         await ensure_user(s, "vic", "Vic Viewer", roles=["viewer"])
         await ensure_user(s, "cal", "Cal Clerk", roles=["clerk"])
         await ensure_user(s, "opi", "Opi Operator", roles=["operator"])
         await ensure_user(s, "ada", "Ada Admin", roles=["admin"])
         await ensure_user(s, "wes", "Wes Watcher", roles=["watcher"])
+        await ensure_user(s, "rob", "Rob Runner", roles=["runner"])
         s.add(Thing(code="T1", name="Thing one"))
         s.add(Conn(name="Partner", kind="SFTP", host=FAKE_HOST, username="demo", secret_name="FT_SECRET_CONN_PARTNER",
                    host_key=FAKE_KEY, inbound_folder="/out", schedule_paused=False))
@@ -433,6 +435,36 @@ async def test_the_run_logs_names_cost_the_same_statements_for_one_line_or_a_pag
         counts[size] = (st.n, len(r.json()["items"]))
     assert counts[200][1] > counts[1][1] >= 1, counts
     assert counts[200][0] == counts[1][0], counts
+
+
+async def test_the_runs_say_their_connection_by_name_only_to_whom_may_open_connections(app, http):
+    """A run's "connection:<id>" in words on the Runs list and a run's own read: the connection's name for a reader who
+    may open connections (rob: runs.read + connections.read); the clerk (runs.read only) keeps the raw scope and the
+    name is nowhere in its answer."""
+    run = await run_pass(app)
+    for login, want in (("rob", "Partner"), ("cal", None)):
+        items = (await http.get(f"{P}/runs?page_size=50", headers=who(login))).json()["items"]
+        one = (await http.get(f"{P}/runs/{run.id}", headers=who(login))).json()
+        mine = [x for x in items if x["id"] == run.id]
+        assert mine and mine[0]["scope"].startswith("connection:") and mine[0]["scope_label"] == want, login
+        assert one["scope_label"] == want, login
+        if want is None:                                                                      # deny
+            assert "Partner" not in str(items) + str(one)
+
+
+async def test_the_runs_names_cost_the_same_statements_for_one_run_or_a_page(app, http):
+    from tests.test_directory import Statements
+    await run_pass(app)
+    await run_pass(app)
+    await http.get(f"{P}/runs?page_size=1", headers=who("rob"))  # warm
+    counts = {}
+    for size in (1, 50):
+        with Statements(app.engine) as st:
+            r = await http.get(f"{P}/runs?page_size={size}", headers=who("rob"))
+        assert r.status_code == 200 and all(x["scope_label"] == "Partner" for x in r.json()["items"])
+        counts[size] = (st.n, len(r.json()["items"]))
+    assert counts[50][1] > counts[1][1] >= 1, counts
+    assert counts[50][0] == counts[1][0], counts
 
 
 async def test_the_original_needs_its_key_and_each_download_is_recorded(app, http):

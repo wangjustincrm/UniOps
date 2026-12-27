@@ -62,10 +62,11 @@ def _repos(register: FileRegister, run_model: type) -> tuple[type, type, type]:
 
 def files_module(*, register: FileRegister, run_model: type, link_types: Sequence[type] = (), name: str = "files",
                  jobs: Sequence[tuple[str, str]] = (), content_permission: Callable[[str], str | None] | None = None,
-                 zones: tuple[str, ...] | None = None) -> ModuleDef:
+                 zones: tuple[str, ...] | None = None, connection_model: type | None = None) -> ModuleDef:
+    """`connection_model`: the connections' model, so a run's "connection:<id>" reads as its name (to whom may open it)."""
     bind(register.file_model)
     files, runs, log = build(register, run_model=run_model, link_types=link_types, jobs=jobs,
-                             content_permission=content_permission)
+                             content_permission=content_permission, connection_model=connection_model)
 
     def setup(app: Any) -> None:
         register.uow_factory = app.uow_factory

@@ -179,18 +179,21 @@ export function FilesPage({ client, runsReadable = false }: FilesPageProps) {
 
 const runColumns: ColumnDef<JobRun, unknown>[] = [
   columnsOf<JobRun>().datetime('started_at', 'Started'),
-  { accessorKey: 'job', header: 'Job', cell: ({ row }) => <Text wrap="words">{row.original.job}{row.original.scope ? ` · ${row.original.scope}` : ''}</Text> },
+  { accessorKey: 'job', header: 'Job', cell: ({ row }) => <Text wrap="words">{row.original.job}{runFor(row.original) ? ` · ${runFor(row.original)}` : ''}</Text> },
   { accessorKey: 'trigger', header: 'How', cell: ({ row }) => (row.original.trigger === 'MANUAL' ? 'Run now' : 'Scheduled') },
   { accessorKey: 'status', header: 'Result', meta: { card: 'badge' }, cell: ({ row }) => <StatusBadge status={row.original.status} map={RUN_STATUS} /> },
   { id: 'what', header: 'What happened', enableSorting: false, cell: ({ row }) => <Text wrap="clamp2">{runWords(row.original)}</Text> },
 ]
+
+/** What a run was for: the connection's name where the server gives it, else the scope as stored. */
+const runFor = (r: Pick<JobRun, 'scope' | 'scope_label'>) => r.scope_label ?? r.scope
 
 /** A run in words: its error, else its summary's text. */
 export const runWords = (r: Pick<JobRun, 'error' | 'summary'>) => r.error ?? (typeof r.summary?.text === 'string' ? r.summary.text : '—')
 
 function RunSheet({ run, client }: { run: JobRun; client: FilesClient }) {
   const facts: DetailItem[] = [
-    ['Job', run.job], ['For', run.scope], ['How', run.trigger === 'MANUAL' ? 'Run now' : 'Scheduled'],
+    ['Job', run.job], ['For', runFor(run)], ['How', run.trigger === 'MANUAL' ? 'Run now' : 'Scheduled'],
     ['Started', formatDateTime(run.started_at)], ['Finished', run.finished_at ? formatDateTime(run.finished_at) : 'Still running'],
     ['Last heartbeat', formatDateTime(run.heartbeat_at)], ['What happened', runWords(run)],
   ]
