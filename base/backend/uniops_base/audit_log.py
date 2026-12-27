@@ -98,17 +98,38 @@ class SecurityLogRead(BaseModel):
     detail: dict[str, Any] | None = None
 
 
-SECURITY_ACTIONS = ("permission_denied", "transition_refused", "record_file_refused", "record_print_refused",
-                    "data_filter_disabled", "server_started", "login_succeeded", "login_failed",
-                    "logout", "sessions_revoked", "impersonation_started", "impersonation_ended",
-                    "sign_in_account_linked", "sign_in_account_unlinked", "user_email_changed", "idp_sign_in_succeeded",
-                    "idp_sign_in_failed", "idp_client_refused", "idp_account_locked", "idp_address_locked",
-                    "idp_account_unlocked", "idp_code_sent", "idp_code_resend_refused",
-                    "idp_session_ended", "idp_backchannel_failed", "backchannel_logout_refused",
-                    "idp_password_expired", "idp_password_changed", "idp_password_change_refused",
-                    "idp_reset_link_sent", "idp_reset_completed",
-                    "idp_reset_link_refused", "idp_key_created", "idp_key_dropped", "idp_key_rotated",
-                    "starting_set_applied")
+# Every security event's action and how the Security tab names it: the list's `action` enum (its /meta `enum_labels`),
+# so a new event is offered in the filter and named in the list without a web change. tests/test_security_actions.py
+# checks that every event the code sends is here and is not worded as a refusal unless it is one.
+SECURITY_ACTIONS: dict[str, str] = {
+    "permission_denied": "Refused", "transition_refused": "Step refused", "record_file_refused": "File refused",
+    "record_print_refused": "Print refused", "data_filter_disabled": "Data filter turned off",
+    "server_started": "Server started", "starting_set_applied": "Starting set applied",
+    "break_glass_admin": "Break-glass admin",
+    "login_succeeded": "Signed in", "login_failed": "Sign-in failed", "logout": "Signed out",
+    "sessions_revoked": "Sessions ended", "impersonation_started": "Login-as started",
+    "impersonation_ended": "Login-as ended", "sign_in_account_linked": "Account linked",
+    "sign_in_account_unlinked": "Account unlinked", "user_email_changed": "E-mail address changed",
+    "idp_sign_in_succeeded": "Provider sign-in", "idp_sign_in_failed": "Provider sign-in failed",
+    "idp_client_refused": "Provider refused a client", "idp_account_locked": "Provider account locked",
+    "idp_address_locked": "Provider address locked", "idp_account_address_locked": "Provider account locked at an address",
+    "idp_address_locked_spray": "Provider address locked (many accounts)",
+    "idp_account_unlocked": "Provider account unlocked", "idp_code_sent": "Provider sign-in code sent",
+    "idp_code_resend_refused": "Provider code resend refused", "idp_session_ended": "Provider session ended",
+    "idp_backchannel_failed": "Provider sign-out not delivered", "backchannel_logout_refused": "Sign-out message refused",
+    "idp_password_expired": "Password expired", "idp_password_changed": "Password changed",
+    "idp_password_change_refused": "Password change refused", "idp_reset_link_sent": "Password link sent",
+    "idp_reset_completed": "Password set by link", "idp_reset_link_refused": "Password link not sent",
+    "idp_key_created": "Signing key published", "idp_key_dropped": "Signing key dropped",
+    "idp_key_rotated": "Signing key rotated",
+    "user_role_granted": "Role given", "user_role_revoked": "Role taken off",
+    "user_permissions_changed": "Person's keys changed", "role_permissions_changed": "Role's keys changed",
+    "org_unit_role_added": "Role given to a unit", "org_unit_role_removed": "Role taken off a unit",
+    "org_unit_member_added": "Unit member added", "org_unit_member_removed": "Unit member removed",
+    "user_deactivated": "Person deactivated", "user_reactivated": "Person reactivated",
+    "role_retired": "Role retired", "role_zone_changed": "Role's network zone changed",
+    "data_access_changed": "Data access changed", "field_access_changed": "Field access changed",
+}
 
 
 class AuditLogRead(BaseModel):

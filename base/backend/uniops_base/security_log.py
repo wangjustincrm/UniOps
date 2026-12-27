@@ -98,6 +98,13 @@ def describe(e: SecurityEvent) -> str:
         why = {"slots": "too many documents were being printed", "timeout": "it took too long"}.get(
             d.get("what"), f"it was too large ({d.get('what')})")
         text = f"refused: {who} tried to print {d.get('record_type')} {d.get('id')}: {why}"
+    elif e.action in ACCESS_WORDS:  # #14: who changed whose access, and how (never "refused": it was done)
+        d = e.detail
+        by = e.user_name or "someone"
+        if d.get("login_as_by"):
+            by = f"{d['login_as_by']} acting as {by}"
+        reason = d.get("reason")
+        text = ACCESS_WORDS[e.action](by, d) + (f" (reason: {REASONS.get(reason, reason)})" if reason else "")
     elif e.action in WORDS:
         d = e.detail
         by_admin = d.get("target_name") and d.get("target_user_id")  # done to someone else
@@ -147,6 +154,45 @@ WORDS = {
     "sign_in_account_linked": "{who} linked an account at {issuer} to {target}",
     "sign_in_account_unlinked": "{who} unlinked an account at {issuer} from {target}",
     "backchannel_logout_refused": "a sign-out message said to come from the identity provider was refused: {reason}",
+}
+
+
+def _keys(d: Mapping[str, Any]) -> str:
+    """What a change of keys did: "added a, b; removed c"."""
+    parts = [f"{how} {', '.join(d.get(how) or [])}" for how in ("added", "removed") if d.get(how)]
+    return "; ".join(parts) or "changed nothing"
+
+
+def _owner(d: Mapping[str, Any]) -> str:
+    """Whose data or field access it is: a role (its key) or a unit (its code)."""
+    return f"the role {d['role_key']}" if d.get("role_key") else f"the unit {d.get('org_unit') or 'unknown'}"
+
+
+def _zone(z: Any) -> str:
+    return z or "anywhere"
+
+
+# #14: a change of who may do what, done by `by` (the event's person) to `target` (a person), a role or a unit. The
+# events carry the role's key and the unit's code (not their labels): those are written.
+ACCESS_WORDS: dict[str, Callable[[str, Mapping[str, Any]], str]] = {
+    "user_role_granted": lambda by, d: f"{by} gave {d.get('target_name') or 'someone'} the role {d.get('role_key')}",
+    "user_role_revoked": lambda by, d: f"{by} took the role {d.get('role_key')} from {d.get('target_name') or 'someone'}",
+    "user_permissions_changed": lambda by, d: f"{by} changed {d.get('target_name') or 'someone'}'s own keys: {_keys(d)}",
+    "role_permissions_changed": lambda by, d: f"{by} changed the keys of the role {d.get('role_key')}: {_keys(d)}",
+    "org_unit_role_added": lambda by, d: f"{by} gave the unit {d.get('org_unit')} the role {d.get('role_key')}",
+    "org_unit_role_removed": lambda by, d: f"{by} took the role {d.get('role_key')} from the unit {d.get('org_unit')}",
+    "org_unit_member_added": lambda by, d: f"{by} added {d.get('target_name') or 'someone'} to the unit {d.get('org_unit')}",
+    "org_unit_member_removed": lambda by, d: (f"{by} removed {d.get('target_name') or 'someone'} from the unit "
+                                              f"{d.get('org_unit')}"),
+    "user_deactivated": lambda by, d: f"{by} deactivated {d.get('target_name') or 'someone'}",
+    "user_reactivated": lambda by, d: f"{by} reactivated {d.get('target_name') or 'someone'}",
+    "role_retired": lambda by, d: f"{by} retired the role {d.get('role_key')}",
+    "role_zone_changed": lambda by, d: (f"{by} changed the role {d.get('role_key')}'s network zone from "
+                                        f"{_zone(d.get('zone_from'))} to {_zone(d.get('zone_to'))}"),
+    "data_access_changed": lambda by, d: (f"{by} set {_owner(d)}'s data access to {d.get('record_type')} "
+                                          f"({d.get('rule_action')}) to {d.get('mode')}"),
+    "field_access_changed": lambda by, d: (f"{by} changed {_owner(d)}'s access to the field {d.get('record_type')}."
+                                           f"{d.get('field')} from {d.get('level_from')} to {d.get('level_to')}"),
 }
 # The identity provider's reason codes (docs/design/identity-provider.md §9) in words; any other reason (a person's
 # own words, a code not listed) is shown as it is
