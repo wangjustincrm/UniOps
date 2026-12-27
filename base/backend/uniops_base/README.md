@@ -111,6 +111,30 @@ reason; then one security event `break_glass_admin` lists exactly what changed. 
 same list, nothing written. Nothing to do: nothing is written and no event. It prints one JSON line (scripts.py: on a
 failure only the error's type, exit code 1).
 
+## Identity: the security events (#14)
+
+`security.emit` writes each one as a line on the `uniops_base.identity.security` logger and, where the app installs a
+security log, as a row there. A change of who may do what writes its audit rows **and** an event. That event names
+who did it (`user_id`, `user_name`, and `login_as_by` during a Login-as), whom (`target_user_id`, `target_name`),
+what, and why (`reason`: the change's audit reason).
+
+| Event | What | Where |
+|---|---|---|
+| `user_role_granted` / `user_role_revoked` | `role_key` | a person's roles |
+| `user_permissions_changed` | `added`, `removed` (a reset: everything removed) | a person's own keys |
+| `role_permissions_changed` | `role_key`, `added`, `removed` | a role's keys |
+| `org_unit_role_added` / `org_unit_role_removed` | `org_unit`, `role_key` | a unit's roles |
+| `org_unit_member_added` / `org_unit_member_removed` | `org_unit` | a unit's members (they hold its roles) |
+| `user_deactivated` / `user_reactivated` | — | a person |
+| `break_glass_admin` | `login`, `role`, `changed` | the break-glass script |
+| `impersonation_started` / `impersonation_ended` | `target_*`, `reason`, `cause` | Login-as |
+| `starting_set_applied`, `user_email_changed`, `sessions_revoked`, `sign_in_account_linked` / `_unlinked` | | as named |
+| `login_succeeded`, `login_failed`, `logout`, `backchannel_logout_refused`, `idp_*` | | the sign-in and the provider |
+
+An event is sent as the change is made, as every identity event is: a refusal later in the same request undoes the
+rows, not the event. Not evented (their own screens keep a history with a reason): a role's zone, a role retired, a
+role's or a unit's data access and field levels, a unit's manager or attribute.
+
 ## How another module would adopt these (the user, 2026-11-30: built for any module, used by Sales only for now)
 
 Nothing in these modules names Sales: each takes the module's own data as input. Sales' wiring lives in `app/core` and `app/models` only, and is the worked example.
