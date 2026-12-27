@@ -181,8 +181,12 @@ describe('AuditLogPage, Security tab', () => {
     text: 'refused: Ray Reader (ray) needs identity.users.read on /api/v1/identity/users', user_name: 'Ray Reader',
     role: 'ray', permission: 'identity.users.read', route: '/api/v1/identity/users', client_ip: '10.10.1.5',
     correlation_id: 'c-9', detail: { zones: ['intranet'], sessions: 2, override: false } }
-  const security = (list = vi.fn(async () => ({ items: [EVENT], total: 1 }))) =>
-    ({ basePath: '/audit-security', meta: async () => META, list })
+  // the action enum and its labels, as /audit-security/meta sends them (uniops_base.audit_log.SECURITY_ACTIONS)
+  const ACTION = { name: 'action', label: 'What', type: 'enum', enum_values: ['permission_denied', 'role_retired'],
+    enum_labels: { permission_denied: 'Refused', role_retired: 'Role retired' }, filterable: true, sortable: true,
+    groupable: true, operators: ['eq', 'in'] }
+  const security = (list = vi.fn(async () => ({ items: [EVENT], total: 1 })), fields: unknown[] = [ACTION]) =>
+    ({ basePath: '/audit-security', meta: async () => ({ ...META, fields }), list })
 
   it('shows only with its key: no tab without it', async () => {
     const list = vi.fn(async () => ({ items: [], total: 0 }))
@@ -213,5 +217,25 @@ describe('AuditLogPage, Security tab', () => {
     fireEvent.keyDown(screen.getByLabelText('Person'), { key: 'Enter' })
     await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({
       filters: expect.arrayContaining([{ field: 'user_name', op: 'contains', value: 'Ray' }]) })))
+  })
+  it("names and offers the server's events, a new one too, with no list of its own", async () => {
+    const retired = { ...EVENT, id: 6, level: 'INFO', action: 'role_retired', text: 'Ava retired the role clerk' }
+    const list = vi.fn(async () => ({ items: [EVENT, retired], total: 2 }))
+    wrap(<AuditLogPage client={{ security: security(list) } as unknown as AuditLogClient} changes={false} requests={false} security />)
+    await screen.findByText('Ava retired the role clerk')
+    const table = screen.getByRole('table')
+    expect(within(table).getByText('Role retired')).toBeInTheDocument()  // the server's label, not a web copy
+    expect(within(table).getByText('Refused')).toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole('button', { name: 'What' }).find((b) => b.hasAttribute('aria-haspopup'))!)  // the filter, not the column
+    expect(await screen.findByRole('option', { name: /Role retired/ })).toBeInTheDocument()
+  })
+  it('an event the server gives no label reads as its words', async () => {
+    const odd = { ...EVENT, action: 'something_new', text: 'something new happened' }
+    wrap(<AuditLogPage client={{ security: security(vi.fn(async () => ({ items: [odd], total: 1 })), []) } as unknown as AuditLogClient}
+      changes={false} requests={false} security />)
+    await screen.findByText('something new happened')
+    const table = screen.getByRole('table')
+    expect(within(table).getByText('Something new')).toBeInTheDocument()
+    expect(within(table).queryByText('something_new')).toBeNull()
   })
 })

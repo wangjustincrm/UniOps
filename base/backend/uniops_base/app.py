@@ -43,6 +43,7 @@ from uniops_base.audit import AuditTrail
 from uniops_base.auditing import AuditingMiddleware
 from uniops_base.crud_router import resource_router
 from uniops_base.data_filter import Unrestricted, use_scope_policy
+from uniops_base.deletion import use_references
 from uniops_base.directory import missing as directory_missing
 from uniops_base.db import CONNECT_ARGS, SESSION_OPTIONS
 from uniops_base import schema_check
@@ -88,6 +89,9 @@ class ModuleDef:
     directory: Any = None
     needs_directory: bool = False
     scope_prepare: Callable[[BaseApp], Prepare] | None = None
+    # its tables whose rows name a record of any type (deletion.Reference: tasks, a received file's links): a record
+    # they point at is not deleted
+    references: tuple[Any, ...] = ()
     # its tables (a declarative base's metadata): checked against the database at start-up (schema_check.py)
     tables: Any = None
     # its migration chains (uniops_base.migrations.Chain, phase-2 gap 1): at start-up, each chain's tables are checked
@@ -159,6 +163,7 @@ class BaseApp:
             raise ValueError("app.scope_policy_duplicate: one module gives the data filter's policy")
         # Always set (D5, 2026-12-24): an app whose modules give no policy must not keep the last app's.
         use_scope_policy(policies[0] if policies else Unrestricted())
+        use_references(r for m in modules for r in m.references)  # always set, as the policy
         prepare = [m.scope_prepare(self) for m in modules if m.scope_prepare is not None]
         self.uow_factory = UnitOfWorkFactory(self.session_factory, audit=AuditTrail(audit_model),
                                              permissions=self.check_permission, explain=self.zones_where,
@@ -273,7 +278,8 @@ class BaseApp:
     def check_record_types(self) -> None:
         """Every record type's declarations, once before the first request: a problem stops the start."""
         finalize_record_types()
-        problems = validate_record_types(record_types_of(), self.permissions.keys())
+        problems = validate_record_types(record_types_of(), self.permissions.keys(),
+                                         {d.key: d.parent for d in self.permissions})
         from uniops_base.data_rules import check_relations  # the related fields of data rules (P1.2 §4, §6)
         problems += check_relations()
         from uniops_base.field_access import check_access_fields  # declared access fields (P1.4 §2)

@@ -251,6 +251,17 @@ async def test_every_route_needs_a_key_unless_any_signed_in_person_may(header_bu
     assert not any(v.startswith(("401", "422", "5")) for v in open_.values()), open_
 
 
+async def test_the_contacts_delete_action_is_called_and_refused_naming_its_own_key(header_build):
+    """Security review #7: the record action "delete" is one of the calls above, and Nora (no key) is refused naming
+    contacts.delete — its own key, not the write key it is a child of."""
+    _, api = header_build
+    calls = {name: (m, url, kw) for name, m, url, kw in _calls(api)}
+    m, url, kw = calls[f"POST {P}/contacts/actions/{{action_id}} [delete]"]
+    async with AsyncClient(transport=ASGITransport(app=api, raise_app_exceptions=False), base_url="http://t") as http:
+        r = await http.request(m, url, headers=NOBODY, **kw)
+    assert r.status_code == 403 and (_error(r).get("details") or {}).get("permission") == "contacts.delete", r.text
+
+
 async def test_every_route_needs_a_sign_in_unless_it_is_the_way_in(sign_in_build):
     app, api = sign_in_build
     open_ = await no_sign_in_needed(api)

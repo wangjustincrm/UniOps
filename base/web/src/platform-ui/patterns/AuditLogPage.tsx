@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Input } from '../primitives/shell'
 import { DetailList } from '../primitives/DetailList'
 import { Sheet } from '../primitives/Sheet'
@@ -17,6 +17,7 @@ import { AuditChangesList, type AuditChangeEntry, type AuditChangeRow } from './
 import { AuditLogSheet, type AuditLogDetailShape } from './AuditLogSheet'
 import { ListPage, type ListResource } from './ListPage'
 import { Mark } from '../primitives/Mark'
+import { enumLabel, useListMeta } from '../resource/listMeta'
 import { mark } from '../primitives/markDef'
 
 /** A saved request or background scope, as the Requests list gives it (audit-log note §3.4). */
@@ -163,40 +164,16 @@ function RequestsList({ client }: { client: AuditLogClient }) {
 }
 
 // ── the Security tab ──────────────────────────────────────────────────────────────────────────────────────────────
-const ACTIONS: { value: string; label: string }[] = [
-  { value: 'permission_denied', label: 'Refused' }, { value: 'login_succeeded', label: 'Signed in' },
-  { value: 'login_failed', label: 'Sign-in failed' }, { value: 'logout', label: 'Signed out' },
-  { value: 'sessions_revoked', label: 'Sessions ended' }, { value: 'impersonation_started', label: 'Login-as started' },
-  { value: 'impersonation_ended', label: 'Login-as ended' }, { value: 'sign_in_account_linked', label: 'Account linked' },
-  { value: 'sign_in_account_unlinked', label: 'Account unlinked' }, { value: 'user_email_changed', label: 'E-mail address changed' }, { value: 'starting_set_applied', label: 'Starting set applied' }, { value: 'data_filter_disabled', label: 'Data filter turned off' },
-  { value: 'idp_sign_in_succeeded', label: 'Provider sign-in' }, { value: 'idp_sign_in_failed', label: 'Provider sign-in failed' },
-  { value: 'idp_client_refused', label: 'Provider refused a client' },
-  { value: 'idp_account_locked', label: 'Provider account locked' },
-  { value: 'idp_address_locked', label: 'Provider address locked' },
-  { value: 'idp_account_unlocked', label: 'Provider account unlocked' },
-  { value: 'idp_code_sent', label: 'Provider sign-in code sent' },
-  { value: 'idp_session_ended', label: 'Provider session ended' },
-  { value: 'idp_backchannel_failed', label: 'Provider sign-out not delivered' },
-  { value: 'backchannel_logout_refused', label: 'Sign-out message refused' },
-  { value: 'idp_password_expired', label: 'Password expired' },
-  { value: 'idp_password_changed', label: 'Password changed' },
-  { value: 'idp_password_change_refused', label: 'Password change refused' },
-  { value: 'idp_reset_link_sent', label: 'Password link sent' },
-  { value: 'idp_reset_completed', label: 'Password set by link' },
-  { value: 'idp_reset_link_refused', label: 'Password link not sent' },
-  { value: 'idp_key_created', label: 'Signing key published' },
-  { value: 'idp_key_dropped', label: 'Signing key dropped' },
-  { value: 'idp_key_rotated', label: 'Signing key rotated' },
-  { value: 'idp_code_resend_refused', label: 'Provider code resend refused' }, { value: 'server_started', label: 'Server started' },
-]
-const ACTION_LABEL = Object.fromEntries(ACTIONS.map((a) => [a.value, a.label]))
+// What each event is (its `action`) and its name come from the server (/audit-security/meta: the action enum and its
+// labels, uniops_base.audit_log.SECURITY_ACTIONS), so a new event shows in the filter and the list without a web change.
+type ActionName = (action: string) => string
 const LEVELS = [{ value: 'WARNING', label: 'Warning' }, { value: 'INFO', label: 'Information' }]
 const sec = columnsOf<SecurityLogRow>()
-const securityColumns: ColumnDef<SecurityLogRow, unknown>[] = [
+const securityColumns = (named: ActionName): ColumnDef<SecurityLogRow, unknown>[] => [
   sec.datetime('at', 'Time'),
   { accessorKey: 'level', header: 'Level', cell: ({ row: { original: r } }) =>
     <Mark of="column" tone={r.level === 'WARNING' ? 'warning' : 'neutral'}>{r.level === 'WARNING' ? 'Warning' : 'Information'}</Mark> },
-  { accessorKey: 'action', header: 'What', cell: ({ row: { original: r } }) => ACTION_LABEL[r.action] ?? r.action },
+  { accessorKey: 'action', header: 'What', cell: ({ row: { original: r } }) => named(r.action) },
   { accessorKey: 'text', header: 'Event', cell: ({ row: { original: r } }) => <Text wrap="clamp2">{r.text}</Text> },
   { accessorKey: 'user_name', header: 'Person', cell: ({ row: { original: r } }) => r.user_name ?? '—' },
   sec.text('client_ip', 'IP'),
@@ -223,6 +200,11 @@ function SecurityList({ resource }: { resource: ListResource<SecurityLogRow> }) 
   const [person, setPerson] = useState('')  // applied on Enter or leaving the field: the list remounts per filter
   const [draft, setDraft] = useState('')
   const [opened, setOpened] = useState<SecurityLogRow | null>(null)
+  const what = useListMeta(resource).data?.fields.find((f) => f.name === 'action')
+  // an action the server has no label for (an older server, a newer event) reads as its words: "role_retired" → "Role retired"
+  const named: ActionName = (a) => (what?.enum_labels?.[a] ? enumLabel(what, a) : label(a))
+  const actionOptions = (what?.enum_values ?? []).map((v) => ({ value: v, label: named(v) }))
+  const columns = useMemo(() => securityColumns(named), [what])  // eslint-disable-line react-hooks/exhaustive-deps
   const filters: Filter[] = []
   if (dates.from) filters.push({ field: 'at', op: 'between', value: [dates.from, `${dates.to ?? dates.from}T23:59:59`] })
   if (levels.length) filters.push({ field: 'level', op: 'in', value: levels })
@@ -232,7 +214,7 @@ function SecurityList({ resource }: { resource: ListResource<SecurityLogRow> }) 
     <>
       <DateRangeField value={dates} onChange={setDates} label="When" />
       <FacetFilter title="Level" options={LEVELS} selected={levels} onChange={setLevels} />
-      <FacetFilter title="What" options={ACTIONS} selected={actions} onChange={setActions} />
+      <FacetFilter title="What" options={actionOptions} selected={actions} onChange={setActions} />
       <Input aria-label="Person" placeholder="Person, then Enter" value={draft} className="h-8 w-44"
         onChange={(e) => setDraft(e.target.value)} onBlur={() => setPerson(draft)}
         onKeyDown={(e) => { if (e.key === 'Enter') setPerson(draft) }} />
@@ -241,9 +223,9 @@ function SecurityList({ resource }: { resource: ListResource<SecurityLogRow> }) 
   const r = opened
   return (
     <>
-      <ListPage<SecurityLogRow> key={JSON.stringify(filters)} resource={resource} title="Security" columns={securityColumns}
+      <ListPage<SecurityLogRow> key={JSON.stringify(filters)} resource={resource} title="Security" columns={columns}
         fixed={filters.length ? filters : undefined} toolbar={() => toolbar} onRowClick={setOpened} emptyTitle="Nothing recorded yet" />
-      <Sheet open={r !== null} onOpenChange={(o) => { if (!o) setOpened(null) }} title={r ? ACTION_LABEL[r.action] ?? r.action : ''}
+      <Sheet open={r !== null} onOpenChange={(o) => { if (!o) setOpened(null) }} title={r ? named(r.action) : ''}
         description={r?.text}>
         {r && (
           <DetailList items={[

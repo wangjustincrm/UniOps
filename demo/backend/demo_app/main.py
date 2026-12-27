@@ -76,7 +76,7 @@ MODULES = [with_provider(replace(identity.MODULE, zones=("intranet",))), CONTACT
            # the file register, the runs and the run log (phase 2 gap 7, demo_app/files.py): what the partner's runs
            # read, each file linked to the contacts it names
            files_module(register=FILE_REGISTER, run_model=JobRun, link_types=(Contact,),
-                        jobs=(("connection", "Connection runs"),)),
+                        jobs=(("connection", "Connection runs"),), connection_model=Connection),
            # the gallery's samples (demo_app/samples.py): a PDF built from made-up data, no table read
            ModuleDef(name="samples", app_routers=(samples.router,)),
            # Health (phase 2 gap 11): no outbox (that check says so); the scheduled jobs' runs, the connections and

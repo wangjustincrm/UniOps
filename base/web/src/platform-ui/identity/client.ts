@@ -269,6 +269,12 @@ export interface Holder {
   id: number; login: string; display_name: string; active: boolean; direct: boolean
   via: { org_unit_id: number; org_unit_name: string; member_of: string | null }[]
 }
+/** What a change of several people's role did, person by person (refused: the single grant's code and words). */
+export interface PeopleChanged {
+  role_id: number
+  results: { user_id: number; status: 'done' | 'refused'; code: string | null; message: string | null }[]
+  counts: { done: number; refused: number }
+}
 
 // ── the role screen's one matrix (role-management-ux.md) ──
 export type Verb = 'view' | 'create' | 'edit' | 'delete' | 'export'
@@ -396,6 +402,15 @@ export function createIdentityClient(http: IdentityHttp) {
     userRoles: (id: number) => http.get<UserRoles>(`/identity/users/${id}/roles`),
     grantRole: (id: number, roleId: number) => http.post<UserRoles>(`/identity/users/${id}/roles`, { role_id: roleId }),
     revokeRole: (id: number, grantId: number) => http.post<UserRoles>(`/identity/users/${id}/roles/${grantId}/revoke`),
+    /** Security review #6: several people given a role or taken off it at once, each through a single grant's checks. */
+    addRolePeople: (roleId: number, userIds: number[]) => http.post<PeopleChanged>(`/identity/roles/${roleId}/people/add`, { user_ids: userIds }),
+    removeRolePeople: (roleId: number, userIds: number[]) => http.post<PeopleChanged>(`/identity/roles/${roleId}/people/remove`, { user_ids: userIds }),
+    /** Every active person's keys and where each comes from (identity.users.read + identity.roles.read), kept on the
+     *  audit log. */
+    downloadAccess: async () => {
+      if (!http.download) throw new Error('this API client cannot download files')
+      await http.download('/identity/access.csv', 'access.csv')
+    },
     /** P1.3 slice 4 (identity.users.sign_in / identity.users.sessions): every change takes a reason. */
     signInAccounts: (id: number) => http.get<SignInAccounts>(`/identity/users/${id}/sign-in-accounts`),
     linkAccount: (id: number, issuer: string, subject: string, reason: string) =>

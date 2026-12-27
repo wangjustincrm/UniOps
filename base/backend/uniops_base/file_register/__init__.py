@@ -20,6 +20,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from uniops_base.app import ModuleDef
+from uniops_base.deletion import Reference
 from uniops_base.file_register import run_log
 from uniops_base.file_register.intake import DEFAULT_MAX_BYTES, Classified, FileRegister, PassReport, link, max_bytes
 from uniops_base.file_register.models import (
@@ -62,10 +63,11 @@ def _repos(register: FileRegister, run_model: type) -> tuple[type, type, type]:
 
 def files_module(*, register: FileRegister, run_model: type, link_types: Sequence[type] = (), name: str = "files",
                  jobs: Sequence[tuple[str, str]] = (), content_permission: Callable[[str], str | None] | None = None,
-                 zones: tuple[str, ...] | None = None) -> ModuleDef:
+                 zones: tuple[str, ...] | None = None, connection_model: type | None = None) -> ModuleDef:
+    """`connection_model`: the connections' model, so a run's "connection:<id>" reads as its name (to whom may open it)."""
     bind(register.file_model)
     files, runs, log = build(register, run_model=run_model, link_types=link_types, jobs=jobs,
-                             content_permission=content_permission)
+                             content_permission=content_permission, connection_model=connection_model)
 
     def setup(app: Any) -> None:
         register.uow_factory = app.uow_factory
@@ -82,7 +84,7 @@ def files_module(*, register: FileRegister, run_model: type, link_types: Sequenc
 
     kinds = (register.unreadable_kind,) if register.unreadable_kind is not None else ()
     return ModuleDef(name=name, setup=setup, app_routers=(router,), permissions=FilesPermissions(), zones=zones,
-                     task_kinds=kinds)
+                     task_kinds=kinds, references=(Reference("received file", "received files", register.link_model, read=FILES_READ),))
 
 
 __all__ = ["APP", "CONNECTION", "DEFAULT_MAX_BYTES", "DIRECTIONS", "DUPLICATE", "FAILED", "FILES_CONTENT_READ",

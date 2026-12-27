@@ -26,7 +26,7 @@ from uniops_base.records import Record
 from uniops_base.sensitive import declare
 from uniops_base.tree import Hierarchical
 
-from demo_app.contacts.permissions import MANAGE, READ
+from demo_app.contacts.permissions import DELETE, MANAGE, READ
 from demo_app.db import DemoBase
 
 
@@ -54,7 +54,7 @@ class Company(Record, Audited, Versioned, DemoBase, record_type="contacts.compan
 
 class Contact(Record, DataRules, FieldAccess, Audited, Versioned, Deactivatable, DemoBase,
               record_type="contacts.contact",
-              label="Contact", read=READ, write=MANAGE, title="name",
+              label="Contact", read=READ, write=MANAGE, delete=DELETE, title="name",
               rule_fields={
                   "owner_id": RuleField("Owner", kind="person"),
                   "org_unit_id": RuleField("Organization unit", kind="tree", tree=ORG_UNIT_TREE),

@@ -103,9 +103,17 @@ class ResolvedResource:
         a = self.actions
         a = a if a is None or hasattr(a, "actions") else a()
         wf = self.flow()
-        if wf is None:
+        a = a if wf is None else wf.registry(self.repo_cls, tuple(a.actions.values()) if a is not None else ())
+        from uniops_base.records import record_type_of
+        rt = record_type_of(self.repo_cls.model) if self.repo_cls is not None else None
+        if rt is None or rt.delete is None:
             return a
-        return wf.registry(self.repo_cls, tuple(a.actions.values()) if a is not None else ())
+        # a type with a delete key: its list's "delete" (deletion.py), its own record files counted as references
+        from uniops_base.bulk_actions import ActionRegistry
+        from uniops_base.deletion import Reference, delete_action
+        files = (Reference("attached file", "attached files", self.attachments.model),) if self.attachments else ()
+        return ActionRegistry(self.repo_cls, (*(a.actions.values() if a is not None else ()), delete_action(rt, files)),
+                              lock_first=a.lock_first if a is not None else None)
 
     def flow(self) -> Any | None:
         w = self.workflow

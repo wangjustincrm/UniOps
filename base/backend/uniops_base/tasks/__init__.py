@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from uniops_base.app import ModuleDef
+from uniops_base.deletion import Reference
 from uniops_base.tasks.engine import Opening, Tasks, TaskSink
 from uniops_base.tasks.kinds import CODE, PERSON, TaskKind, close_task, close_tasks, open_task
 from uniops_base.tasks.models import DISMISSED, DONE, NORMAL, OPEN, TASK_RULE_FIELDS, URGENT, TaskMixin
@@ -36,7 +37,8 @@ def tasks_module(*, task_model: type, sinks: Mapping[str, TaskSink] | None = Non
         return both
 
     return ModuleDef(name=name, setup=setup, app_routers=(router,), permissions=TaskPermissions(), zones=zones,
-                     needs_directory=True)
+                     needs_directory=True,
+                     references=(Reference("task", "tasks", task_model, key_column="record_id"),))
 
 
 __all__ = ["CODE", "DISMISSED", "DONE", "NORMAL", "OPEN", "PERSON", "TASKS_MANAGE", "TASKS_READ", "TASK_RULE_FIELDS",

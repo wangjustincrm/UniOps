@@ -31,7 +31,8 @@ async def _id(demo, model, column, value) -> int:
 
 
 NOT_ADMIN = {"identity.users.impersonate", "audit.read_all", "audit.export", "audit.requests.read",
-             "audit.security.read"}
+             "audit.security.read",
+             "contacts.delete"}  # security review #7: deleting for good is a new power nobody holds until given
 
 async def test_me_is_the_seeded_grants(http, demo):
     r = await http.get("/me", headers=as_("ray"))
