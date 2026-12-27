@@ -33,23 +33,24 @@ from uniops_base.identity.models import RolePermission
 #              that carries the role.
 # `role_zone`: the network zone the role counts from (None: anywhere); held_keys keeps a role or org-unit row only when
 # the request is in that zone. Only an active person holds anything.
-def _key_sources(person: str) -> str:
-    """The three places a key comes from (direct, role, unit), for the people `person` picks."""
+def _key_sources(person: str, who: str = "") -> str:
+    """The three places a key comes from (direct, role, unit), for the people `person` picks; `who`: columns put first
+    in each (the person's own, for a list of everyone)."""
     return f"""
-SELECT up.permission_key AS key, 'direct' AS kind, up.id AS grant_id, NULL::int AS role_id, NULL::text AS role_label,
+SELECT {who}up.permission_key AS key, 'direct' AS kind, up.id AS grant_id, NULL::int AS role_id, NULL::text AS role_label,
        NULL::text AS role_zone, NULL::int AS org_unit_id, NULL::text AS org_unit_name
 FROM identity_users u
 JOIN identity_user_permissions up ON up.user_ref = u.id AND up.revoked_at IS NULL
 WHERE {person}
 UNION ALL
-SELECT rp.permission_key, 'role', NULL, r.id, r.label, r.zone, NULL, NULL
+SELECT {who}rp.permission_key, 'role', NULL, r.id, r.label, r.zone, NULL, NULL
 FROM identity_users u
 JOIN identity_user_roles ur ON ur.user_ref = u.id AND ur.revoked_at IS NULL
 JOIN identity_roles r ON r.id = ur.role_ref AND r.active
 JOIN identity_role_permissions rp ON rp.role_ref = r.id AND rp.revoked_at IS NULL
 WHERE {person}
 UNION ALL
-SELECT rp.permission_key, 'org_unit', NULL, r.id, r.label, r.zone, ou.id, ou.name
+SELECT {who}rp.permission_key, 'org_unit', NULL, r.id, r.label, r.zone, ou.id, ou.name
 FROM identity_users u
 JOIN identity_org_unit_members m ON m.user_ref = u.id AND m.revoked_at IS NULL
 JOIN identity_org_units mine ON mine.id = m.org_unit_ref AND mine.active
@@ -68,6 +69,10 @@ KEY_SOURCES = text(_key_sources("u.user_id = :uid AND u.active"))
 KEY_SOURCES_ANY_STATE = text(_key_sources("u.user_id = :uid"))
 # every key some active person holds, from any zone (what an upgrade left without holders, the lockout guard)
 HELD_BY_SOMEONE = text("SELECT DISTINCT key FROM (" + _key_sources("u.active") + ") s")
+# every active person's keys with where each comes from (the access CSV, role_people.py), one row per source
+ACCESS_OF_EVERYONE = text("SELECT p.display_name, p.login, s.* FROM (" + _key_sources("u.active", who="u.id AS user_ref, ")
+                          + ") s JOIN identity_users p ON p.id = s.user_ref"
+                            " ORDER BY p.display_name, p.login, s.key, s.kind, s.role_label, s.org_unit_name")
 
 PERSON_BY_LOGIN = text("SELECT user_id, display_name, login, active FROM identity_users WHERE login = :login")
 PERSON_BY_ID = text("SELECT user_id, display_name, login, active FROM identity_users WHERE user_id = :uid")

@@ -38,6 +38,7 @@ from uniops_base.identity.models import (
 from uniops_base.identity.migrations import CHAIN
 from uniops_base.identity.permissions import IMPERSONATION, IdentityPermissions
 from uniops_base.identity.role_access import RoleAccessService
+from uniops_base.identity.role_people import role_people_router
 from uniops_base.identity.routes import (data_rules_router, identity_router, impersonation_router, org_units_router,
                                          role_access_router)
 from uniops_base.identity.services import GrantService, RoleService, UserService
@@ -57,7 +58,7 @@ def prepare_identity(app):
 
 MODULE = ModuleDef(name="identity", services=(UserService, RoleService),
                    app_routers=(identity_router, org_units_router, impersonation_router, data_rules_router,
-                                role_access_router, sign_in_admin_router),
+                                role_access_router, sign_in_admin_router, role_people_router),
                    permissions=IdentityPermissions(), features=(IMPERSONATION,),
                    actor_resolvers=(impersonation_resolver,),
                    scope_policy=POLICY_INSTANCE, scope_prepare=prepare_identity, tables=IdentityBase.metadata,
