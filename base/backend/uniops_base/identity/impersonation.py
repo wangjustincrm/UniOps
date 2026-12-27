@@ -136,7 +136,9 @@ def impersonation_resolver(app: BaseApp):
     identity_paths = f"{app.api_prefix}/identity/"
     end_path = f"{app.api_prefix}/identity/impersonation/end"
     stamp_sql = rights_stamp_sql()
-    # per live session: (the rights stamp, the zones, when) of its last passed check, in this process
+    # per live session: (the rights stamp, the zones, when) of its last passed check, in this process. An entry older
+    # than RECHECK decides nothing (it forces the full check), so each pass drops those: a session that expired, or
+    # ended on another worker, leaves nothing behind for longer than RECHECK
     checked: dict[uuid.UUID, tuple[str, frozenset[str], Any]] = {}
 
     async def still_allowed(s: Any, real: Actor, target: Actor) -> str | None:
@@ -192,6 +194,8 @@ def impersonation_resolver(app: BaseApp):
                     return real  # ending a session that is already over: nothing to refuse
                 raise ended("unknown" if row is None or row.actor_user_id != real.user_id else row.end_cause)
             now = clock().now()
+            for old in [k for k, v in checked.items() if now - v[2] >= RECHECK]:
+                del checked[old]
             person = (await s.execute(PERSON_BY_ID, {"uid": row.target_user_id})).first()
             target = _as_target(real, row, person) if person is not None else None
             cause = None
@@ -221,6 +225,7 @@ def impersonation_resolver(app: BaseApp):
                                 status_code=403)
         return target
 
+    resolve.checked = checked  # type: ignore[attr-defined]  # for the tests: what this process remembers
     return resolve
 
 

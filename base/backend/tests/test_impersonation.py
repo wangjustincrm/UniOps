@@ -389,3 +389,26 @@ async def test_a_session_costs_one_small_read_per_request(http, app):
         assert len(counted) - alone == 3, counted
     finally:
         sa.event.remove(app.engine.sync_engine, "before_cursor_execute", count)
+
+
+async def test_a_session_that_ends_without_a_request_leaves_no_memory_after_recheck(http, app):
+    """The last check's memo of a session that expired (or ended on another worker) is dropped by the next request
+    of anyone, once RECHECK has passed: the memo never grows past the sessions used within RECHECK."""
+    from uniops_base.identity.impersonation import RECHECK, SESSION
+    at = FixedClock(datetime(2026, 12, 15, 9, 0, tzinfo=timezone.utc))
+    use_clock(at)
+    try:
+        api = app.create()
+        resolve = next(r for r in app._resolvers if hasattr(r, "checked"))
+        async with AsyncClient(transport=ASGITransport(app=api, raise_app_exceptions=False), base_url="http://t") as c:
+            ike = (await start(c, app, "ike", "nia")).json()["session_id"]
+            assert (await c.get(f"{P}/me", headers=who("ike", ike))).status_code == 200
+            assert uuid.UUID(ike) in resolve.checked  # remembered
+            at.advance(SESSION)  # Ike's session expires; he sends nothing more
+            ivy = (await start(c, app, "ivy", "cal")).json()["session_id"]
+            at.advance(RECHECK - timedelta(seconds=1))
+            assert (await c.get(f"{P}/me", headers=who("ivy", ivy))).status_code == 200
+            assert set(resolve.checked) == {uuid.UUID(ivy)}  # admit Ivy's; deny: Ike's is gone
+            assert (await session_row(app, ike)).ended_at is None  # dropped from memory only: the row ends when used
+    finally:
+        use_clock(None)
