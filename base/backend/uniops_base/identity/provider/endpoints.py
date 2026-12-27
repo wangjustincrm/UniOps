@@ -51,7 +51,7 @@ from uniops_base.identity.provider import models as _models  # noqa: F401  (regi
 from uniops_base.identity.provider.crypto import SigningKey, hash_password, needs_rehash, verify_password
 from uniops_base.identity.provider.oauth import (SCOPES, HookContext, IssuedCode, Person, ProviderClient,
                                                  ProviderRequest, build_server, run_with, user_info)
-from uniops_base.identity.provider.limits import ProviderLimits
+from uniops_base.identity.provider.limits import ProviderLimits, lock_keys, locked_what
 from uniops_base.identity.provider import pages
 from uniops_base.identity.provider.pages import IDP_COOKIE, IDP_CSRF_COOKIE, LOCKED  # noqa: F401 — re-exported
 from uniops_base.identity.provider.logout import Logout
@@ -147,10 +147,18 @@ VALUES (:h, :sid, :uid, :now, :amr, :now, :now, :idle, :absolute, :ip, :ua)""")
 _LOCKED = text("""SELECT key FROM identity_provider_locks
 WHERE key = ANY(:keys) AND until > :now AND unlocked_at IS NULL""")
 _KEY_LOCK = text("SELECT pg_advisory_xact_lock(4243, hashtext(:key))")  # 4243: the lockout's own space
+# the accounts an address failed on within the window (its account-from-this-address keys): the spray guard (#5)
+_ACCOUNTS_FAILED = text("""SELECT count(DISTINCT key) FROM identity_provider_failures
+WHERE key LIKE :pattern AND key NOT LIKE 'ip:%' AND at > :since""")
+
+
+def _limit_of(cfg: Any, key: str) -> int:
+    return cfg.address_limit if key.startswith("ip:") else cfg.pair_limit if "@" in key else cfg.account_limit
 _RESERVE = text("INSERT INTO identity_provider_failures (key, at) VALUES (:key, :now) RETURNING id")
 _DROP_RESERVED = text("DELETE FROM identity_provider_failures WHERE id = ANY(:ids)")
 _COUNT_FAILURES = text("SELECT count(*) FROM identity_provider_failures WHERE key = :key AND at > :since")
 _CLEAR_FAILURES = text("DELETE FROM identity_provider_failures WHERE key = :key")
+_CLEAR_PAIRS = text("DELETE FROM identity_provider_failures WHERE key LIKE :pattern")  # an account's <account>@<ip>
 _PURGE_FAILURES = text("DELETE FROM identity_provider_failures WHERE at < :before")
 _LOCK = text("""INSERT INTO identity_provider_locks (key, user_id, locked_at, until)
 VALUES (:key, :uid, :now, :until)""")
@@ -354,7 +362,7 @@ class IdentityProvider:
             ids = [(await c.execute(_RESERVE, {"key": key, "now": now})).scalar_one() for key in keys]
             over = {key for key in keys
                     if (await c.execute(_COUNT_FAILURES, {"key": key, "since": now - cfg.window})).scalar_one()
-                    > (cfg.address_limit if key.startswith("ip:") else cfg.account_limit)}
+                    > _limit_of(cfg, key)}
             if over:
                 await c.execute(_DROP_RESERVED, {"ids": ids})
                 return over, []
@@ -375,22 +383,31 @@ class IdentityProvider:
         yet) is locked for `lock_for`, and its failures go: after the lock the count starts again. True when this
         failure locked the account or the address."""
         cfg = self.settings.limits
-        locked_now: list[str] = []
+        locked_now: list[tuple[str, str]] = []
         async with self.app.engine.begin() as c:
             for key in sorted(keys):
                 await c.execute(_KEY_LOCK, {"key": key})
             already = set((await c.execute(_LOCKED, {"keys": keys, "now": now})).scalars())
-            for key in keys:
-                limit = cfg.address_limit if key.startswith("ip:") else cfg.account_limit
-                if key not in already and (await c.execute(
-                        _COUNT_FAILURES, {"key": key, "since": now - cfg.window})).scalar_one() >= limit:
+            for key in keys:  # the account's key first: locked, its lock from this address would say nothing more
+                if key in already or ("@" in key and any(k == key.split("@")[0] for k, _ in locked_now)):
+                    continue
+                since = now - cfg.window
+                action = None
+                if (await c.execute(_COUNT_FAILURES, {"key": key, "since": since})).scalar_one() >= _limit_of(cfg, key):
+                    action = "idp_address_locked" if key.startswith("ip:") else \
+                        "idp_account_address_locked" if "@" in key else "idp_account_locked"
+                elif key.startswith("ip:") and (await c.execute(_ACCOUNTS_FAILED, {
+                        "pattern": "%@" + key[3:], "since": since})).scalar_one() > cfg.address_accounts:
+                    action = "idp_address_locked_spray"
+                if action is not None:
                     await c.execute(_LOCK, {"key": key, "uid": user_id if key.startswith("user:") else None,
                                             "now": now, "until": now + cfg.lock_for})
                     await c.execute(_CLEAR_FAILURES, {"key": key})
-                    locked_now.append(key)
-        for key in locked_now:
-            await emit("idp_account_locked" if not key.startswith("ip:") else "idp_address_locked",
-                         user_id=user_id if key.startswith("user:") else None,
+                    if not key.startswith("ip:") and "@" not in key:  # its pairs count the same failures: they go too
+                        await c.execute(_CLEAR_PAIRS, {"pattern": key + "@%"})
+                    locked_now.append((key, action))
+        for key, action in locked_now:
+            await emit(action, user_id=user_id if key.startswith("user:") else None,
                          user_name=user_name if key.startswith("user:") else None, ip=ip, by="limit",
                          until=(now + cfg.lock_for).isoformat())
         return bool(locked_now)
@@ -413,7 +430,8 @@ class IdentityProvider:
                 return await self.password.start(user_id, client, params, amr, now, why)
         cookie_value, sid, cfg = new_token(), new_token(), self.settings.limits
         async with self.app.engine.begin() as c:
-            await c.execute(_CLEAR_FAILURES, {"key": f"user:{user_id}"})  # a sign-in that works starts the count again
+            for key in lock_keys(f"user:{user_id}", ip)[:2]:  # a sign-in that works starts the count again (the
+                await c.execute(_CLEAR_FAILURES, {"key": key})  # account's, and from this address; not the address's)
             if rehashed is not None:
                 await c.execute(_REHASH, {"h": rehashed, "uid": user_id})
             old = request.cookies.get(IDP_COOKIE)
@@ -516,7 +534,7 @@ class IdentityProvider:
                 rows = (await c.execute(pages.FIND_PERSON, {"name": name})).all() if name else []
             row = rows[0] if rows and (rows[0].by_login or len(rows) == 1) else None
             account = f"user:{row.user_id}" if row is not None else "name:" + digest(name.lower())
-            keys = [account, *([f"ip:{ip}"] if ip else [])]
+            keys = lock_keys(account, ip)
 
             def again(message: str, status: int) -> Response:
                 csrf = new_token()
@@ -528,7 +546,7 @@ class IdentityProvider:
             def refused(locked: set[str]) -> Any:
                 return emit("idp_sign_in_failed", user_id=row.user_id if row is not None else None,
                               user_name=row.display_name if row is not None else None, ip=ip,
-                              reason="locked", locked="account" if account in locked else "address",
+                              reason="locked", locked=locked_what(locked),
                               client_id=client.client_id)
 
             locked, reserved = await me._reserve(keys, now)

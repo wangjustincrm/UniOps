@@ -212,6 +212,25 @@ async def test_probe_6_ivy_logs_in_as_ray_in_every_tab_until_she_signs_out(stack
         assert me["name"] == "Ivy Impersonator" and me["impersonator"] is None  # admit: herself again
 
 
+async def test_15_login_as_start_and_end_keep_the_cookie_so_the_sealed_hint_still_opens(stack):
+    """#15: the hint is sealed with the session cookie; Login-as rides on the session row and never sets the cookie."""
+    from urllib.parse import parse_qs
+    async with stack.browser() as ivy:
+        await sign_in(stack, ivy, "ivy")
+        cookie = ivy.cookies.get("__Host-session")
+        r = await ivy.post(f"{P}/identity/users/{await uid(stack, 'ray')}/impersonate", json={"reason": "#15"},
+                           headers=unsafe(ivy))
+        assert r.status_code == 200 and "__Host-session" not in r.headers.get("set-cookie", "")
+        r = await ivy.post(f"{P}/identity/impersonation/end", headers=unsafe(ivy))
+        assert r.status_code == 200 and "__Host-session" not in r.headers.get("set-cookie", "")
+        assert ivy.cookies.get("__Host-session") == cookie
+        out = await ivy.post("/auth/logout", headers=unsafe(ivy))
+        hint = parse_qs(urlsplit(out.json()["end_session_url"]).query).get("id_token_hint")
+        assert hint and hint[0].count(".") == 2  # admit: opened with the same cookie
+        r = await ivy.get(out.json()["end_session_url"])
+        assert r.status_code == 302 and r.headers["location"] == f"{BASE}/signed-out"  # at once: no question asked
+
+
 async def test_probe_7_from_outside_the_zoned_keys_do_not_count(stack):
     async with stack.browser(OUTSIDE) as outside:
         await sign_in(stack, outside, "ava")  # anyone may sign in from any zone (Q11)
@@ -286,7 +305,8 @@ async def test_the_security_log_has_the_start_and_a_refusal_and_no_secret_value(
     start, refused = [r for r in rows if r.action == "server_started"], [r for r in rows if r.level == "WARNING"]
     assert len(start) == 1 and start[0].detail["switches"] == {
         "DEMO_SIGN_IN": "oidc", "DEMO_FAKE_CLIENT_IP": False, "DEMO_DEV_OUTBOX": False, "DEMO_IDP_LOCK_FAILURES": 10,
-        "DEMO_IDP_LOCK_ADDRESS_FAILURES": 30, "DEMO_IDP_LOCK_WINDOW_SECONDS": 900, "DEMO_IDP_LOCK_SECONDS": 900,
+        "DEMO_IDP_LOCK_PAIR_FAILURES": 10,
+        "DEMO_IDP_LOCK_ADDRESS_ACCOUNTS": 10, "DEMO_IDP_LOCK_ADDRESS_FAILURES": 300, "DEMO_IDP_LOCK_WINDOW_SECONDS": 900, "DEMO_IDP_LOCK_SECONDS": 900,
         "DEMO_IDP_SESSION_IDLE_SECONDS": 7200, "DEMO_IDP_SESSION_ABSOLUTE_SECONDS": 43200, "DEMO_IDP_CODE_LENGTH": 6,
         "DEMO_IDP_CODE_SECONDS": 600, "DEMO_IDP_CODE_TRIES": 5, "DEMO_IDP_CODE_RESEND_SECONDS": 60,
         "DEMO_IDP_CODE_RESENDS_PER_HOUR": 5, "DEMO_IDP_LOGOUT_TRIES": 10, "DEMO_IDP_LOGOUT_RETRY_SECONDS": 30,
@@ -491,7 +511,8 @@ async def test_13_the_password_links_show_only_to_someone_signed_in_who_manages_
 BEFORE_BASE02 = ("ALTER TABLE identity_data_rules DROP CONSTRAINT ck_identity_data_rules_action, "
                  "ALTER COLUMN action TYPE varchar(10), ADD CONSTRAINT ck_identity_data_rules_action "
                  "CHECK (action IN ('read', 'write', 'delete', 'export')); "
-                 "DROP INDEX uq_identity_users_email")  # and base03_user_email's
+                 "DROP INDEX uq_identity_users_email; "  # and base03_user_email's
+                 "ALTER TABLE identity_sessions DROP COLUMN id_token_sealed, ADD COLUMN id_token text")  # base04's
 # the same for the demo chain (demo02_contact_status, demo03_tasks, demo04_connections, demo05_files,
 # demo06_record_files)
 BEFORE_DEMO02 = ("ALTER TABLE contacts DROP COLUMN status; DROP TABLE demo_tasks; "
@@ -622,7 +643,7 @@ def test_the_provider_limits_come_from_the_environment_and_a_bad_one_refuses_to_
     import pytest
     limits = build(URL, {**environ(), "DEMO_IDP_LOCK_FAILURES": "3", "DEMO_IDP_LOCK_SECONDS": "120"},
                    idp_key=KEY).provider.settings.limits
-    assert (limits.account_limit, limits.lock_for.total_seconds(), limits.address_limit) == (3, 120, 30)  # admit
+    assert (limits.account_limit, limits.lock_for.total_seconds(), limits.address_limit) == (3, 120, 300)  # admit
     for bad, says in (({"DEMO_IDP_LOCK_FAILURES": "0"}, "DEMO_IDP_LOCK_FAILURES must be a whole number from 3 to 100"),
                       ({"DEMO_IDP_CODE_TRIES": "five"}, "DEMO_IDP_CODE_TRIES must be a whole number, not 'five'")):
         with pytest.raises(ValueError, match=says):  # deny: refuses to start

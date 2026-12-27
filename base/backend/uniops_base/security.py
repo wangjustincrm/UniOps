@@ -69,7 +69,17 @@ async def emit(action: str, *, user_id: Any = None, user_name: str | None = None
                **detail: Any) -> None:
     """The one way a module raises a security event (sign-in, sessions, keys, roles...): the logger line, then the
     installed sink (record). Modules depend on this port, never on identity's sign-in internals."""
-    e = SecurityEvent(action=action, user_id=str(user_id) if user_id else None, user_name=user_name,
-                      correlation_id=correlation.current(), client_ip=ip, detail=detail)
+    await send(event_of(action, user_id=user_id, user_name=user_name, ip=ip, **detail))
+
+
+def event_of(action: str, *, user_id: Any = None, user_name: str | None = None, ip: str | None = None,
+             **detail: Any) -> SecurityEvent:
+    """The event as `emit` would raise it now (its correlation id is this request's), to `send` later: after a commit
+    (uow.after_committed), so a change undone later in the request leaves no event."""
+    return SecurityEvent(action=action, user_id=str(user_id) if user_id else None, user_name=user_name,
+                         correlation_id=correlation.current(), client_ip=ip, detail=detail)
+
+
+async def send(e: SecurityEvent) -> None:
     _event_log.warning("security event %s", asdict(e))
     await record(e)

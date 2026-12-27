@@ -35,8 +35,8 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import (Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint,
-                        func, text)
+from sqlalchemy import (Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, LargeBinary, String, Text,
+                        UniqueConstraint, func, text)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -261,9 +261,10 @@ class SignInSession(IdentityBase):
     impersonation_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True),
                                                                ForeignKey("identity_impersonations.id"), nullable=True)
     # the provider session it came from (its back-channel logout names it), and the ID token kept only as the hint of
-    # the provider's sign-out: server-side, never read by an API, an audit detail or an export
+    # the provider's sign-out (#15): sealed with a key from this session's cookie, which only the browser holds, and
+    # bound to this row (sign_in.seal_hint); never read by an API, an audit detail or an export
     idp_sid: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
-    id_token: Mapped[str | None] = mapped_column(Text, nullable=True)
+    id_token_sealed: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
 
 
 class DataRule(Revocable, Audited, IdentityBase):

@@ -413,7 +413,9 @@ start, with a message that names the variable. The values in effect are in the s
 | Variable (demo) | Default | Bounds | What |
 |---|---|---|---|
 | `DEMO_IDP_LOCK_FAILURES` | 10 | 3–100 | failures within the window that lock an account (§5.3) |
-| `DEMO_IDP_LOCK_ADDRESS_FAILURES` | 30 | 3–10000, ≥ the one above | the same, from one address |
+| `DEMO_IDP_LOCK_PAIR_FAILURES` | 10 | 3–100 | the same, for one account from one address: locks that pair only (#5); at or above the one above it adds nothing |
+| `DEMO_IDP_LOCK_ADDRESS_FAILURES` | 300 | 3–10000, ≥ `DEMO_IDP_LOCK_FAILURES` | from one address, any accounts: a flood guard, high so one office behind one NAT is not locked out (#5) |
+| `DEMO_IDP_LOCK_ADDRESS_ACCOUNTS` | 10 | 3–100 | an address whose failures in the window touch more distinct accounts than this is locked: a spray guard (#5, event `idp_address_locked_spray`) |
 | `DEMO_IDP_LOCK_WINDOW_SECONDS` | 900 | 60–86400 | the window the failures are counted in |
 | `DEMO_IDP_LOCK_SECONDS` | 900 | 60–86400 | how long a lock lasts; it then ends by itself |
 | `DEMO_IDP_SESSION_IDLE_SECONDS` | 7200 | 300–86400 | the provider session ends after this long unused |
@@ -435,6 +437,13 @@ start, with a message that names the variable. The values in effect are in the s
 - The failures and locks are kept in two tables, `identity_provider_failures` and `identity_provider_locks`, by key:
   `user:<id>`, `name:<SHA-256>`, or `ip:<address>` from the trusted-proxy resolver. They are not columns on
   `identity_credentials`, because a name nobody has and an address lock too, and neither has a credentials row.
+- **Per account and address (#5):** each failure also counts against `<account>@<address>` (the
+  `LOCK_PAIR_FAILURES` limit; that pair alone is locked, event `idp_account_address_locked`). The address-only key
+  `ip:<address>` is a flood guard (`LOCK_ADDRESS_FAILURES`, 300) plus a spray guard: when an address's failures in
+  the window touch more than `LOCK_ADDRESS_ACCOUNTS` (10) distinct accounts it is locked (`idp_address_locked_spray`).
+  So 30 failures on one account behind an office NAT lock that account, not the others behind the same address.
+  When the account key locks in the same failure, its pair is not locked as well. Unlock and a successful sign-in
+  clear the person's pair keys too.
 - **Open, for the admin-lock slice:** a lock set by the limit stops new sign-ins only. Provider sessions the
   person already holds keep working until they end. Ending them (cause `locked`, §9) belongs with an
   administrator's lock.
@@ -575,8 +584,12 @@ start, with a message that names the variable. The values in effect are in the s
 ### 17.3 The base's side (`OidcSignIn`, `OidcClient`)
 
 - **The module session knows its provider session:** `identity_sessions.idp_sid` (the ID token's `sid`) and
-  `identity_sessions.id_token`, the hint of the provider's sign-out. The token stays server-side: no API read, audit
-  detail or export carries it (the sessions read has its own schema; a test pins it). The ID token carries `sub` alone
+  `identity_sessions.id_token_sealed`, the hint of the provider's sign-out. Since #15 (base04_sealed_hint) it is kept
+  sealed, never raw: AES-GCM with a key from the session cookie (which only the browser holds; the server keeps its
+  SHA-256), a random 96-bit nonce, the row's cookie digest as associated data. A copy of the table opens nothing; a blob
+  moved to another row, or changed, does not open, and the sign-out goes on without the hint (the provider then asks).
+  The cookie is set only when a sign-in completes (a new row, sealed then); Login-as never sets it. The token stays
+  server-side: no API read, audit detail or export carries it (the sessions read has its own schema; a test pins it). The ID token carries `sub` alone
   of the person's claims (34dd91965). Old databases: the demo's UPGRADE adds both columns and the index.
 - **Sign out:** `POST /auth/logout` ends the module's session as before. When the provider has an
   `end_session_endpoint`, it answers 200 `{"end_session_url"}` (`client_id`, the hint, `post_logout_redirect_uri`
@@ -698,11 +711,12 @@ start, with a message that names the variable. The values in effect are in the s
 - **The address's limit:** every request is reserved and counted as a failure of `ip:<address>`, the same path as a
   wrong password. Too many lock the address, and a locked address gets "Too many attempts…" (429), which says
   nothing about the name.
-  - **A stated limit:** because Forgot requests count like wrong passwords, `LOCK_ADDRESS_FAILURES` (30) of them in
-    the window also block normal sign-in from that address, for everyone behind it. On the intranet, where each
-    machine has its own address, that is acceptable. Behind a shared NAT or proxy address it is not: raise
-    `<PREFIX>IDP_LOCK_ADDRESS_FAILURES` there, or make sure the provider sees each browser's real address (the
-    trusted proxy's X-Forwarded-For).
+  - **A stated limit:** because Forgot requests count like wrong passwords, `LOCK_ADDRESS_FAILURES` (300 since #5,
+    a flood guard) of them in the window also block normal sign-in from that address, for everyone behind it. The
+    strict limits are per account (`LOCK_FAILURES`) and per account and address (`LOCK_PAIR_FAILURES`), so one
+    person's failures behind a shared NAT do not lock the others there; an address whose failures touch more than
+    `LOCK_ADDRESS_ACCOUNTS` (10) accounts is locked as a spray. Behind a very large NAT, raise those two, or make
+    sure the provider sees each browser's real address (the trusted proxy's X-Forwarded-For).
 - **The cap per person:** `FORGOT_LINKS_PER_HOUR` (3). A capped request ends nobody's live link.
 - **The link:** kind `forgot`, mail kind `forgot_password` (the demo's dev outbox shows it). The mail says to ignore
   it if the person did not ask. It uses the same `/password/set` page and rules as §18.2.

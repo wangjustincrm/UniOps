@@ -18,6 +18,7 @@ from uniops_base.clock import utc_now
 from uniops_base.identity.data_rules import limits_of
 from uniops_base.identity.role_access import rule_content
 from tests.test_data_rules import OTTAWA, P, T, code, ids_of, role_id, set_cell, unit_id, who
+from tests.test_access_events import events, said  # noqa: F401 — the events fixture
 
 # test_data_rules' application and client, and the identity tables (fixtures, by name)
 app, http, identity_tables = dr.app, dr.http, ti.identity_tables
@@ -393,3 +394,46 @@ async def test_the_preview_for_a_holder_uses_their_me_and_never_shows_someone_st
 async def test_a_key_cell_says_the_zones_it_counts_from(app, http):
     data = (await access(http, app, "ava")).json()
     assert ledger(data)["cells"]["view"]["zones"] is None
+
+
+async def test_14b_the_role_screen_says_its_keys_scopes_and_zone_after_the_change(app, http, events):
+    await kim(app)
+    r = await change(http, app, "kim", {"scopes": [{"record_type": T, "mode": "conditions", "condition": OTTAWA}],
+                                        "keys": {"add": ["led.read"], "remove": []}})
+    assert r.status_code == 403  # deny: refused (no data-rules key), nothing saved, nothing said
+    assert [e.action for e in events if e.action.startswith(("role_", "data_", "field_"))] == []
+    r = await change(http, app, "ava", {"reason": "spring plan", "keys": {"add": ["led.write"], "remove": []},
+                                        "scopes": [{"record_type": T, "mode": "conditions", "condition": OTTAWA}],
+                                        "zone": "intranet"})
+    assert r.status_code == 200, r.text
+    [keys] = said(events, "role_permissions_changed")  # the gap #14 left: the screen's keys part
+    assert (keys["by"], keys["role_key"], keys["added"], keys["removed"], keys["reason"]) == (
+        "Ava Admin", "reader", ["led.write"], [], "spring plan")
+    [cell] = said(events, "data_access_changed")
+    assert (cell["role_key"], cell["record_type"], cell["rule_action"], cell["mode"], cell["reason"]) == (
+        "reader", T, "read", "conditions", "spring plan")
+    [zone] = said(events, "role_zone_changed")
+    assert (zone["role_key"], zone["zone_from"], zone["zone_to"]) == ("reader", None, "intranet")
+
+
+async def test_14b_a_unit_s_scope_a_cell_the_zone_route_and_retiring_say_so(app, http, events):
+    north = await unit_id(app, "NORTH")
+    v = (await http.get(f"{P}/identity/org-units/{north}/access", headers=who("ava"))).json()["version"]
+    r = await http.patch(f"{P}/identity/org-units/{north}/access", headers=who("ava"), json={
+        "reason": "north desk", "base_version": v, "scopes": [{"record_type": T, "mode": "conditions",
+                                                               "condition": OTTAWA}]})
+    assert r.status_code == 200, r.text
+    assert [(e["org_unit"], e["mode"], e["reason"]) for e in said(events, "data_access_changed")] == [
+        ("NORTH", "conditions", "north desk")]
+    assert (await set_cell(http, app, "ava", "all", reason="all rows")).status_code == 200
+    assert [(e.get("role_key"), e["mode"], e["reason"]) for e in said(events, "data_access_changed")][1:] == [
+        ("reader", "all", "all rows")]
+    rid = await role_id(app, "reader")
+    assert (await http.patch(f"{P}/identity/roles/{rid}/zone", json={"zone": "intranet"},
+                             headers=who("ava"))).status_code == 200
+    assert (await http.patch(f"{P}/identity/roles/{rid}/zone", json={"zone": "intranet"},
+                             headers=who("ava"))).status_code == 200  # the same zone: nothing changed, no event
+    assert [(e["zone_from"], e["zone_to"]) for e in said(events, "role_zone_changed")] == [(None, "intranet")]
+    assert (await http.post(f"{P}/identity/roles/{rid}/deactivate", headers=who("ava"))).status_code == 200
+    assert (await http.post(f"{P}/identity/roles/{rid}/deactivate", headers=who("ava"))).status_code != 200
+    assert [e["role_key"] for e in said(events, "role_retired")] == ["reader"]  # once: the second was refused

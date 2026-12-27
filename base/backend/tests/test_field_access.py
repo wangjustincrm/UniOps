@@ -37,6 +37,7 @@ from uniops_base.services import CrudService
 from uniops_base.views import Preset, UserViewMixin, ViewService, views_router
 from tests.conftest import ASYNC_URL, AuditRow
 from tests.test_identity import identity_tables  # noqa: F401 — the fixture
+from tests.test_access_events import events, said  # noqa: F401 — the events fixture
 
 P = "/api/v1"
 INSIDE, OUTSIDE = "10.10.1.5", "203.0.113.9"  # placeholders
@@ -549,6 +550,23 @@ async def test_login_as_compares_the_write_side_too(app, http):
     assert r.status_code == 200, r.text                                                          # admit: Ray reads it
 
 
+async def test_11_a_running_login_as_ends_when_the_target_comes_to_see_more_fields(app, http):
+    r = await http.post(f"{P}/identity/users/{await user_id(app, 'ray')}/impersonate", json={"reason": "support"},
+                        headers=who("del"))
+    sid = r.json()["session_id"]
+    as_ray = {**who("del"), "X-Impersonation": sid}
+    assert (await http.get(f"{P}/me", headers=as_ray)).json()["name"] == "Ray Reader"
+    r = await access(http, app, "reader", [{"record_type": T, "field": "phone", "level": "hidden"}])
+    assert r.status_code == 200, r.text
+    assert (await http.get(f"{P}/me", headers=as_ray)).status_code == 200  # admit: Ray sees less, still allowed
+    r = await access(http, app, "reader", [{"record_type": T, "field": "note", "level": "editable"}])
+    assert r.status_code == 200, r.text
+    r = await http.get(f"{P}/me", headers=as_ray)
+    assert r.status_code == 403 and code(r) == "impersonation.ended"  # deny: Ray now sees the note, Del does not
+    assert r.json()["error"]["details"]["cause"] == "fields_changed"
+    assert (await http.get(f"{P}/me", headers=who("del"))).json()["name"] == "Del Delegate"
+
+
 # ── a person's levels and their sources ──────────────────────────────────────
 async def test_a_persons_access_says_each_fields_level_and_where_it_comes_from(app, http):
     r = await http.get(f"{P}/identity/users/{await user_id(app, 'zed')}/access", headers=who("ava"))
@@ -673,3 +691,18 @@ async def test_changing_the_e_mail_of_someone_who_sees_more_fields_is_refused(ap
     assert r.status_code == 200, r.text                                                           # admit: the same
     r = await put("moe", "moe", "moe-new@example.com")
     assert r.status_code == 200, r.text                                                           # admit: your own
+
+
+async def test_14b_a_field_level_change_says_from_and_to_and_a_refused_one_says_nothing(app, http, events):
+    async with app.session_factory() as s:
+        west = await s.scalar(select(OrgUnit.id).where(OrgUnit.code == "WEST"))
+        version = await s.scalar(select(OrgUnit.version).where(OrgUnit.id == west))
+    change = {"reason": "west desk", "base_version": version,
+              "fields": [{"record_type": T, "field": "note", "level": "editable"}]}
+    r = await http.patch(f"{P}/identity/org-units/{west}/access", json=change, headers=who("del"))
+    assert r.status_code == 403 and said(events, "field_access_changed") == []  # deny: refused, nothing said
+    r = await http.patch(f"{P}/identity/org-units/{west}/access", json=change, headers=who("ava"))
+    assert r.status_code == 200, r.text
+    [e] = said(events, "field_access_changed")
+    assert (e["org_unit"], e["record_type"], e["field"], e["level_from"], e["level_to"], e["reason"]) == (
+        "WEST", T, "note", "default", "editable", "west desk")

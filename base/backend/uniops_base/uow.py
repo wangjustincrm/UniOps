@@ -10,6 +10,7 @@ leaving the block without it, or with an exception, rolls back.
 """
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, Protocol
 
@@ -102,6 +103,7 @@ class SqlAlchemyUnitOfWork:
             await self.handlers.dispatch(self.events, self)
         await self.session.commit()
         self.committed = True
+        await after_commit_run(self.session)
 
     async def rollback(self) -> None:
         self.events.drain()
@@ -117,7 +119,10 @@ class SqlAlchemyUnitOfWork:
             else:
                 self.events.drain()
         finally:
-            await self.session.close()
+            try:
+                await after_commit_run(self.session)  # committed some other way (session.commit): still sent
+            finally:
+                await self.session.close()
 
 
 class Savepoint:
@@ -197,6 +202,29 @@ def _undone(s: Any, previous: Any) -> None:
             tx = tx.parent
         return tx is not None
     s.info[_ON_COMMITTED] = [(tx, fn) for tx, fn in s.info[_ON_COMMITTED] if not inside(tx)]
+
+
+_AFTER_COMMIT = "after_commit_async"  # session.info key: the awaitables whose transaction did commit, to run
+_log = logging.getLogger(__name__)
+
+
+def after_committed(session: AsyncSession, fn: Callable[[], Awaitable[None]]) -> None:
+    """`await fn()` once what this session did up to now is really committed, by `on_committed`'s rule (an undone
+    savepoint or transaction drops it). The unit of work awaits it right after its COMMIT (`after_commit_run`)."""
+    s = session.sync_session
+    on_committed(session, lambda: s.info.setdefault(_AFTER_COMMIT, []).append(fn))
+
+
+async def after_commit_run(session: AsyncSession) -> None:
+    """Await what `after_committed` queued and a COMMIT released, in order. A failure is logged, never raised: the work
+    is committed already."""
+    info = session.sync_session.info
+    while todo := info.pop(_AFTER_COMMIT, []):
+        for fn in todo:
+            try:
+                await fn()
+            except Exception:
+                _log.exception("after-commit step failed")
 
 
 def _ended(s: Any, transaction: Any) -> None:

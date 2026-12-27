@@ -95,6 +95,24 @@ def _app_definitions(uow: Any) -> tuple[PermissionDefinitions | None, Callable[[
 _ACTIVE = Preset("active", "Active", {"filters": [{"field": "active", "op": "eq", "value": "true"}]})
 
 
+async def told(service: Any, action: str, whom: User | None = None, **what: Any) -> None:
+    """#14: a security event beside the audit rows a change of access writes: who (and, during a Login-as, the real
+    person), whom, what, and why (the change's audit reason). Sent once the change is committed (#14a): a later
+    refusal in the same request, or an undone savepoint, undoes the rows and drops the event with them."""
+    from uniops_base.security import event_of, login_as, send
+    from uniops_base.uow import after_committed
+    actor = service.uow.actor
+    whom_ = {"target_user_id": str(whom.user_id), "target_name": whom.display_name} if whom is not None else {}
+    e = event_of(action, user_id=actor.user_id, user_name=actor.name, reason=service.s.info.get("audit_reason"),
+                 **login_as(actor), **whom_, **what)
+    after_committed(service.s, lambda: send(e))
+
+
+def owner_named(kind: str, owner: Any) -> dict[str, Any]:
+    """#14b: whose access a data-access or field-level event is about: a role (its key) or a unit (its code)."""
+    return {"role_key": owner.key} if kind == "role" else {"org_unit": owner.code}
+
+
 class UserRepository(Repository[User]):
     model = User
     search_fields = ("login", "display_name", "email")
@@ -116,6 +134,7 @@ class UserService(CrudService[User, UserRead, UserCreate, UserUpdate]):
                           "uq_identity_users_email": ("user.email_taken", "email")}  # #12: any case
 
     _leaving: User | None = None
+    _returning: User | None = None
 
     def _not_yourself(self, entity: User) -> None:
         if entity.user_id == self.actor.user_id:
@@ -154,14 +173,18 @@ class UserService(CrudService[User, UserRead, UserCreate, UserUpdate]):
             self._leaving = entity  # signed out once the change is known to keep someone who manages access
         elif changes.get("active") is True and not entity.active:
             await self._holds_person(entity, "user.reactivate_escalation", "reactivate")
+            self._returning = entity
 
     async def update(self, id: int, data: UserUpdate, version: int | None = None) -> UserRead:
-        self._leaving = None
+        self._leaving = self._returning = None
         before = await guarded_held(self.s)
         out = await super().update(id, data, version)
         await still_managed(self.s, before)
         if self._leaving is not None:
             await self._signed_out(self._leaving)
+            await told(self, "user_deactivated", self._leaving)
+        if self._returning is not None:
+            await told(self, "user_reactivated", self._returning)
         return out
 
     async def _email_changes(self, entity: User, new: str | None) -> None:
@@ -207,6 +230,7 @@ class UserService(CrudService[User, UserRead, UserCreate, UserUpdate]):
         out = await super().deactivate(id)
         await still_managed(self.s, before)
         await self._signed_out(entity)
+        await told(self, "user_deactivated", entity)
         return out
 
     async def create(self, data: UserCreate) -> UserRead:
@@ -275,6 +299,7 @@ class RoleService(CrudService[Role, RoleRead, RoleCreate, RoleUpdate]):
             await self.s.flush()
         out = await super().deactivate(id)
         await still_managed(self.s, before)
+        await told(self, "role_retired", role_key=role.key)
         return out
 
 
@@ -389,6 +414,9 @@ class GrantService(Service):
             self._revoke(live[key])
         self.s.add_all(RolePermission(role_ref=role_id, permission_key=k) for k in sorted(add - set(live)))
         await still_managed(self.s, before)
+        if add - set(live) or removing:
+            await told(self, "role_permissions_changed", role_key=role.key, added=sorted(add - set(live)),
+                       removed=sorted(removing))
         return await self.role_permissions(role_id)
 
     @requires(ROLES_MANAGE)
@@ -409,6 +437,7 @@ class GrantService(Service):
                                 f"you do not hold every permission of this role: {', '.join(missing)}",
                                 {"keys": missing}, status_code=403)
         self.audit_reason("change role zone")
+        await told(self, "role_zone_changed", role_key=role.key, zone_from=role.zone, zone_to=data.zone)
         role.zone = data.zone
         await self.s.flush()
         await self.s.refresh(role)
@@ -474,6 +503,8 @@ class GrantService(Service):
             self._revoke(live[key])
         self.s.add_all(UserPermission(user_ref=user_id, permission_key=k) for k in sorted(adding))
         await still_managed(self.s, before)
+        if adding or revoking:
+            await told(self, "user_permissions_changed", user, added=sorted(adding), removed=sorted(revoking))
         return await self._user_permissions(user)
 
     @requires(USERS_PERMISSIONS)
@@ -488,6 +519,8 @@ class GrantService(Service):
         for row in live.values():
             self._revoke(row)
         await still_managed(self.s, before)
+        if live:
+            await told(self, "user_permissions_changed", user, added=[], removed=sorted(live))
         return await self._user_permissions(user)
 
     # ── a person's roles ────────────────────────────────────────────────────
@@ -521,6 +554,7 @@ class GrantService(Service):
         self.audit_reason("grant role")
         self.s.add(UserRole(user_ref=user_id, role_ref=role.id))
         await self.s.flush()
+        await told(self, "user_role_granted", user, role_key=role.key)
         return await self._user_roles(user_id)
 
     @requires(USERS_ROLES)
@@ -537,6 +571,7 @@ class GrantService(Service):
         self.audit_reason("revoke role")
         self._revoke(row)
         await still_managed(self.s, before)
+        await told(self, "user_role_revoked", user, role_key=(await self._get(Role, row.role_ref)).key)
         return await self._user_roles(user_id)
 
     # ── organization units: members and roles (P1.1b slice 3; the rules: org_units.py) ─────────
@@ -615,6 +650,7 @@ class GrantService(Service):
         self.audit_reason("add org unit member")
         self.s.add(OrgUnitMember(org_unit_ref=unit_id, user_ref=user_id))
         await self.s.flush()
+        await told(self, "org_unit_member_added", user, org_unit=unit.code)
 
     async def _remove_member(self, grant_id: int, *, unit_id: int | None = None, user_id: int | None = None) -> int:
         row = await self._get(OrgUnitMember, grant_id, lock=True)
@@ -635,6 +671,8 @@ class GrantService(Service):
         self.audit_reason("remove org unit member")
         self._revoke(row)
         await still_managed(self.s, before)
+        await told(self, "org_unit_member_removed", await self._get(User, row.user_ref),
+                   org_unit=(await self._get(OrgUnit, row.org_unit_ref)).code)
         return row.org_unit_ref
 
     @requires(ORG_UNITS_MEMBERS)
@@ -819,6 +857,7 @@ class GrantService(Service):
         self.audit_reason("assign org unit role")
         self.s.add(OrgUnitRole(org_unit_ref=unit_id, role_ref=role.id))
         await self.s.flush()
+        await told(self, "org_unit_role_added", org_unit=unit.code, role_key=role.key)
         return await self._unit_roles(unit)
 
     @requires(ORG_UNITS_MANAGE)
@@ -834,6 +873,8 @@ class GrantService(Service):
         self.audit_reason("remove org unit role")
         self._revoke(row)
         await still_managed(self.s, before)
+        await told(self, "org_unit_role_removed", org_unit=unit.code,
+                   role_key=(await self._get(Role, row.role_ref)).key)
         return await self._unit_roles(unit)
 
     @requires(ROLES_MANAGE)

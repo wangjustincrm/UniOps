@@ -290,11 +290,14 @@ class RoleAccessService(Service):
                     for n, af in access_fields_of(rt).items()]
         return fields_of
 
-    async def _fields(self, kind: str, owner: Any, changes: list[Any], refuse: Callable[..., None]) -> None:
+    async def _fields(self, kind: str, owner: Any, changes: list[Any],
+                      refuse: Callable[..., None]) -> list[tuple[str, str, str | None, str | None]]:
         """P1.4: each field's new level, checked as the scopes are (identity.data_rules.manage, not your own role or
-        unit, a live owner) and by set_level (§6.1)."""
+        unit, a live owner) and by set_level (§6.1). Returns what changed: (type, field, from, to); None is Default."""
         if not changes:
-            return
+            return []
+        changed: list[tuple[str, str, str | None, str | None]] = []
+        was = await owner_fields(self.s, kind, owner.id)
         lock = await self._owner_scope_lock(kind, owner)
         for fc in changes:
             where = {"part": "field", "record_type": fc.record_type, "field": fc.field}
@@ -303,9 +306,23 @@ class RoleAccessService(Service):
                 refuse(where, BusinessError(code, lock["message"], {}, status_code=403 if code != "retired" else 422))
                 continue
             try:
-                await set_level(self.s, self.actor, kind, owner.id, fc.record_type, fc.field, fc.level)
+                if await set_level(self.s, self.actor, kind, owner.id, fc.record_type, fc.field, fc.level):
+                    changed.append((fc.record_type, fc.field, was.get(fc.record_type, {}).get(fc.field), fc.level))
             except BusinessError as e:
                 refuse(where, e)
+        return changed
+
+    async def _tell(self, kind: str, owner: Any, scopes: list[Any],
+                    fields: list[tuple[str, str, str | None, str | None]]) -> None:
+        """#14b: after the change is accepted (its reason set): one event per data-access cell and per field level."""
+        from uniops_base.identity.services import owner_named, told
+        who = owner_named(kind, owner)
+        for sc in scopes:
+            await told(self, "data_access_changed", **who, record_type=sc.record_type, rule_action=sc.action,
+                       mode=sc.mode)
+        for t, f, old, new in fields:
+            await told(self, "field_access_changed", **who, record_type=t, field=f, level_from=old or "default",
+                       level_to=new or "default")
 
     async def _role(self, role_id: int, *, lock: bool = False) -> Role:
         q = select(Role).where(Role.id == role_id)
@@ -475,7 +492,8 @@ class RoleAccessService(Service):
         return sorted(out.values(), key=lambda r: (r["display_name"], r["id"]))
 
     # ── changing a role ─────────────────────────────────────────────────────
-    async def _keys(self, role: Role, add: set[str], remove: set[str], refuse: Callable[..., None]) -> None:
+    async def _keys(self, role: Role, add: set[str], remove: set[str],
+                    refuse: Callable[..., None]) -> tuple[list[str], list[str]]:
         both = sorted(add & remove)
         for k in both:
             refuse({"part": "key", "key": k}, BusinessError("permission.add_and_remove", f"both added and removed: {k}",
@@ -504,6 +522,7 @@ class RoleAccessService(Service):
         # only what may be given is added: a refused key would only make the checks after it (the zone, Default) noisy
         self.s.add_all(RolePermission(role_ref=role.id, permission_key=k) for k in adding if k not in refused)
         await self.s.flush()
+        return [k for k in adding if k not in refused], sorted(removing - set(kept))
 
     @requires(ROLES_READ)
     async def change_role_access(self, role_id: int, data: Any) -> dict[str, Any]:
@@ -522,6 +541,9 @@ class RoleAccessService(Service):
             raise BusinessError("role_access.nothing", "nothing to change", status_code=422)
         refusals: list[dict[str, Any]] = []
         before = await guarded_held(self.s)
+        added: list[str] = []
+        removed: list[str] = []
+        zone_from = role.zone
 
         def refuse(where: dict[str, Any], e: BusinessError) -> None:
             refusals.append({**where, "code": e.code, "message": str(e), "details": e.details or {},
@@ -532,7 +554,7 @@ class RoleAccessService(Service):
                                {"permission": ROLES_MANAGE}, status_code=403)
         if add or remove:
             if manage:
-                await self._keys(role, add, remove, refuse)
+                added, removed = await self._keys(role, add, remove, refuse)
             else:
                 refuse({"part": "keys"}, denied)
         if data.scopes:
@@ -548,7 +570,7 @@ class RoleAccessService(Service):
                                                     sc.blocks)
                     except BusinessError as e:
                         refuse({"part": "scope", "record_type": sc.record_type, "action": sc.action}, e)
-        await self._fields("role", role, data.fields, refuse)
+        fields = await self._fields("role", role, data.fields, refuse)
         if changes_zone or changes_default:
             missing = await not_held(self.uow, await live_role_keys(self.s, role.id)) if manage else []
         if changes_zone:
@@ -581,6 +603,12 @@ class RoleAccessService(Service):
         self.audit_reason(reason)
         touch(self.uow, role)  # the role's version moves with any part of the change
         await still_managed(self.s, before)  # nobody left who can manage roles or give them: refused (lockout.py)
+        from uniops_base.identity.services import told
+        if added or removed:  # #14: as GrantService.change_role_permissions says it
+            await told(self, "role_permissions_changed", role_key=role.key, added=added, removed=removed)
+        await self._tell("role", role, data.scopes, fields)
+        if changes_zone:
+            await told(self, "role_zone_changed", role_key=role.key, zone_from=zone_from, zone_to=role.zone)
         return await self.role_access(role.id)
 
     @requires(ORG_UNITS_READ)
@@ -600,7 +628,7 @@ class RoleAccessService(Service):
         def refuse(where: dict[str, Any], e: BusinessError) -> None:
             refusals.append({**where, "code": e.code, "message": str(e), "details": e.details or {},
                              "status": e.status_code})
-        await self._fields("org_unit", unit, data.fields, refuse)
+        fields = await self._fields("org_unit", unit, data.fields, refuse)
         for sc in data.scopes:
             where = {"part": "scope", "record_type": sc.record_type, "action": sc.action}
             try:
@@ -619,6 +647,7 @@ class RoleAccessService(Service):
         self.audit_reason(reason)
         touch(self.uow, unit)
         await self.s.flush()
+        await self._tell("org_unit", unit, data.scopes, fields)
         return await self.unit_access(unit.id)
 
     @requires(ROLES_MANAGE)

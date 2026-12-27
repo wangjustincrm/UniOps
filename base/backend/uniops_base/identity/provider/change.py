@@ -26,6 +26,7 @@ from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import text
 
 from uniops_base.identity.provider import pages
+from uniops_base.identity.provider.limits import lock_keys
 from uniops_base.clock import clock
 from uniops_base.identity.provider.crypto import hash_password, verify_password
 from uniops_base.identity.provider.password import new_password_refused
@@ -121,7 +122,7 @@ class ChangePassword:
             return pages.page("Signed out", f"<p>Your sign-in has ended. <a href='{e(sign_in)}'>Sign in again</a> to "
                                        "change your password.</p>", status=401)
         uid, name = uuid.UUID(live.person.user_id), live.person.name
-        keys = [f"user:{uid}", *([f"ip:{ip}"] if ip else [])]
+        keys = lock_keys(f"user:{uid}", ip)
 
         async def again(error: str, status: int) -> Response:
             return self._form(client, back, q, new_token(), error=error, status=status)

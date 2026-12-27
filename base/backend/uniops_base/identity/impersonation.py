@@ -7,10 +7,16 @@
 - Each request names the session in `X-Impersonation` (the dev sign-in), or, with the OIDC sign-in (P1.3), the
   sign-in session carries it (`identity_sessions.impersonation_id`: every tab; the header is then not read; an ended
   one is detached from it). `impersonation_resolver` runs after the sign-in and the network: the session must be live, yours and not
-  expired; you must still hold `identity.users.impersonate`; the target must be active and hold no key you lack —
-  both compared as held from THIS request's network. If anything fails, the session is ended (`end_cause`) and the
-  request refused with 409 `impersonation.ended`, so the page drops the banner. Otherwise the request acts as the
-  target, with the real person on the actor (`Actor.impersonator_*`): the audit trail and the audit log carry both.
+  expired, and the target active. Then the start's own rules again (#11), as held from THIS request's network: you
+  still hold `identity.users.impersonate`, the target holds no key you lack, sees no rows past yours and no fields
+  past yours. Those are re-read when something they read may have changed: a rights stamp (one small read of every
+  identity table that gives keys, rows or levels) differs from the last check's, the request's network differs, or
+  RECHECK has passed (what no row records: a rule's window opening, a feature turned off). If anything fails, the
+  session is ended (`end_cause`, a security event) and the request refused with `impersonation.ended`: 403 when the
+  start's rules no longer hold (REVOKED), 409 when the session was already over (`back`, `expired`, `unknown`); the
+  page drops the banner on the code. Otherwise the request acts as the target, with the real person on the actor
+  (`Actor.impersonator_*`): the audit trail and the audit log carry both. The real person's own state is the
+  sign-in's: a deactivated person is refused before this runs, and deactivating ends their sessions (audited).
 - During a session every identity write is refused, another Login-as included (R12, `impersonation.identity_write`);
   writes elsewhere run as the target (Q3). `POST /identity/impersonation/end` ("Back to my account") ends it (`back`).
 - `GET /identity/impersonation/mine`: the caller's live session, also from a request that does not carry it (another
@@ -36,10 +42,11 @@ from uniops_base.actors import Actor
 from uniops_base.authorization import requires
 from uniops_base.clock import clock
 from uniops_base.errors import BusinessError, NotFound
+from uniops_base.data_filter import CONTEXT, sync_of
 from uniops_base.identity.access import PERSON_BY_ID
 from uniops_base.identity.data_rules import check_login_as_rows
 from uniops_base.identity.field_access import check_login_as_fields
-from uniops_base.identity.models import Impersonation, User
+from uniops_base.identity.models import IdentityBase, Impersonation, User
 from uniops_base.identity.permissions import USERS_IMPERSONATE
 from uniops_base import security
 from uniops_base.security import SecurityEvent
@@ -49,6 +56,13 @@ if TYPE_CHECKING:
     from uniops_base.app import BaseApp
 
 SESSION = timedelta(minutes=30)
+RECHECK = timedelta(minutes=1)  # the longest a change no row records goes unseen (see the docstring)
+# the causes that mean "no longer allowed" (403); the others say the session was already over (409)
+REVOKED = frozenset({"rights_changed", "target_inactive", "rows_changed", "fields_changed"})
+# identity tables that give no keys, rows or levels: not in the rights stamp (a provider's table is not either)
+NOT_RIGHTS = frozenset({"identity_impersonations", "identity_external_identities", "identity_session_revocations",
+                        "identity_login_states", "identity_logout_tokens_seen", "identity_sessions",
+                        "identity_credentials"})
 HEADER = "x-impersonation"
 SAFE = {"GET", "HEAD", "OPTIONS"}
 security_log = logging.getLogger("uniops_base.identity.security")
@@ -87,7 +101,22 @@ async def _event(action: str, row: Impersonation, **detail: Any) -> None:
 
 def ended(cause: str | None) -> BusinessError:
     return BusinessError("impersonation.ended", "the Login-as session has ended: you are yourself again",
-                         {"cause": cause}, status_code=409)
+                         {"cause": cause}, status_code=403 if cause in REVOKED else 409)
+
+
+def rights_stamp_sql() -> Any:
+    """One statement, one short text: per identity table that gives keys, rows or levels, its row count and what
+    changes with an edit (the versions' sum, the revocations' count, the newest created/revoked/updated time). Derived
+    from the models: a table added to identity is in it unless NOT_RIGHTS names it."""
+    parts = []
+    for t in sorted(IdentityBase.metadata.tables.values(), key=lambda t: t.name):
+        if t.name in NOT_RIGHTS or t.name.startswith("identity_provider_"):
+            continue
+        aggs = ["count(*)", *(f"sum({c})" for c in ("version",) if c in t.c),
+                *(f"count({c})" for c in ("revoked_at",) if c in t.c),
+                *(f"max({c})" for c in ("created_at", "revoked_at", "updated_at") if c in t.c)]
+        parts.append(f"(SELECT concat_ws(',', {', '.join(aggs)}) FROM {t.name})")
+    return sa_text("SELECT md5(concat_ws('|', " + ", ".join(parts) + "))")
 
 
 async def held(app: BaseApp, session: Any, actor: Actor) -> frozenset[str]:
@@ -106,6 +135,37 @@ def impersonation_resolver(app: BaseApp):
     """The actor resolver identity's MODULE gives BaseApp: the real person, or the target of their live session."""
     identity_paths = f"{app.api_prefix}/identity/"
     end_path = f"{app.api_prefix}/identity/impersonation/end"
+    stamp_sql = rights_stamp_sql()
+    # per live session: (the rights stamp, the zones, when) of its last passed check, in this process. An entry older
+    # than RECHECK decides nothing (it forces the full check), so each pass drops those: a session that expired, or
+    # ended on another worker, leaves nothing behind for longer than RECHECK
+    checked: dict[uuid.UUID, tuple[str, frozenset[str], Any]] = {}
+
+    async def still_allowed(s: Any, real: Actor, target: Actor) -> str | None:
+        """The start's rules again (R11, P1.2 §3.7, P1.4 §4.8), with the real person's own data scope."""
+        if not await app.check_permission(s, real, USERS_IMPERSONATE):
+            return "rights_changed"
+        if extra := await held(app, s, target) - await held(app, s, real):
+            security_log.warning("Login-as by %s ended: the target holds %s", real.user_id, sorted(extra))
+            return "rights_changed"
+        sync = sync_of(s)
+        before = sync.info.get(CONTEXT)
+        sync.info[CONTEXT] = await app.uow_factory.context_of(s, real)
+        try:
+            try:
+                await check_login_as_rows(s, target)
+            except BusinessError:
+                return "rows_changed"
+            try:
+                await check_login_as_fields(s, target)
+            except BusinessError:
+                return "fields_changed"
+        finally:
+            if before is None:
+                sync.info.pop(CONTEXT, None)
+            else:
+                sync.info[CONTEXT] = before
+        return None
 
     async def resolve(request: Request, real: Actor) -> Actor:
         live = getattr(request.state, "sign_in_session", None)
@@ -125,6 +185,8 @@ def impersonation_resolver(app: BaseApp):
         async with app.session_factory() as s:
             row = await s.get(Impersonation, sid)
             if row is None or row.actor_user_id != real.user_id or row.ended_at is not None:
+                if row is not None and row.actor_user_id == real.user_id:
+                    checked.pop(sid, None)
                 if live is not None:  # over: this browser session no longer carries it (said once, as 409)
                     await detach(s, [sid])
                     await s.commit()
@@ -132,6 +194,8 @@ def impersonation_resolver(app: BaseApp):
                     return real  # ending a session that is already over: nothing to refuse
                 raise ended("unknown" if row is None or row.actor_user_id != real.user_id else row.end_cause)
             now = clock().now()
+            for old in [k for k, v in checked.items() if now - v[2] >= RECHECK]:
+                del checked[old]
             person = (await s.execute(PERSON_BY_ID, {"uid": row.target_user_id})).first()
             target = _as_target(real, row, person) if person is not None else None
             cause = None
@@ -139,12 +203,16 @@ def impersonation_resolver(app: BaseApp):
                 cause = "expired"
             elif target is None or not person.active:
                 cause = "target_inactive"
-            elif not await app.check_permission(s, real, USERS_IMPERSONATE):
-                cause = "rights_changed"
-            elif extra := await held(app, s, target) - await held(app, s, real):
-                cause = "rights_changed"
-                security_log.warning("Login-as %s ended: the target holds %s", row.id, sorted(extra))
+            else:
+                zones = real.network.zones if real.network is not None else frozenset()
+                stamp = (await s.execute(stamp_sql)).scalar_one()
+                last = checked.get(row.id)
+                if last is None or last[0] != stamp or last[1] != zones or now - last[2] >= RECHECK:
+                    cause = await still_allowed(s, real, target)
+                    if cause is None:
+                        checked[row.id] = (stamp, zones, now)
             if cause is not None:
+                checked.pop(row.id, None)
                 row.ended_at, row.end_cause = now, cause
                 await detach(s, [row.id])
                 await s.commit()
@@ -157,6 +225,7 @@ def impersonation_resolver(app: BaseApp):
                                 status_code=403)
         return target
 
+    resolve.checked = checked  # type: ignore[attr-defined]  # for the tests: what this process remembers
     return resolve
 
 

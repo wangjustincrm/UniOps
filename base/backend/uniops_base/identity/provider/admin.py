@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends
 from pydantic import BaseModel
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, or_, select, update
 
 from uniops_base.authorization import requires
 from uniops_base.clock import clock
@@ -71,6 +71,11 @@ def person_key(user: User) -> str:
     return f"user:{user.user_id}"
 
 
+def person_keys(model: Any, user: User) -> Any:
+    """The person's own lock keys: from anywhere, and from each address (`<key>@<address>`, #5)."""
+    return or_(model.key == person_key(user), model.key.like(person_key(user) + "@%"))
+
+
 class UnlockService(SignInAdminService):
     async def _check(self, user: User, *, reading: bool = False) -> None:
         await self._may_act_on(user, reading=reading, self_code="user.lock_self",
@@ -79,7 +84,7 @@ class UnlockService(SignInAdminService):
 
     async def _state(self, user: User) -> SignInLock:
         now = clock().now()
-        locks = (await self.s.execute(select(ProviderLock).where(ProviderLock.key == person_key(user))
+        locks = (await self.s.execute(select(ProviderLock).where(person_keys(ProviderLock, user))
                                       .order_by(ProviderLock.locked_at.desc(), ProviderLock.id.desc()))).scalars().all()
         live = [r.until for r in locks if r.until > now and r.unlocked_at is None]
         done = (await self.s.execute(select(ProviderUnlock).where(ProviderUnlock.user_id == user.user_id)
@@ -103,12 +108,12 @@ class UnlockService(SignInAdminService):
         await self._check(user)
         now = clock().now()
         ended = (await self.s.execute(
-            update(ProviderLock).where(ProviderLock.key == person_key(user), ProviderLock.until > now,
+            update(ProviderLock).where(person_keys(ProviderLock, user), ProviderLock.until > now,
                                        ProviderLock.unlocked_at.is_(None))
             .values(unlocked_at=now).returning(ProviderLock.id))).all()
         if not ended:
             raise BusinessError("user.not_locked", "this person is not locked", status_code=409)
-        await self.s.execute(delete(ProviderFailure).where(ProviderFailure.key == person_key(user)))
+        await self.s.execute(delete(ProviderFailure).where(person_keys(ProviderFailure, user)))
         self.audit_reason(reason)
         self.s.add(ProviderUnlock(user_id=user.user_id, reason=reason, created_at=now))
         await self.s.flush()

@@ -733,6 +733,9 @@ class DataRuleService(Service):
         await self.apply_cell(kind, owner, record_type, action, mode, condition, blocks)
         self.audit_reason(reason.strip())
         await self.s.flush()
+        from uniops_base.identity.services import owner_named, told
+        await told(self, "data_access_changed", **owner_named(kind, owner), record_type=record_type,
+                   rule_action=action, mode=mode)
         return await self.cells(kind, owner_id)
 
     def _blocks(self, rt: RecordType, action: str, mode: str, condition: Any,

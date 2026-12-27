@@ -208,6 +208,7 @@ async def test_with_no_rule_for_the_transition_the_edit_cell_alone_counts(app, h
 
 async def test_the_criteria_are_checked_when_it_runs_a_hand_built_request_is_refused_and_logged(app, http, events):
     await ok(cell(http, app, "approver", MOVE, OTTAWA))
+    events.clear()  # the setup's own data_access_changed (#14b): only what follows is asserted
     assert await allowed(http, app) == {"Ott": None, "Tor": OWN, "Tor2": OWN}
     dry = (await ok(move(http, app, "Tor", dry_run=True))).json()["results"][0]
     assert (dry["status"], dry["reason"]) == ("skipped", OWN) and events == []  # a question logs nothing
