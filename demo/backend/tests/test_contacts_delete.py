@@ -103,8 +103,8 @@ async def test_what_points_at_a_contact_stops_its_delete_and_the_dry_run_says_so
                         headers=as_("cam"))
     assert r.status_code == 201, r.text
     # Cam reads neither tasks nor files: that there are some, never how many; the contact's own files: counted
-    for x, words in ((a, "a task points at this contact"), (b, "1 attached file points at this contact"),
-                     (d, "a received file points at this contact")):
+    for x, words in ((a, "at least one task points at this contact"), (b, "1 attached file points at this contact"),
+                     (d, "at least one received file points at this contact")):
         for dry in (True, False):
             row = (await delete(http, "cam", [x], dry_run=dry)).json()["results"][0]
             assert (row["status"], row["code"]) == ("skipped", "entity.referenced"), row               # deny
@@ -132,7 +132,7 @@ async def test_a_reader_of_tasks_and_files_is_told_how_many_who_is_not_only_that
         await uow.commit()
     said = {login: (await delete(http, login, [c], dry_run=True)).json()["results"][0]["reason"] for login in ("ava", "cam")}
     assert said["ava"] == "2 tasks and 1 received file point at this contact: it cannot be deleted", said      # admit
-    assert said["cam"] == "a task and a received file point at this contact: it cannot be deleted", said      # deny
+    assert said["cam"] == "at least one task and at least one received file point at this contact: it cannot be deleted", said      # deny
     assert not any(ch.isdigit() for ch in said["cam"]), said
 
 

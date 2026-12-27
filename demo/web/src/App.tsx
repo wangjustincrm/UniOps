@@ -225,7 +225,7 @@ function Shell({ network, onNetwork, people, person, onPerson }: {
     if (first.current === undefined) { first.current = acting; return }
     if (first.current !== acting) newFrame()
   }, [acting])
-  // "End this session": it ends on the server (also when it already has: a 409 impersonation.ended), and the
+  // "End this session": it ends on the server (also when it already has: a 403 impersonation.ended), and the
   // administrator is back on that person's record in Users (ux §7 M3).
   const end = async () => {
     const target = mine.data?.target_id ?? null

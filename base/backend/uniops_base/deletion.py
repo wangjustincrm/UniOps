@@ -71,7 +71,8 @@ async def _may_read(uow: Any, ref: Reference) -> bool:
 async def pointing_at(uow: Any, rt: RecordType, key: Any, extra: Sequence[Reference] = ()) -> list[str]:
     """What points at this record, in words, one per table that names records. Every row counts, whatever the person
     may see (a task they cannot read still points at it): `integrity` decides. The words say a number only of rows
-    the person may read ("2 tasks"); of others only that there are some ("a task"), never how many or what."""
+    the person may read ("2 tasks"); of others only that there are some ("at least one task": not "a task", which
+    would say one), never how many or what."""
     out = []
     for ref in (*_references, *extra):
         m = ref.model
@@ -83,7 +84,7 @@ async def pointing_at(uow: Any, rt: RecordType, key: Any, extra: Sequence[Refere
         if await _may_read(uow, ref):
             out.append(f"{n} {ref.one if n == 1 else ref.many}")
         else:
-            out.append(f"{'an' if ref.one[0] in 'aeiou' else 'a'} {ref.one}")
+            out.append(f"at least one {ref.one}")
     return out
 
 
@@ -97,7 +98,7 @@ def delete_action(rt: RecordType, extra: Sequence[Reference] = ()) -> Action:
             return BusinessError("data_rule.delete_denied", REFUSALS["delete_denied"])
         what = await pointing_at(uow, rt, getattr(record, rt.key_field), extra)
         if what:
-            one = len(what) == 1 and (what[0].startswith("1 ") or not what[0][0].isdigit())  # "1 task", "a task"
+            one = len(what) == 1 and (what[0].startswith("1 ") or not what[0][0].isdigit())  # "1 task", "at least one task"
             verb = "points" if one else "point"
             return BusinessError("entity.referenced", f"{' and '.join(what)} {verb} at this {label}: it cannot be deleted",
                                  {"references": what})
