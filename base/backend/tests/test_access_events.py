@@ -6,10 +6,14 @@ import pytest
 
 from uniops_base import security
 from uniops_base.actors import SYSTEM_ACTOR
-from uniops_base.identity.models import OrgUnit, Role, User
+from uniops_base.identity.models import OrgUnit, Role, User, UserRole
+from uniops_base.identity.schemas import GrantRole
+from uniops_base.identity.services import GrantService
+from uniops_base.uow import Savepoint
 from uniops_base.identity.seed import ensure_org_unit
 from uniops_base.security import SecurityEvent
 from tests.test_identity import P, app, http, identity_tables, ids, who  # noqa: F401 — the fixtures
+from tests.test_lockout import outsider
 
 AVA = "Ava Admin"
 
@@ -113,3 +117,37 @@ async def test_a_person_deactivated_and_reactivated(http, app, events):
     me = await ids(app, User, User.login, "ava")
     r = await http.post(f"{P}/identity/users/{me}/deactivate", headers=who("ava"))
     assert r.status_code != 200 and len([e for e in events if e.action == "user_deactivated"]) == 2  # deny: herself
+
+
+async def test_14a_a_grant_its_request_then_undoes_says_nothing(http, app, events, monkeypatch):
+    """The event is sent after the commit: a request that grants and then fails keeps no grant and says no grant."""
+    import sqlalchemy as sa
+    nia, clerk = await ids(app, User, User.login, "nia"), await ids(app, Role, Role.key, "clerk")
+
+    async def later_step_fails(self, user_id):  # noqa: ARG001 — after the grant and its told()
+        raise RuntimeError("a later step of the request failed")
+    monkeypatch.setattr(GrantService, "_user_roles", later_step_fails)
+    r = await http.post(f"{P}/identity/users/{nia}/roles", json={"role_id": clerk}, headers=who("ava"))
+    assert r.status_code == 500
+    async with app.session_factory() as s:
+        assert await s.scalar(sa.select(sa.func.count()).select_from(UserRole).where(UserRole.user_ref == nia)) == 0
+    assert said(events, "user_role_granted") == []  # deny: undone, so not said
+    monkeypatch.undo()
+    r = await http.post(f"{P}/identity/users/{nia}/roles", json={"role_id": clerk}, headers=who("ava"))
+    assert r.status_code == 200, r.text
+    assert len(said(events, "user_role_granted")) == 1  # admit: committed, then said
+
+
+async def test_14a_a_grant_in_an_undone_savepoint_says_nothing_and_the_kept_one_is_said(app, events):
+    nia, cal = await ids(app, User, User.login, "nia"), await ids(app, User, User.login, "cal")
+    blank = await ids(app, Role, Role.key, "blank")
+    async with outsider(app) as uow:
+        g = GrantService(uow, app.permissions)
+        with pytest.raises(RuntimeError):
+            async with Savepoint.of(uow):
+                await g.grant_role(nia, GrantRole(role_id=blank))
+                raise RuntimeError("this part is undone")
+        await g.grant_role(cal, GrantRole(role_id=blank))
+        assert said(events, "user_role_granted") == []  # nothing before the commit
+        await uow.commit()
+    assert [e["target_name"] for e in said(events, "user_role_granted")] == ["Cal Clerk"]

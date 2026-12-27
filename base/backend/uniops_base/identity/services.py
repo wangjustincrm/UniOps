@@ -97,13 +97,15 @@ _ACTIVE = Preset("active", "Active", {"filters": [{"field": "active", "op": "eq"
 
 async def told(service: Any, action: str, whom: User | None = None, **what: Any) -> None:
     """#14: a security event beside the audit rows a change of access writes: who (and, during a Login-as, the real
-    person), whom, what, and why (the change's audit reason). Sent as the change is made, as the other identity events
-    are: a later refusal in the same request undoes the rows, not the event (the logger line says what was done)."""
-    from uniops_base.security import emit, login_as
+    person), whom, what, and why (the change's audit reason). Sent once the change is committed (#14a): a later
+    refusal in the same request, or an undone savepoint, undoes the rows and drops the event with them."""
+    from uniops_base.security import event_of, login_as, send
+    from uniops_base.uow import after_committed
     actor = service.uow.actor
     whom_ = {"target_user_id": str(whom.user_id), "target_name": whom.display_name} if whom is not None else {}
-    await emit(action, user_id=actor.user_id, user_name=actor.name, reason=service.s.info.get("audit_reason"),
-               **login_as(actor), **whom_, **what)
+    e = event_of(action, user_id=actor.user_id, user_name=actor.name, reason=service.s.info.get("audit_reason"),
+                 **login_as(actor), **whom_, **what)
+    after_committed(service.s, lambda: send(e))
 
 
 class UserRepository(Repository[User]):

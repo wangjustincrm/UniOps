@@ -131,8 +131,9 @@ what, and why (`reason`: the change's audit reason).
 | `starting_set_applied`, `user_email_changed`, `sessions_revoked`, `sign_in_account_linked` / `_unlinked` | | as named |
 | `login_succeeded`, `login_failed`, `logout`, `backchannel_logout_refused`, `idp_*` | | the sign-in and the provider |
 
-An event is sent as the change is made, as every identity event is: a refusal later in the same request undoes the
-rows, not the event. Not evented (their own screens keep a history with a reason): a role's zone, a role retired, a
+The access-change events above (from `user_role_granted` to `user_reactivated`) are sent once the change is
+committed (`uow.after_committed`, #14a): a refusal or failure later in the same request, or an undone savepoint,
+undoes the rows and drops the event with them. The other identity events are sent as they happen. Not evented (their own screens keep a history with a reason): a role's zone, a role retired, a
 role's or a unit's data access and field levels, a unit's manager or attribute.
 
 ## How another module would adopt these (the user, 2026-11-30: built for any module, used by Sales only for now)
