@@ -859,6 +859,48 @@ async def test_one_address_cannot_lock_many_people_in_a_row(stack, caplog):
     assert len(events(caplog, "idp_address_locked")) == 1 and not events(caplog, "idp_account_locked")
 
 
+async def test_5_an_office_behind_one_address_mistyping_its_own_accounts_is_not_locked_out(stack, caplog):
+    """#5: thirty failures from one address, on three accounts (each locked in its turn): the address is not locked,
+    so a fourth person there signs in. Under the old address limit (30) they locked the whole office."""
+    caplog.set_level(logging.INFO, logger=SECURITY)
+    async with stack.browser() as http:
+        for login in ("cal", "ava", "x1"):
+            assert await tries(stack, http, login, "wrong", 10) == [401] * 9 + [429]  # each locks its own
+        assert (await code_for(http, "nia"))[0]  # admit: the office's next person
+    assert not events(caplog, "idp_address_locked") and not events(caplog, "idp_address_locked_spray")
+    assert len(events(caplog, "idp_account_locked")) == 3
+
+
+async def test_5_one_address_failing_on_more_accounts_than_allowed_is_a_spray_and_is_locked(stack, caplog):
+    caplog.set_level(logging.INFO, logger=SECURITY)
+    _, challenge = pkce()
+    async with stack.browser() as http:
+        assert [s for n in range(1, 11) for s in await tries(stack, http, f"x{n}", "w", 1)] == [401] * 10  # ten: under
+        assert await tries(stack, http, "x11", "w", 1) == [429]  # deny: the eleventh account locks the address
+        r = await submit(http, await password_page(http, authorize_params(challenge)), "nia", PASSWORD["nia"])
+        assert r.status_code == 429 and endpoints.LOCKED in r.text  # for everyone there, the right password too
+        http.headers["X-Test-Peer"] = "10.10.1.77"
+        assert (await code_for(http, "nia"))[0]  # admit: from another address
+    [said] = events(caplog, "idp_address_locked_spray")
+    assert "10.10.1.5" in said and not events(caplog, "idp_address_locked")
+
+
+async def test_5_the_strict_lock_is_the_account_from_this_address_only(stack, caplog):
+    """Raised LOCK_FAILURES, the account-from-this-address limit stops a guesser there; the person signs in from
+    elsewhere. An administrator's Unlock ends that lock too."""
+    caplog.set_level(logging.INFO, logger=SECURITY)
+    lockout(stack, account_limit=50, pair_limit=5)
+    async with stack.browser() as http:
+        assert await tries(stack, http, "cal", "wrong", 5) == [401] * 4 + [429]  # deny: locked from here
+        assert await tries(stack, http, "cal", PASSWORD["cal"], 1) == [429]
+        http.headers["X-Test-Peer"] = "10.10.1.77"
+        assert (await code_for(http, "cal"))[0]  # admit: from another address
+    assert len(events(caplog, "idp_account_address_locked")) == 1 and not events(caplog, "idp_account_locked")
+    async with stack.app.session_factory() as s:
+        keys = (await s.scalars(sa.select(ProviderLock.key))).all()
+    assert len(keys) == 1 and keys[0].startswith("user:") and keys[0].endswith("@10.10.1.5")
+
+
 def test_the_lock_events_read_in_words():
     from uniops_base.security import SecurityEvent
     from uniops_base.security_log import describe
@@ -914,7 +956,8 @@ def test_every_reason_the_provider_writes_has_words():
 
 def test_every_number_is_a_setting_from_the_environment_with_today_s_values_as_defaults():
     d = ProviderLimits()
-    assert d.as_log() == {"LOCK_FAILURES": 10, "LOCK_ADDRESS_FAILURES": 30, "LOCK_WINDOW_SECONDS": 900,
+    assert d.as_log() == {"LOCK_FAILURES": 10, "LOCK_PAIR_FAILURES": 10, "LOCK_ADDRESS_ACCOUNTS": 10,
+                          "LOCK_ADDRESS_FAILURES": 300, "LOCK_WINDOW_SECONDS": 900,
                           "LOCK_SECONDS": 900, "SESSION_IDLE_SECONDS": 7200, "SESSION_ABSOLUTE_SECONDS": 43200,
                           "CODE_LENGTH": 6, "CODE_SECONDS": 600, "CODE_TRIES": 5, "CODE_RESEND_SECONDS": 60,
                           "CODE_RESENDS_PER_HOUR": 5, "LOGOUT_TRIES": 10, "LOGOUT_RETRY_SECONDS": 30,
@@ -936,7 +979,9 @@ def test_every_number_is_a_setting_from_the_environment_with_today_s_values_as_d
     ({"X_LOCK_SECONDS": "1.5"}, "X_LOCK_SECONDS must be a whole number"),
     ({"X_LOCK_WINDOW_SECONDS": "90000"}, "X_LOCK_WINDOW_SECONDS must be a whole number from 60 to 86400 (seconds)"),
     ({"X_CODE_TRIES": "0"}, "X_CODE_TRIES must be a whole number from 1 to 10"),
-    ({"X_LOCK_FAILURES": "40"}, "X_LOCK_ADDRESS_FAILURES must be at least X_LOCK_FAILURES"),
+    ({"X_LOCK_FAILURES": "40", "X_LOCK_ADDRESS_FAILURES": "30"}, "X_LOCK_ADDRESS_FAILURES must be at least X_LOCK_FAILURES"),
+    ({"X_LOCK_PAIR_FAILURES": "2"}, "X_LOCK_PAIR_FAILURES must be a whole number from 3 to 100"),
+    ({"X_LOCK_ADDRESS_ACCOUNTS": "2"}, "X_LOCK_ADDRESS_ACCOUNTS must be a whole number from 3 to 100"),
     ({"X_SESSION_IDLE_SECONDS": "50000"}, "X_SESSION_ABSOLUTE_SECONDS must be at least X_SESSION_IDLE_SECONDS"),
     ({"X_CODE_RESEND_SECONDS": "600", "X_CODE_SECONDS": "600"},
      "X_CODE_RESEND_SECONDS must be shorter than X_CODE_SECONDS"),

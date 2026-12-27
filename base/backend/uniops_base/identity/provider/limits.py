@@ -8,7 +8,15 @@ records.
 | name (after the prefix)      | default | bounds         | what                                                  |
 |------------------------------|---------|----------------|-------------------------------------------------------|
 | LOCK_FAILURES                | 10      | 3 – 100        | failures within the window that lock an account       |
-| LOCK_ADDRESS_FAILURES        | 30      | 3 – 10000      | the same, from one address (>= LOCK_FAILURES)         |
+| LOCK_PAIR_FAILURES           | 10      | 3 – 100        | the same, for one account from one address: locks it  |
+|                              |         |                | there only (#5, the strict one; at or above           |
+|                              |         |                | LOCK_FAILURES it adds nothing: the account locks too) |
+| LOCK_ADDRESS_FAILURES        | 300     | 3 – 10000      | from one address, any accounts: a flood guard, high   |
+|                              |         |                | so one office behind one NAT is not locked out        |
+|                              |         |                | (>= LOCK_FAILURES)                                    |
+| LOCK_ADDRESS_ACCOUNTS        | 10      | 3 – 100        | an address whose failures touch more accounts than    |
+|                              |         |                | this is locked: a spray guard (an office mistypes its |
+|                              |         |                | own few accounts; a sprayer tries many)               |
 | LOCK_WINDOW_SECONDS          | 900     | 60 – 86400     | the window the failures are counted in                |
 | LOCK_SECONDS                 | 900     | 60 – 86400     | how long a lock lasts (then it unlocks by itself)     |
 | SESSION_IDLE_SECONDS         | 7200    | 300 – 86400    | the provider session ends after this long unused      |
@@ -42,6 +50,8 @@ from typing import Any
 # field → (environment name after the prefix, lower bound, upper bound); times in seconds
 _SPEC: dict[str, tuple[str, int, int]] = {
     "account_limit": ("LOCK_FAILURES", 3, 100),
+    "pair_limit": ("LOCK_PAIR_FAILURES", 3, 100),
+    "address_accounts": ("LOCK_ADDRESS_ACCOUNTS", 3, 100),
     "address_limit": ("LOCK_ADDRESS_FAILURES", 3, 10000),
     "window": ("LOCK_WINDOW_SECONDS", 60, 86400),  # at most a day: failures older than a day are removed
     "lock_for": ("LOCK_SECONDS", 60, 86400),
@@ -68,10 +78,25 @@ _SPEC: dict[str, tuple[str, int, int]] = {
 _NAMES = re.compile(r"\b(" + "|".join(sorted((s[0] for s in _SPEC.values()), key=len, reverse=True)) + r")\b")
 
 
+def lock_keys(account: str, ip: str | None) -> list[str]:
+    """#5: what an attempt counts toward: the account from anywhere (`user:<id>`, or `name:<hash>` for a name nobody
+    has), that account from this address (`<account>@<address>`, the strict one: it locks the account there only),
+    and the address alone (`ip:<address>`: a flood guard set high, as one office behind one NAT is many people, and a
+    spray guard: locked once its failures touch more than LOCK_ADDRESS_ACCOUNTS accounts)."""
+    return [account, *([f"{account}@{ip}", f"ip:{ip}"] if ip else [])]
+
+
+def locked_what(locked: set[str]) -> str:
+    """For an event: "address" when only the address-wide guard refuses, else "account"."""
+    return "address" if all(k.startswith("ip:") for k in locked) else "account"
+
+
 @dataclass(frozen=True)
 class ProviderLimits:
     account_limit: int = 10
-    address_limit: int = 30
+    pair_limit: int = 10
+    address_accounts: int = 10
+    address_limit: int = 300
     window: timedelta = timedelta(minutes=15)
     lock_for: timedelta = timedelta(minutes=15)
     session_idle: timedelta = timedelta(hours=2)
@@ -141,4 +166,4 @@ class ProviderLimits:
         return {_SPEC[k][0]: int(self._number(k)) for k in _SPEC}
 
 
-__all__ = ["ProviderLimits"]
+__all__ = ["ProviderLimits", "lock_keys", "locked_what"]

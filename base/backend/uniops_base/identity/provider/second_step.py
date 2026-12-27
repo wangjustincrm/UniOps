@@ -33,6 +33,7 @@ from fastapi.responses import Response
 from sqlalchemy import text
 
 from uniops_base.identity.provider import pages
+from uniops_base.identity.provider.limits import lock_keys, locked_what
 from uniops_base.clock import clock
 from uniops_base.features import FeatureDefinition
 from uniops_base.identity.provider.mail import SIGN_IN_CODE
@@ -235,12 +236,12 @@ class SecondStep:
             return self._ended()
         client = self.p.clients.get(step.client_id)
         person = Person(str(step.user_id), step.display_name, step.email)
-        keys = [f"user:{step.user_id}", *([f"ip:{ip}"] if ip else [])]
+        keys = lock_keys(f"user:{step.user_id}", ip)
         locked, reserved = await self.p._reserve(keys, now)
         if locked:
             await emit("idp_sign_in_failed", user_id=step.user_id,
                          user_name=step.display_name, ip=ip, reason="locked",
-                         locked="account" if keys[0] in locked else "address", client_id=step.client_id)
+                         locked=locked_what(locked), client_id=step.client_id)
             return self._with_csrf(client, step.email, error=pages.LOCKED, status=429)
         if step.expires_at <= now:
             await self.p._release(keys, reserved, now)  # not a guess: nothing was compared
@@ -272,7 +273,7 @@ class SecondStep:
         if locked:
             await emit("idp_sign_in_failed", user_id=step.user_id,
                          user_name=step.display_name, ip=ip, reason="locked",
-                         locked="account" if keys[0] in locked else "address", client_id=step.client_id)
+                         locked=locked_what(locked), client_id=step.client_id)
             return self._with_csrf(client, step.email, error=pages.LOCKED, status=429)
         if not step.active or client is None:  # deactivated while the code was on its way
             await emit("idp_sign_in_failed", user_id=step.user_id,

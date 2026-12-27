@@ -16,7 +16,8 @@ as its SHA-256, client_secret_basic, exact https redirect URIs). Anything malfor
 registered from a value that is partly wrong.
 
 Every number of the sign-in (lockout, the provider session's times, the e-mailed code) is a setting:
-DEMO_IDP_LOCK_FAILURES, DEMO_IDP_LOCK_ADDRESS_FAILURES, DEMO_IDP_LOCK_WINDOW_SECONDS, DEMO_IDP_LOCK_SECONDS,
+DEMO_IDP_LOCK_FAILURES, DEMO_IDP_LOCK_PAIR_FAILURES, DEMO_IDP_LOCK_ADDRESS_FAILURES,
+DEMO_IDP_LOCK_ADDRESS_ACCOUNTS, DEMO_IDP_LOCK_WINDOW_SECONDS, DEMO_IDP_LOCK_SECONDS,
 DEMO_IDP_SESSION_IDLE_SECONDS, DEMO_IDP_SESSION_ABSOLUTE_SECONDS, DEMO_IDP_CODE_LENGTH, DEMO_IDP_CODE_SECONDS,
 DEMO_IDP_CODE_TRIES, DEMO_IDP_CODE_RESEND_SECONDS, DEMO_IDP_CODE_RESENDS_PER_HOUR, and the rest of limits.py's table
 (the password, the links, the keys' rotation) by the same prefix (defaults and bounds:

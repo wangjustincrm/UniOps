@@ -122,6 +122,8 @@ WORDS = {
     "idp_client_refused": "the identity provider refused a client: {reason}",
     "idp_account_locked": "{who}: sign-in locked after too many failures, until {until}",
     "idp_address_locked": "sign-in from {ip} locked after too many failures, until {until}",
+    "idp_account_address_locked": "{who}: sign-in from {ip} locked after too many failures, until {until}",
+    "idp_address_locked_spray": "sign-in from {ip} locked: failures on too many accounts, until {until}",
     "idp_account_unlocked": "{who}'s sign-in was unlocked ({reason})",
     "idp_code_sent": "a sign-in code was sent to {who}",
     "idp_code_resend_refused": "{who} was refused another sign-in code: {reason}",
