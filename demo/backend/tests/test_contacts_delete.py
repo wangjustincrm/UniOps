@@ -1,6 +1,7 @@
 """Deleting a contact for good (base deletion.py, security review #7, option A): the record action "delete" under
-`contacts.delete`, a key no role holds until an administrator gives it. Each refusal beside its admission:
-- without the key: 403 for the whole request, naming it (even the administrator: a new power is nobody's);
+`contacts.delete`, in the administrator's starting set (a database made before it gets it through "Apply the
+starting set"; then /identity/unheld is empty again) and nobody else's until given. Each refusal beside its admission:
+- without the key: 403 for the whole request, naming it;
 - with the key, outside the "delete" data rule (Eve's rule says none): skipped, data_rule.delete_denied;
 - with the key, something points at it (a task, an attached file, a received file's link): skipped, entity.referenced,
   saying what, in the dry run already;
@@ -57,11 +58,16 @@ async def delete(http, login: str, rows, *, dry_run: bool = False):
                            json={"ids": {str(c.id): c.version for c in rows}, "dry_run": dry_run})
 
 
-async def test_nobody_holds_the_key_until_given_not_even_the_administrator(http, demo):
+async def allowed(http, login: str) -> bool:
+    meta = (await http.get("/contacts/meta", headers=as_(login))).json()["capabilities"]["actions"]
+    return {a["id"]: a["allowed"] for a in meta}["delete"]
+
+
+async def test_only_the_administrator_holds_the_key_until_it_is_given(http, demo):
     [c] = await free(demo)
-    for login in ("ava", "cam"):
-        meta = (await http.get("/contacts/meta", headers=as_(login))).json()["capabilities"]["actions"]
-        assert {a["id"]: a["allowed"] for a in meta}["delete"] is False, login
+    assert await allowed(http, "ava") and await allowed(http, "ivy")  # admit: the administrator's starting set
+    for login in ("cam", "ray"):
+        assert await allowed(http, login) is False, login
         r = await delete(http, login, [c])
         assert r.status_code == 403 and r.json()["error"]["details"]["permission"] == KEY, (login, r.text)  # deny
     await give(demo, "cam")
@@ -69,6 +75,34 @@ async def test_nobody_holds_the_key_until_given_not_even_the_administrator(http,
     assert {a["id"]: a["allowed"] for a in meta}["delete"] is True                                       # admit
     r = await delete(http, "cam", [c])
     assert r.status_code == 200 and r.json()["results"][0]["status"] == "done", r.text
+
+
+async def test_a_database_made_before_the_key_gets_it_through_the_starting_set(http, demo):
+    """As on :5198 before this release: the administrator role was made without contacts.delete, so nobody holds it,
+    /identity/unheld names it, and Delete is offered to nobody. Ava applies the starting set: unheld is empty again,
+    and Ava and Ivy see Delete; nothing else changes by itself."""
+    from uniops_base.identity.models import Role, RolePermission
+    admin = await demo_id(demo, Role, Role.key, "admin")
+    async with demo.uow_factory(SYSTEM_ACTOR) as uow:
+        await uow.session.execute(sa.delete(RolePermission).where(RolePermission.role_ref == admin,
+                                                                  RolePermission.permission_key == KEY))
+        await uow.commit()
+    unheld = (await http.get("/identity/unheld", headers=as_("ava"))).json()
+    assert [k["key"] for k in unheld["keys"]] == [KEY], unheld
+    assert await allowed(http, "ava") is False                                                            # deny
+    r = await http.get(f"/identity/roles/{admin}/starting-set", headers=as_("ava"))
+    assert [k["key"] for k in r.json()["missing"]] == [KEY], r.text
+    r = await http.post(f"/identity/roles/{admin}/starting-set", json={"reason": "after the release"},
+                        headers=as_("ava"))
+    assert r.status_code == 200 and r.json()["missing"] == [], r.text
+    assert (await http.get("/identity/unheld", headers=as_("ava"))).json()["keys"] == []
+    assert await allowed(http, "ava") and await allowed(http, "ivy")                                      # admit
+    assert await allowed(http, "cam") is False
+
+
+async def demo_id(demo, model, column, value) -> int:
+    async with demo.session_factory() as s:
+        return await s.scalar(sa.select(model.id).where(column == value))
 
 
 async def test_the_delete_data_rule_refuses_a_holder_outside_it(http, demo):
@@ -118,7 +152,6 @@ async def test_what_points_at_a_contact_stops_its_delete_and_the_dry_run_says_so
 async def test_a_reader_of_tasks_and_files_is_told_how_many_who_is_not_only_that_some_do(http, demo):
     """Review of 151085ac4: a count only of rows the person may read (Ava: tasks.read, files.read); Cam (neither) is
     told that something points at it, never how many."""
-    await give(demo, "ava")
     await give(demo, "cam")
     [c] = await free(demo)
     async with demo.uow_factory(SYSTEM_ACTOR, reason="test: references") as uow:
