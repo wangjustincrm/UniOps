@@ -549,6 +549,23 @@ async def test_login_as_compares_the_write_side_too(app, http):
     assert r.status_code == 200, r.text                                                          # admit: Ray reads it
 
 
+async def test_11_a_running_login_as_ends_when_the_target_comes_to_see_more_fields(app, http):
+    r = await http.post(f"{P}/identity/users/{await user_id(app, 'ray')}/impersonate", json={"reason": "support"},
+                        headers=who("del"))
+    sid = r.json()["session_id"]
+    as_ray = {**who("del"), "X-Impersonation": sid}
+    assert (await http.get(f"{P}/me", headers=as_ray)).json()["name"] == "Ray Reader"
+    r = await access(http, app, "reader", [{"record_type": T, "field": "phone", "level": "hidden"}])
+    assert r.status_code == 200, r.text
+    assert (await http.get(f"{P}/me", headers=as_ray)).status_code == 200  # admit: Ray sees less, still allowed
+    r = await access(http, app, "reader", [{"record_type": T, "field": "note", "level": "editable"}])
+    assert r.status_code == 200, r.text
+    r = await http.get(f"{P}/me", headers=as_ray)
+    assert r.status_code == 403 and code(r) == "impersonation.ended"  # deny: Ray now sees the note, Del does not
+    assert r.json()["error"]["details"]["cause"] == "fields_changed"
+    assert (await http.get(f"{P}/me", headers=who("del"))).json()["name"] == "Del Delegate"
+
+
 # ── a person's levels and their sources ──────────────────────────────────────
 async def test_a_persons_access_says_each_fields_level_and_where_it_comes_from(app, http):
     r = await http.get(f"{P}/identity/users/{await user_id(app, 'zed')}/access", headers=who("ava"))

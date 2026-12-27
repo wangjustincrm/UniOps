@@ -296,6 +296,24 @@ async def test_a_units_role_and_a_membership_give_no_rows_past_your_own(app, htt
     assert r.status_code == 200, r.text                                   # East gives "ottawa" only
 
 
+async def test_11_a_running_login_as_ends_when_the_target_comes_to_see_more_rows(app, http, granter):
+    r = await http.post(f"{P}/identity/users/{await user_id(app, 'nia')}/impersonate", json={"reason": "support"},
+                        headers=who(granter))
+    as_nia = {**who(granter), "X-Impersonation": r.json()["session_id"]}
+    assert (await http.get(f"{P}/me", headers=as_nia)).json()["name"] == "Nia Nobody"
+    nia = await user_id(app, "nia")
+    r = await http.patch(f"{P}/identity/users/{nia}/permissions", json={"add": ["identity.users.read"]},
+                         headers=who("ava"))
+    assert r.status_code == 200, r.text
+    assert (await http.get(f"{P}/me", headers=as_nia)).status_code == 200  # admit: a change, re-checked, no rows
+    r = await http.post(f"{P}/identity/users/{nia}/roles", json={"role_id": await role_id(app, "reader")},
+                        headers=who("ava"))
+    assert r.status_code == 200, r.text
+    r = await http.get(f"{P}/me", headers=as_nia)
+    assert r.status_code == 403 and code(r) == "impersonation.ended"  # deny: every ledger row now, Gil Ottawa's
+    assert r.json()["error"]["details"]["cause"] == "rows_changed"
+
+
 async def test_login_as_someone_who_sees_more_rows_is_refused(app, http, granter):
     r = await http.post(f"{P}/identity/users/{await user_id(app, 'ray')}/impersonate", json={"reason": "support"},
                         headers=who(granter))

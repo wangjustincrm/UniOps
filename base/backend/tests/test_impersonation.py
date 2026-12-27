@@ -251,7 +251,7 @@ async def test_the_target_gaining_a_key_ends_it_on_the_next_request(http, app):
                          headers=who("ava"))
     assert r.status_code == 200
     r = await http.get(f"{P}/me", headers=who("ike", sid))
-    assert r.status_code == 409 and r.json()["error"]["details"]["cause"] == "rights_changed"
+    assert r.status_code == 403 and r.json()["error"]["details"]["cause"] == "rights_changed"  # #11: no longer allowed
 
 
 async def test_the_actor_losing_login_as_ends_it(http, app):
@@ -262,7 +262,7 @@ async def test_the_actor_losing_login_as_ends_it(http, app):
     assert (await http.get(f"{P}/me", headers=who("ike", sid))).status_code == 200
     assert (await http.post(f"{P}/identity/users/{ike}/roles/{grant}/revoke", headers=who("ivy"))).status_code == 200
     r = await http.get(f"{P}/me", headers=who("ike", sid))
-    assert r.status_code == 409 and r.json()["error"]["details"]["cause"] == "rights_changed"
+    assert r.status_code == 403 and r.json()["error"]["details"]["cause"] == "rights_changed"  # #11: no longer allowed
 
 
 async def test_keys_are_compared_as_held_from_this_requests_network(http, app):
@@ -272,7 +272,7 @@ async def test_keys_are_compared_as_held_from_this_requests_network(http, app):
     sid = (await start(http, app, "zed", "cal")).json()["session_id"]  # admit: from the intranet
     assert (await http.get(f"{P}/me", headers=who("zed", sid))).status_code == 200
     r = await http.get(f"{P}/me", headers=who("zed", sid, at=OUTSIDE))
-    assert r.status_code == 409 and r.json()["error"]["details"]["cause"] == "rights_changed"
+    assert r.status_code == 403 and r.json()["error"]["details"]["cause"] == "rights_changed"  # #11: no longer allowed
 
 
 async def test_a_session_is_the_real_persons_own(http, app):
@@ -335,3 +335,57 @@ async def test_mine_is_a_read_so_it_works_during_the_session_and_r12_still_holds
     r = await http.patch(f"{P}/identity/users/{await uid(app, 'nia')}/permissions", json={"add": ["shop.read"]},
                          headers=who("ivy", sid))
     assert r.status_code == 403 and code(r) == "impersonation.identity_write"  # R12 unchanged beside it
+
+
+# ── #11: the start's rules on every request, at the cost of one small read ─────────────────────────────────────────
+async def test_the_target_deactivated_behind_the_service_s_back_ends_it_as_no_longer_allowed(http, app):
+    sid = (await start(http, app, "ike", "nia")).json()["session_id"]
+    assert (await http.get(f"{P}/me", headers=who("ike", sid))).json()["name"] == "Nia Nobody"  # admit
+    async with app.engine.begin() as c:  # not through UserService (which ends it itself, as user_deactivated)
+        await c.execute(sa.update(User).where(User.login == "nia").values(active=False))
+    r = await http.get(f"{P}/me", headers=who("ike", sid))
+    assert r.status_code == 403 and code(r) == "impersonation.ended"  # deny
+    assert r.json()["error"]["details"]["cause"] == "target_inactive"
+    assert (await session_row(app, sid)).end_cause == "target_inactive"  # ended, on the row
+    assert (await http.get(f"{P}/me", headers=who("ike"))).json()["name"] == "Ike Reader"  # himself again
+
+
+async def test_a_change_no_row_records_is_seen_within_recheck(http, app):
+    """The stamp misses an edit that keeps each table's counts, versions and times (a key changed in place, behind
+    the screens' back): it is caught by the time-bound re-check (RECHECK), never later."""
+    from uniops_base.identity.impersonation import RECHECK
+    at = FixedClock(datetime(2026, 12, 15, 9, 0, tzinfo=timezone.utc))
+    use_clock(at)
+    try:
+        sid = (await start(http, app, "ike", "nia")).json()["session_id"]
+        assert (await http.get(f"{P}/me", headers=who("ike", sid))).status_code == 200
+        async with app.engine.begin() as c:
+            await c.execute(sa.text(
+                "UPDATE identity_role_permissions SET permission_key = 'shop.read' WHERE permission_key = :k "
+                "AND role_ref = (SELECT id FROM identity_roles WHERE key = 'impersonator')"), {"k": KEY})
+        at.advance(RECHECK - timedelta(seconds=1))
+        assert (await http.get(f"{P}/me", headers=who("ike", sid))).status_code == 200  # the bound, not past it
+        at.advance(timedelta(seconds=1))
+        r = await http.get(f"{P}/me", headers=who("ike", sid))
+        assert r.status_code == 403 and r.json()["error"]["details"]["cause"] == "rights_changed"  # deny
+    finally:
+        use_clock(None)
+
+
+async def test_a_session_costs_one_small_read_per_request(http, app):
+    """Steady state: the session row, the target, the rights stamp. Today's re-check of the keys (two reads) is
+    replaced by the stamp, so a Login-as request reads three times more than the same request as the target."""
+    counted: list[str] = []
+
+    def count(conn, cursor, statement, *args):  # noqa: ANN001
+        counted.append(statement)
+    sid = (await start(http, app, "ike", "nia")).json()["session_id"]
+    assert (await http.get(f"{P}/me", headers=who("ike", sid))).status_code == 200  # the first: the full check
+    sa.event.listen(app.engine.sync_engine, "before_cursor_execute", count)
+    try:
+        assert (await http.get(f"{P}/me", headers=who("nia"))).status_code == 200
+        alone, counted[:] = len(counted), []
+        assert (await http.get(f"{P}/me", headers=who("ike", sid))).json()["name"] == "Nia Nobody"
+        assert len(counted) - alone == 3, counted
+    finally:
+        sa.event.remove(app.engine.sync_engine, "before_cursor_execute", count)
