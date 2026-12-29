@@ -55,7 +55,8 @@ CODE_WRONG = "The code is wrong."
 CODE_EXPIRED = "The code has expired. Send a new one."
 CODE_SPENT = "Too many wrong tries for this code. Send a new one."
 NOT_SENT = "The code could not be sent. Try again later."
-DEV_BANNER = "Development only: every code sent is visible on the dev outbox page to anyone who can open that page."
+DEV_BANNER = ("Development only: the codes sent for this sign-in show on the dev outbox page, in this browser only "
+              "(another browser sees none of them).")
 _log = logging.getLogger(__name__)
 
 _INSERT = text("""INSERT INTO identity_provider_challenges (id_hash, user_id, client_id, authorize, code_hash,

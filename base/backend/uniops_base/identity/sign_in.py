@@ -278,11 +278,15 @@ def _engine_of(session: Any) -> Any:
 
 
 async def revoke_sessions(session: Any, user_id: uuid.UUID, reason: str, *, by: Any = None,
-                          target_name: str | None = None, keep_idp_sid: str | None = None) -> int:
+                          target_name: str | None = None, keep_idp_sid: str | None = None,
+                          after: list[Any] | None = None) -> int:
     """Every live session of a person, revoked in the caller's transaction (deactivation, "Sign out everywhere").
     `by`: the administrator who did it — the security log's person then, with `target_name` in the sentence. The
     hooks of `on_revoke_all` run too (the provider's sessions end with them). `keep_idp_sid`: the provider session
-    that stays, with the module sessions it signed in (a person changing their own password: every other one ends)."""
+    that stays, with the module sessions it signed in (a person changing their own password: every other one ends).
+    Its `sessions_revoked` event is sent once the caller's transaction is committed: a unit of work's session, after
+    its commit (uow.after_committed); a connection (`engine.begin()`), by the caller, who passes `after` and sends
+    what it collected once the block has ended without an error."""
     now = clock().now()
     if keep_idp_sid is None:
         n = (await session.execute(REVOKE_ALL, {"uid": user_id, "now": now, "reason": reason})).rowcount
@@ -290,13 +294,16 @@ async def revoke_sessions(session: Any, user_id: uuid.UUID, reason: str, *, by: 
         n = (await session.execute(REVOKE_ALL_BUT, {"uid": user_id, "now": now, "reason": reason,
                                                     "keep": keep_idp_sid})).rowcount
     for hook in list(_REVOKE_HOOKS.get(_engine_of(session), ())):
-        await (hook(session, user_id, reason, now) if keep_idp_sid is None
-               else hook(session, user_id, reason, now, keep_idp_sid=keep_idp_sid))
+        await (hook(session, user_id, reason, now, after=after) if keep_idp_sid is None
+               else hook(session, user_id, reason, now, keep_idp_sid=keep_idp_sid, after=after))
+    e = None
     if n and by is not None and by.user_id is not None:
-        await security.emit("sessions_revoked", user_id=by.user_id, user_name=by.name, reason=reason, sessions=n,
-                     target_name=target_name, target_user_id=str(user_id))
+        e = security.event_of("sessions_revoked", user_id=by.user_id, user_name=by.name, reason=reason, sessions=n,
+                              target_name=target_name, target_user_id=str(user_id))
     elif n:
-        await security.emit("sessions_revoked", user_id=user_id, user_name=target_name, reason=reason, sessions=n)
+        e = security.event_of("sessions_revoked", user_id=user_id, user_name=target_name, reason=reason, sessions=n)
+    if e is not None:
+        security.send_after_commit(session, e, after)  # a connection without `after`, or a plain session: refused
     return n
 
 
@@ -368,8 +375,11 @@ class OidcSignIn:
                     raise inactive()
             raise unauthenticated()
         if not live.active:
+            sent: list[Any] = []
             async with self.app.engine.begin() as c:
-                await revoke_sessions(c, live.user_id, "user_deactivated")
+                await revoke_sessions(c, live.user_id, "user_deactivated", after=sent)
+            for e in sent:  # committed: said
+                await security.send(e)
             raise inactive()
         self._verify_csrf(request, live)
         if request.headers.get(KIND_HEADER, "").lower() != "background":
@@ -539,20 +549,24 @@ class OidcSignIn:
                 await security.emit("backchannel_logout_refused", ip=meta(request)[0], reason=e.reason)
                 return JSONResponse({"error": "invalid_request"}, status_code=400, headers=no_store)
             sid, sub = lt.sid, lt.sub
+            ended: list[Any] = []
             async with me.app.engine.begin() as c:
                 if sid is not None:
                     rows = (await c.execute(BY_SID, {"sid": sid})).all()
                     for row in rows:
                         await me._end(c, row.id_hash, now, "provider_signed_out")
                     for uid in {(row.user_id, row.display_name) for row in rows}:
-                        await security.emit("sessions_revoked", user_id=uid[0], user_name=uid[1],
-                                     reason="provider_signed_out",
-                                     sessions=sum(1 for row in rows if row.user_id == uid[0]))
+                        ended.append(security.event_of(
+                            "sessions_revoked", user_id=uid[0], user_name=uid[1], reason="provider_signed_out",
+                            sessions=sum(1 for row in rows if row.user_id == uid[0])))
                 else:
                     user = (await c.execute(FIND_USER, {"issuer": me.oidc.settings.issuer,
                                                         "subject": sub})).one_or_none()
                     if user is not None:
-                        await revoke_sessions(c, user.user_id, "provider_signed_out", target_name=user.display_name)
+                        await revoke_sessions(c, user.user_id, "provider_signed_out", target_name=user.display_name,
+                                              after=ended)
+            for e in ended:  # committed: said
+                await security.send(e)
             return Response(status_code=200, headers=no_store)
 
         @r.get("/auth/failed", include_in_schema=False)

@@ -301,3 +301,23 @@ async def test_rotate_now_is_refused_without_a_ring(identity_tables, clean):  # 
         assert r.status_code == 409 and r.json()["error"]["code"] == "provider.not_rotating"
         r = await http.get(f"{P}/identity/provider", headers=who("vic"))
         assert r.status_code == 200 and not r.json()["rotating"] and r.json()["keys"][0]["kid"] == KEY.kid
+
+
+async def test_left_rotate_now_is_said_at_once_because_its_key_is_committed_on_its_own(identity_tables, clean,  # noqa: F811
+                                                                                       caplog, monkeypatch):
+    """The key is written and committed in keep_in_order's own transaction, before the event: a request that fails
+    after it still has the new key, so the event says what is true (it is not waiting for the request's commit)."""
+    from uniops_base.identity.provider import admin
+    from tests.test_network_zones import P, who
+    caplog.set_level(logging.DEBUG)
+
+    def later_step_fails(self, provider, now):  # noqa: ARG001
+        raise RuntimeError("a later step of the request failed")
+    async with admin_stack() as (http, _):
+        monkeypatch.setattr(admin.ProviderService, "_read", later_step_fails)
+        r = await http.post(f"{P}/identity/provider/keys/rotate", json={"reason": "lost laptop"}, headers=who("rob"))
+        assert r.status_code == 500
+        monkeypatch.undo()
+        keys = (await http.get(f"{P}/identity/provider", headers=who("rob"))).json()["keys"]
+        assert [k["state"] for k in keys] == ["next", "current"]  # the key was kept: its own commit
+        assert len(events(caplog, "idp_key_rotated")) == 1  # so it is said

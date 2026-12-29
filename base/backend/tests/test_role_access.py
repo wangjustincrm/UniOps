@@ -437,3 +437,10 @@ async def test_14b_a_unit_s_scope_a_cell_the_zone_route_and_retiring_say_so(app,
     assert (await http.post(f"{P}/identity/roles/{rid}/deactivate", headers=who("ava"))).status_code == 200
     assert (await http.post(f"{P}/identity/roles/{rid}/deactivate", headers=who("ava"))).status_code != 200
     assert [e["role_key"] for e in said(events, "role_retired")] == ["reader"]  # once: the second was refused
+
+
+async def test_the_role_screen_s_default_switch_is_said(app, http, events):
+    r = await change(http, app, "ava", {"reason": "everyone reads", "is_default": True})
+    assert r.status_code == 200, r.text
+    [e] = said(events, "role_default_changed")
+    assert (e["role_key"], e["is_default"], e["reason"]) == ("reader", True, "everyone reads")

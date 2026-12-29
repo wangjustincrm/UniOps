@@ -215,6 +215,7 @@ async def test_a_dev_outbox_of_the_application_is_linked_under_a_banner(stack, o
     async with stack.browser() as http:
         page, _ = await to_code_page(http)
         assert DEV_BANNER in page.text and "href='/dev/outbox'" in page.text  # admit
+        assert "every code" not in page.text and "this browser only" in page.text  # since #13: only its own codes
         assert (await http.get("/idp/dev-outbox")).status_code == 404  # the base serves no outbox itself
 
 

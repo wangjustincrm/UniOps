@@ -85,18 +85,33 @@ async def end_login_as_of(session: Any, user_id: uuid.UUID, cause: str) -> int:
     now = clock().now()
     for r in rows:
         r.ended_at, r.end_cause = now, cause
-        await _event("impersonation_ended", r, cause=cause)
+        _after_commit(session, "impersonation_ended", r, cause=cause)
     await detach(session, [r.id for r in rows])
     return len(rows)
 
 
-async def _event(action: str, row: Impersonation, **detail: Any) -> None:
-    e = SecurityEvent(action=action, user_id=str(row.actor_user_id), user_name=row.actor_name,
-                      permission=USERS_IMPERSONATE, correlation_id=correlation.current(),
-                      detail={"session_id": str(row.id), "target_user_id": str(row.target_user_id),
-                              "target_name": row.target_name, "reason": row.reason, **detail})
+def _event_of(action: str, row: Impersonation, **detail: Any) -> SecurityEvent:
+    return SecurityEvent(action=action, user_id=str(row.actor_user_id), user_name=row.actor_name,
+                         permission=USERS_IMPERSONATE, correlation_id=correlation.current(),
+                         detail={"session_id": str(row.id), "target_user_id": str(row.target_user_id),
+                                 "target_name": row.target_name, "reason": row.reason, **detail})
+
+
+async def _send(e: SecurityEvent) -> None:
     security_log.warning("security event %s", asdict(e))
     await security.record(e)
+
+
+async def _event(action: str, row: Impersonation, **detail: Any) -> None:
+    """At once: for a change already committed (the resolver ends a session, commits, then says so)."""
+    await _send(_event_of(action, row, **detail))
+
+
+def _after_commit(session: Any, action: str, row: Impersonation, **detail: Any) -> None:
+    """Once the unit of work's change is committed (uow.after_committed): undone, it says nothing."""
+    from uniops_base.uow import after_committed
+    e = _event_of(action, row, **detail)
+    after_committed(session, lambda: _send(e))
 
 
 def ended(cause: str | None) -> BusinessError:
@@ -279,7 +294,7 @@ class ImpersonationService(Service):
         await self.s.flush()
         if on_session is not None:  # P1.3: this browser session (every tab) carries it
             await self.s.execute(ATTACH, {"id": row.id, "h": on_session})
-        await _event("impersonation_started", row)
+        _after_commit(self.s, "impersonation_started", row)
         return {"session_id": row.id, "expires_at": row.expires_at, "target_name": row.target_name,
                 "target_id": target.id}
 
@@ -308,7 +323,7 @@ class ImpersonationService(Service):
         now = clock().now()
         for r in rows:
             r.ended_at, r.end_cause = now, "back"
-            await _event("impersonation_ended", r, cause="back")
+            _after_commit(self.s, "impersonation_ended", r, cause="back")
         await detach(self.s, [r.id for r in rows])
         await self.s.flush()
         return {"ended": len(rows)}

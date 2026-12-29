@@ -33,7 +33,7 @@ from uniops_base.clock import clock
 from uniops_base.identity.provider.crypto import hash_password
 from uniops_base.identity.provider.mail import EMAIL_CHANGED, FORGOT_PASSWORD, PASSWORD_LINK
 from uniops_base.identity.provider.password import new_password_form, new_password_refused
-from uniops_base.security import emit
+from uniops_base.security import emit, send
 from uniops_base.identity.sign_in import digest, new_token, revoke_sessions
 from uniops_base.sentences import one_line
 from uniops_base.uow import on_committed
@@ -204,12 +204,15 @@ class PasswordLinks:
         if problem is not None:
             return self._form(row.display_name, error=problem, status=400)
         hashed = await asyncio.to_thread(hash_password, new)
+        revoked: list[Any] = []
         async with self.p.app.engine.begin() as c:
             if not (await c.execute(_USE, {"id": row.id, "now": now})).rowcount:  # once
                 return self._dead()
             await c.execute(_END_LIVE, {"uid": row.user_id, "now": now, "cause": "replaced"})
             await c.execute(_SET, {"uid": row.user_id, "hash": hashed, "now": now})
-            await revoke_sessions(c, row.user_id, "password_changed", target_name=row.display_name)
+            await revoke_sessions(c, row.user_id, "password_changed", target_name=row.display_name, after=revoked)
+        for ev in revoked:  # committed: said
+            await send(ev)
         await emit("idp_reset_completed", user_id=row.user_id, user_name=row.display_name, ip=ip, kind=row.kind)
         res = pages.page("Password set", "<p role='status'>Your password is set. Sign in from the application with "
                                     "it.</p>")

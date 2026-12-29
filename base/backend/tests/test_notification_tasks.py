@@ -223,3 +223,26 @@ async def test_a_test_of_a_rule_that_only_opens_tasks_sends_nothing_and_says_why
     (m,) = app.mail.sent  # the mail is tested, to the asker only…
     assert m.to == ("ava@co.example",) and "This rule also opens tasks: a test opens none." in m.body_text
     assert await tasks(app) == []  # …and no task is opened
+
+
+async def test_a_role_s_task_is_opened_only_when_a_holder_may_read_the_record(app, http):
+    """#3 limit, option C: Wes (the writer role's one holder) reads Ottawa only; a role task for Toronto rent is not
+    opened, and the history says why."""
+    only = {"field": "name", "op": "eq", "value": "Ottawa"}
+    assert (await dr.set_cell(http, app, "ava", "conditions", only, role="writer")).status_code == 200
+    await tn.rule(http, app, steps=task(app, roles=["writer"]))
+    await tn.close(app)  # Toronto rent: no holder of writer may read it
+    assert await tasks(app) == []                                                                 # deny
+    (h,) = await tn.history(app)
+    assert h.channel == TASK and h.status == "NO_RECIPIENT" and "nobody holding the role may read" in h.detail
+    await tn.close(app, "Ottawa")
+    assert [t.assignee_role_id for t in await tasks(app)] == [app.roles["writer"]]                 # admit
+
+
+
+async def test_a_role_with_no_active_holder_opens_no_task_and_says_so(app, http):
+    await tn.rule(http, app, steps=task(app, roles=["unrelated"]))  # a role nobody holds
+    await tn.close(app)
+    assert await tasks(app) == []
+    (h,) = await tn.history(app)
+    assert h.status == "NO_RECIPIENT" and h.detail == "No task was opened: the role has no active holders"

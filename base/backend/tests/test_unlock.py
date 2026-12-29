@@ -140,3 +140,23 @@ async def test_r13_not_yourself_and_not_a_stronger_person(http, app):
     assert await locked(app, "ava")
     r = await http.post(url(uma, "unlock"), json={"reason": "x"}, headers=who("ava"))  # admit: the stronger one
     assert r.status_code == 200 and not await locked(app, "uma")
+
+
+async def test_left_unlock_is_said_only_once_it_is_committed(http, app, caplog, monkeypatch):
+    """An Unlock its request then undoes keeps the lock and says nothing; committed, it is said once."""
+    from uniops_base.identity.provider import admin
+    caplog.set_level(logging.INFO, logger=SECURITY)
+
+    def said() -> list[str]:
+        return [m.getMessage() for m in caplog.records if m.name == SECURITY and "idp_account_unlocked" in m.getMessage()]
+    rex = await user_id(app, "rex")
+    await lock(app, "rex")
+
+    async def later_step_fails(self, user):  # noqa: ARG001 — after the unlock and its event's queueing
+        raise RuntimeError("a later step of the request failed")
+    monkeypatch.setattr(admin.UnlockService, "_state", later_step_fails)
+    r = await http.post(url(rex, "unlock"), json={"reason": "called the help desk"}, headers=who("uma"))
+    assert r.status_code == 500 and await locked(app, "rex") and said() == []  # deny: undone, not said
+    monkeypatch.undo()
+    r = await http.post(url(rex, "unlock"), json={"reason": "called the help desk"}, headers=who("uma"))
+    assert r.status_code == 200 and not await locked(app, "rex") and len(said()) == 1  # admit

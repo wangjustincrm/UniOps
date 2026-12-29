@@ -13,7 +13,7 @@ from __future__ import annotations
 import sqlalchemy as sa
 
 from uniops_base.actors import SYSTEM_ACTOR
-from uniops_base.identity.models import User, UserPermission
+from uniops_base.identity.models import DataRule, Role, User, UserPermission
 
 from demo_app.contacts.models import Contact, ContactFile
 from demo_app.db import AuditRecord
@@ -203,3 +203,31 @@ async def test_after_a_delete_its_pages_answer_not_found_and_the_audit_keeps_it_
     shown = r.json()
     assert c.name in str(shown) and c.phone not in str(shown), shown                                   # masked when read
     assert (await http.get(f"/audit-changes/{row.id}", headers=as_("ava"))).status_code == 404
+
+
+
+async def test_a_count_says_a_number_only_when_the_data_rules_show_every_one(http, demo):
+    """Review item 5: Ava holds tasks.read, but her role's task rule shows only urgent tasks. Two tasks point at the
+    contact, one urgent: she sees one, so she is told only that some do; once both are urgent, how many."""
+    [c] = await free(demo)
+    async with demo.uow_factory(SYSTEM_ACTOR, reason="test: references") as uow:
+        s = uow.session
+        cam = await s.scalar(sa.select(User.user_id).where(User.login == "cam"))
+        one, two = task(c, cam, "one"), task(c, cam, "two")
+        one.priority = "urgent"
+        s.add_all([one, two])
+        admin = await s.scalar(sa.select(Role.id).where(Role.key == "admin"))
+        await s.execute(sa.update(DataRule).where(
+            DataRule.role_ref == admin, DataRule.record_type == "tasks.task", DataRule.action == "read",
+            DataRule.revoked_at.is_(None)).values(revoked_at=sa.func.now(), revoked_by_name="test"))
+        s.add(DataRule(role_ref=admin, record_type="tasks.task", action="read", mode="conditions",
+                       condition={"field": "priority", "op": "eq", "value": "urgent"}, created_by_name="test"))
+        await uow.commit()
+
+    async def said() -> str:
+        return (await delete(http, "ava", [c], dry_run=True)).json()["results"][0]["reason"]
+    assert (await said()).startswith("at least one task points at this contact"), await said()        # deny: 1 of 2
+    async with demo.uow_factory(SYSTEM_ACTOR, reason="test: both urgent") as uow:
+        await uow.session.execute(sa.update(Task).where(Task.record_id == str(c.id)).values(priority="urgent"))
+        await uow.commit()
+    assert (await said()).startswith("2 tasks point at this contact"), await said()                   # admit

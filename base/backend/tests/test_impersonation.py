@@ -412,3 +412,40 @@ async def test_a_session_that_ends_without_a_request_leaves_no_memory_after_rech
             assert (await session_row(app, ike)).ended_at is None  # dropped from memory only: the row ends when used
     finally:
         use_clock(None)
+
+
+async def test_6_login_as_start_and_end_are_said_only_once_committed(app):
+    """Item 6: a start or an end that its unit of work undoes says nothing; committed, each is said once."""
+    import pytest
+    from uniops_base import security
+    from uniops_base.identity.impersonation import ImpersonationService
+    seen: list = []
+    before = security.current_sink()
+
+    async def sink(e, level):  # noqa: ARG001
+        seen.append(e.action)
+    security.use_sink(sink)
+    try:
+        async with app.session_factory() as s:
+            ivy = await identity.principal_by_login(s, "ivy")
+            cal = await s.scalar(sa.select(User.id).where(User.login == "cal"))
+        with pytest.raises(RuntimeError):
+            async with app.uow_factory(ivy) as uow:
+                await ImpersonationService(uow, app).start(cal, "check a report")
+                raise RuntimeError("a later step failed")
+        assert seen == []  # deny: undone, not said
+        async with app.uow_factory(ivy) as uow:
+            await ImpersonationService(uow, app).start(cal, "check a report")
+            await uow.commit()
+        assert seen == ["impersonation_started"]  # admit
+        with pytest.raises(RuntimeError):
+            async with app.uow_factory(ivy) as uow:
+                assert (await ImpersonationService(uow, app).end())["ended"] == 1
+                raise RuntimeError("a later step failed")
+        assert seen == ["impersonation_started"]  # deny: the end was undone
+        async with app.uow_factory(ivy) as uow:
+            await ImpersonationService(uow, app).end()
+            await uow.commit()
+        assert seen == ["impersonation_started", "impersonation_ended"]  # admit
+    finally:
+        security.use_sink(before)

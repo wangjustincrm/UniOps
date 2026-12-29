@@ -507,6 +507,31 @@ async def test_13_the_password_links_show_only_to_someone_signed_in_who_manages_
         await off.engine.dispose()
 
 
+async def test_7_a_link_body_shows_only_when_the_viewer_may_act_on_its_person(stack):
+    """Review item 7: Ava manages users but not Login-as; Ivy holds it, so Ivy's link is not Ava's to hand over. A link
+    to an address nobody has shows no body either; Nia's does (admit)."""
+    from uniops_base.identity.provider import FORGOT_PASSWORD, PASSWORD_LINK
+    from demo_app.outbox import PATH, STRONGER
+    app = build(URL, {**environ(), "DEMO_DEV_OUTBOX": "1"}, idp_key=KEY)
+    try:
+        box = app.provider.settings.mailer
+        await box.send("nia@example.com", "Set your UniOps password", "https://x/idp/password/set?t=NIALINK",
+                       kind=PASSWORD_LINK)
+        await box.send("ivy@example.com", "Set your UniOps password", "https://x/idp/password/set?t=IVYLINK",
+                       kind=FORGOT_PASSWORD)
+        await box.send("ghost@example.com", "Set your UniOps password", "https://x/idp/password/set?t=GHOST",
+                       kind=PASSWORD_LINK)
+        async with AsyncClient(transport=ASGITransport(app=app.create(), raise_app_exceptions=False,
+                                                       client=(INTRANET, 50000)), base_url=BASE) as ava:
+            await sign_in(stack, ava, "ava")
+            page = (await ava.get(PATH)).text
+        assert "t=NIALINK" in page                                                        # admit: hers to hand over
+        assert "t=IVYLINK" not in page and "t=GHOST" not in page                          # deny: stronger, nobody's
+        assert page.count(html.escape(STRONGER)) == 2 and "ivy@example.com" in page       # said, by subject and address
+    finally:
+        await app.engine.dispose()
+
+
 # the base chain's changes since its first revision, taken back (create_all makes today's tables)
 BEFORE_BASE02 = ("ALTER TABLE identity_data_rules DROP CONSTRAINT ck_identity_data_rules_action, "
                  "ALTER COLUMN action TYPE varchar(10), ADD CONSTRAINT ck_identity_data_rules_action "

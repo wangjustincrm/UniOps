@@ -77,7 +77,7 @@ Each service declares its keys — `read_permission` / `write_permission` on CRU
 | `tree` | `Hierarchical` (a type that is a tree of itself: `parent_id`, `path` "/1/4/17/", `depth`; not `parent=`, which joins two types), `Classified(classified={name: column})` (a record filed under trees; one record may be in several). `add`, `move` (under the tree's advisory lock; a move under itself or below is `tree.cycle`), `check_can_archive`, `path_problems`, `rebuild_paths`; in SQL `under`, `child_of`, `rollup` (a fact counted once at every node above it), `rollup_level` / `rollup_total` (one level of it with sums of the records' own measures, and its total). Text paths, no ltree (PostgreSQL 15) |
 | `rollup` | `RollupService` (phase 2 gap 13): one level of a `Hierarchical` tree measured over a list's records — per node the records filed at it or below (once each), `sums` (summable, no currency) and a `split` field counted apart; the parent's total, what is at the parent itself, what is filed nowhere. Read through the list's own query and filters, inside the data filter (a person counts only rows they could open); a node is named to `tree_read` holders, to others only where they have records; a hidden sum is absent, a masked one `withheld` with words (as the list's totals, `Total.withheld`). `rollup_router(service, uow=, prefix=)`: `GET ?parent=&filter=…` |
 | `seeds` | `SeedItem`, `SeedContributor`, `SEED_CONTRIBUTORS`, `seed_plan(contributors)`: what a fresh database needs, declared; nothing here writes |
-| `notifications` | phase 2 gap 3 (`docs/design/notification-rules.md`): "when this happens, tell these people". A module declares `ModuleDef.notification_events` (`NotificationEvent`: on a record created / updated, or raised with `notify(uow, EVENT, record, …)`; its text in the code, a subject of `safe_for_subject` variables only, every value escaped in the HTML part); `notifications_module(rule_model=, record_model=, email=, internal_domains=, public_url=, title=)` brings the rules (`/notification-rules`: users, roles, the record's person and their managers, external addresses masked; a test to oneself) and the history (`/notifications`). Several rules per event, a person told once. Sent after the commit by a background task: 3 tries, no outbox table, so a mail waiting when the server stops is not sent later and reads UNCONFIRMED. E-mail only until the base has a task table |
+| `notifications` | phase 2 gap 3 (`docs/design/notification-rules.md`): "when this happens, tell these people". A module declares `ModuleDef.notification_events` (`NotificationEvent`: on a record created / updated, or raised with `notify(uow, EVENT, record, …)`; its text in the code, a subject of `safe_for_subject` variables only, every value escaped in the HTML part); `notifications_module(rule_model=, record_model=, email=, internal_domains=, public_url=, title=)` brings the rules (`/notification-rules`: users, roles, the record's person and their managers, external addresses masked; a test to oneself) and the history (`/notifications`). Several rules per event, a person told once. Sent after the commit by a background task: 3 tries, no outbox table, so a mail waiting when the server stops is not sent later and reads UNCONFIRMED. E-mail only until the base has a task table. Only who may read the record is told (#3); a task given to a role is opened only when at least one holder may read the record, and then every holder sees it, also one who cannot read the record (its title uses the field defaults; notification-rules.md "Open after #3") |
 | `migrations` | phase 2 gap 1 (`docs/design/migrations.md`): `Chain` (a table owner's prefixes and version table `alembic_version_<name>`), one Alembic `env.py` for every chain, `runner.migrate(url, chains)` (each chain under its own advisory lock: upgrade, or adopt tables made by `create_all` by comparing them with the first revision, then stamp), `ops.refuse_if_rows` (a downgrade that would lose rows refuses), the CLI `python -m uniops_base.migrations`; the chains `identity.migrations.CHAIN` (base) and `identity.provider.migrations.CHAIN` (provider, added by `with_provider`); `ModuleDef.chains` and `schema_check.check_heads` (start-up refuses a chain not at the code's head) |
 
 ## Identity: nobody is locked out (roles/access gap #1)
@@ -116,7 +116,8 @@ failure only the error's type, exit code 1).
 `security.emit` writes each one as a line on the `uniops_base.identity.security` logger and, where the app installs a
 security log, as a row there. A change of who may do what writes its audit rows **and** an event. That event names
 who did it (`user_id`, `user_name`, and `login_as_by` during a Login-as), whom (`target_user_id`, `target_name`),
-what, and why (`reason`: the change's audit reason).
+what, and why (`reason`: the change's audit reason). A role is named by `role_key` and `role_label` (shown as
+`role_key` below); the Security tab's sentence uses the label.
 
 | Event | What | Where |
 |---|---|---|
@@ -124,6 +125,7 @@ what, and why (`reason`: the change's audit reason).
 | `user_permissions_changed` | `added`, `removed` (a reset: everything removed) | a person's own keys |
 | `role_permissions_changed` | `role_key`, `added`, `removed` | a role's keys (its own route, and the role screen's one change) |
 | `role_retired` | `role_key` | a role retired (everyone holding it loses it) |
+| `role_default_changed` | `role_key`, `is_default` | a role's Default switch (on: every new person gets it) |
 | `role_zone_changed` | `role_key`, `zone_from`, `zone_to` (null: anywhere) | where a role's keys count from |
 | `data_access_changed` | `role_key` or `org_unit`, `record_type`, `rule_action`, `mode` | the rows a role or a unit gives (one per cell) |
 | `field_access_changed` | `role_key` or `org_unit`, `record_type`, `field`, `level_from`, `level_to` (`default`: none set) | a field level of a role or a unit |
@@ -138,7 +140,7 @@ what, and why (`reason`: the change's audit reason).
 The access-change events above (from `user_role_granted` to `user_reactivated`) are sent once the change is
 committed (`uow.after_committed`, #14a): a refusal or failure later in the same request, or an undone savepoint,
 undoes the rows and drops the event with them. The other identity events are sent as they happen. Not evented
-(their own screens keep a history with a reason): a unit's manager or attribute, a role's Default switch, a role
+(their own screens keep a history with a reason): a unit's manager or attribute, a role
 created or cloned (it gives nothing until granted, and its grant is evented).
 
 ## How another module would adopt these (the user, 2026-11-30: built for any module, used by Sales only for now)
