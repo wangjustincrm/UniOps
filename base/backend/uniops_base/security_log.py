@@ -172,6 +172,10 @@ def _zone(z: Any) -> str:
     return z or "anywhere"
 
 
+# who is asked for the e-mailed sign-in code (identity/provider/sign_in_code.py), in words
+_ASKED = {"off": "nobody", "per_user": "the people chosen", "everyone": "everyone"}
+
+
 # #14: a change of who may do what, done by `by` (the event's person) to `target` (a person), a role or a unit. The
 # events carry the role's key and the unit's code (not their labels): those are written.
 ACCESS_WORDS: dict[str, Callable[[str, Mapping[str, Any]], str]] = {
@@ -189,6 +193,11 @@ ACCESS_WORDS: dict[str, Callable[[str, Mapping[str, Any]], str]] = {
     "role_retired": lambda by, d: f"{by} retired the role {d.get('role_key')}",
     "role_zone_changed": lambda by, d: (f"{by} changed the role {d.get('role_key')}'s network zone from "
                                         f"{_zone(d.get('zone_from'))} to {_zone(d.get('zone_to'))}"),
+    "user_sign_in_code_changed": lambda by, d: (f"{by} turned the sign-in code {'on' if d.get('ask') else 'off'} for "
+                                                f"{d.get('target_name') or 'someone'}"),
+    "sign_in_code_mode_changed": lambda by, d: (f"{by} changed who is asked for a sign-in code from "
+                                                f"{_ASKED.get(d.get('mode_from'), d.get('mode_from'))} to "
+                                                f"{_ASKED.get(d.get('mode_to'), d.get('mode_to'))}"),
     "data_access_changed": lambda by, d: (f"{by} set {_owner(d)}'s data access to {d.get('record_type')} "
                                           f"({d.get('rule_action')}) to {d.get('mode')}"),
     "field_access_changed": lambda by, d: (f"{by} changed {_owner(d)}'s access to the field {d.get('record_type')}."

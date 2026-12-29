@@ -16,7 +16,7 @@ IDP_COOKIE = "__Host-idp"
 IDP_CSRF_COOKIE = "__Host-idp-csrf"
 FORM = "application/x-www-form-urlencoded"
 # by login first (unique), else by an e-mail that only one person has
-FIND_PERSON = text("""SELECT u.user_id, u.display_name, u.email, u.active, c.password_hash,
+FIND_PERSON = text("""SELECT u.user_id, u.display_name, u.email, u.active, u.ask_sign_in_code, c.password_hash,
     lower(u.login) = lower(:name) AS by_login
 FROM identity_users u LEFT JOIN identity_credentials c ON c.user_id = u.user_id
 WHERE lower(u.login) = lower(:name) OR lower(u.email) = lower(:name) ORDER BY by_login DESC LIMIT 2""")

@@ -31,6 +31,7 @@ from uniops_base.clock import clock
 from uniops_base.errors import BusinessError
 from uniops_base.identity.models import User
 from uniops_base.identity.permissions import USERS_READ
+from uniops_base.identity.provider.sign_in_code import PROVIDER_SIGN_IN_CODE, sign_in_code_router
 from uniops_base.identity.provider.models import ProviderFailure, ProviderLock, ProviderPasswordLink, ProviderUnlock
 from uniops_base.identity.schemas import WithReason
 from uniops_base.security import emit
@@ -298,18 +299,21 @@ class WithUnlock(PermissionDefinitionProvider):
                  parent=USERS_READ, sort=7)
         ctx._add("identity", PROVIDER_ROTATE, "Rotate the sign-in provider's signing key now",
                  parent=PROVIDER_READ, sort=8)
+        ctx._add("identity", PROVIDER_SIGN_IN_CODE, "Choose who is asked for a sign-in code",
+                 parent=PROVIDER_READ, sort=9)
 
 
 def with_provider(module: ModuleDef) -> ModuleDef:
     """The identity module where the provider is hosted: with Unlock (its key and routes), the company switch of
-    the e-mailed code (IDENTITY_EMAIL_CODE, second_step.py) and the provider's migration chain."""
+    the e-mailed code (IDENTITY_EMAIL_CODE, second_step.py) with who is asked for it (sign_in_code.py) and the
+    provider's migration chain."""
     from uniops_base.identity.provider.migrations import CHAIN
     from uniops_base.identity.provider.second_step import EMAIL_CODE
     assert module.permissions is not None
-    return replace(module, permissions=WithUnlock(module.permissions), app_routers=(*module.app_routers, unlock_router),
+    return replace(module, permissions=WithUnlock(module.permissions), app_routers=(*module.app_routers, unlock_router, sign_in_code_router),
                    features=(*module.features, EMAIL_CODE), chains=(*module.chains, CHAIN))
 
 
-__all__ = ["PROVIDER_READ", "PROVIDER_ROTATE", "USERS_PASSWORD_LINK", "USERS_UNLOCK", "PasswordLinkSent",
+__all__ = ["PROVIDER_READ", "PROVIDER_ROTATE", "PROVIDER_SIGN_IN_CODE", "USERS_PASSWORD_LINK", "USERS_UNLOCK", "PasswordLinkSent",
            "PasswordLinkService", "ProviderRead", "ProviderService", "SignInLock", "UnlockService", "WithUnlock",
            "unlock_router", "with_provider"]

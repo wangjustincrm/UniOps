@@ -99,6 +99,16 @@ class SecondStep:
         f = self.p.app.features
         return EMAIL_CODE.name in f.definitions and f.effective(EMAIL_CODE.name)
 
+    async def asks(self, row: Any) -> bool:
+        """Whether this person (the sign-in's row: `ask_sign_in_code`) is asked for the code: the server's switch, the
+        company's mode, their flag (sign_in_code.py)."""
+        from uniops_base.identity.provider.sign_in_code import asked, stored_mode
+        if not self.on():
+            return False
+        async with self.p.app.engine.connect() as c:
+            mode = await stored_mode(c)
+        return asked(True, mode, bool(row.ask_sign_in_code))
+
     def check(self) -> None:
         """At bind: a switch the server allows needs a mailer (a stored value cannot turn it on past the server)."""
         f = self.p.app.features

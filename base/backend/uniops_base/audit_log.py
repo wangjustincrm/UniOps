@@ -129,6 +129,8 @@ SECURITY_ACTIONS: dict[str, str] = {
     "user_deactivated": "Person deactivated", "user_reactivated": "Person reactivated",
     "role_retired": "Role retired", "role_zone_changed": "Role's network zone changed",
     "data_access_changed": "Data access changed", "field_access_changed": "Field access changed",
+    "user_sign_in_code_changed": "Sign-in code turned on or off for a person",
+    "sign_in_code_mode_changed": "Who is asked for a sign-in code changed",
 }
 
 
