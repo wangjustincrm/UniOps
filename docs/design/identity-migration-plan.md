@@ -449,8 +449,12 @@ The `role_permissions` listing prints role codes and key names, not people. The 
   the cut-over.
 - `--keys` (comma-separated prefixes): which keys are the module's. The base names no module (its no-business-names
   rule): Sales' composition root passes `sales.`, for the command and for the report screen (`use_source`).
-- Without `--apply`: a dry run, the same work in one unit of work, rolled back (so C2 is checked on the real result).
-  Any refusal stops an apply whole; a conflict leaves that one person as they are.
+- Without `--apply`: a dry run. It only reads: no INSERT, UPDATE or DELETE and no row lock, so the plan screen
+  never makes a sign-in or an edit wait. The report is worked out from the reads, C2 included (today's key sources
+  plus the planned roles and keys). Any refusal stops an apply whole, before it writes anything; a conflict leaves
+  that one person as they are. An apply checks C2 again on what it wrote, before the commit. One case the dry run
+  cannot see: a role held only through an org unit, with no live key today, that the move gives
+  `identity.roles.manage`. There the dry run says `no_manager` where the apply would not (the safe side).
 - The source is a port (`UniOpsSource.snapshot()`); `SqlSource` reads the tables above in a READ ONLY transaction.
 - One JSON report: `{command, applied, settings, create, update, skip, kept, conflicts, refusals, notices, unchanged,
   counts}`; people by name, the address masked. A conflict or a refusal is a person row

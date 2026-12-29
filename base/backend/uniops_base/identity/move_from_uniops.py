@@ -317,10 +317,10 @@ async def move_people(app: Any, source: UniOpsSource, *, keys: Iterable[str] | s
                 report.refusals.append(issue(named(p.user_id), "link_other_person", "the sign-in link at this "
                                              "provider names another person"))
 
-        refused = {x["user_id"] for x in report.refusals}  # not written at all: the apply is refused anyway
+        # A dry run (the plan screen) and a refused apply write nothing: no row of identity_* is locked, so a
+        # sign-in or an edit running meanwhile never waits on the report. Everything below is said from the reads.
+        write = apply and not report.refusals
         for p, e in moving:
-            if str(p.user_id) in refused:
-                continue
             name = p.full_name.strip() or e
             had = base.get(p.user_id)
             entry = named(p.user_id)
@@ -328,23 +328,28 @@ async def move_people(app: Any, source: UniOpsSource, *, keys: Iterable[str] | s
             if had is None:
                 if not p.full_name.strip():
                     report.notices.append(f"{p.user_id}: no name in the source; the address is used as the name")
-                s.add(User(user_id=p.user_id, login=e.lower(), display_name=name, email=e, active=p.active,
-                           ask_sign_in_code=p.ask_code))
+                if write:
+                    s.add(User(user_id=p.user_id, login=e.lower(), display_name=name, email=e, active=p.active,
+                               ask_sign_in_code=p.ask_code))
                 changes["created"] = {"active": p.active, "ask_sign_in_code": p.ask_code}
             else:
                 if had.display_name != name:
                     changes["display_name"] = [had.display_name, name]
-                    had.display_name = name
                 if (had.email or "") != e:
                     changes["email"] = [masked(had.email), masked(e)]
-                    had.email = e
                 if had.active and not p.active:
                     changes["active"] = [True, False]
-                    had.active = False
                 elif not had.active and p.active:  # G2: only off from the source
                     report.conflicts.append(issue(entry, "deactivated_here", "deactivated in the base: not turned "
                                                   "back on"))
-            await s.flush()
+                if write and "display_name" in changes:
+                    had.display_name = name
+                if write and "email" in changes:
+                    had.email = e
+                if write and "active" in changes:
+                    had.active = False
+            if write:
+                await s.flush()
             # the password (G3): never over one changed in the base
             cred = creds.get(p.user_id)
             if not is_bcrypt(p.password_hash):
@@ -352,21 +357,24 @@ async def move_people(app: Any, source: UniOpsSource, *, keys: Iterable[str] | s
                     report.notices.append(f"{p.user_id}: the stored password is not bcrypt: moved without one "
                                           "(send a password link)")
             elif cred is None:
-                s.add(Credential(user_id=p.user_id, password_hash=p.password_hash, must_change=p.must_change,
-                                 changed_at=p.password_changed_at or now))
+                if write:
+                    s.add(Credential(user_id=p.user_id, password_hash=p.password_hash, must_change=p.must_change,
+                                     changed_at=p.password_changed_at or now))
                 changes["password"] = "copied"
             elif cred.password_hash != p.password_hash or cred.must_change != p.must_change:
                 if p.password_changed_at is not None and cred.changed_at < p.password_changed_at:
-                    cred.password_hash, cred.must_change = p.password_hash, p.must_change
-                    cred.changed_at = p.password_changed_at
+                    if write:
+                        cred.password_hash, cred.must_change = p.password_hash, p.must_change
+                        cred.changed_at = p.password_changed_at
                     changes["password"] = "copied (changed in the source)"
                 elif p.password_changed_at is None:
                     report.kept.append({**entry, "reason": "password kept: the source has no change date"})
                 else:
                     report.kept.append({**entry, "reason": "password kept: changed in the base"})
             if str(p.user_id) not in links:
-                s.add(ExternalIdentity(user_id=p.user_id, issuer=issuer, subject=str(p.user_id), reason=REASON,
-                                       created_at=now))
+                if write:
+                    s.add(ExternalIdentity(user_id=p.user_id, issuer=issuer, subject=str(p.user_id), reason=REASON,
+                                           created_at=now))
                 links[str(p.user_id)] = p.user_id
                 changes["sign_in_link"] = "added"
             if had is None:
@@ -379,12 +387,13 @@ async def move_people(app: Any, source: UniOpsSource, *, keys: Iterable[str] | s
             report.notices.append(f"{uid}: in the base only: left as it is")
         mode = report.settings["email_code"]["mode_after"]
         if stored is None and mode != "everyone":  # no row reads as everyone: written only when it differs, once
-            s.add(SignInCodeSetting(id=1, mode=mode))
+            if write:  # (since base05 every database has the row: this branch is for one made before it)
+                s.add(SignInCodeSetting(id=1, mode=mode))
         elif stored is not None and stored.mode != mode:
             report.notices.append(f"sign-in code mode is {stored.mode} in the base and {mode} in the source: kept")
+        if not write:
+            return report  # nothing was written: the unit ends without a commit
         await s.flush()
-        if report.refusals or not apply:
-            return report  # the unit ends without a commit: nothing is written
         await uow.commit()
     report.applied = True
     await security.emit("identity_moved", user_name=MOVER.name, command="people", reason=reason.strip(),
@@ -507,56 +516,69 @@ async def move_grants(app: Any, source: UniOpsSource, *, keys: Iterable[str] | s
             report.notices.append(f"{code}: {sorted(ks & out)} not moved: the application's move never gives them")
     async with app.uow_factory(MOVER, reason=why) as uow:
         s = uow.session
+        # the plan, from reads only: a dry run (the plan screen) and a refused apply write nothing, so no row of
+        # identity_* is locked while the report is made
         moved = {u.user_id: u for u in (await s.scalars(select(User))).all()}
-        roles: dict[str, Role] = {}
+        roles: dict[str, Role | None] = {}  # None: made by the apply
+        adds: dict[str, list[str]] = {}
+        after: dict[str, set[str]] = {}
         # system_admin itself moves as a role only for its ADDITIONAL holders (G1): its own rows, no short-circuit
         for code in sorted({ADMIN_ROLE} | {c for c in keys_of if c != PRIMARY_ADMIN or holders.get(PRIMARY_ADMIN)}):
             role = await s.scalar(select(Role).where(Role.key == code))
             want = (set(start_keys) if code == ADMIN_ROLE else keys_of[code]) - out
-            if role is None:
-                if code == ADMIN_ROLE:
-                    report.refusals.append(issue({"role": code, "key": None}, "no_admin_role", "no Administrator "
-                                                 "role in the base (the application's seed makes it)"))
-                    continue
-                src = snap.roles.get(code)
-                role = Role(key=code, label=src.label if src else code, description=REASON)
-                s.add(role)
-                await s.flush()
-            elif not role.active:
+            if role is None and code == ADMIN_ROLE:
+                report.refusals.append(issue({"role": code, "key": None}, "no_admin_role", "no Administrator "
+                                             "role in the base (the application's seed makes it)"))
+                continue
+            if role is not None and not role.active:
                 report.refusals.append(issue({"role": code, "key": None}, "retired_here", "this role is retired in "
                                              "the base: a retired role is never brought back"))
                 continue
             roles[code] = role
-            live = set((await s.execute(select(RolePermission.permission_key).where(
+            live = set() if role is None else set((await s.execute(select(RolePermission.permission_key).where(
                 RolePermission.role_ref == role.id, RolePermission.revoked_at.is_(None)))).scalars().all())
-            for k in sorted((want & declared) - live):
-                s.add(RolePermission(role_ref=role.id, permission_key=k))
-                report.create.append({"role": code, "key": k})
+            adds[code] = sorted((want & declared) - live)
+            after[code] = live | set(adds[code])
+            report.create += [{"role": code, "key": k} for k in adds[code]]
             for k in sorted(k for k in live - want if moving_key(k, prefixes)):
                 report.kept.append({"role": code, "key": k, "reason": "the base gives it and the source does not"})
-        await s.flush()
+        assign: list[tuple[str, User]] = []
         for code, uids in sorted(holders.items()):
-            role = roles.get(code)
-            if role is None:
+            if code not in roles:
                 continue
+            role = roles[code]
             for uid in sorted(uids):
                 user = moved.get(uid)
                 if user is None:
                     report.skip.append({**who(uid, code), "reason": "not moved (no e-mail address)"})
                     continue
-                held = (await s.execute(select(UserRole.id).where(UserRole.user_ref == user.id,
-                                                                  UserRole.role_ref == role.id,
-                                                                  UserRole.revoked_at.is_(None)))).first()
-                if held is None:
-                    s.add(UserRole(user_ref=user.id, role_ref=role.id))
-                    report.create.append(who(uid, code))
-                else:
+                held = role is not None and (await s.execute(select(UserRole.id).where(
+                    UserRole.user_ref == user.id, UserRole.role_ref == role.id,
+                    UserRole.revoked_at.is_(None)))).first() is not None
+                if held:
                     report.unchanged += 1
-        await s.flush()
-        if not await someone_with_an_address_holds(s, ROLES_MANAGE):  # C2
+                else:
+                    assign.append((code, user))
+                    report.create.append(who(uid, code))
+        if not await someone_could_manage_roles(s, roles, after, assign):  # C2, as the move would leave it
             report.refusals.append(issue({}, "no_manager", "after the move no active person with an e-mail address "
                                          "could manage roles", [ROLES_MANAGE]))
         if report.refusals or not apply:
+            return report  # nothing was written: the unit ends without a commit
+        for code, role in roles.items():
+            if role is None:
+                src = snap.roles.get(code)
+                role = roles[code] = Role(key=code, label=src.label if src else code, description=REASON)
+                s.add(role)
+                await s.flush()
+            for k in adds[code]:
+                s.add(RolePermission(role_ref=role.id, permission_key=k))
+        for code, user in assign:
+            s.add(UserRole(user_ref=user.id, role_ref=roles[code].id))
+        await s.flush()
+        if not await someone_with_an_address_holds(s, ROLES_MANAGE):  # C2 again, on what was written
+            report.refusals.append(issue({}, "no_manager", "after the move no active person with an e-mail address "
+                                         "could manage roles", [ROLES_MANAGE]))
             return report
         await uow.commit()
     report.applied = True

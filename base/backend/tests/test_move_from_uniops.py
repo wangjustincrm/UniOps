@@ -413,9 +413,10 @@ async def test_a_retired_primary_role_with_trade_keys_is_refused_naming_what_wou
 async def test_the_move_is_refused_when_nobody_with_an_address_could_manage_roles(app):
     await source_sql(app, "UPDATE users SET role = 'requester' WHERE id = :id", id=ID["ann"])
     await people(app, apply=True, reason=WHY)
-    r = await grants(app, apply=True, reason=WHY)
-    assert r["applied"] is False
-    assert [(x["code"], x["keys"]) for x in r["refusals"]] == [("no_manager", ["identity.roles.manage"])]
+    for dry in (await grants(app), await grants(app, apply=True, reason=WHY)):  # the plan says what the apply does
+        assert dry["applied"] is False
+        assert [(x["code"], x["keys"]) for x in dry["refusals"]] == [("no_manager", ["identity.roles.manage"])]
+    assert await holders(app, "trade_operator") == set()  # deny: nothing written
     await source_sql(app, "UPDATE users SET role = 'system_admin' WHERE id = :id", id=ID["ann"])
     assert (await grants(app, apply=True, reason=WHY))["applied"] is True  # admit
 
@@ -435,6 +436,63 @@ async def test_the_administrator_s_starting_set_must_be_the_moved_list(app, chan
     finally:
         await other.engine.dispose()
     assert not [x for x in (await grants(app))["refusals"] if x["code"] == "starting_set_mismatch"]  # admit
+
+
+async def test_the_plan_sees_a_manager_made_by_a_key_the_move_adds_to_a_role_held_today(app):
+    """C2 from reads: Bob holds the Administrator role in the base, which lacks identity.roles.manage until the move
+    gives it its starting set; nobody gets the role from the source."""
+    await source_sql(app, "UPDATE users SET role = 'requester' WHERE id = :id", id=ID["ann"])
+    await people(app, apply=True, reason=WHY)
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        s = uow.session
+        admin = await s.scalar(sa.select(Role).where(Role.key == "admin"))
+        await s.execute(sa.update(RolePermission).where(RolePermission.role_ref == admin.id,
+                                                         RolePermission.permission_key == "identity.roles.manage")
+                        .values(revoked_at=sa.func.now()))
+        bob = await s.scalar(sa.select(User).where(User.user_id == ID["bob"]))
+        s.add(UserRole(user_ref=bob.id, role_ref=admin.id))
+        await s.flush()
+        held = await s.scalar(sa.select(UserRole).where(UserRole.user_ref == bob.id, UserRole.role_ref == admin.id))
+        await uow.commit()
+    r = await grants(app)
+    assert r["refusals"] == [] and {"role": "admin", "key": "identity.roles.manage"} in r["create"]
+    async with app.session_factory() as s:  # deny: without Bob's role, nobody would
+        await s.execute(sa.update(UserRole).where(UserRole.id == held.id).values(revoked_at=sa.func.now()))
+        await s.commit()
+    assert [x["code"] for x in (await grants(app))["refusals"]] == ["no_manager"]
+
+
+async def test_a_dry_run_writes_and_locks_nothing_and_the_apply_does_write(app):
+    """The plan screen runs the dry run beside sign-ins and edits: not one INSERT, UPDATE, DELETE or row lock."""
+    seen: list[str] = []
+
+    def record(conn, cursor, statement, *a):
+        seen.append(" ".join(statement.split()).upper())
+
+    def writes() -> list[str]:
+        return [x for x in seen if x.startswith(("INSERT", "UPDATE", "DELETE", "LOCK")) or " FOR UPDATE" in x or
+                " FOR SHARE" in x or " FOR NO KEY" in x or " FOR KEY SHARE" in x]
+
+    sa.event.listen(app.engine.sync_engine, "before_cursor_execute", record)
+    try:
+        await people(app, apply=True, reason=WHY)
+        await source_sql(app, "UPDATE users SET full_name = 'Bob Renamed', is_active = false WHERE id = :id",
+                         id=ID["bob"])
+        seen.clear()
+        p, g = await people(app), await grants(app)
+        assert p["update"] and g["create"] and p["refusals"] == g["refusals"] == []  # there is work to do
+        assert any(x.startswith("SELECT") for x in seen) and writes() == []
+        await source_sql(app, "INSERT INTO users(id,email,hashed_password,full_name,role,is_active) "
+                              "VALUES (:id,'ANN@co.test','x','Hal Twin','requester',true)", id=ID["hal"])
+        seen.clear()
+        assert (await people(app, apply=True, reason=WHY))["refusals"]  # a refused apply writes nothing either
+        assert writes() == []
+        await source_sql(app, "DELETE FROM users WHERE id = :id", id=ID["hal"])
+        seen.clear()
+        assert (await grants(app, apply=True, reason=WHY))["applied"] is True  # admit: the apply writes
+        assert any(x.startswith("INSERT INTO IDENTITY_USER_ROLES") for x in writes())
+    finally:
+        sa.event.remove(app.engine.sync_engine, "before_cursor_execute", record)
 
 
 async def test_the_application_declares_what_a_move_never_gives(app):
