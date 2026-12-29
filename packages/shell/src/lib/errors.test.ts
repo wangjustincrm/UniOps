@@ -49,13 +49,21 @@ describe('server trouble and refusals (ISS-0452 C)', () => {
     expect(SERVER_TROUBLE_TEXT).not.toMatch(/https?:|\.sh|run:/i)
   })
 
-  it('4xx keeps the server sentence; 409 adds the changed-by-someone line once', () => {
+  it('4xx keeps the server sentence; only a 409 with no reason reads the changed-by-someone line', () => {
     expect(httpError(422, 'Amount must be positive', 'fb').message).toBe('Amount must be positive')
     expect(httpError(404, undefined, 'Not found').message).toBe('Not found')
-    const c = httpError(409, "Cannot approve PA in status 'approved'", 'fb')
-    expect(c.message).toBe(`Cannot approve PA in status 'approved'. ${CHANGED_BY_OTHERS_TEXT}`)
+    // ISS-0458: a 409 the server explains is a state refusal, shown as it is.
+    const c = httpError(409, 'This PA cannot be approved while it is Approved.', 'fb')
+    expect(c.message).toBe('This PA cannot be approved while it is Approved.')
     expect(errorText(c, 'fb')).toBe(c.message)
-    expect(errorText({ status: 409, message: 'Already submitted.' }, 'fb')).toBe(`Already submitted. ${CHANGED_BY_OTHERS_TEXT}`)
+    expect(errorText({ status: 409, message: 'Already submitted.' }, 'fb')).toBe('Already submitted.')
+    expect(httpError(409, 'Vendor code already exists', 'fb').message).toBe('Vendor code already exists')
+    // A 409 with no reason of its own says why.
+    expect(httpError(409, undefined, 'Could not approve').message).toBe(CHANGED_BY_OTHERS_TEXT)
+    expect(httpError(409, '', 'fb').message).toBe(CHANGED_BY_OTHERS_TEXT)
+    expect(httpError(409, 'Conflict', 'fb').message).toBe(CHANGED_BY_OTHERS_TEXT)
+    expect(errorText({ status: 409, message: 'Request failed with status code 409' }, 'fb')).toBe(CHANGED_BY_OTHERS_TEXT)
+    expect(errorText({ status: 409 }, 'Save failed')).toBe(CHANGED_BY_OTHERS_TEXT)
     // A server sentence that already says to refresh is not told twice.
     const moved = 'This AGR has already moved past the step you acted on, refresh the page to see where it is now.'
     expect(httpError(409, moved, 'fb').message).toBe(moved)

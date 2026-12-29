@@ -252,6 +252,9 @@ function CreatePlanModal({ onClose }: { onClose: () => void }) {
     setError(null)
     try {
       const plan = await createMut.mutateAsync({ cost_center_id: ccId, fiscal_year: year, notes: notes || undefined })
+      // Close the window first: the list page stays open in its own tab, so a
+      // window left open would sit on top of the new plan (ISS-0446).
+      onClose()
       navigate(`/budget/plans/${plan.id}`)
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Create failed')

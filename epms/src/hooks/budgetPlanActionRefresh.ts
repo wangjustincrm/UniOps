@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query'
+import { isRefusal } from '@uniops/shell'
 
 /**
  * What a plan action (submit / approve / return / reject) makes stale.
@@ -13,4 +14,15 @@ export function refreshAfterPlanAction(qc: QueryClient, planId: string): void {
   qc.invalidateQueries({ queryKey: ['budget', 'plans'] })
   qc.invalidateQueries({ queryKey: ['budget', 'plan', planId] })
   qc.invalidateQueries({ queryKey: ['tasks'] })
+}
+
+/**
+ * A refused plan action (404 / 409 / 422: the plan moved on in another tab)
+ * re-reads the same things, so the page shows where the plan is now next to
+ * the reason (ISS-0460). Other approval pages get this from the Shell's tab
+ * refresh; the plan page is an editor grid and is left out of that list. A
+ * server or network failure re-reads nothing.
+ */
+export function refreshAfterPlanRefusal(qc: QueryClient, planId: string, e: unknown): void {
+  if (isRefusal(e)) refreshAfterPlanAction(qc, planId)
 }

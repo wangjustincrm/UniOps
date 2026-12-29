@@ -94,19 +94,25 @@ function isNoAnswer(e: unknown): boolean {
     && /failed to fetch|networkerror|load failed|network request failed/i.test(anyE.message)
 }
 
-/** A 409 sentence with the "changed by someone else" line once, and not at
- *  all when the server's own sentence already says to refresh (the approval
- *  engine's "moved past the step ... refresh the page"): refresh is said once. */
-function withConflictLine(text: string): string {
-  if (text.includes(CHANGED_BY_OTHERS_TEXT) || /\brefresh\b/i.test(text)) return text
+/** A 409 that gives no reason: empty, the caller's own fallback, or only a
+ *  bare word such as "Conflict" or "Request failed with status code 409". */
+const BARE_CONFLICT = /^(?:conflict|error|failed|409|(?:http |status )?409(?: conflict)?|request failed(?: with status(?: code)? 409)?)[.!]?$/i
+
+/** A 409 with no reason of its own reads CHANGED_BY_OTHERS_TEXT. A 409 the
+ *  server explains ("Already submitted", "This budget plan cannot be approved
+ *  while it is Approved") is shown as the server wrote it: most 409s are a
+ *  state refusal, and "changed by someone else" was wrong under them
+ *  (ISS-0458, Cassie 29/12/2026). */
+function withConflictLine(text: string, fallback: string): string {
   const t = text.trim()
-  return t ? `${/[.!?]$/.test(t) ? t : `${t}.`} ${CHANGED_BY_OTHERS_TEXT}` : CHANGED_BY_OTHERS_TEXT
+  if (!t || t === fallback.trim() || BARE_CONFLICT.test(t)) return CHANGED_BY_OTHERS_TEXT
+  return text
 }
 
 /**
  * The Error a module API client throws for a failed response (ISS-0452 C):
- *   - 4xx: the server's own sentence (`detailText`), a 409 with the
- *     "changed by someone else" line added;
+ *   - 4xx: the server's own sentence (`detailText`); a 409 with no reason
+ *     reads the "changed by someone else" line instead (ISS-0458);
  *   - a 503 with a plain service sentence: that sentence + ASK_ADMIN_TEXT;
  *   - other 5xx, or status 0 (no answer): SERVER_TROUBLE_TEXT — the server's text,
  *     which can carry addresses and commands, stays in `detail` for logs.
@@ -119,7 +125,7 @@ export function httpError(status: number, detail: unknown, fallback: string): Er
   else if (status === 0 || status >= 500) message = SERVER_TROUBLE_TEXT
   else {
     message = detailText(detail, fallback)
-    if (status === 409) message = withConflictLine(message)
+    if (status === 409) message = withConflictLine(message, fallback)
   }
   return Object.assign(new Error(message), { status, detail })
 }
@@ -152,5 +158,5 @@ export function errorText(e: unknown, fallback: string, accept?: (e: unknown) =>
     if (fromDetail) text = fromDetail
     else if (typeof anyE.message === 'string' && anyE.message) text = anyE.message
   } else if (typeof e === 'string' && e) text = e
-  return status === 409 ? withConflictLine(text) : text
+  return status === 409 ? withConflictLine(text, fallback) : text
 }
