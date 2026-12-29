@@ -70,18 +70,21 @@ async def _may_read(uow: Any, ref: Reference) -> bool:
 
 async def pointing_at(uow: Any, rt: RecordType, key: Any, extra: Sequence[Reference] = ()) -> list[str]:
     """What points at this record, in words, one per table that names records. Every row counts, whatever the person
-    may see (a task they cannot read still points at it): `integrity` decides. The words say a number only of rows
-    the person may read ("2 tasks"); of others only that there are some ("at least one task": not "a task", which
-    would say one), never how many or what."""
+    may see (a task they cannot read still points at it): `integrity` decides. The words say a number only when the
+    person may read every one of those rows, by the read key and by their data rules ("2 tasks"); else only that
+    there are some ("at least one task": not "a task", which would say one), never how many or what."""
     out = []
     for ref in (*_references, *extra):
         m = ref.model
+        count = select(func.count()).select_from(m).where(
+            getattr(m, ref.type_column) == rt.key, getattr(m, ref.key_column) == str(key))
         with integrity(uow.session, "a row the person cannot see still points at the record"):
-            n = await uow.session.scalar(select(func.count()).select_from(m).where(
-                getattr(m, ref.type_column) == rt.key, getattr(m, ref.key_column) == str(key)))
+            n = await uow.session.scalar(count)
         if not n:
             continue
-        if await _may_read(uow, ref):
+        # a number only when the person may read every one of them: the read key, and their data rules (the count
+        # again with the filter on); else that there are some, never how many
+        if await _may_read(uow, ref) and await uow.session.scalar(count) == n:
             out.append(f"{n} {ref.one if n == 1 else ref.many}")
         else:
             out.append(f"at least one {ref.one}")

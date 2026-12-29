@@ -237,3 +237,12 @@ async def test_a_role_s_task_is_opened_only_when_a_holder_may_read_the_record(ap
     assert h.channel == TASK and h.status == "NO_RECIPIENT" and "nobody holding the role may read" in h.detail
     await tn.close(app, "Ottawa")
     assert [t.assignee_role_id for t in await tasks(app)] == [app.roles["writer"]]                 # admit
+
+
+
+async def test_a_role_with_no_active_holder_opens_no_task_and_says_so(app, http):
+    await tn.rule(http, app, steps=task(app, roles=["unrelated"]))  # a role nobody holds
+    await tn.close(app)
+    assert await tasks(app) == []
+    (h,) = await tn.history(app)
+    assert h.status == "NO_RECIPIENT" and h.detail == "No task was opened: the role has no active holders"
