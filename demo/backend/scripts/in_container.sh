@@ -4,11 +4,13 @@
 #   anything else: pytest with those arguments
 set -euo pipefail
 VENV=/work/.venv-docker
-WANT="$(cat /base/requirements.txt /base/requirements-dev.txt /work/requirements.txt | sha256sum | cut -d' ' -f1)"
+WANT="$(cat /base/requirements.txt /base/requirements-provider.txt /base/requirements-dev.txt /work/requirements.txt | sha256sum | cut -d' ' -f1)"
 if [ ! -x "$VENV/bin/python" ] || [ "$(cat "$VENV/.pins.sha256" 2>/dev/null)" != "$WANT" ]; then
   echo "[in_container] building $VENV"
   rm -rf "$VENV"; python -m venv "$VENV"
   (cd /base && "$VENV/bin/pip" install -q --no-cache-dir --disable-pip-version-check -r requirements-dev.txt)
+  # the demo hosts the identity provider: the base's `provider` extra (also in requirements-dev.txt, named here)
+  "$VENV/bin/pip" install -q --no-cache-dir --disable-pip-version-check -r /base/requirements-provider.txt
   "$VENV/bin/pip" install -q --no-cache-dir --disable-pip-version-check -r /work/requirements.txt
   echo "$WANT" > "$VENV/.pins.sha256"
 fi

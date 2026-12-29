@@ -33,8 +33,11 @@ Nothing in Sales was changed. Sizes are rough; anything marked UNVERIFIED was no
 
 - **Backend: a monorepo path dependency**, as Sales already does with `packages/authz`. Production image:
   `COPY base/backend /base/backend` and `pip install /base/backend`. Dev: mount it and install editable (a plain
-  install makes the mount do nothing). The provider's libraries (authlib, joserfc, bcrypt) become an optional extra,
-  since Sales is a client, not a host. Pin compatibility with Sales' `python-jose` is UNVERIFIED: build the image first.
+  install makes the mount do nothing). The provider's libraries (authlib, joserfc, bcrypt) are the `provider` extra
+  (`uniops-base[provider]`), since Sales is a client, not a host. Checked 2026-12-29 in a throwaway python:3.12-slim:
+  Sales' requirements, `packages/authz` and the base resolve in one `pip install` (`pip check` clean, python-jose
+  3.3.0 beside joserfc/authlib), and `app.main` imports beside `uniops_base` (286 routes, no DB). Pins are exact and
+  equal to Sales': they move together.
 - **Web: `"@uniops/base-ui": "file:../base/web"`**, as with `@uniops/shell`. Sales' Dockerfile already uses
   `npm ci --install-links`; add a `COPY base/web`, `optimizeDeps.exclude`, and the base-ui stylesheet import. Copy the
   demo's freshness guard (`demo/web/scripts/base-ui-fresh.mjs`): `--install-links` makes a copy that never refreshes,

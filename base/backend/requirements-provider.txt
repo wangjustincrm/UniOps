@@ -1,0 +1,6 @@
+# The `provider` extra (uniops-base[provider]): a module that HOSTS the identity provider (docs/design/identity-provider.md).
+# Authlib's provider parts, exact (its hooks change between minor versions; the S256Only override is pinned by tests),
+# joserfc under it, bcrypt for passwords (Q9). A module that only signs in through it does not install these.
+authlib==1.9.12
+joserfc==1.8.0
+bcrypt==5.1.0
