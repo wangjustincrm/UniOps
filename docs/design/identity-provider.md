@@ -522,7 +522,9 @@ start, with a message that names the variable. The values in effect are in the s
     - A sign-in code, only in the browser of that sign-in: the one holding its step cookie (`__Host-idp-step`).
       That person's codes since the step began, none once it is used. The code page's popup is that browser.
     - The password links (sent or asked for) and the address-change notices, only to someone signed in to the demo
-      who holds `identity.users.manage`, so an administrator can hand a link over. Never a code.
+      who holds `identity.users.manage`, so an administrator can hand a link over. Never a code. A link's body shows
+      only when the viewer may act on its person (R13, as the admin routes: no key the viewer lacks, from any zone);
+      a stronger administrator's link, or one to an address nobody has, shows its subject only.
     - Anyone else (a stranger, an ordinary user) sees "No messages for this browser.", and not whether any exist.
   - It shows only the bodies of those kinds; any other kind of mail shows who it was for and its subject.
   - The base's banner on the code page says the codes of this sign-in show on the outbox page in this browser only
