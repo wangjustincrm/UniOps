@@ -148,7 +148,7 @@ describe('Sales Home', () => {
     renderHome()
     const sellIn = await screen.findByRole('region', { name: 'Sell-in' })
     expect(within(sellIn).getByText(SELL)).toBeInTheDocument()
-    expect(screen.getAllByText(SELL)).toHaveLength(2)  // above the cards, and under the Sell-in title
+    expect(screen.getAllByText(SELL)).toHaveLength(1)  // once: under the Sell-in title
     expect(within(screen.getByRole('region', { name: 'Online store' })).getByText(
       'Counted: Shopify orders only (Shop) · EA ordered, net of returns · by the order date, else the day received · 2026-01-01 – 2026-12-15 · Draft and Cancelled left out.',
     )).toBeInTheDocument()

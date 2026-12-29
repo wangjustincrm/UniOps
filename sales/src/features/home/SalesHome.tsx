@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Callout, Hint, PageHeader, QueryState, Stack, useLookup, useRefresh } from '@/platform-ui'
 import { NeedsAttention } from '@/features/health/NeedsAttention'
-import { SELL_IN_KPIS, basisText } from './homeConfig'
+import { SELL_IN_KPIS } from './homeConfig'
 import { KpiCards } from './KpiCards'
 import { OnlineSection } from './OnlineSection'
 import { fetchOverview, type Days, type OverviewPeriod } from './overviewApi'
@@ -27,7 +27,6 @@ export function SalesHome() {
         {(o) => (
           <Stack gap={6}>
             <Stack gap={2}>
-              <Hint as="p">{basisText(o.basis.sell_in)}</Hint>
               <Hint>
                 Against {o.previous ? `${o.previous.from} – ${o.previous.to} and ` : ''}last year {o.last_year.from} – {o.last_year.to}.
                 Value is before shipping and taxes: online orders net of refunds, retail orders at the PO price.
