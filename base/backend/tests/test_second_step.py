@@ -123,6 +123,9 @@ async def test_a_code_is_used_once(stack, outbox):
 
 
 async def test_five_tries_per_code_then_a_new_code_is_needed(stack, outbox):
+    # the code's own limit (CODE_TRIES 5), seen with the lockout raised: at the defaults the fifth wrong code is also
+    # the fifth failure from this address, and the pair lock (LOCK_PAIR_FAILURES 5) refuses it first
+    stack.provider.settings = dataclasses.replace(stack.provider.settings, limits=ProviderLimits(pair_limit=10))
     async with stack.browser() as http:
         r, _ = await to_code_page(http)
         code = last_code(outbox)

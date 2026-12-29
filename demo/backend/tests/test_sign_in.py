@@ -304,8 +304,8 @@ async def test_the_security_log_has_the_start_and_a_refusal_and_no_secret_value(
         rows = list((await s.execute(sa.select(DemoSecurityLog).order_by(DemoSecurityLog.id))).scalars())
     start, refused = [r for r in rows if r.action == "server_started"], [r for r in rows if r.level == "WARNING"]
     assert len(start) == 1 and start[0].detail["switches"] == {
-        "DEMO_SIGN_IN": "oidc", "DEMO_FAKE_CLIENT_IP": False, "DEMO_DEV_OUTBOX": False, "DEMO_IDP_LOCK_FAILURES": 10,
-        "DEMO_IDP_LOCK_PAIR_FAILURES": 10,
+        "DEMO_SIGN_IN": "oidc", "DEMO_FAKE_CLIENT_IP": False, "DEMO_DEV_OUTBOX": False, "DEMO_IDP_LOCK_FAILURES": 30,
+        "DEMO_IDP_LOCK_PAIR_FAILURES": 5,
         "DEMO_IDP_LOCK_ADDRESS_ACCOUNTS": 10, "DEMO_IDP_LOCK_ADDRESS_FAILURES": 300, "DEMO_IDP_LOCK_WINDOW_SECONDS": 900, "DEMO_IDP_LOCK_SECONDS": 900,
         "DEMO_IDP_SESSION_IDLE_SECONDS": 7200, "DEMO_IDP_SESSION_ABSOLUTE_SECONDS": 43200, "DEMO_IDP_CODE_LENGTH": 6,
         "DEMO_IDP_CODE_SECONDS": 600, "DEMO_IDP_CODE_TRIES": 5, "DEMO_IDP_CODE_RESEND_SECONDS": 60,
@@ -315,7 +315,7 @@ async def test_the_security_log_has_the_start_and_a_refusal_and_no_secret_value(
         "DEMO_IDP_PASSWORD_LINK_SECONDS": 1800, "DEMO_IDP_FORGOT_LINKS_PER_HOUR": 3,
         "DEMO_IDP_KEY_ROTATE_DAYS": 90, "DEMO_IDP_KEY_PUBLISH_AHEAD_SECONDS": 86400, "DEMO_IDP_KEY_KEEP_SECONDS": 172800,
         "DEMO_IDP_KEY_CACHE_SECONDS": 60}  # the provider's limits in effect
-    assert "DEMO_IDP_LOCK_FAILURES=10" in start[0].text
+    assert "DEMO_IDP_LOCK_FAILURES=30" in start[0].text
     assert "DEMO_OIDC_CLIENT_SECRET" in start[0].detail["secrets_set"]
     assert CLIENT_SECRET not in start[0].text + str(start[0].detail)  # never the value
     assert [(r.user_name, r.permission) for r in refused if r.action == "permission_denied"] == [
@@ -355,18 +355,18 @@ CONFORMANCE = {"client_id": "conformance", "name": "Conformance", "secret": "a-c
 
 
 async def test_probe_9_ray_is_locked_out_and_ava_unlocks_him(stack):
-    """Provider slice 2 through the real sign-in: 10 wrong passwords lock; Unlock (with a reason) lets him in at once;
+    """Provider slice 2 through the real sign-in: 5 wrong passwords from one address lock him there; Unlock (with a reason) lets him in at once;
     the administrator holds the key, the person does not."""
     async with stack.browser() as ray:
-        for n in range(10):
+        for n in range(5):
             r = await ray.get("/auth/login", params={"return_to": "/contacts"})
             r = await ray.get(r.headers["location"])
             page = (await ray.get(r.headers["location"])).text
             form = {k: html.unescape(v) for k, v in re.findall(r"name='(csrf|authorize)' value='([^']*)'", page)}
             r = await ray.post("/idp/login", data={**form, "login": "ray", "password": "wrong"},
                                headers={"Origin": BASE})
-            assert r.status_code == (429 if n == 9 else 401)
-            assert ("Too many attempts" in r.text) == (n == 9)
+            assert r.status_code == (429 if n == 4 else 401)
+            assert ("Too many attempts" in r.text) == (n == 4)
     rid = await uid(stack, "ray")
     async with stack.browser() as ava:
         await sign_in(stack, ava, "ava")

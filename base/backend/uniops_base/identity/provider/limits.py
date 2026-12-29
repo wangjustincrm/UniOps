@@ -7,8 +7,9 @@ records.
 
 | name (after the prefix)      | default | bounds         | what                                                  |
 |------------------------------|---------|----------------|-------------------------------------------------------|
-| LOCK_FAILURES                | 10      | 3 – 100        | failures within the window that lock an account       |
-| LOCK_PAIR_FAILURES           | 10      | 3 – 100        | the same, for one account from one address: locks it  |
+| LOCK_FAILURES                | 30      | 3 – 100        | failures within the window that lock an account, from |
+|                              |         |                | any addresses (password guessing stays limited)       |
+| LOCK_PAIR_FAILURES           | 5       | 3 – 100        | the same, for one account from one address: locks it  |
 |                              |         |                | there only (#5, the strict one; at or above           |
 |                              |         |                | LOCK_FAILURES it adds nothing: the account locks too) |
 | LOCK_ADDRESS_FAILURES        | 300     | 3 – 10000      | from one address, any accounts: a flood guard, high   |
@@ -93,8 +94,8 @@ def locked_what(locked: set[str]) -> str:
 
 @dataclass(frozen=True)
 class ProviderLimits:
-    account_limit: int = 10
-    pair_limit: int = 10
+    account_limit: int = 30  # user 2026-12-29: a stranger cannot keep one person out with 10 tries
+    pair_limit: int = 5
     address_accounts: int = 10
     address_limit: int = 300
     window: timedelta = timedelta(minutes=15)

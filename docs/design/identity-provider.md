@@ -150,7 +150,9 @@ Today there is none. P1.1b Q1 ("Unlock") was deferred to P1.3, and P1.3 §8 gave
 the provider, it comes back here:
 
 - **10 failures in 15 minutes** (wrong password or wrong code) lock the account for **15 minutes**, and it then
-  unlocks by itself (Q4). The screen says "Too many attempts. Try again later or ask an administrator", the same words
+  unlocks by itself (Q4). *Changed 2026-12-29 (the user): 5 failures from one address lock the account from that
+  address only, and 30 from any addresses lock it everywhere (§16.2), so a stranger cannot keep a person out with ten
+  tries while guessing stays limited.* The screen says "Too many attempts. Try again later or ask an administrator", the same words
   for every account.
 - **Per address:** a separate limit on failures, so one machine cannot lock many people in a row.
 - **Unlock now**, as P1.1b drafted it:
@@ -412,8 +414,8 @@ start, with a message that names the variable. The values in effect are in the s
 
 | Variable (demo) | Default | Bounds | What |
 |---|---|---|---|
-| `DEMO_IDP_LOCK_FAILURES` | 10 | 3–100 | failures within the window that lock an account (§5.3) |
-| `DEMO_IDP_LOCK_PAIR_FAILURES` | 10 | 3–100 | the same, for one account from one address: locks that pair only (#5); at or above the one above it adds nothing |
+| `DEMO_IDP_LOCK_FAILURES` | 30 | 3–100 | failures within the window that lock an account, from any addresses (§5.3; 10 until 2026-12-29) |
+| `DEMO_IDP_LOCK_PAIR_FAILURES` | 5 | 3–100 | the same, for one account from one address: locks that pair only (#5); at or above the one above it adds nothing (10 until 2026-12-29) |
 | `DEMO_IDP_LOCK_ADDRESS_FAILURES` | 300 | 3–10000, ≥ `DEMO_IDP_LOCK_FAILURES` | from one address, any accounts: a flood guard, high so one office behind one NAT is not locked out (#5) |
 | `DEMO_IDP_LOCK_ADDRESS_ACCOUNTS` | 10 | 3–100 | an address whose failures in the window touch more distinct accounts than this is locked: a spray guard (#5, event `idp_address_locked_spray`) |
 | `DEMO_IDP_LOCK_WINDOW_SECONDS` | 900 | 60–86400 | the window the failures are counted in |
@@ -441,7 +443,12 @@ start, with a message that names the variable. The values in effect are in the s
   `LOCK_PAIR_FAILURES` limit; that pair alone is locked, event `idp_account_address_locked`). The address-only key
   `ip:<address>` is a flood guard (`LOCK_ADDRESS_FAILURES`, 300) plus a spray guard: when an address's failures in
   the window touch more than `LOCK_ADDRESS_ACCOUNTS` (10) distinct accounts it is locked (`idp_address_locked_spray`).
-  So 30 failures on one account behind an office NAT lock that account, not the others behind the same address.
+  So failures on one account behind an office NAT lock that account there, not the others behind the same address.
+  **Defaults since 2026-12-29 (the user):** `LOCK_PAIR_FAILURES` 5 (was 10) and `LOCK_FAILURES` 30 (was 10);
+  `LOCK_ADDRESS_FAILURES` 300 and `LOCK_ADDRESS_ACCOUNTS` 10 unchanged. A stranger's tries from their own address lock
+  only that pair, so the person still signs in from theirs; 30 failures from many addresses lock the account
+  everywhere. Wrong codes count too: at the defaults the fifth wrong code from one address meets the pair lock before
+  `CODE_TRIES` (5) asks for a new code. An administrator's Unlock ends either lock.
   When the account key locks in the same failure, its pair is not locked as well. Unlock and a successful sign-in
   clear the person's pair keys too.
 - **Open, for the admin-lock slice:** a lock set by the limit stops new sign-ins only. Provider sessions the
