@@ -7,7 +7,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, model_validator
 
 from app.domain.items import parse_units
 from app.schemas.common import barcode, not_excel_number
@@ -25,6 +25,8 @@ BuyerPart = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1
 
 # app/domain/config.ITEM_KINDS (a test pins the two together).
 ItemKind = Literal["PRODUCT", "MARKETING", "OTHER"]
+# A new item's kind: a blank cell (CSV) or box is PRODUCT.
+NewItemKind = Annotated[ItemKind, BeforeValidator(lambda v: "PRODUCT" if v is None or (isinstance(v, str) and not v.strip()) else v)]
 # Free text; blank is none, so a cleared box or an empty CSV cell clears it.
 Brand = Annotated[Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None,
                   BeforeValidator(lambda v: None if isinstance(v, str) and not v.strip() else v)]
@@ -59,15 +61,23 @@ class ItemCreate(BaseModel):
     gtin: Barcode | None = None
     gross_weight_lb_per_ea: Weight | None = None
     warehouse_held: bool
-    kind: ItemKind = "PRODUCT"
+    kind: NewItemKind = "PRODUCT"
     brand: Brand = None
     units: Units
     active: bool = True
 
 
 class ItemUpdate(BaseModel):
-    """`units` replaces the whole set (a unit left out is deactivated, never deleted)."""
+    """`units` replaces the whole set (a unit left out is deactivated, never deleted). A blank kind (an empty CSV cell)
+    leaves the kind as it is."""
     model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _blank_kind_unchanged(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "kind" in data and (data["kind"] is None or (isinstance(data["kind"], str) and not data["kind"].strip())):
+            data = {k: v for k, v in data.items() if k != "kind"}
+        return data
 
     description: Text | None = None
     sku: Code | None = None
