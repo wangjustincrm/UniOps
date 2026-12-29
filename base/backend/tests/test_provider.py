@@ -721,12 +721,12 @@ def lockout(st: Stack, **kw) -> None:
     st.provider.settings = dataclasses.replace(st.provider.settings, limits=ProviderLimits(**kw))
 
 
-async def test_ten_failures_lock_the_account_for_15_minutes_then_it_unlocks_by_itself(stack, caplog):
+async def test_five_failures_from_one_address_lock_the_person_there_for_15_minutes_then_it_unlocks(stack, caplog):
     caplog.set_level(logging.INFO, logger=SECURITY)
     _, challenge = pkce()
     async with stack.browser() as http:
-        assert await tries(stack, http, "cal", "wrong", 9) == [401] * 9
-        assert await tries(stack, http, "cal", "wrong", 1) == [429]  # the 10th locks
+        assert await tries(stack, http, "cal", "wrong", 4) == [401] * 4
+        assert await tries(stack, http, "cal", "wrong", 1) == [429]  # the 5th from this address locks (LOCK_PAIR 5)
         r = await submit(http, await password_page(http, authorize_params(challenge)), "cal", PASSWORD["cal"])
         assert r.status_code == 429 and endpoints.LOCKED in r.text and IDP_COOKIE not in http.cookies  # deny
         r = await submit(http, await password_page(http, authorize_params(challenge)), "CAL@demo.test",
@@ -738,16 +738,17 @@ async def test_ten_failures_lock_the_account_for_15_minutes_then_it_unlocks_by_i
         assert await tries(stack, http, "cal", PASSWORD["cal"], 1) == [429]
         stack.clock.advance(timedelta(seconds=1))
         assert (await code_for(http, "cal"))[0]  # admit: it unlocked by itself
-    locked = events(caplog, "idp_account_locked")
+    locked = events(caplog, "idp_account_address_locked")
     assert len(locked) == 1 and "'by': 'limit'" in locked[0] and "'user_name': 'Cal" in locked[0]
+    assert not events(caplog, "idp_account_locked")  # the account is not locked everywhere
     reasons = [re.search(r"'reason': '(\w+)'", m).group(1) for m in events(caplog, "idp_sign_in_failed")]
-    assert reasons == ["wrong_password"] * 10 + ["locked"] * 3
+    assert reasons == ["wrong_password"] * 5 + ["locked"] * 3
     assert await count(stack, ProviderLock) == 1
 
 
 async def test_an_unlocked_lock_lets_the_person_in_at_once(stack):
     async with stack.browser() as http:
-        assert await tries(stack, http, "cal", "wrong", 10) == [401] * 9 + [429]
+        assert await tries(stack, http, "cal", "wrong", 5) == [401] * 4 + [429]
         assert await tries(stack, http, "cal", PASSWORD["cal"], 1) == [429]  # deny
         async with stack.app.session_factory() as s:  # as Unlock sets it (tests/test_unlock.py)
             await s.execute(sa.update(ProviderLock).values(unlocked_at=stack.clock.now()))
@@ -756,8 +757,9 @@ async def test_an_unlocked_lock_lets_the_person_in_at_once(stack):
 
 
 async def test_parallel_guesses_get_no_more_password_checks_than_the_limit(stack, monkeypatch):
-    """30 wrong passwords at once and the right one among them (limit 10): every attempt is counted before its
-    password is checked, so at most 10 checks run against cal's hash, and the right password is no way past it."""
+    """30 wrong passwords at once and the right one among them, from one address (limit 5 there): every attempt is
+    counted before its password is checked, so at most 5 checks run against cal's hash, and the right password is no
+    way past it."""
     checked, lock = [0], threading.Lock()
 
     def slow_verify(password, password_hash):  # blocking, as bcrypt is: the requests pile up behind it
@@ -778,14 +780,14 @@ async def test_parallel_guesses_get_no_more_password_checks_than_the_limit(stack
         for b in browsers:
             await b.aclose()
     codes = [r.status_code for r in out]
-    assert checked[0] <= 10, checked[0]  # deny: never more checks than the limit, however many arrive at once
-    assert codes.count(401) <= 10 and set(codes) <= {401, 429, 302}, codes
+    assert checked[0] <= 5, checked[0]  # deny: never more checks than the limit, however many arrive at once
+    assert codes.count(401) <= 5 and set(codes) <= {401, 429, 302}, codes
     assert all(endpoints.LOCKED in r.text for r in out if r.status_code == 429)
     async with stack.browser() as http:  # and once they have failed, cal is locked: the right password is refused
-        if codes.count(401) == 10:
+        if codes.count(401) == 5:
             assert await tries(stack, http, "cal", PASSWORD["cal"], 1) == [429]
     monkeypatch.undo()
-    async with stack.browser() as http:  # admit: someone else is not held up by it (the address is under its 30)
+    async with stack.browser() as http:  # admit: someone else is not held up by it (the address is under its 300)
         assert (await code_for(http, "ava"))[0]
 
 
@@ -812,8 +814,8 @@ async def test_the_right_password_is_refused_when_failures_in_parallel_locked_th
 async def test_a_locked_name_nobody_has_looks_the_same_as_a_locked_account(stack):
     _, challenge = pkce()
     async with stack.browser() as http:
-        await tries(stack, http, "nobody", "x", 10)
-        await tries(stack, http, "cal", "wrong", 10)
+        await tries(stack, http, "nobody", "x", 5)
+        await tries(stack, http, "cal", "wrong", 5)
         bodies = []
         for login in ("NOBODY", "cal"):
             r = await submit(http, await password_page(http, authorize_params(challenge)), login, "x")
@@ -824,16 +826,16 @@ async def test_a_locked_name_nobody_has_looks_the_same_as_a_locked_account(stack
 
 async def test_only_failures_within_15_minutes_count_and_a_sign_in_that_works_starts_again(stack):
     async with stack.browser() as http:
-        assert await tries(stack, http, "cal", "wrong", 9) == [401] * 9
+        assert await tries(stack, http, "cal", "wrong", 4) == [401] * 4
         stack.clock.advance(timedelta(minutes=15, seconds=1))
-        assert await tries(stack, http, "cal", "wrong", 9) == [401] * 9  # the first nine are out of the window
+        assert await tries(stack, http, "cal", "wrong", 4) == [401] * 4  # the first four are out of the window
         assert (await code_for(http, "cal"))[0]
         http.cookies.clear()
-        assert await tries(stack, http, "cal", "wrong", 9) == [401] * 9  # the sign-in started the count again
-        assert await tries(stack, http, "cal", "wrong", 1) == [429]  # deny: the tenth in a row still locks
-    async with stack.app.session_factory() as s:  # a lock takes the account's failures; the address keeps all 28
-        keys = (await s.scalars(sa.select(ProviderFailure.key))).all()  # (19 in its window: under its 30)
-    assert len(keys) == 28 and all(k.startswith("ip:") for k in keys)
+        assert await tries(stack, http, "cal", "wrong", 4) == [401] * 4  # the sign-in started the count again
+        assert await tries(stack, http, "cal", "wrong", 1) == [429]  # deny: the fifth in a row from here still locks
+    async with stack.app.session_factory() as s:  # the pair's lock takes the pair's failures; the address keeps all
+        keys = (await s.scalars(sa.select(ProviderFailure.key))).all()  # 13, and the account its last 5 (under 30)
+    assert sorted(k.split(":")[0] for k in keys) == ["ip"] * 13 + ["user"] * 5 and not any("@" in k for k in keys)
 
 
 async def test_the_right_password_of_a_deactivated_person_is_not_a_failure(stack):
@@ -860,15 +862,15 @@ async def test_one_address_cannot_lock_many_people_in_a_row(stack, caplog):
 
 
 async def test_5_an_office_behind_one_address_mistyping_its_own_accounts_is_not_locked_out(stack, caplog):
-    """#5: thirty failures from one address, on three accounts (each locked in its turn): the address is not locked,
-    so a fourth person there signs in. Under the old address limit (30) they locked the whole office."""
+    """#5: fifteen failures from one address, on three accounts (each locked there in its turn): the address is not
+    locked, so a fourth person there signs in."""
     caplog.set_level(logging.INFO, logger=SECURITY)
     async with stack.browser() as http:
         for login in ("cal", "ava", "x1"):
-            assert await tries(stack, http, login, "wrong", 10) == [401] * 9 + [429]  # each locks its own
+            assert await tries(stack, http, login, "wrong", 5) == [401] * 4 + [429]  # each locks its own, there
         assert (await code_for(http, "nia"))[0]  # admit: the office's next person
     assert not events(caplog, "idp_address_locked") and not events(caplog, "idp_address_locked_spray")
-    assert len(events(caplog, "idp_account_locked")) == 3
+    assert len(events(caplog, "idp_account_address_locked")) == 3
 
 
 async def test_5_one_address_failing_on_more_accounts_than_allowed_is_a_spray_and_is_locked(stack, caplog):
@@ -886,10 +888,9 @@ async def test_5_one_address_failing_on_more_accounts_than_allowed_is_a_spray_an
 
 
 async def test_5_the_strict_lock_is_the_account_from_this_address_only(stack, caplog):
-    """Raised LOCK_FAILURES, the account-from-this-address limit stops a guesser there; the person signs in from
-    elsewhere. An administrator's Unlock ends that lock too."""
+    """By default (user 2026-12-29: LOCK_PAIR_FAILURES 5, LOCK_FAILURES 30) five failures from one address stop a
+    guesser there; the person signs in from elsewhere, so a stranger cannot keep them out. Unlock ends that lock too."""
     caplog.set_level(logging.INFO, logger=SECURITY)
-    lockout(stack, account_limit=50, pair_limit=5)
     async with stack.browser() as http:
         assert await tries(stack, http, "cal", "wrong", 5) == [401] * 4 + [429]  # deny: locked from here
         assert await tries(stack, http, "cal", PASSWORD["cal"], 1) == [429]
@@ -899,6 +900,22 @@ async def test_5_the_strict_lock_is_the_account_from_this_address_only(stack, ca
     async with stack.app.session_factory() as s:
         keys = (await s.scalars(sa.select(ProviderLock.key))).all()
     assert len(keys) == 1 and keys[0].startswith("user:") and keys[0].endswith("@10.10.1.5")
+
+
+async def test_5_thirty_failures_from_many_addresses_lock_the_account_everywhere(stack, caplog):
+    """The account-wide limit (LOCK_FAILURES 30) keeps password guessing limited when the guesses come from many
+    addresses, each staying under its own five."""
+    caplog.set_level(logging.INFO, logger=SECURITY)
+    async with stack.browser() as http:
+        out = []
+        for n in range(10):  # ten addresses, three wrong passwords each: no pair reaches five
+            http.headers["X-Test-Peer"] = f"10.10.2.{n + 1}"
+            out += await tries(stack, http, "cal", "wrong", 3)
+        assert out == [401] * 29 + [429]  # deny: the 30th failure locks the account
+        http.headers["X-Test-Peer"] = "10.10.3.1"
+        assert await tries(stack, http, "cal", PASSWORD["cal"], 1) == [429]  # deny: from a new address too
+        assert (await code_for(http, "ava"))[0]  # admit: someone else, from that address
+    assert len(events(caplog, "idp_account_locked")) == 1 and not events(caplog, "idp_account_address_locked")
 
 
 def test_the_lock_events_read_in_words():
@@ -956,10 +973,10 @@ def test_every_reason_the_provider_writes_has_words():
 
 def test_every_number_is_a_setting_from_the_environment_with_today_s_values_as_defaults():
     d = ProviderLimits()
-    assert d.as_log() == {"LOCK_FAILURES": 10, "LOCK_PAIR_FAILURES": 10, "LOCK_ADDRESS_ACCOUNTS": 10,
+    assert d.as_log() == {"LOCK_FAILURES": 30, "LOCK_PAIR_FAILURES": 5, "LOCK_ADDRESS_ACCOUNTS": 10,
                           "LOCK_ADDRESS_FAILURES": 300, "LOCK_WINDOW_SECONDS": 900,
                           "LOCK_SECONDS": 900, "SESSION_IDLE_SECONDS": 7200, "SESSION_ABSOLUTE_SECONDS": 43200,
-                          "CODE_LENGTH": 6, "CODE_SECONDS": 600, "CODE_TRIES": 5, "CODE_RESEND_SECONDS": 60,
+                          "CODE_LENGTH": 6, "CODE_SECONDS": 600, "CODE_TRIES": 4, "CODE_RESEND_SECONDS": 60,
                           "CODE_RESENDS_PER_HOUR": 5, "LOGOUT_TRIES": 10, "LOGOUT_RETRY_SECONDS": 30,
                           "LOGOUT_TIMEOUT_SECONDS": 5, "PASSWORD_MIN_LENGTH": 8, "PASSWORD_EXPIRY_DAYS": 0,
                           "PASSWORD_CHANGE_SECONDS": 600, "PASSWORD_LINK_SECONDS": 1800,

@@ -43,6 +43,7 @@ from uniops_base.identity.routes import (data_rules_router, identity_router, imp
                                          role_access_router)
 from uniops_base.identity.services import GrantService, RoleService, UserService
 from uniops_base.identity.sign_in_admin import SignInAdminService, sign_in_admin_router
+from uniops_base.identity.move_from_uniops import move_router
 
 
 def prepare_identity(app):
@@ -58,7 +59,7 @@ def prepare_identity(app):
 
 MODULE = ModuleDef(name="identity", services=(UserService, RoleService),
                    app_routers=(identity_router, org_units_router, impersonation_router, data_rules_router,
-                                role_access_router, sign_in_admin_router, role_people_router),
+                                role_access_router, sign_in_admin_router, role_people_router, move_router),
                    permissions=IdentityPermissions(), features=(IMPERSONATION,),
                    actor_resolvers=(impersonation_resolver,),
                    scope_policy=POLICY_INSTANCE, scope_prepare=prepare_identity, tables=IdentityBase.metadata,

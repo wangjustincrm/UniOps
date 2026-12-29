@@ -122,14 +122,15 @@ async def test_a_code_is_used_once(stack, outbox):
         assert r.status_code == 400 and "This sign-in has ended" in r.text  # deny: a second time
 
 
-async def test_five_tries_per_code_then_a_new_code_is_needed(stack, outbox):
+async def test_four_tries_per_code_then_a_new_code_is_needed(stack, outbox):
+    # at the defaults: CODE_TRIES 4 is one under the pair lock (LOCK_PAIR_FAILURES 5), so the new code is reachable
     async with stack.browser() as http:
         r, _ = await to_code_page(http)
         code = last_code(outbox)
         wrong = str((int(code) + 1) % 10 ** 6).zfill(6)
-        for n in range(1, 6):
+        for n in range(1, 5):
             r = await post(http, r, code=wrong)
-            assert r.status_code == 401 and (CODE_SPENT if n == 5 else CODE_WRONG) in r.text, n
+            assert r.status_code == 401 and (CODE_SPENT if n == 4 else CODE_WRONG) in r.text, n
         r = await post(http, r, code=code)
         assert r.status_code == 401 and CODE_SPENT in r.text  # deny: the right code, but its tries are spent
         stack.clock.advance(timedelta(seconds=61))
