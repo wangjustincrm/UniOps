@@ -108,9 +108,15 @@ async def told(service: Any, action: str, whom: User | None = None, **what: Any)
     after_committed(service.s, lambda: send(e))
 
 
+def role_named(role: Any) -> dict[str, Any]:
+    """A role in an event: its key (the details) and its label (the sentence)."""
+    return {"role_key": role.key, "role_label": role.label}
+
+
 def owner_named(kind: str, owner: Any) -> dict[str, Any]:
-    """#14b: whose access a data-access or field-level event is about: a role (its key) or a unit (its code)."""
-    return {"role_key": owner.key} if kind == "role" else {"org_unit": owner.code}
+    """#14b: whose access a data-access or field-level event is about: a role (its key and label) or a unit (its
+    code)."""
+    return role_named(owner) if kind == "role" else {"org_unit": owner.code}
 
 
 class UserRepository(Repository[User]):
@@ -279,7 +285,7 @@ class RoleService(CrudService[Role, RoleRead, RoleCreate, RoleUpdate]):
                                     {"keys": missing}, status_code=403)
         if changes.get("is_default") is not None and changes["is_default"] != entity.is_default:
             # every new person gets a default role: switching it gives (or stops giving) its keys (sent after commit)
-            await told(self, "role_default_changed", role_key=entity.key, is_default=changes["is_default"])
+            await told(self, "role_default_changed", **role_named(entity), is_default=changes["is_default"])
 
     async def deactivate(self, id: int) -> RoleRead:
         await self._authorize(self.write_permission)
@@ -302,7 +308,7 @@ class RoleService(CrudService[Role, RoleRead, RoleCreate, RoleUpdate]):
             await self.s.flush()
         out = await super().deactivate(id)
         await still_managed(self.s, before)
-        await told(self, "role_retired", role_key=role.key)
+        await told(self, "role_retired", **role_named(role))
         return out
 
 
@@ -418,7 +424,7 @@ class GrantService(Service):
         self.s.add_all(RolePermission(role_ref=role_id, permission_key=k) for k in sorted(add - set(live)))
         await still_managed(self.s, before)
         if add - set(live) or removing:
-            await told(self, "role_permissions_changed", role_key=role.key, added=sorted(add - set(live)),
+            await told(self, "role_permissions_changed", **role_named(role), added=sorted(add - set(live)),
                        removed=sorted(removing))
         return await self.role_permissions(role_id)
 
@@ -440,7 +446,7 @@ class GrantService(Service):
                                 f"you do not hold every permission of this role: {', '.join(missing)}",
                                 {"keys": missing}, status_code=403)
         self.audit_reason("change role zone")
-        await told(self, "role_zone_changed", role_key=role.key, zone_from=role.zone, zone_to=data.zone)
+        await told(self, "role_zone_changed", **role_named(role), zone_from=role.zone, zone_to=data.zone)
         role.zone = data.zone
         await self.s.flush()
         await self.s.refresh(role)
@@ -557,7 +563,7 @@ class GrantService(Service):
         self.audit_reason("grant role")
         self.s.add(UserRole(user_ref=user_id, role_ref=role.id))
         await self.s.flush()
-        await told(self, "user_role_granted", user, role_key=role.key)
+        await told(self, "user_role_granted", user, **role_named(role))
         return await self._user_roles(user_id)
 
     @requires(USERS_ROLES)
@@ -574,7 +580,7 @@ class GrantService(Service):
         self.audit_reason("revoke role")
         self._revoke(row)
         await still_managed(self.s, before)
-        await told(self, "user_role_revoked", user, role_key=(await self._get(Role, row.role_ref)).key)
+        await told(self, "user_role_revoked", user, **role_named(await self._get(Role, row.role_ref)))
         return await self._user_roles(user_id)
 
     # ── organization units: members and roles (P1.1b slice 3; the rules: org_units.py) ─────────
@@ -860,7 +866,7 @@ class GrantService(Service):
         self.audit_reason("assign org unit role")
         self.s.add(OrgUnitRole(org_unit_ref=unit_id, role_ref=role.id))
         await self.s.flush()
-        await told(self, "org_unit_role_added", org_unit=unit.code, role_key=role.key)
+        await told(self, "org_unit_role_added", org_unit=unit.code, **role_named(role))
         return await self._unit_roles(unit)
 
     @requires(ORG_UNITS_MANAGE)
@@ -877,7 +883,7 @@ class GrantService(Service):
         self._revoke(row)
         await still_managed(self.s, before)
         await told(self, "org_unit_role_removed", org_unit=unit.code,
-                   role_key=(await self._get(Role, row.role_ref)).key)
+                   **role_named(await self._get(Role, row.role_ref)))
         return await self._unit_roles(unit)
 
     @requires(ROLES_MANAGE)

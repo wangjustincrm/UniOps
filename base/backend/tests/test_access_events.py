@@ -42,6 +42,7 @@ async def test_a_role_granted_and_revoked_says_who_whom_what_and_why(http, app, 
     [granted] = said(events, "user_role_granted")
     assert granted["by"] == AVA and granted["target_name"] == "Nia Nobody" and granted["role_key"] == "clerk"
     assert granted["reason"] == "grant role" and granted["target_user_id"]
+    assert granted["role_label"]  # the sentence names the role by its label; the key stays in the details
     gid = r.json()["live"][0]["id"]
     assert (await http.post(f"{P}/identity/users/{nia}/roles/{gid}/revoke", headers=who("ava"))).status_code == 200
     assert [(e["role_key"], e["reason"]) for e in said(events, "user_role_revoked")] == [("clerk", "revoke role")]

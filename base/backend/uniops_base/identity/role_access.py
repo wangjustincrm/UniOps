@@ -603,14 +603,14 @@ class RoleAccessService(Service):
         self.audit_reason(reason)
         touch(self.uow, role)  # the role's version moves with any part of the change
         await still_managed(self.s, before)  # nobody left who can manage roles or give them: refused (lockout.py)
-        from uniops_base.identity.services import told
+        from uniops_base.identity.services import role_named, told
         if added or removed:  # #14: as GrantService.change_role_permissions says it
-            await told(self, "role_permissions_changed", role_key=role.key, added=added, removed=removed)
+            await told(self, "role_permissions_changed", **role_named(role), added=added, removed=removed)
         await self._tell("role", role, data.scopes, fields)
         if changes_zone:
-            await told(self, "role_zone_changed", role_key=role.key, zone_from=zone_from, zone_to=role.zone)
+            await told(self, "role_zone_changed", **role_named(role), zone_from=zone_from, zone_to=role.zone)
         if changes_default:
-            await told(self, "role_default_changed", role_key=role.key, is_default=role.is_default)
+            await told(self, "role_default_changed", **role_named(role), is_default=role.is_default)
         return await self.role_access(role.id)
 
     @requires(ORG_UNITS_READ)

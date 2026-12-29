@@ -116,7 +116,8 @@ failure only the error's type, exit code 1).
 `security.emit` writes each one as a line on the `uniops_base.identity.security` logger and, where the app installs a
 security log, as a row there. A change of who may do what writes its audit rows **and** an event. That event names
 who did it (`user_id`, `user_name`, and `login_as_by` during a Login-as), whom (`target_user_id`, `target_name`),
-what, and why (`reason`: the change's audit reason).
+what, and why (`reason`: the change's audit reason). A role is named by `role_key` and `role_label` (shown as
+`role_key` below); the Security tab's sentence uses the label.
 
 | Event | What | Where |
 |---|---|---|
