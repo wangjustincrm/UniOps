@@ -84,6 +84,10 @@ def describe(e: SecurityEvent) -> str:
         d = e.detail
         text = (f"break-glass: {d.get('login')} given the {d.get('role')} role back "
                 f"({'; '.join(d.get('changed') or [])}): {d.get('reason') or 'no reason given'}")
+    elif e.action == "identity_moved":  # identity/move_from_uniops.py: what an apply changed, and why
+        d = e.detail
+        text = (f"identity moved from identity-api ({d.get('command')}): {d.get('create', 0)} added, "
+                f"{d.get('update', 0)} changed, {d.get('skip', 0)} skipped — {d.get('reason') or 'no reason given'}")
     elif e.action == "transition_refused":
         d = e.detail
         text = (f"refused: {who} tried \"{d.get('label')}\" on {d.get('record_type')} {d.get('id')}, "

@@ -105,7 +105,7 @@ SECURITY_ACTIONS: dict[str, str] = {
     "permission_denied": "Refused", "transition_refused": "Step refused", "record_file_refused": "File refused",
     "record_print_refused": "Print refused", "data_filter_disabled": "Data filter turned off",
     "server_started": "Server started", "starting_set_applied": "Starting set applied",
-    "break_glass_admin": "Break-glass admin",
+    "break_glass_admin": "Break-glass admin", "identity_moved": "Identity moved from identity-api",
     "login_succeeded": "Signed in", "login_failed": "Sign-in failed", "logout": "Signed out",
     "sessions_revoked": "Sessions ended", "impersonation_started": "Login-as started",
     "impersonation_ended": "Login-as ended", "sign_in_account_linked": "Account linked",
