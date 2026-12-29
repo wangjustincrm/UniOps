@@ -65,6 +65,7 @@ def test_an_access_event_says_who_did_what_to_whom():
                 level_to="masked") == "Ava changed the unit LAB's access to the field contact.email from default to masked"
     assert line("user_sign_in_code_changed", target_name="Nia", ask=False, reason="new phone") == \
         "Ava turned the sign-in code off for Nia (reason: new phone)"
+    assert line("user_sign_in_code_changed", target_name="Ava", ask=True) == "Ava turned the sign-in code on for themselves"
     assert line("sign_in_code_mode_changed", mode_from="everyone", mode_to="per_user") == \
         "Ava changed who is asked for a sign-in code from everyone to the people chosen"
     assert line("user_role_revoked", target_name="Nia", role_key="clerk", login_as_by="Ada") == \

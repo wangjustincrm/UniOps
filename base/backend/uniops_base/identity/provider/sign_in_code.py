@@ -12,6 +12,9 @@ flag (base05_sign_in_code).
   anyone, yourself too (it only asks more). Turning it OFF is refused on yourself (`sign_in_code.self`: another
   administrator does it) and on a person who holds a key you lack (`sign_in_code.escalation`), as Unlock is. A
   change that changes nothing writes nothing.
+- **Your own** (`GET/PUT /identity/me/sign-in-code`, no key: anyone signed in): you may turn it ON for yourself,
+  never off; refused without an e-mail address (`sign_in_code.no_email`) and, as every identity write, during
+  Login-as. Audited, the same event, with you as the one who did it.
 - A person who is asked and has no e-mail address is refused at sign-in with the code step's own words (`no_email`).
 - Changing either ends nothing: no session, no Login-as, no rights stamp (the flag is not a right). After turning it
   ON, the screen offers "End their sessions" (a session open before goes on without a code).
@@ -22,9 +25,10 @@ from typing import Any, Literal
 
 from fastapi import Depends
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from uniops_base.authorization import requires
+from uniops_base.errors import BusinessError
 from uniops_base.identity.models import SIGN_IN_CODE_MODES, SignInCodeSetting, User
 from uniops_base.identity.permissions import USERS_MANAGE, USERS_READ
 from uniops_base.identity.schemas import Reason
@@ -140,6 +144,37 @@ class SignInCodeService(SignInAdminService):
         return await self._person(user)
 
 
+    # ── your own ──────────────────────────────────────────────────────────────────────────────────────────────────
+    async def _me(self, *, lock: bool = False) -> User:
+        uid = self.uow.actor.user_id
+        if uid is None:
+            raise BusinessError("sign_in_code.nobody", "sign in first", status_code=401)
+        user = await self.s.scalar(select(User).where(User.user_id == uid).with_for_update() if lock
+                                   else select(User).where(User.user_id == uid))
+        if user is None:
+            raise BusinessError("sign_in_code.nobody", "sign in first", status_code=401)
+        return user
+
+    async def mine(self) -> PersonSignInCode:
+        """No key: anyone may see whether they are asked."""
+        return await self._person(await self._me())
+
+    async def ask_me(self) -> PersonSignInCode:
+        """ON only, for yourself: it only asks more. Without an address you could no longer sign in: refused."""
+        from uniops_base.identity.services import told
+        user = await self._me(lock=True)
+        if not (user.email or "").strip():
+            raise BusinessError("sign_in_code.no_email", "you have no e-mail address for the code: ask an "
+                                "administrator to add one first", status_code=409)
+        if user.ask_sign_in_code:
+            return await self._person(user)
+        self.audit_reason("asked for it themselves")
+        user.ask_sign_in_code = True
+        await self.s.flush()
+        await told(self, "user_sign_in_code_changed", user, ask=True)
+        return await self._person(user)
+
+
 def sign_in_code_router(app: Any) -> Router:
     r = Router(prefix="/identity", tags=["identity"])
     get_uow = app.get_uow
@@ -151,6 +186,14 @@ def sign_in_code_router(app: Any) -> Router:
     @r.put("/sign-in-code", response_model=SignInCodeMode)
     async def set_mode(data: SetSignInCodeMode, u: Any = Depends(get_uow)):  # noqa: B008
         return await SignInCodeService(u, app).set_mode(data)
+
+    @r.get("/me/sign-in-code", response_model=PersonSignInCode)
+    async def mine(u: Any = Depends(get_uow)):  # noqa: B008
+        return await SignInCodeService(u, app).mine()
+
+    @r.put("/me/sign-in-code", response_model=PersonSignInCode)
+    async def ask_me(u: Any = Depends(get_uow)):  # noqa: B008
+        return await SignInCodeService(u, app).ask_me()
 
     @r.get("/users/{id}/sign-in-code", response_model=PersonSignInCode)
     async def person(id: int, u: Any = Depends(get_uow)):  # noqa: B008

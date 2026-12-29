@@ -156,3 +156,47 @@ async def test_a_person_asked_with_no_address_is_refused_in_the_step_s_own_words
     async with stack.browser() as http:
         r, _ = await to_code_page(http, "ava")
         assert r.status_code == 403 and NO_EMAIL in r.text and IDP_COOKIE not in http.cookies  # deny
+
+
+# ── your own (item 7) ─────────────────────────────────────────────────────────────────────────────────────────────
+async def test_you_may_turn_it_on_for_yourself_never_off_and_not_without_an_address(http, app, sink):  # noqa: F811
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:
+        await uow.session.execute(sa.update(User).where(User.login == "rex").values(email="rex@example.com"))
+        await uow.commit()
+    r = await http.get(f"{P}/identity/me/sign-in-code", headers=who("rex"))  # no key needed
+    assert r.status_code == 200 and r.json()["ask"] is False and r.json()["has_email"] is True, r.text
+    r = await http.put(f"{P}/identity/me/sign-in-code", headers=who("uri"))
+    assert r.status_code == 409 and r.json()["error"]["code"] == "sign_in_code.no_email", r.text  # deny: no address
+    r = await http.put(f"{P}/identity/me/sign-in-code", headers=who("rex"))
+    assert r.status_code == 200 and r.json()["ask"] is True, r.text  # admit: a reader, for themselves
+    assert [(e["by"], e["target_name"], e["ask"], e["reason"]) for e in said(sink, "user_sign_in_code_changed")] == [
+        ("Rex Reader", "Rex Reader", True, "asked for it themselves")]
+    r = await flag(http, app, "rex", False, by="rex")
+    assert r.status_code == 403  # deny: off is never yours (no users.manage here; sign_in_code.self with it)
+
+
+async def test_during_login_as_neither_the_mode_nor_a_flag_nor_your_own_changes(identity_tables, clean,  # noqa: F811
+                                                                                 monkeypatch):
+    from uniops_base import identity
+    from uniops_base.identity.provider import with_provider
+    from tests import test_impersonation as imp
+    monkeypatch.setattr(identity, "MODULE", with_provider(identity.MODULE))
+    a = imp.build()
+    await imp.seed(a)
+    try:
+        async with await imp.client(a) as c:
+            r = await imp.start(c, a, "ivy", "ava")
+            assert r.status_code == 200, r.text
+            sid, ava = r.json()["session_id"], await imp.uid(a, "ava")
+            acting = imp.who("ivy", sid)
+            for path, body in ((f"{P}/identity/sign-in-code", {"mode": "off", **WHY}),
+                               (f"{P}/identity/users/{ava}/sign-in-code", {"ask": True, **WHY}),
+                               (f"{P}/identity/me/sign-in-code", None)):
+                r = await c.put(path, json=body, headers=acting)
+                assert r.status_code == 403 and imp.code(r) == "impersonation.identity_write", (path, r.text)  # deny
+            r = await c.put(f"{P}/identity/sign-in-code", json={"mode": "off", **WHY}, headers=imp.who("ivy"))
+            assert r.status_code == 200, r.text  # admit: the same person, back on their own account
+        async with a.session_factory() as s:
+            assert await s.scalar(sa.select(User.ask_sign_in_code).where(User.login == "ava")) is False
+    finally:
+        await a.engine.dispose()
