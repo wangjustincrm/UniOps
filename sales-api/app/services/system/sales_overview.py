@@ -38,7 +38,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 
-from sqlalchemy import Integer, Numeric, cast, func, literal, select
+from sqlalchemy import Integer, Numeric, and_, cast, func, literal, or_, select
 from sqlalchemy.orm import aliased
 
 from app.models.config import Item, ItemUnit, Partner
@@ -75,6 +75,13 @@ _CHANNELS_LISTED = 8
 def sale_day() -> Any:
     """The day an order counts on: its order date, else its Received day (Toronto) (DAY_SOURCES)."""
     return func.coalesce(*(_DAYS[k]() for k in DAY_SOURCES))
+
+
+def sale_day_between(lo: date, hi: date) -> Any:
+    """`sale_day()` between lo and hi, written so the planner can estimate it: the first DAY_SOURCES day the order has,
+    in range (the same orders as `sale_day().between(lo, hi)`)."""
+    days = [_DAYS[k]() for k in DAY_SOURCES]
+    return or_(*(and_(*(d.is_(None) for d in days[:i]), days[i].between(lo, hi)) for i in range(len(days))))
 
 
 def basis(cur: Span, sources: tuple[str, ...] | None, channels: list[str]) -> dict[str, Any]:
