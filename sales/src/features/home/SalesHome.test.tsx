@@ -119,7 +119,7 @@ describe('Sales Home', () => {
     renderHome()
     const kpis = await screen.findByRole('region', { name: 'All channels KPIs' })
     const value = within(kpis).getByRole('button', { name: /Sales value/ })
-    expect(value).toHaveTextContent('1,200.00')
+    expect(value).toHaveTextContent('$1,200')
     expect(value).toHaveTextContent('up 20.0% compared with last year')
     expect(within(kpis).getByRole('button', { name: /Retail share/ })).toHaveTextContent('75.0%')
     expect(within(kpis).queryByRole('button', { name: /^Orders/ })).toBeNull()  // the strip has no order count
@@ -156,7 +156,7 @@ describe('Sales Home', () => {
     expect(within(products).getByRole('columnheader', { name: /Brand/ })).toBeInTheDocument()
     expect(within(products).getAllByText('NIURISS').length).toBeGreaterThan(0)
     const kpis = screen.getByRole('region', { name: 'Retail KPIs' })
-    expect(within(kpis).getByRole('button', { name: /Shipped value/ })).toHaveTextContent('800.00')
+    expect(within(kpis).getByRole('button', { name: /Shipped value/ })).toHaveTextContent('$800')
   })
 
   it('a retail week bar opens that retailer and week by keyboard', async () => {
@@ -196,6 +196,53 @@ describe('Sales Home', () => {
     expect(filtersOf().slice(2)).toEqual([
       { field: 'source_type', op: 'eq', value: 'SHOPIFY', label: 'Shopify' },
       { field: 'place', op: 'under', value: ['77'], label: 'Place under Toronto' }])
+  })
+
+  it('money is in whole dollars everywhere (cards, shares, every table); an AOV keeps its cents', async () => {
+    const big = (v: string) => strip(v, 6)
+    h.section.mockImplementation(async (s: keyof typeof answers) => ({
+      all: { ...all, kpis: { ...all.kpis, current: big('9688428.68') },
+        sections: [{ ...all.sections[0], current: big('7908688.32') }, all.sections[1]],
+        brands: [{ ...all.brands[0], current: big('7619411.31') }] },
+      retail: { ...retail, kpis: { ...retail.kpis, current: { ...rm('7908688.32', 6, 326, '7706761.14'), average_order: '24259.78' } },
+        channels: [{ ...retail.channels[0], current: rm('5406556.80', 6, 2), dcs: [{ ...retail.channels[0].dcs[0], current: rm('2055506.04', 6, 1) }] }],
+        products: [{ ...retail.products[0], current: rm('2696195.88', 6, 3) }] },
+      online: { ...online, kpis: { ...online.kpis, current: { ...om('1779740.36', 4), aov: '71.19' } },
+        channels: [{ ...online.channels[0], current: { ...oc('1282511.52', 3, 7), aov: '59.57' } }, online.channels[1]],
+        products: [{ ...online.products[0], current: om('1152700.67', 4) }],
+        own_store: { ...online.own_store, cities: [{ ...online.own_store.cities[0], ...money('39186.47') }] } },
+    }[s]))
+    renderHome()
+    const card = (region: string, name: RegExp) => within(screen.getByRole('region', { name: region })).getByRole('button', { name })
+    await screen.findByRole('region', { name: 'Online KPIs' })
+    expect(card('All channels KPIs', /Sales value/)).toHaveTextContent('$9,688,429')
+    expect(card('All channels KPIs', /Retail share/)).toHaveTextContent('$7,908,688 · last year')
+    expect(card('Retail KPIs', /PO value/)).toHaveTextContent('$7,908,688')
+    expect(card('Retail KPIs', /Average PO/)).toHaveTextContent('$24,260')
+    expect(card('Retail KPIs', /Shipped value/)).toHaveTextContent('$7,706,761')
+    expect(card('Online KPIs', /Net sales/)).toHaveTextContent('$1,779,740')
+    expect(card('Online KPIs', /AOV/)).toHaveTextContent('$71.19')
+    expect(within(screen.getByRole('table', { name: 'Sales by brand' })).getByText('$7,619,411')).toBeInTheDocument()
+    const retailers = screen.getByRole('table', { name: 'Retail by retailer' })
+    expect(within(retailers).getAllByText('$5,406,557')).toHaveLength(2)  // PO value and shipped value
+    fireEvent.click(within(retailers).getByRole('button', { name: 'Show details' }))
+    expect(within(await screen.findByRole('table', { name: 'Walmart by DC' })).getAllByText('$2,055,506')).toHaveLength(2)
+    expect(within(screen.getByRole('table', { name: 'Retail by product' })).getAllByText('$2,696,196')).toHaveLength(2)
+    const channels = screen.getByRole('table', { name: 'Online by channel' })
+    expect(within(channels).getByText('$1,282,512')).toBeInTheDocument()
+    expect(within(channels).getByText('$59.57')).toBeInTheDocument()
+    expect(within(screen.getByRole('table', { name: 'Online by product' })).getByText('$1,152,701')).toBeInTheDocument()
+    expect(within(screen.getByRole('table', { name: 'Top cities' })).getByText('$39,186')).toBeInTheDocument()
+    expect(screen.queryByText(/\d,\d{3}\.\d{2}$/)).toBeNull()  // no bare amount with cents left
+  })
+
+  it('several currencies: each amount with its code, never added', async () => {
+    h.section.mockImplementation(async (s: keyof typeof answers) => (s === 'all'
+      ? { ...all, currencies: ['CAD', 'USD'], kpis: { ...all.kpis, current: { value: null, values: { CAD: '1000.40', USD: '20.60' }, cans: 6, cases: 1 } } }
+      : answers[s]))
+    renderHome()
+    const kpis = await screen.findByRole('region', { name: 'All channels KPIs' })
+    expect(within(kpis).getByRole('button', { name: /Sales value/ })).toHaveTextContent('$1,000 CAD · $21 USD')
   })
 
   it('Needs attention is below, with the order cards and the health', async () => {

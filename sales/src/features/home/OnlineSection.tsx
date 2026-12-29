@@ -1,12 +1,12 @@
 import { useMemo } from 'react'
 import {
-  Button, Columns, DeltaBadge, Hint, LineChart, LocalTable, QueryState, Section, StackedBarChart, formatMoney, formatNumber, type ColumnDef, type Filter,
+  Button, Columns, DeltaBadge, Hint, LineChart, LocalTable, QueryState, Section, StackedBarChart, formatNumber, type ColumnDef, type Filter,
 } from '@/platform-ui'
 import { LINK, basisText, sourceName, type Kpi } from './homeConfig'
 import { KpiCards } from './KpiCards'
 import type { CityRow, Days, Online, OnlineChannel, OnlineChannelMeasures, OnlineMeasures, OnlineProduct, OverviewPeriod } from './sectionsApi'
 import {
-  count, itemFilter, moneyNumber, moneyText, pct, pendingFilter, placeFilter, saleStatusFilter, sourceFilter, useOpenOrders,
+  centsText, count, itemFilter, moneyNumber, moneyText, pct, pendingFilter, placeFilter, saleStatusFilter, sourceFilter, useOpenOrders,
 } from './overviewLinks'
 import { sizeBars, weeklyLines } from './homeCharts'
 import { useSection } from './useSection'
@@ -16,7 +16,7 @@ const KPIS: Kpi<OnlineMeasures>[] = [
   { key: 'orders', label: 'Orders', text: (m) => formatNumber(m.orders), num: (m) => m.orders },
   { key: 'paid', label: 'Paid orders', text: (m) => formatNumber(m.paid_orders), num: (m) => m.paid_orders },
   { key: 'cans', label: 'Cans (EA)', text: (m) => formatNumber(m.cans), num: (m) => m.cans },
-  { key: 'aov', label: 'AOV', text: (m) => (m.aov == null ? '—' : formatMoney(m.aov)), num: (m) => (m.aov == null ? null : Number(m.aov)) },
+  { key: 'aov', label: 'AOV', text: (m) => centsText(m.aov), num: (m) => (m.aov == null ? null : Number(m.aov)) },
   { key: 'size', label: 'Cans per order', text: (m) => count(m.cans_per_order), num: (m) => m.cans_per_order },
 ]
 const BUYERS: Kpi<OnlineChannelMeasures>[] = [
@@ -53,7 +53,7 @@ function Body({ o }: { o: Online }) {
     { id: 'orders', header: 'Orders', accessorFn: (r) => r.current.orders, cell: ({ row }) => formatNumber(row.original.current.orders) },
     { id: 'cans', header: 'Cans (EA)', accessorFn: (r) => r.current.cans, cell: ({ row }) => formatNumber(row.original.current.cans) },
     { id: 'value', header: 'Net sales', accessorFn: (r) => moneyNumber(r.current) ?? 0, cell: ({ row }) => moneyText(row.original.current) },
-    { id: 'aov', header: 'AOV', accessorFn: (r) => Number(r.current.aov ?? 0), cell: ({ row }) => (row.original.current.aov == null ? '—' : formatMoney(row.original.current.aov)) },
+    { id: 'aov', header: 'AOV', accessorFn: (r) => Number(r.current.aov ?? 0), cell: ({ row }) => centsText(row.original.current.aov) },
     { id: 'size', header: 'Cans / order', accessorFn: (r) => r.current.cans_per_order ?? 0, cell: ({ row }) => count(row.original.current.cans_per_order) },
     { id: 'cancel', header: 'Cancelled', accessorFn: (r) => r.current.cancel_rate ?? 0,
       cell: ({ row: { original: { current: c } } }) => `${pct(c.cancel_rate)} (${formatNumber(c.cancelled_orders)})` },
