@@ -5,6 +5,10 @@ move once, at the cut-over, by a separate command.
     python -m uniops_base.identity.move_from_uniops <package.module:app> people --keys <prefix.> [--apply --reason "..."]
     python -m uniops_base.identity.move_from_uniops <package.module:app> grants --keys <prefix.> [--apply --reason "..."]
 
+`GET /api/v1/identity/move-from-uniops/{people|grants}/plan` gives the same dry run's report to a screen
+(`move_router`; both identity.users.manage and identity.roles.manage; 409 `move.no_source` until the composition root
+calls `use_source(app, source, keys=...)`). There is no route for an apply.
+
 `<package.module:app>` is the application that hosts the identity provider (its database, its issuer, its limits).
 `--keys` names the module's permission-key prefixes (comma-separated, each ending in "."): which grants move, and
 which roles count as "moved roles". The base names no module; the application that runs the move says which.
@@ -31,26 +35,33 @@ keys?}`; a kept row has `{reason}`; notices are plain text.
 and its holders among the moved people (primary or additional); PRIMARY `system_admin` holders get the base's
 Administrator role instead (G1, Q3), whose keys are the application's declared starting set for it (C3: one list,
 which must have every declared key of the module and of identity but LEFT_OUT's, and none of those). Refused:
-`retired_primary_role` (L1), `undeclared_key`, `starting_set_mismatch` (C3), `no_manager` (C2). It only adds: a grant
+`retired_primary_role` (L1), `retired_here` (the role is retired in the base), `undeclared_key`, `no_admin_role`,
+`starting_set_mismatch` (C3), `no_manager` (C2). It only adds: a grant
 the base has and the source has not is kept and reported.
 """
 from __future__ import annotations
 
 import uuid
+import weakref
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
 
+from fastapi import Depends
 from sqlalchemy import select, text
 
 from uniops_base import security
 from uniops_base.actors import Actor
+from uniops_base.auditing.decorators import audited
+from uniops_base.authorization import authorize
+from uniops_base.errors import BusinessError, NotFound
 from uniops_base.clock import utc_now
 from uniops_base.identity.access import key_sources
 from uniops_base.identity.models import ExternalIdentity, Role, RolePermission, SignInCodeSetting, User, UserRole
-from uniops_base.identity.permissions import ROLES_MANAGE, USERS_IMPERSONATE
+from uniops_base.identity.permissions import ROLES_MANAGE, USERS_IMPERSONATE, USERS_MANAGE
+from uniops_base.routes import Router
 from uniops_base.scripts import ScriptArgs, script_main
 
 MOVER = Actor(user_id=None, name="moved from identity-api")
@@ -465,7 +476,7 @@ async def move_grants(app: Any, source: UniOpsSource, *, keys: Iterable[str] | s
             want = set(start_keys) if code == ADMIN_ROLE else keys_of[code]
             if role is None:
                 if code == ADMIN_ROLE:
-                    report.refusals.append(issue({"role": code, "key": None}, "starting_set_mismatch", "no Administrator "
+                    report.refusals.append(issue({"role": code, "key": None}, "no_admin_role", "no Administrator "
                                                  "role in the base (the application's seed makes it)"))
                     continue
                 src = snap.roles.get(code)
@@ -473,8 +484,8 @@ async def move_grants(app: Any, source: UniOpsSource, *, keys: Iterable[str] | s
                 s.add(role)
                 await s.flush()
             elif not role.active:
-                report.refusals.append(issue({"role": code, "key": None}, "retired_primary_role", "this role is "
-                                             "retired in the base: a retired role is never brought back"))
+                report.refusals.append(issue({"role": code, "key": None}, "retired_here", "this role is retired in "
+                                             "the base: a retired role is never brought back"))
                 continue
             roles[code] = role
             live = set((await s.execute(select(RolePermission.permission_key).where(
@@ -513,6 +524,47 @@ async def move_grants(app: Any, source: UniOpsSource, *, keys: Iterable[str] | s
     await security.emit("identity_moved", user_name=MOVER.name, command="grants", reason=reason.strip(),
                         **report.as_dict()["counts"])
     return report
+
+
+# ── the dry run over HTTP, for the report screen: never an apply ────────────────────────────────────────────────
+
+_SOURCES: weakref.WeakKeyDictionary[Any, tuple[UniOpsSource, tuple[str, ...]]] = weakref.WeakKeyDictionary()
+
+
+def use_source(app: Any, source: UniOpsSource | None, *, keys: Iterable[str] | str = ()) -> None:
+    """Where this application's report screen reads today's identity from, and its module's key prefixes (the
+    composition root sets them; a test, a fake). None: no source, and the screen says so (409 move.no_source)."""
+    if source is None:
+        _SOURCES.pop(app, None)
+    else:
+        _SOURCES[app] = (source, key_prefixes(keys))
+
+
+def move_router(app: Any) -> Router:
+    """GET /identity/move-from-uniops/{people|grants}/plan: the dry run's report (the same JSON as the command), for
+    whom holds both identity.users.manage and identity.roles.manage. Always kept in the audit log (that it was read,
+    never the rows). The apply is the command's alone, on the server: there is no route for it."""
+    r = Router(prefix="/identity/move-from-uniops", tags=["identity"])
+
+    @r.get("/{command}/plan")
+    @audited
+    async def move_plan(command: str, u: Any = Depends(app.get_uow)):  # noqa: B008
+        await authorize(u, USERS_MANAGE)  # the keys first: a caller without them learns nothing, not even a 404
+        await authorize(u, ROLES_MANAGE)
+        if command not in COMMANDS:
+            raise NotFound("move plan", command, "Only people and grants have a plan.")
+        configured = _SOURCES.get(app)
+        if configured is None:
+            raise BusinessError("move.no_source", "No source configured: this server does not read today's identity "
+                                "tables.", status_code=409)
+        source, keys = configured
+        try:
+            report = await COMMANDS[command](app, source, keys=keys)
+        except MoveRefused as e:
+            raise BusinessError("move.refused", str(e), status_code=409) from None
+        return report.as_dict()
+
+    return r
 
 
 # ── the command ─────────────────────────────────────────────────────────────────────────────────────────────────

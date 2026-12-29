@@ -22,7 +22,7 @@ from uniops_base.identity.permissions import USERS_IMPERSONATE
 from uniops_base.identity.provider import IdentityProvider, ProviderSettings, crypto
 from uniops_base.identity.provider.crypto import hash_password
 from uniops_base.identity.provider.models import Credential
-from uniops_base.identity.seed import ensure_role
+from uniops_base.identity.seed import ensure_role, ensure_user
 from uniops_base.permissions import PermissionDefinitionProvider
 from uniops_base.starting_roles import StartingRole
 from tests.conftest import ASYNC_URL, AuditRow
@@ -448,3 +448,69 @@ def test_the_command_line_needs_its_command():
     finally:
         sys.stdout = old
     assert code == 1 and json.loads(out.getvalue().strip().splitlines()[-1])["error"] == "MoveRefused"
+
+
+# ── the report screen's endpoint: the dry run only ──────────────────────────────────────────────────────────────
+
+P = "/api/v1/identity/move-from-uniops"
+
+
+@pytest_asyncio.fixture
+async def http(app):
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:  # Ava manages users and roles; Uma only users
+        s = uow.session
+        await ensure_role(s, app.permissions, "user_admin", ["identity.users.read", "identity.users.manage"])
+        await ensure_user(s, "ava", "Ava Admin", roles=["admin"])
+        await ensure_user(s, "uma", "Uma Users", roles=["user_admin"])
+        await ensure_user(s, "nia", "Nia Nobody")
+        await uow.commit()
+    move.use_source(app, move.SqlSource(app.engine), keys=KEYS)
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app.create(), raise_app_exceptions=False),
+                               base_url="http://t") as c:
+            yield c
+    finally:
+        move.use_source(app, None)
+
+
+async def test_the_plan_endpoint_gives_the_dry_run_to_whom_manages_users_and_roles(app, http):
+    for login in ("uma", "nia"):  # deny: both keys are needed
+        r = await http.get(f"{P}/people/plan", headers={"X-Login": login})
+        assert r.status_code == 403, (login, r.text)
+    r = await http.get(f"{P}/people/plan", headers={"X-Login": "ava"})  # admit
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["command"] == "people" and body["applied"] is False and body["counts"]["create"] == 5
+    assert body["skip"][0]["holds_moved_role"] is True and body["settings"]["email_code"]["company_today"] is True
+    assert await count(app, ExternalIdentity) == 0 and await count(app, Credential) == 0  # a dry run: nothing kept
+    r = await http.get(f"{P}/grants/plan", headers={"X-Login": "ava"})
+    assert r.status_code == 200 and r.json()["command"] == "grants"
+    assert (await http.get(f"{P}/everything/plan", headers={"X-Login": "ava"})).status_code == 404
+    assert (await http.get(f"{P}/everything/plan", headers={"X-Login": "nia"})).status_code == 403  # keys first
+
+
+async def test_without_a_source_the_endpoint_says_so_and_there_is_no_apply_route(app, http):
+    move.use_source(app, None)
+    r = await http.get(f"{P}/people/plan", headers={"X-Login": "ava"})
+    assert r.status_code == 409 and r.json()["error"]["code"] == "move.no_source"
+    routes = [x for x in app.create().routes if getattr(x, "path", "").startswith(P)]
+    assert [(x.path, sorted(x.methods)) for x in routes] == [(f"{P}/{{command}}/plan", ["GET"])]
+    assert getattr(routes[0].endpoint, "__auditing__", None) is True  # always kept in the audit log, never the rows
+
+
+async def test_a_role_retired_in_the_base_or_no_administrator_role_is_refused_with_its_own_code(app):
+    await people(app, apply=True, reason=WHY)
+    async with app.uow_factory(SYSTEM_ACTOR) as uow:  # a role the base retired: never brought back
+        uow.session.add(Role(key="trade_viewer", label="Trade Viewer", active=False))
+        await uow.commit()
+    r = await grants(app, apply=True, reason=WHY)
+    assert r["applied"] is False and await holders(app, "trade_operator") == set()  # deny: nothing written
+    assert [(x["code"], x["role"]) for x in r["refusals"]] == [("retired_here", "trade_viewer")]
+    async with app.session_factory() as s:
+        await s.execute(sa.delete(Role).where(Role.key == "trade_viewer"))
+        admin = await s.scalar(sa.select(Role.id).where(Role.key == "admin"))
+        await s.execute(sa.delete(RolePermission).where(RolePermission.role_ref == admin))
+        await s.execute(sa.delete(Role).where(Role.id == admin))
+        await s.commit()
+    r = await grants(app, apply=True, reason=WHY)
+    assert r["applied"] is False and ("no_admin_role", "admin") in [(x["code"], x.get("role")) for x in r["refusals"]]
