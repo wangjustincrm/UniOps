@@ -12,10 +12,11 @@ from uniops_base.security_log import ACCESS_WORDS, WORDS, describe
 
 ROOT = pathlib.Path(__file__).resolve().parents[1] / "uniops_base"
 REFUSALS = {"permission_denied", "transition_refused", "record_file_refused", "record_print_refused"}
-# how the code names an event: emit / event_of / impersonation's _event / #14's told(service, ...), a SecurityEvent
-# built by hand, and the provider's lock events (chosen by name, then emitted)
+# how the code names an event: emit / event_of / impersonation's _event and _after_commit / #14's
+# told(service, ...), a SecurityEvent built by hand, and the provider's lock events (chosen by name, then emitted)
 SENT = (r'(?:emit|event_of|_event)\(\s*"([a-z_]+)"', r'told\(\s*self,\s*"([a-z_]+)"',
-        r'SecurityEvent\(\s*action="([a-z_]+)"', r'(?:action\s*=\s*|\belse\s*\\?\s*)"(idp_[a-z_]+)"')
+        r'_after_commit\(\s*[a-z_.]+,\s*"([a-z_]+)"', r'SecurityEvent\(\s*action="([a-z_]+)"',
+        r'(?:action\s*=\s*|\belse\s*\\?\s*)"(idp_[a-z_]+)"')
 DETAIL = {"target_name": "Nia", "target_user_id": "u-nia", "role_key": "clerk", "org_unit": "LAB", "added": ["a.read"],
           "removed": ["b.read"], "zone_from": None, "zone_to": "office", "record_type": "contact", "rule_action": "read",
           "mode": "own", "field": "email", "level_from": "default", "level_to": "masked", "reason": "grant role"}

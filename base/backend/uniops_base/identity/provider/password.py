@@ -29,7 +29,7 @@ from sqlalchemy import text
 from uniops_base.identity.provider import pages
 from uniops_base.clock import clock
 from uniops_base.identity.provider.crypto import hash_password, new_password_problem, verify_password
-from uniops_base.security import emit
+from uniops_base.security import emit, send
 from uniops_base.identity.sign_in import digest, new_token, revoke_sessions
 
 if TYPE_CHECKING:
@@ -151,13 +151,16 @@ class PasswordStep:
         if problem is not None:
             return self._with_csrf(client, error=problem, status=400)
         hashed = await asyncio.to_thread(hash_password, new)
+        revoked: list[Any] = []
         async with self.p.app.engine.begin() as c:  # once: a second post of the same page finds no step
             if not (await c.execute(_USE, {"h": digest(secret), "now": now})).rowcount:
                 return self.p.second_step._ended()
             await c.execute(_SET, {"hash": hashed, "uid": step.user_id, "now": now})
             # every other session ends (the new one opens below, after this): the base's, and by its hook the
             # provider's, whose modules the back-channel tells once this commits
-            await revoke_sessions(c, step.user_id, "password_changed", target_name=step.display_name)
+            await revoke_sessions(c, step.user_id, "password_changed", target_name=step.display_name, after=revoked)
+        for ev in revoked:  # committed: said
+            await send(ev)
         await emit("idp_password_changed", user_id=step.user_id, user_name=step.display_name, ip=ip)
         if not step.active or client is None:  # deactivated meanwhile: the password is set, nobody signs in
             return self.p.second_step._ended()

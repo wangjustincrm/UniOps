@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import html
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Request
@@ -30,7 +30,7 @@ from uniops_base.identity.provider.limits import lock_keys
 from uniops_base.clock import clock
 from uniops_base.identity.provider.crypto import hash_password, verify_password
 from uniops_base.identity.provider.password import new_password_refused
-from uniops_base.security import emit
+from uniops_base.security import emit, send
 from uniops_base.identity.sign_in import new_token, origin_of, revoke_sessions, safe_return_to
 
 if TYPE_CHECKING:
@@ -148,9 +148,12 @@ class ChangePassword:
         if problem is not None:
             return await again(problem, 400)
         hashed = await asyncio.to_thread(hash_password, new)
+        revoked: list[Any] = []
         async with self.p.app.engine.begin() as c:
             await c.execute(_SET, {"hash": hashed, "uid": uid, "now": now})
-            await revoke_sessions(c, uid, "password_changed", target_name=name, keep_idp_sid=live.sid)
+            await revoke_sessions(c, uid, "password_changed", target_name=name, keep_idp_sid=live.sid, after=revoked)
+        for ev in revoked:  # committed: said
+            await send(ev)
         await emit("idp_password_changed", user_id=uid, user_name=name, ip=ip)
         e = html.escape
         return pages.page("Password changed", f"<p role='status'>{e(CHANGED)}</p>"

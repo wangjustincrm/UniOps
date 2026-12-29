@@ -265,3 +265,19 @@ async def test_the_form_needs_its_cookie_csrf_and_an_active_person(stack):
         http.cookies.delete(LINK_COOKIE)
         assert (await http.get("/idp/password/set")).status_code == 400  # no cookie: nothing to set
     assert crypto.verify_password("rex-old-pass", (await credential(stack, "rex")).password_hash)
+
+
+async def test_6_the_link_s_event_is_said_only_once_its_change_is_committed(stack, caplog, monkeypatch):
+    """Item 6: the mail goes before the commit (a failed send is the 503); the event after it. A request that fails
+    after the link was written keeps no link and says none was sent."""
+    from uniops_base.identity.provider import admin
+    caplog.set_level(logging.DEBUG)
+
+    def later_step_fails(**kw):  # noqa: ARG001 — after the mail and the event's queueing
+        raise RuntimeError("a later step of the request failed")
+    monkeypatch.setattr(admin, "PasswordLinkSent", later_step_fails)
+    assert (await send(stack)).status_code == 500
+    assert await links(stack) == [] and events(caplog, "idp_reset_link_sent") == []  # deny: undone, not said
+    monkeypatch.undo()
+    assert (await send(stack)).status_code == 200
+    assert len(events(caplog, "idp_reset_link_sent")) == 1  # admit

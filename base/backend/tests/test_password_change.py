@@ -290,3 +290,25 @@ async def test_a_waiting_code_ends_when_the_person_s_sessions_end(identity_table
             r = await post_code(http, page, code=last_code(outbox))
             assert r.status_code == 400 and "This sign-in has ended" in r.text  # deny
         assert await sessions(st) == 0
+
+
+async def test_6_sessions_revoked_is_said_only_once_the_revoke_is_committed(stack, caplog):
+    import pytest
+    from uniops_base.actors import SYSTEM_ACTOR
+    from uniops_base.identity.sign_in import revoke_sessions
+    caplog.set_level(logging.DEBUG)
+    async with stack.browser() as other:
+        r = await signed_in_through_the_base(other, "cal", PASSWORD["cal"])
+        await other.get(r.headers["location"])
+        async with stack.app.session_factory() as s:
+            uid = await s.scalar(sa.select(User.user_id).where(User.login == "cal"))
+        with pytest.raises(RuntimeError):
+            async with stack.app.uow_factory(SYSTEM_ACTOR) as uow:
+                assert await revoke_sessions(uow.session, uid, "signed_out_everywhere") == 1
+                raise RuntimeError("a later step failed")
+        assert events(caplog, "sessions_revoked") == []  # deny: undone, not said
+        assert (await other.get("/api/v1/me")).status_code == 200  # and the session lives
+        async with stack.app.uow_factory(SYSTEM_ACTOR) as uow:
+            await revoke_sessions(uow.session, uid, "signed_out_everywhere")
+            await uow.commit()
+        assert len(events(caplog, "sessions_revoked")) == 1  # admit

@@ -33,7 +33,8 @@ from uniops_base.identity.models import User
 from uniops_base.identity.permissions import USERS_READ
 from uniops_base.identity.provider.models import ProviderFailure, ProviderLock, ProviderPasswordLink, ProviderUnlock
 from uniops_base.identity.schemas import WithReason
-from uniops_base.security import emit
+from uniops_base.security import emit, event_of, send
+from uniops_base.uow import after_committed
 from uniops_base.identity.sign_in import digest, new_token
 from uniops_base.identity.sign_in_admin import SignInAdminService, clean_reason
 from uniops_base.permissions import PermissionDefinitionContext, PermissionDefinitionProvider
@@ -164,9 +165,10 @@ class PasswordLinkService(SignInAdminService):
         await self.s.flush()
         if not await provider.links.send(user.email, secret):  # nothing is kept: the request rolls back
             raise BusinessError("mail.not_sent", "the mail could not be sent: try again later", status_code=503)
-        actor = self.uow.actor
-        await emit("idp_reset_link_sent", user_id=actor.user_id, user_name=actor.name, reason=reason,
+        actor = self.uow.actor  # the mail went before the commit (a failed send is the 503 above); the event after it
+        e = event_of("idp_reset_link_sent", user_id=actor.user_id, user_name=actor.name, reason=reason,
                      target_name=user.display_name, target_user_id=str(user.user_id))
+        after_committed(self.s, lambda: send(e))
         return PasswordLinkSent(user_id=user.id, sent_to=masked(user.email), expires_at=expires)
 
 
