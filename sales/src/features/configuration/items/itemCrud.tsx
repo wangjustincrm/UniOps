@@ -1,5 +1,5 @@
 import { Mark, type ColumnDef, type CrudPageProps, columnsOf } from '@/platform-ui'
-import { itemsClient, unitsText, type ItemCreate, type ItemRead, type ItemUpdate } from './itemsApi'
+import { itemsClient, kindLabel, unitsText, type ItemCreate, type ItemRead, type ItemUpdate } from './itemsApi'
 import { itemCreateSchema, itemEmptyValues, itemFields, itemToFormValues, itemUpdateSchema } from './itemSchema'
 
 const colItemRead = columnsOf<ItemRead>()
@@ -7,6 +7,8 @@ const colItemRead = columnsOf<ItemRead>()
 const columns: ColumnDef<ItemRead, unknown>[] = [
   colItemRead.text('item_code', 'Item'),
   colItemRead.text('description', 'Description'),
+  { accessorKey: 'kind', header: 'Kind', cell: ({ row }) => kindLabel(row.original.kind) },
+  colItemRead.text('brand', 'Brand'),
   colItemRead.text('sku', 'SKU'),
   colItemRead.text('gtin', 'GTIN'),
   { id: 'units', header: 'Units', cell: ({ row }) => unitsText(row.original.units) },

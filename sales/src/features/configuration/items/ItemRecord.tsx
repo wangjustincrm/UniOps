@@ -4,7 +4,7 @@ import {
   useRecordList, useRefresh, type BarItem, type Filter, type ListScope, type QuerySpec, type RecordFact,
 } from '@/platform-ui'
 import { stockItemsClient } from '@/features/inventory/inventoryApi'
-import { itemsClient, unitsText, type ItemRead } from './itemsApi'
+import { itemsClient, kindLabel, unitsText, type ItemRead } from './itemsApi'
 import { itemCrud } from './itemCrud'
 import { useItemTabs } from './itemTabs'
 
@@ -36,7 +36,8 @@ export function ItemRecord({ row, close }: { row: ItemRead; close: () => void })
     <CrudEditForm row={item} props={itemCrud} done={() => setEditing(false)} />
   ) : (
     <DetailList items={[
-      ['Item code', item.item_code], ['Description', item.description ?? '—'], ['SKU', item.sku ?? '—'], ['UPC', item.upc ?? '—'],
+      ['Item code', item.item_code], ['Description', item.description ?? '—'], ['Kind', kindLabel(item.kind)],
+      ['Brand', item.brand ?? '—'], ['SKU', item.sku ?? '—'], ['UPC', item.upc ?? '—'],
       ['GTIN', item.gtin ?? '—'], ['Gross weight per EA (lb)', item.gross_weight_lb_per_ea ?? '—'], ['Units', unitsText(item.units)],
       ['Held in the warehouse', yes(item.warehouse_held)], ['Active', yes(item.active)],
     ]} />

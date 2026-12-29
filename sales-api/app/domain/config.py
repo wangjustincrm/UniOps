@@ -15,3 +15,6 @@ CONNECTION_KINDS = ("SFTP", "SHOPIFY", "AUTHORIZE_NET", "PAYPAL", "AMAZON", "AMA
 STORE_KINDS = ("SHOPIFY", "AMAZON")
 AFTER_READ = ("LEAVE", "MOVE", "DELETE")
 NOTIFICATION_CHANNELS = ("TASK", "EMAIL", "BOTH")
+# What an item is (sales41, user 2026-12-29): a PRODUCT is counted as units, cases and products in the reports; a
+# MARKETING item (a bib, a postcard) is sent with orders but is no unit sold; OTHER (a pallet, a test item) never counts.
+ITEM_KINDS = ("PRODUCT", "MARKETING", "OTHER")
