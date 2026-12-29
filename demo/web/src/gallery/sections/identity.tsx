@@ -93,13 +93,14 @@ const galleryPlan = (part: 'people' | 'grants'): MovePlan => ({
     password_expiry_days: { server: 90, company_today: 90 } },
   create: part === 'people'
     ? [{ user_id: 'u-1', name: 'Dana Clarke', email: 'd…@x', login: 'dana.clarke@example.com' }]
-    : [{ role: 'Clerk', key: 'shop.orders.read' }],
+    : [{ role: 'clerk', key: 'shop.orders.read' }, { role: 'clerk', key: null, user_id: 'u-1', name: 'Dana Clarke', email: 'd…@x' }],
   update: part === 'people' ? [{ user_id: 'u-2', name: 'Sam Rivera', email: 's…@x', login: 'sam@example.com', changes: { display_name: ['Sam', 'Sam Rivera'] } }] : [],
   skip: part === 'people' ? [
     { user_id: 'u-3', name: 'Kim Lee', email: null, login: null, reason: 'no e-mail address', holds_moved_role: true },
     { user_id: 'u-4', name: 'Pat Moss', email: null, login: null, reason: 'no e-mail address', holds_moved_role: false },
-  ] : [],
-  kept: part === 'people' ? [{ user_id: 'u-5', name: 'Lou Grant', email: 'l…@x', reason: 'password changed here after the move' }] : [],
+  ] : [{ role: 'clerk', key: null, user_id: 'u-3', name: 'Kim Lee', email: null, reason: 'the person is not moved: no e-mail address' }],
+  kept: part === 'people' ? [{ user_id: 'u-5', name: 'Lou Grant', email: 'l…@x', reason: 'password kept: changed in the base' }]
+    : [{ role: 'admin', key: 'identity.users.manage', reason: 'the base gives it and the source does not' }],
   conflicts: part === 'people' ? [{ user_id: 'u-6', name: 'Jo Park', email: 'j…@x', code: 'deactivated_here', message: 'deactivated here; the source has them active' }] : [],
   refusals: part === 'people' ? [{ user_id: 'u-7', name: 'Ray Twin', email: 'r…@x', code: 'shared_email', message: 'r…@x is also Ria Twin\'s address' }] : [],
   notices: part === 'people' ? ['3 people are inactive: they are moved inactive'] : [],

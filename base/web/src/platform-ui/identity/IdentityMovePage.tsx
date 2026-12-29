@@ -76,7 +76,8 @@ export const ISSUE_TITLE: Record<string, string> = {
   no_manager: 'Nobody would be left to manage people and roles',
   starting_set_mismatch: "The Administrator's keys differ from its starting set",
   deactivated_here: 'Deactivated here after the move: not turned back on',
-  password_changed_here: 'Password changed here after the move: kept',
+  retired_here: 'The role is retired here: it is not given back',
+  no_admin_role: 'There is no Administrator role here',
 }
 const titleOf = (code: string) => ISSUE_TITLE[code] ?? code.replace(/[_.]/g, ' ').replace(/^./, (c) => c.toUpperCase())
 
@@ -87,10 +88,14 @@ const COUNT_LABEL: Record<string, string> = {
 const MODE: Record<string, string> = { off: 'Nobody', per_user: 'Only the people chosen', everyone: 'Everyone' }
 const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v))
 
-function who(r: MoveRow): string {
-  if (r.name || r.email || r.login) return [r.name, r.email, r.login && r.login !== r.email ? `login ${r.login}` : null].filter(Boolean).join(' · ')
-  if (r.role || r.key) return [r.role, r.key].filter(Boolean).join(' → ')
-  return r.user_id ?? '—'
+/** Who or what a row names: a person, a role's key, or a role given to a person (a grant's holder row, key null).
+ *  An issue may name nobody (no_manager): then nothing, and its own words say it. */
+function who(r: MoveRow): string | null {
+  const person = [r.name, r.email, r.login && r.login !== r.email ? `login ${r.login}` : null].filter(Boolean).join(' · ')
+  if (r.role) return r.key ? `${r.role} → ${r.key}` : person ? `${r.role} → ${person}` : `Role ${r.role}`
+  if (person) return person
+  if (r.key) return r.key
+  return r.user_id ?? null
 }
 
 /** A list of blocks, not a table: each row reads whole at 390 px. */
@@ -100,7 +105,7 @@ function Rows<T extends MoveRow>({ label, rows, extra }: { label: string; rows: 
     <ul aria-label={label} className="flex flex-col gap-2">
       {rows.map((r, i) => (
         <li key={`${r.user_id ?? r.role ?? ''}:${r.key ?? ''}:${i}`} className="min-w-0 rounded-md border border-neutral-200 bg-white px-3 py-2">
-          <Text size="sm" className="break-words font-medium">{who(r)}</Text>
+          {who(r) !== null && <Text size="sm" className="break-words font-medium">{who(r)}</Text>}
           {extra?.(r)}
           {r.changes && Object.keys(r.changes).length > 0 && (
             <ul className="mt-1 flex flex-col gap-0.5">
@@ -160,15 +165,20 @@ function SettingsSection({ s }: { s: MoveSettings }) {
   )
 }
 
-function PlanView({ plan }: { plan: MovePlan }) {
+function PlanView({ plan, part }: { plan: MovePlan; part: MovePart }) {
   const counts: [string, number][] = [
     ['create', plan.create.length], ['update', plan.update.length], ['unchanged', plan.unchanged],
     ['skip', plan.skip.length], ['kept', plan.kept.length], ['conflicts', plan.conflicts.length],
     ['refusals', plan.refusals.length],
   ]
   const extra = Object.entries(plan.counts).filter(([k]) => !(k in COUNT_LABEL))
-  const held = plan.skip.filter((s) => s.holds_moved_role)
-  const others = plan.skip.filter((s) => !s.holds_moved_role)
+  // a grant's skipped row is a holder of a moved role by what it is
+  const holds = (s: MoveSkip) => !!s.holds_moved_role || (part === 'grants' && !!s.role)
+  const held = plan.skip.filter(holds)
+  const others = plan.skip.filter((s) => !holds(s))
+  // grants: a key given to a role, or a role given to a person (key null)
+  const keys = plan.create.filter((r) => part === 'grants' && r.key)
+  const added = part === 'grants' ? plan.create.filter((r) => !r.key) : plan.create
   return (
     <Stack gap={6}>
       {plan.refusals.length > 0 ? (
@@ -212,12 +222,21 @@ function PlanView({ plan }: { plan: MovePlan }) {
           </Collapsible>
         ) : held.length === 0 && <Text size="sm" tone="muted">None.</Text>}
       </Section>
-      <Section title={`To add (${plan.create.length})`}>
-        <Collapsible title="Show who" defaultOpen={plan.create.length <= 10}><Rows label="To add" rows={plan.create} /></Collapsible>
+      {part === 'grants' && (
+        <Section title={`Keys to give roles (${keys.length})`}>
+          <Collapsible title="Show which" defaultOpen={keys.length <= 10}><Rows label="Keys to give roles" rows={keys} /></Collapsible>
+        </Section>
+      )}
+      <Section title={part === 'grants' ? `Roles to give people (${added.length})` : `To add (${added.length})`}>
+        <Collapsible title="Show who" defaultOpen={added.length <= 10}>
+          <Rows label={part === 'grants' ? 'Roles to give people' : 'To add'} rows={added} />
+        </Collapsible>
       </Section>
-      <Section title={`To change (${plan.update.length})`}>
-        <Collapsible title="Show what" defaultOpen={plan.update.length <= 10}><Rows label="To change" rows={plan.update} /></Collapsible>
-      </Section>
+      {(part === 'people' || plan.update.length > 0) && (
+        <Section title={`To change (${plan.update.length})`}>
+          <Collapsible title="Show what" defaultOpen={plan.update.length <= 10}><Rows label="To change" rows={plan.update} /></Collapsible>
+        </Section>
+      )}
       {plan.kept.length > 0 && (
         <Section title={`Kept as they are (${plan.kept.length})`}>
           <Rows label="Kept as they are" rows={plan.kept} extra={(r) => <Text size="sm" tone="muted">{r.reason}</Text>} />
@@ -238,7 +257,7 @@ function PartView({ client, part }: { client: IdentityMoveClient; part: MovePart
   const q = useLookup(['identity', 'move-from-uniops', part], () => client.plan(part))
   return (
     <QueryState q={q} errorMessages={{ 'move.no_source': 'No source is configured: this server has nothing to move from.' }}>
-      {(plan) => <PlanView plan={plan} />}
+      {(plan) => <PlanView plan={plan} part={part} />}
     </QueryState>
   )
 }

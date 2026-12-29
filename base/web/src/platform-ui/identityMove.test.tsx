@@ -113,6 +113,59 @@ describe('Identity import: dry run', () => {
     expect(await screen.findByText(/No source is configured|no source configured/)).toBeInTheDocument()
   })
 
+  it('reads the grants as keys given to roles and roles given to people, and names the skipped holders', async () => {
+    const grants: Partial<MovePlan> = {
+      create: [{ role: 'shop_finance', key: 'shop.settle' }, { role: 'shop_finance', key: null, user_id: 'u8', name: 'Ivy Payer', email: 'i…@x' }],
+      update: [],
+      skip: [{ role: 'shop_viewer', key: null, user_id: 'u9', name: 'Jon NoMail', email: null, reason: 'the person is not moved: no e-mail address' }],
+      kept: [{ role: 'admin', key: 'identity.users.manage', reason: 'the base gives it and the source does not' }],
+      conflicts: [], refusals: [{ code: 'starting_set_mismatch', message: "the Administrator's keys differ from its starting set", role: 'admin', key: null }],
+    }
+    const client = { plan: vi.fn(async (part: string) => ({ ...PLAN, ...(part === 'grants' ? grants : {}) })) }
+    wrap(<IdentityMovePage client={client} />)
+    await screen.findByRole('region', { name: 'This would stop the move' })
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Grants' }))
+    expect(await screen.findByRole('list', { name: 'Keys to give roles' })).toHaveTextContent('shop_finance → shop.settle')
+    const people = screen.getByRole('list', { name: 'Roles to give people' })
+    expect(people).toHaveTextContent('shop_finance → Ivy Payer · i…@x')
+    expect(people).not.toHaveTextContent('shop.settle')                         // a key row is not a person's
+    expect(screen.getByRole('list', { name: 'Skipped who hold a moved role' })).toHaveTextContent('Jon NoMail')
+    expect(screen.getByRole('list', { name: 'Kept as they are' })).toHaveTextContent('the base gives it and the source does not')
+    expect(screen.queryByText(/^To change \(/)).not.toBeInTheDocument()            // always empty for grants: no section (the count stays)
+    expect(screen.getByRole('list', { name: 'Refusals' })).toHaveTextContent('Role admin')
+  })
+
+  it('shows an issue that names nobody by its words and keys, with no empty name line', async () => {
+    wrap(<IdentityMovePage client={fake({ refusals: [
+      { code: 'no_manager', message: 'after the move nobody active with an address could manage roles', keys: ['identity.roles.manage'] },
+      { code: 'no_admin_role', message: 'there is no Administrator role here' },
+      { code: 'retired_here', message: 'Clerk is retired here', role: 'clerk', key: null },
+    ] })} />)
+    const list = await screen.findByRole('list', { name: 'Refusals' })
+    const items = within(list).getAllByRole('listitem')
+    expect(items[0]).toHaveTextContent('Nobody would be left to manage people and roles: after the move nobody active')
+    expect(items[0]).toHaveTextContent('Keys: identity.roles.manage')
+    expect(items[0]).not.toHaveTextContent('—')
+    expect(items[1]).toHaveTextContent('There is no Administrator role here: there is no Administrator role here')
+    expect(items[2]).toHaveTextContent('The role is retired here: it is not given back: Clerk is retired here')
+  })
+
+  it("shows the password kept in the base with the server's reason", async () => {
+    wrap(<IdentityMovePage client={fake({ kept: [
+      { user_id: 'u5', name: 'Ed Changed', email: 'e…@x', reason: 'password kept: changed in the base' },
+      { user_id: 'u6', name: 'Fay Old', email: 'f…@x', reason: 'password kept: the source has no change date' },
+    ] })} />)
+    const kept = await screen.findByRole('list', { name: 'Kept as they are' })
+    expect(kept).toHaveTextContent('Ed Changed · e…@xpassword kept: changed in the base')
+    expect(kept).toHaveTextContent('password kept: the source has no change date')
+  })
+
+  it("says the server's words when the command refuses the run (409 move.refused)", async () => {
+    const client = { plan: vi.fn(async () => { throw new ApiError('the source is being written: try again in a minute', 409, { code: 'move.refused', message: 'the source is being written: try again in a minute' }) }) }
+    wrap(<IdentityMovePage client={client} />)
+    expect(await screen.findByText(/the source is being written: try again in a minute/)).toBeInTheDocument()
+  })
+
   it('reads one GET per part, from the path the server serves', async () => {
     const get = vi.fn(async () => PLAN)
     const client = createIdentityMoveClient({ get, post: vi.fn(), put: vi.fn() } as never)
