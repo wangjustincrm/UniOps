@@ -294,8 +294,8 @@ async def revoke_sessions(session: Any, user_id: uuid.UUID, reason: str, *, by: 
         n = (await session.execute(REVOKE_ALL_BUT, {"uid": user_id, "now": now, "reason": reason,
                                                     "keep": keep_idp_sid})).rowcount
     for hook in list(_REVOKE_HOOKS.get(_engine_of(session), ())):
-        await (hook(session, user_id, reason, now) if keep_idp_sid is None
-               else hook(session, user_id, reason, now, keep_idp_sid=keep_idp_sid))
+        await (hook(session, user_id, reason, now, after=after) if keep_idp_sid is None
+               else hook(session, user_id, reason, now, keep_idp_sid=keep_idp_sid, after=after))
     e = None
     if n and by is not None and by.user_id is not None:
         e = security.event_of("sessions_revoked", user_id=by.user_id, user_name=by.name, reason=reason, sessions=n,
@@ -303,13 +303,7 @@ async def revoke_sessions(session: Any, user_id: uuid.UUID, reason: str, *, by: 
     elif n:
         e = security.event_of("sessions_revoked", user_id=user_id, user_name=target_name, reason=reason, sessions=n)
     if e is not None:
-        if after is not None:
-            after.append(e)
-        elif hasattr(session, "sync_session"):  # an AsyncSession of a unit of work
-            from uniops_base.uow import after_committed
-            after_committed(session, lambda: security.send(e))
-        else:
-            raise TypeError("revoke_sessions on a connection: pass `after` and send it once the block has ended")
+        security.send_after_commit(session, e, after)  # a connection without `after`, or a plain session: refused
     return n
 
 

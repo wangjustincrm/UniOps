@@ -80,6 +80,17 @@ def event_of(action: str, *, user_id: Any = None, user_name: str | None = None, 
                          correlation_id=correlation.current(), client_ip=ip, detail=detail)
 
 
+def send_after_commit(session: Any, e: SecurityEvent, after: list[SecurityEvent] | None = None) -> None:
+    """`e`, said once the caller's transaction is committed: collected in `after` (a connection's caller sends it
+    once its block has ended without an error), else after the unit of work's commit (uow.after_committed, which
+    refuses any other session: never queued unsent)."""
+    if after is not None:
+        after.append(e)
+        return
+    from uniops_base.uow import after_committed
+    after_committed(session, lambda: send(e))
+
+
 async def send(e: SecurityEvent) -> None:
     _event_log.warning("security event %s", asdict(e))
     await record(e)

@@ -11,6 +11,7 @@ import pytest_asyncio
 import sqlalchemy as sa
 
 from uniops_base import identity
+from uniops_base.actors import SYSTEM_ACTOR
 from uniops_base.identity.models import User
 from uniops_base.identity.provider import IDP_COOKIE, ProviderLimits, crypto, with_provider
 from uniops_base.identity.provider.endpoints import IDP_CSRF_COOKIE
@@ -265,8 +266,9 @@ async def test_a_waiting_step_ends_when_the_person_s_sessions_end(stack, reason)
         page, _ = await to_choose_page(http)
         async with stack.app.session_factory() as s:
             uid = await s.scalar(sa.select(User.user_id).where(User.login == "cal"))
-            await revoke_sessions(s, uid, reason)
-            await s.commit()
+        async with stack.app.uow_factory(SYSTEM_ACTOR) as uow:  # its events are said after this commit
+            await revoke_sessions(uow.session, uid, reason)
+            await uow.commit()
         r = await choose(http, page)
         assert r.status_code == 400 and "This sign-in has ended" in r.text  # deny
     assert await sessions(stack) == 0 and (await credential(stack, "cal")).must_change is True
@@ -285,8 +287,9 @@ async def test_a_waiting_code_ends_when_the_person_s_sessions_end(identity_table
             assert "Enter the code" in page.text
             async with st.app.session_factory() as s:
                 uid = await s.scalar(sa.select(User.user_id).where(User.login == "cal"))
-                await revoke_sessions(s, uid, "signed_out_everywhere")
-                await s.commit()
+            async with st.app.uow_factory(SYSTEM_ACTOR) as uow:  # its events are said after this commit
+                await revoke_sessions(uow.session, uid, "signed_out_everywhere")
+                await uow.commit()
             r = await post_code(http, page, code=last_code(outbox))
             assert r.status_code == 400 and "This sign-in has ended" in r.text  # deny
         assert await sessions(st) == 0
@@ -306,9 +309,14 @@ async def test_6_sessions_revoked_is_said_only_once_the_revoke_is_committed(stac
             async with stack.app.uow_factory(SYSTEM_ACTOR) as uow:
                 assert await revoke_sessions(uow.session, uid, "signed_out_everywhere") == 1
                 raise RuntimeError("a later step failed")
-        assert events(caplog, "sessions_revoked") == []  # deny: undone, not said
+        assert events(caplog, "sessions_revoked") == [] and events(caplog, "idp_session_ended") == []  # deny: undone
         assert (await other.get("/api/v1/me")).status_code == 200  # and the session lives
+        async with stack.app.session_factory() as s:  # a plain session: nobody would send it, so it is refused
+            with pytest.raises(TypeError, match="unit of work"):
+                await revoke_sessions(s, uid, "signed_out_everywhere")
+        assert events(caplog, "sessions_revoked") == [] and (await other.get("/api/v1/me")).status_code == 200
         async with stack.app.uow_factory(SYSTEM_ACTOR) as uow:
             await revoke_sessions(uow.session, uid, "signed_out_everywhere")
             await uow.commit()
         assert len(events(caplog, "sessions_revoked")) == 1  # admit
+        assert len(events(caplog, "idp_session_ended")) == 1  # the provider's hook: after the same commit

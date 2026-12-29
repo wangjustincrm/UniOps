@@ -34,7 +34,7 @@ from uniops_base.identity.permissions import USERS_READ
 from uniops_base.identity.provider.sign_in_code import PROVIDER_SIGN_IN_CODE, sign_in_code_router
 from uniops_base.identity.provider.models import ProviderFailure, ProviderLock, ProviderPasswordLink, ProviderUnlock
 from uniops_base.identity.schemas import WithReason
-from uniops_base.security import emit, event_of, send
+from uniops_base.security import emit, event_of, send, send_after_commit
 from uniops_base.uow import after_committed
 from uniops_base.identity.sign_in import digest, new_token
 from uniops_base.identity.sign_in_admin import SignInAdminService, clean_reason
@@ -119,9 +119,10 @@ class UnlockService(SignInAdminService):
         self.audit_reason(reason)
         self.s.add(ProviderUnlock(user_id=user.user_id, reason=reason, created_at=now))
         await self.s.flush()
-        actor = self.uow.actor
-        await emit("idp_account_unlocked", user_id=actor.user_id, user_name=actor.name, reason=reason,
-                     target_name=user.display_name, target_user_id=str(user.user_id))
+        actor = self.uow.actor  # said once the unlock is committed
+        send_after_commit(self.s, event_of("idp_account_unlocked", user_id=actor.user_id, user_name=actor.name,
+                                           reason=reason, target_name=user.display_name,
+                                           target_user_id=str(user.user_id)))
         return await self._state(user)
 
 
@@ -253,6 +254,7 @@ class ProviderService(SignInAdminService):
             raise BusinessError("provider.key_pending", "a next key is already waiting to sign",
                                 {"signs_from": e.signs_from.isoformat()}, status_code=409) from None
         assert made is not None
+        # at once, not after this request's commit: keep_in_order committed the key in its own transaction already
         await emit("idp_key_rotated", user_id=actor.user_id, user_name=actor.name, reason=reason, kid=made.kid,
                      until=made.signs_from.isoformat())
         return self._read(provider, now)

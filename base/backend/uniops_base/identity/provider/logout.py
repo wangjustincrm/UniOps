@@ -41,7 +41,7 @@ from sqlalchemy import text
 
 from uniops_base.identity.provider import pages
 from uniops_base.clock import clock
-from uniops_base.security import emit
+from uniops_base.security import emit, event_of, send_after_commit
 from uniops_base.identity.sign_in import new_token, origin_of
 
 if TYPE_CHECKING:
@@ -102,7 +102,7 @@ class Logout:
         self._wake: asyncio.Event | None = None
 
     async def everywhere(self, c: Any, user_id: Any, reason: str, now: datetime, *,
-                         keep_idp_sid: str | None = None) -> None:
+                         keep_idp_sid: str | None = None, after: list[Any] | None = None) -> None:
         """The base's `revoke_sessions` hook: "Sign out everywhere" and deactivation end the person's provider
         sessions too, in the same transaction, and their modules are told (the loop, woken, sends them once that
         transaction has committed). Not for `provider_signed_out`: that message came from a provider. Whatever the
@@ -118,7 +118,8 @@ class Logout:
         if not sids:
             return
         await self.queue(c, sids, cause, now)
-        await emit("idp_session_ended", user_id=user_id, cause=cause, sessions=len(sids))
+        # said once the caller's transaction is committed, as revoke_sessions' own event (`after`: a connection's)
+        send_after_commit(c, event_of("idp_session_ended", user_id=user_id, cause=cause, sessions=len(sids)), after)
         if self._wake is not None:
             self._wake.set()
 

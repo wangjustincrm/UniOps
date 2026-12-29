@@ -72,6 +72,7 @@ class SqlAlchemyUnitOfWork:
         self.session = self._session_factory()
         self.session.info["actor"] = self.actor
         self.session.info["audit_reason"] = self.reason
+        self.session.info[_IN_UOW] = True  # after_committed: this session's commit is awaited by its unit of work
         set_context(self.session, context_for(self.actor))  # who is asking: the data filter's scope (data_filter.py)
         try:
             for prepare in self._prepare:  # what the scope policy reads for this person, once (identity's data rules)
@@ -205,13 +206,19 @@ def _undone(s: Any, previous: Any) -> None:
 
 
 _AFTER_COMMIT = "after_commit_async"  # session.info key: the awaitables whose transaction did commit, to run
+_IN_UOW = "in_unit_of_work"  # session.info key: set by SqlAlchemyUnitOfWork, whose commit runs them
 _log = logging.getLogger(__name__)
 
 
 def after_committed(session: AsyncSession, fn: Callable[[], Awaitable[None]]) -> None:
     """`await fn()` once what this session did up to now is really committed, by `on_committed`'s rule (an undone
-    savepoint or transaction drops it). The unit of work awaits it right after its COMMIT (`after_commit_run`)."""
-    s = session.sync_session
+    savepoint or transaction drops it). The unit of work awaits it right after its COMMIT (`after_commit_run`). A
+    session of no unit of work (a plain session_factory() one, a connection) is refused: nobody would await it, so it
+    would be queued and never run."""
+    s = getattr(session, "sync_session", None)
+    if s is None or not s.info.get(_IN_UOW):
+        raise TypeError("after_committed needs a unit of work's session (its commit runs it); a connection or a "
+                        "plain session collects what to send and sends it after its own commit")
     on_committed(session, lambda: s.info.setdefault(_AFTER_COMMIT, []).append(fn))
 
 
