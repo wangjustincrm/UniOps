@@ -107,10 +107,24 @@ describe('Identity import: dry run', () => {
     expect(client.plan).not.toHaveBeenCalled()
   })
 
-  it('says in words that no source is configured (the 409)', async () => {
-    const client = { plan: vi.fn(async () => { throw new ApiError('no source configured', 409, { code: 'move.no_source', message: 'no source configured' }) }) }
+  it('says calmly that no source is configured (the 409, as the server sends it), with no Retry', async () => {
+    const body = { error: { code: 'move.no_source', message: 'no source configured' } }
+    const client = { plan: vi.fn(async () => { throw new ApiError('no source configured', 409, undefined, body) }) }
     wrap(<IdentityMovePage client={client} />)
-    expect(await screen.findByText(/No source is configured|no source configured/)).toBeInTheDocument()
+    const note = await screen.findByRole('region', { name: 'No source' })
+    expect(note).toHaveTextContent('No source is configured')
+    expect(note).toHaveTextContent('This server has nothing to move from')
+    expect(screen.queryByRole('button', { name: /try again|retry/i })).not.toBeInTheDocument()
+    expect(screen.queryByText('Settings: today and here')).not.toBeInTheDocument()
+  })
+
+  it('another 409 is an error with its words and Retry (deny beside the calm note)', async () => {
+    const body = { error: { code: 'move.refused', message: 'the source is being written' } }
+    const client = { plan: vi.fn(async () => { throw new ApiError('the source is being written', 409, undefined, body) }) }
+    wrap(<IdentityMovePage client={client} />)
+    expect(await screen.findByText(/the source is being written/)).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'No source' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /try again|retry/i })).toBeInTheDocument()
   })
 
   it('reads the grants as keys given to roles and roles given to people, and names the skipped holders', async () => {

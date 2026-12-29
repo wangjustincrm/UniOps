@@ -3,6 +3,7 @@ import { useCan } from '../patterns/permissions'
 import { QueryState } from '../patterns/QueryState'
 import { Section } from '../patterns/Section'
 import { useLookup } from '../patterns/useRecord'
+import { businessErrorOf } from '../resource/businessError'
 import type { HttpClient } from '../resource/ResourceClient'
 import { Callout } from '../primitives/Callout'
 import { Collapsible } from '../primitives/Collapsible'
@@ -255,8 +256,17 @@ function PlanView({ plan, part }: { plan: MovePlan; part: MovePart }) {
 
 function PartView({ client, part }: { client: IdentityMoveClient; part: MovePart }) {
   const q = useLookup(['identity', 'move-from-uniops', part], () => client.plan(part))
+  // No source is a state of this server, not a failure: said calmly, no Retry (it would answer the same)
+  if (q.isError && businessErrorOf(q.error)?.code === 'move.no_source') {
+    return (
+      <Callout tone="neutral" title="No source is configured" label="No source">
+        <Text size="sm">This server has nothing to move from, so there is no dry run to show. The report appears here once the
+          app names a source.</Text>
+      </Callout>
+    )
+  }
   return (
-    <QueryState q={q} errorMessages={{ 'move.no_source': 'No source is configured: this server has nothing to move from.' }}>
+    <QueryState q={q}>
       {(plan) => <PlanView plan={plan} part={part} />}
     </QueryState>
   )

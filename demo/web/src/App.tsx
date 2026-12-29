@@ -1,5 +1,5 @@
 import { useQuery, MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { AllTasksPage, AppShell, ConnectionsPage, createConnectionsClient, createFilesClient, FilesPage, filesHealthLinks, RunLogPage, RunsPage, RUN_RECORD_TYPE, AskHost, AUDIT_HELP, AuditLogPage, createTasksClient, MY_TASK_COUNT_KEY, MyTasksPage, TASK_HELP, changePasswordAction, useAskMeForCode, Cluster, Collapsible, HelpProvider, PLATFORM_HELP, createAuditLogClient, createHealthClient, createViewsClient, HealthPage, RecordNavContext, useCan, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, SignInProviderPage, Text, ToastProvider, UsersPage, ViewsProvider, businessErrorOf, refetchOnWindowFocus, retryUnlessSignedOut, sessionAccess, signInFailedAccess, signOut, useSessionState, whyNotFromMe, type RecordKey, type RecordNav, type ShellAccess, type ShellPage } from '@uniops/base-ui'
+import { AllTasksPage, AppShell, ConnectionsPage, createConnectionsClient, createFilesClient, FilesPage, filesHealthLinks, RunLogPage, RunsPage, RUN_RECORD_TYPE, AskHost, AUDIT_HELP, AuditLogPage, createTasksClient, MY_TASK_COUNT_KEY, MyTasksPage, TASK_HELP, changePasswordAction, useAskMeForCode, Cluster, Collapsible, HelpProvider, PLATFORM_HELP, createAuditLogClient, createHealthClient, createIdentityMoveClient, createViewsClient, HealthPage, IdentityMovePage, RecordNavContext, useCan, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, SignInProviderPage, Text, ToastProvider, UsersPage, ViewsProvider, businessErrorOf, refetchOnWindowFocus, retryUnlessSignedOut, sessionAccess, signInFailedAccess, signOut, useSessionState, whyNotFromMe, type RecordKey, type RecordNav, type ShellAccess, type ShellPage } from '@uniops/base-ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BrowserRouter, useNavigate } from 'react-router-dom'
 import { api, identity, identityPolls, session, taskPolls, type Me } from './api'
@@ -31,6 +31,8 @@ const queryClient: QueryClient = new QueryClient({
 
 const auditLog = createAuditLogClient(api)
 const health = createHealthClient(api)
+// The identity import's dry run (read only): the demo wires no source, so it answers move.no_source and the page says so.
+const identityMove = createIdentityMoveClient(api)
 // The lists' saved views and table settings (demo_app/lists.py): only Contacts, All tasks, Connections, Files, Runs and the Run log keep them, so only their
 // pages get the provider (another list would ask /views for a list the server does not know: 422).
 const views = createViewsClient(api)
@@ -116,6 +118,9 @@ const PAGES: ShellPage[] = [
   { path: '/workflow', label: 'Workflow', icon: 'Workflow', permission: 'identity.roles.read', element: <ContactWorkflowPage />, section: 'Administration' },
   // The sign-in provider (provider slice 5): its signing keys and modules, read-only; "Rotate now" with its own key.
   { path: '/sign-in-provider', label: 'Sign-in provider', icon: 'KeyRound', permission: 'identity.provider.read', element: <SignInProviderPage client={identity} />, section: 'Administration' },
+  // Identity import: the dry run of a move from identity-api (read only; apply is a CLI step). Its read needs both keys.
+  { path: '/identity-import', label: 'Identity import', icon: 'ArrowRightLeft', permission: 'identity.users.manage', alsoNeeds: ['identity.roles.manage'],
+    element: <IdentityMovePage client={identityMove} />, section: 'Administration' },
   // All tasks (tasks.read, the administrator's): everyone's; Reassign, Change due date, Dismiss with tasks.manage
   { path: '/tasks', label: 'All tasks', icon: 'ClipboardList', permission: 'tasks.read', element: <TasksScreen all />, section: 'Administration' },
   // The audit log (audit-log note slices 1–2): Changes for audit.read (the administrator: what they can read; Ada: all),

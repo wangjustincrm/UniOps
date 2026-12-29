@@ -16,6 +16,8 @@ export interface ShellPage {
   /** A lucide icon name ('Users'), for the menu and the tab. */
   icon?: string
   permission?: string
+  /** Keys the page needs as well as `permission`, every one (a report that reads with two keys). */
+  alsoNeeds?: string[]
   element: ReactNode
   /** The menu's group heading; consecutive pages with the same section are listed under it. */
   section?: string
@@ -59,6 +61,11 @@ export function routesOf(pages: ShellPage[]): RouteDef[] {
   }))
 }
 
+/** The first key of the page this person lacks (`permission`, then `alsoNeeds`), or null: they may open it. */
+export function missingKey(p: Pick<ShellPage, 'permission' | 'alsoNeeds'>, can: Can): string | null {
+  return [p.permission, ...(p.alsoNeeds ?? [])].find((k): k is string => !!k && !can(k)) ?? null
+}
+
 /** The menu this person sees: the pages in the menu whose permission they hold, in declared order; with `whyNot`, a
  *  page they hold elsewhere too, disabled with the reason (P1.1b N3). */
 export function navOf(pages: ShellPage[], can: Can, whyNot: WhyNot = () => null): NavEntry[] {
@@ -66,8 +73,9 @@ export function navOf(pages: ShellPage[], can: Can, whyNot: WhyNot = () => null)
     if (p.nav === false) return []
     const entry: NavEntry = { label: p.label, href: p.path, icon: p.icon, section: p.section,
       ...(p.count ? { count: p.count, countLabel: p.countLabel } : {}), ...(p.landing === false ? { landing: false as const } : {}) }
-    if (!p.permission || can(p.permission)) return [entry]
-    const reason = whyNot(p.permission)
+    const missing = missingKey(p, can)
+    if (missing === null) return [entry]
+    const reason = whyNot(missing)
     return reason ? [{ ...entry, disabledReason: reason }] : []
   })
 }
@@ -75,5 +83,5 @@ export function navOf(pages: ShellPage[], can: Can, whyNot: WhyNot = () => null)
 /** Every page whose permission is not held renders `denied` in its place (the menu already hides it; this covers an
  *  address opened directly). */
 export function gatePages(pages: ShellPage[], can: Can, denied: (page: ShellPage) => ReactNode): ShellPage[] {
-  return pages.map((p) => (!p.permission || can(p.permission) ? p : { ...p, element: denied(p) }))
+  return pages.map((p) => (missingKey(p, can) === null ? p : { ...p, element: denied(p) }))
 }
