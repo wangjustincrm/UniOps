@@ -151,3 +151,21 @@ async def test_14a_a_grant_in_an_undone_savepoint_says_nothing_and_the_kept_one_
         assert said(events, "user_role_granted") == []  # nothing before the commit
         await uow.commit()
     assert [e["target_name"] for e in said(events, "user_role_granted")] == ["Cal Clerk"]
+
+
+async def test_a_role_s_default_switch_says_on_and_off_and_a_rename_says_nothing(http, app, events):
+    clerk = await ids(app, Role, Role.key, "clerk")
+
+    async def put(body: dict):
+        v = (await http.get(f"{P}/identity/roles/{clerk}", headers=who("ava"))).json()["version"]
+        return await http.put(f"{P}/identity/roles/{clerk}?version={v}", json=body, headers=who("ava"))
+    assert (await put({"is_default": True})).status_code == 200
+    assert (await put({"label": "Clerk desk"})).status_code == 200  # not the switch: no event
+    assert (await put({"is_default": True})).status_code == 200  # already on: no event
+    assert (await put({"is_default": False})).status_code == 200
+    assert [(e["by"], e["role_key"], e["is_default"]) for e in said(events, "role_default_changed")] == [
+        (AVA, "clerk", True), (AVA, "clerk", False)]
+    r = await http.get(f"{P}/identity/roles/{clerk}", headers=who("uma"))
+    v = r.json()["version"]
+    r = await http.put(f"{P}/identity/roles/{clerk}?version={v}", json={"is_default": True}, headers=who("uma"))
+    assert r.status_code == 403 and len(said(events, "role_default_changed")) == 2  # deny: Uma lacks shop.operate

@@ -187,6 +187,9 @@ ACCESS_WORDS: dict[str, Callable[[str, Mapping[str, Any]], str]] = {
     "user_deactivated": lambda by, d: f"{by} deactivated {d.get('target_name') or 'someone'}",
     "user_reactivated": lambda by, d: f"{by} reactivated {d.get('target_name') or 'someone'}",
     "role_retired": lambda by, d: f"{by} retired the role {d.get('role_key')}",
+    "role_default_changed": lambda by, d: (
+        f"{by} made the role {d.get('role_key')} a default role: every new person gets it" if d.get("is_default")
+        else f"{by} turned off Default on the role {d.get('role_key')}: new people no longer get it"),
     "role_zone_changed": lambda by, d: (f"{by} changed the role {d.get('role_key')}'s network zone from "
                                         f"{_zone(d.get('zone_from'))} to {_zone(d.get('zone_to'))}"),
     "data_access_changed": lambda by, d: (f"{by} set {_owner(d)}'s data access to {d.get('record_type')} "

@@ -57,6 +57,10 @@ def test_an_access_event_says_who_did_what_to_whom():
     assert line("role_permissions_changed", role_key="clerk", added=["contacts.delete"], removed=[]) == \
         "Ava changed the keys of the role clerk: added contacts.delete"
     assert line("role_retired", role_key="clerk") == "Ava retired the role clerk"
+    assert line("role_default_changed", role_key="clerk", is_default=True) == \
+        "Ava made the role clerk a default role: every new person gets it"
+    assert line("role_default_changed", role_key="clerk", is_default=False) == \
+        "Ava turned off Default on the role clerk: new people no longer get it"
     assert line("role_zone_changed", role_key="clerk", zone_from=None, zone_to="office") == \
         "Ava changed the role clerk's network zone from anywhere to office"
     assert line("field_access_changed", org_unit="LAB", record_type="contact", field="email", level_from="default",

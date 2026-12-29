@@ -609,6 +609,8 @@ class RoleAccessService(Service):
         await self._tell("role", role, data.scopes, fields)
         if changes_zone:
             await told(self, "role_zone_changed", role_key=role.key, zone_from=zone_from, zone_to=role.zone)
+        if changes_default:
+            await told(self, "role_default_changed", role_key=role.key, is_default=role.is_default)
         return await self.role_access(role.id)
 
     @requires(ORG_UNITS_READ)

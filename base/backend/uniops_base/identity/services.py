@@ -277,6 +277,9 @@ class RoleService(CrudService[Role, RoleRead, RoleCreate, RoleUpdate]):
                 raise BusinessError("role.default_escalation",
                                     f"you do not hold every permission of this role: {', '.join(missing)}",
                                     {"keys": missing}, status_code=403)
+        if changes.get("is_default") is not None and changes["is_default"] != entity.is_default:
+            # every new person gets a default role: switching it gives (or stops giving) its keys (sent after commit)
+            await told(self, "role_default_changed", role_key=entity.key, is_default=changes["is_default"])
 
     async def deactivate(self, id: int) -> RoleRead:
         await self._authorize(self.write_permission)
