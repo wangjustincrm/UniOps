@@ -48,6 +48,7 @@ from app.platform.authorization import requires
 from app.platform.clock import business_date_sql, clock
 from app.platform.errors import InvalidInput
 from app.platform.services import Service
+from app.platform.timing import step
 from app.services.system.sales_measures import (
     NOT_COUNTED, ONLINE, OWN_STORE, counted, goods_value, line_counts, net_ordered_ea, order_lines, order_refunds, po_amount,
 )
@@ -241,11 +242,15 @@ class SalesOverview(Service):
         spans = [s for s in (cur, prev, ly) if s is not None]
         lo = min(min(s.first for s in spans), weeks_from)
         hi = max(cur.last, weeks_to + timedelta(days=6))
-        orders = await self._orders(lo, hi)
-        lines = await self._lines(lo, hi)
-        cases_per = dict((await self.s.execute(select(ItemUnit.item_code, ItemUnit.factor_ea)
-                                               .where(ItemUnit.unit == "CASE"))).all())
-        firsts = await self._first_online_days({o.customer_id for o in orders if o.online and o.customer_id})
+        with step("overview.orders"):
+            orders = await self._orders(lo, hi)
+        with step("overview.lines"):
+            lines = await self._lines(lo, hi)
+        with step("overview.cases"):
+            cases_per = dict((await self.s.execute(select(ItemUnit.item_code, ItemUnit.factor_ea)
+                                                   .where(ItemUnit.unit == "CASE"))).all())
+        with step("overview.first_online"):
+            firsts = await self._first_online_days({o.customer_id for o in orders if o.online and o.customer_id})
         currencies = sorted({o.currency for o in orders})
         out = _Out(currencies)
 
@@ -261,108 +266,113 @@ class SalesOverview(Service):
         sizes = [0] * len(SIZES)
         cities: dict[int, Acc] = defaultdict(Acc)
 
-        for o in orders:
-            its = lines.get(o.id, [])
-            po = sum((p for _, _, p in its), Decimal(0))
-            ea_all = sum(e for _, e, _ in its)
-            # The order's value split over its items: by amount, else by EA, else all on "No item".
-            parts: list[tuple[str, int, Decimal, Decimal]] = []
-            for item, ea, p in its:
-                weight = (p / po) if po else (Decimal(ea) / ea_all if ea_all else None)
-                share = Decimal(o.value) * weight if weight is not None else Decimal(0)
-                factor = cases_per.get(item)
-                parts.append((item, ea, share, Decimal(ea) / factor if factor else Decimal(0)))
-            if not its or (not po and not ea_all):
-                parts.append((NO_ITEM, 0, Decimal(o.value) - sum((s for _, _, s, _ in parts), Decimal(0)), Decimal(0)))
-            ea = sum(p[1] for p in parts)
-            cases = sum((p[3] for p in parts), Decimal(0))
-            value = Decimal(o.value)
-            if o.account_id is not None:
-                key = f"node:{o.account_id}"
-                channel_info.setdefault(key, {"key": key, "name": o.account_name, "node_id": o.account_id, "partner_code": None})
-            else:
-                key = f"partner:{o.partner_code}"
-                channel_info.setdefault(key, {"key": key, "name": o.partner_name or o.partner_code, "node_id": None,
-                                              "partner_code": o.partner_code})
-            ws = week_start(o.day)
-            if weeks_from <= ws <= weeks_to:
-                weeks[ws][key].add(o.id, o.currency, value, ea, cases)
-                if o.online:
-                    online_weeks[ws].add(o.id, o.currency, value, ea, cases)
-                    if o.customer_id:
-                        online_weeks[ws].customers.add(o.customer_id)
-                        if firsts.get(o.customer_id) == o.day:
-                            online_weeks[ws].new.add(o.customer_id)
-                    for item, e, _, _ in parts:
-                        online_week_items[ws][item] += e
-            for k, span in (("cur", cur), ("prev", prev), ("ly", ly)):
-                if span is None or o.day not in span:
-                    continue
-                total[k].add(o.id, o.currency, value, ea, cases)
-                channels[key][k].add(o.id, o.currency, value, ea, cases)
-                for item, e, s, c in parts:
-                    products[item][k].add(o.id, o.currency, s, e, c)
-                if o.online:
-                    online[k].add(o.id, o.currency, value, ea, cases)
-                    if o.customer_id:
-                        online[k].customers.add(o.customer_id)
-                        first_day = firsts.get(o.customer_id)
-                        if first_day is not None and first_day in span:
-                            online[k].new.add(o.customer_id)
-                    if k == "cur":
-                        for item, e, s, c in parts:
-                            online_products[item].add(o.id, o.currency, s, e, c)
-                        paid = sum(e for item, e, s, _ in parts if s > 0)
-                        sizes[next(i for i, (_, a, b) in enumerate(SIZES) if paid >= a and (b is None or paid <= b))] += 1
-                        if o.place_id is not None:
-                            cities[o.place_id].add(o.id, o.currency, value, ea, cases)
+        with step("overview.pass"):
+            for o in orders:
+                its = lines.get(o.id, [])
+                po = sum((p for _, _, p in its), Decimal(0))
+                ea_all = sum(e for _, e, _ in its)
+                # The order's value split over its items: by amount, else by EA, else all on "No item".
+                parts: list[tuple[str, int, Decimal, Decimal]] = []
+                for item, ea, p in its:
+                    weight = (p / po) if po else (Decimal(ea) / ea_all if ea_all else None)
+                    share = Decimal(o.value) * weight if weight is not None else Decimal(0)
+                    factor = cases_per.get(item)
+                    parts.append((item, ea, share, Decimal(ea) / factor if factor else Decimal(0)))
+                if not its or (not po and not ea_all):
+                    parts.append((NO_ITEM, 0, Decimal(o.value) - sum((s for _, _, s, _ in parts), Decimal(0)), Decimal(0)))
+                ea = sum(p[1] for p in parts)
+                cases = sum((p[3] for p in parts), Decimal(0))
+                value = Decimal(o.value)
+                if o.account_id is not None:
+                    key = f"node:{o.account_id}"
+                    channel_info.setdefault(key, {"key": key, "name": o.account_name, "node_id": o.account_id, "partner_code": None})
+                else:
+                    key = f"partner:{o.partner_code}"
+                    channel_info.setdefault(key, {"key": key, "name": o.partner_name or o.partner_code, "node_id": None,
+                                                  "partner_code": o.partner_code})
+                ws = week_start(o.day)
+                if weeks_from <= ws <= weeks_to:
+                    weeks[ws][key].add(o.id, o.currency, value, ea, cases)
+                    if o.online:
+                        online_weeks[ws].add(o.id, o.currency, value, ea, cases)
+                        if o.customer_id:
+                            online_weeks[ws].customers.add(o.customer_id)
+                            if firsts.get(o.customer_id) == o.day:
+                                online_weeks[ws].new.add(o.customer_id)
+                        for item, e, _, _ in parts:
+                            online_week_items[ws][item] += e
+                for k, span in (("cur", cur), ("prev", prev), ("ly", ly)):
+                    if span is None or o.day not in span:
+                        continue
+                    total[k].add(o.id, o.currency, value, ea, cases)
+                    channels[key][k].add(o.id, o.currency, value, ea, cases)
+                    for item, e, s, c in parts:
+                        products[item][k].add(o.id, o.currency, s, e, c)
+                    if o.online:
+                        online[k].add(o.id, o.currency, value, ea, cases)
+                        if o.customer_id:
+                            online[k].customers.add(o.customer_id)
+                            first_day = firsts.get(o.customer_id)
+                            if first_day is not None and first_day in span:
+                                online[k].new.add(o.customer_id)
+                        if k == "cur":
+                            for item, e, s, c in parts:
+                                online_products[item].add(o.id, o.currency, s, e, c)
+                            paid = sum(e for item, e, s, _ in parts if s > 0)
+                            sizes[next(i for i, (_, a, b) in enumerate(SIZES) if paid >= a and (b is None or paid <= b))] += 1
+                            if o.place_id is not None:
+                                cities[o.place_id].add(o.id, o.currency, value, ea, cases)
 
-        names = dict((await self.s.execute(select(Item.item_code, Item.description))).all())
+        with step("overview.names"):
+            names = dict((await self.s.execute(select(Item.item_code, Item.description))).all())
         top = sorted(cities.items(), key=lambda kv: (-kv[1].ea, -len(kv[1].ids), kv[0]))[:TOP_CITIES]
-        place_names = await self._place_names([p for p, _ in top])
+        with step("overview.places"):
+            place_names = await self._place_names([p for p, _ in top])
 
-        def rank(acc: dict[str, Acc]) -> tuple:
-            a = acc.get("cur") or Acc()
-            return (-sum(a.values.values(), Decimal(0)), -a.ea)
+        with step("overview.answer"):
+            def rank(acc: dict[str, Acc]) -> tuple:
+                a = acc.get("cur") or Acc()
+                return (-sum(a.values.values(), Decimal(0)), -a.ea)
 
-        # A fixed channel order (the weekly chart's colours follow the channel, not its rank this period): by value over
-        # the whole window read.
-        window = {k: sum((w[k].values.get(c, Decimal(0)) for w in weeks.values() for c in currencies), Decimal(0))
-                  for k in channel_info}
-        order = sorted(channel_info, key=lambda k: (-window.get(k, Decimal(0)), channel_info[k]["name"] or ""))
-        week_rows = []
-        d = weeks_from
-        while d <= weeks_to:
-            week_rows.append({"start": d.isoformat(), "end": (d + timedelta(days=6)).isoformat(), "label": week_label(d),
-                              "in_period": d + timedelta(days=6) >= cur.first and d <= cur.last,
-                              "channels": {k: out.measures(a) for k, a in weeks[d].items()},
-                              "online": {**out.online(online_weeks[d]), "items": dict(online_week_items[d])}})
-            d += timedelta(days=7)
+            # A fixed channel order (the weekly chart's colours follow the channel, not its rank this period): by value over
+            # the whole window read.
+            window = {k: sum((w[k].values.get(c, Decimal(0)) for w in weeks.values() for c in currencies), Decimal(0))
+                      for k in channel_info}
+            order = sorted(channel_info, key=lambda k: (-window.get(k, Decimal(0)), channel_info[k]["name"] or ""))
+            week_rows = []
+            d = weeks_from
+            while d <= weeks_to:
+                week_rows.append({"start": d.isoformat(), "end": (d + timedelta(days=6)).isoformat(), "label": week_label(d),
+                                  "in_period": d + timedelta(days=6) >= cur.first and d <= cur.last,
+                                  "channels": {k: out.measures(a) for k, a in weeks[d].items()},
+                                  "online": {**out.online(online_weeks[d]), "items": dict(online_week_items[d])}})
+                d += timedelta(days=7)
 
-        return {
-            "period": period, "today": today.isoformat(), "current": cur.as_dict(),
-            "previous": prev.as_dict() if prev else None, "last_year": ly.as_dict(), "currencies": currencies,
-            "excluded_statuses": list(NOT_COUNTED),
-            "kpis": {name: {"sell_in": out.measures(total[k]), "online": out.online(online[k])} if (k != "prev" or prev) else None
-                     for k, name in (("cur", "current"), ("prev", "previous"), ("ly", "last_year"))},
-            "channel_order": [channel_info[k] for k in order],
-            "channels": [{**channel_info[k], "current": out.measures(channels[k]["cur"]), "last_year": out.measures(channels[k]["ly"]),
-                          "share": _share(channels[k]["cur"], total["cur"], currencies)}
-                         for k in sorted(channel_info, key=lambda k: (*rank(channels[k]), order.index(k)))
-                         if channels[k]["cur"].ids or channels[k]["ly"].ids],
-            "products": [{"item_code": i or None, "name": names.get(i) or i or "No item",
-                          "current": out.measures(products[i]["cur"]), "last_year": out.measures(products[i]["ly"]),
-                          "share": _share(products[i]["cur"], total["cur"], currencies)}
-                         for i in sorted(products, key=lambda i: (*rank(products[i]), i))],
-            "weeks": week_rows,
-            "online": {
-                "products": [{"item_code": i or None, "name": names.get(i) or i or "No item", **out.online(a),
-                              "share": _share(a, online["cur"], currencies)}
-                             for i, a in sorted(online_products.items(), key=lambda kv: (-sum(kv[1].values.values(), Decimal(0)), kv[0]))],
-                "order_sizes": [{"label": lab, "min": a, "max": b, "orders": sizes[i]} for i, (lab, a, b) in enumerate(SIZES)],
-                "cities": [{"place_id": p, **place_names.get(p, {"name": str(p), "province": None}), **out.measures(a)} for p, a in top],
-            },
-        }
+            answer = {
+                "period": period, "today": today.isoformat(), "current": cur.as_dict(),
+                "previous": prev.as_dict() if prev else None, "last_year": ly.as_dict(), "currencies": currencies,
+                "excluded_statuses": list(NOT_COUNTED),
+                "kpis": {name: {"sell_in": out.measures(total[k]), "online": out.online(online[k])} if (k != "prev" or prev) else None
+                         for k, name in (("cur", "current"), ("prev", "previous"), ("ly", "last_year"))},
+                "channel_order": [channel_info[k] for k in order],
+                "channels": [{**channel_info[k], "current": out.measures(channels[k]["cur"]), "last_year": out.measures(channels[k]["ly"]),
+                              "share": _share(channels[k]["cur"], total["cur"], currencies)}
+                             for k in sorted(channel_info, key=lambda k: (*rank(channels[k]), order.index(k)))
+                             if channels[k]["cur"].ids or channels[k]["ly"].ids],
+                "products": [{"item_code": i or None, "name": names.get(i) or i or "No item",
+                              "current": out.measures(products[i]["cur"]), "last_year": out.measures(products[i]["ly"]),
+                              "share": _share(products[i]["cur"], total["cur"], currencies)}
+                             for i in sorted(products, key=lambda i: (*rank(products[i]), i))],
+                "weeks": week_rows,
+                "online": {
+                    "products": [{"item_code": i or None, "name": names.get(i) or i or "No item", **out.online(a),
+                                  "share": _share(a, online["cur"], currencies)}
+                                 for i, a in sorted(online_products.items(), key=lambda kv: (-sum(kv[1].values.values(), Decimal(0)), kv[0]))],
+                    "order_sizes": [{"label": lab, "min": a, "max": b, "orders": sizes[i]} for i, (lab, a, b) in enumerate(SIZES)],
+                    "cities": [{"place_id": p, **place_names.get(p, {"name": str(p), "province": None}), **out.measures(a)} for p, a in top],
+                },
+            }
+        return answer
 
     async def _place_names(self, ids: list[int]) -> dict[int, dict[str, Any]]:
         if not ids:
