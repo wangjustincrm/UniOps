@@ -63,7 +63,7 @@ async def test_with_the_switch_on_a_module_whose_chain_never_ran_refuses_to_star
         async with app.engine.connect() as c:
             assert (await c.execute(sa.text("SELECT to_regclass('alembic_version_base')"))).scalar() is None
         with pytest.raises(SchemaOutOfDate, match=r"base: its migrations never ran \(no alembic_version_base\), "
-                                                  r"code at base04_sealed_hint\. Run the migrations\."):  # deny
+                                                  r"code at base05_sign_in_code\. Run the migrations\."):  # deny
             async with api.router.lifespan_context(api):
                 pass
         schema_check.REQUIRE_VERSIONS = False

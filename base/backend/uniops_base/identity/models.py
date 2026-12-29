@@ -65,9 +65,24 @@ class User(Record, Audited, Versioned, Deactivatable, IdentityBase, record_type=
     login: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
     display_name: Mapped[str] = mapped_column(String(255), nullable=False)
     email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Asked for the e-mailed sign-in code when the company's mode is "per user" (base05_sign_in_code,
+    # identity/provider/sign_in_code.py); set by an administrator with a reason
+    ask_sign_in_code: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
     # #12: one person per address, whatever its case; no address (NULL or blank) is no one's (base03_user_email)
     __table_args__ = (Index("uq_identity_users_email", func.lower(email), unique=True,
                             postgresql_where=text("email IS NOT NULL AND email <> ''")),)
+
+
+SIGN_IN_CODE_MODES = ("off", "per_user", "everyone")
+
+
+class SignInCodeSetting(Audited, IdentityBase):
+    """Who is asked for the e-mailed sign-in code (identity/provider/sign_in_code.py): one row (id 1). No row, or a
+    mode this code does not know, reads as "everyone". The server's IDENTITY_EMAIL_CODE stays the ceiling."""
+    __tablename__ = "identity_sign_in_code"
+    mode: Mapped[str] = mapped_column(String(20), nullable=False)
+    __table_args__ = (CheckConstraint("id = 1", name="ck_identity_sign_in_code_one_row"),
+                      CheckConstraint("mode IN ('off', 'per_user', 'everyone')", name="ck_identity_sign_in_code_mode"))
 
 
 class Role(Record, Audited, Versioned, Deactivatable, IdentityBase, record_type="identity.role", label="Role",

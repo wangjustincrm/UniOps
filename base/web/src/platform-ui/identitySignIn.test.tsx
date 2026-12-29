@@ -42,6 +42,7 @@ function setup(opts: { me?: string; can?: (k: string) => boolean; sessions?: typ
       return accounts
     }),
     sendPasswordLink: vi.fn(async () => ({ user_id: 7, sent_to: 'r…@demo.test', expires_at: '2026-12-16T10:30:00Z' })),
+    personSignInCode: vi.fn(async () => ({ user_id: 7, ask: false, asked: true, mode: 'everyone', server_allows: true, has_email: true })),
     signOutEverywhere: vi.fn(async (_id: number, reason: string) => {
       sessions = { user_id: 7, live: [], signed_out: [{ at: '2026-12-16T10:00:00Z', by_name: 'Ava', reason, sessions: 1 }] }
       return sessions

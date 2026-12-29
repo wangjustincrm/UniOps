@@ -9,12 +9,13 @@ import { requestOpen } from '../resource/viewRequests'
 import type { FieldSpec } from '../patterns/SchemaForm'
 import { columnsOf } from '../primitives/columns'
 import type { ColumnDef } from '../primitives/DataTable'
-import { IDENTITY_ERRORS, IMPERSONATION_MINE_KEY, type IdentityClient, type ImpersonationStarted, type UserCreate, type UserRead, type UserUpdate } from './client'
+import { IDENTITY_ERRORS, IMPERSONATION_MINE_KEY, type IdentityClient, type ImpersonationStarted, type SignInCodeModeName, type UserCreate, type UserRead, type UserUpdate } from './client'
 import { LoginAsDialog } from './LoginAsDialog'
 import { UserPermissionsTab } from './UserPermissionsTab'
 import { UserOrgUnitsTab } from './UserOrgUnitsTab'
 import { UserRolesTab } from './UserRolesTab'
 import { UserSignInTab } from './UserSignInTab'
+import { SIGN_IN_CODE_KEY } from './SignInCodeSection'
 import { useCan } from '../patterns/permissions'
 import { PersonAccess } from './AccessScreen'
 import { Mark } from '../primitives/Mark'
@@ -32,10 +33,14 @@ const fields: FieldSpec[] = [
   { name: 'display_name', label: 'Name', required: true },
   { name: 'email', label: 'Email' },
 ]
-const editFields: FieldSpec[] = [
+const NO_ADDRESS_ASKED = 'This person is asked for a sign-in code: without an e-mail address they cannot sign in.'
+/** The edit form; the address warns, before saving, when clearing it would leave a person asked for a code unable to
+ *  sign in: everyone is asked, or their flag is on and the setting is not off (`effective`: the company's setting,
+ *  where this person may read it; unknown, the flag alone decides). */
+export const userEditFields = (effective: SignInCodeModeName | undefined) => (row: UserRead): FieldSpec[] => [
   { name: 'login', label: 'Login', readOnly: true },
   { name: 'display_name', label: 'Name', required: true },
-  { name: 'email', label: 'Email' },
+  { name: 'email', label: 'Email', hint: (v) => ((effective === 'everyone' || (row.ask_sign_in_code && effective !== 'off')) && !String(v.email ?? '').trim() ? NO_ADDRESS_ASKED : '') },
   { name: 'active', label: 'Active', type: 'checkbox' },
 ]
 const columns: ColumnDef<UserRead, unknown>[] = [
@@ -55,7 +60,10 @@ export function UsersPage({ client, onLoginAs }: { client: IdentityClient; onLog
   const [loginAs, setLoginAs] = useState<UserRead | null>(null)
   const accountsKey = useCan('identity.users.sign_in'), sessionsKey = useCan('identity.users.sessions')  // P1.3 slice 4
   const unlockKey = useCan('identity.users.unlock')  // only where the provider is hosted
-  const signIn = accountsKey || sessionsKey || unlockKey
+  const codeKey = useCan('identity.users.manage')  // the sign-in code's flag (SignInCodeSection)
+  const signIn = accountsKey || sessionsKey || unlockKey || codeKey
+  const codeMode = useLookup(useCan('identity.provider.read') ? [...SIGN_IN_CODE_KEY, 'mode'] : null, client.signInCodeMode)
+  const effective = codeMode.data?.effective
   const me = useLookup(['identity', 'me'], client.me)
   // a session in another tab refuses a second one too (409 nested): say so on the row, before the dialog
   const mine = useLookup(onLoginAs ? IMPERSONATION_MINE_KEY : null, client.myImpersonation)
@@ -66,7 +74,7 @@ export function UsersPage({ client, onLoginAs }: { client: IdentityClient; onLog
     <CrudPage<UserRead, UserCreate, UserUpdate>
       title="Users" singular="user" client={client.users} columns={columns}
       writePermission="identity.users.manage" createSchema={createSchema} updateSchema={updateSchema}
-      fields={fields} editFields={editFields} immutableOnEdit={['login']}
+      fields={fields} editFields={userEditFields(effective)} immutableOnEdit={['login']}
       emptyValues={{ login: '', display_name: '', email: '' }}
       toFormValues={(r) => ({ ...r, email: r.email ?? '' })}
       errorMessages={IDENTITY_ERRORS} openAfterCreate="roles"

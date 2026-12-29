@@ -36,6 +36,8 @@ SIGNED_IN = {
     f"GET {P}/me": "who I am and what I hold",
     f"GET {P}/identity/impersonation/mine": "my own Login-as sessions",
     f"POST {P}/identity/impersonation/end": "end my own Login-as",
+    f"GET {P}/identity/me/sign-in-code": "whether I am asked for a sign-in code",
+    f"PUT {P}/identity/me/sign-in-code": "ask me for a sign-in code (on only; refused without an address and in Login-as)",
     f"GET {P}/my-tasks": "my own tasks",
     f"GET {P}/my-tasks/count": "my own tasks",
     f"POST {P}/my-tasks/{{id}}/done": "my own task (another's: 404)",

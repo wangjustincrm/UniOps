@@ -579,7 +579,7 @@ class IdentityProvider:
             # name nobody has costs today's, so the answer's time tells nothing once every hash has it
             rehashed = await asyncio.to_thread(hash_password, password) if needs_rehash(row.password_hash) else None
             person = Person(str(row.user_id), row.display_name, row.email)
-            if me.second_step.on():  # the e-mailed code before the session (§5.2)
+            if await me.second_step.asks(row):  # the e-mailed code before the session (§5.2), if they are asked
                 if rehashed is not None:
                     async with me.app.engine.begin() as c:
                         await c.execute(_REHASH, {"h": rehashed, "uid": row.user_id})

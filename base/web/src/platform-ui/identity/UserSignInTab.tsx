@@ -14,6 +14,7 @@ import { Cluster, Stack } from '../primitives/Layout'
 import { LocalTable } from '../primitives/LocalTable'
 import { Badge, Input } from '../primitives/shell'
 import { Text } from '../primitives/Text'
+import { SignInCodeSection } from './SignInCodeSection'
 import { IDENTITY_ERRORS, type IdentityClient, type LiveSignInSession, type PasswordLinkSent, type SignInAccount, type SignInLock, type SignInSessions, type UserRead } from './client'
 
 const OWN = 'You cannot change your own sign-in; another administrator has to.'
@@ -264,6 +265,7 @@ export function UserSignInTab({ client, user }: { client: IdentityClient; user: 
   const sessions = useCan('identity.users.sessions')
   const unlock = useCan('identity.users.unlock')
   const passwordLink = useCan('identity.users.password_link')
+  const code = useCan('identity.users.read')  // the section says nothing where the provider is not hosted
   // while the person is locked out the Lockout section comes first: the row's Unlock action opens this tab, and the
   // administrator sees what they came for without scrolling (the same query as the section's: read once)
   const lock = useLookup(unlock ? ['identity', 'sign-in-lock', user.id] : null, () => client.signInLock(user.id))
@@ -274,6 +276,7 @@ export function UserSignInTab({ client, user }: { client: IdentityClient; user: 
       {accounts && <Accounts client={client} user={user} own={own} />}
       {sessions && <Sessions client={client} user={user} own={own} />}
       {unlock && !lockFirst && <Lock client={client} user={user} own={own} />}
+      {code && <SignInCodeSection client={client} user={user} own={own} sessions={sessions} />}
       {passwordLink && <PasswordLink client={client} user={user} own={own} />}
     </Stack>
   )

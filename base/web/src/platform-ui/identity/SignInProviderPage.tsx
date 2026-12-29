@@ -14,6 +14,7 @@ import { Badge } from '../primitives/shell'
 import { Text } from '../primitives/Text'
 import type { IdentityClient, ProviderClientRead, ProviderKey, ProviderRead } from './client'
 import { ReasonDialog } from './UserSignInTab'
+import { SignInCodeModeSection } from './SignInCodeModeSection'
 
 const STATE: Record<ProviderKey['state'], { label: string; variant: 'success' | 'info' | 'neutral' | 'warning' }> = {
   next: { label: 'Next', variant: 'info' }, current: { label: 'Signing now', variant: 'success' },
@@ -23,7 +24,8 @@ const KIND: Record<ProviderKey['kind'], string> = { first: 'The first key', sche
 const when = (v: string | null) => (v ? formatDateTime(v) : '—')
 const days = (seconds: number) => (seconds % 86400 === 0 ? `${seconds / 86400} day${seconds === 86400 ? '' : 's'}` : `${Math.round(seconds / 3600)} hours`)
 
-/** The sign-in provider (provider slice 5): its signing keys and their rotation, and its clients. Read-only with
+/** The sign-in provider (provider slice 5): who is asked for a sign-in code (SignInCodeModeSection), its signing
+ *  keys and their rotation, and its clients. Read-only with
  *  identity.provider.read; "Rotate now" with identity.provider.rotate (a reason; the new key is published at once and
  *  signs only after the publish-ahead time, as every key does). Never a private key or a client secret. */
 export function SignInProviderPage({ client }: { client: IdentityClient }) {
@@ -52,6 +54,7 @@ export function SignInProviderPage({ client }: { client: IdentityClient }) {
       <QueryState q={q}>
         {(p) => (
           <Stack gap={6}>
+            <NoticeScope><SignInCodeModeSection client={client} /></NoticeScope>
             <Section title="Signing keys">
               {/* Its own notice scope: a page that is neither a list nor a sheet has none, and the dialog's "published"
                   words would be dropped (seen in the browser, 2026-12-17). */}

@@ -69,7 +69,8 @@ BEFORE_BASE02 = ("ALTER TABLE identity_data_rules DROP CONSTRAINT ck_identity_da
                  "ALTER TABLE identity_data_rules ADD CONSTRAINT ck_identity_data_rules_action "
                  "CHECK (action IN ('read', 'write', 'delete', 'export'))",
                  "DROP INDEX uq_identity_users_email",  # and base03's
-                 "ALTER TABLE identity_sessions DROP COLUMN id_token_sealed, ADD COLUMN id_token text")  # base04's
+                 "ALTER TABLE identity_sessions DROP COLUMN id_token_sealed, ADD COLUMN id_token text",  # base04's
+                 "ALTER TABLE identity_users DROP COLUMN ask_sign_in_code", "DROP TABLE identity_sign_in_code")  # base05's
 
 
 def create_all(url: str, *, today: bool = False) -> None:
@@ -102,7 +103,7 @@ def test_every_identity_table_is_in_exactly_one_chain_and_the_provider_s_are_its
                 if isinstance(m, type) and getattr(m, "__table__", None) is not None
                 and m.__module__ == provider_models.__name__}
     assert set(PROVIDER.tables) == provider and len(provider) == 14  # the pin: provider/models.py is the provider's
-    assert not set(BASE.tables) & provider and len(BASE.tables) == 19  # deny: none of them in the base chain
+    assert not set(BASE.tables) & provider and len(BASE.tables) == 20  # deny: none of them in the base chain
     assert BASE.version_table == "alembic_version_base" and PROVIDER.version_table == "alembic_version_provider"
 
 
@@ -358,7 +359,7 @@ def test_base01_to_base02_keeps_every_row_and_admits_a_transition_s_rule():
         before = run(url, rows)
         assert len(before) == 4
         assert [(o.action, o.before, o.after) for o in runner.migrate(url, [BASE])] == [
-            ("upgraded", "base01_identity", "base04_sealed_hint")]
+            ("upgraded", "base01_identity", "base05_sign_in_code")]
         assert run(url, rows) == before  # admit: every row, every column
         add_rule(url, "move:contact.archive", mode="none")
         for other in ("approve", "move", "xmove:a.b"):  # deny: nothing else
@@ -373,7 +374,7 @@ def test_base02_goes_down_only_without_a_transition_s_rule():
         add_rule(url, "move:contact.archive", mode="none", revoked="2026-12-01T00:00:00Z")
         with pytest.raises(DowngradeRefused, match="1 transition rules in identity_data_rules"):  # deny, retired too
             runner.downgrade(url, BASE, "base01_identity")
-        assert run(url, "SELECT version_num FROM alembic_version_base") == [("base04_sealed_hint",)]  # one transaction
+        assert run(url, "SELECT version_num FROM alembic_version_base") == [("base05_sign_in_code",)]  # one transaction
         assert run(url, "SELECT count(*) FROM identity_data_rules") == [(2,)]
         run(url, "DELETE FROM identity_data_rules WHERE action LIKE 'move:%'")
         runner.downgrade(url, BASE, "base01_identity")  # admit: the rows that fit are kept
@@ -400,7 +401,7 @@ def test_base03_refuses_a_shared_address_changing_nothing_then_keeps_one_person_
         assert run(url, "SELECT version_num FROM alembic_version_base") == [("base02_transition_rules",)]
         assert run(url, has_index) == [(False,)]
         run(url, "UPDATE identity_users SET email = 'bea@example.com' WHERE login = 'b'")
-        assert [o.after for o in runner.migrate(url, [BASE])] == ["base04_sealed_hint"]  # admit: none, blank repeat
+        assert [o.after for o in runner.migrate(url, [BASE])] == ["base05_sign_in_code"]  # admit: none, blank repeat
         assert run(url, has_index) == [(True,)]
         with pytest.raises(sa.exc.IntegrityError):  # deny: the same address in another case
             run(url, USER, login="g", email="RAY@example.com")
@@ -423,9 +424,29 @@ def test_base04_drops_every_raw_id_token_and_its_downgrade_gives_the_column_back
                  "idle_expires_at, absolute_expires_at, idp_sid, id_token) SELECT 'h', user_id, 'c', now(), now(), "
                  "now(), now(), 'sid', 'eyJ.raw.token' FROM identity_users")
         assert run(url, cols) == [("id_token",)]
-        assert [o.after for o in runner.migrate(url, [BASE])] == ["base04_sealed_hint"]
+        assert [o.after for o in runner.migrate(url, [BASE])] == ["base05_sign_in_code"]
         assert run(url, cols) == [("id_token_sealed",)]  # deny: the raw column is gone, with what it held
         assert run(url, "SELECT id_hash, idp_sid, id_token_sealed FROM identity_sessions") == [("h", "sid", None)]
         runner.downgrade(url, BASE, "base03_user_email")
         assert run(url, "SELECT id_hash, id_token FROM identity_sessions") == [("h", None)]  # back, empty
 
+
+def test_base05_asks_everyone_for_the_code_on_a_new_and_an_old_database_alike():
+    """The code step as before this revision, and never weaker by default: every database gets "everyone"; nobody's
+    flag is set; the mode takes the three values only; the downgrade drops both."""
+    mode, flag = "SELECT id, mode FROM identity_sign_in_code", "SELECT login, ask_sign_in_code FROM identity_users"
+    with scratch_db() as url:
+        runner.migrate(url, CHAINS)
+        assert run(url, mode) == [(1, "everyone")]  # a new database: everyone, not "per user"
+        runner.downgrade(url, BASE, "base04_sealed_hint")
+        assert "identity_sign_in_code" not in tables(url)
+        run(url, USER, login="a", email="a@example.com")
+        assert [o.after for o in runner.migrate(url, [BASE])] == ["base05_sign_in_code"]
+        assert run(url, mode) == [(1, "everyone")] and run(url, flag) == [("a", False)]  # an old one: as it was
+        with pytest.raises(sa.exc.IntegrityError):  # deny: a mode it does not know, and a second row
+            run(url, "UPDATE identity_sign_in_code SET mode = 'sometimes'")
+        with pytest.raises(sa.exc.IntegrityError):
+            run(url, "INSERT INTO identity_sign_in_code (id, created_by_name, mode) VALUES (2, 'x', 'off')")
+        run(url, "UPDATE identity_sign_in_code SET mode = 'per_user'")  # admit
+        runner.downgrade(url, BASE, "base04_sealed_hint")
+        assert "identity_sign_in_code" not in tables(url) and run(url, "SELECT count(*) FROM identity_users") == [(1,)]

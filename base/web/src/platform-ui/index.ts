@@ -209,7 +209,7 @@ export {
   type OrgUnitRoles, type UserOrgUnits, type IdentityHttp, type IdentityMe, type KeySource, type PermissionChanges,
   type PermissionGrant, type PermissionGroup, type PermissionNode, type RoleNobodyHas, type Unheld, type UnheldKey, type OfferedRole, type StartingSet, type ApplyStartingSet, type RequestNetwork, type UserKey, type UserPermissions,
   type RoleCreate, type RolePermissions, type RoleRead, type RoleUpdate, type UserCreate, type UserRead, type UserRoleGrant,
-  type UserRoles, type SignInAccount, type SignInAccounts, type LiveSignInSession, type SignInLock, type PasswordLinkSent, type ProviderRead, type ProviderKey, type ProviderClientRead, type SignInSessions, type UserUpdate, type CellMode, type DataCellRead, type DataCells, type DataPreview,
+  type UserRoles, type SignInAccount, type SignInAccounts, type LiveSignInSession, type SignInLock, type PasswordLinkSent, type PersonSignInCode, type SignInCodeMode, type SignInCodeModeName, type ProviderRead, type ProviderKey, type ProviderClientRead, type SignInSessions, type UserUpdate, type CellMode, type DataCellRead, type DataCells, type DataPreview,
   type DataRuleBlock, type DataRuleOwner, type DataRuleType, type RuleAtom, type RuleFieldInfo, type RuleNode,
   type AccessEntity, type AccessKeyCell, type AccessLock, type AccessModule, type AccessMoreKey, type AccessOwner, type AccessRead,
   type AccessRefusal, type AccessScope, type AccessSource, type Holder, type RoleAccessChange, type ScopeChange, type Verb,
@@ -221,6 +221,7 @@ export { RolesPage } from './identity/RolesPage'
 export { ONLY_A_RELEASE, UNHELD_KEY, UnheldNotice } from './identity/UnheldNotice'
 export { OrgUnitsPage } from './identity/OrgUnitsPage'
 export { SignInProviderPage } from './identity/SignInProviderPage'
+export { useAskMeForCode } from './identity/AskMeForCode'
 export { ExplainDialog } from './identity/ExplainDialog'
 export { ImpersonationBanner } from './identity/ImpersonationBanner'
 

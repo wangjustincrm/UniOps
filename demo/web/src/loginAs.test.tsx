@@ -24,6 +24,7 @@ let live: boolean       // the Login-as session on the server
 let signedIn: boolean   // the browser's sign-in session
 let override: boolean   // the server takes X-Demo-Client-IP
 let refusal: string     // the 401's code when not signed in
+let code: Record<string, unknown> | null  // GET /identity/me/sign-in-code (null: the default answer)
 
 function server() {
   calls = []
@@ -46,13 +47,14 @@ function server() {
     if (path === '/identity/users') return json({ items: [CAL_ROW], total: 1 })
     if (path === '/my-tasks') return json({ open: [], closed: [] })  // every person's page
     if (path === '/my-tasks/count') return json({ overdue: 0, today: 0 })
+    if (path === '/identity/me/sign-in-code' && code) { if (method === 'PUT') code = { ...code, ask: true }; return json(code) }
     return json([])
   })
 }
 
 beforeEach(() => {
   localStorage.clear(); sessionStorage.clear()
-  live = false; signedIn = true; override = false; refusal = 'auth.unauthenticated'
+  live = false; signedIn = true; override = false; refusal = 'auth.unauthenticated'; code = null
   session.set('unknown')
   server()
 })
@@ -168,4 +170,24 @@ it('started in another tab: this tab acts as the target too once the poll says s
   await refocus()
   const band = await screen.findByRole('region', { name: 'Login-as session' }, { timeout: 3000 })
   expect(within(band).getByRole('status')).toHaveTextContent('You are acting as Cal Clerk.')
+})
+
+it("the person's menu offers \"Ask me for a sign-in code\" to the people chosen; not during a Login-as", async () => {
+  code = { user_id: 1, ask: false, asked: false, mode: 'per_user', server_allows: true, has_email: true }
+  window.history.replaceState(null, '', '/users')
+  render(<App />)
+  await screen.findByRole('button', { name: 'Log in as' })
+  fireEvent.click(screen.getByRole('button', { name: /Ivy Impersonator/ }))
+  const menu = screen.getByRole('group', { name: 'Ivy Impersonator' })
+  fireEvent.click(await within(menu).findByRole('button', { name: 'Ask me for a sign-in code' }))  // admit
+  const dialog = await screen.findByRole('dialog')
+  await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Ask me for a code' })) })
+  expect(calls.some((c) => c.method === 'PUT' && c.path === '/identity/me/sign-in-code')).toBe(true)
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Ask me for a sign-in code' })).toBeNull())  // on: gone
+  live = true  // acting as Cal: never offered (the server refuses it too)
+  code = { ...code, ask: false }
+  await refocus()
+  await screen.findByRole('region', { name: 'Login-as session' })
+  fireEvent.click(screen.getByRole('button', { name: /Cal Clerk/ }))
+  expect(screen.queryByRole('button', { name: 'Ask me for a sign-in code' })).toBeNull()  // deny
 })

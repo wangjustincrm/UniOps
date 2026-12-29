@@ -40,6 +40,7 @@ class UserRead(BaseModel):
     display_name: str
     email: str | None
     active: bool
+    ask_sign_in_code: bool = False  # set on its own route, with a reason (identity/provider/sign_in_code.py)
     version: int
     created_at: datetime
     created_by_name: str

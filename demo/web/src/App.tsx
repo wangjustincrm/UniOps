@@ -1,5 +1,5 @@
 import { useQuery, MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { AllTasksPage, AppShell, ConnectionsPage, createConnectionsClient, createFilesClient, FilesPage, filesHealthLinks, RunLogPage, RunsPage, RUN_RECORD_TYPE, AskHost, AUDIT_HELP, AuditLogPage, createTasksClient, MY_TASK_COUNT_KEY, MyTasksPage, TASK_HELP, changePasswordAction, Cluster, Collapsible, HelpProvider, PLATFORM_HELP, createAuditLogClient, createHealthClient, createViewsClient, HealthPage, RecordNavContext, useCan, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, SignInProviderPage, Text, ToastProvider, UsersPage, ViewsProvider, businessErrorOf, refetchOnWindowFocus, retryUnlessSignedOut, sessionAccess, signInFailedAccess, signOut, useSessionState, whyNotFromMe, type RecordKey, type RecordNav, type ShellAccess, type ShellPage } from '@uniops/base-ui'
+import { AllTasksPage, AppShell, ConnectionsPage, createConnectionsClient, createFilesClient, FilesPage, filesHealthLinks, RunLogPage, RunsPage, RUN_RECORD_TYPE, AskHost, AUDIT_HELP, AuditLogPage, createTasksClient, MY_TASK_COUNT_KEY, MyTasksPage, TASK_HELP, changePasswordAction, useAskMeForCode, Cluster, Collapsible, HelpProvider, PLATFORM_HELP, createAuditLogClient, createHealthClient, createViewsClient, HealthPage, RecordNavContext, useCan, IMPERSONATION_MINE_KEY, ImpersonationBanner, OrgUnitsPage, RolesPage, Select, SignInProviderPage, Text, ToastProvider, UsersPage, ViewsProvider, businessErrorOf, refetchOnWindowFocus, retryUnlessSignedOut, sessionAccess, signInFailedAccess, signOut, useSessionState, whyNotFromMe, type RecordKey, type RecordNav, type ShellAccess, type ShellPage } from '@uniops/base-ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BrowserRouter, useNavigate } from 'react-router-dom'
 import { api, identity, identityPolls, session, taskPolls, type Me } from './api'
@@ -235,7 +235,11 @@ function Shell({ network, onNetwork, people, person, onPerson }: {
       newFrame()
     }
   }
+  // "Ask me for a sign-in code": your own, ON only. As "Change password": only when signed in through the provider
+  // (the code is its step; not with the dev header) and not during a Login-as (the server refuses it then too)
+  const askMe = useAskMeForCode(identity, state === 'signed_in' && people === null && !!me.data && !me.data.impersonator)  // null: the sign-in
   return (
+    <>
     <AppShell appName="Base Demo" appId="demo" pages={pages} access={access} headerSlot={header}
       // with the dev header a Login-as is this tab's only: another tab of the person's says so and can end it
       banner={<ImpersonationBanner me={me.data} elsewhere={people ? mine.data ?? null : null} onEnd={end} />}
@@ -243,9 +247,12 @@ function Shell({ network, onNetwork, people, person, onPerson }: {
       // "Change password" only when signed in through the provider (not with the dev header), and not during a
       // Login-as (the provider's session is the administrator's own: it would change theirs)
       userActions={me.data ? [...(people || me.data.impersonator ? [] : [changePasswordAction()]),
+        ...(askMe.action ? [askMe.action] : []),
         { label: 'Sign out', onSelect: people ? () => onPerson(null)
           : () => { void signOut(session).finally(() => queryClient.clear()) } }] : undefined}
       noAccessHint={header ? <>Pick another {personPicker ? 'person or network' : 'network'}: {header}</> : undefined} />
+    {askMe.dialog}
+    </>
   )
 }
 

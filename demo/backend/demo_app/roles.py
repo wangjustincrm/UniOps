@@ -6,7 +6,7 @@ ADMIN_KEYS = ("identity.users.read", "identity.users.manage", "identity.users.ro
               "identity.users.sign_in", "identity.users.sessions", "identity.roles.read", "identity.roles.manage",
               "identity.org_units.read", "identity.org_units.manage", "identity.org_units.members", "identity.data_rules.read", "identity.data_rules.manage",
               "contacts.read", "contacts.manage", "contacts.status", "contacts.archive", "contacts.delete", "audit.read", "identity.users.unlock", "identity.users.password_link",
-              "identity.provider.read", "identity.provider.rotate", "system.health.read",
+              "identity.provider.read", "identity.provider.rotate", "identity.provider.sign_in_code", "system.health.read",
               "tasks.read", "tasks.manage", "connections.read", "connections.run", "connections.manage",
               "files.read", "files.content.read", "files.retry", "runs.read")
 # contacts.delete (security review #7, deleting for good): in the administrator's starting set, so a database made

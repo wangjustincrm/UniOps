@@ -19,7 +19,8 @@ SENT = (r'(?:emit|event_of|_event)\(\s*"([a-z_]+)"', r'told\(\s*self,\s*"([a-z_]
         r'(?:action\s*=\s*|\belse\s*\\?\s*)"(idp_[a-z_]+)"')
 DETAIL = {"target_name": "Nia", "target_user_id": "u-nia", "role_key": "clerk", "org_unit": "LAB", "added": ["a.read"],
           "removed": ["b.read"], "zone_from": None, "zone_to": "office", "record_type": "contact", "rule_action": "read",
-          "mode": "own", "field": "email", "level_from": "default", "level_to": "masked", "reason": "grant role"}
+          "mode": "own", "field": "email", "level_from": "default", "level_to": "masked", "reason": "grant role",
+          "ask": True, "mode_from": "everyone", "mode_to": "per_user"}
 
 
 def sent() -> set[str]:
@@ -34,7 +35,8 @@ def sent() -> set[str]:
 def test_the_scan_finds_the_events_it_should():  # admit: the scan is not empty, so the next test proves something
     found = sent()
     assert {"login_succeeded", "user_role_granted", "idp_address_locked_spray", "impersonation_started",
-            "permission_denied", "role_retired"} <= found, sorted(found)
+            "permission_denied", "role_retired", "user_sign_in_code_changed", "sign_in_code_mode_changed"} <= found, \
+        sorted(found)
 
 
 def test_every_event_the_code_sends_is_listed_with_a_label():
@@ -70,5 +72,10 @@ def test_an_access_event_says_who_did_what_to_whom():
         "Ava changed the role clerk's network zone from anywhere to office"
     assert line("field_access_changed", org_unit="LAB", record_type="contact", field="email", level_from="default",
                 level_to="masked") == "Ava changed the unit LAB's access to the field contact.email from default to masked"
+    assert line("user_sign_in_code_changed", target_name="Nia", ask=False, reason="new phone") == \
+        "Ava turned the sign-in code off for Nia (reason: new phone)"
+    assert line("user_sign_in_code_changed", target_name="Ava", ask=True) == "Ava turned the sign-in code on for themselves"
+    assert line("sign_in_code_mode_changed", mode_from="everyone", mode_to="per_user") == \
+        "Ava changed who is asked for a sign-in code from everyone to the people chosen"
     assert line("user_role_revoked", target_name="Nia", role_key="clerk", login_as_by="Ada") == \
         "Ada acting as Ava took the role clerk from Nia"

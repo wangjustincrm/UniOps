@@ -13,6 +13,8 @@ export interface UserRead {
   display_name: string
   email: string | null
   active: boolean
+  /** Asked for the e-mailed sign-in code when the company's mode is "per user" (set on the Sign-in tab). */
+  ask_sign_in_code?: boolean
   version: number
   created_at: string
   created_by_name: string
@@ -80,6 +82,25 @@ export interface ProviderRead {
 }
 /** "Send a password link" (identity.users.password_link): where it went (masked) and until when it works. */
 export interface PasswordLinkSent { user_id: number; sent_to: string; expires_at: string }
+/** Who is asked for the e-mailed sign-in code (identity/provider/sign_in_code.py). */
+export type SignInCodeModeName = 'off' | 'per_user' | 'everyone'
+export interface SignInCodeMode {
+  mode: SignInCodeModeName
+  /** The server's IDENTITY_EMAIL_CODE: off there, nobody is asked whatever the mode. */
+  server_allows: boolean
+  effective: SignInCodeModeName
+}
+export interface PersonSignInCode {
+  user_id: number
+  /** The person's flag ("Ask for a sign-in code"). */
+  ask: boolean
+  /** Whether they are asked now: the server, the company's mode, the flag. */
+  asked: boolean
+  mode: SignInCodeModeName
+  server_allows: boolean
+  /** Asked without one, they are refused at sign-in. */
+  has_email: boolean
+}
 export interface LiveSignInSession { started_at: string; last_seen_at: string; ends_at: string; ip: string | null; browser: string | null; login_as: boolean }
 export interface SignInSessions {
   user_id: number; live: LiveSignInSession[]
@@ -424,6 +445,16 @@ export function createIdentityClient(http: IdentityHttp) {
     provider: () => http.get<ProviderRead>('/identity/provider'),
     rotateKey: (reason: string) => http.post<ProviderRead>('/identity/provider/keys/rotate', { reason }),
     sendPasswordLink: (id: number, reason: string) => http.post<PasswordLinkSent>(`/identity/users/${id}/password-link`, { reason }),
+    /** The company's sign-in code mode (identity.provider.read; changed with identity.provider.sign_in_code). */
+    signInCodeMode: () => http.get<SignInCodeMode>('/identity/sign-in-code'),
+    setSignInCodeMode: (mode: SignInCodeModeName, reason: string) => http.put<SignInCodeMode>('/identity/sign-in-code', { mode, reason }),
+    /** A person's flag (identity.users.read; set with identity.users.manage). */
+    personSignInCode: (id: number) => http.get<PersonSignInCode>(`/identity/users/${id}/sign-in-code`),
+    setPersonSignInCode: (id: number, ask: boolean, reason: string) =>
+      http.put<PersonSignInCode>(`/identity/users/${id}/sign-in-code`, { ask, reason }),
+    /** Your own: anyone signed in may see it and turn it on (never off). */
+    mySignInCode: () => http.get<PersonSignInCode>('/identity/me/sign-in-code'),
+    askMeForSignInCode: () => http.put<PersonSignInCode>('/identity/me/sign-in-code', {}),
     signInSessions: (id: number) => http.get<SignInSessions>(`/identity/users/${id}/sessions`),
     signOutEverywhere: (id: number, reason: string) =>
       http.post<SignInSessions>(`/identity/users/${id}/sessions/sign-out-everywhere`, { reason }),
@@ -495,6 +526,9 @@ export const IDENTITY_ERRORS: Record<string, string> = {
   'sign_in.self': 'You cannot change your own sign-in: another administrator has to.',
   'sign_in.escalation': 'This person holds permissions you do not hold, so you cannot change their sign-in: {keys}.',
   'user.lock_self': 'You cannot unlock yourself: another administrator has to.',
+  'sign_in_code.self': 'You cannot stop being asked for a sign-in code yourself: another administrator has to.',
+  'sign_in_code.escalation': 'This person holds permissions you do not hold: you cannot stop asking them for a sign-in code.',
+  'sign_in_code.no_email': 'There is no e-mail address for your sign-in code. Ask an administrator to add one first.',
   'user.lock_escalation': 'This person holds permissions you do not hold, so you cannot unlock them: {keys}.',
   'user.not_locked': 'This person is not locked out (any more).',
   'user.password_link_self': 'You cannot send yourself a password link: another administrator has to.',
