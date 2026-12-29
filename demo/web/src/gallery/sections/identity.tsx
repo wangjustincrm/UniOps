@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Cluster, ExplainDialog, ImpersonationBanner, OrgUnitsPage, PermissionProvider, RolesPage, SignInProviderPage, Stack, Text, UnheldNotice, UserSignInTab, UsersPage, ViewsProvider, type IdentityClient, type ProviderRead } from '@uniops/base-ui'
+import { Button, Cluster, ExplainDialog, IdentityMovePage, ImpersonationBanner, OrgUnitsPage, PermissionProvider, RolesPage, SignInProviderPage, Stack, Text, UnheldNotice, UserSignInTab, UsersPage, ViewsProvider, type IdentityClient, type IdentityMoveClient, type MovePlan, type ProviderRead } from '@uniops/base-ui'
 import type { GallerySection } from '../types'
 import { Sample } from '../Sample'
 import { galleryIdentity } from '../identityMemory'
@@ -20,7 +20,7 @@ export const identity: GallerySection = {
     + "Advanced: all keys) or a person's Permissions (keys from roles are locked). "
     + "Organization units: North gives Clerk to everyone below it (Dana, in Toronto); try East (your own unit, refused) "
     + 'or giving a unit the Auditor role (a key you do not hold).',
-  shows: ['UsersPage', 'UserSignInTab', 'RolesPage', 'OrgUnitsPage', 'ImpersonationBanner', 'ExplainDialog', 'SignInProviderPage', 'UnheldNotice'],
+  shows: ['UsersPage', 'UserSignInTab', 'RolesPage', 'OrgUnitsPage', 'ImpersonationBanner', 'ExplainDialog', 'SignInProviderPage', 'UnheldNotice', 'IdentityMovePage'],
   Demo: () => (
     <PermissionProvider can={(k) => GRANTED.has(k)}>
       <ViewsProvider client={memoryViews}>
@@ -48,6 +48,11 @@ export const identity: GallerySection = {
           <Sample name="SignInProviderPage" use={'The sign-in provider: its signing keys (the next one published a day before it signs; an old one kept '
             + 'until its tokens expire) and the modules that sign in. "Rotate now" takes a reason; a second one waits for the first to sign'}>
             <SignInProviderPage client={galleryProvider} />
+          </Sample>
+          <Sample name="IdentityMovePage" use={'Identity import: dry run (read only; it needs identity.users.manage and identity.roles.manage, '
+            + 'granted here). Refusals first, in words; the counts; settings beside today\'s; the skipped who hold a moved role by '
+            + 'name; the command to run at the server, never run from here'}>
+            <PermissionProvider can={() => true}><IdentityMovePage client={galleryMove} /></PermissionProvider>
           </Sample>
           <Sample name="ExplainDialog" use="“Who can see this?” from a record's ⋯: per role or unit, its rows and the first part that is false">
             <ExplainSample />
@@ -78,6 +83,30 @@ const galleryProvider = {
     return providerState
   },
 } as IdentityClient
+
+// A dry run as the server would report it (placeholders: masked addresses, made-up people).
+const galleryPlan = (part: 'people' | 'grants'): MovePlan => ({
+  command: `python -m uniops_base.identity.move_from_uniops demo ${part} --apply --reason "<why>"`,
+  applied: false,
+  settings: { issuer: 'https://uniops.example/idp',
+    email_code: { server: true, mailer: false, company_today: true, mode_now: 'everyone', mode_after: 'everyone' },
+    password_expiry_days: { server: 90, company_today: 90 } },
+  create: part === 'people'
+    ? [{ user_id: 'u-1', name: 'Dana Clarke', email: 'd…@x', login: 'dana.clarke@example.com' }]
+    : [{ role: 'Clerk', key: 'shop.orders.read' }],
+  update: part === 'people' ? [{ user_id: 'u-2', name: 'Sam Rivera', email: 's…@x', login: 'sam@example.com', changes: { display_name: ['Sam', 'Sam Rivera'] } }] : [],
+  skip: part === 'people' ? [
+    { user_id: 'u-3', name: 'Kim Lee', email: null, login: null, reason: 'no e-mail address', holds_moved_role: true },
+    { user_id: 'u-4', name: 'Pat Moss', email: null, login: null, reason: 'no e-mail address', holds_moved_role: false },
+  ] : [],
+  kept: part === 'people' ? [{ user_id: 'u-5', name: 'Lou Grant', email: 'l…@x', reason: 'password changed here after the move' }] : [],
+  conflicts: part === 'people' ? [{ user_id: 'u-6', name: 'Jo Park', email: 'j…@x', code: 'deactivated_here', message: 'deactivated here; the source has them active' }] : [],
+  refusals: part === 'people' ? [{ user_id: 'u-7', name: 'Ray Twin', email: 'r…@x', code: 'shared_email', message: 'r…@x is also Ria Twin\'s address' }] : [],
+  notices: part === 'people' ? ['3 people are inactive: they are moved inactive'] : [],
+  unchanged: part === 'people' ? 14 : 6,
+  counts: {},
+})
+const galleryMove: IdentityMoveClient = { plan: async (part) => galleryPlan(part) }
 
 // A session as /me reports it (placeholders); Back ends it here, and "Start again" brings it back for the sample.
 const SESSION = { user_id: 'u-you', name: 'You (gallery)', session_id: 'gallery', expires_at: '2026-12-15T15:30:00Z' }
