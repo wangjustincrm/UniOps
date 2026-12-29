@@ -26,7 +26,10 @@ VMS), and it does not copy a weakness.
   sensitive one is masked; readers who see the same fields share a mail. A rule's author must hold the read key of
   what it is about to save its steps or turn it on.
 - **Open after #3** (not built, for the owner to decide):
-  - A task given to a role is not filtered per member: its title follows the field defaults, as for someone outside.
+  - A task given to a role is one row every holder of the role sees in My tasks, also one whose data rules hide the
+    record; its title follows the field defaults, as for someone outside. Since 2026-12-29 (option C) no role task is
+    opened when no holder may read the record (history: "nobody holding the role may read this record"). Hiding the
+    task from a holder who cannot read it (option B: the tasks module's read path) is parked for the owner.
   - External addresses get the field defaults and masking, with no read check (they are nobody's account).
   - The demo application does not mount notifications: #3 is tested in the base only.
 - **Steps instead of a scope and one list of people** (`steps.py`; the shape is components.md §8's): checks with a Then

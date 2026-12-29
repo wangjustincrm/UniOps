@@ -336,6 +336,11 @@ class Notifications:
             self._row(s, ev, rule, record_id, step=step, channel=TASK, status=NO_RECIPIENT,
                       detail="No task was opened: nobody to give it to (no active person or role)")
             return
+        if role is not None and not any(p.user_id in unit.named[(rule.id, node["id"])] for p in reached):
+            # #3 limit (C): a role's task is one row every holder sees; open none when no holder may read the record
+            self._row(s, ev, rule, record_id, step=step, channel=TASK, status=NO_RECIPIENT,
+                      detail="No task was opened: nobody holding the role may read this record")
+            return
         plan = self._plan(unit, ev, person) if person is not None else self._outside(ev)  # a role's: no one reader's
         title = subject_line("", ev, shown(ev, values, plan)) if isinstance(values, Mapping) else ev.label
         days, whom = c.get("due_days"), person.name if person else unit.roles[role]
