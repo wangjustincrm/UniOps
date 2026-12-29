@@ -1,6 +1,8 @@
 # Moving today's UniOps identity into the base's `identity_*` tables
 
-Status: DRAFT for review (2026-12-29). Design only: nothing is built, and no database was opened to write this.
+Status: APPROVED 2026-12-29 with the user's answers and the review's requirements (§9). The tool is built in the
+base (`uniops_base/identity/move_from_uniops.py`) and tested only against a fake source; no database of UniOps was
+opened to write this.
 
 Why: Sales is to sign in through the base (its own OpenID provider, `docs/design/identity-provider.md`) and to keep
 its grants in the base's identity (`docs/design/sales-on-base.md` step 10, `docs/design/phase-2-plan.md` gap 17, Q1).
@@ -258,12 +260,19 @@ SELECT count(*) FILTER (WHERE must_change_password AND is_active) AS active_must
        count(*) FILTER (WHERE password_changed_at IS NULL)        AS changed_at_unknown
 FROM users;
 
--- what the move would carry: people, and who holds each Sales role (primary or additional)
+-- what the move would carry: people, and who holds each role with a sales.* grant or lock (L2, from the data),
+-- PRIMARY and ADDITIONAL apart: only a primary system_admin passes every check today (G1, packages/authz)
 SELECT count(*) FILTER (WHERE is_active) AS active, count(*) FILTER (WHERE NOT is_active) AS inactive FROM users;
-SELECT r.code, count(DISTINCT h.user_id) AS holders FROM role_defs r
-JOIN (SELECT id AS user_id, role AS code FROM users UNION ALL SELECT user_id, role_code FROM user_roles) h
-  ON h.code = r.code
-WHERE r.code IN ('sales_viewer', 'sales_operator', 'sales_finance', 'system_admin') GROUP BY r.code ORDER BY r.code;
+SELECT r.code, r.is_active,
+       count(*) FILTER (WHERE h.how = 'primary')    AS primary_holders,
+       count(*) FILTER (WHERE h.how = 'additional') AS additional_holders
+FROM role_defs r
+JOIN (SELECT id AS user_id, role AS code, 'primary' AS how FROM users
+      UNION ALL SELECT user_id, role_code, 'additional' FROM user_roles) h ON h.code = r.code
+WHERE r.code = 'system_admin'
+   OR r.code IN (SELECT role_code FROM role_permissions WHERE permission_key LIKE 'sales.%'
+                 UNION SELECT role_code FROM role_permission_locks WHERE permission_key LIKE 'sales.%')
+GROUP BY r.code, r.is_active ORDER BY r.code;
 SELECT role_code, permission_key FROM role_permissions WHERE permission_key LIKE 'sales.%'
 UNION SELECT role_code, permission_key FROM role_permission_locks WHERE permission_key LIKE 'sales.%' ORDER BY 1, 2;
 
@@ -299,8 +308,9 @@ The `role_permissions` listing prints role codes and key names, not people. The 
   `docs/design/sales-alembic-chains.md`. The provider's tables come from its own chain (`alembic_version_provider`).
   The sync writes rows only. It never creates a table or runs a revision.
 
-- **What it is.** One command in the base's identity package, for example `identity sync-from-uniops --dry-run`. It
-  runs in a container against the database it is given.
+- **What it is.** One command in the base's identity package (as built, §9.3:
+  `python -m uniops_base.identity.move_from_uniops <app> people|grants --keys sales. [--apply --reason ...]`). It runs in a container
+  against the database it is given.
   - It reads `users`, `role_defs`, `user_roles`, `role_permissions` and `role_permission_locks`, and never writes
     them.
   - It writes `identity_*` through the base's services, as the system actor, with reason "moved from identity-api".
@@ -352,6 +362,12 @@ The `role_permissions` listing prints role codes and key names, not people. The 
   `permission_defs`, `role_permissions`, `role_permission_locks`, `user_roles`, `sod_rules`, `audit_log`), by the
   listing of 0001–0031. They are created by the base's own migration chain, not by identity-api's or epms-api's.
 - **Mirrors of `users` in five services** keep working: nothing about `users` changes.
+- **G4. Two ways in while both run.** Until the cut-over is complete, a Portal token (identity-api's HS256) still
+  opens a module that takes it, and it walks around the base's lockout, its e-mailed code and its sign-out. After the
+  cut-over Sales must accept base sessions only: its old token path is removed in the same release, not later.
+- **L5. The new lockout is a new way to be kept out.** Five failures from one address lock that person there, thirty
+  from anywhere lock them everywhere, for 15 minutes. The release note must say how an administrator unlocks
+  (Users → the person → Unlock, with a reason; `identity.users.unlock`), and that the lock also ends by itself.
 
 ## 7. Questions only the user can answer
 
@@ -381,3 +397,73 @@ The `role_permissions` listing prints role codes and key names, not people. The 
   §4 item 5.
 - feat/sales-menu-roles (`sales.operations.read`) is not on main. If it merges first, it adds one key and its grants
   to §2.3.
+
+## 9. The user's answers and the review's requirements (2026-12-29)
+
+### 9.1 The answers
+
+- **Q1:** everyone moves, active and inactive.
+- **Q2:** a person with no usable address is NOT moved. The dry run lists them as "skipped: no e-mail address"; they
+  move on a later run once they have one.
+- **Q3:** the PRIMARY `system_admin` holders get the base's Administrator role, with every `sales.*` key explicitly
+  (`sales.config` and `sales.customer.read` included) and the `identity.*` keys (but G5's).
+- **Q7:** people on the initial password move as they are and must choose a new password at their next sign-in.
+
+### 9.2 The requirements (ag's review, verified)
+
+- **G1.** "Administrator with everything" is for PRIMARY `system_admin` only (`users.role`, the JWT's role: the
+  short-circuit in `packages/authz` reads it). Who holds `system_admin` only as an additional role gets that role's
+  actual rows, without `sales.config` and `sales.customer.read`. The report shows the two groups apart; §4's holder
+  query counts them apart.
+- **G2.** The sync turns `active` only OFF from EPMS. A person the base deactivated is not turned back on: a conflict.
+- **G3.** A password is copied only while the base's is not newer than EPMS's `password_changed_at` (every EPMS write
+  sets it: epms-api `users.py`, identity-api `change_password`). A password changed in the base after the move is
+  never overwritten: "kept: changed in base". So Q7 does not loop and the shared initial password does not come back.
+  EPMS with no change date and another hash: "kept: EPMS has no change date".
+- **G5.** The moved Administrator leaves out `identity.users.impersonate` (nobody has Login-as today) and
+  `identity.provider.rotate` (until the user names who rotates the signing key). Every other `identity.*` key is in.
+- **L1.** A retired PRIMARY role still counts today. If it holds `sales.*` rows, the cut-over refuses, naming the keys
+  that would be lost.
+- **L2.** The roles to move come from the data: every role with a `sales.*` grant or lock, the primary role included.
+- **L3.** An address that is another person's login is refused.
+- **L4.** The report's header shows the server's settings beside today's: `IDENTITY_EMAIL_CODE` on or off and a
+  mailer, `PASSWORD_EXPIRY_DAYS` against `company_config.password_expiry_days`, and the sign-in code mode the move
+  would set.
+- **C1.** A blank address is "skip: no e-mail address", not a stop. Skipped people who hold a Sales role are listed by
+  name.
+- **C2.** The cut-over refuses if, after it, no active person with an address would hold `identity.roles.manage`.
+- **C3.** The moved Administrator's keys ARE the application's declared starting set for its `admin` role: one list.
+  The tool refuses unless that set has every declared `sales.*` and `identity.*` key but G5's, and neither of G5's.
+  **Sales' Administrator starting set leaves out `identity.users.impersonate` and `identity.provider.rotate`.** (The
+  demo's has `identity.provider.rotate`, so the tool refuses on the demo as it is; the demo's roles are not changed.)
+- G4 and L5 are risks: §6.
+
+### 9.3 The tool as built
+
+- `python -m uniops_base.identity.move_from_uniops <package.module:app> people --keys sales. [--apply --reason "..."]`:
+  every run.
+- `python -m uniops_base.identity.move_from_uniops <package.module:app> grants --keys sales. [--apply --reason "..."]`:
+  the cut-over.
+- `--keys` (comma-separated prefixes): which keys are the module's. The base names no module (its no-business-names
+  rule): Sales' composition root passes `sales.`, for the command and for the report screen (`use_source`).
+- Without `--apply`: a dry run, the same work in one unit of work, rolled back (so C2 is checked on the real result).
+  Any refusal stops an apply whole; a conflict leaves that one person as they are.
+- The source is a port (`UniOpsSource.snapshot()`); `SqlSource` reads the tables above in a READ ONLY transaction.
+- One JSON report: `{command, applied, settings, create, update, skip, kept, conflicts, refusals, notices, unchanged,
+  counts}`; people by name, the address masked. A conflict or a refusal is a person row
+  (`{user_id, name, email, login}`) or a grant row (`{role, key}`, with the person's fields for a holder) plus
+  `{code, message, keys?}`; a kept row has `{reason}`; notices are text. Codes: `shared_email`, `email_is_login`,
+  `login_taken`, `link_other_person`, `deactivated_here` (conflicts), `retired_primary_role`, `retired_here` (the
+  role is retired in the base), `undeclared_key`, `no_admin_role`, `no_manager`, `starting_set_mismatch`. A skipped person has `{reason, holds_moved_role}`. `settings.email_code.
+  company_today` is true, false or null (no `company_config` row: everyone today); `password_expiry_days.company_today`
+  is a number or null (never). An apply writes audited rows ("moved from identity-api: <reason>") and one security
+  event, `identity_moved`, after the commit.
+- **The sign-in code mode.** The move writes `identity_sign_in_code` only where the base has no row and the source
+  says "per user". Since base05 every database has the row, so on a real database that branch never runs: a base
+  that says `everyone` keeps it and the report shows a notice. That is never weaker than today; changing it is an
+  administrator's choice on the screen.
+- **The lockout it moves people into** (L5): `LOCK_PAIR_FAILURES` 5, `LOCK_FAILURES` 30, `CODE_TRIES` 4
+  (identity-provider.md §16.2).
+- `GET /api/v1/identity/move-from-uniops/{people|grants}/plan`: the same dry run for a report screen, for whom holds
+  both `identity.users.manage` and `identity.roles.manage`; 409 until the composition root
+  names a source (`move.no_source`). The apply stays the command's alone, on the server: there is no route for it.
