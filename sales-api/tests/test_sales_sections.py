@@ -135,3 +135,15 @@ async def test_retail_value_is_rounded_per_order_and_cases_use_any_case_unit(sho
     assert k["cases"] == 1.0  # 6 EA, CASE = 6
     old = (await shop.get("/api/v1/reports/sales-overview", params={"period": "this_week"}, headers=who("reader"))).json()
     assert old["kpis"]["current"]["sell_in"]["value"] == k["value"]  # the old Home agrees
+
+
+async def test_online_keeps_the_own_store_order_sizes_and_top_cities(shop, today):  # noqa: F811
+    from app.models.customers import Place
+    async with shop.env.factory(SYSTEM_ACTOR) as u:
+        on_id = (await u.session.execute(sa.select(Place.id).where(Place.kind == "province", Place.code == "ON"))).scalar_one()
+    await _setup(shop)
+    await _order(shop, "shp-on", "SHOP", **ON, subtotal=Decimal("75.00"), status="Shipped", place=on_id, lines=[("CF0092", 3, "25")])
+    own = (await _read(shop, "online")).json()["own_store"]
+    sizes = {s["label"]: s["orders"] for s in own["order_sizes"]}
+    assert own["sources"] == ["SHOPIFY"] and (sizes["Free only"], sizes["2"], sizes["3"]) == (1, 1, 1)  # Amazon not in it
+    assert [(c["place_id"], c["orders"], c["cans"], c["value"]) for c in own["cities"]] == [(on_id, 1, 3, "75.00")]
