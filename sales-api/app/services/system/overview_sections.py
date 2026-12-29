@@ -30,7 +30,7 @@ from sqlalchemy.orm import aliased
 from app.domain.channels import ONLINE_SOURCES, OWN_STORE_SOURCES, RETAIL_SOURCES, SALE_ONLY_IN
 from app.domain.status import Fulfillment
 from app.models.config import Item, ItemUnit, Partner
-from app.models.customers import CustomerNode
+from app.models.customers import CustomerNode, Place
 from app.models.orders import Order, OrderLine
 from app.platform.authorization import requires
 from app.platform.clock import clock
@@ -40,7 +40,7 @@ from app.platform.timing import step
 from app.services.system import sales_measures as measures
 from app.services.system.sales_measures import EA_MEASURES, counted, goods_value, line_counts, net_shipped_ea, order_refunds, po_amount
 from app.services.system.sales_overview import (
-    CENT, DAY_SOURCES, READ, UNITS, Span, periods, sale_day, sale_day_between, week_label, week_start,
+    CENT, DAY_SOURCES, READ, SIZES, TOP_CITIES, UNITS, Span, periods, sale_day, sale_day_between, week_label, week_start,
 )
 
 Section = Literal["all", "retail", "online"]
@@ -64,7 +64,7 @@ def _rows(lo: date, hi: date, sources: tuple[str, ...] | None) -> Any:
     """One row per order and item of the window (orders with no line: one row, no item): the order's facts, its state
     (sale / pending / cancelled), the item's kind and brand, and the row's share of the order's value."""
     o = (select(Order.id, sale_day().label("day"), Order.source_type, Order.currency, Order.subtotal, Order.customer_id,
-                Order.customer_node_id, Order.partner_code,
+                Order.customer_node_id, Order.partner_code, Order.place_id,
                 case((_sale_rule(), literal("sale")), (counted(), literal("pending")), else_=literal("cancelled")).label("state"))
          .where(Order.fulfillment_status != Fulfillment.DRAFT.value, sale_day_between(lo, hi),
                 *([Order.source_type.in_(sources)] if sources is not None else []))
@@ -96,7 +96,7 @@ def _rows(lo: date, hi: date, sources: tuple[str, ...] | None) -> Any:
                   (ea_total > 0, cast(func.coalesce(li.c.ea, 0), Numeric) / ea_total), else_=cast(1, Numeric) / n)
     kind = case((func.coalesce(li.c.item, NO_ITEM) == NO_ITEM, literal("NONE")), else_=func.coalesce(Item.kind, PRODUCT))
     ea = func.coalesce(li.c.ea, 0)
-    return (select(o.c.id, o.c.day, o.c.source_type, o.c.currency, o.c.customer_id, o.c.state,
+    return (select(o.c.id, o.c.day, o.c.source_type, o.c.currency, o.c.customer_id, o.c.place_id, o.c.state,
                    _section_of(o.c.source_type).label("section"),
                    case((account.id.is_not(None), func.concat("node:", account.id)), else_=func.concat("partner:", o.c.partner_code)).label("channel"),
                    func.coalesce(account.name, Partner.name, o.c.partner_code).label("channel_name"),
@@ -333,7 +333,46 @@ class SalesSections(Service):
                                      "ea": int(m.one(g["by_item"], span="cur", item=i)["marketing_ea"])}
                                     for i in items if m.one(g["by_item"], span="cur", item=i)["marketing_ea"]],
                 "weeks": m.weeks(weeks, cur, g["weeks"], "source", lambda a: m.online(a, customers=False)),
+                "own_store": await self._own_store(cur, m),
             }
+
+    async def _own_store(self, cur: Span, m: _Money) -> dict[str, Any]:
+        """Our own store's sales of the period (Shopify: Amazon names no buyer and no city), as the old Home: how many
+        orders hold 1, 2, … paid cans (a free sample or gift is no paid can), and the top cities by cans."""
+        rows = _rows(cur.first, cur.last, OWN_STORE_SOURCES)
+        per = (select(rows.c.id, rows.c.place_id, rows.c.currency, func.max(rows.c.order_value).label("value"),
+                      func.sum(case((rows.c.value > 0, rows.c.cans), else_=0)).label("paid"), func.sum(rows.c.cans).label("cans"))
+               .where(rows.c.state == "sale").group_by(rows.c.id, rows.c.place_id, rows.c.currency).subquery("ov_shop"))
+        with step("sections.own_store"):
+            by_paid = (await self.s.execute(select(per.c.paid, func.count()).group_by(per.c.paid))).all()
+            by_place = (await self.s.execute(
+                select(per.c.place_id, per.c.currency, func.count().label("orders"), func.sum(per.c.cans).label("cans"),
+                       func.sum(per.c.value).label("value")).where(per.c.place_id.is_not(None))
+                .group_by(per.c.place_id, per.c.currency))).all()
+        sizes = [0] * len(SIZES)
+        for paid, n in by_paid:
+            sizes[next(i for i, (_, a, b) in enumerate(SIZES) if int(paid or 0) >= a and (b is None or int(paid or 0) <= b))] += n
+        places: dict[int, dict[str, Any]] = defaultdict(lambda: {"orders": 0, "cans": 0, "values": defaultdict(Decimal)})
+        for r in by_place:
+            p = places[r.place_id]
+            p["orders"] += int(r.orders)
+            p["cans"] += int(r.cans or 0)
+            p["values"][r.currency] += Decimal(r.value or 0)
+        top = sorted(places.items(), key=lambda kv: (-kv[1]["cans"], -kv[1]["orders"], kv[0]))[:TOP_CITIES]
+        names: dict[int, dict[str, Any]] = {}
+        if top:
+            parent = aliased(Place)
+            names = {r[0]: {"name": r[1], "province": r[2] or r[3]} for r in (await self.s.execute(
+                select(Place.id, Place.name, parent.code, parent.name).outerjoin(parent, parent.id == Place.parent_id)
+                .where(Place.id.in_([k for k, _ in top])))).all()}
+
+        def city(pid: int, p: dict[str, Any]) -> dict[str, Any]:
+            value, values = m.money(p["values"])
+            return {"place_id": pid, **names.get(pid, {"name": str(pid), "province": None}), "orders": p["orders"],
+                    "cans": p["cans"], "value": value, "values": values}
+        return {"sources": list(OWN_STORE_SOURCES),
+                "order_sizes": [{"label": lab, "min": a, "max": b, "orders": sizes[i]} for i, (lab, a, b) in enumerate(SIZES)],
+                "cities": [city(pid, p) for pid, p in top]}
 
 
 _SPANS = (("cur", "current"), ("prev", "previous"), ("ly", "last_year"))
@@ -404,7 +443,7 @@ class _Money:
     def online(self, a: dict[str, Any], *, customers: bool) -> dict[str, Any]:
         m = {**self.strip(a), "orders": a["orders"], "paid_orders": a["paid_orders"]}
         m["aov"] = str((Decimal(m["value"]) / a["paid_orders"]).quantize(CENT)) if m["value"] is not None and a["paid_orders"] else None
-        m["cans_per_order"] = round(a["cans"] / a["orders"], 2) if a["orders"] else None
+        m["cans_per_order"] = float(round(a["cans"] / a["orders"], 2)) if a["orders"] else None
         m["customers"] = a["customers"] if customers else None
         m["new_customers"] = a["new_customers"] if customers else None
         return m

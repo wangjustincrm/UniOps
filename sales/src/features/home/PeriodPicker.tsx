@@ -1,5 +1,5 @@
 import { Button, Cluster, DateRangeField } from '@/platform-ui'
-import type { Days, OverviewPeriod } from './overviewApi'
+import type { Days, OverviewPeriod } from './sectionsApi'
 import { PERIODS } from './homeConfig'
 
 
