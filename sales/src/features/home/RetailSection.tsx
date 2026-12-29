@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
 import {
-  Button, Cluster, DeltaBadge, Hint, LocalTable, QueryState, Section, StackedBarChart, formatMoney, formatNumber, type BarColumn, type ColumnDef,
+  Button, Cluster, DeltaBadge, Hint, LocalTable, QueryState, Section, StackedBarChart, formatNumber, type BarColumn, type ColumnDef,
 } from '@/platform-ui'
 import { LINK, basisText, type Kpi } from './homeConfig'
 import { KpiCards } from './KpiCards'
 import type { Days, OverviewPeriod, Retail, RetailChannel, RetailDc, RetailMeasures, RetailProduct } from './sectionsApi'
-import { channelFilter, groupFilter, itemFilter, moneyNumber, moneyText, pct, sourceFilter, useOpenOrders, whole } from './overviewLinks'
+import { channelFilter, dollarsText, groupFilter, itemFilter, moneyNumber, moneyText, pct, sourceFilter, useOpenOrders, whole } from './overviewLinks'
 import { weeklyBars, type Measure } from './homeCharts'
 import { MeasureSwitch } from './MeasureSwitch'
 import { useSection } from './useSection'
@@ -15,7 +15,7 @@ const KPIS: Kpi<RetailMeasures>[] = [
   { key: 'orders', label: 'POs', text: (m) => formatNumber(m.orders), num: (m) => m.orders },
   { key: 'cases', label: 'Cases', text: (m) => whole(m.cases), num: (m) => m.cases },
   { key: 'cans', label: 'Cans (EA)', text: (m) => formatNumber(m.cans), num: (m) => m.cans },
-  { key: 'avg', label: 'Average PO', text: (m) => (m.average_order == null ? '—' : formatMoney(m.average_order)),
+  { key: 'avg', label: 'Average PO', text: (m) => dollarsText(m.average_order),
     num: (m) => (m.average_order == null ? null : Number(m.average_order)) },
   { key: 'shipped', label: 'Shipped value', text: (m) => moneyText({ value: m.shipped_value, values: m.shipped_values }),
     num: (m) => moneyNumber({ value: m.shipped_value }) },

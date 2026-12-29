@@ -42,9 +42,18 @@ export function useOpenOrders(b: Pick<SectionBasis, 'excluded_statuses'> | undef
   }, [b, openView])
 }
 
-/** A value as text: one amount, or each currency's (never added together). */
+const dollars = (amount: string | number, cents: boolean, currency?: string) => {
+  const n = Number(amount)
+  const text = cents ? formatMoney(Math.abs(n)) : formatNumber(Math.round(Math.abs(n)))
+  return `${n < 0 ? '-' : ''}$${text}${currency ? ` ${currency}` : ''}`
+}
+/** A value as text in whole dollars ($9,688,429): one amount, or each currency's with its code (never added together). */
 export const moneyText = (m: Money) =>
-  m.value != null ? formatMoney(m.value) : Object.entries(m.values).map(([c, v]) => formatMoney(v, c)).join(' · ')
+  m.value != null ? dollars(m.value, false) : Object.entries(m.values).map(([c, v]) => dollars(v, false, c)).join(' · ')
+/** An amount with its cents ($71.19), e.g. an AOV; '—' when there is none. */
+export const centsText = (amount: string | null | undefined) => (amount == null ? '—' : dollars(amount, true))
+/** An amount in whole dollars; '—' when there is none. */
+export const dollarsText = (amount: string | null | undefined) => (amount == null ? '—' : dollars(amount, false))
 /** A value as a number for a chart or a delta; null when the answer holds several currencies. */
 export const moneyNumber = (m: Pick<Money, 'value'> | null | undefined) => (m?.value != null ? Number(m.value) : null)
 export const pct = (s: number | null | undefined) => (s == null ? '—' : `${(s * 100).toFixed(1)}%`)
