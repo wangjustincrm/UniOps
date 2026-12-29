@@ -34,7 +34,9 @@ keys?}`; a kept row has `{reason}`; notices are plain text.
 **grants** (the cut-over): every role with a grant or lock of the module's keys (L2, from the data), with those keys
 and its holders among the moved people (primary or additional); PRIMARY `system_admin` holders get the base's
 Administrator role instead (G1, Q3), whose keys are the application's declared starting set for it (C3: one list,
-which must have every declared key of the module and of identity but LEFT_OUT's, and none of those). Refused:
+which must have every declared key of the module and of identity but the ones the application's Administrator
+starting role says a move never gives (`StartingRole.move_leaves_out`), and none of those; no moved role gets those
+either). Refused:
 `retired_primary_role` (L1), `retired_here` (the role is retired in the base), `undeclared_key`, `no_admin_role`,
 `starting_set_mismatch` (C3), `no_manager` (C2). It only adds: a grant
 the base has and the source has not is kept and reported.
@@ -60,18 +62,19 @@ from uniops_base.errors import BusinessError, NotFound
 from uniops_base.clock import utc_now
 from uniops_base.identity.access import key_sources
 from uniops_base.identity.models import ExternalIdentity, Role, RolePermission, SignInCodeSetting, User, UserRole
-from uniops_base.identity.permissions import ROLES_MANAGE, USERS_IMPERSONATE, USERS_MANAGE
+from uniops_base.identity.permissions import ROLES_MANAGE, USERS_MANAGE
 from uniops_base.routes import Router
 from uniops_base.scripts import ScriptArgs, script_main
+from uniops_base.starting_roles import MOVE_LEAVES_OUT
 
 MOVER = Actor(user_id=None, name="moved from identity-api")
 REASON = "moved from identity-api"
 ADMIN_ROLE = "admin"
 PRIMARY_ADMIN = "system_admin"  # today's code: its PRIMARY holders pass every check (packages/authz)
 PROVIDER_ROTATE = "identity.provider.rotate"
-# G5: what the moved Administrator does not get (nobody has Login-as today; rotating the signing key only once the
-# user names who). The starting set must leave them out too, or "Apply the starting set" would undo the move (C3).
-LEFT_OUT = frozenset({USERS_IMPERSONATE, PROVIDER_ROTATE})
+# G5: what the move never gives is the application's to declare, on its Administrator's starting role
+# (StartingRole.move_leaves_out; unset: starting_roles.MOVE_LEAVES_OUT = Login-as and rotating the signing key). The
+# starting set must leave them out too, or "Apply the starting set" would undo the move (C3).
 LOGIN_MAX = 100  # identity_users.login
 _BCRYPT = ("$2a$", "$2b$", "$2y$")
 
@@ -402,6 +405,37 @@ async def someone_with_an_address_holds(session: Any, key: str) -> bool:
     return False
 
 
+def left_out(app: Any) -> frozenset[str]:
+    """The keys a move never gives: what the application's Administrator starting role declares (the default when it
+    declares none, or has no such role)."""
+    start = app.starting_roles.get(ADMIN_ROLE)
+    return start.leaves_out() if start is not None else frozenset(MOVE_LEAVES_OUT)
+
+
+async def someone_could_manage_roles(session: Any, roles: dict[str, Any], after: dict[str, set[str]],
+                                    assign: list[tuple[str, Any]]) -> bool:
+    """C2 from reads only: whether an active person with an address would hold identity.roles.manage once the move's
+    planned rows are in (it only adds: today's holders keep it). Today's sources by identity's own key sources, plus
+    a planned role assignment, plus a planned key on a role the person holds today (directly or through a unit). A
+    role held only through a unit and with no live key today is not seen: the dry run may then say no_manager where
+    the apply would not (it checks again on what it wrote)."""
+    gains = {r.id for c, r in roles.items() if r is not None and ROLES_MANAGE in after.get(c, set())}
+    for code, user in assign:
+        if ROLES_MANAGE in after.get(code, set()) and user.active and (user.email or "").strip():
+            return True
+    for (uid,) in (await session.execute(WITH_ADDRESS)).all():
+        rows = await key_sources(session, uid)
+        if any(r.key == ROLES_MANAGE for r in rows):
+            return True
+        if gains:
+            direct = set((await session.execute(text(
+                "SELECT ur.role_ref FROM identity_user_roles ur JOIN identity_users u ON u.id = ur.user_ref "
+                "WHERE u.user_id = :uid AND ur.revoked_at IS NULL"), {"uid": uid})).scalars().all())
+            if gains & ({r.role_id for r in rows if r.role_id is not None} | direct):
+                return True
+    return False
+
+
 def admin_keys(app: Any, prefixes: tuple[str, ...]) -> tuple[tuple[str, ...], list[dict[str, Any]]]:
     """(the moved Administrator's keys = the declared starting set of the admin role, what is wrong with it: C3)."""
     declared = set(app.permissions.keys())
@@ -410,16 +444,17 @@ def admin_keys(app: Any, prefixes: tuple[str, ...]) -> tuple[tuple[str, ...], li
     if start is None:
         return (), [issue(row, "starting_set_mismatch", f"the application declares no starting set for its "
                           f"{ADMIN_ROLE!r} role")]
+    out = left_out(app)
     keys = set(start.keys)
-    wanted = {k for k in declared if k.startswith((*prefixes, "identity."))} - LEFT_OUT
+    wanted = {k for k in declared if k.startswith((*prefixes, "identity."))} - out
     problems = []
     if wanted - keys:
         problems.append(issue(row, "starting_set_mismatch", "the starting set lacks keys the move gives",
                               wanted - keys))
-    if keys & LEFT_OUT:
+    if keys & out:
         problems.append(issue(row, "starting_set_mismatch", "the starting set gives keys the move leaves out: Apply "
-                              "the starting set would undo the move", keys & LEFT_OUT))
-    return tuple(sorted(keys)), problems
+                              "the starting set would undo the move", keys & out))
+    return tuple(sorted(keys - out)), problems
 
 
 async def move_grants(app: Any, source: UniOpsSource, *, keys: Iterable[str] | str, apply: bool = False,
@@ -466,6 +501,10 @@ async def move_grants(app: Any, source: UniOpsSource, *, keys: Iterable[str] | s
                 report.notices.append(f"{uid}: the additional role {code!r} is retired: it grants nothing today, "
                                       "not moved")
 
+    out = left_out(app)
+    for code, ks in sorted(keys_of.items()):
+        if ks & out:
+            report.notices.append(f"{code}: {sorted(ks & out)} not moved: the application's move never gives them")
     async with app.uow_factory(MOVER, reason=why) as uow:
         s = uow.session
         moved = {u.user_id: u for u in (await s.scalars(select(User))).all()}
@@ -473,7 +512,7 @@ async def move_grants(app: Any, source: UniOpsSource, *, keys: Iterable[str] | s
         # system_admin itself moves as a role only for its ADDITIONAL holders (G1): its own rows, no short-circuit
         for code in sorted({ADMIN_ROLE} | {c for c in keys_of if c != PRIMARY_ADMIN or holders.get(PRIMARY_ADMIN)}):
             role = await s.scalar(select(Role).where(Role.key == code))
-            want = set(start_keys) if code == ADMIN_ROLE else keys_of[code]
+            want = (set(start_keys) if code == ADMIN_ROLE else keys_of[code]) - out
             if role is None:
                 if code == ADMIN_ROLE:
                     report.refusals.append(issue({"role": code, "key": None}, "no_admin_role", "no Administrator "

@@ -231,6 +231,10 @@ class BaseApp:
                 unknown = sorted(set(r.keys) - declared)
                 if unknown:
                     raise ValueError(f"starting role {r.key!r} of module {m.name}: not a permission: {unknown}")
+                unknown = sorted(set(r.move_leaves_out or ()) - declared)
+                if unknown:
+                    raise ValueError(f"starting role {r.key!r} of module {m.name}: move_leaves_out names no "
+                                     f"permission: {unknown}")
                 out[r.key] = r
         return out
 

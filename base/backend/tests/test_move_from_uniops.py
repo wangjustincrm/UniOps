@@ -19,12 +19,12 @@ from uniops_base.app import BaseApp, ModuleDef
 from uniops_base.identity import move_from_uniops as move
 from uniops_base.identity.models import ExternalIdentity, IdentityBase, Role, RolePermission, User, UserRole
 from uniops_base.identity.permissions import USERS_IMPERSONATE
-from uniops_base.identity.provider import IdentityProvider, ProviderSettings, crypto
+from uniops_base.identity.provider import IdentityProvider, ProviderSettings, crypto, with_provider
 from uniops_base.identity.provider.crypto import hash_password
 from uniops_base.identity.provider.models import Credential
 from uniops_base.identity.seed import ensure_role, ensure_user
 from uniops_base.permissions import PermissionDefinitionProvider
-from uniops_base.starting_roles import StartingRole
+from uniops_base.starting_roles import MOVE_LEAVES_OUT, StartingRole
 from tests.conftest import ASYNC_URL, AuditRow
 from tests.test_identity import identity_tables  # noqa: F401 — the fixture
 from tests.test_provider import (BASE, CALLBACK, ISSUER, KEY, SECURITY, authorize_params, client, events, pkce,
@@ -46,7 +46,7 @@ class TradeKeys(PermissionDefinitionProvider):
         read.child("trade.transfer.create", "Create and Send Transfers", included_in=("trade.transfer.manage",))
 
 
-def build(admin_start=None) -> BaseApp:
+def build(admin_start=None, leaves_out=None) -> BaseApp:
     holder: dict[str, BaseApp] = {}
 
     async def current_actor(x_login: str = Header(default="")) -> Actor:
@@ -55,15 +55,15 @@ def build(admin_start=None) -> BaseApp:
 
     probe = BaseApp(name="probe", database_url=ASYNC_URL, audit_model=AuditRow, actor=current_actor,
                     grants=identity.grants,
-                    modules=[identity.MODULE, ModuleDef(name="trade", permissions=TradeKeys())])
+                    modules=[with_provider(identity.MODULE), ModuleDef(name="trade", permissions=TradeKeys())])
     IdentityProvider(ProviderSettings(issuer=ISSUER, clients=(client(),), key=KEY)).bind(probe)
-    wanted = sorted(k for k in probe.permissions.keys() if k.startswith(("trade.", "identity.")) and
-                    k not in move.LEFT_OUT)
+    out = MOVE_LEAVES_OUT if leaves_out is None else leaves_out
+    wanted = sorted(k for k in probe.permissions.keys() if k.startswith(("trade.", "identity.")) and k not in out)
     start = StartingRole("admin", "Administrator", tuple(admin_start if admin_start is not None else wanted),
-                         system=True)
+                         system=True, move_leaves_out=leaves_out)
     app = BaseApp(name="move", database_url=ASYNC_URL, audit_model=AuditRow, actor=current_actor,
                   grants=identity.grants,
-                  modules=[identity.MODULE, ModuleDef(name="trade", permissions=TradeKeys()),
+                  modules=[with_provider(identity.MODULE), ModuleDef(name="trade", permissions=TradeKeys()),
                            ModuleDef(name="roles", starting_roles=(start,))])
     provider = IdentityProvider(ProviderSettings(issuer=ISSUER, clients=(client(),), key=KEY))
     provider.bind(app)
@@ -435,6 +435,36 @@ async def test_the_administrator_s_starting_set_must_be_the_moved_list(app, chan
     finally:
         await other.engine.dispose()
     assert not [x for x in (await grants(app))["refusals"] if x["code"] == "starting_set_mismatch"]  # admit
+
+
+async def test_the_application_declares_what_a_move_never_gives(app):
+    """One declaration, on the Administrator's starting role: the C3 check and the moved grant both read it."""
+    assert move.left_out(app) == frozenset(MOVE_LEAVES_OUT)  # unset: the default
+    await people(app, apply=True, reason=WHY)
+    mine = build(leaves_out=(USERS_IMPERSONATE,))  # this application lets the moved Administrator rotate the key
+    try:
+        async with mine.uow_factory(SYSTEM_ACTOR) as uow:
+            await ensure_role(uow.session, mine.permissions, "admin", mine.starting_roles["admin"].keys,
+                              system=True)
+            await uow.commit()
+        assert move.PROVIDER_ROTATE in mine.starting_roles["admin"].keys
+        r = (await move.move_grants(mine, move.SqlSource(mine.engine), keys=KEYS, apply=True,
+                                    reason=WHY)).as_dict()
+        assert r["applied"] is True and r["refusals"] == []
+        admin = await live(mine, "admin")
+        assert move.PROVIDER_ROTATE in admin and USERS_IMPERSONATE not in admin
+    finally:
+        await mine.engine.dispose()
+    # deny: the same starting set under the default declaration is refused, naming rotate
+    other = build(admin_start=list(mine.starting_roles["admin"].keys))
+    try:
+        r = (await move.move_grants(other, move.SqlSource(other.engine), keys=KEYS)).as_dict()
+        assert [(x["code"], x["keys"]) for x in r["refusals"] if x["code"] == "starting_set_mismatch"] == [
+            ("starting_set_mismatch", [move.PROVIDER_ROTATE])]
+    finally:
+        await other.engine.dispose()
+    with pytest.raises(ValueError, match="move_leaves_out names no permission"):  # a typo is refused at start
+        build(leaves_out=("identity.users.impersonat",))
 
 
 def test_the_command_line_needs_its_command():

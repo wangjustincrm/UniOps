@@ -422,6 +422,8 @@ The `role_permissions` listing prints role codes and key names, not people. The 
   EPMS with no change date and another hash: "kept: EPMS has no change date".
 - **G5.** The moved Administrator leaves out `identity.users.impersonate` (nobody has Login-as today) and
   `identity.provider.rotate` (until the user names who rotates the signing key). Every other `identity.*` key is in.
+  The list is the application's: its Administrator starting role declares it (`StartingRole.move_leaves_out`, next
+  to the keys); unset, it is these two (`starting_roles.MOVE_LEAVES_OUT`). No moved role gets a key on it.
 - **L1.** A retired PRIMARY role still counts today. If it holds `sales.*` rows, the cut-over refuses, naming the keys
   that would be lost.
 - **L2.** The roles to move come from the data: every role with a `sales.*` grant or lock, the primary role included.
@@ -433,9 +435,10 @@ The `role_permissions` listing prints role codes and key names, not people. The 
   name.
 - **C2.** The cut-over refuses if, after it, no active person with an address would hold `identity.roles.manage`.
 - **C3.** The moved Administrator's keys ARE the application's declared starting set for its `admin` role: one list.
-  The tool refuses unless that set has every declared `sales.*` and `identity.*` key but G5's, and neither of G5's.
-  **Sales' Administrator starting set leaves out `identity.users.impersonate` and `identity.provider.rotate`.** (The
-  demo's has `identity.provider.rotate`, so the tool refuses on the demo as it is; the demo's roles are not changed.)
+  The tool refuses unless that set has every declared `sales.*` and `identity.*` key but G5's list, and none of it;
+  the check and the moved grant read the one declaration. **Sales' Administrator starting set leaves out
+  `identity.users.impersonate` and `identity.provider.rotate`** (Sales keeps the default list). The demo's
+  Administrator rotates the key, so the demo declares Login-as alone; its roles' keys are unchanged.
 - G4 and L5 are risks: §6.
 
 ### 9.3 The tool as built

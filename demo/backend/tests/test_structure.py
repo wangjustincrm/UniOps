@@ -67,3 +67,16 @@ def test_the_seed_makes_the_roles_the_app_declares_and_lists_none_of_its_own():
     assert set(app.starting_roles) == {r.key for r in STARTING_ROLES}  # the app reads roles.py
     assert "app.starting_roles" in inspect.getsource(seed.seed_identity)  # the seed reads the app's declaration
     assert not hasattr(seed, "ROLES") and not hasattr(seed, "ADMIN_KEYS")  # and keeps no list of its own to drift
+
+
+def test_the_demo_says_what_a_move_never_gives_its_administrator():
+    """The demo's Administrator holds identity.provider.rotate: the demo declares its own list (Login-as only), so the
+    move's starting-set check does not refuse it for rotate. The roles' keys themselves are as before."""
+    from uniops_base.identity import move_from_uniops as move
+    from demo_app.roles import ADMIN_KEYS
+    app = build("postgresql+asyncpg://u:p@localhost/x_test", {"DEMO_DEV_IDENTITY": "1"})
+    assert app.starting_roles["admin"].keys == ADMIN_KEYS and move.PROVIDER_ROTATE in ADMIN_KEYS
+    assert move.left_out(app) == {"identity.users.impersonate"}
+    keys, problems = move.admin_keys(app, ("contacts.",))
+    assert move.PROVIDER_ROTATE in keys and "identity.users.impersonate" not in keys
+    assert problems == []

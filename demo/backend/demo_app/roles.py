@@ -15,7 +15,9 @@ ADMIN_KEYS = ("identity.users.read", "identity.users.manage", "identity.users.ro
 # the screens (R2: granting a role needs every key of it, and no one else holds identity.users.impersonate), so the
 # seed gives it to Ivy, an administrator who may also log in as others.
 STARTING_ROLES = (
-    StartingRole("admin", "Administrator", ADMIN_KEYS, system=True),
+    # a move from today's identity (uniops_base.identity.move_from_uniops) never gives Login-as (Q9 above); the
+    # demo's Administrator rotates the signing key, so rotate is not left out here as it is by default
+    StartingRole("admin", "Administrator", ADMIN_KEYS, system=True, move_leaves_out=("identity.users.impersonate",)),
     StartingRole("impersonator", "Impersonator", ("identity.users.read", "identity.users.impersonate")),
     StartingRole("contacts_reader", "Contacts reader", ("contacts.read",), default=True),
     StartingRole("contacts_editor", "Contacts editor",
