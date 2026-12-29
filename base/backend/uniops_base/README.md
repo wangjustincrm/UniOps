@@ -163,6 +163,14 @@ Moved out to `app/integrations/` (STEP 1, 2026-10-29): `sftp` and `email` (proto
 
 SQLAlchemy (asyncio), asyncpg, pydantic, FastAPI, asyncssh (SFTP, `uniops_base/sftp.py`), reportlab (PDF: `uniops_base/pdf.py` and its adapter `uniops_base/documents/reportlab_renderer.py`, the only two that import it; services build a `documents.Document`, docs/design/record-pdf.md). httpx (HTTP APIs) and aiosmtplib (email) come with their gateways.
 
+**Pins are exact (`==`) and equal to Sales' own: base and Sales move them together, in the same change.**
+
+**The `provider` extra** (`pip install uniops-base[provider]`, `requirements-provider.txt`): authlib, joserfc and bcrypt
+are needed only by a module that hosts the identity provider (`uniops_base.identity.provider`). A module that only signs
+in through it installs `uniops-base`: `uniops_base.identity` and its OIDC client need PyJWT and cryptography, not these.
+Without the extra, importing the provider refuses with `ImportError: ... install uniops-base[provider]`
+(`tests/test_provider_extra.py`). The demo hosts the provider and installs the extra.
+
 ## Deployment notes
 
 - **SFTP needs a local user name.** asyncssh asks `getpass` for the local user before it connects. A container that runs as a numeric uid with no passwd entry and no `LOGNAME`/`USER` fails every connection. Set `LOGNAME` (any name) in the service's environment, or run as a user that exists in the image.
