@@ -221,3 +221,32 @@ async def test_the_list_meta_describes_the_fields_and_needs_read(http):
     assert r.status_code == 200
     r = await http.get(f"{ITEMS}?filter=gross_weight_lb_per_ea:gt:heavy", headers=READER)
     assert r.status_code == 422 and r.json()["error"]["code"] == "query.bad_value"
+
+
+async def test_an_item_has_a_kind_product_by_default_and_a_brand_in_the_api_and_the_csv(http):
+    """sales41 (user 2026-12-29): Kind decides what the reports count as units; Brand splits the sales by brand."""
+    r = await http.post(ITEMS, json=item(), headers=OP)
+    assert r.status_code == 201 and (r.json()["kind"], r.json()["brand"]) == ("PRODUCT", None)
+    bib = (await http.post(ITEMS, json=item("CRMMARK002", sku="SKU-BIB", upc=None, gtin=None, kind="MARKETING",
+                                            brand="  NIURISS "), headers=OP)).json()
+    assert (bib["kind"], bib["brand"]) == ("MARKETING", "NIURISS")
+    assert (await http.post(ITEMS, json=item("X1", sku="SKU-X1", kind="GIFT"), headers=OP)).status_code == 422
+    assert (await http.post(ITEMS, json=item("X2", sku="SKU-X2", brand="B" * 61), headers=OP)).status_code == 422
+    r = await http.put(f"{ITEMS}/{bib['id']}?version={bib['version']}", json={"kind": "OTHER", "brand": ""}, headers=OP)
+    assert r.status_code == 200, r.text
+    assert (r.json()["kind"], r.json()["brand"]) == ("OTHER", None)  # a cleared box clears the brand
+    rows = list(csv.DictReader(io.StringIO((await http.get(f"{ITEMS}/export.csv", headers=READER)).content.decode("utf-8-sig"))))
+    assert [(x["item_code"], x["kind"], x["brand"]) for x in rows] == [("CF0092", "PRODUCT", ""), ("CRMMARK002", "OTHER", "")]
+    rows[0]["brand"] = "NIURISS"
+    rep = await _import(http, ITEMS, rows)
+    assert rep["ok"] and rep["counts"] == {"create": 0, "update": 1, "unchanged": 1}
+    listed = (await http.get(ITEMS, params={"filter": "kind:eq:PRODUCT"}, headers=READER)).json()["items"]
+    assert [(i["item_code"], i["brand"]) for i in listed] == [("CF0092", "NIURISS")]
+
+
+def test_the_item_kind_dto_matches_the_domain():
+    from typing import get_args
+
+    import app.domain.config as domain
+    import app.schemas.items as dto
+    assert get_args(dto.ItemKind) == domain.ITEM_KINDS

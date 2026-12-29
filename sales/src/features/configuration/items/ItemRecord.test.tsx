@@ -12,7 +12,7 @@ vi.mock('@/lib/api', () => ({ api: http }))
 const { ItemRecord } = await import('./ItemRecord')
 
 const ITEM = { id: 4, item_code: 'CF0093', description: 'Stage 3', sku: 'S3', upc: null, gtin: null, gross_weight_lb_per_ea: '2.1',
-  warehouse_held: true, units: [{ unit: 'EA', factor_ea: '1.0000', shopify_titles: [] }, { unit: 'CASE', factor_ea: '6.0000', shopify_titles: [] }],
+  warehouse_held: true, kind: 'MARKETING' as const, brand: 'NIURISS', units: [{ unit: 'EA', factor_ea: '1.0000', shopify_titles: [] }, { unit: 'CASE', factor_ea: '6.0000', shopify_titles: [] }],
   active: true, version: 3, created_at: '2026-11-01T00:00:00Z', created_by_name: 'A', updated_at: null, updated_by_name: null }
 const STOCK = { id: 1, item_code: 'CF0093', on_hand_ea: 1212, available_ea: 672, allocated_ea: 540, hold_ea: 0, first_expiry: '2028-04-30', days_to_first_expiry: 520 }
 const COUNTS: Record<string, number> = { '/orders': 64, '/invoices': 29, '/transfers': 4, '/shipped': 77, '/inventory/lots': 4, '/inventory/moves': 188, '/config/partner-codes': 3 }
@@ -45,9 +45,13 @@ describe('an item\'s record', () => {
     expect(await within(sheet).findByText('1,212')).toBeInTheDocument()  // on hand, the first fact
     expect(within(sheet).getByText('672')).toBeInTheDocument()
     expect(within(sheet).getByText('EA=1; CASE=6')).toBeInTheDocument()
+    expect(within(sheet).getByText('Marketing')).toBeInTheDocument()  // its kind and brand (sales41)
+    expect(within(sheet).getByText('NIURISS')).toBeInTheDocument()
     expect(within(sheet).queryByRole('textbox')).toBeNull()  // no form until asked
     fireEvent.click(within(sheet).getByRole('button', { name: 'Edit item' }))
     expect(await within(sheet).findByLabelText(/^Description/)).toHaveValue('Stage 3')
+    expect(within(sheet).getByLabelText(/^Brand/)).toHaveValue('NIURISS')  // editable where the item is edited
+    expect(within(sheet).getByLabelText(/^Kind/)).toBeInTheDocument()
     expect(within(sheet).queryByRole('button', { name: 'Edit item' })).toBeNull()
     fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(within(sheet).queryByRole('textbox')).toBeNull())

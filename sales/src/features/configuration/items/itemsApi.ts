@@ -4,6 +4,13 @@ import { api } from '@/lib/api'
 // Mirrors sales-api app/schemas/items.py (hand-written, see partnersApi.ts).
 export interface UnitRead { unit: string; factor_ea: string; shopify_titles: string[] }
 
+// sales-api app/domain/config.ITEM_KINDS.
+export const ITEM_KINDS = [
+  { value: 'PRODUCT', label: 'Product' }, { value: 'MARKETING', label: 'Marketing' }, { value: 'OTHER', label: 'Other' },
+] as const
+export type ItemKind = (typeof ITEM_KINDS)[number]['value']
+export const kindLabel = (k: string) => ITEM_KINDS.find((x) => x.value === k)?.label ?? k
+
 export interface ItemRead {
   id: number
   item_code: string
@@ -13,6 +20,10 @@ export interface ItemRead {
   gtin: string | null
   gross_weight_lb_per_ea: string | null
   warehouse_held: boolean
+  /** sales41: PRODUCT (counted as units), MARKETING (sent with orders, no unit sold) or OTHER (never counted). */
+  kind: ItemKind
+  /** Free text; null: no brand. */
+  brand: string | null
   units: UnitRead[]
   active: boolean
   version: number

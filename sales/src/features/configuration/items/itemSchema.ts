@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { FieldSpec } from '@/platform-ui'
-import { unitsText, type ItemRead } from './itemsApi'
+import { ITEM_KINDS, unitsText, type ItemRead } from './itemsApi'
 
 // The server's own texts (sales-api app/schemas/common.py, domain/items.py).
 export const EXCEL_MESSAGE = 'this looks like Excel changed a number; format the column as Text'
@@ -74,6 +74,8 @@ const fields = {
   gtin: barcode,
   gross_weight_lb_per_ea: z.number().min(0, 'Cannot be negative').nullable().optional(),
   warehouse_held: z.boolean(),
+  kind: z.enum(['PRODUCT', 'MARKETING', 'OTHER']),
+  brand: z.string().trim().max(60).nullable().optional(),
   units: unitsField,
   active: z.boolean(),
 }
@@ -97,6 +99,9 @@ export const itemFields: FieldSpec[] = [
   { name: 'gross_weight_lb_per_ea', label: 'Gross weight per EA (lb)', type: 'number',
     hint: 'Required when the item is active and held in the warehouse.' },
   { name: 'warehouse_held', label: 'Held in the warehouse', type: 'checkbox' },
+  { name: 'kind', label: 'Kind', type: 'select', required: true, options: [...ITEM_KINDS],
+    hint: 'What Home counts: a Product counts as units, cases and products; a Marketing item (bib, postcard) is sent with orders but is no unit sold; Other (pallet, test item) never counts.' },
+  { name: 'brand', label: 'Brand', hint: 'E.g. NIURISS or Parent\'s Choice; Home splits the sales by it. Empty: no brand.' },
   { name: 'units', label: 'Units', required: true,
     hint: 'UNIT=EA per unit, separated by ; — EA=1 is required (e.g. EA=1; CASE=6; 2PACK=2). After a unit, the Shopify variant titles that mean it may follow in brackets: 2PACK=2 [2-Can, 2-Pack]. A Shopify title naming no unit is EA, unless it looks like a pack ("Box of 12"): then the order waits in Review. A unit removed here is deactivated, never deleted.' },
   { name: 'active', label: 'Active', type: 'checkbox' },
@@ -104,7 +109,7 @@ export const itemFields: FieldSpec[] = [
 
 export const itemEmptyValues: Record<string, unknown> = {
   item_code: '', description: '', sku: '', upc: '', gtin: '', gross_weight_lb_per_ea: null, warehouse_held: true,
-  units: 'EA=1', active: true,
+  kind: 'PRODUCT', brand: '', units: 'EA=1', active: true,
 }
 
 export function itemToFormValues(i: ItemRead): Record<string, unknown> {

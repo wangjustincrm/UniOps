@@ -41,4 +41,10 @@ describe('item form', () => {
       expect(schema.safeParse({ ...v, gross_weight_lb_per_ea: null, active: false }).success).toBe(true)
     }
   })
+  it('a kind is one of the set ones (Product by default); a brand is free text up to 60', () => {
+    expect(itemEmptyValues.kind).toBe('PRODUCT')
+    expect(itemCreateSchema.safeParse({ ...valid, kind: 'MARKETING', brand: 'NIURISS' }).success).toBe(true)
+    expect(itemCreateSchema.safeParse({ ...valid, kind: 'GIFT' }).success).toBe(false)
+    expect(issues(itemCreateSchema.safeParse({ ...valid, brand: 'B'.repeat(61) }))).toHaveProperty('brand')
+  })
 })

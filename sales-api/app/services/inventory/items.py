@@ -64,16 +64,16 @@ class ItemRepository(Repository[Item]):
     model = Item
     search_fields = ("item_code", "description", "sku", "upc", "gtin")
     suggestable = ("item_code", "sku")
-    list_fields = ("item_code", "description", "sku", "upc", "gtin", "gross_weight_lb_per_ea", "warehouse_held",
-                   "active", "created_at", "updated_at")
+    list_fields = ("item_code", "description", "kind", "brand", "sku", "upc", "gtin", "gross_weight_lb_per_ea",
+                   "warehouse_held", "active", "created_at", "updated_at")
     labels = {"sku": "SKU", "upc": "UPC", "gtin": "GTIN", "gross_weight_lb_per_ea": "Gross weight per EA (lb)",
-              "warehouse_held": "Held in the warehouse", "units": "Units"}
+              "warehouse_held": "Held in the warehouse", "units": "Units", "kind": "Kind", "brand": "Brand"}
     # Units (the user, 2026-12-01): "has unit X" — an active unit of the item (the row's units are its active ones). Filter
     # only: an item's units are a set, with no order to sort by.
     filterable = {"units": FilterRule(ItemUnit.unit, kind="text", ops=frozenset({"eq", "in"}),
                                       through=lambda c: exists().where(ItemUnit.item_code == Item.item_code, ItemUnit.active.is_(True), c))}
     default_sort = ("item_code",)
-    groupable = ("warehouse_held", "active")
+    groupable = ("kind", "brand", "warehouse_held", "active")
     presets = (Preset("active", "Active", {"filters": [{"field": "active", "op": "eq", "value": "true"}]}),
                Preset("inactive", "Inactive", {"filters": [{"field": "active", "op": "eq", "value": "false"}]}),
                Preset("all", "All"))
@@ -89,8 +89,8 @@ class ItemService(CrudService[Item, ItemRead, ItemCreate, ItemUpdate]):
     resource = Resource(path="/config/items", tags=("items",), history=True)
     write_permission = CONFIG
     csv_key = "item_code"
-    csv_columns = ("item_code", "description", "sku", "upc", "gtin", "gross_weight_lb_per_ea", "warehouse_held",
-                   "units", "active")
+    csv_columns = ("item_code", "description", "kind", "brand", "sku", "upc", "gtin", "gross_weight_lb_per_ea",
+                   "warehouse_held", "units", "active")
     unique_constraints = {"sales_items_item_code_key": ("item.code_taken", "item_code")}
 
     def to_read(self, entity: Item) -> ItemRead:

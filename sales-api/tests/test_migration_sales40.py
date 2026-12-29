@@ -43,11 +43,13 @@ def test_sales40_downgrade_refuses_while_amazon_rows_exist(migrated_db, insert, 
     try:
         with eng.begin() as c:
             c.execute(sa.text(insert))
+            head = c.execute(sa.text("SELECT version_num FROM alembic_version_sales")).scalar()
         out = run_alembic("downgrade", "sales39_table_settings")
         assert out.returncode != 0 and "sales40 downgrade refused" in out.stdout
         assert all(_has(eng, t, c) for t, c in COLUMNS)  # nothing was changed
         with eng.connect() as c:
-            assert c.execute(sa.text("SELECT version_num FROM alembic_version_sales")).scalar() == "sales40_amazon_channel"
+            # still where it was (a later revision's downgrade ran in the same transaction and was rolled back too)
+            assert c.execute(sa.text("SELECT version_num FROM alembic_version_sales")).scalar() == head
     finally:
         with eng.begin() as c:
             c.execute(sa.text(cleanup))
