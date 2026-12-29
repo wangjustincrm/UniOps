@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy import exists, select
 
 from app.domain.address import CA_POSTAL, CA_PROVINCES, postal_mismatch
+from app.domain.config import ITEM_KINDS
 from app.domain.items import check_units, factor, normalise_unit, titles_column, titles_list, units_text
 from app.models.config import DcRouting, Item, ItemPartnerCode, ItemUnit, Partner
 from app.platform.data_filter import integrity
@@ -74,6 +75,7 @@ class ItemRepository(Repository[Item]):
                                       through=lambda c: exists().where(ItemUnit.item_code == Item.item_code, ItemUnit.active.is_(True), c))}
     default_sort = ("item_code",)
     groupable = ("kind", "brand", "warehouse_held", "active")
+    enums = {"kind": ITEM_KINDS}  # a choice filter: Product, Marketing, Other
     presets = (Preset("active", "Active", {"filters": [{"field": "active", "op": "eq", "value": "true"}]}),
                Preset("inactive", "Inactive", {"filters": [{"field": "active", "op": "eq", "value": "false"}]}),
                Preset("all", "All"))

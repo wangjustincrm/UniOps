@@ -84,13 +84,14 @@ def _rows(lo: date, hi: date, sources: tuple[str, ...] | None) -> Any:
     li = select(li, func.sum(li.c.po).over(**whole).label("po_total"), func.sum(li.c.ea).over(**whole).label("ea_total"),
                 func.count().over(**whole).label("n"), func.min(li.c.item).over(**whole).label("first_item")).subquery("ov_lines")
     rf = order_refunds(ids)
-    case_unit = select(ItemUnit.item_code, ItemUnit.factor_ea).where(ItemUnit.unit == "CASE", ItemUnit.active.is_(True)).subquery("ov_case")
+    case_unit = select(ItemUnit.item_code, ItemUnit.factor_ea).where(ItemUnit.unit == "CASE").subquery("ov_case")  # as Home
     node, account = aliased(CustomerNode), aliased(CustomerNode)
     account_id = cast(func.nullif(func.split_part(node.path, "/", 3), ""), Integer)
     po_total, ea_total = func.coalesce(li.c.po_total, 0), func.coalesce(li.c.ea_total, 0)
+    po_order = func.round(po_total, 2)  # an order's lines at the PO price, to the cent (as sales_measures.order_lines)
     n = func.coalesce(li.c.n, 1)
     first = func.coalesce(li.c.item, NO_ITEM) == func.coalesce(li.c.first_item, NO_ITEM)
-    value = goods_value(o.c.source_type.in_(measures.ONLINE), o.c.subtotal, po_total, rf.c.refunded)
+    value = goods_value(o.c.source_type.in_(measures.ONLINE), o.c.subtotal, po_order, rf.c.refunded)
     weight = case((po_total > 0, func.coalesce(li.c.po, 0) / po_total),
                   (ea_total > 0, cast(func.coalesce(li.c.ea, 0), Numeric) / ea_total), else_=cast(1, Numeric) / n)
     kind = case((func.coalesce(li.c.item, NO_ITEM) == NO_ITEM, literal("NONE")), else_=func.coalesce(Item.kind, PRODUCT))
@@ -246,8 +247,8 @@ class SalesSections(Service):
             m = _Money(g)
             return {
                 "currencies": m.currencies,
-                "kpis": {s: m.strip(m.one(g["total"], span=k)) for k, s in _SPANS},
-                "sections": [{"section": sec, **{s: m.strip(m.one(g["by_section"], span=k, section=sec)) for k, s in _SPANS}}
+                "kpis": _per_span(prev, lambda k: m.strip(m.one(g["total"], span=k))),
+                "sections": [{"section": sec, **_per_span(prev, lambda k, sec=sec: m.strip(m.one(g["by_section"], span=k, section=sec)))}
                              for sec in ("retail", "online")],
                 "brands": [{"brand": b, **{s: m.strip(m.one(g["by_brand"], span=k, brand=b)) for k, s in (("cur", "current"), ("ly", "last_year"))}}
                            for b in m.keys(g["by_brand"], "brand", span="cur")],
@@ -272,7 +273,7 @@ class SalesSections(Service):
             channels = m.ranked(g["by_channel"], "channel")
             return {
                 "currencies": m.currencies,
-                "kpis": {s: m.retail(total[k]) for k, s in _SPANS},
+                "kpis": _per_span(prev, lambda k: m.retail(total[k])),
                 "channels": [{"key": c, "name": m.name(g["by_channel"], "channel", c, "channel_name"),
                               "current": m.retail(m.one(g["by_channel"], span="cur", channel=c)),
                               "last_year": m.retail(m.one(g["by_channel"], span="ly", channel=c)),
@@ -320,9 +321,9 @@ class SalesSections(Service):
             items = m.ranked(g["by_item"], "item")
             return {
                 "currencies": m.currencies,
-                "kpis": {s: m.online(total[k], customers=False) for k, s in _SPANS},
+                "kpis": _per_span(prev, lambda k: m.online(total[k], customers=False)),
                 "channels": [{"source": src, "name": m.name(g["by_source"], "source", src, "channel_name"),
-                              **{s: channel(src, k) for k, s in _SPANS}} for src in sources],
+                              **_per_span(prev, lambda k, src=src: channel(src, k))} for src in sources],
                 "products": [{"item_code": i, "name": m.name(g["by_item"], "item", i, "item_name") or i,
                               "brand": m.name(g["by_item"], "item", i, "brand"),
                               "cans": {src: int(m.one(g["by_item"], span="cur", item=i, source=src)["cans"]) for src in sources},
@@ -338,11 +339,18 @@ class SalesSections(Service):
 _SPANS = (("cur", "current"), ("prev", "previous"), ("ly", "last_year"))
 
 
+def _per_span(prev: Span | None, measure: Any) -> dict[str, Any]:
+    """current / previous / last_year; previous is None when the period has none (ytd), as in the old overview."""
+    return {s: (measure(k) if k != "prev" or prev is not None else None) for k, s in _SPANS}
+
+
 class _Money:
     """Folds the grouped rows (one per currency) into measures: values per currency, `value` only with one currency."""
 
     def __init__(self, g: dict[str, list[Any]]) -> None:
-        self.currencies = sorted({r.currency for rows in g.values() for r in rows if r.currency is not None})
+        # The sales' currencies only (the periods' total and the weeks): a currency seen only on a pending, cancelled or
+        # not-a-sale order does not split the answer.
+        self.currencies = sorted({r.currency for name in ("total", "weeks") for r in g.get(name, []) if r.currency is not None})
 
     def one(self, rows: list[Any], **keys: Any) -> dict[str, Any]:
         a: dict[str, Any] = {"values": defaultdict(Decimal), "shipped": defaultdict(Decimal), "orders": 0, "paid_orders": 0,

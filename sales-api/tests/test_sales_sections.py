@@ -99,3 +99,39 @@ async def test_a_section_needs_sales_read_and_an_unknown_one_is_refused(shop, to
     assert (await _read(shop, "wholesale")).status_code == 422
     r = await _read(shop, "online", period="custom", **{"from": "2026-12-01", "to": "2026-12-15"})
     assert r.status_code == 200 and r.json()["current"] == {"from": "2026-12-01", "to": "2026-12-15"}
+
+
+async def test_ytd_has_no_previous_period_in_any_section(shop, today):  # noqa: F811
+    await _setup(shop)
+    for section in ("all", "retail", "online"):
+        body = (await _read(shop, section, period="ytd")).json()
+        assert body["previous"] is None and body["kpis"]["previous"] is None, section
+        rows = body["sections"] if section == "all" else body["channels"]
+        assert rows and all(r.get("previous") is None for r in rows), section  # retail channels carry no previous
+    body = (await _read(shop, "online", period="this_month")).json()
+    assert body["kpis"]["previous"] is not None and body["channels"][0]["previous"] is not None
+
+
+async def test_a_currency_only_on_orders_that_are_not_sales_does_not_split_the_value(shop, today):  # noqa: F811
+    await _setup(shop)
+    amz = {"partner": "AmazonCA", "src": "AMAZON"}
+    await _order(shop, "usd-c", None, **amz, subtotal=Decimal("9.00"), status="Cancelled", currency="USD", lines=[("CF0092", 1, "9")])
+    await _order(shop, "usd-p", None, **amz, subtotal=None, status="Pending", currency="USD", lines=[("CF0092", 1, "0")])
+    await _order(shop, "usd-m", None, partner="WMT", src="MANUAL", status="Shipped", currency="USD", lines=[("CF0092", 1, "0")])
+    for section, value in (("all", "904.98"), ("online", "124.98")):
+        body = (await _read(shop, section)).json()
+        assert body["currencies"] == ["CAD"] and body["kpis"]["current"]["value"] == value, section
+
+
+async def test_retail_value_is_rounded_per_order_and_cases_use_any_case_unit(shop, today):  # noqa: F811
+    from app.models.config import ItemUnit
+    await _order(shop, "half1", "DC1", status="Shipped", lines=[("CF0092", 1, "0.005")])
+    await _order(shop, "half2", "WMT", status="Shipped", lines=[("CF0092", 5, "0.001")])
+    async with shop.env.factory(SYSTEM_ACTOR) as u:  # an inactive CASE unit still sizes the case (as the old Home)
+        await u.session.execute(sa.update(ItemUnit).where(ItemUnit.item_code == "CF0092", ItemUnit.unit == "CASE").values(active=False))
+        await u.commit()
+    k = (await _read(shop, "retail")).json()["kpis"]["current"]
+    assert k["value"] == "0.02"  # 0.01 + 0.01, each order to the cent (sales_measures.order_lines), not round(0.010)
+    assert k["cases"] == 1.0  # 6 EA, CASE = 6
+    old = (await shop.get("/api/v1/reports/sales-overview", params={"period": "this_week"}, headers=who("reader"))).json()
+    assert old["kpis"]["current"]["sell_in"]["value"] == k["value"]  # the old Home agrees
