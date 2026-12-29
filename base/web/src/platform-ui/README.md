@@ -177,6 +177,32 @@ server: { headers: pageHeaders({ dev: true }) }, preview: { headers: pageHeaders
 A server that cannot import it, such as nginx, writes the same string on every location that serves the page. The
 app's own test keeps the two equal, as `demo/web/src/serving.test.ts` does.
 
+### In production (nginx)
+
+`serving/nginx/` ships with the package. `serving/nginx.test.ts` keeps it equal to `contentSecurityPolicy()`.
+
+- `page-headers.conf`: the policy with no dev allowance (no inline script, no `ws:`), HSTS for this host,
+  `nosniff` and `Referrer-Policy: same-origin`.
+- `proxied-headers.conf`: HSTS only, for what nginx passes to the api (`/api/`, `/auth/`, `/idp/`). The api sets its own
+  policy and referrer where it needs them. A second `Referrer-Policy` from nginx would override the api's.
+- `example.conf`: a server block to copy. Fill in the `<...>` parts.
+
+To use them:
+
+1. Include `page-headers.conf` in every location that answers with the page (`= /index.html`, `/`, `= /auth/failed`)
+   and in `/assets/`. Include `proxied-headers.conf` in each api location.
+2. Put the include in each location, not once at the server level. nginx drops the server's `add_header` lines in any
+   location that adds a header of its own, such as `Cache-Control`.
+3. If a portal frames the module, change only `frame-ancestors`, to what `contentSecurityPolicy({ frameAncestors })`
+   gives. Keep a test in the module that compares its conf with that string.
+4. Never use `Referrer-Policy: no-referrer` on the page. A browser then posts the sign-in form with `Origin: null`, and
+   the sign-in refuses every browser, while curl still passes (12-17).
+5. If an edge (a load balancer or another nginx) sits in front, send these headers from one place only.
+
+**Check the page in a real browser after any change to these headers.** Sign in, sign out, open a record and a file,
+and look at the console: a CSP violation is reported there. A curl check, or a test reading the conf, shows which
+headers are sent, but not what a browser refuses.
+
 **An app that uses this policy must import a `z.config({ jitless: true })` module first in its entry**, as
 `demo/web/src/zodJitless.ts` is imported first in `demo/web/src/main.tsx`. The policy allows no eval. Without that
 module, zod calls `new Function()` once to check whether it may compile its schemas, and the browser reports a CSP
