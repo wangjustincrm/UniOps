@@ -525,8 +525,8 @@ start, with a message that names the variable. The values in effect are in the s
       who holds `identity.users.manage`, so an administrator can hand a link over. Never a code.
     - Anyone else (a stranger, an ordinary user) sees "No messages for this browser.", and not whether any exist.
   - It shows only the bodies of those kinds; any other kind of mail shows who it was for and its subject.
-  - The base's banner on the code page still says every code is visible to anyone who can open the page: the base
-    does not know the demo's outbox, and it was left as it is.
+  - The base's banner on the code page says the codes of this sign-in show on the outbox page in this browser only
+    (since #13; it used to say every code was visible to anyone who could open the page).
   - The code page links the outbox under its own banner. The start-up row records `DEMO_DEV_OUTBOX`.
 - **Events:** `idp_code_sent` (INFO), `idp_code_resend_refused` (`wait`, `hourly`), and `idp_sign_in_failed`
   with `code_wrong`, `code_expired`, `code_spent` or `no_email`.
