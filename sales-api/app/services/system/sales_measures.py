@@ -48,6 +48,10 @@ def net_ordered_ea() -> Any:
     return func.greatest(func.coalesce(OrderLine.qty_ea, 0) - func.coalesce(OrderLine.returned_ea, 0), 0)
 
 
+# The EA a report can count, both net of returns (the overview's UNITS names one; its "what is counted" line says which).
+EA_MEASURES = {"ordered": net_ordered_ea, "shipped": net_shipped_ea}
+
+
 def po_amount() -> Any:
     """A line at the PO price (null when the line has no price)."""
     return OrderLine.ordered_qty * OrderLine.unit_price

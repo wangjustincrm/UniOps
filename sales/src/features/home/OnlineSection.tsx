@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import {
   Button, Columns, Hint, LineChart, LocalTable, Section, StackedBarChart, formatMoney, formatNumber, type ColumnDef,
 } from '@/platform-ui'
-import { ONLINE_KPIS } from './homeConfig'
+import { ONLINE_KPIS, basisText } from './homeConfig'
 import { KpiCards } from './KpiCards'
 import type { CityRow, OnlineProduct, Overview } from './overviewApi'
 import { itemFilter, moneyNumber, moneyText, onlineFilter, pct, placeFilter, useOpenOrders } from './overviewLinks'
@@ -40,6 +40,7 @@ export function OnlineSection({ o }: { o: Overview }) {
   const money = (n: number) => `$${formatNumber(Math.round(n))}`
   return (
     <Section title="Online store" level={2}>
+      <Hint as="p">{basisText(o.basis.online)}</Hint>
       <KpiCards o={o} kpis={ONLINE_KPIS} label="Online store KPIs" onOpen={() => open('Online store', o.current, onlineFilter)} />
       <Hint>Sales are before shipping and taxes, net of refunds. A new customer is one whose first online order is in these days.</Hint>
       <Columns cols={1} lg={2} gap={4}>

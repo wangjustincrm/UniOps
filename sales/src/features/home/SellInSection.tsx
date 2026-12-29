@@ -5,6 +5,7 @@ import {
 import type { ChannelRow, Overview, ProductRow } from './overviewApi'
 import { channelFilter, itemFilter, moneyNumber, moneyText, pct, useOpenOrders } from './overviewLinks'
 import { weeklyBars, type Measure } from './homeCharts'
+import { basisText } from './homeConfig'
 
 type Row = ChannelRow | ProductRow
 function measureColumns<T extends Row>(name: string, onOpen: (r: T) => void): ColumnDef<T, unknown>[] {
@@ -40,8 +41,9 @@ export function SellInSection({ o }: { o: Overview }) {
   const fmt = (n: number) => (measure === 'value' ? `$${formatNumber(Math.round(n))}` : `${formatNumber(Math.round(n))} cases`)
   return (
     <Section title="Sell-in" level={2}>
+      <Hint as="p">{basisText(o.basis.sell_in)}</Hint>
       <Cluster gap={2} justify="between">
-        <Hint>Weeks start on Sunday; the period is shaded. Units are EA ordered net of returns; cases are EA ÷ the item&apos;s case.</Hint>
+        <Hint>Weeks start on Sunday; the period is shaded. Cases are EA ÷ the item&apos;s case.</Hint>
         <Cluster gap={1} role="group" aria-label="Measure">
           {(['value', 'cases'] as const).map((m) => (
             <Button key={m} size="sm" variant={measure === m ? 'primary' : 'secondary'} aria-pressed={measure === m}

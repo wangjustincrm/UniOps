@@ -5,16 +5,21 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { RouterOpenRecord } from '@/app/RouterOpenRecord'
 import { PermissionProvider, ToastProvider, type Filter } from '@/platform-ui'
 import { takeViewRequest } from '@/platform-ui/resource/viewRequests'
-import type { Measures, Overview } from './overviewApi'
+import type { Basis, Measures, Overview } from './overviewApi'
 
 const m = (orders: number, ea: number, value: string): Measures => ({ orders, ea, cases: ea / 6, value, values: { CAD: value } })
 const on = (orders: number, value: string, customers = orders) => ({ ...m(orders, orders * 2, value), aov: (Number(value) / orders).toFixed(2), ea_per_order: 2, customers, new_customers: 1 })
 const week = (start: string, end: string, label: string, inPeriod: boolean, w: string, s: string) => ({
   start, end, label, in_period: inPeriod, channels: { 'node:5': m(1, 60, w), 'partner:LBL': m(1, 6, s) }, online: { ...on(1, '10.00'), items: { CF0092: 2 } },
 })
+const basis = (over: Partial<Basis> = {}): Basis => ({
+  sources: null, channels: ['Walmart', 'Loblaws'], more_channels: 0, unit: 'EA', units: 'ordered', net_of_returns: true,
+  day: ['order_date', 'received'], from: '2026-01-01', to: '2026-12-15', excluded_statuses: ['Draft', 'Cancelled'], ...over,
+})
 const overview: Overview = {
   period: 'ytd', today: '2026-12-15', current: { from: '2026-01-01', to: '2026-12-15' }, previous: null,
   last_year: { from: '2025-01-01', to: '2025-12-15' }, currencies: ['CAD'], excluded_statuses: ['Draft', 'Cancelled'],
+  basis: { sell_in: basis(), online: basis({ sources: ['SHOPIFY'], channels: ['Shop'] }) },
   kpis: {
     current: { sell_in: m(10, 600, '1200.00'), online: on(4, '400.00') },
     previous: null,
@@ -136,5 +141,25 @@ describe('Sales Home', () => {
     const needs = await screen.findByRole('region', { name: 'Needs attention' })
     expect(await within(needs).findByRole('button', { name: /Orders in review\s*2/ })).toBeInTheDocument()
     expect(await within(needs).findByRole('region', { name: 'Health' })).toHaveTextContent('PASSED')
+  })
+
+  it('each section says what it counts, from the basis the server sends', async () => {
+    const SELL = 'Counted: All channels (Walmart, Loblaws) · EA ordered, net of returns · by the order date, else the day received · 2026-01-01 – 2026-12-15 · Draft and Cancelled left out.'
+    renderHome()
+    const sellIn = await screen.findByRole('region', { name: 'Sell-in' })
+    expect(within(sellIn).getByText(SELL)).toBeInTheDocument()
+    expect(screen.getAllByText(SELL)).toHaveLength(2)  // above the cards, and under the Sell-in title
+    expect(within(screen.getByRole('region', { name: 'Online store' })).getByText(
+      'Counted: Shopify orders only (Shop) · EA ordered, net of returns · by the order date, else the day received · 2026-01-01 – 2026-12-15 · Draft and Cancelled left out.',
+    )).toBeInTheDocument()
+    cleanup()
+    // another basis, another line: nothing in it is written by the page
+    h.overview.mockResolvedValue({ ...overview, basis: { ...overview.basis, online: basis({
+      sources: ['SHOPIFY', 'AMAZON'], channels: ['Shop', 'Amazon CA'], more_channels: 3, units: 'shipped', day: ['received'],
+      from: '2026-12-13', to: '2026-12-15', excluded_statuses: ['Draft'] }) } })
+    renderHome()
+    expect(within(await screen.findByRole('region', { name: 'Online store' })).getByText(
+      'Counted: Shopify and Amazon orders only (Shop, Amazon CA, 3 more) · EA shipped, net of returns · by the day received · 2026-12-13 – 2026-12-15 · Draft left out.',
+    )).toBeInTheDocument()
   })
 })

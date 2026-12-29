@@ -251,3 +251,31 @@ async def test_amazon_and_shopify_are_separate_channel_rows_and_amazon_is_not_th
     k = body["kpis"]["current"]
     assert (k["sell_in"]["orders"], k["sell_in"]["value"]) == (2, "124.98")
     assert (k["online"]["orders"], k["online"]["value"]) == (1, "50.00")  # the Online store: Shopify only
+
+
+async def test_each_sections_basis_says_what_its_query_counts_and_follows_the_constants(shop, today, monkeypatch):  # noqa: F811
+    """The "what is counted" line is data from the constants the query reads (user 2026-12-29): change one, and the
+    numbers and the line change together."""
+    from app.services.system import sales_measures, sales_overview
+    on = {"partner": "SHOP", "src": "SHOPIFY"}
+    await _order(shop, "w", "DC1", lines=[("CF0092", 12, "30", 2)])                       # 10 EA net of returns
+    await _order(shop, "s", "SHOP", **on, subtotal=Decimal("50.00"), lines=[("CF0092", 2, "25")])
+    await _order(shop, "late", "DC1", day="2026-11-02", received="2026-12-14", lines=[("CF0092", 6, "30")])  # placed before
+    await _order(shop, "c", "DC1", lines=[("CF0092", 600, "30")], status="Cancelled")
+    body = (await _read(shop, period="this_week")).json()
+    sell, online = body["basis"]["sell_in"], body["basis"]["online"]
+    assert sell == {"sources": None, "channels": ["Walmart", "Shop"], "more_channels": 0, "unit": "EA", "units": "ordered",
+                    "net_of_returns": True, "day": ["order_date", "received"], "from": "2026-12-13", "to": "2026-12-15",
+                    "excluded_statuses": ["Draft", "Cancelled"]}
+    assert online["sources"] == ["SHOPIFY"] and online["channels"] == ["Shop"]  # the store only; its own channel
+    assert body["kpis"]["current"]["sell_in"]["ea"] == 12
+
+    monkeypatch.setattr(sales_overview, "DAY_SOURCES", ("received",))        # count on the day received
+    monkeypatch.setattr(sales_overview, "UNITS", "shipped")                  # nothing shipped yet
+    monkeypatch.setattr(sales_measures, "NOT_COUNTED", ("Draft",))           # Cancelled counts
+    body = (await _read(shop, period="this_week")).json()
+    sell = body["basis"]["sell_in"]
+    assert (sell["day"], sell["units"], sell["excluded_statuses"]) == (["received"], "shipped", ["Draft"])
+    assert body["basis"]["online"]["excluded_statuses"] == ["Draft"]
+    k = body["kpis"]["current"]["sell_in"]
+    assert (k["orders"], k["ea"]) == (4, 0)  # the late one by its Received day, the Cancelled one; EA shipped: none
