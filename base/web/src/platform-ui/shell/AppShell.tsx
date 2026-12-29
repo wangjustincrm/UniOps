@@ -12,7 +12,7 @@ import { OpenRecordProvider } from '../patterns/OpenRecordProvider'
 import type { ViewsClient } from '../resource/viewsApi'
 import { DisabledReason, TourManager } from '../help'
 import { AppTabBar } from './AppTabBar'
-import { gatePages, navOf, routePath, routesOf, type NavEntry, type ShellPage } from './pages'
+import { gatePages, missingKey, navOf, routePath, routesOf, type NavEntry, type ShellPage } from './pages'
 import { useRecoverFailedQueries } from './recoverFailedQueries'
 import { tabIcon } from './tabIcon'
 import { withTabActivity } from './tabRoutes'
@@ -149,9 +149,9 @@ function ShellContent(props: AppShellProps) {
   const whyNot: WhyNot = (access.status === 'ready' && access.whyNot) || NO_REASON
   // The pages' permission answers (and reasons), as a stable key: the route table is rebuilt only when what the person
   // may do changes.
-  const granted = JSON.stringify(pages.map((p) => (!p.permission || can(p.permission) ? 1 : whyNot(p.permission))))
+  const granted = JSON.stringify(pages.map((p) => { const k = missingKey(p, can); return k === null ? 1 : whyNot(k) }))
   const { routes, tabRoutes, nav } = useMemo(() => {
-    const gated = gatePages(pages, can, (page) => <NoPage appName={appName} page={page} reason={page.permission ? whyNot(page.permission) : null} />)
+    const gated = gatePages(pages, can, (page) => <NoPage appName={appName} page={page} reason={(() => { const k = missingKey(page, can); return k ? whyNot(k) : null })()} />)
     const r = routesOf(gated)
     return { routes: r, tabRoutes: withTabActivity(r), nav: navOf(pages, can, whyNot) }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `granted` stands for `can` and `whyNot` (new functions each render)
