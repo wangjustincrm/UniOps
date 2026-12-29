@@ -1,5 +1,5 @@
 import { formatMoney, formatNumber } from '@/platform-ui'
-import type { Kpis, OverviewPeriod } from './overviewApi'
+import type { Basis, Kpis, OverviewPeriod } from './overviewApi'
 import { moneyNumber, moneyText } from './overviewLinks'
 
 // Home's set choices: its periods and its KPI cards.
@@ -37,3 +37,18 @@ export const ONLINE_KPIS: Kpi[] = [
   { key: 'new', label: 'New customers', text: (k) => formatNumber(k.online.new_customers), num: (k) => k.online.new_customers },
 ]
 
+// The words for the basis' codes; an unknown code is shown as it is (a new one is seen, never hidden).
+const UNITS: Record<string, string> = { ordered: 'ordered', shipped: 'shipped' }
+const DAYS: Record<string, string> = { order_date: 'the order date', received: 'the day received' }
+const words = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
+const titled = (s: string) => s.charAt(0) + s.slice(1).toLowerCase()
+
+/** A section's "what is counted" line, from the basis the server sends with the numbers. */
+export function basisText(b: Basis): string {
+  const names = [...b.channels, ...(b.more_channels ? [`${b.more_channels} more`] : [])]
+  const which = b.sources == null ? 'All channels' : `${words(b.sources.map(titled))} orders only`
+  const units = `${b.unit} ${UNITS[b.units] ?? b.units}${b.net_of_returns ? ', net of returns' : ''}`
+  const day = `by ${b.day.map((d) => DAYS[d] ?? d).join(', else ')}`
+  const out = b.excluded_statuses.length ? ` · ${words(b.excluded_statuses)} left out` : ''
+  return `Counted: ${which}${names.length ? ` (${names.join(', ')})` : ''} · ${units} · ${day} · ${b.from} – ${b.to}${out}.`
+}

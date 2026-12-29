@@ -42,6 +42,23 @@ export interface WeekRow {
 }
 export interface OnlineProduct extends OnlineMeasures { item_code: string | null; name: string; share: number | null }
 export interface CityRow extends Measures { place_id: number; name: string; province: string | null }
+/** What a section's numbers are (sales-api `basis`): from the constants and filters its query reads, never written by hand. */
+export interface Basis {
+  /** The order sources counted; null: every one (all channels). */
+  sources: string[] | null
+  /** The channels holding the section's orders in the period, the first few by value; and how many more. */
+  channels: string[]
+  more_channels: number
+  unit: string
+  /** Which EA: "ordered" or "shipped". */
+  units: string
+  net_of_returns: boolean
+  /** The day an order counts on: the first of these it has ("order_date", "received"). */
+  day: string[]
+  from: string
+  to: string
+  excluded_statuses: string[]
+}
 export interface Overview {
   period: OverviewPeriod
   today: string
@@ -51,6 +68,7 @@ export interface Overview {
   currencies: string[]
   /** The Order statuses never counted (Draft, Cancelled): the Orders list's filter for the same orders. */
   excluded_statuses: string[]
+  basis: { sell_in: Basis; online: Basis }
   kpis: { current: Kpis; previous: Kpis | null; last_year: Kpis }
   /** Every channel of the weeks read, in a fixed order (the chart's colours follow it). */
   channel_order: Pick<ChannelRow, 'key' | 'name' | 'node_id' | 'partner_code'>[]

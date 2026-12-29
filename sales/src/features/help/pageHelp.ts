@@ -70,10 +70,11 @@ export const PAGE_HELP: Record<string, HelpEntry> = {
   'page:home': {
     title: 'Home',
     body: 'How Sales is going: sell-in by channel and product, and the online store, for the days you choose — against the days before and the same days last year. Below, what needs attention.',
-    about: { title: 'How it is counted', text: 'All channels, past orders from Zoho, Shopify and Amazon included; never Draft or Cancelled. An order counts on its order date (the PO date; the day an online order was placed). Value is before shipping and taxes: online net of refunds, retail at the PO price. Units: EA ordered net of returns; cases: EA ÷ the item\'s case. Channel: the account in Customer groups (else the partner); Amazon CA is its own, its refunds not taken off yet. Online store: our Shopify store only. Weeks start on Sunday; week 1 holds 1 January. Currencies are never added together.' },
+    about: { title: 'How it is counted', text: 'Each section\'s line under its title says what it counts. Sell-in (first cards, weekly chart, channel and product tables): all channels: retail, our Shopify store and Amazon. Online store: our Shopify store only. Past orders count; Draft and Cancelled never. An order counts on its order date, else the day received. Value: before shipping and taxes; online net of refunds (Amazon\'s not yet), retail at the PO price. Units: EA ordered net of returns; cases: EA ÷ the item\'s case. Channel: the account in Customer groups, else the partner. Weeks start on Sunday. Currencies are never added together.' },
     tasks: [
       'Choose the days: This week, Last week, Last 4 weeks, This month, Year to date, or Custom days.',
       'Read each card\'s change: against the days before (e.g. vs LW) and the same days last year (vs LY).',
+      'Read the line under a section\'s title for what it counts: channels, unit, day, days, statuses left out.',
       'Switch the weekly chart between Value and Cases; the days chosen are shaded.',
       'Open the orders behind a number: a card, a bar or a segment of it, a point of a line, a row of a table.',
       'Needs attention: order lists to work, orders in review, deliveries to confirm, open tasks.',

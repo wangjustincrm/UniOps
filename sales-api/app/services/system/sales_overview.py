@@ -49,8 +49,9 @@ from app.platform.clock import business_date_sql, clock
 from app.platform.errors import InvalidInput
 from app.platform.services import Service
 from app.platform.timing import step
+from app.services.system import sales_measures as measures
 from app.services.system.sales_measures import (
-    NOT_COUNTED, ONLINE, OWN_STORE, counted, goods_value, line_counts, net_ordered_ea, order_lines, order_refunds, po_amount,
+    EA_MEASURES, ONLINE, OWN_STORE, counted, goods_value, line_counts, order_lines, order_refunds, po_amount,
 )
 
 READ = "sales.read"
@@ -63,11 +64,27 @@ NO_ITEM = ""
 SIZES = (("Free only", 0, 0), ("1", 1, 1), ("2", 2, 2), ("3", 3, 3), ("4", 4, 4), ("5", 5, 5), ("6", 6, 6),
          ("7–11", 7, 11), ("12+", 12, None))
 CENT = Decimal("0.01")
+# What the overview counts, read by its queries and by the "what is counted" line of each section (`basis`), so the
+# line cannot say other than the numbers: the day an order counts on (the first of these it has), the EA counted.
+DAY_SOURCES = ("order_date", "received")
+UNITS = "ordered"
+_DAYS = {"order_date": lambda: Order.order_date, "received": lambda: business_date_sql(Order.first_received_at)}
+_CHANNELS_LISTED = 8
 
 
 def sale_day() -> Any:
-    """The day an order counts on: its order date, else its Received day (Toronto)."""
-    return func.coalesce(Order.order_date, business_date_sql(Order.first_received_at))
+    """The day an order counts on: its order date, else its Received day (Toronto) (DAY_SOURCES)."""
+    return func.coalesce(*(_DAYS[k]() for k in DAY_SOURCES))
+
+
+def basis(cur: Span, sources: tuple[str, ...] | None, channels: list[str]) -> dict[str, Any]:
+    """What a section's numbers are, from the constants its query reads: the order sources (None: every one), the
+    channels holding its orders in the period (the first few by value, and how many more), the unit, the day, the days
+    and the statuses left out."""
+    return {"sources": list(sources) if sources is not None else None, "channels": channels[:_CHANNELS_LISTED],
+            "more_channels": max(len(channels) - _CHANNELS_LISTED, 0), "unit": "EA", "units": UNITS,
+            "net_of_returns": True,  # every EA_MEASURES measure is net of returns
+            "day": list(DAY_SOURCES), **cur.as_dict(), "excluded_statuses": list(measures.NOT_COUNTED)}
 
 
 def week_start(d: date) -> date:
@@ -217,7 +234,7 @@ class SalesOverview(Service):
         """Per order: (item, net ordered EA, amount at the PO price) for each of its items."""
         ids = select(Order.id).where(counted(), sale_day() >= lo, sale_day() <= hi)
         q = (select(OrderLine.order_id, func.coalesce(OrderLine.item_code, literal(NO_ITEM)).label("item"),
-                    func.sum(net_ordered_ea()).label("ea"), func.coalesce(func.sum(po_amount()), 0).label("po"))
+                    func.sum(EA_MEASURES[UNITS]()).label("ea"), func.coalesce(func.sum(po_amount()), 0).label("po"))
              .where(line_counts(), OrderLine.order_id.in_(ids)).group_by(OrderLine.order_id, "item"))
         out: dict[int, list[tuple[str, int, Decimal]]] = defaultdict(list)
         for r in (await self.s.execute(q)).all():
@@ -265,6 +282,7 @@ class SalesOverview(Service):
         online_week_items: dict[date, dict[str, int]] = defaultdict(lambda: defaultdict(int))
         sizes = [0] * len(SIZES)
         cities: dict[int, Acc] = defaultdict(Acc)
+        online_channels: set[str] = set()  # the channels the online store's orders of the period are filed under
 
         with step("overview.pass"):
             for o in orders:
@@ -316,6 +334,7 @@ class SalesOverview(Service):
                             if first_day is not None and first_day in span:
                                 online[k].new.add(o.customer_id)
                         if k == "cur":
+                            online_channels.add(key)
                             for item, e, s, c in parts:
                                 online_products[item].add(o.id, o.currency, s, e, c)
                             paid = sum(e for item, e, s, _ in parts if s > 0)
@@ -339,6 +358,7 @@ class SalesOverview(Service):
             window = {k: sum((w[k].values.get(c, Decimal(0)) for w in weeks.values() for c in currencies), Decimal(0))
                       for k in channel_info}
             order = sorted(channel_info, key=lambda k: (-window.get(k, Decimal(0)), channel_info[k]["name"] or ""))
+            ranked = sorted(channel_info, key=lambda k: (*rank(channels[k]), order.index(k)))
             week_rows = []
             d = weeks_from
             while d <= weeks_to:
@@ -351,14 +371,15 @@ class SalesOverview(Service):
             answer = {
                 "period": period, "today": today.isoformat(), "current": cur.as_dict(),
                 "previous": prev.as_dict() if prev else None, "last_year": ly.as_dict(), "currencies": currencies,
-                "excluded_statuses": list(NOT_COUNTED),
+                "excluded_statuses": list(measures.NOT_COUNTED),
+                "basis": {"sell_in": basis(cur, None, [channel_info[k]["name"] for k in ranked if channels[k]["cur"].ids]),
+                          "online": basis(cur, OWN_STORE, [channel_info[k]["name"] for k in ranked if k in online_channels])},
                 "kpis": {name: {"sell_in": out.measures(total[k]), "online": out.online(online[k])} if (k != "prev" or prev) else None
                          for k, name in (("cur", "current"), ("prev", "previous"), ("ly", "last_year"))},
                 "channel_order": [channel_info[k] for k in order],
                 "channels": [{**channel_info[k], "current": out.measures(channels[k]["cur"]), "last_year": out.measures(channels[k]["ly"]),
                               "share": _share(channels[k]["cur"], total["cur"], currencies)}
-                             for k in sorted(channel_info, key=lambda k: (*rank(channels[k]), order.index(k)))
-                             if channels[k]["cur"].ids or channels[k]["ly"].ids],
+                             for k in ranked if channels[k]["cur"].ids or channels[k]["ly"].ids],
                 "products": [{"item_code": i or None, "name": names.get(i) or i or "No item",
                               "current": out.measures(products[i]["cur"]), "last_year": out.measures(products[i]["ly"]),
                               "share": _share(products[i]["cur"], total["cur"], currencies)}
