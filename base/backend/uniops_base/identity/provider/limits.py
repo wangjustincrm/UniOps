@@ -24,7 +24,8 @@ records.
 | SESSION_ABSOLUTE_SECONDS     | 43200   | 300 – 604800   | and after this long in any case (>= the idle time)    |
 | CODE_LENGTH                  | 6       | 6 – 10         | digits of the e-mailed code                           |
 | CODE_SECONDS                 | 600     | 60 – 3600      | how long a code works                                 |
-| CODE_TRIES                   | 5       | 1 – 10         | wrong tries one code allows                           |
+| CODE_TRIES                   | 4       | 1 – 10         | wrong tries one code allows (below LOCK_PAIR_FAILURES,|
+|                              |         |                | so "ask for a new code" comes before the pair lock)   |
 | CODE_RESEND_SECONDS          | 60      | 10 – 600       | the wait before another code (< CODE_SECONDS)         |
 | CODE_RESENDS_PER_HOUR        | 5       | 1 – 20         | codes one person can be sent in an hour               |
 | LOGOUT_TRIES                 | 10      | 1 – 100        | tries to send a module its back-channel logout (§7)   |
@@ -104,7 +105,7 @@ class ProviderLimits:
     session_absolute: timedelta = timedelta(hours=12)
     code_length: int = 6
     code_ttl: timedelta = timedelta(minutes=10)
-    code_tries: int = 5
+    code_tries: int = 4  # 2026-12-29: one under the pair lock (5), so a new code is reachable first
     code_resend_wait: timedelta = timedelta(seconds=60)
     code_resends_per_hour: int = 5
     logout_tries: int = 10

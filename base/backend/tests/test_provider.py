@@ -976,7 +976,7 @@ def test_every_number_is_a_setting_from_the_environment_with_today_s_values_as_d
     assert d.as_log() == {"LOCK_FAILURES": 30, "LOCK_PAIR_FAILURES": 5, "LOCK_ADDRESS_ACCOUNTS": 10,
                           "LOCK_ADDRESS_FAILURES": 300, "LOCK_WINDOW_SECONDS": 900,
                           "LOCK_SECONDS": 900, "SESSION_IDLE_SECONDS": 7200, "SESSION_ABSOLUTE_SECONDS": 43200,
-                          "CODE_LENGTH": 6, "CODE_SECONDS": 600, "CODE_TRIES": 5, "CODE_RESEND_SECONDS": 60,
+                          "CODE_LENGTH": 6, "CODE_SECONDS": 600, "CODE_TRIES": 4, "CODE_RESEND_SECONDS": 60,
                           "CODE_RESENDS_PER_HOUR": 5, "LOGOUT_TRIES": 10, "LOGOUT_RETRY_SECONDS": 30,
                           "LOGOUT_TIMEOUT_SECONDS": 5, "PASSWORD_MIN_LENGTH": 8, "PASSWORD_EXPIRY_DAYS": 0,
                           "PASSWORD_CHANGE_SECONDS": 600, "PASSWORD_LINK_SECONDS": 1800,

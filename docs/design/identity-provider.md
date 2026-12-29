@@ -139,7 +139,7 @@ script that could read a token, because there is none to read.
 
 - **The emailed 6-digit code, as today** (Q3), with these changes:
   - kept **hashed** in the database instead of Redis (the base has no Redis);
-  - **5 tries per code**, used once, lasting 10 minutes;
+  - **5 tries per code** (4 since 2026-12-29, one under the pair lock), used once, lasting 10 minutes;
   - resend after 60 s, at most 5 an hour.
 - **The company switch** decides who gets the second step, as today.
 - **TOTP** (an authenticator app) can come later as a choice per person (`amr` then says `otp`).
@@ -424,7 +424,7 @@ start, with a message that names the variable. The values in effect are in the s
 | `DEMO_IDP_SESSION_ABSOLUTE_SECONDS` | 43200 | 300–604800, ≥ idle | and after this long in any case |
 | `DEMO_IDP_CODE_LENGTH` | 6 | 6–10 | digits of the e-mailed code (§5.2) |
 | `DEMO_IDP_CODE_SECONDS` | 600 | 60–3600 | how long a code works |
-| `DEMO_IDP_CODE_TRIES` | 5 | 1–10 | wrong tries one code allows |
+| `DEMO_IDP_CODE_TRIES` | 4 | 1–10 | wrong tries one code allows (5 until 2026-12-29; one under `DEMO_IDP_LOCK_PAIR_FAILURES`, so a new code is reachable before the pair lock) |
 | `DEMO_IDP_CODE_RESEND_SECONDS` | 60 | 10–600, < the code's life | the wait before another code |
 | `DEMO_IDP_CODE_RESENDS_PER_HOUR` | 5 | 1–20 | codes one person can be sent in an hour |
 
@@ -447,8 +447,9 @@ start, with a message that names the variable. The values in effect are in the s
   **Defaults since 2026-12-29 (the user):** `LOCK_PAIR_FAILURES` 5 (was 10) and `LOCK_FAILURES` 30 (was 10);
   `LOCK_ADDRESS_FAILURES` 300 and `LOCK_ADDRESS_ACCOUNTS` 10 unchanged. A stranger's tries from their own address lock
   only that pair, so the person still signs in from theirs; 30 failures from many addresses lock the account
-  everywhere. Wrong codes count too: at the defaults the fifth wrong code from one address meets the pair lock before
-  `CODE_TRIES` (5) asks for a new code. An administrator's Unlock ends either lock.
+  everywhere. Wrong codes count too, so `CODE_TRIES` is 4 (was 5), one under the pair lock: after the fourth wrong
+  code the page asks for a new code before the fifth failure from that address locks the pair. An administrator's
+  Unlock ends either lock.
   When the account key locks in the same failure, its pair is not locked as well. Unlock and a successful sign-in
   clear the person's pair keys too.
 - **Open, for the admin-lock slice:** a lock set by the limit stops new sign-ins only. Provider sessions the
@@ -508,7 +509,7 @@ start, with a message that names the variable. The values in effect are in the s
     environment only: no administrator can turn it off at run time, and nothing needs to be audited. A stored,
     audited switch comes with a features screen.
 - **The code:**
-  - `CODE_LENGTH` digits (6), working `CODE_SECONDS` (600), and `CODE_TRIES` (5) wrong tries.
+  - `CODE_LENGTH` digits (6), working `CODE_SECONDS` (600), and `CODE_TRIES` (4; 5 until 2026-12-29) wrong tries.
   - Used once. A try is taken atomically before the compare, so parallel posts cannot pass the tries.
   - Kept as SHA-256(the step cookie's secret, the code), so the table alone cannot be tried against every code.
   - Never logged; the mail error log says only the exception's type.
