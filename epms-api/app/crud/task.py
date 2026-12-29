@@ -16,6 +16,7 @@ from app.models.pa import PaymentApplication
 from app.models.po import PurchaseOrder
 from app.models.pr import PurchaseRequest
 from app.models.task import Task
+from app.schemas.gr import DEAD_GR_STATUSES
 from app.services.task_titles import fit_title, task_title
 
 # Import-reconstruction backfills only synthesize follow-on tasks for reasonably
@@ -560,7 +561,10 @@ async def _backfill_create_pa_tasks(db: AsyncSession) -> None:
             Invoice.created_at >= _BACKFILL_MIN_CREATED,
         )
     )
-    pos_with_gr = select(GoodsReceipt.po_id)
+    # A cancelled / rejected GR received nothing: the PA receipt gate refuses the
+    # PO, so asking for a PA on it would be a task nobody can finish.
+    pos_with_gr = select(GoodsReceipt.po_id).where(
+        GoodsReceipt.status.not_in(DEAD_GR_STATUSES))
     candidates_q = select(PurchaseOrder).where(
         or_(
             PurchaseOrder.status.in_(("issued", "partially_received", "fully_received")),

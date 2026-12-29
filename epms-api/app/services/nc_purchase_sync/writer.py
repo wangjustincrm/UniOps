@@ -275,8 +275,8 @@ def _recount_received_qty(cur, po_id) -> None:
     The same sum as crud.gr.resync_po_received_qty — GR lines of this PO's
     receipts in a counted status, ``actual_qty`` before ``qty_received`` — so the
     figure this writes is the one any later GR action on the PO would arrive at.
-    NC's own received figure is not used: it also counts arrivals NC has not
-    approved, which are never mirrored.
+    NC's own received figure is not used: on an invoiced PO the mirrored
+    receipts are frozen, and the quantity has to agree with them.
 
     The PO status is deliberately left alone (resync also moves it to
     partially / fully received): a mirrored PO's status is NC's, and the header
@@ -330,18 +330,7 @@ def _link_receipt_to_invoices(cur, po_id, gr_id, po_line_ids) -> int:
         if str(gr_id) in linked:
             continue
         linked.append(str(gr_id))
-        cur.execute("select id::text, number from goods_receipts where id::text = any(%s)",
-                    (linked,))
-        number_by_id = dict(cur.fetchall())
-        cur.execute("select coalesce(sum(line_total), 0) from gr_line_items "
-                    "where gr_id::text = any(%s)", (linked,))
-        value = cur.fetchone()[0]
-        numbers = ", ".join(number_by_id.get(g, "") for g in linked)
-        cur.execute(
-            "update invoices set gr_ids=%s::jsonb, gr_id=%s, gr_number=%s, gr_value=%s, "
-            "updated_at=now() where id=%s",
-            (json.dumps(linked), uuid.UUID(linked[0]),
-             numbers[:_INVOICE_GR_NUMBER_MAX], value, inv_id))
+        _set_invoice_receipts(cur, inv_id, linked)
         touched += 1
     return touched
 
@@ -506,6 +495,133 @@ def reconcile_deleted(cur, live_pks) -> dict:
               f"invoice or a live PA — tagged, NOT cancelled: {result['kept'][:20]}",
               flush=True)
     return result
+
+
+#: Invoice statuses whose receipt links are settled history: money has moved, so
+#: the link stays as the record of what the payment was based on.
+_SETTLED_INVOICE_STATUSES = ("approved", "partially_paid", "paid")
+
+#: PAs raised without a receipt by design (schemas.pa.pa_type).
+_RECEIPTLESS_PA_TYPES = ("prepayment",)
+
+
+def _set_invoice_receipts(cur, inv_id, linked) -> None:
+    """Point an invoice at exactly ``linked`` (GR ids as strings, in order) and
+    re-derive the number / value shown beside them. An empty list clears all
+    four columns, as crud.invoice._apply_gr_selection does."""
+    if not linked:
+        cur.execute("update invoices set gr_ids=null, gr_id=null, gr_number=null, "
+                    "gr_value=null, updated_at=now() where id=%s", (inv_id,))
+        return
+    cur.execute("select id::text, number from goods_receipts where id::text = any(%s)",
+                (linked,))
+    number_by_id = dict(cur.fetchall())
+    cur.execute("select coalesce(sum(line_total), 0) from gr_line_items "
+                "where gr_id::text = any(%s)", (linked,))
+    value = cur.fetchone()[0]
+    numbers = ", ".join(number_by_id.get(g, "") for g in linked)
+    cur.execute(
+        "update invoices set gr_ids=%s::jsonb, gr_id=%s, gr_number=%s, gr_value=%s, "
+        "updated_at=now() where id=%s",
+        (json.dumps(linked), uuid.UUID(linked[0]),
+         numbers[:_INVOICE_GR_NUMBER_MAX], value, inv_id))
+
+
+def reconcile_deleted_arrivals(cur, live_arrival_pks) -> list:
+    """Cancel mirrored receipts whose arrival NC has deleted.
+
+    ``live_arrival_pks`` is every PO_ARRIVEORDER pk NC still holds undeleted
+    (reader._LIVE_ARRIVAL_PKS_SQL). Mirroring only ever added receipts, so an
+    arrival entered twice and then deleted in NC stayed 'collected' here and
+    kept counting: PO-057-2610-01 / DH2026121600024442.
+
+    Applies to invoiced POs as well. The lock protects what a person matched
+    against; goods that never came are not that. For each such receipt:
+
+    * status ``cancelled`` and ``_DELETED_TAG`` on its notes — the row stays;
+    * its open tasks are closed;
+    * it is taken off the invoices that list it, except one already in payment
+      (``_SETTLED_INVOICE_STATUSES``). The invoice's match, status and amounts,
+      and any PA, are not touched;
+    * the PO lines' received quantity is recounted. When nothing received is
+      left on the PO its open create_pa task closes too — the PA receipt gate
+      would refuse it. The Task Inbox raises it again if goods arrive.
+
+    Must run before ``upsert``: an arrival NC books between the reader's two
+    queries is then mirrored after this pass, not cancelled by it.
+
+    Returns one dict per receipt: {gr_number, po_number, paid_invoices,
+    unreceived_pas}. Either list being non-empty means a person has to look:
+    money rests on the deleted receipt.
+    """
+    cur.execute(
+        "select g.id, g.number, g.po_id, po.number from goods_receipts g "
+        "join purchase_orders po on po.id = g.po_id "
+        "where g.source='nc' and g.nc_source_pk is not null "
+        "and not (g.status = any(%s)) "
+        # '<arrival pk>:<order pk>' — an arrival spanning two orders has two GRs.
+        "and not (split_part(g.nc_source_pk, ':', 1) = any(%s)) "
+        "order by g.number",
+        (list(_DEAD_GR_STATUSES), list(live_arrival_pks)))
+    rows = cur.fetchall()
+    if not rows:
+        return []
+    gone = {str(r[0]) for r in rows}
+    gone_ids = [r[0] for r in rows]
+    cur.execute(
+        "update goods_receipts set status='cancelled', "
+        "notes = case when notes is null or notes = '' then %(tag)s "
+        "             when position(%(tag)s in notes) > 0 then notes "
+        "             else notes || ' ' || %(tag)s end, "
+        "updated_at = now() where id = any(%(ids)s)",
+        {"tag": _DELETED_TAG, "ids": gone_ids})
+    cur.execute("update tasks set is_completed=true, completed_at=now() "
+                "where document_type='gr' and document_id = any(%s) "
+                "and is_completed = false", (gone_ids,))
+
+    paid_by_gr: dict = {}
+    cur.execute(
+        "select id, internal_ref, status, gr_id, gr_ids from invoices "
+        "where gr_id = any(%s) or gr_ids ?| %s "
+        "order by internal_ref", (gone_ids, list(gone)))
+    for inv_id, ref, status, first_gr, gr_ids in cur.fetchall():
+        linked = [str(g) for g in (gr_ids or ([first_gr] if first_gr else []))]
+        if status in _SETTLED_INVOICE_STATUSES:
+            for g in gone.intersection(linked + [str(first_gr)]):
+                paid_by_gr.setdefault(g, []).append(ref)
+            continue
+        _set_invoice_receipts(cur, inv_id, [g for g in linked if g not in gone])
+
+    pas_by_po: dict = {}
+    for po_id in {r[2] for r in rows}:
+        _recount_received_qty(cur, po_id)
+        # core.receipt_evidence.receipt_evidence, in psycopg2.
+        cur.execute(
+            "select exists (select 1 from goods_receipts where po_id=%s "
+            "               and not (status = any(%s))) "
+            "or exists (select 1 from po_line_items where po_id=%s and received_qty > 0)",
+            (po_id, list(_DEAD_GR_STATUSES), po_id))
+        if cur.fetchone()[0]:
+            continue
+        cur.execute("update tasks set is_completed=true, completed_at=now() "
+                    "where type='create_pa' and document_type='po' and document_id=%s "
+                    "and is_completed = false", (po_id,))
+        cur.execute(
+            "select pa.pa_number from payment_applications pa "
+            "where not (pa.status = any(%(released)s)) "
+            "and not (pa.pa_type = any(%(receiptless)s)) "
+            "and (pa.po_id = %(po)s or exists (select 1 from pa_po_links l "
+            "     where l.pa_id = pa.id and l.po_id = %(po)s)) order by pa.pa_number",
+            {"released": list(_RELEASED_PA_STATUSES),
+             "receiptless": list(_RECEIPTLESS_PA_TYPES), "po": po_id})
+        pas_by_po[po_id] = [r[0] for r in cur.fetchall()]
+
+    print(f"[nc_purchase_sync] cancelled {len(rows)} receipt(s) whose arrival NC has "
+          f"deleted: {[(r[3], r[1]) for r in rows[:20]]}", flush=True)
+    return [{"gr_number": number, "po_number": po_number,
+             "paid_invoices": paid_by_gr.get(str(gid), []),
+             "unreceived_pas": pas_by_po.get(po_id, [])}
+            for gid, number, po_id, po_number in rows]
 
 
 def upsert(cur, payload: dict, system_user_id, heartbeat=None) -> dict:

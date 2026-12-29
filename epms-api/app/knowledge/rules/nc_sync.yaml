@@ -72,7 +72,8 @@ rules:
       Partly. Once an invoice is recorded against a PO mirrored from NC,
       the sync stops rewriting its header, its lines' price and quantity
       and the goods receipts already mirrored — changes NC makes to those
-      afterwards do not come through. A new arrival booked in NC after
+      afterwards do not come through, except that a receipt whose arrival is
+      deleted in NC is cancelled (see receipt_deleted_in_nc). A new arrival booked in NC after
       the invoice still comes over as a new goods receipt on the next sync:
       the received quantity on the PO lines is recounted from the receipts,
       and the receipt is linked to the invoices already matched to the PO.
@@ -91,6 +92,29 @@ rules:
       - "tests/test_nc_purchase_writer.py::test_receipts_already_on_an_invoiced_po_are_left_alone"
       - "tests/test_nc_purchase_writer.py::test_new_arrival_is_linked_to_the_matched_invoice"
       - "tests/test_nc_purchase_writer.py::test_arrival_is_held_while_a_hand_made_receipt_covers_the_same_line"
+  - id: receipt_deleted_in_nc
+    asked_as:
+      - NC 里删掉的到货单，EPMS 会怎么处理？
+      - 为什么这张收货单显示 Cancelled，备注是 NC Deleted？
+      - what happens to a goods receipt when its arrival is deleted in NC
+    answer: >
+      On the next sync the goods receipt in EPMS is set to Cancelled and
+      tagged [NC Deleted]; it is not removed. The received quantity on the PO
+      lines is recounted without it, and it is taken off the invoices matched
+      to it — the invoice's match, status and amounts, and any payment
+      application, stay as they are. This also applies to a PO that already
+      has an invoice. If the invoice is already in payment it keeps the
+      receipt as history, and a Resolve NC Sync Error task goes to the System
+      Admins; the same task is raised when the PO is left with nothing
+      received while a payment application is open on it. If the goods did
+      arrive, the arrival has to be booked again in NC.
+    enforced_in: "epms-api app/services/nc_purchase_sync/reader.py _LIVE_ARRIVAL_PKS_SQL; writer.py reconcile_deleted_arrivals; error_tasks.py deleted_arrival_key"
+    provenance: pinned
+    test:
+      - "tests/test_nc_purchase_writer.py::test_a_deleted_arrival_is_cancelled_and_no_longer_counted"
+      - "tests/test_nc_purchase_writer.py::test_a_deleted_arrival_comes_off_a_matched_invoice"
+      - "tests/test_nc_purchase_writer.py::test_an_invoice_in_payment_keeps_its_receipt_and_is_reported"
+      - "tests/test_nc_purchase_writer.py::test_a_po_left_with_nothing_received"
   - id: who_raises_pas_for_nc_orders
     asked_as:
       - NC 导入的 PO 由谁来建付款申请？

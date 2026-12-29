@@ -324,6 +324,13 @@ def _run_worker(run_id, mode: str, fetch, dsn: str) -> None:
         if live_pks is not None:
             writer.reconcile_deleted(cur, live_pks)
 
+        # Receipts whose arrival NC has deleted. Truthiness, not `is not None`:
+        # NC always holds arrivals, so an empty set is a failed read and would
+        # cancel every mirrored receipt.
+        live_arrival_pks = raw.get("live_arrival_pks")
+        deleted_arrivals = (writer.reconcile_deleted_arrivals(cur, live_arrival_pks)
+                            if live_arrival_pks else [])
+
         # Heartbeat the run row every ~500 rows so the initial full load (~1680
         # orders / 6011 arrival lines, row-by-row) refreshes updated_at and isn't
         # swept as stale (STALE_AFTER) mid-run.
@@ -354,7 +361,8 @@ def _run_worker(run_id, mode: str, fetch, dsn: str) -> None:
                 collision_numbers=counts.get("collision_numbers"),
                 in_scope_numbers=raw.get("in_scope_numbers"),
                 created_by=system_user_id,
-                held_arrivals=counts.get("held_arrivals"))
+                held_arrivals=counts.get("held_arrivals"),
+                deleted_arrivals=deleted_arrivals)
             error_tasks.clear_run_failure(cur)
         except Exception:  # noqa: BLE001 — reporting never breaks the mirror
             cur.execute("rollback to savepoint nc_error_tasks")

@@ -62,6 +62,11 @@ RUN_FAILURE_KEY = "NC SYNC"
 #: of its own and its own closing rule.
 HELD_ARRIVAL_PREFIX = "GR "
 
+#: `document_number` prefix of a deleted-arrival task. Raised once, in the run
+#: that cancels the receipt, and closed by a person (Mark Done): what is left to
+#: decide is about money, and nothing the sync reads later settles it.
+DELETED_ARRIVAL_PREFIX = "DELETED GR "
+
 #: `nc_purchase_refetch_requests.reason` of the request that keeps an order
 #: with a held arrival in every run until the arrival is mirrored.
 HELD_ARRIVAL_REASON = "arrival_held_hand_made_gr"
@@ -189,6 +194,30 @@ def _held_arrival_text(held) -> tuple[str, str]:
     return title, body
 
 
+def deleted_arrival_key(gr_number) -> str:
+    return f"{DELETED_ARRIVAL_PREFIX}{gr_number}"[:_NUMBER_MAX]
+
+
+def _deleted_arrival_text(item) -> tuple[str, str]:
+    po, gr = item["po_number"], item["gr_number"]
+    title = task_title("Resolve NC Sync Error", po,
+                       f"receipt {gr} was deleted in NC after payment started")
+    lines = [
+        f"NC has deleted arrival {gr} on {po}. The sync cancelled the goods "
+        "receipt in EPMS and recounted the received quantity.", ""]
+    if item["paid_invoices"]:
+        lines.append(f"- {', '.join(item['paid_invoices'])}: already in payment and "
+                     "matched to this receipt. The invoice still shows it.")
+    if item["unreceived_pas"]:
+        lines.append(f"- {', '.join(item['unreceived_pas'])}: {po} now has no goods "
+                     "received at all.")
+    lines += ["", "Fix: ask the warehouse whether the goods arrived. If they did, "
+                  "the arrival has to be booked in NC again; the next sync brings it "
+                  "over. If they did not, stop the payment or recover it from the "
+                  "vendor. Then Mark Done — this task does not close on its own."]
+    return title, "\n".join(lines)
+
+
 def _arrival_is_mirrored(cur, arrival_number) -> bool:
     """`title` carries the ERP arrival number even when `number` was suffixed."""
     cur.execute("select 1 from goods_receipts where source='nc' and title=%s limit 1",
@@ -197,7 +226,8 @@ def _arrival_is_mirrored(cur, arrival_number) -> bool:
 
 
 def record_import_errors(cur, run_id, *, vendor_gaps, collision_numbers,
-                         in_scope_numbers, created_by, held_arrivals=None) -> dict:
+                         in_scope_numbers, created_by, held_arrivals=None,
+                         deleted_arrivals=None) -> dict:
     """Raise/refresh a task per order this run could not import, and close the
     ones whose order has since arrived (or left NC). Returns counters."""
     opened = 0
@@ -235,12 +265,21 @@ def record_import_errors(cur, run_id, *, vendor_gaps, collision_numbers,
             cur, existing, task_type=FAILURE_TASK, number=key, title=title,
             description=body, run_id=run_id, created_by=created_by)
 
+    for item in deleted_arrivals or []:
+        if not (item["paid_invoices"] or item["unreceived_pas"]):
+            continue        # nothing was paid on it: the cancelled GR says it all
+        title, body = _deleted_arrival_text(item)
+        opened += _upsert_task(
+            cur, existing, task_type=FAILURE_TASK,
+            number=deleted_arrival_key(item["gr_number"]), title=title,
+            description=body, run_id=run_id, created_by=created_by)
+
     # Close on evidence. `in_scope_numbers` is None when the reader did not
     # report a scope set (a stubbed fetch in tests) — an empty set there would
     # mean "NC lists nothing" and retire every open task.
     resolved = []
     for number, task_id in _open_tasks(cur, (VENDOR_TASK, FAILURE_TASK)).items():
-        if number == RUN_FAILURE_KEY:
+        if number == RUN_FAILURE_KEY or number.startswith(DELETED_ARRIVAL_PREFIX):
             continue
         if number.startswith(HELD_ARRIVAL_PREFIX):
             # Keyed by an ARRIVAL number, which is in no order scope set and is
