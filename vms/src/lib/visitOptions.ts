@@ -1,5 +1,5 @@
 import type {
-  AccessArea, AreaRule, BadgeAreaStyle, BadgeConfig, Visit, VisitPurpose,
+  AccessArea, AreaRule, BadgeAreaStyle, BadgeConfig, Visit, VisitPurpose, VisitorType,
 } from '@/services/api'
 
 /** Zones a visit can be booked for: the active ones, in admin order. A visit
@@ -74,4 +74,19 @@ export function badgeAreaStyle(
     fg: '#FFFFFF',
     risk: gmp ? 'HIGH' : '',
   }
+}
+
+/** Visitor types with the words the New Visit page uses (public form, invitations). */
+export const VISITOR_TYPE_OPTIONS: { value: VisitorType; label: string }[] = [
+  { value: 'supplier',    label: 'Supplier' },
+  { value: 'contractor',  label: 'Contractor' },
+  { value: 'inspector',   label: 'Regulatory Inspector' },
+  { value: 'auditor',     label: 'Third-party Auditor' },
+  { value: 'customer',    label: 'Customer / Partner' },
+  { value: 'interviewee', label: 'Job Candidate' },
+  { value: 'other',       label: 'Other' },
+]
+
+export function visitorTypeLabel(code: string): string {
+  return VISITOR_TYPE_OPTIONS.find((o) => o.value === code)?.label ?? code.replace(/_/g, ' ')
 }

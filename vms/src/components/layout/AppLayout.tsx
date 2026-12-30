@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
-import { CalendarCheck, ListChecks, UserCheck, Plus, ScanLine, User, LayoutDashboard, FileSearch, FileDown, Settings, Inbox, ClipboardCheck } from 'lucide-react'
+import { CalendarCheck, ListChecks, UserCheck, Plus, ScanLine, User, LayoutDashboard, FileSearch, FileDown, Settings, Inbox, ClipboardCheck, Mail, Send } from 'lucide-react'
 import { useMyVmsTasks } from '@/services/api'
 import { signOut } from '@/lib/signOut'
 import { useBranding } from '@/hooks/useBranding'
@@ -15,6 +15,7 @@ import { vmsRoutes } from '@/app/routes'
 // could re-seed a form from the server and wipe what was typed.
 const REFRESHABLE_ROUTES = [
   '/dashboard', '/tasks', '/', '/all', '/active', '/audit-log', '/reports', '/health-declarations',
+  '/invitations', '/invitations/:invitationId',
   '/visitor/:visitorId/compliance', '/:visitId',
 ]
 const tabRoutes = withTabRefresh(vmsRoutes, REFRESHABLE_ROUTES)
@@ -43,6 +44,8 @@ const NAV = [
   { label: 'All Visits',     href: '/all',       icon: ListChecks      },
   { label: 'On-Site Now',    href: '/active',    icon: UserCheck       },
   { label: 'New Visit',      href: '/new',       icon: Plus            },
+  { label: 'Invite Visitors', href: '/invitations/new', icon: Send     },
+  { label: 'Invitations',    href: '/invitations', icon: Mail          },
   { label: 'Check Out',      href: '/check-out', icon: ScanLine        },
 ]
 
@@ -72,9 +75,13 @@ function Sidebar({ mobileOpen, onClose }: { mobileOpen: boolean; onClose: () => 
   const taskCount = tasks?.length ?? 0
   const { data: branding } = useBranding()
 
-  // "/" matches Today's Visits exactly (not as a prefix of every route).
+  // "/" matches Today's Visits exactly (not as a prefix of every route). A
+  // longer entry wins over its prefix: /invitations/new is Invite Visitors,
+  // not Invitations as well.
   const matchesNav = (href: string) =>
-    href === '/' ? location.pathname === '/' : location.pathname.startsWith(href)
+    href === '/' ? location.pathname === '/'
+      : location.pathname.startsWith(href)
+        && !NAV.some((n) => n.href.length > href.length && n.href.startsWith(href) && location.pathname.startsWith(n.href))
   const item = ({ label, href, icon: Icon }: { label: string; href: string; icon: typeof Plus }) => ({
     label, href, icon: <Icon className="h-4 w-4" />, active: matchesNav(href),
     badge: href === '/tasks' && taskCount > 0 ? taskCount : undefined,

@@ -564,3 +564,68 @@ async def maybe_dispatch_visit_notifications(
     if await _send_email(cfg=smtp_cfg, to=training_email, subject=subj, body=body):
         return ["training"]
     return ["training[skipped]"]
+
+
+# ── Invitations (VMS phase 1) ───────────────────────────────────────────────-
+# Every invitation email lives here. Subjects are fixed text: nothing typed by
+# a Host or on the public form goes into a subject. Bodies are plain text, so
+# what people typed can never become a link or formatting.
+
+INVITATION_SUBJECT = "VMS — Visitor registration invitation"
+INVITATION_HOST_COPY_SUBJECT = "VMS — Copy of your visitor registration invitation"
+
+
+def _fmt_time(value) -> str:
+    return value.strftime("%H:%M") if value is not None else "—"
+
+
+def _format_invitation_email(inv, *, host_name: str, zone: str, url: str, resent: bool) -> str:
+    days = (fmt_date(inv.start_date) if inv.start_date == inv.end_date
+            else f"{fmt_date(inv.start_date)} to {fmt_date(inv.end_date)}")
+    lines = [
+        f"Hello {inv.contact_name},",
+        "",
+        f"{host_name} has invited your visitors to our site. Please enter each "
+        f"person who will come, one row per visitor, using this link:",
+        "",
+        url,
+        "",
+        f"Company / event: {inv.company_or_event}",
+        f"Date(s):         {days}",
+        f"Planned times:   {_fmt_time(inv.arrival_time)} to {_fmt_time(inv.departure_time)} (plant time)",
+        f"Area:            {zone}",
+        f"Visitors:        about {inv.expected_visitors}",
+        f"Host:            {host_name}",
+    ]
+    if inv.ppe_needed:
+        lines.append("PPE:             protective equipment is needed and will be provided")
+    if inv.message:
+        lines += ["", "Message from the Host:", inv.message]
+    lines += [
+        "",
+        f"The link works until the end of {fmt_date(inv.end_date)}. No login is needed.",
+    ]
+    if resent:
+        lines.append("This is a reminder: the link is the same as in the earlier email.")
+    lines += ["", "If you were not expecting this email, you can ignore it.", ""]
+    return "\n".join(lines)
+
+
+async def notify_invitation_link(db: AsyncSession, *, invitation, host: User | None,
+                                 url: str, resent: bool = False) -> bool:
+    """Send the registration link to the invitation's contact, with a copy to
+    the Host. Returns True when the contact's email was handed to SMTP."""
+    zone = await area_rules.zone_label(db, invitation.access_area)
+    host_name = host.full_name if host else "Your host"
+    body = _format_invitation_email(
+        invitation, host_name=host_name, zone=zone, url=url, resent=resent,
+    )
+    smtp_cfg = await _load_smtp_config(db)
+    sent = await _send_email(cfg=smtp_cfg, to=invitation.contact_email,
+                             subject=INVITATION_SUBJECT, body=body)
+    if host and host.email:
+        copy = (f"This is a copy of the invitation sent to {invitation.contact_name} "
+                f"<{invitation.contact_email}>.\n\n{body}")
+        await _send_email(cfg=smtp_cfg, to=host.email,
+                          subject=INVITATION_HOST_COPY_SUBJECT, body=copy)
+    return sent

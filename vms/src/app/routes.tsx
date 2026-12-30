@@ -12,6 +12,9 @@ import HealthDeclarationsPage from '@/pages/HealthDeclarationsPage'
 import TaskInboxPage from '@/pages/TaskInboxPage'
 import VisitorCompliancePage from '@/pages/VisitorCompliancePage'
 import AdminPanel from '@/pages/admin/AdminPanel'
+import InvitationListPage from '@/pages/InvitationListPage'
+import InvitationCreatePage from '@/pages/InvitationCreatePage'
+import InvitationDetailPage from '@/pages/InvitationDetailPage'
 
 export const vmsRoutes: RouteDef[] = [
   { path: '/dashboard', element: <DashboardPage />, tab: { title: 'Dashboard', icon: 'LayoutDashboard', keyStrategy: 'static', pinned: true } },
@@ -20,6 +23,9 @@ export const vmsRoutes: RouteDef[] = [
   { path: '/all', element: <VisitListPage scope="all" />, tab: { title: 'All Visits', icon: 'ListChecks', keyStrategy: 'static' } },
   { path: '/active', element: <ActiveVisitsPage />, tab: { title: 'On-Site Now', icon: 'UserCheck', keyStrategy: 'static' } },
   { path: '/new', element: <VisitCreatePage />, tab: { title: 'New Visit', icon: 'Plus', keyStrategy: 'static', guardUnsaved: true } },
+  { path: '/invitations', element: <InvitationListPage />, tab: { title: 'Invitations', icon: 'Mail', keyStrategy: 'static' } },
+  { path: '/invitations/new', element: <InvitationCreatePage />, tab: { title: 'Invite Visitors', icon: 'Send', keyStrategy: 'static', guardUnsaved: true } },
+  { path: '/invitations/:invitationId', element: <InvitationDetailPage />, tab: { title: loadingTitle('Invitation'), icon: 'Mail', keyStrategy: 'param', paramName: 'invitationId' } },
   { path: '/check-out', element: <CheckOutPage />, tab: { title: 'Check Out', icon: 'ScanLine', keyStrategy: 'static' } },
   { path: '/audit-log', element: <AuditLogPage />, tab: { title: 'Audit Log', icon: 'FileSearch', keyStrategy: 'static' } },
   { path: '/reports', element: <ReportsPage />, tab: { title: 'Reports', icon: 'FileDown', keyStrategy: 'static' } },

@@ -10,6 +10,7 @@ We populate it directly via SQLAlchemy because vms-api does not own the
 write path for users — epms-api does.
 """
 import asyncio
+import os
 import uuid
 from datetime import datetime, timedelta
 
@@ -40,7 +41,8 @@ SEED_ZONES = [
 # ── Test DB URL ─────────────────────────────────────────────────────────────-
 
 _base_url, _ = str(settings.DATABASE_URL).rsplit("/", 1)
-_TEST_DB_URL = f"{_base_url}/vms_test"
+# TEST_VMS_DB: run against another throwaway database (parallel sessions).
+_TEST_DB_URL = f"{_base_url}/{os.environ.get('TEST_VMS_DB', 'vms_test')}"
 
 _JWT_SECRET = settings.JWT_SECRET_KEY
 _JWT_ALG = settings.JWT_ALGORITHM

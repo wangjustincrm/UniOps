@@ -18,6 +18,7 @@ from app.models.health_declaration import HealthDeclaration  # noqa: F401
 from app.models.audit_log import AuditLog  # noqa: F401
 from app.models.vms_config import VmsConfig  # noqa: F401
 from app.models.admin_audit_log import AdminAuditLog  # noqa: F401
+from app.models.invitation import Invitation, InvitationEntry  # noqa: F401
 
 # ── Read-only mirrors (other services own these tables) ────────────────────-
 from app.models.user_mirror import User  # noqa: F401

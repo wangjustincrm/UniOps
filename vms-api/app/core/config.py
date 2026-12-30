@@ -72,6 +72,21 @@ class Settings(BaseSettings):
     SCHEDULER_ENABLED: bool = True
     SCHEDULER_INTERVAL_SECONDS: int = 900  # 15 min — fine for ~1h granularity
 
+    # ── Invitations / public registration form ──────────────────────────────
+    # The VMS web address the registration links (and their QR codes) point
+    # at: `{VMS_PUBLIC_URL}/register/<token>`. Server config only — never taken
+    # from the request, so a caller cannot make VMS email a link to their site.
+    VMS_PUBLIC_URL: str = "http://localhost:5176"
+    # Peers whose X-Forwarded-For is believed (the edge proxy on the Docker
+    # network). From anyone else the header is ignored. Comma-separated CIDRs.
+    TRUSTED_PROXY_CIDRS: str = "172.16.0.0/12,192.168.0.0/16"
+    # Per client address, per window, on the public form endpoints.
+    PUBLIC_RATE_WINDOW_SECONDS: int = 600
+    PUBLIC_RATE_LOAD_LIMIT: int = 120
+    PUBLIC_RATE_SUBMIT_LIMIT: int = 60
+    # Most client addresses the limiter remembers; the least recently seen go first.
+    PUBLIC_RATE_MAX_KEYS: int = 10000
+
 
 @lru_cache
 def get_settings() -> Settings:

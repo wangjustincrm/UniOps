@@ -38,6 +38,12 @@ class Zone(UUIDPrimaryKey, TimestampMixin, Base):
     sort_order: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0",
     )
+    # Whether an invitation to this zone needs approval before the contact gets
+    # the link. Phase 1 decided no approval (the Host's invitation is the
+    # approval), so it is off everywhere and nothing reads it yet.
+    invitation_approval_required: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false",
+    )
     updated_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
     )

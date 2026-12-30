@@ -62,7 +62,8 @@ def create_app() -> FastAPI:
         allow_origins=settings.ALLOWED_ORIGINS,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"],
+        # X-Row-Keys: the public registration form's own-row keys (app/api/v1/public.py).
+        allow_headers=["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With", "X-Row-Keys"],
     )
 
     # Pure ASGI request logger (avoids BaseHTTPMiddleware task spawn).

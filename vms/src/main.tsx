@@ -61,9 +61,12 @@ function decodeUtf8Base64(b64: string): string {
 // The plant's time zone (Portal → Admin → Company Settings) before the first
 // render, so every time on screen is plant time (UI-DATE-002). Never blocks
 // for long: on failure the zone last seen on this device is used.
-void loadDisplayTimeZone(`${(import.meta.env.VITE_EPMS_API_URL as string | undefined) || 'http://localhost:8000'}/api/v1/config/public/branding`).finally(() =>
-createRoot(document.getElementById('root')!).render(
+// The public registration form (/register/…) shows calendar dates only and
+// calls vms-api's public endpoints only, so it skips this.
+const render = () => createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
   </StrictMode>,
-))
+)
+if (window.location.pathname.startsWith('/register/')) render()
+else void loadDisplayTimeZone(`${(import.meta.env.VITE_EPMS_API_URL as string | undefined) || 'http://localhost:8000'}/api/v1/config/public/branding`).finally(render)

@@ -193,3 +193,11 @@ class Visit(UUIDPrimaryKey, TimestampMixin, Base):
     overdue_escalated_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )  # 4h-overdue escalation to dept manager (VMS-CO-011)
+
+    # The invitation this visit was made from (vms_invitations). Nothing sets
+    # it yet: turning invitation rows into visits is a later slice.
+    invitation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("vms_invitations.id", ondelete="SET NULL"),
+        nullable=True,
+    )

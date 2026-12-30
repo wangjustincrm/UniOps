@@ -245,6 +245,7 @@ modules:
       - Register a visitor and the zone they need access to
       - Get the visit approved before they arrive
       - Print a badge on the day
+      - Invite a company or an event and let its contact enter the visitors (VMS → Invite Visitors, then Invitations)
       - Set up access zones and who approves each one (System Admin, VMS Admin → Zones)
     notes:
       - >-
@@ -271,6 +272,33 @@ modules:
         approval. The Host can also cancel a visit someone else booked for
         them. A resubmitted visit goes straight back to the approver who
         returned it; earlier approvals stand.
+      - >-
+        Invitations (VMS → Invite Visitors): the Host enters only the visit
+        details — company or event, purpose, zone, the first and last day
+        (one day or several, for example a week of interviews, at most 31),
+        planned arrival and departure times, the contact's name and email, an
+        optional message, the expected number of visitors and whether PPE is
+        needed. No manager approval is needed: the Host's invitation is the
+        approval. The contact gets a registration link by email and the Host a
+        copy. On the link's page, which needs no login, the contact adds one
+        row per visitor: name, company, job title, phone, email (optional),
+        visitor type and the day they come; for a GMP-grade zone each row also
+        answers the health declaration questions. Each person sees, changes and
+        removes only the rows added from their own phone or computer — never
+        anyone else's, and the health answers are never shown back — while
+        the invitation is open; at most 200 rows.
+      - >-
+        The link and its QR code are always shown on the invitation (VMS →
+        Invitations → open it) while it is open; they can be copied or printed
+        and posted at reception, and anyone who scans the code can add
+        themselves. "Resend to contact" emails the same link again, so printed
+        QR codes keep working. "Get a new link" replaces it: the old link and
+        every printed QR code stop working (use it only if the link reached
+        the wrong people), as they do when the invitation is cancelled and
+        after its last day. The Host sees every row entered on the
+        invitation. Confirming the list and turning rows into visits come
+        in a later release; until then a visitor still needs a visit booked as
+        today (New Visit).
 
   - key: finance
     label: Finance
