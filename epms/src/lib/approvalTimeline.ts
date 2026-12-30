@@ -1,6 +1,7 @@
 import type { ApiEvent } from '@/services/pr'
 import type { ApprovalStep, CurrentStep } from '@/types'
 import { isSkipped } from '@/lib/approvalHistory'
+import { plantDaysSince } from '@/lib/utils'
 
 /** Statuses in which the document sits on an approver's open task. */
 const AWAITING = ['submitted', 'in_review']
@@ -71,8 +72,22 @@ export function approvalNodeStates(
   })
 }
 
-const daysSince = (iso: string) =>
-  Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000))
+/** Returns at each step that the document came back from — resubmitted since —
+ *  so the timeline keeps them beside the later approvals (REJ-003, ISS-0400).
+ *  The return the document sits in now is the step's own state, not listed. */
+export function earlierReturnsByStep(
+  events: ApiEvent[], states: NodeState[],
+): Record<number, NonNullable<ApprovalStep['earlierReturns']>> {
+  const shownNow = new Set(states.map((s) => s.event).filter(Boolean))
+  const out: Record<number, NonNullable<ApprovalStep['earlierReturns']>> = {}
+  for (const e of currentRunEvents(events)) {
+    if (e.action !== 'return' || shownNow.has(e)) continue
+    ;(out[e.step_idx] ??= []).push({
+      actorName: e.actor_name ?? undefined, at: e.created_at, comment: e.comment ?? undefined,
+    })
+  }
+  return out
+}
 
 /** The workflow nodes as ApprovalTimeline renders them.
  *
@@ -94,9 +109,11 @@ export function buildApprovalNodes(opts: {
 }): ApprovalStep[] {
   const states = approvalNodeStates(
     opts.nodes.length, opts.status, opts.stepIdx, opts.events ?? [], opts.doneStatuses)
+  const returns = earlierReturnsByStep(opts.events ?? [], states)
   return opts.nodes.map((node, i) => {
     const { status, event } = states[i]
     const step: ApprovalStep = { id: node.id, role: node.label, status }
+    if (returns[i]?.length) step.earlierReturns = returns[i]
     if (status === 'skipped') {
       step.note = event?.skip_reason || undefined
     } else if (status === 'completed') {
@@ -104,7 +121,8 @@ export function buildApprovalNodes(opts: {
       step.completedAt = event?.created_at
     } else if (status === 'current') {
       step.actorName = opts.currentStep?.approver_name ?? undefined
-      if (opts.currentStep?.since) step.daysWaiting = daysSince(opts.currentStep.since)
+      // Plant calendar days, the same count as the lists (ISS-0448).
+      if (opts.currentStep?.since) step.daysWaiting = plantDaysSince(opts.currentStep.since) ?? 0
     } else if (status === 'returned' || status === 'rejected') {
       step.actorName = event?.actor_name ?? undefined
       step.completedAt = event?.created_at

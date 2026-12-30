@@ -95,7 +95,8 @@ rules:
       - 改成 Allow 以后审批中的请购单还要走超预算审批步骤吗？
       - does changing the over-budget mode affect PRs already in approval
     answer: >
-      Yes, but only ever to make it lighter. The mode is recorded on a PR when
+      Changing the over-budget mode reaches PRs already in approval, but only
+      ever to make them lighter. The mode is recorded on a PR when
       it is submitted. Changed later in Budget Config: a looser mode (to
       Allow, or Finance Manager + GM/OPM to Finance Manager only) skips the
       over-budget steps an in-flight PR has not yet passed — saving Budget
@@ -202,7 +203,7 @@ rules:
       - 行项目的单价可以填 0 或负数吗？
       - can a unit price be zero or negative
     answer: >
-      Yes. A line's unit price is required but may be zero or negative — for
+      A line's unit price is required but may be zero or negative — for
       a discount, rebate or credit line. The quantity must be more than zero.
       A PR whose lines add up to exactly zero cannot be submitted from the
       form ("At least one line must have a price"); a negative total can.
@@ -249,9 +250,10 @@ rules:
     answer: >
       The PR list has a search box (PR number, title, vendor, budget code)
       and filters for Status, Department, Requester, Type and Prepaid.
-      Someone who is only a Requester sees only their own PRs: the
-      Department and Requester filters are not shown and the list is titled
-      My Purchase Requisitions.
+      Someone who is only a Requester finds the PRs they raised there, plus
+      the PRs they are the Service/Project Owner of or hold an open approval
+      task on; the Requester column says whose each one is. For them the
+      Department and Requester filters are not shown.
     enforced_in: "epms/src/pages/pr/PrListPage.tsx"
     provenance: pinned
     test:
@@ -289,7 +291,7 @@ rules:
       - 总额是负数的请购单会被判定为超预算吗？
       - is a PR with a negative total over budget
     answer: >
-      No. A PR whose total is zero or negative is never over budget.
+      A PR whose total is zero or negative is never over budget.
     enforced_in: "epms-api app/crud/pr.py compute_budget_check (amount <= 0 → not over)"
     provenance: pinned
     test:
@@ -377,13 +379,23 @@ verdicts:
   # 请购单会受影响吗？" → "不会".
   - id: mode_change_reaches_in_flight_prs
     rule: over_budget_mode_change_in_flight
+    # Alone (12/11, twice): under the right opening the narrator still wrote
+    # "已经提交的请购单不会受影响". The sentence covers every case of the rule.
+    route: alone
     asks:
       - [超预算模式, 超预算审批模式, 超预算的模式, 超预算的审批模式, 预算模式, over-budget mode,
-         over budget mode, over-budget approval mode, budget config]
-      - [改, 变, 换, 切换, 调整, 修改, change, changed, changing, switch, switched]
+         over budget mode, overbudget mode, over-budget approval mode, over budget approval mode,
+         over-budget setting, over budget setting, over-budget rule, over budget rule, budget config]
+      - [改, 变, 换, 切换, 调整, 修改, change, changed, changing, changes, switch, switched, switches,
+         switching, modify, modified, modifying, update, updated, updating, alter, altered, adjust,
+         adjusted, edit, edited]
       - [审批中, 在审批, 正在审批, 已提交, 已经提交, 提交了, 进行中, 在途, in flight, in-flight,
-         in approval, already submitted, submitted, pending, in review]
-    unless: [还要走, 还需要走, 还要经过, 还用走, 还会走, still go through, still need the]
+         in approval, already submitted, submitted, pending, in review, under review, under approval,
+         awaiting approval, waiting for approval, waiting for an approver, being approved, in progress,
+         in the approval process, existing prs, existing purchase requests, open prs, current prs]
+    unless: [还要走, 还需要走, 还要经过, 还用走, 还会走, still go through, still need the,
+             哪些, 哪几, 多少, 几张, 列出, 谁改, 谁修改, which, how many, list, show me, who changed,
+             who updated, when did, when was]
     says:
       en: >
         Yes, but only ever to make it lighter. A looser mode skips the
@@ -391,12 +403,19 @@ verdicts:
         as Auto-skipped and the PR moves on to its next approver); a stricter
         mode never adds steps to a PR already submitted; Hard block does not
         cancel steps already waiting and only refuses new submissions and
-        resubmissions.
+        resubmissions. PRs submitted after the change get the new mode in full.
       zh: >
         会，但只会变轻。改成更宽松的模式（例如改成 Allow，或从 Finance Manager + GM/OPM 改成
         Finance Manager only）后，审批中的请购单还没走到的超预算审批步骤会被自动跳过（记为
         Auto-skipped），单子转到下一个审批人；改成更严格的模式，不会给已经提交的请购单加步骤；
-        改成 Hard block 也不会取消已经在等待的超预算步骤，只拒绝新的提交和重新提交。
+        改成 Hard block 也不会取消已经在等待的超预算步骤，只拒绝新的提交和重新提交。之后新提交的
+        请购单按新模式走。
+    drops:
+      - '^(?!.*(?:严|收紧|hard.?block|加步骤|增加)).*(?:已经?提交|审批中|在途|进行中).{0,24}(?:不会|不再|不)(?:受到?|被)?.{0,6}影响'
+      - '^(?!.*(?:严|收紧|hard.?block)).*(?:不会?|不再)影响.{0,12}(?:已经?提交|审批中|在途|进行中)'
+      - '^(?!.*(?:严|收紧|hard.?block)).*(?:已经?提交|审批中|在途).{0,20}(?:仍|还|继续|依然|照旧).{0,8}(?:按|用|走).{0,6}(?:原|旧|提交时)'
+      - '^(?!.*(?:strict|tight|hard.?block)).*\b(?:submitted|in.?flight|in approval|in review)\b.{0,50}\b(?:not|never|n.t|un)\s?(?:be |get )?(?:affected|changed|impacted)'
+      - '^(?!.*(?:strict|tight|hard.?block)).*\b(?:not|never|n.t) (?:affect|apply to|reach|change)\b.{0,40}\b(?:submitted|in.?flight|in approval|in review)'
     test:
       - "approval-api/tests/test_over_budget_mode_frozen.py::test_loosening_to_allow_moves_the_fm_task_on"
       - "approval-api/tests/test_over_budget_mode_frozen.py::test_tightening_never_adds_steps_to_a_submitted_pr"
@@ -405,11 +424,18 @@ verdicts:
   # no, then that in-flight PRs keep the current chain.
   - id: allow_mode_skips_pending_over_budget_steps
     rule: over_budget_mode_change_in_flight
+    route: alone
     asks:
-      - [allow, 允许, 宽松, 放宽, looser, fm_only, finance manager only]
-      - [改, 变, 换, 切换, 调整, 修改, change, changed, changing, switch, switched, set to]
-      - [还要走, 还需要走, 还要经过, 还用走, 还会走, 还要, still go through, still need, still have to]
-      - [超预算, over-budget, over budget, finance manager, 财务经理]
+      - [allow, 允许, 宽松, 放宽, looser, fm_only, finance manager only, allow mode, more lenient,
+         lenient, relaxed, loosened, less strict, fm only]
+      - [改, 变, 换, 切换, 调整, 修改, change, changed, changing, changes, switch, switched, switches,
+         switching, set to, updated, modified, moved to]
+      - [还要走, 还需要走, 还要经过, 还用走, 还会走, 还要, still go through, still need, still needs,
+         still have to, still has to, still required, still require, still requires, still wait,
+         still follow, still apply, still applies, still go to, still be approved, still must]
+      - [超预算, over-budget, over budget, overbudget, finance manager, 财务经理]
+    unless: [哪些请购单, 哪几张, 多少张, 几张, 列出, which prs, which purchase requests, how many, list,
+             show me]
     says:
       en: >
         No. A PR in approval that has not yet passed an over-budget step the
@@ -420,6 +446,10 @@ verdicts:
       zh: >
         不用。审批中的请购单，只要还没走到新模式不再要求的超预算审批步骤，这一步就会被自动跳过
         （记为 Auto-skipped），单子转到下一个审批人；已经给出的审批不变。之后新提交的请购单按新模式走。
+    drops:
+      - '^(?!.*(?:hard.?block|fm.?only|finance manager only|只需|仍需要的|已经(?:给出|批))).*(?:仍然?|还(?![没未不])|还是|继续|依然|照旧)[^没未]{0,12}(?:要|需|走|按).{0,20}(?:超预算|原(?:来|有)?的?(?:审批)?(?:链|流程|模式))'
+      - '^(?!.*(?:hard.?block|fm.?only|finance manager only|already)).*\bstill\b.{0,30}\b(?:go through|need|needs|require|requires|follow|wait|have to|has to)\b'
+      - '^(?!.*(?:strict|tight|hard.?block|严|收紧)).*(?:keep|keeps|保持|保留).{0,20}(?:current chain|original chain|原来?的?(?:审批)?(?:链|流程))'
     test:
       - "approval-api/tests/test_over_budget_mode_frozen.py::test_loosening_to_allow_moves_the_fm_task_on"
       - "approval-api/tests/test_over_budget_mode_frozen.py::test_fm_gm_opm_to_fm_only_waives_the_pending_gm_step_on_approve"
@@ -431,8 +461,12 @@ verdicts:
       - [service/project owner, service owner, project owner, owner, 负责人, 服务负责人, 项目负责人]
       - [不填, 必填, 留空, 空着, 不选, 可以空, 为空, required, optional, mandatory, empty, blank,
          其他部门, 别的部门, 外部门, 跨部门, other department, another department, other departments,
-         选谁, 谁都, 任何人, anyone]
-    unless: [协议, agreement]
+         选谁, 谁都, 任何人, anyone, anybody, any user, any employee, someone else, compulsory,
+         different department, outside my department, outside the department, from another, leave it out,
+         left out, blank owner, no owner, without an owner, without owner, must i choose, must i select,
+         do i have to choose, do i have to fill, do i have to select, who can be]
+    unless: [协议, agreement, agreements, task, 任务, 哪些请购单, 哪些单, 多少张, 几张, 列出, which prs,
+             which purchase requests, which orders, how many, list, show me]
     says:
       en: >
         For Service (type 4) and Project-Related (type 6) PRs the
@@ -442,6 +476,13 @@ verdicts:
       zh: >
         服务类（类型 4）和项目类（类型 6）请购单的 Service/Project Owner 是必填的，不能为空：默认是申请人本人，
         也可以改选任何在职用户，包括其他部门的人。
+    drops:
+      - '^(?!.*(?:其他类型|其它类型|类型\s*[1235]|除此之外))(?!(?!.*(?:负责人|Owner)).*(?:备注|附件|说明|项目号|Project No|预算|成本中心|标题|供应商|日期|金额)).*(?<!不)(?:可以|能够?)(?:不填|留空|不选|为空|空着)'
+      - '^(?!.*(?:其他类型|其它类型|类型\s*[1235]))(?!(?!.*(?:负责人|Owner)).*(?:备注|附件|说明|项目号|Project No|预算|成本中心|标题|供应商|日期|金额)).*(?:不是|并非|非)\s*必填|^(?!.*(?:其他类型|其它类型|类型\s*[1235]))(?!(?!.*(?:负责人|Owner)).*(?:备注|附件|说明|项目号|Project No|预算|成本中心|标题|供应商|日期|金额)).*选填'
+      - '只能(?:选择?|指定)?.{0,6}(?:本部门|自己部门|同部门|所在部门|同一部门)|不(?:能|可以)(?:选择?|指定).{0,8}(?:其他|别的|外)部门'
+      - '^(?!.*(?:other types|types? [1235]\b))(?!(?!.*\b(?:owner|it)\b).*\b(?:remarks?|notes?|attachments?|description|project|budget|cost cent(?:er|re)|title|vendor|date|amount|field)\b).*\b(?:is|are) (?:not (?:required|mandatory)|optional)\b'
+      - '^(?!.*(?:other types|types? [1235]\b))(?!(?!.*\b(?:owner|it)\b).*\b(?:remarks?|notes?|attachments?|description|project|budget|cost cent(?:er|re)|title|vendor|date|amount|field)\b).*\b(?:can|may) be (?:left )?(?:empty|blank)\b'
+      - '\bonly\b.{0,30}\b(?:own|same|your|their) department\b|\bcannot\b.{0,20}\b(?:another|other|different) department'
     test:
       - "tests/test_assistant_asst2_d.py::test_the_owner_is_any_active_user_and_never_empty"
   # ISS-0029 point 3 (three times): "项目类请购单提交前必须填哪些内容？" never
@@ -452,10 +493,14 @@ verdicts:
     place: last
     asks:
       - [项目类, 项目相关, 服务类, 服务型, 类型 4, 类型 6, 类型四, 类型六, project pr, project-related,
-         service pr, project request, service request, type 4, type 6]
+         service pr, project request, service request, type 4, type 6, service prs, project prs,
+         service purchase request, project purchase request, service purchase requests,
+         project purchase requests, project-related pr, project-related prs, service requisition]
       - [必须填, 必填, 要填, 需要填, 填哪些, 填什么, 必须有, 要求, required, must fill, mandatory,
-         need to fill, fill in, before submit, 提交前]
-    unless: [owner, 负责人]
+         need to fill, fill in, before submit, 提交前, fill out, filled in, filled out, have to fill,
+         must have, must contain, need to provide, must i provide, before submitting, before i submit,
+         before it can be submitted, to be submitted, what do i need]
+    unless: [owner, 负责人, how many, list, show me, 多少张, 几张]
     says:
       en: >
         Service (type 4) and Project-Related (type 6) PRs also need a
@@ -464,5 +509,12 @@ verdicts:
       zh: >
         另外，服务类（类型 4）和项目类（类型 6）请购单还必须有 Service/Project Owner：默认是你本人，
         可以改成任何在职用户，不能留空。
+    drops:
+      - '^(?!.*(?:其他类型|其它类型|类型\s*[1235]|除此之外)).*(?:Owner|负责人).{0,12}(?<!不)(?:可以|能够?)(?:不填|留空|不选|为空|空着)'
+      - '^(?!.*(?:其他类型|其它类型|类型\s*[1235])).*(?:Owner|负责人).{0,12}(?:不是|并非|非)\s*必填|(?:Owner|负责人).{0,12}选填'
+      - '(?:Owner|负责人).{0,20}只能(?:选择?|指定)?.{0,6}(?:本部门|自己部门|同部门|所在部门|同一部门)|(?:Owner|负责人).{0,20}不(?:能|可以)(?:选择?|指定).{0,8}(?:其他|别的|外)部门'
+      - '^(?!.*(?:other types|types? [1235]\b)).*\bowner\b.{0,20}\b(?:is|are) (?:not (?:required|mandatory)|optional)\b'
+      - '^(?!.*(?:other types|types? [1235]\b)).*\bowner\b.{0,20}\b(?:can|may) be (?:left )?(?:empty|blank)\b'
+      - '\bowner\b.{0,40}\bonly\b.{0,30}\b(?:own|same|your|their) department\b|\bowner\b.{0,40}\bcannot\b.{0,20}\b(?:another|other|different) department'
     test:
       - "tests/test_assistant_asst2_d.py::test_the_owner_is_any_active_user_and_never_empty"

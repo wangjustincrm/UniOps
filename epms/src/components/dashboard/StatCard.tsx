@@ -1,4 +1,5 @@
-import { cn } from '@/lib/utils'
+import { cn, kpiValueText } from '@/lib/utils'
+import { cardClass } from '@uniops/shell'
 
 interface StatCardProps {
   title: string
@@ -13,22 +14,23 @@ export function StatCard({ title, value, subtitle, alert, className }: StatCardP
   return (
     <div
       className={cn(
-        'rounded-lg border bg-white px-5 py-4',
-        alert ? 'border-danger-200 bg-danger-50' : 'border-neutral-200',
+        cn(cardClass({ inset: true }), 'px-5 py-4'),
+        alert ? 'border-danger-line bg-danger-soft' : 'border-line',
         className
       )}
     >
-      <p className="text-xs font-medium uppercase tracking-wider text-neutral-500">{title}</p>
+      <p className="text-xs font-medium text-fg-muted">{title}</p>
       <p
         className={cn(
-          'mt-1 text-2xl font-bold',
-          alert ? 'text-danger-600' : 'text-neutral-900'
+          'mt-1 text-2xl font-semibold tabular-nums',
+          alert ? 'text-danger-fg' : 'text-fg'
         )}
       >
-        {value}
+        {/* Amounts from the server come as "CAD 553.70"; shown "CA$553.70" (ISS-0307). */}
+        {kpiValueText(value)}
       </p>
       {subtitle && (
-        <p className="mt-0.5 text-xs text-neutral-400">{subtitle}</p>
+        <p className="mt-0.5 text-xs text-fg-muted">{subtitle}</p>
       )}
     </div>
   )

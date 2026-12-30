@@ -12,7 +12,6 @@ any document. The PRDs describing these flows are two to four months behind
 production; a workflow generated from the live config cannot drift, because it
 IS what runs.
 """
-import re
 import uuid
 
 from app.crud import task as task_crud
@@ -105,20 +104,6 @@ def task_type_label(task_type: str) -> str:
     return " ".join(w.capitalize() for w in (task_type or "").split("_") if w) or "Task"
 
 
-def with_task_labels(text: str, task_types) -> str:
-    """Every raw task-type key in a reply replaced by its label (ISS-0102).
-    The narrator is given the labels, but is also given each task's `type`;
-    this holds whichever it prints."""
-    if not text:
-        return text
-    for key in sorted({k for k in task_types if k and "_" in k}, key=len, reverse=True):
-        text = re.sub(rf"(?<![A-Za-z0-9_`]){re.escape(key)}(?![A-Za-z0-9_])",
-                      task_type_label(key), text)
-        # `approve_exp` in backticks too.
-        text = text.replace(f"`{key}`", task_type_label(key))
-    return text
-
-
 # The only document types the EPMS Task Inbox lists. /tasks is shared by every
 # module and only Portal's inbox aggregates them all; the EPMS inbox shows EPMS
 # work (PRD EPMS §3.7.1) — an allow-list copied from epms/src/lib/taskTypes.ts
@@ -165,6 +150,17 @@ def split_epms_inbox(tasks: list[dict]) -> tuple[list[dict], list[dict]]:
     return inbox, elsewhere
 
 
+def inbox_group_type(task: dict) -> str:
+    """The inbox group a task is listed under: its type, except a service
+    GR's acknowledge_gr task (titled "Confirm Service Completion: GR-…" by
+    crud/gr.py _create_ack_task), which the inbox groups with
+    confirm_service_gr — epms/src/lib/taskTypes.ts taskGroupType (ISS-0179)."""
+    if (task.get("type") == "acknowledge_gr"
+            and str(task.get("title") or "").startswith("Confirm Service Completion")):
+        return "confirm_service_gr"
+    return task.get("type")
+
+
 def _groups(tasks: list[dict], label=None) -> list[dict]:
     """Counts per type. Labelled as the EPMS Task Inbox labels its headers —
     the key itself for a type it has no label for, so the reply matches the
@@ -173,7 +169,8 @@ def _groups(tasks: list[dict], label=None) -> list[dict]:
     label = label or (lambda k: TASK_TYPE_LABELS.get(k, k))
     by_type: dict[str, int] = {}
     for t in tasks:
-        by_type[t["type"]] = by_type.get(t["type"], 0) + 1
+        k = inbox_group_type(t)
+        by_type[k] = by_type.get(k, 0) + 1
     return sorted(
         ({"type": k, "label": label(k), "count": n}
          for k, n in by_type.items()),
@@ -236,10 +233,30 @@ def task_summary(tasks: list[dict], elsewhere: list[dict] | None = None) -> dict
             {**g, "module": owning_module(next(
                 t["document_type"] for t in elsewhere if t["type"] == g["type"]))}
             for g in _groups(elsewhere or [], label=task_type_label)],
+        # Per module, counted here: the narrator added up the per-type rows itself and
+        # gave OA 42 in one answer and 51 in the next (ISS-0454 ⑥).
+        "not_in_this_inbox_by_module": _by_module(elsewhere or []),
+        # Receiving and collecting, every kind: "需要确认收货或领取的有哪些？" was
+        # answered with Confirm Goods Receipt alone, Collect Goods and Confirm
+        # Service Receipt left out (ISS-0454 ⑥).
+        "receipt_tasks": _groups([t for t in tasks if inbox_group_type(t) in RECEIPT_TASK_TYPES]),
         "examples_left_out": len(tasks) - len(examples),
         # Overdue, urgent, closing a task — the registry's tasks rules.
         "rules": _task_rules(),
     }
+
+
+# The tasks a delivery is received and collected through — the "receive" step of
+# next_step.FLOW (tests/test_assistant_iss_0454.py holds the two together).
+RECEIPT_TASK_TYPES = ("acknowledge_gr", "collect_goods", "confirm_service_gr", "confirm_receipt")
+
+
+def _by_module(elsewhere: list[dict]) -> list[dict]:
+    counts: dict[str, int] = {}
+    for t in elsewhere:
+        module = owning_module(t.get("document_type") or "")
+        counts[module] = counts.get(module, 0) + 1
+    return [{"module": m, "count": n} for m, n in sorted(counts.items(), key=lambda x: (-x[1], x[0]))]
 
 
 def _task_rules() -> list[dict]:
@@ -312,11 +329,15 @@ async def process_steps(doc_type: str, token: str) -> dict:
     steps: list[dict] = []
     over_budget = None
     available = True
+    # Why it could not be read: refused (asking again gives the same) or not
+    # reached (it may be in a minute). ISS-0284.
+    why = "unreachable"
     try:
         status, body = await approval_client.forward(
             "GET", f"/workflows/{doc_type}", token)
         if status >= 400:
             available = False
+            why = "refused" if status < 500 else "unreachable"
         else:
             steps = (body or {}).get("steps", []) if isinstance(body, dict) else []
             over_budget = (body or {}).get("over_budget") if isinstance(body, dict) else None
@@ -337,7 +358,8 @@ async def process_steps(doc_type: str, token: str) -> dict:
 
     return {
         "doc_type": doc_type,
-        "label": PROCESS_LABELS.get(doc_type, doc_type.upper()),
+        # A custom form has no task label of its own in PROCESS_LABELS.
+        "label": "Custom Form" if doc_type == "cfm" else PROCESS_LABELS.get(doc_type, doc_type.upper()),
         **({"engine_rules": [{"id": r["id"], "answer": r["answer"]} for r in engine
                              if r.get("area") == "approval_engine"]}
            if engine is not None else {}),
@@ -352,6 +374,7 @@ async def process_steps(doc_type: str, token: str) -> dict:
             "condition": s.get("condition"),
         } for i, s in enumerate(steps)],
         "steps_available": available,
+        **({} if available else {"steps_unavailable": why}),
         "how_approvals_are_given": approval_rules(),
         # PR only — the over-budget rule as Budget Config stands, from the
         # engine. Without it "现在超预算的审批模式是什么？" had nothing to read

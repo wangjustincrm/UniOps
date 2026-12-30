@@ -1,4 +1,5 @@
 import { EXPENSE_BASE, financeApi } from '@/lib/api'
+import { detailText } from '@uniops/shell'
 import { useAuthStore } from '@/stores/auth.store'
 
 export interface VendorCredit {
@@ -62,6 +63,8 @@ export interface VendorCreditListOptions {
   pageSize: number
   sort?: string
   dir?: 'asc' | 'desc'
+  /** Vendor name or credit number, part of it (ISS-0455 A6). */
+  q?: string
 }
 
 const qs = (params: Record<string, string | undefined>) => {
@@ -77,6 +80,7 @@ export const vendorCreditsService = {
   list:    (status?: string, opts?: VendorCreditListOptions) =>
     financeApi.get<VendorCreditListResponse>(`/vendor-credits${qs({
       status,
+      q: opts?.q?.trim() || undefined,
       sort: opts?.sort, dir: opts?.sort ? opts.dir : undefined,
       limit: opts?.page ? String(opts.pageSize) : undefined,
       offset: opts?.page ? String((opts.page - 1) * opts.pageSize) : undefined,
@@ -148,7 +152,8 @@ const ATT_BASE = `${EXPENSE_BASE}/api/v1/invoice-attachments`
 
 async function failure(res: Response, what: string): Promise<Error> {
   let detail = ''
-  try { detail = (await res.json())?.detail ?? '' } catch { /* not JSON */ }
+  // A FastAPI 422 list read "[object Object]" here (ISS-0452).
+  try { detail = detailText((await res.json())?.detail, '') } catch { /* not JSON */ }
   return new Error(`${what} (${res.status})${detail ? `: ${detail}` : ''}`)
 }
 
@@ -240,9 +245,8 @@ export interface PlannedApplication {
  * (the payload is already in that order), each take capped at the remaining
  * base, stop once the base is exhausted.
  *
- * Kept byte-for-byte in step with finance/src/services/vendorCredits.ts — EPMS
- * and the Finance app are separate builds with no shared frontend package, and
- * both must agree with the server. Change one, change the other.
+ * One PA only. A payment batch shares its credits out over several PAs, and
+ * finance-api works that out itself (see finance/src/services/vendorCredits.ts).
  *
  * Money fields are Decimal-as-string — Number() before every arithmetic op.
  */

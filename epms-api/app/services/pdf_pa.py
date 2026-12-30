@@ -17,7 +17,7 @@ from reportlab.platypus import (
 from app.core.plant_time import fmt_date, fmt_datetime, plant_now
 from app.models.pa import PaymentApplication
 from app.services.pdf_template import (
-    approvals_element, build_logo, esc, footer_note_element, get_tmpl,
+    approvals_element, build_logo, build_with_footer_note, esc, get_tmpl,
     header_note_element, qty_text, terms_element, unit_price_text,
 )
 
@@ -57,8 +57,8 @@ def generate_pa_pdf(
     # 18pt company name overflowed its line box by 9.6pt and sat on the subtitle.
     co_style = _s("co", fontSize=15, leading=18, textColor=_DARK, fontName="Helvetica-Bold")
     sub_style = _s("sub", fontSize=10, leading=13, textColor=_GRAY, fontName="Helvetica")
-    num_style = _s("num", fontSize=14, textColor=_PRIMARY, fontName="Helvetica-Bold", alignment=2)
-    tag_style = _s("tag", fontSize=8, textColor=_PRIMARY, fontName="Helvetica-Bold", alignment=2)
+    num_style = _s("num", fontSize=14, leading=17, textColor=_PRIMARY, fontName="Helvetica-Bold", alignment=2)
+    tag_style = _s("tag", fontSize=8, leading=10, textColor=_PRIMARY, fontName="Helvetica-Bold", alignment=2)
     lbl_style = _s("lbl", fontSize=8, textColor=_GRAY, fontName="Helvetica")
     val_style = _s("val", fontSize=9, textColor=_DARK, fontName="Helvetica")
     sec_style = _s("sec", fontSize=10, textColor=_PRIMARY, fontName="Helvetica-Bold", spaceAfter=4)
@@ -67,7 +67,6 @@ def generate_pa_pdf(
     footer_style = _s("ft", fontSize=7, textColor=_GRAY, fontName="Helvetica")
 
     elements = []
-    elements.extend(header_note_element(tmpl.get("header_note", "")))
 
     # ── Header ───────────────────────────────────────────────────────────────
     pa_type_label = "Prepayment Application" if pa.pa_type == "prepayment" else "Payment Application"
@@ -83,6 +82,7 @@ def generate_pa_pdf(
     ]))
     elements.append(header)
     elements.append(HRFlowable(width="100%", thickness=2, color=_PRIMARY, spaceAfter=6))
+    elements.extend(header_note_element(tmpl.get("header_note", "")))
 
     # ── Meta grid ────────────────────────────────────────────────────────────
     def _cell(lbl: str, val: str | None) -> list:
@@ -276,7 +276,6 @@ def generate_pa_pdf(
     ))
     if tmpl.get("show_terms") and tmpl.get("terms_text"):
         elements.extend(terms_element(tmpl["terms_text"]))
-    elements.extend(footer_note_element(tmpl.get("footer_note", "")))
 
-    doc.build(elements)
+    build_with_footer_note(doc, elements, tmpl.get("footer_note"))
     return buf.getvalue()

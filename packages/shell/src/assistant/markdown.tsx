@@ -25,27 +25,49 @@ const HEADING = /^\s*(#{1,4})\s+(.*)$/
 function cells(line: string): string[] {
   let s = line.trim()
   if (s.startsWith('|')) s = s.slice(1)
-  if (s.endsWith('|')) s = s.slice(0, -1)
-  return s.split('|').map((c) => c.trim())
+  if (s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1)
+  // An escaped "\|" is a character of the cell, not a cell border (ISS-0454).
+  return s.split(/(?<!\\)\|/).map((c) => c.trim())
 }
 
-/** **bold**, *italic*, `code` — in that order of precedence. */
-export function renderInline(text: string, keyBase = 'i'): ReactNode[] {
+// A backslash before one of these is the character itself, not markup: the server
+// escapes the asterisks of data it quotes ("\*\*\* RUSH \*\*\*", ISS-0454). Each
+// escape is swapped for a private-use stand-in while the markup is read, then back.
+const ESCAPE = /\\([\\*`|_])/g
+const STAND_IN = 0xe000
+const ESCAPABLE = '\\*`|_'
+
+function hideEscapes(text: string): string {
+  return text.replace(ESCAPE, (_m, c: string) => String.fromCharCode(STAND_IN + ESCAPABLE.indexOf(c)))
+}
+
+function showEscapes(text: string): string {
+  return text.replace(/[\ue000-\ue004]/g, (c) => ESCAPABLE[c.charCodeAt(0) - STAND_IN])
+}
+
+/** A cell's or line's text with its escapes read: "\*" is "*". */
+export function unescapeMarkup(text: string): string {
+  return showEscapes(hideEscapes(text ?? ''))
+}
+
+/** **bold**, *italic*, `code` — in that order of precedence; "\*" is a plain "*". */
+export function renderInline(raw: string, keyBase = 'i'): ReactNode[] {
+  const text = hideEscapes(raw ?? '')
   const out: ReactNode[] = []
   const re = /(`[^`\n]+`)|(\*\*[^*\n]+?\*\*)|(\*[^*\s][^*\n]*?\*)/g
   let last = 0
   let m: RegExpExecArray | null
   let n = 0
   while ((m = re.exec(text)) !== null) {
-    if (m.index > last) out.push(text.slice(last, m.index))
+    if (m.index > last) out.push(showEscapes(text.slice(last, m.index)))
     const tok = m[0]
     const key = `${keyBase}-${n++}`
-    if (m[1]) out.push(<code key={key} className="rounded bg-neutral-200/70 px-1 font-mono text-[0.85em]">{tok.slice(1, -1)}</code>)
-    else if (m[2]) out.push(<strong key={key} className="font-semibold">{tok.slice(2, -2)}</strong>)
-    else out.push(<em key={key}>{tok.slice(1, -1)}</em>)
+    if (m[1]) out.push(<code key={key} className="rounded bg-surface-strong/70 px-1 font-mono text-[0.85em]">{showEscapes(tok.slice(1, -1))}</code>)
+    else if (m[2]) out.push(<strong key={key} className="font-semibold">{showEscapes(tok.slice(2, -2))}</strong>)
+    else out.push(<em key={key}>{showEscapes(tok.slice(1, -1))}</em>)
     last = m.index + tok.length
   }
-  if (last < text.length) out.push(text.slice(last))
+  if (last < text.length) out.push(showEscapes(text.slice(last)))
   return out
 }
 
@@ -115,7 +137,7 @@ export function Markdown({ text, resultRows }: {
         const k = `b${bi}`
         switch (b.kind) {
           case 'h':
-            return <p key={k} className="font-semibold text-neutral-900">{renderInline(b.text, k)}</p>
+            return <p key={k} className="font-semibold text-fg">{renderInline(b.text, k)}</p>
           case 'ul':
             return (
               <ul key={k} className="list-disc space-y-0.5 pl-5">

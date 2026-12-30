@@ -1,8 +1,8 @@
 """Tests for the three Budget refinements:
 
   Req1 — get_monthly_actuals_summary: per-account plan vs actual by month.
-  Req2 — import_plan_csv: decomposed accounts accept a direct month total,
-         clearing that cell's factor breakdowns.
+  Req2 — import_plan_csv: decomposed accounts are skipped and counted; their
+         amounts and factor breakdowns stay as they are (BPIE-004, ISS-0371).
   Req3 — opening-balance import: per (cc, account, month) opening rows count
          toward actual_spent and re-import upserts rather than duplicates.
 """
@@ -10,6 +10,7 @@ import uuid
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import select
 
 from app.crud import balance as balance_crud
 from app.crud import opening as opening_crud
@@ -92,63 +93,94 @@ async def test_monthly_summary_all_cost_centers(db_session):
 
 # ── Req2 ──────────────────────────────────────────────────────────────────────
 
-async def test_import_decomposed_account_clears_breakdowns(db_session):
-    db = db_session
-    _l1, acct = await _seed_catalog(db, decomposed=True)
+CSV_HEADER = (
+    "L1 Code,L1 Name,Account Code,Account Name,Decomposed,"
+    "Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec,Q1,Q2,Q3,Q4,Year\n"
+)
+
+
+async def _seed_plan_with_breakdowns(db):
+    """A draft plan: ACC1 decomposed (Jan = 30 + 40), ACC2 a plain account (Jan = 5)."""
+    l1, acct = await _seed_catalog(db, decomposed=True)
+    plain = BudgetAccount(code="ACC2", name="Print", l1_id=l1.id, sort_order=1,
+                          decomposition_enabled=False)
+    db.add(plain)
     plan = BudgetPlan(
         cost_center_id=CC, fiscal_year=FY, status="draft",
         is_current=True, version=1, created_by=uuid.uuid4(),
     )
     db.add(plan)
     await db.flush()
-    # Jan line built from two factor breakdowns summing to 70.
     line = BudgetPlanLine(plan_id=plan.id, account_id=acct.id, month=1, amount=Decimal("70"))
-    db.add(line)
+    db.add_all([line, BudgetPlanLine(plan_id=plan.id, account_id=plain.id, month=1,
+                                     amount=Decimal("5"))])
     await db.flush()
     db.add(BudgetPlanBreakdown(plan_line_id=line.id, factor_combo={"brand": "A"}, amount=Decimal("30")))
     db.add(BudgetPlanBreakdown(plan_line_id=line.id, factor_combo={"brand": "B"}, amount=Decimal("40")))
     await db.flush()
-
-    csv_text = (
-        "L1 Code,L1 Name,Account Code,Account Name,Decomposed,"
-        "Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec,Q1,Q2,Q3,Q4,Year\n"
-        "L1,Marketing,ACC1,Ads,Yes,500,,,,,,,,,,,,,,,,\n"
-    )
-    result = await plan_crud.import_plan_csv(db, plan, csv_text)
-    assert result.breakdowns_cleared == 2
-    assert result.lines_updated == 1
-
-    # Line amount overwritten to the imported total; breakdowns gone.
-    refreshed = await plan_crud.get_plan_line(db, plan.id, acct.id, 1)
-    assert refreshed.amount == Decimal("500")
-    remaining = await plan_crud.list_breakdowns(db, line.id)
-    assert remaining == []
+    return plan, line, plain
 
 
-async def test_import_blank_cell_leaves_decomposed_breakdowns(db_session):
+async def _state(db, plan):
+    """Every line and breakdown of the plan, read back from the database."""
+    lines = (await db.execute(
+        select(BudgetPlanLine).where(BudgetPlanLine.plan_id == plan.id)
+        .execution_options(populate_existing=True))).scalars().all()
+    bds = (await db.execute(
+        select(BudgetPlanBreakdown).where(
+            BudgetPlanBreakdown.plan_line_id.in_([l.id for l in lines]))
+        .execution_options(populate_existing=True))).scalars().all()
+    return (sorted((str(l.id), l.month, l.amount) for l in lines),
+            sorted((str(b.id), b.amount) for b in bds))
+
+
+async def test_import_skips_decomposed_account(db_session):
     db = db_session
-    _l1, acct = await _seed_catalog(db, decomposed=True)
-    plan = BudgetPlan(
-        cost_center_id=CC, fiscal_year=FY, status="draft",
-        is_current=True, version=1, created_by=uuid.uuid4(),
-    )
-    db.add(plan)
-    await db.flush()
-    line = BudgetPlanLine(plan_id=plan.id, account_id=acct.id, month=1, amount=Decimal("70"))
-    db.add(line)
-    await db.flush()
-    db.add(BudgetPlanBreakdown(plan_line_id=line.id, factor_combo={"brand": "A"}, amount=Decimal("70")))
-    await db.flush()
+    plan, line, plain = await _seed_plan_with_breakdowns(db)
 
-    # Jan blank → no change; breakdowns must remain intact.
-    csv_text = (
+    # A new amount typed for the decomposed account, and a bad one: the whole
+    # row is skipped, so neither is applied nor reported. ACC2 is imported.
+    result = await plan_crud.import_plan_csv(db, plan, CSV_HEADER + (
+        "L1,Marketing,ACC1,Ads,Yes,500,abc,,,,,,,,,,,,,,,\n"
+        "L1,Marketing,ACC2,Print,No,9,,,,,,,,,,,,,,,,\n"
+    ))
+    assert result.accounts_skipped == 1
+    assert result.lines_updated == 1
+    assert result.accounts_touched == 1
+    assert result.errors == []
+
+    assert (await plan_crud.get_plan_line(db, plan.id, line.account_id, 1)).amount == Decimal("70")
+    assert sorted(b.amount for b in await plan_crud.list_breakdowns(db, line.id)) == [
+        Decimal("30"), Decimal("40")]
+    assert (await plan_crud.get_plan_line(db, plan.id, plain.id, 1)).amount == Decimal("9")
+
+
+async def test_export_then_import_unchanged_file_changes_nothing(db_session):
+    db = db_session
+    plan, _line, _plain = await _seed_plan_with_breakdowns(db)
+    before = await _state(db, plan)
+
+    csv_text = await plan_crud.export_plan_csv(db, plan)
+    result = await plan_crud.import_plan_csv(db, plan, csv_text)
+
+    assert await _state(db, plan) == before
+    assert (result.lines_updated, result.accounts_touched) == (0, 0)
+    assert result.accounts_skipped == 1
+    assert result.errors == []
+
+
+async def test_import_blank_cell_changes_nothing(db_session):
+    """Blank = unchanged (BPIE-003), for a plain and for a decomposed account."""
+    db = db_session
+    plan, _line, _plain = await _seed_plan_with_breakdowns(db)
+    before = await _state(db, plan)
+    result = await plan_crud.import_plan_csv(db, plan, (
         "Account Code,Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec\n"
         "ACC1,,,,,,,,,,,,\n"
-    )
-    result = await plan_crud.import_plan_csv(db, plan, csv_text)
-    assert result.breakdowns_cleared == 0
-    remaining = await plan_crud.list_breakdowns(db, line.id)
-    assert len(remaining) == 1
+        "ACC2,,,,,,,,,,,,\n"
+    ))
+    assert await _state(db, plan) == before
+    assert (result.lines_updated, result.accounts_skipped, result.errors) == (0, 1, [])
 
 
 # ── Req3 ──────────────────────────────────────────────────────────────────────

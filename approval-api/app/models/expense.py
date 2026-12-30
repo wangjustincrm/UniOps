@@ -19,7 +19,11 @@ class ExpenseClaim(UUIDPrimaryKey, Base):
     approval_step_idx: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     total_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     employee_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    purpose: Mapped[str | None] = mapped_column(String(500), nullable=True)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Stamped by the engine's hasattr(doc, "approved_at") hook on approval. Not
+    # mapped before, so no claim had an approval date (FIN-CF-09, ISS-0390).
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     # employee_id column aliased as created_by so the engine can resolve dept_manager
     # (engine always uses doc.created_by for department/role lookups)
@@ -29,4 +33,8 @@ class ExpenseClaim(UUIDPrimaryKey, Base):
 
     @property
     def title(self) -> str:
-        return f"{self.claim_type} Claim"
+        """After the dash in task titles: the claim's purpose, else the claimant
+        (Cassie 09/12/2026, ISS-0353) — as OA's own task cards show it. Was
+        "<CODE> Claim", e.g. "TRA Claim" for a travel application."""
+        return ((self.purpose or "").strip() or (self.employee_name or "").strip()
+                or self.claim_number)

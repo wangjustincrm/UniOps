@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { DocumentStatus, ProcurementType, PrLineItem, Currency } from '@/types'
+import { todayISO } from '@/lib/utils'   // the plant's date, not UTC (ISS-0448)
 
 export interface PrRecord {
   id: string
@@ -101,7 +102,7 @@ const DEMO: PrRecord[] = [
     requiredBy: '2026-04-10',
     lineItems: [
       { id: '1', description: 'Steel Sheet 2mm', materialId: 'MAT-001', qty: 500, unit: 'kg', unitPrice: 180, lineTotal: 90000 },
-      { id: '2', description: 'Aluminium Profile', materialId: 'MAT-002', qty: 200, unit: 'kg', unitPrice: 275, lineTotal: 55000 },
+      { id: '2', description: 'Aluminum Profile', materialId: 'MAT-002', qty: 200, unit: 'kg', unitPrice: 275, lineTotal: 55000 },
     ],
   },
   {
@@ -176,7 +177,7 @@ export const usePrStore = create<PrState>()((set, get) => ({
       id: crypto.randomUUID(),
       number: nextPrNumber(),
       status: 'submitted',
-      submittedAt: new Date().toISOString().slice(0, 10),
+      submittedAt: todayISO(),
     }
     set((s) => ({ prs: [newPr, ...s.prs] }))
     return newPr

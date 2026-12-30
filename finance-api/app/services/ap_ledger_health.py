@@ -281,6 +281,7 @@ async def summary(db: AsyncSession) -> dict:
            coalesce(sum(subledger_open), 0) as subledger_open,
            coalesce(sum(billed_minus_paid), 0) as billed_minus_paid,
            coalesce(sum(gap), 0) as gap,
+           coalesce(sum(abs(gap)), 0) as abs_gap,
            coalesce(sum(ignored_bal), 0) as ignored_bal,
            coalesce(sum(ignored_bills), 0) as ignored_bills,
            coalesce(sum(open_after_ignored), 0) as open_after_ignored
@@ -298,12 +299,15 @@ async def summary(db: AsyncSession) -> dict:
             "subledger_open": str(r["subledger_open"]),
             "billed_minus_paid": str(r["billed_minus_paid"]),
             "gap": str(r["gap"]),
+            # FIN-APH-02 tripwire (ISS-0402): -10 and +10 on two suppliers
+            # must not read as 0.00 — the card shows the size of the gaps.
+            "abs_gap": str(r["abs_gap"]),
             "ignored_bal": str(r["ignored_bal"]),
             "ignored_bills": int(r["ignored_bills"]),
             "open_after_ignored": str(r["open_after_ignored"]),
         }
     empty = {"suppliers": 0, "subledger_open": "0", "billed_minus_paid": "0", "gap": "0",
-             "ignored_bal": "0", "ignored_bills": 0, "open_after_ignored": "0"}
+             "abs_gap": "0", "ignored_bal": "0", "ignored_bills": 0, "open_after_ignored": "0"}
     out = []
     for ccy in sorted(by_ccy):
         e = by_ccy[ccy]

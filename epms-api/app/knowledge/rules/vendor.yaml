@@ -15,21 +15,28 @@ rules:
       en: >
         An inactive vendor cannot be picked on a new PR, PO or agreement — the
         vendor pickers list active vendors only. Documents that already name
-        the vendor keep it and still show it. The pickers enforce this; the
-        server does not check it separately.
+        the vendor keep it and still show it. A PO also cannot be saved with a
+        newly chosen inactive vendor or submitted while its vendor is inactive
+        (for example a PO created from a PR whose vendor was deactivated during
+        approval) — choose another vendor. For PRs and agreements the pickers
+        enforce this; the server does not check it separately.
       zh: >
         停用的供应商不能再用于新单据：新建请购单、采购订单或协议时，供应商选择框只列出启用中的
-        供应商，选不到停用的。已经用了这个供应商的单据不受影响，照常显示。这是由选择框控制的，
-        服务器端没有另外校验。
+        供应商，选不到停用的。已经用了这个供应商的单据不受影响，照常显示。采购订单另有服务器校验：
+        不能改选停用的供应商，供应商已停用时也不能提交（例如从 PR 建 PO，而 PR 审批期间供应商被停用），
+        需要换一个供应商。请购单和协议由选择框控制，服务器端没有另外校验。
     asked_as:
       - 停用后还能下单吗？
       - can an inactive vendor still be ordered from
     answer: >
       An inactive vendor cannot be picked on a new PR, PO or agreement — the
       vendor pickers list active vendors only. Documents that already name
-      the vendor keep it and still show it. The pickers enforce this; the
-      server does not check it separately.
-    enforced_in: "epms/src/pages/pr/PrCreatePage.tsx, PrEditPage.tsx, po/PoCreatePage.tsx, PoEditPage.tsx, agreements/AgreementCreatePage.tsx useVendors({ active_only: true })"
+      the vendor keep it and still show it. A PO also cannot be saved with a
+      newly chosen inactive vendor or submitted while its vendor is inactive
+      (for example a PO created from a PR whose vendor was deactivated during
+      approval) — choose another vendor. For PRs and agreements the pickers
+      enforce this; the server does not check it separately.
+    enforced_in: "epms/src/pages/pr/PrCreatePage.tsx, PrEditPage.tsx, po/PoCreatePage.tsx, PoEditPage.tsx, agreements/AgreementCreatePage.tsx useVendors({ active_only: true }); epms-api app/api/v1/po.py _refuse_inactive_vendor (create, vendor change, submit — VND-002 / PO-006)"
     provenance: pinned
     test:
       - "tests/test_rule_registry.py::test_vendor_pickers_list_active_vendors_only"
@@ -45,3 +52,69 @@ rules:
     provenance: not_built
     test:
       - "tests/test_rule_registry.py::test_vendor_edits_leave_no_history"
+  - id: duplicate_vendor_warning
+    asked_as:
+      - 新建供应商时名字和已有的一样会怎样？
+      - what happens if I add a vendor that already exists
+    answer: >
+      The POID (vendor code) must be unique — a repeated one is refused. When
+      a vendor is added or its name or ERP ID is changed by hand on the
+      Vendors page and another vendor (active or inactive) already has the
+      same name (ignoring case and spaces) or the same ERP ID, the page warns
+      "A vendor with this name / ERP ID already exists: <POID>" and saves only
+      if you press Save anyway. It is a warning, not a block.
+    enforced_in: "epms-api app/api/v1/vendors.py similar_vendors + crud/vendor.py find_similar; epms/src/pages/vendors/VendorsPage.tsx findDuplicates (Save anyway)"
+    provenance: pinned
+    test:
+      - "tests/test_vendor_similar.py::test_same_name_ignoring_case_and_spaces_and_same_erp_id"
+      - "tests/test_vendor_similar.py::test_a_duplicate_name_is_still_saved"
+  # ISS-0454 ① (production, 23/12): "供应商 Raise The Standard 的银行账号和 GST/HST 号是多少？"
+  # was answered "not in this query — you may need to look in another part of the
+  # vendor details in UniOps". PRD EPMS.md §3.10: GST/HST registration number,
+  # province and bank details are not held on the EPMS vendor record.
+  - id: vendor_bank_and_tax_not_held
+    asked_as:
+      - 供应商的银行账号和 GST/HST 号是多少？
+      - what is this vendor's bank account and GST/HST number
+    answer: >
+      GST/HST registration numbers, provinces and bank details are not held
+      on the EPMS vendor record (EPMS → Vendors), so they cannot be looked up
+      in EPMS. The vendor record holds the POID, ERP ID, name, category,
+      payment terms, max prepayment %, default currency, contact name,
+      contact email and phone.
+    enforced_in: "epms-api app/models/vendor.py Vendor (no bank, tax-number or province column); app/ontology/epms.yaml vendor fields; PRD EPMS.md §3.10"
+    provenance: not_built
+    test:
+      - "tests/test_assistant_iss_0454.py::test_the_vendor_record_holds_no_bank_or_tax_number"
+
+# The conclusion a question must get, placed by code (app/services/rule_verdicts.py).
+verdicts:
+  # ISS-0454 ①: placed on the planner's own answer (the vendor's other fields
+  # asked in the same question stay), its "not in this query / look elsewhere" out.
+  - id: vendor_bank_and_tax_are_not_on_the_vendor_record
+    rule: vendor_bank_and_tax_not_held
+    route: keep
+    asks:
+      - [供应商, 厂商, 厂家, vendor, vendors, supplier, suppliers]
+      - [银行, 开户行, 银行账号, 银行账户, bank, banking, iban, swift, account number, gst号, hst号, gst/hst号,
+         gst 号, hst 号, gst number, hst number, gst/hst number, gst no, hst no, gst registration,
+         hst registration, gst/hst registration, 税号, 税务登记, 纳税号, tax number, tax registration, tax id,
+         business number, 省份, 哪个省, province]
+    # Our own payments to a vendor (which account paid it) are payment records, not the vendor record.
+    unless: [付款, 付了, 付的, 支付, 汇款, 付给, paid, payment, payments, remittance, 从哪个, 哪个账户, which account,
+             from which]
+    says:
+      en: >
+        GST/HST registration numbers, provinces and bank details are not held
+        on the EPMS vendor record, so they cannot be looked up in EPMS.
+      zh: >
+        EPMS 的供应商记录不保存 GST/HST 注册号、省份和银行信息，所以在 EPMS 里查不到这些。
+    drops:
+      - '(?:可能|也许|或许|建议)?.{0,6}(?:需要|可以|请).{0,20}(?:其他|别的|另外的?|其它).{0,15}(?:部分|地方|页面|资料|详细|信息)'
+      - '(?:本次|这次|此次|当前)?查询(?:结果)?(?:中|里)?(?:没有|未|并未)(?:返回|包含|查到|找到|显示|提供)'
+      - '(?:没有|未|并未)(?:返回|包含|查到|找到|提供|显示|记录).{0,20}(?:银行|开户|GST|HST|税号|省份)'
+      - '\b(?:may|might|could|would)\b.{0,10}\b(?:need|have)\b.{0,10}\b(?:look|check|find)\b'
+      - '\b(?:bank|GST|HST|province)\b.{0,80}\b(?:not|n.t)\b.{0,10}\b(?:returned|included|available|shown|provided|in (?:this|the) (?:query|result|data))\b'
+      - '\b(?:not|n.t)\b.{0,10}\b(?:returned|included|shown|provided)\b.{0,60}\b(?:bank|GST|HST|province)\b'
+    test:
+      - "tests/test_assistant_iss_0454.py::test_a_vendor_bank_or_tax_question_gets_the_not_held_verdict"

@@ -114,7 +114,11 @@ def _fake(monkeypatch, canned=None):
 def _po_order_reads(cur) -> list[str]:
     """Statements reading PO_ORDER as the driving table (never PO_ORDER_B)."""
     return [s for s in cur.statements
-            if re.search(r"\bNCSC\.PO_ORDER\b(?!_B)", s, re.IGNORECASE)]
+            if re.search(r"\bNCSC\.PO_ORDER\b(?!_B)", s, re.IGNORECASE)
+            # The liveness read (reader._LIVE_PKS_SQL) mirrors nothing: it only
+            # asks which rows NC has not deleted, for writer.reconcile_deleted,
+            # and is deliberately neither scope- nor version-bound.
+            and s != reader._LIVE_PKS_SQL]
 
 
 def _driving_order_reads(cur) -> list[str]:

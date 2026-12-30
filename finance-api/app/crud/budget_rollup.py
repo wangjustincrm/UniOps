@@ -670,7 +670,7 @@ async def rollup(db, *, fiscal_year: int, month_from: int, month_to: int,
             # account, so a label naming only the first is false for the ones
             # that have a cost centre (4,199 of FY2026's). Name both; the
             # drill-down says which applies line by line.
-            "label": ("Missing a cost centre or a budget account"
+            "label": ("Missing a cost center or a budget account"
                       if bucket == "__unplaced__"
                       else EXCLUDED_IO_LABELS.get(bucket, bucket)),
             "actual_period": _s(period), "actual_ytd": _s(ytd),

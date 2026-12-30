@@ -1,28 +1,19 @@
 /**
- * WeekStrip — 7 small day columns with busy-density from week_bookings.
+ * WeekStrip — today and the next 6 days (the days week_bookings covers) as
+ * small columns with busy-density (BK-SRCH-06).
  * Clicking a column selects that day (lifted to parent).
  */
 import type { BookingSlimOut } from '@/lib/types'
 import { cn, isoDateInZone, todayISO } from '@/lib/utils'
+import { ChoiceCard } from '@uniops/shell'
 
 interface Props {
   weekBookings: BookingSlimOut[]
   selectedDay: string        // YYYY-MM-DD
   onSelectDay: (day: string) => void
-  /** Start of week — defaults to current Monday */
-  weekStart?: string         // YYYY-MM-DD
 }
 
-const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-
-/** Get Monday of the ISO week containing `day`. */
-function getMondayOf(day: string): Date {
-  const d = new Date(`${day}T00:00:00`)
-  const dow = d.getDay() // 0=Sun
-  const diff = (dow === 0 ? -6 : 1 - dow) // shift to Monday
-  d.setDate(d.getDate() + diff)
-  return d
-}
+const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] // by getDay()
 
 function addDays(base: Date, n: number): Date {
   const d = new Date(base)
@@ -42,15 +33,15 @@ function countOnDay(bookings: BookingSlimOut[], day: string): number {
   return bookings.filter((b) => isoDateInZone(new Date(b.starts_at)) === day).length
 }
 
-export function WeekStrip({ weekBookings, selectedDay, onSelectDay, weekStart }: Props) {
-  const monday = weekStart ? new Date(`${weekStart}T00:00:00`) : getMondayOf(selectedDay)
+export function WeekStrip({ weekBookings, selectedDay, onSelectDay }: Props) {
   const today = todayISO()
+  const first = new Date(`${today}T00:00:00`)
 
   const days = Array.from({ length: 7 }, (_, i) => {
-    const date   = addDays(monday, i)
+    const date   = addDays(first, i)
     const ymd    = toYMD(date)
     const count  = countOnDay(weekBookings, ymd)
-    const label  = DAY_LABELS[i]
+    const label  = DAY_LABELS[date.getDay()]
     const dayNum = date.getDate()
     return { ymd, count, label, dayNum }
   })
@@ -66,33 +57,30 @@ export function WeekStrip({ weekBookings, selectedDay, onSelectDay, weekStart }:
         const density    = count / maxCount // 0–1
 
         return (
-          <button
+          <ChoiceCard
             key={ymd}
-            type="button"
+            selected={isSelected}
             onClick={() => onSelectDay(ymd)}
-            className={cn(
-              'flex flex-1 flex-col items-center rounded-lg border px-1 py-1.5 text-center transition-colors',
-              isSelected
-                ? 'border-[#085E5E] bg-[#085E5E]/10 text-[#085E5E]'
-                : 'border-neutral-200 bg-white text-neutral-600 hover:border-neutral-300 hover:bg-neutral-50',
-            )}
+            className={cn('flex-1 items-center gap-0 rounded-lg px-1 py-1.5 text-center', isSelected ? 'text-accent-fg' : 'text-fg-secondary')}
           >
-            <span className={cn('text-[10px] font-medium uppercase tracking-wide', isSelected ? 'text-[#085E5E]' : 'text-neutral-400')}>
+            <span className={cn('text-2xs font-medium', isSelected ? 'text-primary-700' : 'text-fg-muted')}>
               {label}
             </span>
             <span className={cn(
-              'mt-0.5 text-sm font-bold leading-none',
-              isToday && !isSelected && 'text-[#085E5E]',
+              'mt-0.5 text-sm font-semibold leading-none',
+              isToday && !isSelected && 'text-primary-700',
             )}>
               {dayNum}
             </span>
             {/* Busy density bar */}
-            <div className="mt-1.5 h-1 w-full rounded-full bg-neutral-100 overflow-hidden">
+            <div className="mt-1.5 h-1 w-full rounded-full bg-surface-sunken overflow-hidden">
               {count > 0 && (
                 <div
                   className={cn(
                     'h-full rounded-full transition-all',
-                    isSelected ? 'bg-[#085E5E]' : 'bg-[#085E5E]/50',
+                    // Filled accent like the primary button (ISS-0302); the other
+                    // days' bars are the same colour at half strength.
+                    isSelected ? 'bg-accent-fill' : 'bg-accent-fill/50',
                   )}
                   style={{ width: `${Math.max(density * 100, 20)}%` }}
                 />
@@ -100,13 +88,13 @@ export function WeekStrip({ weekBookings, selectedDay, onSelectDay, weekStart }:
             </div>
             {count > 0 && (
               <span className={cn(
-                'mt-0.5 text-[9px]',
-                isSelected ? 'text-[#085E5E]/80' : 'text-neutral-400',
+                'mt-0.5 text-2xs',
+                isSelected ? 'text-primary-700/80' : 'text-fg-muted',
               )}>
                 {count}
               </span>
             )}
-          </button>
+          </ChoiceCard>
         )
       })}
     </div>

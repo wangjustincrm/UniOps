@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { BackLink } from '@/components/BackLink'
-import { useReplaceTab, Button } from '@uniops/shell'
+import { BackLink, useDocTabTitle } from '@/components/BackLink'
+import { PageTitle, PageDescription, useReplaceTab, Button, Input, Select, Textarea, Card, LoadingState, docTabTitle } from '@uniops/shell'
 import { oaRoutes } from '@/app/routes'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, Loader2 } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import { api } from '@/lib/api'
 import { todayLocal } from '@/lib/utils'
 import { useEditableClaim, useSaveClaim, type EditableFormProps } from '@/lib/editableClaim'
@@ -29,33 +29,31 @@ function DynamicField({
 }: {
   field: CfmField; value: string; onChange: (v: string) => void
 }) {
-  const base = 'w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm focus:outline-none focus:border-primary-400'
 
   if (field.field_type === 'textarea') {
     return (
-      <textarea value={value} onChange={e => onChange(e.target.value)}
+      <Textarea value={value} onChange={e => onChange(e.target.value)}
         placeholder={field.placeholder ?? ''}
         required={field.required} rows={3}
-        className={`${base} resize-none`} />
+        className="resize-none" />
     )
   }
   if (field.field_type === 'select') {
     return (
-      <select value={value} onChange={e => onChange(e.target.value)}
+      <Select value={value} onChange={e => onChange(e.target.value)}
         required={field.required}
-        className={`${base} bg-white`}>
+        className="w-full">
         <option value="">— Select —</option>
         {field.options.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-      </select>
+      </Select>
     )
   }
   return (
-    <input
+    <Input
       type={field.field_type === 'number' ? 'number' : field.field_type === 'date' ? 'date' : 'text'}
       value={value} onChange={e => onChange(e.target.value)}
       placeholder={field.placeholder ?? ''}
       required={field.required}
-      className={base}
     />
   )
 }
@@ -90,6 +88,9 @@ export default function CfmCreatePage({ editClaimId }: EditableFormProps = {}) {
   const form = editClaimId ? claimForm : forms?.find(
     f => f.code.toLowerCase() === formCode?.toLowerCase() && f.is_active
   )
+  // The tab is named after the form, not the code in the address (ISS-0452).
+  // Editing: ExpenseEditPage names the tab.
+  useDocTabTitle(editClaimId ? undefined : docTabTitle('Custom Form', { loading: isLoading, found: !!form, number: form?.name, prefix: 'New ' }))
 
   const [values, setValues] = useState<Record<string, string>>({})
   const [notes, setNotes] = useState('')
@@ -144,15 +145,13 @@ export default function CfmCreatePage({ editClaimId }: EditableFormProps = {}) {
   }
 
   if (isLoading || loadingClaim) return (
-    <div className="flex items-center justify-center py-16">
-      <Loader2 className="h-6 w-6 animate-spin text-neutral-400" />
-    </div>
+    <LoadingState />
   )
 
   if (loadError) return <ErrorBanner message={loadError.message} />
 
   if (!form) return (
-    <div className="py-16 text-center text-sm text-danger-500">
+    <div className="py-16 text-center text-sm text-danger-fg">
       Custom form "{formCode}" not found or is inactive.
     </div>
   )
@@ -160,22 +159,22 @@ export default function CfmCreatePage({ editClaimId }: EditableFormProps = {}) {
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-6 max-w-lg">
       <div>
-        <BackLink to="/expenses" className="inline-flex items-center gap-1.5 text-sm text-neutral-500 hover:text-neutral-700 mb-4">
+        <BackLink to="/expenses" className="inline-flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg-secondary mb-4">
           <ArrowLeft className="h-4 w-4" />Back to Expenses
         </BackLink>
-        <h1 className="text-2xl font-bold text-neutral-900">
+        <PageTitle>
           {editing ? `Edit ${editing.claim_number}` : form.name}
-        </h1>
-        <p className="mt-0.5 text-sm text-neutral-500 font-mono">CFM_{form.code}</p>
+        </PageTitle>
+        <PageDescription className="font-mono">CFM_{form.code}</PageDescription>
         {form.description && (
-          <p className="mt-2 whitespace-pre-line text-sm text-neutral-600">{form.description}</p>
+          <p className="mt-2 whitespace-pre-line text-sm text-fg-secondary">{form.description}</p>
         )}
       </div>
 
-      <div className="rounded-xl border border-neutral-200 bg-white p-5 flex flex-col gap-4">
+      <Card className="p-5 flex flex-col gap-4">
         {(form.fields ?? []).map(field => (
           <div key={field.name}>
-            <label className="mb-1 block text-xs font-medium text-neutral-600">
+            <label className="mb-1 block text-xs font-medium text-fg-secondary">
               {field.label}
               {field.required && <span className="ml-1 text-danger-400">*</span>}
             </label>
@@ -188,21 +187,22 @@ export default function CfmCreatePage({ editClaimId }: EditableFormProps = {}) {
         ))}
 
         {form.fields.length === 0 && (
-          <p className="text-sm text-neutral-400">This form has no custom fields. Add fields in Admin → Custom Forms.</p>
+          <p className="text-sm text-fg-muted">This form has no custom fields. Add fields in Admin → Custom Forms.</p>
         )}
 
         <div>
-          <label className="mb-1 block text-xs font-medium text-neutral-600">Additional Notes</label>
-          <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={3}
-            className="w-full rounded-lg border border-neutral-200 px-3 py-2 text-sm focus:outline-none focus:border-primary-400 resize-none" />
+          <label className="mb-1 block text-xs font-medium text-fg-secondary">Additional Notes</label>
+          <Textarea value={notes} onChange={e => setNotes(e.target.value)} rows={3}
+            className="w-full resize-none" />
         </div>
-      </div>
+      </Card>
 
       {error && <ErrorBanner message={error} />}
 
       <Button type="submit" size="sm" disabled={mutation.isPending} className="self-start">
         {mutation.isPending ? 'Saving…' : editing ? 'Save Changes' : 'Save Draft'}
       </Button>
+      {mutation.dialog}
     </form>
   )
 }

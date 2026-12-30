@@ -7,8 +7,10 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.plant_time import plant_now
+from app.core.display_dates import text_date
 from app.crud._list_order import blank_as_null, lower_text, sort_clauses
-from app.crud._numbering import next_number
+from uniops_numbering import next_number
+from app.models.document_counter import DocumentCounter
 from app.crud.current_step import status_step_sort_keys
 from app.models.agreement import PurchaseAgreement
 from app.models.approval import ApprovalEvent
@@ -28,6 +30,7 @@ from app.models.user import User
 from app.schemas.pa import PA_WORKFLOW, PaActionRequest, PaCreate, PaUpdate
 from app.schemas.pr import ApprovalEventResponse
 from app.services.pdf_pa import generate_pa_pdf
+from app.services.task_titles import task_title
 
 
 # ── Number generation ──────────────────────────────────────────────────────────
@@ -35,7 +38,7 @@ from app.services.pdf_pa import generate_pa_pdf
 async def _next_number(db: AsyncSession) -> str:
     today = plant_now().strftime("%Y%m%d")
     prefix = f"PA-{today}-"
-    return await next_number(db, PaymentApplication.pa_number, prefix, width=4)
+    return await next_number(db, PaymentApplication.pa_number, prefix, width=4, counter=DocumentCounter)
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -540,6 +543,10 @@ async def mark_prepayment_settled(
         select(User.full_name).where(User.id == actor_id))).scalar_one_or_none()
     prepaid = sum((p.payment_amount for p in pool), Decimal("0"))
     variance = _settlement_variance(settlement_pa, prepaid)
+    if settlement_pa.deposit_refund_amount is not None:
+        # Deposit refund: the money comes BACK. variance = refunded − deposit,
+        # so 0 = refunded in full and < 0 = the part the vendor retained.
+        variance = settlement_pa.deposit_refund_amount - prepaid
     now = datetime.now(timezone.utc)
     for p in pool:
         p.settlement_status = "settled"
@@ -551,7 +558,14 @@ async def mark_prepayment_settled(
         others = [o.pa_number for o in pool if o is not p]
         if others:
             note += f" together with {', '.join(others)}"
-        if p is orig and variance < 0:
+        if settlement_pa.deposit_refund_amount is not None:
+            note = (f"Deposit refund of {settlement_pa.deposit_refund_amount} "
+                    f"{settlement_pa.currency} confirmed via {settlement_pa.pa_number}")
+            if variance < 0:
+                note += f" — {abs(variance)} retained by the vendor"
+                if settlement_pa.deposit_retained_reason:
+                    note += f": {settlement_pa.deposit_retained_reason}"
+        elif p is orig and variance < 0:
             note += f" — overpaid by {abs(variance)}, credit note expected"
         elif p is not orig:
             note += f" (variance recorded on {orig.pa_number})"
@@ -737,7 +751,8 @@ async def create_direct(db: AsyncSession, payload, user_id: uuid.UUID) -> Paymen
     for n, inv in enumerate(invs):
         db.add(PaLineItem(
             pa_id=pa.id, sort_order=n, qty=Decimal("1"), unit="invoice",
-            description=f"Invoice {inv.vendor_invoice_number} ({inv.invoice_date.isoformat()})"[:500],
+            # Screen date format, as the freight PA's lines (UI-DATE-002, ISS-0401).
+            description=f"Invoice {inv.vendor_invoice_number} ({text_date(inv.invoice_date)})"[:500],
             unit_price=inv.amount, line_total=inv.amount))
     await db.flush()
     await db.refresh(pa)
@@ -781,12 +796,41 @@ async def create_settlement_confirm_task(
         document_id=pa.id,
         document_number=pa.pa_number,
         assigned_role="finance_bp",
-        title=f"Confirm Settlement: {pa.pa_number} — {pa.title}",
+        title=task_title("Confirm Settlement", pa.pa_number, pa.title),
         description=(
             f"Prepayment reconciliation with a variance of {variance} "
             f"(overpaid — credit note expected). Confirm to settle; no payment will be made."
         ),
         amount=pa.payment_amount,
+        vendor=pa.vendor_name,
+    ))
+    await db.flush()
+
+
+async def create_deposit_refund_confirm_task(
+    db: AsyncSession, pa: PaymentApplication, deposit_pa: PaymentApplication,
+) -> None:
+    """A recorded deposit refund waits for Finance to confirm the money has come
+    back (user decision 2026-11-17: even a full refund is confirmed). Same task
+    type as the overpaid-settlement sign-off — closed by the same endpoint."""
+    refund = pa.deposit_refund_amount or Decimal("0")
+    retained = deposit_pa.payment_amount - refund
+    desc = (f"Deposit {deposit_pa.pa_number} ({deposit_pa.payment_amount} {pa.currency}) on "
+            f"agreement {pa.agreement_number}: refund recorded {refund} {pa.currency}")
+    if retained > 0:
+        desc += f", {retained} retained by the vendor — {pa.deposit_retained_reason}"
+    desc += (". Check the refund evidence and that the money has been received, then "
+             "confirm (no payment will be made) or return it.")
+    db.add(Task(
+        type="confirm_settlement",
+        priority="normal",
+        document_type="pa",
+        document_id=pa.id,
+        document_number=pa.pa_number,
+        assigned_role="finance_bp",
+        title=task_title("Confirm Deposit Refund", pa.pa_number, pa.title),
+        description=desc,
+        amount=refund,
         vendor=pa.vendor_name,
     ))
     await db.flush()
@@ -862,23 +906,31 @@ async def reopen_create_pa_tasks_if_unpaid(
         return 0
 
     gr_ids_subq = select(GoodsReceipt.id).where(GoodsReceipt.po_id == po_id)
-    result = await db.execute(
-        select(Task).where(
-            Task.type == "create_pa",
-            Task.is_completed.is_(True),
-            or_(
-                and_(Task.document_type == "po", Task.document_id == po_id),
-                and_(Task.document_type == "gr", Task.document_id.in_(gr_ids_subq)),
-            ),
-        )
+    on_po = or_(
+        and_(Task.document_type == "po", Task.document_id == po_id),
+        and_(Task.document_type == "gr", Task.document_id.in_(gr_ids_subq)),
     )
-    reopened = 0
-    for task in result.scalars().all():
-        task.is_completed = False
-        task.completed_at = None
-        reopened += 1
+    # One open create_pa per PO (INV-011, §3.14.2 Deduplication rule). Every
+    # earlier cycle of "invoice matched → task → PA" left a completed task on
+    # the PO, and reopening all of them put one open task per past invoice back
+    # in the requester's inbox (ISS-0172 follow-up: PO-400-2611-15 had four).
+    # Bring back only the most recent one, and none when one is already open.
+    already_open = (await db.execute(
+        select(Task.id).where(Task.type == "create_pa", Task.is_completed.is_(False), on_po)
+        .limit(1)
+    )).scalar_one_or_none()
+    if already_open is not None:
+        return 0
+    task = (await db.execute(
+        select(Task).where(Task.type == "create_pa", Task.is_completed.is_(True), on_po)
+        .order_by(Task.created_at.desc()).limit(1)
+    )).scalar_one_or_none()
+    if task is None:
+        return 0
+    task.is_completed = False
+    task.completed_at = None
     await db.flush()
-    return reopened
+    return 1
 
 
 async def _complete_create_prepayment_pa_tasks(db: AsyncSession, po_id: uuid.UUID) -> None:

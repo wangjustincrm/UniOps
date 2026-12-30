@@ -18,14 +18,13 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Upload, AlertTriangle } from 'lucide-react'
-import { SortTh, sortParams, useSort, useSortableRows, useTabStoreApi } from '@uniops/shell'
+import { Upload, AlertTriangle } from 'lucide-react'
+import { SortTh, sortParams, useSort, useSortableRows, useTabStoreApi, Checkbox, Input, Select, TBody, THead, Table, Td, Th, Tr, Button, Badge, createStatusBadge, type BadgeTone, ClampText, TableScroll, useConfirmDialog, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi, EPMS_URL, OA_URL, encodeSession } from '@/lib/api'
-import { cn, formatDate } from '@/lib/utils'
+import { cn, formatAmount, formatDate } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
 
-const inputCls = 'h-9 rounded-lg border border-neutral-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600'
 const PAGE_SIZE = 50
 
 interface ApInvoice {
@@ -73,47 +72,45 @@ type ApSortKey = 'ap_invoice_number' | 'source' | 'vendor_name' | 'vendor_invoic
 
 const STATUSES = ['draft', 'posted', 'partially_paid', 'paid', 'void'] as const
 // "posted" means the invoice is matched and accrued in UniOps — not that it is in
-// NC (that is the NC AP Doc column), so the page calls it Matched.
-const STATUS_LABEL: Record<string, string> = { posted: 'matched' }
-const statusLabel = (s: string) => STATUS_LABEL[s] ?? s.replace('_', ' ')
+// NC (that is the NC AP Doc column), so the page calls it Matched (FIN-AP-01).
+// Same word and colour as the EPMS invoice badge ("Matched", success) — ISS-0307.
+// void is the lighter of two greys (draft is the other) → outline; paid is the dark fill.
+const { StatusBadge: StatusPill, statusLabel } = createStatusBadge({
+  draft: { label: 'Draft', tone: 'neutral' },
+  posted: { label: 'Matched', tone: 'success' },
+  partially_paid: { label: 'Partially Paid', tone: 'warning' },
+  paid: { label: 'Paid', tone: 'dark' },
+  void: { label: 'Void', tone: 'outline' },
+})
 const SOURCES = ['epms', 'oa'] as const
 
-function fmtMoney(v: string, ccy?: string): string {
-  const s = Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-  return ccy ? `${s} ${ccy}` : s
+// On screen an amount carries its currency before the number, "CA$1,234.00"
+// (ISS-0307); no currency given = the company currency, CAD.
+function fmtMoney(v: string, ccy?: string | null): string {
+  return formatAmount(Number(v), ccy || 'CAD')
 }
-function StatusPill({ status }: { status: string }) {
-  const map: Record<string, string> = {
-    draft: 'bg-neutral-100 text-neutral-600', posted: 'bg-blue-50 text-blue-700',
-    partially_paid: 'bg-amber-50 text-amber-700', paid: 'bg-green-50 text-green-700',
-    void: 'bg-neutral-100 text-neutral-400',
-  }
-  return <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', map[status] ?? 'bg-neutral-100 text-neutral-600')}>{statusLabel(status)}</span>
-}
-
-const NC_STATE: Record<NcDoc['state'], { label: string; cls: string; tip: string }> = {
-  saved: { label: 'Saved', cls: 'bg-amber-50 text-amber-700', tip: 'In NC, not yet approved' },
-  approved: { label: 'Approved', cls: 'bg-green-50 text-green-700', tip: 'Approved in NC' },
-  pushed: { label: 'Pushed', cls: 'bg-blue-50 text-blue-700', tip: 'Pushed by UniOps; NC state shows after the next NC sync (hourly)' },
+const NC_STATE: Record<NcDoc['state'], { label: string; tone: BadgeTone; tip: string }> = {
+  saved: { label: 'Saved', tone: 'warning', tip: 'In NC, not yet approved' },
+  approved: { label: 'Approved', tone: 'success', tip: 'Approved in NC' },
+  pushed: { label: 'Pushed', tone: 'blue', tip: 'Pushed by UniOps; NC state shows after the next NC sync (hourly)' },
 }
 
 const NcFlowTag = () => (
-  <span className="w-fit rounded-full bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium text-neutral-600"
-        title="PO imported from NC — NC creates this payable from its purchase invoice. Not pushed from UniOps.">
+  <Badge size="sm" className="w-fit" title="PO imported from NC — NC creates this payable from its purchase invoice. Not pushed from UniOps.">
     NC flow
-  </span>
+  </Badge>
 )
 
 function NcDocCell({ inv }: { inv: ApInvoice }) {
   const docs = inv.nc_docs ?? []
   if (docs.length === 0) {
     if (inv.nc_push_status === 'failed') {
-      return <span className="flex items-center gap-1 text-xs text-red-600" title={inv.nc_push_error ?? ''}>
+      return <span className="flex items-center gap-1 text-xs text-danger-fg" title={inv.nc_push_error ?? ''}>
         <AlertTriangle className="h-3.5 w-3.5 shrink-0" /> Push failed
       </span>
     }
     if (inv.nc_flow) return <NcFlowTag />
-    return <span className="text-xs text-neutral-400">—</span>
+    return <span className="text-xs text-fg-muted">—</span>
   }
   return (
     <div className="flex flex-col gap-0.5">
@@ -127,11 +124,11 @@ function NcDocCell({ inv }: { inv: ApInvoice }) {
         return (
           <span key={d.bill_no} className="flex flex-col">
             <span className="flex items-center gap-1" title={tip}>
-              <span className="font-mono text-xs text-neutral-700">{d.bill_no}</span>
-              <span className={cn('rounded-full px-1.5 py-0.5 text-[10px] font-medium', st.cls)}>{st.label}</span>
+              <span className="whitespace-nowrap font-mono text-xs text-fg-secondary">{d.bill_no}</span>
+              <Badge size="sm" variant={st.tone}>{st.label}</Badge>
             </span>
             {d.hyphen_match && (
-              <span className="flex items-center gap-1 text-[11px] text-amber-700" title={hyphenTip}>
+              <span className="flex items-center gap-1 text-2xs text-warning-fg" title={hyphenTip}>
                 <AlertTriangle className="h-3 w-3 shrink-0" /> Hyphens ignored · NC: {d.nc_invoice_no}
               </span>
             )}
@@ -140,7 +137,7 @@ function NcDocCell({ inv }: { inv: ApInvoice }) {
       })}
       {inv.nc_flow && <NcFlowTag />}
       {inv.nc_push_error && (
-        <span className="flex items-center gap-1 text-[11px] text-red-600" title={inv.nc_push_error}>
+        <span className="flex items-center gap-1 text-2xs text-danger-fg" title={inv.nc_push_error}>
           <AlertTriangle className="h-3 w-3 shrink-0" /> Last push failed
         </span>
       )}
@@ -159,6 +156,7 @@ export default function AccountsPayablePage() {
   const [page, setPage] = useState(0)
 
   const qc = useQueryClient()
+  const dlg = useConfirmDialog()
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [pushing, setPushing] = useState(false)
   const [banner, setBanner] = useState<{ kind: 'ok' | 'warn' | 'err'; text: string; lines?: string[] } | null>(null)
@@ -180,7 +178,7 @@ export default function AccountsPayablePage() {
     const msg = `Push ${picked.length} invoice${picked.length === 1 ? '' : 's'} to NC as saved payable bills?\n`
       + `You will be the bill maker in NC.`
       + (again ? `\n\n${again} already pushed: NC replaces a bill that is still saved; an approved bill is refused.` : '')
-    if (!window.confirm(msg)) return
+    if (!(await dlg.confirm({ title: 'Push to NC', message: msg, confirmLabel: 'Push to NC', tone: 'primary' }))) return
     setPushing(true); setBanner(null)
     try {
       const r = await financeApi.post<{ results: PushResult[] }>('/ap/nc-push', { ap_ids: picked.map((i) => i.id) })
@@ -215,7 +213,6 @@ export default function AccountsPayablePage() {
   })
   const invoices = data?.items ?? []
   const total = data?.total ?? 0
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const pickedCount = invoices.filter((i) => selected.has(i.id)).length
   const { data: aging = [] } = useQuery({
     queryKey: ['ap-aging'],
@@ -245,6 +242,12 @@ export default function AccountsPayablePage() {
   // embedded EPMS/OA page hides its own chrome), instead of a full-page jump.
   const tabApi = useTabStoreApi()
   const openInvoiceTab = (inv: ApInvoice) => {
+    // ISS-0402: OA has no invoice page that opens here (the tab came up empty).
+    // Say so plainly instead of opening an empty tab.
+    if (inv.source === 'oa') {
+      setBanner({ kind: 'warn', text: `The OA invoice page is not available here (${inv.vendor_invoice_number ?? inv.ap_invoice_number}).` })
+      return
+    }
     tabApi.getState().openTab({
       key: `ext:invoice:${inv.source}:${inv.source_invoice_id}`,
       title: inv.vendor_invoice_number ?? inv.ap_invoice_number,
@@ -268,6 +271,23 @@ export default function AccountsPayablePage() {
     return () => ro.disconnect()
   }, [tab])
 
+  // ISS-0388: at 1366 px or less the table is wider than its box and the
+  // overflow-clip wrapper cut the right columns off. Only then the wrapper
+  // scrolls sideways (the header then sticks inside it, top 0); while the table
+  // fits it stays overflow-clip so the header keeps sticking under the toolbar.
+  const tableWrapRef = useRef<HTMLDivElement>(null)
+  const [tableWide, setTableWide] = useState(false)
+  useLayoutEffect(() => {
+    const w = tableWrapRef.current
+    const t = w?.querySelector('table')
+    if (!w || !t) return
+    const check = () => setTableWide(t.offsetWidth > w.clientWidth + 1)
+    const ro = new ResizeObserver(check)
+    ro.observe(w); ro.observe(t)
+    check()
+    return () => ro.disconnect()
+  }, [tab])
+
   if (!user) return <Navigate to="/login" replace />
 
   return (
@@ -276,53 +296,51 @@ export default function AccountsPayablePage() {
       title="Accounts Payable"
       subtitle="Vendor invoices (EPMS + OA), owned by Finance, and aging"
     >
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-7xl">
+        {dlg.dialog}
         <div className="mb-4 flex items-center gap-2">
           {([['invoices', 'Invoices'], ['aging', 'Aging']] as const).map(([t, label]) => (
-            <button key={t} onClick={() => setTab(t)}
-                    className={cn('rounded-lg px-4 py-2 text-sm font-medium',
-                      tab === t ? 'bg-[#085E5E] text-white'
-                                : 'border border-neutral-300 bg-white text-neutral-600 hover:bg-neutral-50')}>
+            <Button key={t} onClick={() => setTab(t)}
+                    variant={tab === t ? 'primary' : 'secondary'} size="md" aria-pressed={tab === t}>
               {label}
-            </button>
+            </Button>
           ))}
         </div>
 
         {tab === 'invoices' ? (
           <>
-            <div ref={barRef} className="sticky top-0 z-20 -mx-1 bg-[#FAFBFC] px-1 pb-3 pt-1">
+            <div ref={barRef} className="sticky top-0 z-20 -mx-1 bg-canvas px-1 pb-3 pt-1">
             <div className="flex flex-wrap items-center gap-3">
-              <select value={source} onChange={(e) => { setSource(e.target.value); resetPage() }} className={cn(inputCls, 'w-40')}>
+              <Select value={source} onChange={(e) => { setSource(e.target.value); resetPage() }} className="w-40">
                 <option value="">All sources</option>
                 {SOURCES.map((s) => <option key={s} value={s}>{s.toUpperCase()}</option>)}
-              </select>
-              <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); resetPage() }} className={cn(inputCls, 'w-44')}>
+              </Select>
+              <Select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); resetPage() }} className="w-44">
                 <option value="">All statuses</option>
                 {STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
-              </select>
-              <form className="flex items-center gap-1"
+              </Select>
+              <form role="search" className="flex items-center gap-1"
                     onSubmit={(e) => { e.preventDefault(); setQ(qInput.trim()); resetPage() }}>
-                <input value={qInput} onChange={(e) => setQInput(e.target.value)}
-                       placeholder="Vendor / vendor inv #…" className={cn(inputCls, 'w-52')} />
-                <button type="submit" className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-700 hover:bg-neutral-50">Search</button>
+                <Input value={qInput} onChange={(e) => setQInput(e.target.value)}
+                       placeholder="Vendor / vendor inv #…" className="w-52" />
+                <Button variant="secondary" size="md" type="submit">Search</Button>
               </form>
-              <label className="flex items-center gap-1.5 text-sm text-neutral-600">
-                <input type="checkbox" checked={hideInNc}
+              <label className="flex items-center gap-1.5 text-sm text-fg-secondary">
+                <Checkbox checked={hideInNc}
                        onChange={(e) => { setHideInNc(e.target.checked); resetPage() }} />
                 Hide in NC
               </label>
-              <button onClick={runPush} disabled={pushing || pickedCount === 0}
+              <Button size="md" onClick={runPush} disabled={pushing || pickedCount === 0}
                       title="Create saved payable bills in NC for the selected invoices"
-                      className="ml-auto flex items-center gap-1.5 rounded-lg bg-[#085E5E] px-3 py-2 text-sm font-medium text-white hover:bg-[#064A4A] disabled:opacity-50">
-                {pushing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                      className="ml-auto" loading={pushing} icon={<Upload className="h-4 w-4" />}>
                 Push to NC{pickedCount > 0 ? ` (${pickedCount})` : ''}
-              </button>
+              </Button>
             </div>
 
             {banner && (
               <div className={cn('mt-3 rounded-md px-3 py-2 text-sm',
-                banner.kind === 'err' ? 'bg-red-50 text-red-700'
-                  : banner.kind === 'warn' ? 'bg-amber-50 text-amber-800' : 'bg-green-50 text-green-700')}>
+                banner.kind === 'err' ? 'bg-danger-soft text-danger-fg'
+                  : banner.kind === 'warn' ? 'bg-warning-soft text-warning-fg' : 'bg-success-soft text-success-fg')}>
                 <div>{banner.text}</div>
                 {banner.lines && banner.lines.length > 0 && (
                   <ul className="mt-1 list-disc pl-5 text-xs">
@@ -333,84 +351,78 @@ export default function AccountsPayablePage() {
             )}
             </div>
 
-            <div className="overflow-clip rounded-lg border border-neutral-200">
-              <table className="w-full text-sm">
-                <thead className="sticky z-10 bg-neutral-50 text-left text-xs text-neutral-500 shadow-[0_1px_0_#e5e5e5]"
-                       style={{ top: barH }}>
-                  <tr>
-                    <th className="w-9 px-3 py-2" />
-                    <SortTh label="AP No." sortKey="ap_invoice_number" sort={sort} onSort={onSort} className="px-3 py-2 w-40" />
-                    <SortTh label="Source" sortKey="source" sort={sort} onSort={onSort} className="px-3 py-2 w-16" />
-                    <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} className="px-3 py-2" />
-                    <SortTh label="Vendor Inv #" sortKey="vendor_invoice_number" sort={sort} onSort={onSort} className="px-3 py-2 w-32" />
-                    <SortTh label="Issue" sortKey="invoice_date" sort={sort} onSort={onSort} className="px-3 py-2 w-24" />
-                    <SortTh label="Due" sortKey="due_date" sort={sort} onSort={onSort} className="px-3 py-2 w-24" />
-                    <SortTh label="Total" sortKey="total_amount" sort={sort} onSort={onSort} align="right" className="px-3 py-2 w-32" />
-                    <SortTh label="Outstanding" sortKey="outstanding" sort={sort} onSort={onSort} align="right" className="px-3 py-2 w-32" />
-                    <th className="px-3 py-2 w-28 whitespace-nowrap" title="Budget account code — from the PO; for courier / Direct / agreement invoices, the one the NC push uses">GL Code</th>
-                    <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="px-3 py-2 w-28" />
-                    <SortTh label="NC AP Doc" sortKey="nc_bill_no" sort={sort} onSort={onSort} className="px-3 py-2 w-48" />
-                  </tr>
-                </thead>
-                <tbody>
+            {/* ISS-0322: fit table. The wrapper stays overflow-clip (not a sideways
+                scroll box) so the header keeps sticking below the filter bar —
+                unless the table is too wide for it (ISS-0388, see tableWide). */}
+            <div ref={tableWrapRef} className={cn('rounded-lg border border-line', tableWide ? 'overflow-x-auto' : 'overflow-clip')}>
+              <Table density="compact" fit>
+                <THead
+                       style={{ top: tableWide ? 0 : barH }}>
+                  <Tr>
+                    <Th className="w-9" />
+                    <SortTh label="AP No." sortKey="ap_invoice_number" sort={sort} onSort={onSort} className="w-40" />
+                    <SortTh label="Source" sortKey="source" sort={sort} onSort={onSort} className="w-16" />
+                    <SortTh label="Vendor" sortKey="vendor_name" sort={sort} onSort={onSort} />
+                    <SortTh label="Vendor Inv #" sortKey="vendor_invoice_number" sort={sort} onSort={onSort} className="w-32" />
+                    <SortTh label="Issue" sortKey="invoice_date" sort={sort} onSort={onSort} className="w-24" />
+                    <SortTh label="Due" sortKey="due_date" sort={sort} onSort={onSort} className="w-24" />
+                    <SortTh label="Total" sortKey="total_amount" sort={sort} onSort={onSort} align="right" className="w-32" />
+                    <SortTh label="Outstanding" sortKey="outstanding" sort={sort} onSort={onSort} align="right" className="w-32" />
+                    <Th className="w-28" title="Budget account code — from the PO; for courier / Direct / agreement invoices, the one the NC push uses">GL Code</Th>
+                    <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} className="w-28" />
+                    <SortTh label="NC AP Doc" sortKey="nc_bill_no" sort={sort} onSort={onSort} className="w-48" />
+                  </Tr>
+                </THead>
+                <TBody>
                   {isFetching && (
-                    <tr><td colSpan={12} className="px-3 py-6 text-center text-neutral-400">
-                      <Loader2 className="mx-auto h-5 w-5 animate-spin" /></td></tr>
+                    <Tr><Td align="center" colSpan={12} className="text-fg-muted">
+                      <LoadingState className="py-0" /></Td></Tr>
                   )}
                   {!isFetching && invoices.length === 0 && (
-                    <tr><td colSpan={12} className="px-3 py-6 text-center text-neutral-400">No AP invoices.</td></tr>
+                    <Tr><Td align="center" colSpan={12} className="text-fg-muted">No AP invoices.</Td></Tr>
                   )}
                   {invoices.map((inv, i) => {
                     const outstanding = Number(inv.total_amount) - Number(inv.paid_amount)
                     const open = inv.status === 'posted' || inv.status === 'partially_paid'
                     return (
-                      <tr key={inv.id}
+                      <Tr key={inv.id}
                           onClick={() => openInvoiceTab(inv)}
-                          title="Open invoice detail in a tab"
-                          className={cn('cursor-pointer border-t border-neutral-100 hover:bg-neutral-100', i % 2 && 'bg-neutral-50/40')}>
-                        <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
+                          title={inv.source === 'oa' ? 'OA invoice — the detail page is not available here' : 'Open invoice detail in a tab'}
+                          className={cn('cursor-pointer border-t border-line-subtle hover:bg-surface-sunken', i % 2 && 'bg-surface-subtle/40')}>
+                        <Td onClick={(e) => e.stopPropagation()}>
                           {pushable(inv) && (
-                            <input type="checkbox" checked={selected.has(inv.id)}
+                            <Checkbox checked={selected.has(inv.id)}
                                    onChange={() => toggle(inv.id)} />
                           )}
-                        </td>
-                        <td className="px-3 py-2 font-mono text-xs text-[#085E5E] underline-offset-2 hover:underline">{inv.ap_invoice_number}</td>
-                        <td className="px-3 py-2 text-xs uppercase text-neutral-500">{inv.source}</td>
-                        <td className="px-3 py-2">{inv.vendor_name ?? '—'}</td>
-                        <td className="px-3 py-2 text-xs text-neutral-600">{inv.vendor_invoice_number ?? '—'}</td>
-                        <td className="px-3 py-2 text-xs text-neutral-600">{formatDate(inv.invoice_date)}</td>
-                        <td className="px-3 py-2 text-xs text-neutral-600">{formatDate(inv.due_date)}</td>
-                        <td className="px-3 py-2 text-right font-mono">{fmtMoney(inv.total_amount, inv.currency)}</td>
-                        <td className="px-3 py-2 text-right font-mono">{open ? fmtMoney(String(outstanding)) : '—'}</td>
-                        <td className="px-3 py-2 font-mono text-xs text-neutral-600">{inv.gl_code ?? ''}</td>
-                        <td className="px-3 py-2"><StatusPill status={inv.status} /></td>
-                        <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
+                        </Td>
+                        <Td className="whitespace-nowrap font-mono text-xs text-primary-700 underline-offset-2 hover:underline">{inv.ap_invoice_number}</Td>
+                        <Td className="whitespace-nowrap text-xs uppercase text-fg-muted">{inv.source}</Td>
+                        <Td><ClampText className="min-w-32">{inv.vendor_name ?? '—'}</ClampText></Td>
+                        <Td className="text-xs text-fg-secondary"><ClampText className="break-all">{inv.vendor_invoice_number ?? '—'}</ClampText></Td>
+                        <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(inv.invoice_date)}</Td>
+                        <Td className="whitespace-nowrap text-xs text-fg-secondary">{formatDate(inv.due_date)}</Td>
+                        <Td align="right" className="font-mono">{fmtMoney(inv.total_amount, inv.currency)}</Td>
+                        <Td align="right" className="font-mono">{open ? fmtMoney(String(outstanding), inv.currency) : '—'}</Td>
+                        <Td className="whitespace-nowrap font-mono text-xs text-fg-secondary">{inv.gl_code ?? ''}</Td>
+                        <Td><StatusPill status={inv.status} /></Td>
+                        <Td onClick={(e) => e.stopPropagation()}>
                           <NcDocCell inv={inv} />
-                        </td>
-                      </tr>
+                        </Td>
+                      </Tr>
                     )
                   })}
-                </tbody>
-              </table>
+                </TBody>
+              </Table>
             </div>
 
-            <div className="mt-3 flex items-center justify-between text-sm text-neutral-500">
-              <span>{total.toLocaleString()} invoice{total === 1 ? '' : 's'}</span>
-              <div className="flex items-center gap-2">
-                <button onClick={() => gotoPage(Math.max(0, page - 1))} disabled={page === 0}
-                        className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm text-neutral-700 hover:bg-neutral-50 disabled:opacity-50">Prev</button>
-                <span>Page {page + 1} / {pageCount}</span>
-                <button onClick={() => gotoPage(Math.min(pageCount - 1, page + 1))}
-                        disabled={page >= pageCount - 1}
-                        className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm text-neutral-700 hover:bg-neutral-50 disabled:opacity-50">Next</button>
-              </div>
-            </div>
+            <Pagination page={page + 1} pageSize={PAGE_SIZE} total={total} noun={total === 1 ? 'invoice' : 'invoices'}
+                        onPageChange={(p) => gotoPage(p - 1)} className="mt-3" />
           </>
         ) : (
-          <div className="overflow-hidden rounded-lg border border-neutral-200">
-            <table className="w-full text-sm">
-              <thead className="bg-neutral-50 text-left text-xs text-neutral-500">
-                <tr>
+          <TableScroll scroll="x" bare className="rounded-lg border border-line">
+            <Table density="compact" fit>
+              <THead>
+                <Tr>
                   <SortTh label="Vendor" sortKey="vendor" sort={agingSort.sort} onSort={agingSort.onSort} className="px-3 py-2" />
                   <SortTh label="Ccy" sortKey="currency" sort={agingSort.sort} onSort={agingSort.onSort} className="px-3 py-2 w-16" />
                   <SortTh label="Current" sortKey="current" sort={agingSort.sort} onSort={agingSort.onSort} align="right" className="px-3 py-2" />
@@ -419,27 +431,27 @@ export default function AccountsPayablePage() {
                   <SortTh label="61-90" sortKey="d61_90" sort={agingSort.sort} onSort={agingSort.onSort} align="right" className="px-3 py-2" />
                   <SortTh label="90+" sortKey="d90_plus" sort={agingSort.sort} onSort={agingSort.onSort} align="right" className="px-3 py-2" />
                   <SortTh label="Total" sortKey="total" sort={agingSort.sort} onSort={agingSort.onSort} align="right" className="px-3 py-2 font-semibold" />
-                </tr>
-              </thead>
-              <tbody>
+                </Tr>
+              </THead>
+              <TBody>
                 {aging.length === 0 && (
-                  <tr><td colSpan={8} className="px-3 py-6 text-center text-neutral-400">No open payables.</td></tr>
+                  <Tr><Td align="center" colSpan={8} className="text-fg-muted">No open payables.</Td></Tr>
                 )}
                 {agingSort.rows.map((r, i) => (
-                  <tr key={`${r.vendor_id ?? 'none'}-${r.currency}-${i}`} className={cn('border-t border-neutral-100', i % 2 && 'bg-neutral-50/40')}>
-                    <td className="px-3 py-2">{r.vendor_name || '—'}</td>
-                    <td className="px-3 py-2 text-xs text-neutral-500">{r.currency}</td>
-                    <td className="px-3 py-2 text-right font-mono">{fmtMoney(r.current)}</td>
-                    <td className="px-3 py-2 text-right font-mono">{fmtMoney(r.d1_30)}</td>
-                    <td className="px-3 py-2 text-right font-mono">{fmtMoney(r.d31_60)}</td>
-                    <td className="px-3 py-2 text-right font-mono">{fmtMoney(r.d61_90)}</td>
-                    <td className={cn('px-3 py-2 text-right font-mono', Number(r.d90_plus) > 0 && 'text-red-600')}>{fmtMoney(r.d90_plus)}</td>
-                    <td className="px-3 py-2 text-right font-mono font-semibold">{fmtMoney(r.total, r.currency)}</td>
-                  </tr>
+                  <Tr key={`${r.vendor_id ?? 'none'}-${r.currency}-${i}`} className={cn('border-t border-line-subtle', i % 2 && 'bg-surface-subtle/40')}>
+                    <Td><ClampText className="min-w-40">{r.vendor_name || '—'}</ClampText></Td>
+                    <Td className="text-xs text-fg-muted">{r.currency}</Td>
+                    <Td align="right" className="font-mono">{fmtMoney(r.current, r.currency)}</Td>
+                    <Td align="right" className="font-mono">{fmtMoney(r.d1_30, r.currency)}</Td>
+                    <Td align="right" className="font-mono">{fmtMoney(r.d31_60, r.currency)}</Td>
+                    <Td align="right" className="font-mono">{fmtMoney(r.d61_90, r.currency)}</Td>
+                    <Td className={cn('px-3 py-2 text-right font-mono', Number(r.d90_plus) > 0 && 'text-danger-fg')}>{fmtMoney(r.d90_plus, r.currency)}</Td>
+                    <Td align="right" className="font-mono font-semibold">{fmtMoney(r.total, r.currency)}</Td>
+                  </Tr>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </TBody>
+            </Table>
+          </TableScroll>
         )}
       </div>
     </PortalChromeLayout>

@@ -3,6 +3,7 @@
  *
  * Base URL: VITE_API_URL env var, falling back to /api/v1 (Vite proxy in dev).
  */
+import { detailText, httpError } from '@uniops/shell'
 import { useAuthStore } from '@/stores/auth.store'
 import { globalSignOut } from '@/lib/signOut'
 
@@ -179,26 +180,15 @@ async function request<T>(
     let detail = res.statusText
     try {
       const err = await res.json()
-      if (typeof err.detail === 'string') {
-        detail = err.detail
-      } else if (Array.isArray(err.detail) && err.detail.length > 0) {
-        // FastAPI 422 validation error: detail is [{loc, msg, type}, ...]
-        detail = err.detail
-          .map((e: { msg?: string; loc?: string[] }) => {
-            const field = e.loc ? e.loc.slice(1).join('.') : ''
-            return field ? `${field}: ${e.msg ?? ''}` : (e.msg ?? '')
-          })
-          .filter(Boolean)
-          .join('; ')
-      } else if (err.message) {
-        detail = err.message
-      }
+      // A string, a FastAPI 422 list or an object with its own message.
+      detail = detailText(err.detail ?? (err.message ? { message: err.message } : undefined), detail)
     } catch { /* ignore parse error */ }
     // The HTTP status rides along so a caller can tell "you may not" (403)
     // from "it failed" — the same shape the finance-api client below uses.
-    const error = new Error(detail) as Error & { status?: number }
-    error.status = res.status
-    throw error
+    // A 5xx shows the Shell's one sentence, never the server's text with an
+    // address or a command in it (ISS-0452 C, "Approval Engine unreachable at
+    // http://… Run: ./check-health.sh"); a 409 says the record changed.
+    throw httpError(res.status, detail, res.statusText)
   }
 
   return res.json() as Promise<T>
@@ -305,7 +295,8 @@ export async function fetchAllPages<T>(
 async function serviceErrorDetail(res: Response, service: string): Promise<string> {
   try {
     const err = await res.json()
-    if (typeof err.detail === 'string' && err.detail) return err.detail
+    // A FastAPI 422 list read "budget-api: Unprocessable Entity" before (ISS-0420 B3).
+    return detailText(err.detail, `${service}: ${res.statusText}`)
   } catch { /* ignore */ }
   return `${service}: ${res.statusText}`
 }
@@ -329,7 +320,7 @@ async function budgetRequest<T>(
   })
   if (res.status === 204) return undefined as T
   if (!res.ok) {
-    throw new Error(await serviceErrorDetail(res, 'budget-api'))
+    throw httpError(res.status, await serviceErrorDetail(res, 'budget-api'), res.statusText)
   }
   return res.json() as Promise<T>
 }
@@ -364,7 +355,7 @@ async function mdmRequest<T>(
   })
   if (res.status === 204) return undefined as T
   if (!res.ok) {
-    throw new Error(await serviceErrorDetail(res, 'mdm-api'))
+    throw httpError(res.status, await serviceErrorDetail(res, 'mdm-api'), res.statusText)
   }
   return res.json() as Promise<T>
 }
@@ -387,9 +378,7 @@ async function financeRequest<T>(method: string, path: string, body?: unknown): 
   })
   if (res.status === 204) return undefined as T
   if (!res.ok) {
-    const error = new Error(await serviceErrorDetail(res, 'finance-api')) as Error & { status?: number }
-    error.status = res.status
-    throw error
+    throw httpError(res.status, await serviceErrorDetail(res, 'finance-api'), res.statusText)
   }
   return res.json() as Promise<T>
 }

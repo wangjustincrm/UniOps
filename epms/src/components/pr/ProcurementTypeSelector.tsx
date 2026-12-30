@@ -1,3 +1,5 @@
+import { Building2, Hammer, Package, Ruler, ShoppingCart, Wrench, type LucideIcon } from 'lucide-react'
+import { ChoiceCard, Badge } from '@uniops/shell'
 import { cn } from '@/lib/utils'
 import type { ProcurementType } from '@/types'
 
@@ -6,19 +8,23 @@ import type { ProcurementType } from '@/types'
 // of type 1 as "not yours to raise" is pinned against it here.
 export const TYPES: Array<{
   type: ProcurementType
-  icon: string
+  icon: LucideIcon
   label: string
   sublabel: string
   noBudget?: boolean
   disabled?: boolean
 }> = [
-  { type: 1, icon: '📦', label: 'Type 1', sublabel: 'Raw Mat. / Packaging', noBudget: true, disabled: true },
-  { type: 2, icon: '🛒', label: 'Type 2', sublabel: 'Misc / Consumables' },
-  { type: 3, icon: '🔧', label: 'Type 3', sublabel: 'Spare Parts' },
-  { type: 4, icon: '🔨', label: 'Type 4', sublabel: 'Service' },
-  { type: 5, icon: '🏗', label: 'Type 5', sublabel: 'Fixed Asset' },
-  { type: 6, icon: '📐', label: 'Type 6', sublabel: 'Project-Related' },
+  { type: 1, icon: Package, label: 'Type 1', sublabel: 'Raw Mat. / Packaging', noBudget: true, disabled: true },
+  { type: 2, icon: ShoppingCart, label: 'Type 2', sublabel: 'Misc / Consumables' },
+  { type: 3, icon: Wrench, label: 'Type 3', sublabel: 'Spare Parts' },
+  { type: 4, icon: Hammer, label: 'Type 4', sublabel: 'Service' },
+  { type: 5, icon: Building2, label: 'Type 5', sublabel: 'Fixed Asset' },
+  { type: 6, icon: Ruler, label: 'Type 6', sublabel: 'Project-Related' },
 ]
+
+/** Why the Type 1 tile cannot be picked (PRD §2, §3.2.1). */
+const TYPE1_REASON =
+  'Raw material and packaging are ordered in the ERP (NC); their POs arrive in EPMS from NC, so no PR is raised here.'
 
 interface ProcurementTypeSelectorProps {
   value: ProcurementType | null
@@ -27,42 +33,33 @@ interface ProcurementTypeSelectorProps {
 
 export function ProcurementTypeSelector({ value, onChange }: ProcurementTypeSelectorProps) {
   return (
-    <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
-      {TYPES.map(({ type, icon, label, sublabel, noBudget, disabled }) => {
+    <div className="grid grid-cols-3 gap-3 lg:grid-cols-6">
+      {TYPES.map(({ type, icon: Icon, label, sublabel, noBudget, disabled }) => {
         const selected = value === type
         return (
-          <button
+          <ChoiceCard
             key={type}
-            type="button"
+            selected={selected}
             disabled={disabled}
+            // Type 1 is greyed out (PRD §2): say why on the tile, not only
+            // by its colour (ISS-0452 E). A disabled ChoiceCard keeps its
+            // pointer events, so the hover text shows too.
+            title={disabled ? TYPE1_REASON : undefined}
             onClick={() => onChange(type)}
-            className={cn(
-              'relative flex flex-col items-center gap-1.5 rounded-lg border p-3 text-center transition-all',
-              disabled
-                ? 'cursor-not-allowed border-neutral-200 bg-neutral-50 opacity-40'
-                : selected
-                  ? 'border-primary-600 bg-primary-600 text-white'
-                  : 'border-neutral-200 bg-white text-neutral-700 hover:border-primary-300 hover:bg-primary-50'
-            )}
+            className="items-center gap-1.5 p-3 text-center"
           >
-            <span className="text-2xl">{icon}</span>
-            <span className={cn('text-xs font-semibold', selected ? 'text-white' : 'text-neutral-500')}>
-              {label}
-            </span>
-            <span className={cn('text-[10px] leading-tight', selected ? 'text-primary-100' : 'text-neutral-400')}>
-              {sublabel}
-            </span>
-            {noBudget && !disabled && (
-              <span
-                className={cn(
-                  'mt-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-medium',
-                  selected ? 'bg-success-600 text-white' : 'bg-success-50 text-success-700'
-                )}
-              >
-                No Budget Check
-              </span>
+            <Icon aria-hidden className={cn('h-5 w-5 stroke-[1.5]', selected ? 'text-accent-fg' : 'text-fg-muted')} />
+            <span className="text-xs font-semibold text-fg">{label}</span>
+            <span className="text-2xs leading-tight text-fg-muted">{sublabel}</span>
+            {disabled && (
+              <span className="text-2xs leading-tight text-fg-muted">Ordered in NC, not here</span>
             )}
-          </button>
+            {noBudget && !disabled && (
+              <Badge variant="success" size="sm" className="mt-0.5">
+                No Budget Check
+              </Badge>
+            )}
+          </ChoiceCard>
         )
       })}
     </div>

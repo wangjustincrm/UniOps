@@ -27,6 +27,7 @@ from app.core.plant_time import fmt_date
 from app.models.task_mirror import Task
 from app.models.user_mirror import User
 from app.services import area_rules
+from app.services.visit_tasks import task_reference
 from app.models.visit import Visit
 from app.models.visitor import Visitor
 
@@ -173,7 +174,8 @@ async def open_compliance_task(
         priority="normal",
         document_type=doc_type,
         document_id=visitor.id,
-        document_number=str(visitor.id)[:8],
+        # The visitor, never the first characters of an id (ISS-0452).
+        document_number=task_reference(visitor_label),
         assigned_role=_TASK_ROLE[kind],
         assigned_user_id=assigned_user_id,
         title=f"{_TASK_TITLE[kind]} — {visitor_label}",

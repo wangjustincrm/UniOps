@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { todayISO } from '@/lib/utils'   // the plant's date, not UTC (ISS-0448)
 
 export interface Project {
   id: string
@@ -110,7 +111,7 @@ export const useProjectStore = create<ProjectStoreState>()(
         const newProject: Project = {
           ...data,
           id: crypto.randomUUID(),
-          createdAt: new Date().toISOString().slice(0, 10),
+          createdAt: todayISO(),
         }
         set((s) => ({ projects: [...s.projects, newProject] }))
         return newProject

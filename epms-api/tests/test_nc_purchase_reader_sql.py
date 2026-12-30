@@ -85,6 +85,10 @@ def _po_order_reads(cur) -> list[str]:
     return [
         s for s in cur.statements
         if re.search(r"\bNCSC\.PO_ORDER\b(?!_B)", s, re.IGNORECASE)
+        # The liveness read asks only "does NC still hold this row" (for
+        # writer.reconcile_deleted) and mirrors nothing — a superseded version
+        # is not a deleted order, so it must NOT carry the predicate.
+        and s != reader._LIVE_PKS_SQL
     ]
 
 
@@ -129,3 +133,31 @@ def test_arrival_driven_incremental_branch_excludes_superseded_orders(fake_cur):
     ]
     assert arrival_join, "expected the incremental run to query arrivals"
     assert all(_has_latest_predicate(s) for s in arrival_join)
+
+
+# ── arrivals NC has deleted ──────────────────────────────────────────────────
+
+class _OneOrderCursor(_FakeCursor):
+    """Lists one order, so the per-order arrival statements are reached."""
+
+    def execute(self, sql, binds=None):
+        super().execute(sql, binds)
+        low = sql.lower()
+        if "ncsc.po_order o" in low and "po_arriveorder" not in low:
+            self._rows = [("O1", "PO-1")]
+        elif sql == reader._LIVE_ARRIVAL_PKS_SQL:
+            self._rows = [("A1",)]
+
+
+@pytest.mark.parametrize("watermark", [None, WM])
+def test_deleted_arrivals_are_not_read(monkeypatch, watermark):
+    cur = _OneOrderCursor()
+    monkeypatch.setattr(reader, "_connect", lambda: _FakeConnection(cur))
+    raw = reader.fetch_nc(CUT, watermark, refetch_pks=["O1"])
+
+    materialising = [s for s in cur.statements
+                     if s.startswith(("select pk_arriveorder,", "select pk_arriveorder_b,"))]
+    assert len(materialising) == 2, "expected the arrival header and line reads"
+    for s in materialising:
+        assert re.search(r"nvl\((ah\.)?dr,0\)=0", s), s
+    assert raw["live_arrival_pks"] == {"A1"}

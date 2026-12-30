@@ -28,6 +28,14 @@ export const PURPOSES: { value: VisitPurpose; label: string }[] = [
   { value: 'other',       label: 'Other' },
 ]
 
+/** Health-declaration result (VMS.md data model: passed / failed / restricted / not required). */
+const HEALTH_DECL_LABEL: Record<string, string> = {
+  passed: 'Passed', failed: 'Failed', restricted: 'Restricted', not_required: 'Not Required',
+}
+export function healthDeclLabel(code: string): string {
+  return HEALTH_DECL_LABEL[code] ?? code.replace(/_/g, ' ')
+}
+
 /** May a confirmed visit move to this zone without new approval? Same rule
  *  as vms-api: the zone needs no approval, or every active manager of it was
  *  already among those the visit was routed to. (The server only counts

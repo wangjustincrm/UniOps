@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import or_, select, text
+from sqlalchemy import String, cast, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -69,8 +69,14 @@ def _task_link(document_type: str, document_id: Any, task_type: str | None = Non
 
 # ── Template rendering ────────────────────────────────────────────────────────
 
-def _render(template: str, variables: dict[str, Any], *, escape: bool) -> str:
-    """Replace {var} placeholders; unknown vars are left as-is.
+def _render(template: str, variables: dict[str, Any], *, escape: bool, template_text: bool = True) -> str:
+    """Replace {var} placeholders.
+
+    In an admin template (``template_text``, the default) a variable this
+    email does not have is logged and left out, never mailed as "{name}"
+    (ISS-0452). Text that is not a template (a task's own title or
+    description, which may hold braces of its own) keeps an unknown
+    placeholder as it is, as before.
 
     ``escape`` is required so every caller has to decide what it is rendering:
     True for an HTML email body, False for plain text (an email subject, a
@@ -84,13 +90,21 @@ def _render(template: str, variables: dict[str, Any], *, escape: bool) -> str:
     EPMS mail arbitrary HTML — a fake login link, say — from the company's own
     address under the EPMS header.
     """
+    unknown: list[str] = []
+
     def replace(m: re.Match) -> str:
         key = m.group(1)
         val = variables.get(key)
         if val is None:
-            return m.group(0)
+            if not template_text:
+                return m.group(0)
+            unknown.append(key)
+            return ""
         return html.escape(str(val)) if escape else str(val)
-    return re.sub(r"\{(\w+)\}", replace, template)
+    out = re.sub(r"\{(\w+)\}", replace, template)
+    if unknown:
+        logger.warning("email template variables not filled (left out): %s", ", ".join(sorted(set(unknown))))
+    return out
 
 
 def _render_task_body(tpl: dict | None, task: Task, variables: dict[str, Any]) -> str:
@@ -105,6 +119,7 @@ def _render_task_body(tpl: dict | None, task: Task, variables: dict[str, Any]) -
     body = tpl.get("body") if tpl else None
     if body is None:
         body = html.escape(task.description or ("" if tpl else task.title))
+        return _render(body, variables, escape=True, template_text=False)
     return _render(body, variables, escape=True)
 
 
@@ -130,6 +145,75 @@ def _qty(value) -> str:
         return f"{value.normalize():f}"
     except AttributeError:
         return str(value)
+
+
+async def _money_vars(db: AsyncSession, task: Task, dt: str) -> dict[str, Any]:
+    """ISS-0386: the currency of the PO / PA / invoice a task is about. A
+    create_pa task hangs on the PO but its email names an invoice, so there the
+    invoice's own amount and currency are read, not the PO's."""
+    from app.models.invoice import Invoice
+    from app.models.pa import PaymentApplication
+    from app.models.po import PurchaseOrder
+    model = {"po": PurchaseOrder, "posign": PurchaseOrder, "pa": PaymentApplication,
+             "pa_dir": PaymentApplication, "pa_frt": PaymentApplication,
+             "invoice": Invoice}.get(dt)
+    if model is None:
+        return {}
+    out: dict[str, Any] = {}
+    if task.type == "create_pa" and dt == "po":
+        inv = await _invoice_to_pay(db, task)
+        # ISS-0413: {gr_number} fell back to the task's document number, so the
+        # email said "GR PO-… is complete".
+        out["gr_number"] = await _create_pa_gr_numbers(db, task, inv)
+        if inv is not None:
+            return {**out, "invoice_number": inv.internal_ref,
+                    "currency": inv.currency or "CAD",
+                    "amount": f"{inv.total_amount:.2f}"}
+    currency = (await db.execute(
+        select(model.currency).where(model.id == task.document_id))).scalar_one_or_none()
+    return {**out, "currency": currency or "CAD"}
+
+
+async def _create_pa_gr_numbers(db: AsyncSession, task: Task, inv) -> str:
+    """The goods receipt(s) behind a create_pa email (ISS-0413): the GRs the
+    invoice is matched to, else the PO's GRs that are not cancelled or
+    rejected, else "—". Never the PO number."""
+    if inv is not None and inv.gr_number:
+        return inv.gr_number
+    from app.models.gr import GoodsReceipt
+    from app.schemas.gr import DEAD_GR_STATUSES
+    numbers = (await db.execute(
+        select(GoodsReceipt.number).where(
+            GoodsReceipt.po_id == task.document_id,
+            GoodsReceipt.status.notin_(DEAD_GR_STATUSES),
+        ).order_by(GoodsReceipt.created_at))).scalars().all()
+    return ", ".join(numbers) or "—"
+
+
+async def _invoice_to_pay(db: AsyncSession, task: Task):
+    """The invoice a create_pa email is about: the one the task was raised for,
+    else the PO's latest matched invoice that no payment application claims yet
+    (same claim rule as crud.po.payable_invoice_po_ids)."""
+    from app.models.invoice import Invoice
+    from app.models.invoice_allocation import InvoicePoAllocation
+    from app.models.pa import PaymentApplication
+    named = (task.notify_vars or {}).get("invoice_number")
+    if named:
+        return (await db.execute(
+            select(Invoice).where(Invoice.internal_ref == named))).scalars().first()
+    claimed = select(PaymentApplication.id).where(
+        PaymentApplication.status.notin_(["cancelled", "rejected"]),
+        PaymentApplication.invoice_ids.op("?")(cast(Invoice.id, String)),
+    )
+    return (await db.execute(
+        select(Invoice).where(
+            or_(Invoice.po_id == task.document_id,
+                Invoice.id.in_(select(InvoicePoAllocation.invoice_id).where(
+                    InvoicePoAllocation.po_id == task.document_id))),
+            Invoice.status == "matched",
+            ~claimed.exists(),
+        ).order_by(Invoice.created_at.desc()).limit(1)
+    )).scalars().first()
 
 
 async def _document_vars(db: AsyncSession, task: Task) -> dict[str, Any]:
@@ -198,6 +282,8 @@ async def _document_vars(db: AsyncSession, task: Task) -> dict[str, Any]:
                         f"({_CONDITION_LABELS.get(li.condition, li.condition)})"
                         for li in gr.line_items
                     ) or "—"
+            else:
+                out.update(await _money_vars(db, task, dt))
     except Exception as exc:  # noqa: BLE001
         logger.warning("Task %s: document facts for the email unavailable: %s", task.id, exc)
     return out
@@ -211,9 +297,18 @@ _OA_DOCUMENT_TYPES = frozenset({"exp", "mil", "trv", "tra", "cfm", "pa_dir"})
 
 
 def _email_brand(document_type: str | None) -> str:
-    """Module name shown in the email header and footer."""
+    """Module name shown in the email header and footer: the module the task's
+    document opens in (same split as _task_link). VMS visit and budget plan
+    emails said "EPMS" because only OA types were mapped (ISS-0352; Cassie
+    09/12/2026: the module's short name)."""
     dt = (document_type or "").lower()
-    return "OA" if dt in _OA_DOCUMENT_TYPES or dt.startswith("cfm_") else "EPMS"
+    if dt in _OA_DOCUMENT_TYPES or dt.startswith("cfm_"):
+        return "OA"
+    if dt.startswith("vms_"):
+        return "VMS"
+    if dt == "budget_plan":
+        return "Finance"
+    return "EPMS"
 
 
 def _document_ref(document_type: str | None, document_number: str | None) -> str:
@@ -374,12 +469,12 @@ async def resolve_task_recipients(
         text("SELECT user_id FROM user_roles WHERE role_code = :rc"),
         {"rc": task.assigned_role},
     )).scalars().all()
-    result = await db.execute(
-        select(User).where(
-            User.is_active.is_(True),
-            or_(User.role == task.assigned_role, User.id.in_(secondary_ids)),
-        )
-    )
+    holds = User.id.in_(secondary_ids)
+    # ...except that a primary-only Finance BP cannot approve, sees no approval
+    # task, and so gets no mail about one (PORTAL.md 4.2, ISS-0391).
+    if not (task.assigned_role == "finance_bp" and (task.type or "").startswith("approve")):
+        holds = or_(User.role == task.assigned_role, holds)
+    result = await db.execute(select(User).where(User.is_active.is_(True), holds))
     return TaskRecipients(users=tuple(result.scalars().all()))
 
 
@@ -492,6 +587,7 @@ async def _dispatch(
         "vendor": task.vendor or "",
         "vendor_name": task.vendor or "",
         "amount": str(task.amount) if task.amount else "",
+        "currency": "",
         "task_title": task.title,
         "task_description": task.description or "",
         **await _document_vars(db, task),
@@ -504,7 +600,7 @@ async def _dispatch(
             "recipient_name": f"{role_display_name(cfg, task.assigned_role)} Team",
         }
         subject = (
-            _render(tpl.get("subject", task.title), team_vars, escape=False)
+            _render(tpl.get("subject", task.title), team_vars, escape=False, template_text="subject" in tpl)
             if tpl else task.title
         )
         body_html = _build_email_html(_render_task_body(tpl, task, team_vars),
@@ -527,7 +623,7 @@ async def _dispatch(
         # ── Email ───────────────────────────────────────────────────────────
         if channel in ("email_only", "both") and user.email:
             subject = (
-                _render(tpl.get("subject", task.title), user_vars, escape=False)
+                _render(tpl.get("subject", task.title), user_vars, escape=False, template_text="subject" in tpl)
                 if tpl else task.title
             )
             # 与共享邮箱分支保持一致:无模板时也要渲染占位符,
@@ -543,11 +639,11 @@ async def _dispatch(
         # ── Teams ───────────────────────────────────────────────────────────
         if channel in ("teams_only", "both") and user.teams_account and teams_webhook:
             if tpl:
-                card_title = _render(tpl.get("subject", task.title), user_vars, escape=False)
-                card_body = _render(tpl.get("body", task.description or ""), user_vars, escape=False)
+                card_title = _render(tpl.get("subject", task.title), user_vars, escape=False, template_text="subject" in tpl)
+                card_body = _render(tpl.get("body", task.description or ""), user_vars, escape=False, template_text="body" in tpl)
             else:
                 card_title = task.title
-                card_body = _render(task.description or task.title, user_vars, escape=False)
+                card_body = _render(task.description or task.title, user_vars, escape=False, template_text=False)
 
             await _send_with_retry(
                 "teams", task, user, tpl_key, db,
@@ -629,6 +725,7 @@ def _infer_template(task_type: str, is_followup: bool) -> str:
         "create_pa": "create_pa_reminder",
         "confirm_receipt": "confirm_receipt",
         "approve_pa": "pa_approval_request",
+        "process_pa": "pa_process_request",
         "settle_prepayment": "prepayment_settlement_overdue",
         "match_invoice": "match_invoice_assigned",
         "review_match": "match_review_request",

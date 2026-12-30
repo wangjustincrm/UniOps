@@ -27,6 +27,7 @@ from sqlalchemy import select
 from app.core import doc_numbers
 from app.core.approval_event_kind import event_kind, skip_reason
 from app.core.delegation import local_today
+from app.core.plant_days import plant_days_since
 from app.core.plant_time import plant_tz
 from app.core.access_scope import is_pa_visible, is_po_visible, is_pr_visible
 from app.crud import pa as pa_crud
@@ -81,6 +82,12 @@ async def resolve(db, scope: dict, doc_type: str, number: str | None,
         return None
     if doc is None:
         return None
+    if doc_type == "pa":
+        # OA's retired Direct PA (no PO, no agreement, source 'oa_direct') is not
+        # EPMS's: the PA pages leave it out (ontology.epms_owned_pa), so does this (ISS-0290).
+        from app.models.pa import EPMS_PO_LESS_SOURCES
+        if doc.po_id is None and doc.agreement_id is None and doc.source not in EPMS_PO_LESS_SOURCES:
+            return None
 
     if doc_type == "pr":
         visible = await is_pr_visible(db, doc.id, scope)
@@ -203,11 +210,11 @@ async def build(db, doc_type: str, doc, token: str) -> dict:
     if current:
         # Days waiting, counted here on plant dates (PRD §3.2.3 shows them on
         # the list); left to the model it was sometimes not given (ISS-0047).
+        # One count with the lists, dashboard and reminders (ISS-0448).
         since = current.get("since")
         current = {**current, "since": local_time(since)}
         if isinstance(since, datetime):
-            day = since.astimezone(plant_tz()).date() if since.tzinfo else since.date()
-            current["days_waiting"] = (local_today() - day).days
+            current["days_waiting"] = plant_days_since(since, local_today())
 
     out = {
         "doc_type": doc_type,

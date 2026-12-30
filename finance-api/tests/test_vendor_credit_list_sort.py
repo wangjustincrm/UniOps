@@ -25,7 +25,7 @@ T0 = datetime(2026, 9, 1, tzinfo=timezone.utc)
 
 
 def _h():
-    token = jwt.encode({"sub": str(uuid.uuid4()), "role": "ap_clerk",
+    token = jwt.encode({"type": "access", "sub": str(uuid.uuid4()), "role": "ap_clerk",
                         "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                        settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     return {"Authorization": f"Bearer {token}"}
@@ -109,3 +109,19 @@ async def test_unknown_sort_key_and_bad_dir_are_422(client, db_session):
     assert r.status_code == 422
     r = await client.get(URL, params={"sort": "vendor_name", "dir": "up"}, headers=_h())
     assert r.status_code == 422
+
+
+@pytest.mark.anyio
+async def test_search_by_vendor_or_credit_number(client, db_session):
+    """ISS-0455 A6: one box, vendor name or either credit number, part of it."""
+    await _seed(db_session)
+    keys, total = await _keys(client, q="costco")
+    assert (keys, total) == (["c"], 1)                    # vendor name, any case
+    keys, total = await _keys(client, q="SRT-a")
+    assert (keys, total) == (["a"], 1)                    # our credit number
+    keys, total = await _keys(client, q="vcn-d")
+    assert (keys, total) == (["d"], 1)                    # the vendor's number
+    keys, total = await _keys(client, q="  ")
+    assert total == 4                                     # blank = no filter
+    keys, total = await _keys(client, q="%")
+    assert total == 0                                     # a wildcard is literal

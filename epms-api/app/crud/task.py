@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import and_, or_, select, text
+from sqlalchemy import and_, case, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.agreement import PurchaseAgreement
@@ -16,6 +16,8 @@ from app.models.pa import PaymentApplication
 from app.models.po import PurchaseOrder
 from app.models.pr import PurchaseRequest
 from app.models.task import Task
+from app.schemas.gr import DEAD_GR_STATUSES
+from app.services.task_titles import fit_title, task_title
 
 # Import-reconstruction backfills only synthesize follow-on tasks for reasonably
 # recent documents. PMS carries years of history; without a floor the backfills
@@ -125,6 +127,41 @@ async def _complete_orphan_create_pa_tasks(
     for task in tasks:
         task.is_completed = True
         task.completed_at = now
+    await db.flush()
+
+
+async def _collapse_duplicate_create_pa_tasks(db: AsyncSession) -> None:
+    """Keep one open create_pa per PO (INV-011, §3.14.2 Deduplication rule).
+
+    The live paths dedupe (they re-notify the open task instead), but before
+    ISS-0172's follow-up a rejected / cancelled PA reopened EVERY completed
+    create_pa on its PO — one per earlier invoice — so a PO could carry several
+    open prompts, some naming invoices that are no longer matched
+    (PO-400-2611-15: four). Heal those: the newest open task on the PO (either
+    anchor — PO, or a GR of that PO) stays, the rest are closed by the system.
+    A survivor anchored on the PO gets the PO-level wording, since the invoice
+    its text named may no longer be the one awaiting payment.
+    """
+    po_of_gr = (select(GoodsReceipt.po_id).where(GoodsReceipt.id == Task.document_id)
+                .correlate(Task).scalar_subquery())
+    rows = (await db.execute(
+        select(Task, case((Task.document_type == "po", Task.document_id),
+                          else_=po_of_gr).label("po_id"))
+        .where(Task.type == "create_pa", Task.is_completed.is_(False),
+               Task.document_type.in_(("po", "gr")))
+        .order_by(Task.created_at.desc())
+    )).all()
+    keep: dict[uuid.UUID, Task] = {}
+    now = datetime.now(timezone.utc)
+    for task, po_id in rows:
+        survivor = keep.setdefault(po_id, task)
+        if survivor is task:
+            continue
+        task.is_completed = True
+        task.completed_at = now
+        if survivor.document_type == "po":
+            survivor.description = (f"Invoices matched to PO {survivor.document_number} "
+                                    "await a Payment Application.")
     await db.flush()
 
 
@@ -280,7 +317,8 @@ _TASK_DEDICATED_HANDLING: dict[str, str] = {
     "create_po": "_complete_stale_create_po_tasks:看 PR 是否已有 PO,两个方向的外键都要看。",
     "place_order": "_complete_stale_place_order_tasks:PO 不再是 approved 即失效。",
     "create_pa": "_complete_stale_create_pa_tasks + _complete_orphan_create_pa_tasks:"
-                 "既看 PA 在不在,也看 matched 发票还在不在,还跨 po/gr 两种锚点。",
+                 "既看 PA 在不在,也看 matched 发票还在不在,还跨 po/gr 两种锚点;"
+                 "_collapse_duplicate_create_pa_tasks 保证每张 PO 只留一条(INV-011)。",
     "create_prepayment_pa": "_complete_stale_create_prepayment_pa_tasks:只有 prepayment 型 PA 算数。",
     "confirm_receipt": "不变量是「PO 有收货证据」(crud.po.po_has_receipt_evidence:有活 GR "
                        "单据 或 任一行 received_qty>0),要 per-PO 子查询而不是比状态;"
@@ -439,7 +477,7 @@ async def _backfill_create_po_tasks(db: AsyncSession) -> None:
                 document_id=pr.id,
                 document_number=pr.number,
                 assigned_role="procurement_officer",
-                title=f"Create PO: {pr.number} — {pr.title}",
+                title=fit_title(f"Create PO: {pr.number} — ", pr.title),
                 description=f"PR {pr.number} has been fully approved. Please create a Purchase Order.",
                 amount=pr.amount,
                 vendor=pr.vendor_name,
@@ -474,7 +512,7 @@ async def _backfill_place_order_tasks(db: AsyncSession) -> None:
                 document_id=po.id,
                 document_number=po.number,
                 assigned_role="procurement_officer",
-                title=f"Place Order: {po.number} — {po.title}",
+                title=fit_title(f"Place Order: {po.number} — ", po.title),
                 description=f"PO {po.number} has been approved. Please place the order with the vendor.",
                 amount=po.total,
                 vendor=po.vendor_name,
@@ -523,7 +561,10 @@ async def _backfill_create_pa_tasks(db: AsyncSession) -> None:
             Invoice.created_at >= _BACKFILL_MIN_CREATED,
         )
     )
-    pos_with_gr = select(GoodsReceipt.po_id)
+    # A cancelled / rejected GR received nothing: the PA receipt gate refuses the
+    # PO, so asking for a PA on it would be a task nobody can finish.
+    pos_with_gr = select(GoodsReceipt.po_id).where(
+        GoodsReceipt.status.not_in(DEAD_GR_STATUSES))
     candidates_q = select(PurchaseOrder).where(
         or_(
             PurchaseOrder.status.in_(("issued", "partially_received", "fully_received")),
@@ -572,7 +613,7 @@ async def _backfill_create_pa_tasks(db: AsyncSession) -> None:
             document_number=po.number,
             assigned_role=assigned_role,
             assigned_user_id=assigned_user_id,
-            title=f"Create Payment Application for {po.number}",
+            title=task_title("Create Payment Application", po.number),
             description=f"Invoices matched to PO {po.number} await a Payment Application.",
             amount=po.total,
             vendor=po.vendor_name,
@@ -652,6 +693,88 @@ async def _all_roles_for_user(db: AsyncSession, base_role: str, user_id: uuid.UU
 _PERSONAL_APPROVAL_ROLES = frozenset({"director", "supervisor"})
 
 
+# OA claim document types in the shared tasks table (custom forms are cfm_<code>).
+_OA_CLAIM_TYPES = frozenset({"exp", "mil", "trv", "tra", "cfm"})
+
+
+def _is_oa_claim(document_type: str | None) -> bool:
+    dt = (document_type or "").lower()
+    return dt in _OA_CLAIM_TYPES or dt.startswith("cfm_")
+
+
+async def _self_payment_rule_on(db: AsyncSession) -> bool:
+    """identity's sod_rules `self_payment`, read as finance-api's executor reads
+    it (no row = off). Unreadable table = on: then a task is hidden from its
+    creator rather than offered for a payment the executor may refuse."""
+    try:
+        async with db.begin_nested():
+            enabled = (await db.execute(text(
+                "SELECT enabled FROM sod_rules WHERE rule_code = 'self_payment'"
+            ))).scalar_one_or_none()
+    except Exception:
+        return True
+    return bool(enabled)
+
+
+async def _own_claim_ids(db: AsyncSession, user_id: uuid.UUID,
+                         claim_ids: set[uuid.UUID]) -> set[uuid.UUID]:
+    """Which of these OA claims this user is the claimant of (expense_claims
+    belongs to expense-api; same database, read in a savepoint)."""
+    if not claim_ids:
+        return set()
+    try:
+        async with db.begin_nested():
+            rows = (await db.execute(
+                text("SELECT id FROM expense_claims WHERE employee_id = :u "
+                     "AND id = ANY(:ids)"),
+                {"u": user_id, "ids": list(claim_ids)},
+            )).scalars().all()
+    except Exception:
+        return set()
+    return {uuid.UUID(str(r)) for r in rows}
+
+
+async def drop_tasks_user_cannot_act_on(
+    db: AsyncSession, user_id: uuid.UUID, tasks: list[Task],
+) -> list[Task]:
+    """Leave out open tasks on the user's OWN documents that the server would
+    refuse them (ISS-0451): the list must not offer work its button refuses.
+
+      * approve_* on an OA claim they are the claimant of — the claimant never
+        decides their own claim (OA.md §10.2; engine MSG_CLAIMANT_CANNOT_DECIDE,
+        expense-api 403);
+      * process_expense on their own claim, and process_pa on a PA they
+        created, while the self_payment rule is on — finance-api's executor
+        refuses those (PAY-003, FIN-AUD-003).
+    Same rules as the buttons, read from the same data."""
+    claim_ids = {t.document_id for t in tasks
+                 if _is_oa_claim(t.document_type)
+                 and ((t.type or "").startswith("approve") or t.type == "process_expense")}
+    pa_ids = {t.document_id for t in tasks if t.type == "process_pa"}
+    if not claim_ids and not pa_ids:
+        return tasks
+    own_claims = await _own_claim_ids(db, user_id, claim_ids)
+    own_pas: set[uuid.UUID] = set()
+    if pa_ids:
+        own_pas = set((await db.execute(
+            select(PaymentApplication.id).where(
+                PaymentApplication.id.in_(pa_ids),
+                PaymentApplication.created_by == user_id)
+        )).scalars().all())
+    if not own_claims and not own_pas:
+        return tasks
+    self_pay = await _self_payment_rule_on(db)
+
+    def refused(t: Task) -> bool:
+        if t.document_id in own_claims:
+            if (t.type or "").startswith("approve"):
+                return True
+            return t.type == "process_expense" and self_pay
+        return t.type == "process_pa" and t.document_id in own_pas and self_pay
+
+    return [t for t in tasks if not refused(t)]
+
+
 async def get_for_role(
     db: AsyncSession,
     role: str,
@@ -681,6 +804,7 @@ async def get_for_role(
     await _complete_stale_create_po_tasks(db)
     await _complete_stale_create_pa_tasks(db)
     await _complete_orphan_create_pa_tasks(db)
+    await _collapse_duplicate_create_pa_tasks(db)
     await _complete_stale_place_order_tasks(db)
     await _complete_stale_create_prepayment_pa_tasks(db)
     await _backfill_create_po_tasks(db)
@@ -697,8 +821,13 @@ async def get_for_role(
         from app.core.delegation import active_delegator_ids, delegated_broadcast_roles
         delegator_ids = await active_delegator_ids(db, user_id)
         deleg_roles = await delegated_broadcast_roles(db, delegator_ids)
+        # A primary-only Finance BP cannot approve as Finance BP (ISS-0391): no
+        # approval tasks of that pool. Its payment / settlement tasks stay.
+        from app.core.access_scope import approver_role_codes
+        approve_roles = await approver_role_codes(db, role, user_id, broadcast_roles)
         clauses = [
-            and_(Task.assigned_user_id.is_(None), Task.assigned_role.in_(broadcast_roles)),
+            and_(Task.assigned_user_id.is_(None), Task.assigned_role.in_(broadcast_roles),
+                 or_(Task.type.notlike("approve%"), Task.assigned_role.in_(approve_roles))),
             Task.assigned_user_id == user_id,
         ]
         if delegator_ids:
@@ -717,7 +846,10 @@ async def get_for_role(
     completed = is_completed if is_completed is not None else False
     q = q.where(Task.is_completed.is_(completed))
     result = await db.execute(q.order_by(Task.created_at.desc()))
-    return list(result.scalars().all())
+    items = list(result.scalars().all())
+    if not completed:
+        items = await drop_tasks_user_cannot_act_on(db, user_id, items)
+    return items
 
 
 async def get_by_id(db: AsyncSession, task_id: uuid.UUID) -> Task | None:

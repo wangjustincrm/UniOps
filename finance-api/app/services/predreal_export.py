@@ -29,6 +29,8 @@ import openpyxl
 from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 
+from app.services.xlsx_text import keep_text
+
 _MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
            "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 _MONEY_FMT = "#,##0.00"
@@ -177,6 +179,7 @@ def build_budget_actual_xlsx(*, accounts: list[dict[str, Any]],
     for c in range(money_start, total_cols + 1):
         ws.column_dimensions[get_column_letter(c)].width = 13
 
+    keep_text(wb)
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()

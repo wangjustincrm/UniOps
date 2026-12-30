@@ -30,7 +30,7 @@ const SEED_L1: BudgetL1[] = [
 const SEED_ACCOUNTS: BudgetAccount[] = [
   { code: 'CRM003-01', l1Code: 'CRM003', name: 'General CRM Expense', annualBudget: 200000, committed:  85000, actualSpent:  45000 },
   { code: 'CRM003-02', l1Code: 'CRM003', name: 'Implementation',       annualBudget: 200000, committed: 120000, actualSpent:  50000 },
-  { code: 'CRM003-03', l1Code: 'CRM003', name: 'Licences',             annualBudget: 100000, committed:  60000, actualSpent:  15000 },
+  { code: 'CRM003-03', l1Code: 'CRM003', name: 'Licenses',             annualBudget: 100000, committed:  60000, actualSpent:  15000 },
   { code: 'IT001-01',  l1Code: 'IT001',  name: 'General IT',           annualBudget: 300000, committed: 280000, actualSpent:  80000 },
   { code: 'IT001-02',  l1Code: 'IT001',  name: 'Software',             annualBudget: 300000, committed: 320000, actualSpent:  80000 },
   { code: 'IT001-03',  l1Code: 'IT001',  name: 'Hardware',             annualBudget: 200000, committed: 250000, actualSpent:  40000 },

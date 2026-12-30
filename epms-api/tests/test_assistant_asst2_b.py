@@ -27,7 +27,7 @@ from app.models.part import Part
 from app.models.po import PoLineItem, PurchaseOrder
 from app.models.pr import PurchaseRequest
 from app.models.vendor import Vendor
-from app.services import answer_facts, assistant_llm, workflow_view
+from app.services import answer_facts, assistant_llm, assistant_port, workflow_view
 from tests.test_assistant_iss_batch2 import _uid
 
 pytestmark = pytest.mark.asyncio
@@ -220,7 +220,7 @@ async def test_an_agreement_with_no_nte_has_no_ceiling(test_engine, admin_client
                  "where": [{"field": "number", "op": "eq", "value": f"AGR-T{tag}"}]}
         from app.services import controlled_query as cq
         result = await cq.execute(db, query, scope)
-        assert await answer_facts.supplement(db, scope, "这个协议还剩多少额度？", query, result) is None
+        assert await answer_facts.supplement(assistant_port.of(db, scope), "这个协议还剩多少额度？", query, result) is None
     zh = dict((k, z) for k, _e, z in result["said_with_this_list"])["agreement_ceiling"]
     assert f"AGR-T{tag} 没有设置 Not to Exceed 上限（No ceiling），所以剩余额度不受限制" in zh
     assert "CAD 1,845.98" in zh
@@ -275,7 +275,9 @@ async def test_the_narrator_is_given_every_key_its_rules_name(monkeypatch):
     monkeypatch.setattr(assistant_llm, "_client", _Client)
     result = {"rows": [], "comparison": [1], "previous_year": {}, "near_misses": {"n": ["x"]},
               "numbers_read_as": [1], "resolved_period": {}, "totals_shown": {},
-              "currency_split": "currency", "from_code": {"k": 1}}
+              "currency_split": "currency", "from_code": {"k": 1},
+              # Two periods compared (AST-055, 2026-12-01).
+              "period_comparison": [1], "compared_with": {"rows": []}}
     await assistant_llm.narrate("q", {}, result)
     payload = json.loads(sent[0]["messages"][0]["content"])
     for key in assistant_llm._NARRATED_KEYS:
@@ -325,9 +327,11 @@ async def _paid_pa(test_engine, client, remittance: bool = True) -> str:
     async with _factory(test_engine)() as db:
         v = await _vendor(db)
         number = f"PA-T{tag}"
+        # An EPMS Direct PA: a PA with no PO and no agreement is EPMS's only as one
+        # (ontology.epms_owned_pa; ISS-0290 leaves OA's out like the PA pages do).
         db.add(PaymentApplication(pa_number=number, title="t", vendor_id=v.id, vendor_name=v.name,
                                   subtotal=Decimal("6349.71"), payment_amount=Decimal("7175.17"),
-                                  created_by=uid, status="processed",
+                                  created_by=uid, status="processed", source="direct",
                                   paid_at=datetime(2026, 10, 19, tzinfo=timezone.utc)))
         await db.commit()
     bank, record = uuid.uuid4(), uuid.uuid4()
@@ -375,7 +379,7 @@ async def test_without_finance_access_the_account_is_said_to_need_it(test_engine
     async with sm.AsyncSessionLocal() as db:
         scope = await build_scope(db, {"sub": str(_uid(admin_client)), "role": "system_admin"})
         scope = {**scope, "perms": {**scope["perms"], "view_finance": False}}
-        facts = await answer_facts.payment_facts(db, scope, number)
+        facts = await answer_facts.payment_facts(assistant_port.of(db, scope), number)
     en, zh = answer_facts.payment_sentences(facts)
     assert "needs View Finance access" in en and "需要 View Finance 权限" in zh
     assert "Paid from" not in en
@@ -388,7 +392,7 @@ async def test_no_remittance_record_is_said_as_none_sent(test_engine, admin_clie
     number = await _paid_pa(test_engine, admin_client, remittance=False)
     async with sm.AsyncSessionLocal() as db:
         scope = await build_scope(db, {"sub": str(_uid(admin_client)), "role": "system_admin"})
-        facts = await answer_facts.payment_facts(db, scope, number)
+        facts = await answer_facts.payment_facts(assistant_port.of(db, scope), number)
     en, _ = answer_facts.payment_sentences(facts)
     assert "No remittance advice has been sent" in en
 
@@ -614,9 +618,11 @@ async def test_paid_pa_invoices_always_carry_the_partially_paid_rule(test_engine
                                "where": [{"field": "pa_payment_shown", "op": "eq",
                                           "value": False, "because": "mismatch"}]},
                  narration="没有标记为部分已付，可能数据不一致。")
-    answer = (await _ask(admin_client, "已付款 PA 对应的发票是否都显示 paid？"))["answer"]
-    assert "预付款 PA 的发票应为 Partially Paid（部分付款）" in answer
-    assert "张在普通 PA 上（应为 Paid）" in answer
+    # The question itself is answered whole by code now (ISS-0059, test_assistant_fix_b);
+    # one with a period of its own is still planned, and carries the rule.
+    answer = (await _ask(admin_client, "今年已付款 PA 对应的发票是否都显示 paid？"))["answer"]
+    assert "张在 Prepayment PA 上、应为 Partially Paid" in answer
+    assert "张应为 Paid" in answer
     assert "invoices_by_pa_kind" in seen[0]["result"]["from_code"]
 
 
@@ -662,9 +668,11 @@ async def test_a_cut_list_states_the_total_and_what_is_shown(test_engine, admin_
     monkeypatch.setattr(cq, "MAX_ROWS_DETAIL", 5)
     # A reply listing none of the rows, and naming a field: the rows are listed
     # by code, the field gets its name.
-    seen = _stub(monkeypatch, plan, narration="Here are the first 100 (by expected_delivery).")
+    # The count sentence goes whole (one code sentence only); the field in another one.
+    seen = _stub(monkeypatch, plan, narration="Here are the first 100. They are sorted by expected_delivery.")
     answer = (await _ask(admin_client, "List all issued purchase orders"))["answer"]
-    assert "expected_delivery" not in answer and "Expected delivery date" in answer
+    assert "expected_delivery" not in answer and "sorted by Expected Delivery" in answer
+    assert "first 100" not in answer
     assert f"1. PO-L{tag}-2610-" in answer and "Issued · 2026-NOV-01" in answer
     assert "There are 12 in total; 5 are listed here — click Export to Excel below" in answer
     assert any(n[0] == "list_cut" for n in seen[0]["result"]["said_with_this_list"])

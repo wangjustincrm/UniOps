@@ -71,6 +71,21 @@ class TestCreateRoom:
         r2 = await client.post("/api/v1/admin/rooms", json=payload)
         assert r2.status_code == 409, r2.text
 
+    async def test_blank_name_or_code_returns_422(self, admin, test_engine):
+        """ISS-0420 / BK-ROOM-02: name and code are required; spaces-only is blank."""
+        user, client = admin
+        for name, code in (("", "BLANK-1"), ("   ", "BLANK-2"), ("Room", ""), ("Room", "   ")):
+            resp = await client.post("/api/v1/admin/rooms", json={**ROOM_PAYLOAD, "name": name, "code": code})
+            assert resp.status_code == 422, (name, code, resp.text)
+
+    async def test_create_trims_name_and_code(self, admin, test_engine):
+        user, client = admin
+        resp = await client.post("/api/v1/admin/rooms",
+                                 json={**ROOM_PAYLOAD, "name": "  Spaced  ", "code": " TRIM-1 "})
+        assert resp.status_code == 201, resp.text
+        assert resp.json()["name"] == "Spaced"
+        assert resp.json()["code"] == "TRIM-1"
+
     async def test_capacity_zero_returns_422(self, admin, test_engine):
         user, client = admin
         payload = {**ROOM_PAYLOAD, "code": "CAP-ZERO", "capacity": 0}
@@ -131,6 +146,20 @@ class TestPatchRoom:
         assert resp.status_code == 200, resp.text
         assert resp.json()["name"] == "Updated Name"
         assert resp.json()["code"] == "PATCH-01"  # unchanged
+
+    async def test_patch_blank_or_null_name_code_returns_422(self, admin, test_engine):
+        """ISS-0420 / BK-ROOM-02: an edit cannot blank the name or code."""
+        user, client = admin
+        cr = await client.post("/api/v1/admin/rooms", json={**ROOM_PAYLOAD, "code": "PATCH-BLANK"})
+        assert cr.status_code == 201, cr.text
+        room_id = cr.json()["id"]
+        for body in ({"name": ""}, {"name": "   "}, {"name": None},
+                     {"code": ""}, {"code": "  "}, {"code": None}):
+            resp = await client.patch(f"/api/v1/admin/rooms/{room_id}", json=body)
+            assert resp.status_code == 422, (body, resp.text)
+        resp = await client.patch(f"/api/v1/admin/rooms/{room_id}", json={"name": "  Trimmed  "})
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["name"] == "Trimmed"
 
     async def test_patch_nonexistent_returns_404(self, admin):
         user, client = admin
@@ -323,6 +352,35 @@ class TestXlsxImport:
         data = resp.json()
         assert data["created"] == 0
         assert len(data["errors"]) == 1
+
+    async def test_xlsx_import_duplicate_keeps_earlier_good_rows(self, admin, test_engine):
+        """ISS-0420: a duplicate code undoes only its own row. The good rows
+        before it stay saved, and the count matches what was saved."""
+        user, client = admin
+        await client.post("/api/v1/admin/rooms", json={**ROOM_PAYLOAD, "code": "IMP-OLD"})
+        base = {"floor": "1", "area": "East", "capacity": 5, "equipment": "",
+                "room_type": "standard", "open_time_start": "", "open_time_end": ""}
+        rows = [
+            {**base, "name": "Good A", "code": "IMP-GA"},
+            {**base, "name": "Good B", "code": "IMP-GB"},
+            {**base, "name": "Dup Old", "code": "IMP-OLD"},
+            {**base, "name": "Dup In File", "code": "IMP-GA"},
+            {**base, "name": "Good C", "code": "IMP-GC"},
+        ]
+        resp = await client.post(
+            "/api/v1/admin/rooms/import",
+            content=_make_xlsx(rows),
+            headers={"Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},
+        )
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        assert data["created"] == 3
+        assert [e["row"] for e in data["errors"]] == [4, 5]
+
+        listed = await client.get("/api/v1/admin/rooms")
+        assert listed.status_code == 200, listed.text
+        codes = {r["code"] for r in listed.json()}
+        assert {"IMP-OLD", "IMP-GA", "IMP-GB", "IMP-GC"} <= codes
 
 
 class TestImageFileIds:

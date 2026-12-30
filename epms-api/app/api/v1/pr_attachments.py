@@ -7,6 +7,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import select
 
+from app.core.access_scope import build_scope, is_pr_visible
 from app.core.config import settings
 from app.core.deps import BearerToken, CurrentUserPayload, SessionDep
 from app.crud.pr import get_by_id as get_pr
@@ -45,8 +46,29 @@ def _meta(att: PrAttachment) -> AttachmentMeta:
     )
 
 
+async def _pr_in_scope(db, user: dict, pr_id: uuid.UUID, *, creator_too: bool = False):
+    """The PR, when the caller may open it — the row scope GET /pr/{id} applies
+    (is_pr_visible over build_scope). EPMS.md §1.3: outside it is 404, never
+    403, so existence cannot be inferred (ISS-0309). Nobody who can open the PR
+    loses anything.
+
+    ``creator_too`` (upload only) keeps the PR's own creator able to add files
+    to it as before: New PR saves the PR, then uploads the files picked on the
+    form, then submits. A creator whose roles do not show them their own PR
+    would otherwise lose the files and the submit, which work today."""
+    pr = await get_pr(db, pr_id)
+    if pr is None:
+        raise HTTPException(status_code=404, detail="PR not found")
+    if creator_too and pr.created_by == uuid.UUID(user["sub"]):
+        return pr
+    if not await is_pr_visible(db, pr_id, await build_scope(db, user)):
+        raise HTTPException(status_code=404, detail="PR not found")
+    return pr
+
+
 @router.get("", response_model=list[AttachmentMeta])
-async def list_attachments(pr_id: uuid.UUID, db: SessionDep, _: CurrentUserPayload):
+async def list_attachments(pr_id: uuid.UUID, db: SessionDep, user: CurrentUserPayload):
+    await _pr_in_scope(db, user, pr_id)
     result = await db.execute(
         select(PrAttachment).where(PrAttachment.pr_id == pr_id).order_by(PrAttachment.created_at)
     )
@@ -58,9 +80,7 @@ async def upload_attachment(
     pr_id: uuid.UUID, file: UploadFile,
     db: SessionDep, user: CurrentUserPayload, token: BearerToken,
 ):
-    pr = await get_pr(db, pr_id)
-    if pr is None:
-        raise HTTPException(status_code=404, detail="PR not found")
+    await _pr_in_scope(db, user, pr_id, creator_too=True)
     data = await file.read()
     if len(data) > MAX_FILE_SIZE:
         raise HTTPException(status_code=413, detail="File exceeds 25 MB limit")
@@ -95,9 +115,7 @@ async def regenerate_pdf(
     refresh it after a template/logo change. Replaces any existing
     ``<number>.pdf`` attachment so there is exactly one auto-PDF.
     """
-    pr = await get_pr(db, pr_id)
-    if pr is None:
-        raise HTTPException(status_code=404, detail="PR not found")
+    pr = await _pr_in_scope(db, user, pr_id)
     if pr.status not in _PDF_STATUSES:
         raise HTTPException(status_code=409, detail="PDF is only available once the PR is approved")
 
@@ -148,8 +166,9 @@ async def regenerate_pdf(
 @router.get("/{att_id}/download")
 async def download_attachment(
     pr_id: uuid.UUID, att_id: uuid.UUID,
-    db: SessionDep, _: CurrentUserPayload, token: BearerToken,
+    db: SessionDep, user: CurrentUserPayload, token: BearerToken,
 ):
+    await _pr_in_scope(db, user, pr_id)
     result = await db.execute(
         select(PrAttachment).where(PrAttachment.id == att_id, PrAttachment.pr_id == pr_id)
     )
@@ -169,8 +188,9 @@ async def download_attachment(
 @router.delete("/{att_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_attachment(
     pr_id: uuid.UUID, att_id: uuid.UUID,
-    db: SessionDep, _: CurrentUserPayload, token: BearerToken,
+    db: SessionDep, user: CurrentUserPayload, token: BearerToken,
 ):
+    await _pr_in_scope(db, user, pr_id)
     result = await db.execute(
         select(PrAttachment).where(PrAttachment.id == att_id, PrAttachment.pr_id == pr_id)
     )

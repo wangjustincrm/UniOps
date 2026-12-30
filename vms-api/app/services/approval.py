@@ -22,13 +22,18 @@ single VMS-wide roster; the engine still accepts that role name as an alias.)
 """
 from __future__ import annotations
 
+import logging
 import uuid
 
 import httpx
+from sqlalchemy import select
 
 from app.core.config import settings
+from app.models.approval_event_mirror import ApprovalEvent
 from app.models.visit import Visit, VisitStatus
 from app.services import area_rules
+
+_log = logging.getLogger(__name__)
 
 
 class ZoneNotRoutable(Exception):
@@ -81,6 +86,51 @@ def make_visit_title(*, first_name: str, last_name: str, company: str) -> str:
     return label
 
 
+def engine_refusal_status(exc: Exception) -> int | None:
+    """The engine's own 4xx status when it refused the action, else None.
+
+    A refusal ("already moved past the step you acted on", "not the assigned
+    approver") is the caller's answer, not a broken service: pass its status
+    on so the page re-reads the visit instead of reporting an outage
+    (ISS-0450, ISS-0452 C4).
+    """
+    if isinstance(exc, httpx.HTTPStatusError) and 400 <= exc.response.status_code < 500:
+        try:
+            detail = exc.response.json().get("detail")
+        except (ValueError, AttributeError):
+            detail = None
+        # Only a refusal the engine explains in words; a malformed 4xx stays
+        # "the approval service is not available" (502).
+        if isinstance(detail, str) and detail.strip():
+            return exc.response.status_code
+    return None
+
+
+TIMEOUT_TEXT = (
+    "The approval service did not answer in time, and the action has not been "
+    "recorded yet. It may still go through — refresh the page in a moment before "
+    "trying again."
+)
+
+
+def plain_error(exc: Exception) -> str:
+    """What a failed approval call may show to people (ISS-0356).
+
+    The engine's own refusals (4xx with a text, e.g. "no active Department
+    Manager is configured") are written for them. Anything else used to print
+    the internal address and the HTTP error; that goes to the log instead.
+    """
+    if isinstance(exc, httpx.HTTPStatusError) and 400 <= exc.response.status_code < 500:
+        try:
+            detail = exc.response.json().get("detail")
+        except (ValueError, AttributeError):
+            detail = None
+        if isinstance(detail, str) and detail.strip():
+            return detail.strip()
+    _log.error("approval engine call failed: %s: %s", type(exc).__name__, exc, exc_info=exc)
+    return "The approval service is not available right now or reported an error."
+
+
 async def submit_for_approval(visit_id: uuid.UUID, bearer_token: str) -> dict:
     """POST to approval-api's submit action.
 
@@ -96,6 +146,41 @@ async def submit_for_approval(visit_id: uuid.UUID, bearer_token: str) -> dict:
         )
         resp.raise_for_status()
         return resp.json()
+
+
+def no_active_manager_text(zone_name: str) -> str:
+    return (
+        f"No active manager is set for zone '{zone_name}'. Ask a VMS admin to "
+        f"update the zone's managers (VMS Admin → Zones), then submit again."
+    )
+
+
+async def why_not_submitted(db, row: Visit) -> str | None:
+    """For a visit still waiting to be submitted: the zone has managers but none
+    is active, so submitting cannot work yet (PRD 2.1.5, ISS-0406). Read from
+    the zone as it is now; any other failed hand-off is worth a retry → None."""
+    if row.status != VisitStatus.pending_approval or row.approval_status != "draft":
+        return None
+    rules = await area_rules.rules_for(db, row.access_area)
+    if rules is None or not rules.requires_approval or rules.active_manager_ids:
+        return None
+    return no_active_manager_text(rules.name)
+
+
+async def latest_decision(
+    db, visit_id: uuid.UUID, actions: tuple[str, ...],
+) -> ApprovalEvent | None:
+    """The newest approval event of these kinds on a visit (carries the comment)."""
+    return (await db.execute(
+        select(ApprovalEvent)
+        .where(
+            ApprovalEvent.document_type == "vms_visit",
+            ApprovalEvent.document_id == visit_id,
+            ApprovalEvent.action.in_(actions),
+        )
+        .order_by(ApprovalEvent.created_at.desc())
+        .limit(1)
+    )).scalar_one_or_none()
 
 
 async def prepare_and_submit(db, row: Visit, bearer_token: str) -> str | None:
@@ -133,11 +218,7 @@ async def prepare_and_submit(db, row: Visit, bearer_token: str) -> str | None:
         # step to. Stop here instead of letting the engine auto-skip the step.
         await db.commit()
         await db.refresh(row)
-        name = rules.name if rules else row.access_area
-        return (
-            f"No active manager is set for zone '{name}'. Ask a VMS admin to "
-            f"update the zone's managers (VMS Admin → Zones), then submit again."
-        )
+        return no_active_manager_text(rules.name if rules else row.access_area)
 
     # COMMIT before the HTTP call so approval-api's own session sees the row.
     await db.commit()
@@ -145,7 +226,7 @@ async def prepare_and_submit(db, row: Visit, bearer_token: str) -> str | None:
         await submit_for_approval(row.id, bearer_token)
     except Exception as e:  # noqa: BLE001 — any failure leaves the visit unsubmitted
         await db.refresh(row)
-        return str(e) or e.__class__.__name__
+        return plain_error(e)
     await db.refresh(row)
 
     # The engine does not close the creator's "Revise" task on resubmit.
@@ -156,17 +237,21 @@ async def prepare_and_submit(db, row: Visit, bearer_token: str) -> str | None:
 
 async def run_action(
     visit_id: uuid.UUID, *, action: str, bearer_token: str, comment: str | None = None,
+    expected_step: int | None = None,
 ) -> dict:
     """POST any approval-engine action (approve / reject / return) for a visit.
 
     Used by VMS's approval UI when the assigned approver clicks Approve /
     Reject / Return on VisitDetailPage. Engine validates that the actor is
     the assigned approver — vms-api just forwards the bearer token.
+
+    expected_step is the approval step shown on the approver's page; the engine
+    refuses the decision once the visit has moved past it (ISS-0450).
     """
     async with httpx.AsyncClient(timeout=10) as client:
         resp = await client.post(
             f"{settings.APPROVAL_ENGINE_URL}/approvals/vms_visit/{visit_id}/action",
-            json={"action": action, "comment": comment},
+            json={"action": action, "comment": comment, "expected_step": expected_step},
             headers={"Authorization": f"Bearer {bearer_token}"},
         )
         resp.raise_for_status()

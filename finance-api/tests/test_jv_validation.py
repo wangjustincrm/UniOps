@@ -342,7 +342,7 @@ async def test_draft_vouchers_are_not_validated(db_session, seeded):
 # ── API ──────────────────────────────────────────────────────────────────────
 
 def _h():
-    tok = jwt.encode({"sub": str(uuid.uuid4()), "role": "finance_manager",
+    tok = jwt.encode({"type": "access", "sub": str(uuid.uuid4()), "role": "finance_manager",
                       "exp": datetime.now(timezone.utc).timestamp() + 3600},
                      settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     return {"Authorization": f"Bearer {tok}"}

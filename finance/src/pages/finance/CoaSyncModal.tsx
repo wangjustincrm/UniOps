@@ -5,9 +5,10 @@
  */
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Loader2 } from 'lucide-react'
+import { AlertTriangle } from 'lucide-react'
 import { financeApi } from '@/lib/api'
 
+import { Button, ClampText, Modal, Stat, TBody, THead, Table, TableScroll, Td, Th, Tr } from '@uniops/shell'
 export interface CoaSyncStatus {
   can_sync: boolean
   configured: boolean
@@ -29,7 +30,6 @@ interface ApplyResult {
   aux_items_inserted: number; aux_items_deleted: number
 }
 
-const btn = 'rounded-lg px-3 py-2 text-sm font-medium disabled:opacity-50'
 
 export function CoaSyncModal({ onClose, onSynced }:
                              { onClose: () => void; onSynced: () => void }) {
@@ -59,39 +59,46 @@ export function CoaSyncModal({ onClose, onSynced }:
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="max-h-[85vh] w-full max-w-3xl overflow-y-auto rounded-xl bg-white p-5 shadow-xl">
-        <h2 className="mb-1 text-lg font-semibold text-neutral-900">Sync Chart of Accounts from NC</h2>
-        <p className="mb-4 text-sm text-neutral-500">
-          NC is the source of truth. Accounts NC no longer returns are deactivated, never deleted.
-        </p>
+    // No backdrop close (as before). The close button and Escape do what the
+    // dialog's own buttons do: Close (refresh) after a sync, Cancel before it.
+    <Modal open onClose={result ? onSynced : onClose} busy={busy !== null}
+      title="Sync Chart of Accounts from NC"
+      description="NC is the source of truth. Accounts NC no longer returns are deactivated, never deleted."
+      size="full" className="max-w-3xl"
+      footer={result ? (
+        <Button type="button" size="md" onClick={onSynced}>Close</Button>
+      ) : preview ? (<>
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
+        <Button type="button" size="md" disabled={busy === 'apply'}
+                onClick={runApply} loading={busy === 'apply'}>
+          Apply
+        </Button>
+      </>) : (
+        <Button type="button" size="md" disabled={busy === 'preview'}
+                onClick={runPreview} loading={busy === 'preview'}>
+          Preview changes
+        </Button>
+      )}>
 
         {err && (
-          <div className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{err}</div>
-        )}
-
-        {!preview && !result && (
-          <button className={`${btn} bg-[#085E5E] text-white`} disabled={busy === 'preview'}
-                  onClick={runPreview}>
-            {busy === 'preview' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Preview changes'}
-          </button>
+          <div className="mb-3 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-fg">{err}</div>
         )}
 
         {preview && !result && (
           <>
             <div className="mb-3 grid grid-cols-4 gap-2 text-sm">
-              <Stat label="New" value={preview.accounts.to_insert} />
-              <Stat label="Updated" value={preview.accounts.to_update} />
-              <Stat label="Deactivated" value={preview.accounts.to_deactivate} />
-              <Stat label="Unchanged" value={preview.accounts.unchanged} />
+              <Stat size="sm" label="New" value={preview.accounts.to_insert} />
+              <Stat size="sm" label="Updated" value={preview.accounts.to_update} />
+              <Stat size="sm" label="Deactivated" value={preview.accounts.to_deactivate} />
+              <Stat size="sm" label="Unchanged" value={preview.accounts.unchanged} />
             </div>
-            <p className="mb-3 text-sm text-neutral-600">
+            <p className="mb-3 text-sm text-fg-secondary">
               Aux dimensions: +{preview.aux_items.to_insert} / −{preview.aux_items.to_delete}
               {' '}(unchanged {preview.aux_items.unchanged})
             </p>
 
             {preview.referenced_by_mappings.length > 0 && (
-              <div className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              <div className="mb-3 rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning-fg">
                 <AlertTriangle className="mr-1 inline h-4 w-4" />
                 {preview.referenced_by_mappings.length} account(s) about to be deactivated are
                 still referenced by posting mappings:{' '}
@@ -101,82 +108,61 @@ export function CoaSyncModal({ onClose, onSynced }:
             )}
 
             {preview.accounts.updates.length > 0 && (
-              <div className="mb-3 max-h-64 overflow-y-auto rounded-lg border border-neutral-200">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-neutral-50 text-neutral-600">
-                    <tr><th className="p-2">Account</th><th className="p-2">Field</th>
-                        <th className="p-2">Before</th><th className="p-2">After</th></tr>
-                  </thead>
-                  <tbody>
+              <TableScroll bare maxHeight="max-h-64" className="mb-3 rounded-lg border border-line">
+                <Table density="compact" fit className="text-left">
+                  <THead>
+                    <Tr><Th>Account</Th><Th>Field</Th>
+                        <Th>Before</Th><Th>After</Th></Tr>
+                  </THead>
+                  <TBody>
                     {preview.accounts.updates.flatMap((u) =>
                       Object.entries(u.changes).map(([f, [before, after]]) => (
-                        <tr key={`${u.code}-${f}`} className="border-t border-neutral-100">
-                          <td className="p-2 font-mono">{u.code}{u.reactivated ? ' (reactivated)' : ''}</td>
-                          <td className="p-2">{f}</td>
-                          <td className="p-2 text-neutral-500">{String(before)}</td>
-                          <td className="p-2 font-medium">{String(after)}</td>
-                        </tr>
+                        <Tr key={`${u.code}-${f}`}>
+                          <Td className="whitespace-nowrap font-mono">{u.code}{u.reactivated ? ' (reactivated)' : ''}</Td>
+                          <Td className="whitespace-nowrap">{f}</Td>
+                          <Td className="text-fg-muted"><ClampText>{String(before)}</ClampText></Td>
+                          <Td className="font-medium"><ClampText>{String(after)}</ClampText></Td>
+                        </Tr>
                       )))}
-                  </tbody>
-                </table>
-              </div>
+                  </TBody>
+                </Table>
+              </TableScroll>
             )}
 
             {preview.accounts.deactivations.length > 0 && (
               <div className="mb-3">
-                <p className="mb-1 text-xs font-medium text-neutral-600">
+                <p className="mb-1 text-xs font-medium text-fg-secondary">
                   Accounts to be deactivated (not deleted — historical postings keep resolving):
                 </p>
-                <div className="max-h-64 overflow-y-auto rounded-lg border border-neutral-200">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-neutral-50 text-neutral-600">
-                      <tr><th className="p-2">Code</th><th className="p-2">Name</th></tr>
-                    </thead>
-                    <tbody>
+                <TableScroll bare maxHeight="max-h-64" className="rounded-lg border border-line">
+                  <Table density="compact" fit className="text-left">
+                    <THead>
+                      <Tr><Th>Code</Th><Th>Name</Th></Tr>
+                    </THead>
+                    <TBody>
                       {preview.accounts.deactivations.map((d) => (
-                        <tr key={d.code} className="border-t border-neutral-100">
-                          <td className="p-2 font-mono">{d.code}</td>
-                          <td className="p-2">{d.name}</td>
-                        </tr>
+                        <Tr key={d.code}>
+                          <Td className="whitespace-nowrap font-mono">{d.code}</Td>
+                          <Td><ClampText>{d.name}</ClampText></Td>
+                        </Tr>
                       ))}
-                    </tbody>
-                  </table>
-                </div>
+                    </TBody>
+                  </Table>
+                </TableScroll>
               </div>
             )}
-
-            <div className="flex justify-end gap-2">
-              <button className={`${btn} border border-neutral-300`} onClick={onClose}>Cancel</button>
-              <button className={`${btn} bg-[#085E5E] text-white`} disabled={busy === 'apply'}
-                      onClick={runApply}>
-                {busy === 'apply' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Apply'}
-              </button>
-            </div>
           </>
         )}
 
         {result && (
-          <>
-            <div className="mb-4 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">
-              Synced. Accounts: +{result.accounts_inserted} / ~{result.accounts_updated} /
-              −{result.accounts_deactivated}. Aux: +{result.aux_items_inserted} /
-              −{result.aux_items_deleted}.
-            </div>
-            <div className="flex justify-end">
-              <button className={`${btn} bg-[#085E5E] text-white`} onClick={onSynced}>Close</button>
-            </div>
-          </>
+          <div className="rounded-lg bg-success-soft px-3 py-2 text-sm text-success-fg">
+            Synced. Accounts: +{result.accounts_inserted} / ~{result.accounts_updated} /
+            −{result.accounts_deactivated}. Aux: +{result.aux_items_inserted} /
+            −{result.aux_items_deleted}.
+          </div>
         )}
-      </div>
-    </div>
+    </Modal>
   )
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="rounded-lg border border-neutral-200 p-2 text-center">
-      <div className="text-lg font-semibold text-neutral-900">{value}</div>
-      <div className="text-xs text-neutral-500">{label}</div>
-    </div>
-  )
-}
+

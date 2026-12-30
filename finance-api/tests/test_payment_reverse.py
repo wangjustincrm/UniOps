@@ -30,7 +30,7 @@ URL = "/finance/v1/payments"
 
 
 def _h(role="payment_officer"):
-    token = jwt.encode({"sub": str(uuid.uuid4()), "role": role,
+    token = jwt.encode({"type": "access", "sub": str(uuid.uuid4()), "role": role,
                         "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                        settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
     return {"Authorization": f"Bearer {token}"}
@@ -283,3 +283,30 @@ async def test_dm_still_deletes_a_draft_batch(client, db_session):
     r = await client.post(f"{URL}/batches", headers=_h(), json={"docs": [_doc(pa)]})
     r = await client.delete(f"{ADMIN}/{r.json()['id']}", headers=_h("system_admin"))
     assert r.status_code == 200, r.text
+
+
+async def test_a_partly_paid_batch_reverses_its_paid_lines_and_a_failed_one_refuses(client, db_session):
+    """ISS-0415: a batch with some failed lines is partly_paid, not executed;
+    Reverse Batch still undoes the lines it paid. An all-failed batch paid
+    nothing, so there is nothing to reverse."""
+    paid_first, (_inv1,) = await _pa(db_session, totals=("100.00",))
+    other, (inv2,) = await _pa(db_session, totals=("50.00",))
+    drafts = []
+    for docs in ([_doc(paid_first)], [_doc(paid_first), _doc(other)], [_doc(paid_first)]):
+        r = await client.post(f"{URL}/batches", headers=_h(), json={"docs": docs})
+        assert r.status_code == 201, r.text
+        drafts.append(r.json()["id"])
+    first, partly, failed = drafts
+    for bid, status in ((first, "executed"), (partly, "partly_paid"), (failed, "failed")):
+        r = await client.post(f"{URL}/batches/{bid}/execute", headers=_h())
+        assert r.status_code == 200 and r.json()["batch"]["status"] == status, r.text
+
+    r = await _reverse(client, failed)
+    assert r.status_code == 409 and "Only an executed batch" in r.text
+
+    r = await _reverse(client, partly)
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "reversed"
+    await db_session.refresh(other); await db_session.refresh(inv2); await db_session.refresh(paid_first)
+    assert other.status == "approved" and inv2.status == "matched"
+    assert paid_first.status == "processed"      # its payment belongs to the first batch

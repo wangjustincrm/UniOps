@@ -1,9 +1,12 @@
 import { useEffect } from 'react'
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom'
+import { NoRouteMatched } from '@uniops/shell'
+import { PortalPageLayout } from '@/components/layout/PortalPageLayout'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useAuthStore } from '@/store/auth'
 import { AssistantMount } from '@/components/AssistantMount'
 import { encodeSession, safeReturnUrl, goToReturnUrl } from '@/lib/api'
+import { loginPathFor, requestedReturnPath } from '@/lib/returnPath'
 import PortalHome from '@/pages/PortalHome'
 import LoginPage from '@/pages/LoginPage'
 import AdminPanel from '@/pages/admin/AdminPanel'
@@ -28,11 +31,17 @@ const queryClient = new QueryClient({
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, user } = useAuthStore()
-  const { search } = useLocation()
+  const { pathname, search } = useLocation()
   // Carry the query string across (a sub-app's ?returnUrl=… arrives on "/"):
   // a bare Navigate would drop it and the user would lose the page they asked
-  // for after signing in.
-  if (!isAuthenticated) return <Navigate to={{ pathname: '/login', search }} replace />
+  // for after signing in. Any other Portal page (e.g. /admin?section=security
+  // from an EPMS Admin card) goes along as ?next=, so the sign-in returns to
+  // it instead of Home (ISS-0306, 30/11).
+  if (!isAuthenticated) {
+    return pathname === '/'
+      ? <Navigate to={{ pathname: '/login', search }} replace />
+      : <Navigate to={loginPathFor(pathname + search)} replace />
+  }
   // Password rotation gate — swallows every authenticated route (including the
   // module launcher, so no SSO handoff is minted either) until the account
   // clears must_change_password. /logout stays reachable: it is unguarded.
@@ -43,7 +52,12 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 function PublicRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuthStore()
   const { search } = useLocation()
-  if (isAuthenticated) return <Navigate to={{ pathname: '/', search }} replace />
+  if (isAuthenticated) {
+    // Signed in with a requested Portal page (?next=, see lib/returnPath.ts):
+    // go there; otherwise Home, keeping any returnUrl (PORTAL.md LP-004).
+    const next = requestedReturnPath(search)
+    return <Navigate to={next ?? { pathname: '/', search }} replace />
+  }
   return <>{children}</>
 }
 
@@ -70,7 +84,7 @@ function ReturnUrlGate({ children }: { children: React.ReactNode }) {
 
   if (leaving) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-sm text-neutral-500">
+      <div className="flex min-h-screen items-center justify-center text-sm text-fg-muted">
         Signing you in…
       </div>
     )
@@ -114,7 +128,17 @@ export default function App() {
           <Route path="/mdm/staff/nc-todo" element={<ProtectedRoute><StaffNcTodo /></ProtectedRoute>} />
           <Route path="/mdm/staff/:id" element={<ProtectedRoute><StaffDetail /></ProtectedRoute>} />
           <Route path="/logout" element={<LogoutPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          {/* An unknown URL says so instead of jumping to the home page
+              (PORTAL UI-TAB-004, ISS-0420 A23). */}
+          <Route path="*" element={(
+            <ProtectedRoute>
+              <PortalPageLayout activeKey="">
+                <NoRouteMatched>
+                  <p className="mt-2"><Link to="/" className="text-primary-600 hover:underline">Go to the Portal home page</Link></p>
+                </NoRouteMatched>
+              </PortalPageLayout>
+            </ProtectedRoute>
+          )} />
         </Routes>
         {/* Inside the Router: it reads the location. Outside Routes so it
             survives navigation rather than remounting per page. */}

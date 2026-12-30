@@ -48,8 +48,11 @@ def _user_id(client) -> uuid.UUID:
     ("用英文回答", "English"),                  # Chinese sentence asking for English
     ("Answer in English please", "English"),
     ("responde en español", "Spanish"),
-    ("How does PA approval work?", None),       # Latin script: left to the model
-    ("¿Cuál es el proceso de aprobación?", None),
+    # Latin script: told by its small words since ISS-0264 (an English question
+    # was answered in German once when it was left to the model).
+    ("How does PA approval work?", "English"),
+    ("¿Cuál es el proceso de aprobación?", "Spanish"),
+    ("PO-576-2610-01", None),                   # nothing to tell it by
 ])
 async def test_detect(message, expected):
     assert reply_language.detect(message) == expected

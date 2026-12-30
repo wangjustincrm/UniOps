@@ -1,4 +1,4 @@
-import type { RouteDef } from '@uniops/shell'
+import { loadingTitle, type RouteDef } from '@uniops/shell'
 import type { ReactNode } from 'react'
 import { useOaAuth } from '@/store/auth'
 import TaskListPage from '@/pages/tasks/TaskListPage'
@@ -14,8 +14,8 @@ import CfmAdminPage from '@/pages/admin/CfmAdminPage'
 import TravelApplicationsListPage from '@/pages/travel/TravelApplicationsListPage'
 import TraCreatePage from '@/pages/travel/TraCreatePage'
 
-// Short, distinguishable title for an id-keyed detail tab (UUIDs are too long).
-const short = (id: string) => (id.length > 8 ? id.slice(0, 8) : id)
+// An id-keyed tab shows the document kind until the page knows its number
+// (docTabTitle); a route title never contains the id (ISS-0452).
 
 // Roles allowed into the two OA admin pages. Kept in step with the backend
 // gates: PATCH /policy and the /expenses/custom-forms writes both accept
@@ -34,7 +34,7 @@ const ADMIN_PAGE_ROLES = ['system_admin', 'finance_manager']
 function RequireAdmin({ children }: { children: ReactNode }) {
   const role = useOaAuth((s) => s.user?.role)
   if (!role || !ADMIN_PAGE_ROLES.includes(role)) {
-    return <div className="p-8 text-sm text-neutral-500">You don't have access to this page.</div>
+    return <div className="p-8 text-sm text-fg-muted">You don't have access to this page.</div>
   }
   return <>{children}</>
 }
@@ -50,14 +50,14 @@ export const oaRoutes: RouteDef[] = [
   // they are simply not reachable.
 
   { path: '/expenses', element: <ExpenseListPage />, tab: { title: 'Expense Claims', icon: 'Receipt', keyStrategy: 'static' } },
-  { path: '/expenses/new/exp', element: <ExpenseCreatePage />, tab: { title: 'New Expense', icon: 'Plus', keyStrategy: 'static' } },
-  { path: '/expenses/new/mil', element: <MilCreatePage />, tab: { title: 'New Mileage', icon: 'Plus', keyStrategy: 'static' } },
-  { path: '/expenses/new/trv', element: <TrvCreatePage />, tab: { title: 'New Travel', icon: 'Plus', keyStrategy: 'static' } },
-  { path: '/expenses/new/cfm/:formCode', element: <CfmCreatePage />, tab: { title: (p) => `New ${p.formCode}`, icon: 'Plus', keyStrategy: 'param', paramName: 'formCode' } },
+  { path: '/expenses/new/exp', element: <ExpenseCreatePage />, tab: { title: 'New Expense', icon: 'Plus', keyStrategy: 'static', guardUnsaved: true } },
+  { path: '/expenses/new/mil', element: <MilCreatePage />, tab: { title: 'New Mileage', icon: 'Plus', keyStrategy: 'static', guardUnsaved: true } },
+  { path: '/expenses/new/trv', element: <TrvCreatePage />, tab: { title: 'New Travel', icon: 'Plus', keyStrategy: 'static', guardUnsaved: true } },
+  { path: '/expenses/new/cfm/:formCode', element: <CfmCreatePage />, tab: { title: loadingTitle('New Custom Form'), icon: 'Plus', keyStrategy: 'param', paramName: 'formCode', guardUnsaved: true } },
   // MUST stay above /expenses/:id — react-router picks the more specific of
   // the two, but keeping them adjacent and ordered makes that obvious.
-  { path: '/expenses/:id/edit', element: <ExpenseEditPage />, tab: { title: (p) => `Edit ${short(p.id)}`, icon: 'Pencil', keyStrategy: 'param', paramName: 'id' } },
-  { path: '/expenses/:id', element: <ExpenseDetailPage />, tab: { title: (p) => `Expense ${short(p.id)}`, icon: 'Receipt', keyStrategy: 'param', paramName: 'id' } },
+  { path: '/expenses/:id/edit', element: <ExpenseEditPage />, tab: { title: loadingTitle('Edit'), icon: 'Pencil', keyStrategy: 'param', paramName: 'id', guardUnsaved: true } },
+  { path: '/expenses/:id', element: <ExpenseDetailPage />, tab: { title: loadingTitle('Expense'), icon: 'Receipt', keyStrategy: 'param', paramName: 'id' } },
 
   // The Invoices pages went with the Direct PA (see _retired/README.md). OA's
   // invoice list and detail existed to feed that flow — upload a vendor
@@ -70,6 +70,6 @@ export const oaRoutes: RouteDef[] = [
   { path: '/admin/custom-forms', element: <RequireAdmin><CfmAdminPage /></RequireAdmin>, tab: { title: 'Custom Forms', icon: 'FileText', keyStrategy: 'static' } },
 
   { path: '/travel', element: <TravelApplicationsListPage />, tab: { title: 'Travel Applications', icon: 'Plane', keyStrategy: 'static' } },
-  { path: '/travel/new', element: <TraCreatePage />, tab: { title: 'New Travel Application', icon: 'Plus', keyStrategy: 'static' } },
-  { path: '/travel/:id', element: <ExpenseDetailPage />, tab: { title: (p) => `Travel ${short(p.id)}`, icon: 'Plane', keyStrategy: 'param', paramName: 'id' } },
+  { path: '/travel/new', element: <TraCreatePage />, tab: { title: 'New Travel Application', icon: 'Plus', keyStrategy: 'static', guardUnsaved: true } },
+  { path: '/travel/:id', element: <ExpenseDetailPage />, tab: { title: loadingTitle('Travel'), icon: 'Plane', keyStrategy: 'param', paramName: 'id' } },
 ]

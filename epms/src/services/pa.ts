@@ -1,4 +1,6 @@
+import type { DocActionBody } from '@uniops/shell'
 import { api, fetchAllPages } from '@/lib/api'
+import { useAuthStore } from '@/stores/auth.store'
 import type { ApiEvent } from './pr'
 import type { ApiInvoice } from './invoices'
 import type { WorkflowNodeDef, CurrentStep } from '@/types'
@@ -65,6 +67,13 @@ export interface ApiPaCostAllocation {
   tax_amount: number | string
 }
 
+export interface DepositRefundBody {
+  refund_amount: string
+  retained_reason?: string
+  notes?: string
+  files: File[]
+}
+
 export interface ApiPa {
   id: string
   pa_number: string
@@ -122,6 +131,8 @@ export interface ApiPa {
   // Freight PA only, on the detail endpoint (null/absent otherwise).
   cost_allocations?: ApiPaCostAllocation[] | null
   invoice_ids: string[]
+  // Goods receipts linked to the PA ([] on the agreement route).
+  gr_ids?: string[]
   prepayment_pct?: number
   expected_settlement_date?: string
   settlement_status?: SettlementStatus
@@ -130,6 +141,11 @@ export interface ApiPa {
   settled_by_name?: string
   settlement_note?: string
   settlement_variance?: number
+  /** ag10 — set only on the refund (settlement) of a OneTime (Deposit)
+   *  agreement's deposit: what the vendor actually returned (0 .. deposit). */
+  deposit_refund_amount?: string | number | null
+  /** Why part of the deposit was retained (required when refund < deposit). */
+  deposit_retained_reason?: string | null
   line_items: ApiPaLineItem[]
   notes?: string
   approval_step_idx: number
@@ -138,6 +154,8 @@ export interface ApiPa {
   created_at: string
   updated_at: string
   current_step?: CurrentStep | null
+  /** Who a submitted settlement / deposit refund waits on at Finance BP Confirmation (ISS-0273). */
+  settlement_waiting_on?: string | null
   /** The payment date Finance entered (YYYY-MM-DD, a plain date); null until
    *  paid. Not updated_at, which any later write moves. */
   paid_on?: string | null
@@ -207,6 +225,8 @@ export interface UpdatePaBody {
   tax_rate?: number | null
   shipping_amount?: number
   other_charges?: number
+  // null clears the text; leaving the field out keeps it (PA-EDIT-004).
+  other_charges_note?: string | null
   payment_amount?: number
   vendor_id?: string
   vendor_name?: string
@@ -221,12 +241,10 @@ export interface UpdatePaBody {
   expected_settlement_date?: string
   // Posted lines omit line_total — the backend recomputes it as qty × unit_price.
   line_items?: Omit<ApiPaLineItem, 'id' | 'line_total'>[]
-  notes?: string
+  notes?: string | null
 }
 
-export interface PaActionBody {
-  action: PaAction
-  comment?: string
+interface PaActionExtra {
   bank_account_id?: string   // funding bank/card for action='process'
   /**
    * Vendor credits to net off this payment (action='process' only).
@@ -242,6 +260,8 @@ export interface PaActionBody {
    */
   credit_ids?: string[]
 }
+// approve / return / reject carry expected_step, the step on screen (ISS-0450).
+export type PaActionBody = DocActionBody<PaAction, PaActionExtra>
 
 export interface PaFilters {
   // Server-side column sort (GET … ?sort=<key>&dir=asc|desc); omitted = API default order.
@@ -297,6 +317,37 @@ export const paService = {
   // reconciles the prepayment + closes the invoice, no payment made.
   confirmSettlement: (id: string) =>
     api.post<ApiPa>(`/pa/${id}/confirm-settlement`, {}),
+
+  // OneTime (Deposit) agreement — record the refund of a paid deposit PA
+  // (multipart: amount, reason when less came back, evidence files). Creates
+  // the zero-cash settlement PA that Finance then confirms or returns.
+  recordDepositRefund: async (depositPaId: string, body: DepositRefundBody): Promise<ApiPa> => {
+    const form = new FormData()
+    form.append('refund_amount', body.refund_amount)
+    if (body.retained_reason) form.append('retained_reason', body.retained_reason)
+    if (body.notes) form.append('notes', body.notes)
+    body.files.forEach((f) => form.append('files', f))
+    const base = (import.meta.env.VITE_API_URL as string | undefined) || '/api/v1'
+    const token = useAuthStore.getState().token
+    const res = await fetch(`${base}/pa/${depositPaId}/deposit-refund`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    })
+    if (!res.ok) {
+      let detail = `Recording the refund failed (${res.status})`
+      try {
+        const j = await res.json()
+        if (typeof j?.detail === 'string') detail = j.detail
+      } catch { /* keep the generic message */ }
+      throw new Error(detail)
+    }
+    return res.json()
+  },
+
+  // Finance sends a recorded deposit refund back (not received / wrong).
+  returnDepositRefund: (id: string, comment: string) =>
+    api.post<ApiPa>(`/pa/${id}/return-deposit-refund`, { comment }),
 
   events: (id: string) =>
     api.get<ApiEvent[]>(`/pa/${id}/events`),

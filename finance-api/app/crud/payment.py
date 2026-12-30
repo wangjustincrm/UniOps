@@ -167,13 +167,29 @@ async def get_all(db: AsyncSession, *, page: int = 1, page_size: int = 50,
 
 
 async def summary(db: AsyncSession, **filters) -> list[dict]:
-    """Per-currency count and total across the WHOLE filter, not the page."""
-    base = _filtered(**filters).subquery()
+    """Per-currency count and total across the WHOLE filter, not the page.
+
+    A reversed payment (status 'cancelled') is no longer money paid, so it is
+    left out of "Total Paid" (FIN-PAY-07, ISS-0388) — unless the status filter
+    itself asks for cancelled payments."""
+    stmt = _filtered(**filters)
+    if not filters.get("status"):
+        stmt = stmt.where(PaymentRecord.status != "cancelled")
+    base = stmt.subquery()
     rows = (await db.execute(
         select(base.c.currency, func.count(), func.coalesce(func.sum(base.c.amount), 0))
         .group_by(base.c.currency).order_by(base.c.currency)
     )).all()
     return [{"currency": c, "count": n, "total": t} for c, n, t in rows]
+
+
+async def payment_methods(db: AsyncSession) -> list[str]:
+    """The methods payments are actually stored with, for the hub's Method
+    filter (ISS-0388: it offered EFT / Cheque / Wire / Other while every
+    payment made in the system says bank_transfer)."""
+    return list((await db.execute(
+        select(PaymentRecord.payment_method).distinct().order_by(PaymentRecord.payment_method)
+    )).scalars().all())
 
 
 async def export_rows(db: AsyncSession, **filters) -> list[PaymentRecord]:

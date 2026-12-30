@@ -9,7 +9,7 @@ rules:
       - 三单匹配会比较收货数量吗
       - can an invoice be matched before the goods are received
     answer: >
-      No. Matching compares AMOUNTS, not received quantities. For each PO line
+      Matching compares AMOUNTS, not received quantities. For each PO line
       the system adds up what every matched invoice has billed for it (before
       tax) and compares that with the line's value. Billing less is allowed —
       a line can be invoiced in several parts. Only billing MORE than the line's
@@ -169,7 +169,9 @@ rules:
       match tolerance (5% unless changed). It cannot be changed in any
       screen. Billing less than the PO line always passes (partial
       invoicing); over-billing beyond the tolerance puts the invoice in
-      Exception.
+      Exception. Every invoice on the PO line counts, not just this one; an
+      invoice matched to the PO as a whole (not to a line) is compared with
+      everything billed on the PO against its pre-tax subtotal.
     provenance: derived
     derive: invoice_match_tolerance
     enforced_in: "epms-api app/crud/invoice.py _match_tolerance_pct / within_tolerance / match(); app/models/config.py invoice_match_tolerance_pct server_default 5; app/schemas/config.py ConfigUpdate has no such field"
@@ -183,7 +185,7 @@ rules:
       - why can't I upload this invoice, it says duplicate
       - the vendor uses the same invoice number every month
     answer: >
-      No. An invoice from the same vendor with the same vendor invoice number
+      An invoice from the same vendor with the same vendor invoice number
       is refused when one is already in EPMS — whatever its status, and even
       if you cannot open it; the message names it (reference and status). The
       server refuses it, not just the form. Numbers are compared by letters and
@@ -304,13 +306,16 @@ rules:
         The rule: Unmatch is refused once the invoice has entered payment
         (status Approved or Paid), and while any payment application that is
         not cancelled still includes it — the message names that PA, which has
-        to be cancelled first. An invoice matched to an agreement cannot be
-        unmatched from a PO. A reason is required, and it is kept in the
-        invoice's History.
+        to be cancelled first. An invoice matched to an agreement is unmatched
+        with Unmatch Agreement (not Unmatch PO): it goes back to Unmatched and
+        the billing period, milestone stage or receipts it claimed go back to
+        the agreement. A reason is required, and it is kept in the invoice's
+        History.
       zh: >
         规则：发票一旦进入付款（状态 Approved 或 Paid）就不能取消匹配；只要还有未取消的付款申请包含
-        这张发票，也不能取消匹配——提示里会写出是哪张付款申请，需要先取消它。匹配到协议的发票不能从 PO
-        上取消匹配。取消匹配必须填写原因，原因记入发票的 History。
+        这张发票，也不能取消匹配——提示里会写出是哪张付款申请，需要先取消它。匹配到协议的发票用
+        Unmatch Agreement（不是 Unmatch PO）取消：发票回到 Unmatched，它占用的账期、里程碑或收货凭证
+        退回协议。取消匹配必须填写原因，原因记入发票的 History。
     asked_as:
       - 这张发票能取消匹配吗？
       - can this invoice be unmatched
@@ -318,16 +323,20 @@ rules:
       Unmatch is refused once the invoice has entered payment (status
       approved or paid), and while any payment application that is not
       cancelled still includes it — the message names that PA, which has to
-      be cancelled first. An invoice matched to an agreement cannot be
-      unmatched from a PO. A reason is required, and it is kept in the
-      invoice's History.
-    enforced_in: "epms-api app/crud/invoice.py gr_unlink_blocker / _invoice_referenced_by_active_pa; app/api/v1/invoices.py _guard_unmatch"
+      be cancelled first. An invoice matched to an agreement is unmatched
+      with Unmatch Agreement (not Unmatch PO): it goes back to Unmatched and
+      the billing period, milestone stage or receipts it claimed go back to
+      the agreement. A reason is required, and it is kept in the invoice's
+      History.
+    enforced_in: "epms-api app/crud/invoice.py gr_unlink_blocker / payment_blocker / unmatch_agreement; app/api/v1/invoices.py _guard_unmatch, unmatch_invoice_agreement"
     provenance: pinned
     test:
       - "tests/test_invoice_unmatch.py::test_unmatch_is_refused_while_an_active_pa_references_the_invoice"
       - "tests/test_invoice_unmatch.py::test_unmatch_refused_once_the_invoice_has_entered_payment"
       - "tests/test_invoice_unmatch.py::test_unmatch_po_refused_on_the_agreement_route"
       - "tests/test_invoice_unmatch.py::test_unmatch_requires_a_reason"
+      - "tests/test_invoice_unmatch_agreement.py::test_unmatch_agreement_returns_invoice_and_releases_the_period"
+      - "tests/test_invoice_unmatch_agreement.py::test_unmatch_agreement_refused_while_a_live_pa_lists_the_invoice"
   - id: invoice_history_keeps_every_step
     asked_as:
       - 发票的 History 记录哪些操作？
@@ -339,8 +348,8 @@ rules:
       their note), each match and what it was matched to, AP confirming or
       rejecting a match sent for review (with the note), an exception being
       accepted or a credit note requested (with the note), an edit that
-      changed the match result, and each Unmatch PO / Unmatch GR / removal from
-      the Direct PA route (with the reason). A later unmatch or re-match does
+      changed the match result, and each Unmatch PO / Unmatch GR / Unmatch
+      Agreement / removal from the Direct PA route (with the reason). A later unmatch or re-match does
       not remove earlier entries. Invoices matched before these steps were
       recorded show only their upload and their current match.
     enforced_in: "epms-api app/api/v1/invoices.py _audit_invoice / _audit_unmatch writers, GET /invoices/{id}/history; epms/src/pages/invoices/InvoiceDetailPage.tsx History tab"
@@ -356,9 +365,10 @@ rules:
     answer: >
       Upload Invoice accepts PDF, JPG, JPEG and PNG files of at most 25 MB.
       Any other file is refused before an invoice is created, with the reason
-      shown. Supporting documents on purchase requests, orders, goods receipts
-      and payment applications take PDF, images, Excel, Word, CSV, text and
-      saved emails (.msg / .eml), at most 25 MB per file.
+      shown. Supporting documents on purchase requests, orders, goods receipts,
+      payment applications and agreements, and the attachments added on an
+      invoice's detail page, take PDF, images, Excel, Word, CSV, text and saved
+      emails (.msg / .eml), at most 25 MB per file.
     enforced_in: "epms-api app/schemas/invoice.py InvoiceCreate._invoice_file_type; expense-api invoice_attachments MAX_FILE_BYTES; epms/src/lib/uploadLimits.ts; file-api ALLOWED_CONTENT_TYPES; epms-api *_attachments.py MAX_FILE_SIZE; PRD INV-001, §3.4.1"
     provenance: pinned
     test:
@@ -371,7 +381,7 @@ rules:
       - 同一张发票能被两张 PA 付款吗？
       - can one invoice be paid by two PAs
     answer: >
-      No. An invoice that is already on another payment application that is
+      An invoice that is already on another payment application that is
       not cancelled or rejected cannot be put on a second one: the New PA and
       Edit PA forms do not offer it (they say which PA holds it), and the
       server refuses it when a PA is created, when its invoices are changed
@@ -423,9 +433,28 @@ verdicts:
          货还没到, 货没到, 还没到货, 没到货, 没有收到, 还没有收到, 收货单还没, 没有收货单,
          before the goods, before receiving, before receipt, before it is received,
          not received, nothing received, without a receipt, without a goods receipt,
-         no goods receipt, not yet received, not been received]
-      - [匹配, 三单匹配, match, matched, matching]
-    unless: [付款申请, 付款, payment application, pa, pay, 哪些, 哪几, 多少, 几张, 列出, 列一下, which, list, how many, show me]
+         no goods receipt, not yet received, not been received,
+         # ISS-0249, 12/11: "The goods have not arrived yet. Can the invoice be matched first?"
+         not arrived, not yet arrived, haven't arrived, hasn't arrived, have not yet arrived, yet to arrive,
+         didn't arrive, did not arrive, haven't come, hasn't come, not come, not here yet, not in yet,
+         nothing has arrived, not all arrived, haven't yet arrived, hasn't yet arrived, aren't here,
+         not delivered, not been delivered, not yet delivered, not yet been delivered, haven't been delivered,
+         hasn't been delivered, undelivered, yet to be delivered, in transit, on the way, on its way,
+         on their way, not yet been received, haven't been received, hasn't been received, unreceived,
+         haven't received, hasn't received, have not received, has not received, didn't receive,
+         did not receive, haven't yet received, yet to be received, yet to receive, nothing has been received,
+         no receipt, no gr, without a gr, without gr, without receipt, without goods receipt, without receiving,
+         before a gr, before the gr, before gr, before arrival, before they arrive, before it arrives,
+         before delivery, before the delivery, before they are delivered, before it is delivered,
+         before they are received, before being received, before we receive, before i receive,
+         before a receipt, before the receipt, before a goods receipt, before goods are, before goods arrive,
+         before goods receipt, before any goods, before anything is received, prior to receipt,
+         prior to receiving, prior to delivery, prior to arrival, ahead of delivery, ahead of receipt,
+         awaiting delivery, waiting for delivery, waiting for the goods]
+      - [匹配, 三单匹配, match, matched, matching, matches]
+    unless: [付款申请, 付款, payment application, pa, pay, 哪些, 哪几, 多少, 几张, 列出, 列一下, which, list, how many, show me,
+             payment, payments, paid, payment applications, what invoices, any invoices, number of, how much,
+             give me, find]
     says:
       en: >
         Yes. Matching compares amounts only — what the invoice bills against
@@ -435,6 +464,17 @@ verdicts:
       zh: >
         可以。匹配只比较金额（发票对每个 PO 行开的金额和该行金额比），不比较收货数量，
         所以货还没收到，发票也可以匹配成 Matched；收货是在之后建付款申请（PA）时才检查。
+    drops:
+      # The receipt check of the payment, and a match refused for an amount, stand.
+      - '^(?!.*(?:付款|PA|金额|超出|超过|exception|异常|数量不)).*(?:收到?货|到货|货物?(?:还?没|未)).{0,24}(?:不能|不可以|无法|不行|不允许).{0,10}匹配'
+      - '^(?!.*(?:付款|PA|金额|超出|超过|exception|异常)).*(?:发票)?(?:不能|不可以|无法|不行|不允许).{0,6}(?:先|提前).{0,6}匹配'
+      - '^(?!.*(?:付款|PA|不要求|不需要|不必|无需|不用|不一定)).*(?:必须|需要|(?<![重主想只需])要|(?<![获取记觉值懂晓使显免难])得|应该|应当).{0,12}(?:收到?货|到货|货到).{0,14}(?:才|再|后).{0,8}匹配'
+      - '^(?!.*(?:付款|PA)).*(?:收到?货|到货|货到)(?:后|之后|以后).{0,4}才(?:能|可以).{0,6}匹配'
+      - '^(?!.*(?:付款|PA|不要求|不需要|不必|无需|不用|不一定)).*匹配.{0,10}(?:必须|需要|(?<![重主想只需])要|(?<![获取记觉值懂晓使显免难])得)先?.{0,8}(?:收到?货|到货|收货单)'
+      - '^(?!.*(?:payment|pay|\bPA\b|amount|exceed|exception)).*\b(?:cannot|can.?t|can not|must not|not possible to|not allowed to|not be able to)\b.{0,30}\bmatch(?:ed)?\b.{0,60}\b(?:receipt|receiv\w*|goods|deliver\w*|arriv\w*)'
+      - '^(?!.*(?:payment|pay|\bPA\b|amount|exceed|exception|(?:not|n.t|never) (?:need|have|requir)|\bno need\b)).*\b(?:must|needs? to|ha(?:ve|s) to)\b.{0,30}\b(?:receiv\w*|receipt|deliver\w*|arriv\w*).{0,40}\b(?:before|first|then|to)\b.{0,30}\bmatch'
+      - '^(?!.*(?:payment|pay|\bPA\b)).*\bonly\b.{0,20}\bmatch(?:ed)?\b.{0,24}\b(?:after|once|when)\b.{0,24}\b(?:receiv\w*|receipt|deliver\w*|arriv\w*)'
+      - '^(?!.*(?:payment|pay|\bPA\b|never requires|no longer)).*\bmatch(?:ing)?\b.{0,24}\b(?:requires|needs)\b.{0,20}\b(?:receipt|goods|received)'
     test:
       - "tests/test_assistant_iss_round2.py::test_invoice_matches_with_nothing_received"
       - "tests/test_assistant_asst2_d.py::test_a_verdict_opens_the_reply_whatever_the_narrator_writes"

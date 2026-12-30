@@ -1,7 +1,8 @@
 area: account
 label: Signing in and My Profile
 covers: >
-  The sign-in code, being signed out, how you are notified, your signature.
+  The sign-in code, how often a password must be changed, being signed out,
+  how you are notified, your signature.
 rules:
   - id: sign_in_code_expiry
     asked_as:
@@ -14,6 +15,34 @@ rules:
     provenance: pinned
     test:
       - "tests/test_rule_registry.py::test_sign_in_codes_last_ten_minutes"
+  # ISS-0454 ③ (production, 23/12): "密码多久要换一次？" was answered "there is
+  # no rule about how often a password must be changed". PRD PORTAL.md PWD-002.
+  - id: password_expiry
+    said_when:
+      - '(?:密码|password).{0,15}(?:多久|多长时间|几天|多少天|过期|有效期|到期|\bexpir\w*|\bhow often\b|\bevery\b.{0,10}\bdays?\b)'
+      - '(?:多久|多长时间|几天|\bhow often\b|\bhow long\b).{0,20}(?:换|改|更换|更改|\bchange\b|\breset\b|\brenew\b).{0,10}(?:密码|password)'
+    says:
+      en: >
+        Password Expiry (Portal → Admin → Security, a number of days; blank
+        means never) {expiry}. When you sign in with a password older than
+        that, you must choose a new password before you can go on; changing it
+        restarts the count.
+      zh: >
+        密码有效期（Portal → Admin → Security → Password Expiry，按天数设置，空 = 永不过期）
+        {expiry_zh}。用超过这个天数的密码登录时，系统会要求先设置新密码才能继续；改过密码后重新计算。
+    asked_as:
+      - 密码多久要换一次？
+      - how often must I change my password
+    answer: >
+      Password Expiry (Portal → Admin → Security, a number of days; blank
+      means never) {expiry}. When you sign in with a password older than
+      that, you must choose a new password before you can go on; changing it
+      restarts the count.
+    provenance: derived
+    derive: password_expiry
+    enforced_in: "identity-api app/api/v1/auth.py login _password_expired (company_config.password_expiry_days; NULL = never) → must_change_password; portal Admin → Security PasswordExpiry field"
+    test:
+      - "tests/test_assistant_iss_0454.py::test_password_expiry_is_read_from_admin_security"
   - id: idle_sign_out
     asked_as:
       - 多久不操作会自动退出？
@@ -33,7 +62,7 @@ rules:
       You choose it yourself in EPMS → My Profile → Notification Channel:
       Teams only, Email only, Both, or None (in-app only). It starts as
       Email only. An admin does not set it for you; what an admin sets is
-      which kinds of task send anything at all (Notification Settings).
+      which kinds of task send anything at all (Portal → Admin → Notification Settings).
     enforced_in: "epms/src/pages/profile/ProfilePage.tsx NOTIFICATION_CHANNEL_LABELS; identity-api users.notification_channel (default email_only); epms-api app/services/notification.py"
     provenance: pinned
     test:

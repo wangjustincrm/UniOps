@@ -112,3 +112,28 @@ describe('approval timeline (ISS-0084, ISS-0085, ISS-0088)', () => {
     expect(steps.map((s) => s.status)).toEqual(['completed', 'skipped', 'completed'])
   })
 })
+
+describe('a return the document came back from (REJ-003, ISS-0400)', () => {
+  it('stays on its step beside the later approval', () => {
+    const steps = build('approved', 0, [
+      ev({ action: 'submit' }),
+      ev({ step_idx: 0, actor_name: 'Dana Manager' }),
+      ev({ step_idx: 1, action: 'return', actor_name: 'Dirk Director', comment: 'Add a quote' }),
+      ev({ action: 'submit' }),
+      ev({ step_idx: 1, actor_name: 'Dirk Director' }),
+      ev({ step_idx: 2, actor_name: 'Gina GM' }),
+    ])
+    expect(steps.map((s) => s.status)).toEqual(['completed', 'completed', 'completed'])
+    expect(steps[1].earlierReturns).toEqual([
+      expect.objectContaining({ actorName: 'Dirk Director', comment: 'Add a quote' })])
+    expect(steps[0].earlierReturns).toBeUndefined()
+  })
+  it('the return it sits in now is the step itself, not listed twice', () => {
+    const steps = build('returned', 0, [
+      ev({ action: 'submit' }),
+      ev({ step_idx: 0, action: 'return', actor_name: 'Dana Manager' }),
+    ])
+    expect(steps[0].status).toBe('returned')
+    expect(steps[0].earlierReturns).toBeUndefined()
+  })
+})

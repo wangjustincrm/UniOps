@@ -31,6 +31,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.plant_days import plant_days_since
 from app.core.plant_time import fmt_datetime
 from app.models.notification_log import NotificationLog
 from app.models.task import Task
@@ -126,19 +127,15 @@ async def _last_reminder_at(db: AsyncSession, task_ids: list[uuid.UUID]) -> date
 
 
 def _days_waiting(task: Task) -> int:
-    created = task.created_at
-    if created is None:
-        return 0
-    if created.tzinfo is None:
-        created = created.replace(tzinfo=timezone.utc)
-    return max(0, (datetime.now(timezone.utc) - created).days)
+    """Plant calendar days the step has waited (UI-DATE-003, ISS-0448): the
+    same number the lists, the dashboard and the Assistant show."""
+    return plant_days_since(task.created_at)
 
 
 def _waiting_for(days: int) -> str:
     """How long the step has waited, for the reminder text (ISS-0202: not
-    "0 day(s)"). Whole 24-hour periods, like _days_waiting — under one is
-    "less than a day" rather than "today", which would need a calendar day
-    and so a time zone this module does not pick."""
+    "0 day(s)"). Plant calendar days, like _days_waiting: 0 means the step
+    started today, written "for less than a day"."""
     if days < 1:
         return "for less than a day"
     return f"for {days} day" if days == 1 else f"for {days} days"

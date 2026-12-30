@@ -1,6 +1,8 @@
 import type { PrRecord } from '@/stores/pr.store'
 import type { CompanySettings } from '@/stores/company.store'
-import { formatAmount, formatDate } from '@/lib/utils'
+// Printed: the format this document always had, not the screen money rule
+// of ISS-0307 (PDFs are not changed).
+import { formatAmountForPrint as formatAmount, formatDate } from '@/lib/utils'
 
 const TYPE_LABELS: Record<number, string> = {
   1: 'Raw Materials / Packaging',

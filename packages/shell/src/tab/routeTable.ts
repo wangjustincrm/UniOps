@@ -51,5 +51,6 @@ export function deriveTabMeta(routes: RouteDef[], pathname: string, search = '')
     pinned: spec.pinned ?? false,
     closable: spec.pinned ? false : spec.closable ?? true,
     ...(spec.reloadOnQuery ? { reloadOnQuery: true } : {}),
+    ...(spec.guardUnsaved ? { guardUnsaved: true } : {}),
   }
 }

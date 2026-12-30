@@ -197,15 +197,32 @@ async def _balances_through(db: AsyncSession, period_lo: str | None, period_hi: 
     return {code: Decimal(bal) for code, bal in (await db.execute(q)).all()}
 
 
+def _unmapped_row(code: str | None, bal: Decimal) -> dict:
+    """A posted account the chart of accounts does not know, signed
+    debit-positive as the Trial Balance shows it."""
+    return {"account_code": code or "(no account)", "amount": _s(bal)}
+
+
+def _unmapped_block(rows: list[dict]) -> dict:
+    """FIN-RL-02 (ISS-0402): a statement that leaves accounts out says which
+    and how much, instead of only showing "Out of balance"."""
+    rows = [r for r in rows if Decimal(r["amount"]) != 0]
+    rows.sort(key=lambda r: r["account_code"])
+    return {"unmapped": rows,
+            "unmapped_total": _s(sum((Decimal(r["amount"]) for r in rows), _ZERO))}
+
+
 async def income_statement(db: AsyncSession, period: str, ytd: bool = True) -> dict:
     coa = await _coa_map(db)
     lo = _year_start(period) if ytd else period
     bals = await _balances_through(db, lo, period)
     revenue, expense = [], []
     rev_total = exp_total = _ZERO
+    unmapped = []
     for code, bal in bals.items():
         acct = coa.get(code)
         if not acct:
+            unmapped.append(_unmapped_row(code, bal))
             continue
         if acct.account_type == "revenue":
             amt = -bal  # credit-positive
@@ -221,6 +238,7 @@ async def income_statement(db: AsyncSession, period: str, ytd: bool = True) -> d
         "revenue": revenue, "expense": expense,
         "revenue_total": _s(rev_total), "expense_total": _s(exp_total),
         "net_income": _s(rev_total - exp_total),
+        **_unmapped_block(unmapped),
     }
 
 
@@ -231,9 +249,11 @@ async def balance_sheet(db: AsyncSession, period: str) -> dict:
     bals = await _balances_through(db, await opening_period(db, period), period)
     assets, liabilities, equity = [], [], []
     a_tot = l_tot = e_tot = ni = _ZERO
+    unmapped = []
     for code, bal in bals.items():
         acct = coa.get(code)
         if not acct:
+            unmapped.append(_unmapped_row(code, bal))
             continue
         t = acct.account_type
         if t == "asset":
@@ -261,6 +281,7 @@ async def balance_sheet(db: AsyncSession, period: str) -> dict:
         "liabilities_total": _s(l_tot), "equity_total": _s(e_tot),
         "liabilities_and_equity_total": _s(l_tot + e_tot),
         "balanced": a_tot == l_tot + e_tot,
+        **_unmapped_block(unmapped),
     }
 
 

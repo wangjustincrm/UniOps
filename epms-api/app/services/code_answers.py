@@ -20,6 +20,11 @@ to say the rule's conclusion. On production it did not:
 Each is decided and written here. Every document is read within its own
 entity's permission gate and row scope (document_chain.find), so a document
 the caller may not see is "not found", exactly as everywhere else.
+
+Facts and wording are kept apart (assistant split, step 3.2, 2026-11-24): each
+`*_facts` function reads the data and returns a plain JSON-safe dict (or
+list) — what will become a module endpoint — and the wording that follows uses
+nothing but that dict and the rule text. Behaviour is unchanged.
 """
 from __future__ import annotations
 
@@ -27,7 +32,8 @@ import json
 import re
 
 from app.core import doc_numbers
-from app.services import document_chain, reply_language, rule_registry
+from app.core.ontology import REGISTRY
+from app.services import assistant_constants, reply_language, rule_book
 
 # ── Language ─────────────────────────────────────────────────────────────────
 
@@ -88,7 +94,7 @@ def _ordinal(n: int) -> str:
 def number_meaning(prefix: str, number: str, lang: str) -> str | None:
     """The parts of a number, read off the format the numbering code writes
     (doc_numbers; the pr / po / gr / pa / invoice / agreement numbering cards
-    say the same)."""
+    say the same). The date in it is the plant's, not UTC's (UI-DATE-003, AST-012)."""
     zh = lang == "zh"
     if prefix == "PO":
         m = re.match(r"^PO-([A-Z0-9]+?)-(\d{2})(\d{2})-(\d{2,})(?:-(\d+))?$", number)
@@ -100,7 +106,7 @@ def number_meaning(prefix: str, number: str, lang: str) -> str | None:
             return None
         if zh:
             text = (f"{number} 的格式是 PO-<供应商代码>-<年月>-<序号>：{vendor} 是供应商代码"
-                    f"（供应商的 POID），{yy}{mm} 表示 {year} 年 {month} 月创建（按创建时的 UTC 日期），"
+                    f"（供应商的 POID），{yy}{mm} 表示 {year} 年 {month} 月创建（按创建时的工厂日期），"
                     f"{seq} 表示这是当月给这个供应商开的第 {n} 张 PO。")
             if suffix:
                 text += (f"末尾的 -{suffix} 是从 NC 同步过来时加的：这张 NC 订单的号码在 EPMS 里已被"
@@ -108,7 +114,7 @@ def number_meaning(prefix: str, number: str, lang: str) -> str | None:
             return text
         text = (f"{number} reads PO-<vendor code>-<YYMM>-<NN>: {vendor} is the vendor's "
                 f"code (its POID), {yy}{mm} means it was created in {_MONTHS[month - 1]} "
-                f"{year} (the UTC date at creation), and {seq} means it was the "
+                f"{year} (the plant's date at creation), and {seq} means it was the "
                 f"{_ordinal(n)} PO raised for that vendor that month.")
         if suffix:
             text += (f" The -{suffix} at the end was added when it was mirrored from NC: "
@@ -120,17 +126,15 @@ def number_meaning(prefix: str, number: str, lang: str) -> str | None:
         if not m:
             return None
         y, mo, d, seq = m.groups()
-        word = _type_word(document_chain.PREFIX_TYPES[prefix], lang)
+        word = _type_word(assistant_constants.PREFIX_TYPES[prefix], lang)
         if zh:
             return (f"{number} 的格式是 {prefix}-<年月日>-<序号>：{y}{mo}{d} 是这张{word}创建的日期"
-                    f"（{int(y)} 年 {int(mo)} 月 {int(d)} 日，按创建时的 UTC 日期——多伦多时间晚上 "
-                    f"8 点（冬令时 7 点）以后建的单会是第二天的日期），{seq} 是当天的第 {int(seq)} 张，"
+                    f"（{int(y)} 年 {int(mo)} 月 {int(d)} 日，工厂日期），{seq} 是当天的第 {int(seq)} 张，"
                     f"序号每天从 1 重新开始。")
         return (f"{number} reads {prefix}-<YYYYMMDD>-<NNNN>: {y}{mo}{d} is the date the "
-                f"{word} was created ({int(d)} {_MONTHS[int(mo) - 1]} {y}, the UTC date — "
-                f"one created after 20:00 Toronto time, 19:00 in winter, carries the next "
-                f"day's date), and {seq} means it was the {_ordinal(int(seq))} of that day; "
-                f"the sequence restarts each day.")
+                f"{word} was created ({int(d)} {_MONTHS[int(mo) - 1]} {y}, the plant's date), and "
+                f"{seq} means it was the {_ordinal(int(seq))} of that day; the sequence "
+                f"restarts each day.")
     if prefix == "INV":
         m = re.match(r"^INV-(\d{4})-(\d{4,})$", number)
         if not m:
@@ -151,9 +155,9 @@ def number_meaning(prefix: str, number: str, lang: str) -> str | None:
         y, mo, seq = m.groups()
         if zh:
             return (f"{number} 的格式是 AGR-<年月>-<序号>：{y}{mo} 表示 {int(y)} 年 {int(mo)} 月创建"
-                    f"（UTC），{seq} 是当月的第 {int(seq)} 份协议，序号每月从 1 重新开始。")
+                    f"（工厂日期），{seq} 是当月的第 {int(seq)} 份协议，序号每月从 1 重新开始。")
         return (f"{number} reads AGR-<YYYYMM>-<NNNN>: created in "
-                f"{_MONTHS[int(mo) - 1]} {y} (UTC), the {_ordinal(int(seq))} agreement of "
+                f"{_MONTHS[int(mo) - 1]} {y} (the plant's date), the {_ordinal(int(seq))} agreement of "
                 f"that month; the sequence restarts each month.")
     return None
 
@@ -179,60 +183,86 @@ def _not_found(number: str, lang: str) -> str:
 
 # ── Can this invoice be unmatched (ISS-0022 #1) ──────────────────────────────
 
-async def _unmatch(db, scope: dict, number: str, lang: str) -> dict:
-    from app.crud import invoice as invoice_crud
+async def unmatch_facts(port, number: str) -> dict:
+    """What decides whether this invoice can be unmatched: the two checks the
+    Unmatch button runs, the payment checks Unmatch Agreement runs, and the PA
+    that holds it."""
+    return await port.ask("unmatch", number=number)
 
+
+async def _unmatch(port, number: str, lang: str) -> dict:
+    f = await unmatch_facts(port, number)
+    rule, _ = await port.ask("rule_says", rule_ids=["unmatching_an_invoice"], lang=lang)
+    return unmatch_reply(f, lang, rule)
+
+
+def unmatch_reply(f: dict, lang: str, rule: str) -> dict:
+    """The answer, from unmatch_facts and the rule text alone."""
     zh = lang == "zh"
-    inv, _why = await document_chain.find(db, scope, "invoice", number)
-    rule, _ = await rule_registry.say(["unmatching_an_invoice"], lang, db)
-    if inv is None:
-        return reply(_not_found(number, lang) + "\n\n" + rule, lang)
-    ref = inv.internal_ref
-    label = document_chain._label("invoice", inv.status)
-    # The two checks the Unmatch button runs (invoices._guard_unmatch → crud
-    # gr_unlink_blocker), and the PA that holds it, named as the refusal names it.
-    blocker = await invoice_crud.gr_unlink_blocker(db, inv)
-    holding = await invoice_crud._invoice_referenced_by_active_pa(db, inv.id)
+    if not f["found"]:
+        return reply(_not_found(f["number"], lang) + "\n\n" + rule, lang)
+    ref = f["ref"]
+    label = f["status_label"]
+    holding = f["holding_pa"]
     pa_text = ""
     if holding is not None:
-        seen = await document_chain.summary(db, scope, "pa", holding.pa_number)
-        pa_label = document_chain._label("pa", holding.status)
-        if seen is None:
+        if not holding["visible"]:
             pa_text = ("一张你无权查看的付款申请" if zh
                        else "a payment application you cannot see")
         else:
-            pa_text = (f"付款申请 {holding.pa_number}（{pa_label}）" if zh
-                       else f"payment application {holding.pa_number} ({pa_label})")
+            pa_text = (f"付款申请 {holding['number']}（{holding['status_label']}）" if zh
+                       else f"payment application {holding['number']} ({holding['status_label']})")
 
-    if inv.match_route == "freight":
+    if f["match_route"] == "freight":
         text = (f"不能。{ref} 是快递/运费发票，按运单匹配，不在这里取消匹配，而是在发票页面的运费面板里处理。"
                 if zh else
                 f"No. {ref} is a courier invoice, matched to shipments: it is not unmatched "
                 f"here but handled in the freight panel of its invoice page.")
-    elif blocker is not None and blocker.code == "agreement":
-        text = (f"不能从 PO 上取消匹配：{ref} 匹配的是协议 {inv.agreement_number or ''}，不是 PO；"
-                f"要在协议的收货/账期面板里解除。" if zh else
-                f"Not from a PO: {ref} is matched to agreement {inv.agreement_number or ''}, "
-                f"not to a PO; it is unlinked from the agreement's own receipt / billing-period "
-                f"panel instead.")
-    elif blocker is not None and blocker.code == "in_payment":
+    elif f["gr_unlink_blocked"] and f["gr_unlink_blocker"] == "agreement":
+        # Unmatch Agreement runs payment_blocker (the two payment checks) and
+        # refuses a match still in review — the same three, in the same order.
+        agr_no = f["agreement_number"] or ""
+        if f["payment_blocked"] and f["payment_blocker"] == "in_payment":
+            text = (f"不能。{ref}（匹配到协议 {agr_no}）的状态是 {label}，已经进入付款；"
+                    f"发票一旦是 Approved 或 Paid，Unmatch Agreement 会被拒绝。" if zh else
+                    f"No. {ref} (matched to agreement {agr_no}) is {label} — it has entered "
+                    f"payment; Unmatch Agreement is refused once an invoice is Approved or Paid.")
+        elif f["payment_blocked"]:
+            text = (f"不能。{pa_text}还包含 {ref}，要先取消那张付款申请才能取消协议匹配。" if zh else
+                    f"No. {pa_text[0].upper() + pa_text[1:]} still includes {ref}; that payment "
+                    f"application has to be cancelled first.")
+        elif f["status"] == "match_review":
+            text = (f"{ref} 匹配到协议 {agr_no} 的结果还在等 AP 复核；在复核里驳回即可，发票会回到 Unmatched。"
+                    if zh else
+                    f"{ref}'s match to agreement {agr_no} is still waiting for AP review; "
+                    f"rejecting it there returns the invoice to Unmatched.")
+        else:
+            text = (f"可以。{ref}（{label}，匹配到协议 {agr_no}）还没有进入付款，也没有付款申请包含它。"
+                    f"有发票匹配权限（epms.invoice.match）的人在发票 3-Way Match 页点 Unmatch Agreement 并填写原因；"
+                    f"发票回到 Unmatched，它占用的账期/里程碑/收货凭证退回协议，协议已消耗金额同步扣减。" if zh else
+                    f"Yes. {ref} ({label}, matched to agreement {agr_no}) has not entered payment "
+                    f"and no payment application includes it. Someone with invoice matching "
+                    f"permission (epms.invoice.match) presses Unmatch Agreement on the invoice's "
+                    f"3-Way Match tab and gives a reason; the invoice goes back to Unmatched and "
+                    f"the billing period / milestone / receipts it claimed go back to the agreement.")
+    elif f["gr_unlink_blocked"] and f["gr_unlink_blocker"] == "in_payment":
         text = (f"不能。{ref} 的状态是 {label}，已经进入付款" + (f"，并且在{pa_text}上" if pa_text else "")
                 + "；发票一旦是 Approved 或 Paid，Unmatch 会被拒绝。" if zh else
                 f"No. {ref} is {label} — it has entered payment"
                 + (f" and is on {pa_text}" if pa_text else "")
                 + "; Unmatch is refused once an invoice is Approved or Paid.")
-    elif blocker is not None:
+    elif f["gr_unlink_blocked"]:
         text = (f"不能。{pa_text}还包含 {ref}，要先取消那张付款申请才能取消匹配。" if zh else
                 f"No. {pa_text[0].upper() + pa_text[1:]} still includes {ref}; that payment "
                 f"application has to be cancelled first.")
-    elif inv.po_id is None:
+    elif not f["has_po"]:
         text = (f"{ref} 目前没有匹配到 PO（状态 {label}），没有可以取消的匹配。" if zh else
                 f"{ref} is not matched to a PO (status {label}), so there is nothing to unmatch.")
     else:
-        text = (f"可以。{ref}（{label}，匹配到 {inv.po_number}）还没有进入付款，也没有付款申请包含它。"
+        text = (f"可以。{ref}（{label}，匹配到 {f['po_number']}）还没有进入付款，也没有付款申请包含它。"
                 f"有发票匹配权限（epms.invoice.match）的人在发票页面点 Unmatch 并填写原因即可，原因记入发票的"
                 f" History，发票回到 Unmatched。" if zh else
-                f"Yes. {ref} ({label}, matched to {inv.po_number}) has not entered payment and "
+                f"Yes. {ref} ({label}, matched to {f['po_number']}) has not entered payment and "
                 f"no payment application includes it. Someone with invoice matching permission "
                 f"(epms.invoice.match) presses Unmatch on the invoice page and gives a reason, "
                 f"which is kept in the invoice's History; the invoice goes back to Unmatched.")
@@ -253,16 +283,26 @@ def asks_due_date_rule(message: str) -> bool:
     return bool(_DUE_RULE.search(message or ""))
 
 
-async def _due_date(db, scope: dict, number: str, lang: str) -> dict:
+async def due_date_facts(port, number: str) -> dict:
+    """The invoice's two dates and the days between them."""
+    return await port.ask("due_date", number=number)
+
+
+async def _due_date(port, number: str, lang: str) -> dict:
+    f = await due_date_facts(port, number)
+    rule, _ = await port.ask("rule_says", rule_ids=["invoice_due_date"], lang=lang)
+    return due_date_reply(f, lang, rule)
+
+
+def due_date_reply(f: dict, lang: str, rule: str) -> dict:
+    """The answer, from due_date_facts and the rule text alone."""
     zh = lang == "zh"
-    inv, _why = await document_chain.find(db, scope, "invoice", number)
-    rule, _ = await rule_registry.say(["invoice_due_date"], lang, db)
-    if inv is None:
-        return reply(_not_found(number, lang) + "\n\n" + rule, lang)
-    ref = inv.internal_ref
-    days = (inv.due_date - inv.invoice_date).days
+    if not f["found"]:
+        return reply(_not_found(f["number"], lang) + "\n\n" + rule, lang)
+    ref = f["ref"]
+    days = f["days"]
     if zh:
-        facts = f"{ref}：发票日期 {inv.invoice_date.isoformat()}，到期日 {inv.due_date.isoformat()}，相差 {days} 天。"
+        facts = f"{ref}：发票日期 {f['invoice_date']}，到期日 {f['due_date']}，相差 {days} 天。"
         which = ("系统不记录这张发票的到期日是按哪一种方式得出的，所以只能比较这两个日期：相差 30 天，"
                  "和「留空时默认加 30 天」一致，但也可能是发票上本来写的到期日、NET 30 条款，或上传人手动填写的。"
                  if days == 30 else
@@ -270,8 +310,8 @@ async def _due_date(db, scope: dict, number: str, lang: str) -> dict:
                  f"不是默认的 30 天，所以不是留空时默认得出的——是发票上写的到期日、NET {days} 条款，"
                  f"或上传人手动填写的。")
     else:
-        facts = (f"{ref}: invoice date {inv.invoice_date.isoformat()}, due date "
-                 f"{inv.due_date.isoformat()} — {days} days apart.")
+        facts = (f"{ref}: invoice date {f['invoice_date']}, due date "
+                 f"{f['due_date']} — {days} days apart.")
         which = ("The system does not record which of these gave this invoice its due date, "
                  "so only the two dates can be compared: 30 days apart matches the 30-day "
                  "default for a blank due date, but a due date printed on the invoice, NET 30 "
@@ -285,7 +325,7 @@ async def _due_date(db, scope: dict, number: str, lang: str) -> dict:
                  sources={"document": ref, "complete": True})
 
 
-async def answer(db, scope: dict, message: str, context: dict | None) -> dict | None:
+async def answer(port, message: str, context: dict | None) -> dict | None:
     """The code's own answer to the question, or None to let it be planned."""
     lang = lang_of(message)
     meaning = asks_number_meaning(message)
@@ -294,22 +334,27 @@ async def answer(db, scope: dict, message: str, context: dict | None) -> dict | 
         if text:
             return reply(text, lang)
     invoice = _invoice_number(message, context)
-    if invoice and "unmatching_an_invoice" in rule_registry.pinned_for(message):
-        return await _unmatch(db, scope, invoice, lang)
+    if invoice and "unmatching_an_invoice" in rule_book.pinned_for(message):
+        return await _unmatch(port, invoice, lang)
     if invoice and asks_due_date_rule(message):
-        return await _due_date(db, scope, invoice, lang)
+        return await _due_date(port, invoice, lang)
     return None
 
 
 # ── A named document a query did not return (ISS-0069, ISS-0056) ─────────────
 
-async def found_elsewhere(db, scope: dict, message: str, query: dict, result: dict) -> list[dict]:
+async def found_elsewhere(port, message: str, query: dict, result: dict) -> list[dict]:
     """Documents the question names that the query that ran did not answer for,
     but which exist and the caller may see — so "not found" is never said of
     them. A number the query filtered on at its own home entity is left
     alone: there an empty result does mean not found (or not visible)."""
-    from app.core.ontology import REGISTRY
+    return await found_elsewhere_facts(
+        port, found_elsewhere_candidates(message, query, result))
 
+
+def found_elsewhere_candidates(message: str, query: dict, result: dict) -> list[tuple[str, str]]:
+    """(doc_type, number) for each named document worth looking up: decided
+    from the question, the query and its result — no data read."""
     entity = query.get("entity")
     where = json.dumps(query.get("where") or [], ensure_ascii=False, default=str).upper()
     rows = result.get("row_count") or 0
@@ -326,14 +371,22 @@ async def found_elsewhere(db, scope: dict, message: str, query: dict, result: di
             for prefix, number, *_ in doc_numbers.find_all(value):
                 if prefix != spec.doc_number:
                     misplaced.add(number.upper())
-    out = []
+    wanted = []
     for prefix, number, *_ in doc_numbers.find_all(message):
-        doc_type = document_chain.PREFIX_TYPES[prefix]
-        home = document_chain._ENTITY[doc_type]
+        doc_type = assistant_constants.PREFIX_TYPES[prefix]
+        home = assistant_constants.DOC_TYPE_ENTITY[doc_type]
         mentioned = number.upper() in where
         if number.upper() not in misplaced and mentioned and (home == entity or rows):
             continue
-        found = await document_chain.summary(db, scope, doc_type, number)
+        wanted.append((doc_type, number))
+    return wanted
+
+
+async def found_elsewhere_facts(port, wanted: list[tuple[str, str]]) -> list[dict]:
+    """The summaries of those the caller may see, in order, without repeats."""
+    out = []
+    for doc_type, number in wanted:
+        found = await port.ask("summary", doc_type=doc_type, number=number)
         if found and found not in out:
             out.append(found)
     return out

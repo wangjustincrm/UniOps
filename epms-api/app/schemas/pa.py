@@ -177,6 +177,11 @@ class PaUpdate(BaseModel):
 class PaActionRequest(BaseModel):
     action: str = Field(min_length=1, max_length=20)
     comment: str | None = None
+    # approve / return / reject: the approval step shown on the caller's page.
+    # The engine refuses the decision once the document has moved past it, so
+    # a dialog left open on an old page never decides the next step (ISS-0079,
+    # ISS-0450).
+    expected_step: int | None = None
     bank_account_id: uuid.UUID | None = None   # funding bank/card for action='process'
     # Vendor credits to net off this payment (action='process' only).
     # THREE-VALUED — compare with `is None`, exactly as finance-api's
@@ -252,6 +257,8 @@ class PaResponse(BaseModel):
     settled_by: uuid.UUID | None
     settled_by_name: str | None
     settlement_note: str | None
+    deposit_refund_amount: Decimal | None = None
+    deposit_retained_reason: str | None = None
     settlement_variance: Decimal | None
     approval_step_idx: int
     created_by: uuid.UUID
@@ -263,6 +270,10 @@ class PaResponse(BaseModel):
     receipt_override_reason: str | None = None
     receipt_override_by: uuid.UUID | None = None
     current_step: CurrentStep | None = None
+    # A submitted settlement / deposit refund waits on Finance BP Confirmation
+    # (a confirm_settlement task, not an approval step): who holds it, worded
+    # like current_step.approver_name (ISS-0273). Detail endpoint only.
+    settlement_waiting_on: str | None = None
     agreement_id: uuid.UUID | None = None
     agreement_number: str | None = None
     # po | agreement | freight | direct (OA's oa_direct never reaches EPMS's endpoints)

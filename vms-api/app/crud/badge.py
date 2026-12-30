@@ -12,6 +12,9 @@ Pre-conditions enforced here (in addition to the API-layer scope check):
   * Visit must not be `pending_approval` (S2 approval gate — once the
     approval-api integration lands, that state means the badge can't print
     until dept_manager / quality_manager have signed off).
+  * Every visitor on the visit (primary + additional) must be ID verified
+    (VMS-CI-005, open item OI-15 — ISS-0449). The visit page already said so;
+    the badge page opened by its URL printed anyway.
 """
 from __future__ import annotations
 
@@ -25,6 +28,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.badge_print import BadgePrint
 from app.services import area_rules
 from app.models.visit import HealthDeclStatus, Visit, VisitStatus
+from app.models.visitor import Visitor
+
+
+ID_NOT_VERIFIED = 'Tick "ID Verified" for every visitor before printing the badge.'
 
 
 # Statuses from which a badge CANNOT be printed at all.
@@ -32,12 +39,31 @@ _TERMINAL = frozenset({
     VisitStatus.cancelled, VisitStatus.checked_out, VisitStatus.no_show,
 })
 
+async def _all_ids_verified(db: AsyncSession, visit: Visit) -> bool:
+    """True when every person on the visit has "ID Verified" ticked."""
+    wanted: list[uuid.UUID] = []
+    for vid in [visit.visitor_id, *(visit.additional_visitor_ids or [])]:
+        try:
+            wanted.append(uuid.UUID(str(vid)))
+        except (ValueError, TypeError):
+            continue
+    if not wanted:
+        return False
+    flags = (await db.execute(
+        select(Visitor.id, Visitor.id_verified).where(Visitor.id.in_(wanted))
+    )).all()
+    verified = {row_id for row_id, ok in flags if ok}
+    return all(v in verified for v in wanted)
+
+
 async def is_printable(db: AsyncSession, visit: Visit) -> tuple[bool, str | None]:
     """Returns (allowed, reason). `reason` is set when not allowed."""
     if visit.status in _TERMINAL:
         return False, f"Cannot print badge for a visit in status '{visit.status.value}'"
     if visit.status == VisitStatus.pending_approval:
         return False, "Visit is pending approval — badge cannot print until approved"
+    if not await _all_ids_verified(db, visit):
+        return False, ID_NOT_VERIFIED
     # PRD §2.2.2 VMS-CI-010: GMP-grade zones require a passing health
     # declaration. `not_required` / null / `failed` all block the print path.
     rules = await area_rules.rules_for(db, visit.access_area)

@@ -55,9 +55,13 @@ const saved: AssistantSavedApi = {
 export function AssistantMount() {
   const { pathname } = useLocation()
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
+  const mustChangePassword = useAuthStore((s) => s.user?.must_change_password)
 
   // Nothing to ask about on the login screen, and every call would 401.
   if (!isAuthenticated) return null
+  // ISS-0320 / PORTAL PWD-006: the forced Change Password page is the only
+  // thing such an account may see, so no launcher until the flag is cleared.
+  if (mustChangePassword) return null
 
   return (
     <Assistant

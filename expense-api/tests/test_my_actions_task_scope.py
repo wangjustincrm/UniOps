@@ -102,11 +102,12 @@ async def test_claim_pinned_to_another_manager_is_not_in_my_inbox(test_engine):
 @pytest.mark.asyncio
 async def test_role_broadcast_task_reaches_every_holder(test_engine):
     """Role pools / singleton posts are broadcast (assigned_user_id NULL) so the
-    current holder resolves live — those must still reach the whole pool."""
+    current holder resolves live — those must still reach the whole pool.
+    (Finance BP counts only as an additional role: test_finance_bp_primary_only.)"""
     me = str(uuid.uuid4())
     cid = await _seed_claim(test_engine)
-    await _add_task(cid, role="finance_bp")
-    assert str(cid) in await _inbox_ids("finance_bp", me)
+    await _add_task(cid, role="finance_manager")
+    assert str(cid) in await _inbox_ids("finance_manager", me)
     assert str(cid) not in await _inbox_ids("dept_manager", str(uuid.uuid4()))
 
 

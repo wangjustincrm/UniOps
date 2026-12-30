@@ -45,6 +45,28 @@ def _visitor_label(visitor: Visitor) -> str:
     return f"{visitor.first_name} {visitor.last_name} ({visitor.company_name})"
 
 
+# tasks.document_number is varchar(40) (epms-api owns the schema).
+DOC_NUMBER_MAX = 40
+
+
+def task_reference(label: str) -> str:
+    """The readable reference a task shows as its document number (ISS-0452).
+
+    A visit has no number of its own, so the inbox, the task email ("Open …")
+    and the reminders show this instead. It used to be the first 8 characters
+    of the visit id ("Open bdfc7b5e"); it is never an id now.
+    """
+    words = " ".join(label.split()) or "Visit"
+    if len(words) > DOC_NUMBER_MAX:
+        words = words[:DOC_NUMBER_MAX - 1].rstrip() + "…"
+    return words
+
+
+def visit_reference(visit: Visit, visitor: Visitor) -> str:
+    """"Ann Lee 2026-DEC-23": the visitor and the visit day."""
+    return task_reference(f"{visitor.first_name} {visitor.last_name} {fmt_date(visit.visit_date)}")
+
+
 async def _existing_open(db: AsyncSession, *, task_type: str, visit_id: uuid.UUID) -> Task | None:
     return (await db.execute(
         select(Task).where(
@@ -57,7 +79,7 @@ async def _existing_open(db: AsyncSession, *, task_type: str, visit_id: uuid.UUI
 
 
 async def _ensure(
-    db: AsyncSession, *, task_type: str, visit: Visit, assigned_user_id: uuid.UUID | None,
+    db: AsyncSession, *, task_type: str, visit: Visit, visitor: Visitor, assigned_user_id: uuid.UUID | None,
     assigned_role: str, title: str, description: str,
 ) -> Task | None:
     """幂等地建一条任务。已有开放任务就原样返回。
@@ -78,7 +100,7 @@ async def _ensure(
         priority="normal",
         document_type=DOC_TYPE_VISIT,
         document_id=visit.id,
-        document_number=str(visit.id)[:8],
+        document_number=visit_reference(visit, visitor),
         assigned_role=assigned_role,
         assigned_user_id=assigned_user_id,
         title=title,
@@ -97,7 +119,7 @@ async def open_check_out_task(
     超时提醒信每天重发,所以这里必须幂等:每个 visit 同时只有一条开放任务。
     """
     return await _ensure(
-        db, task_type=TASK_CHECK_OUT, visit=visit,
+        db, task_type=TASK_CHECK_OUT, visit=visit, visitor=visitor,
         assigned_user_id=host_id, assigned_role="vms_host",
         title=f"Check out visitor — {_visitor_label(visitor)}",
         description=(
@@ -112,7 +134,7 @@ async def open_ppe_prep_task(
 ) -> Task | None:
     """PPE 备货 —— 给配置的 Janitor 派「按清单备好装备」。"""
     return await _ensure(
-        db, task_type=TASK_PREPARE_PPE, visit=visit,
+        db, task_type=TASK_PREPARE_PPE, visit=visit, visitor=visitor,
         assigned_user_id=janitor_id, assigned_role="vms_ppe_contact",
         title=f"Prepare PPE — {_visitor_label(visitor)}",
         description=(

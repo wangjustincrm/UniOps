@@ -38,11 +38,10 @@ from app.models.vms_config import VmsConfig
 
 log = logging.getLogger(__name__)
 
-def _area_text(visit: Visit) -> str:
-    """The zone as plain-text emails show it: its code with "_" as " "
-    ("production gmp"). Zone codes are made from the zone's name, so this
-    reads the same for zones added in VMS Admin."""
-    return (visit.access_area or "").replace("_", " ")
+async def _area_text(db: AsyncSession, visit: Visit) -> str:
+    """The zone as plain-text emails show it: its name from VMS Admin → Zones
+    ("Production — GMP Zone"), not its internal code (ISS-0406)."""
+    return await area_rules.zone_label(db, visit.access_area)
 
 
 # ── SMTP config (read from epms-api's company_config, same DB) ──────────────-
@@ -144,7 +143,9 @@ async def _send_email(*, cfg: dict[str, Any], to: str, subject: str, body: str) 
 
 # ── Public dispatch entry point ─────────────────────────────────────────────-
 
-def _format_training_email(visit: Visit, visitor: Visitor, host: User | None) -> tuple[str, str]:
+def _format_training_email(
+    visit: Visit, visitor: Visitor, host: User | None, area: str,
+) -> tuple[str, str]:
     subject = (
         f"VMS — Food-safety training required: visitor {visitor.first_name} "
         f"{visitor.last_name}"
@@ -156,7 +157,7 @@ def _format_training_email(visit: Visit, visitor: Visitor, host: User | None) ->
         f"Company:        {visitor.company_name}\n"
         f"Visit date:     {fmt_date(visit.visit_date)}\n"
         f"Planned arrival:{_fmt_dt(visit.planned_arrival)}\n"
-        f"Access area:    {_area_text(visit)}\n"
+        f"Access area:    {area}\n"
         f"Host:           {host.full_name if host else '—'}\n"
         f"Visit ID:       {visit.id}\n\n"
         f"Please contact the Host to confirm training arrangements.\n"
@@ -164,7 +165,9 @@ def _format_training_email(visit: Visit, visitor: Visitor, host: User | None) ->
     return subject, body
 
 
-def _format_ppe_email(visit: Visit, visitor: Visitor, host: User | None) -> tuple[str, str]:
+def _format_ppe_email(
+    visit: Visit, visitor: Visitor, host: User | None, area: str,
+) -> tuple[str, str]:
     subject = (
         f"VMS — PPE issuance required: visitor {visitor.first_name} {visitor.last_name}"
     )
@@ -175,7 +178,7 @@ def _format_ppe_email(visit: Visit, visitor: Visitor, host: User | None) -> tupl
         f"Company:        {visitor.company_name}\n"
         f"Visit date:     {fmt_date(visit.visit_date)}\n"
         f"Planned arrival:{_fmt_dt(visit.planned_arrival)}\n"
-        f"Access area:    {_area_text(visit)}\n"
+        f"Access area:    {area}\n"
         f"Host:           {host.full_name if host else '—'}\n"
         f"Visit ID:       {visit.id}\n\n"
         f"Standard kit: hard hat, food-safe smock, hair net, shoe covers.\n"
@@ -269,7 +272,7 @@ async def _format_ppe_request_email(
         f"A visit has been approved and the Host requested PPE staging.\n\n"
         f"Visit date:     {fmt_date(visit.visit_date)}\n"
         f"Planned arrival:{_fmt_dt(visit.planned_arrival)}\n"
-        f"Access area:    {_area_text(visit)}\n"
+        f"Access area:    {await _area_text(db, visit)}\n"
         f"Host:           {host.full_name if host else '—'}\n\n"
         f"PPE requested:\n"
         + "\n".join(lines)
@@ -323,9 +326,10 @@ async def notify_janitor_ppe_request(
 
 
 def _format_host_approval_email(
-    visit: Visit, visitor: Visitor, approved: bool,
+    visit: Visit, visitor: Visitor, approved: bool, area: str, reason: str | None = None,
 ) -> tuple[str, str]:
-    """Subject + body for the email sent to the Host once approval resolves."""
+    """Subject + body for the email sent to the Host once approval resolves.
+    `reason` is the approver's comment on a rejection, if there is one."""
     name = f"{visitor.first_name} {visitor.last_name}"
     if approved:
         subject = f"VMS — Visit approved: {name}"
@@ -334,7 +338,7 @@ def _format_host_approval_email(
             f"Visitor:     {name}\n"
             f"Company:     {visitor.company_name}\n"
             f"Visit date:  {fmt_date(visit.visit_date)}\n"
-            f"Access area: {_area_text(visit)}\n"
+            f"Access area: {area}\n"
             f"Visit ID:    {visit.id}\n\n"
             f"You can now print the visitor badge when the guest arrives.\n"
         )
@@ -345,9 +349,11 @@ def _format_host_approval_email(
             f"Visitor:     {name}\n"
             f"Company:     {visitor.company_name}\n"
             f"Visit date:  {fmt_date(visit.visit_date)}\n"
-            f"Access area: {_area_text(visit)}\n"
-            f"Visit ID:    {visit.id}\n\n"
-            f"Please cancel the visit in VMS, or reschedule with a different access area.\n"
+            f"Access area: {area}\n"
+            f"Visit ID:    {visit.id}\n"
+            + (f"Reason:      {reason}\n" if reason else "")
+            + f"\nThe visit is now cancelled in VMS; you do not need to do anything. "
+            f"If the visitor still needs to come, book a new visit.\n"
         )
     return subject, body
 
@@ -370,7 +376,14 @@ async def notify_host_approval_resolved(
     if not host or not host.email:
         return False
     smtp_cfg = await _load_smtp_config(db)
-    subject, body = _format_host_approval_email(visit, visitor, approved=approved)
+    reason = None
+    if not approved:
+        from app.services.approval import latest_decision
+        event = await latest_decision(db, visit.id, ("reject",))
+        reason = (event.comment or "").strip() if event else None
+    subject, body = _format_host_approval_email(
+        visit, visitor, approved=approved, area=await _area_text(db, visit), reason=reason,
+    )
     return await _send_email(cfg=smtp_cfg, to=host.email, subject=subject, body=body)
 
 
@@ -398,7 +411,7 @@ async def notify_host_visit_cancelled(
         f"Visitor:     {name}\n"
         f"Company:     {visitor.company_name}\n"
         f"Visit date:  {fmt_date(visit.visit_date)}\n"
-        f"Access area: {_area_text(visit)}\n"
+        f"Access area: {await _area_text(db, visit)}\n"
         f"Visit ID:    {visit.id}\n"
     )
     smtp_cfg = await _load_smtp_config(db)
@@ -435,7 +448,7 @@ async def notify_host_visit_reminder(
         f"Company:        {visitor.company_name}\n"
         f"Visit date:     {_fmt_dt(visit.visit_date)}\n"
         f"Planned arrival:{_fmt_dt(visit.planned_arrival)}\n"
-        f"Access area:    {_area_text(visit)}\n"
+        f"Access area:    {await _area_text(db, visit)}\n"
         f"Visit ID:       {visit.id}\n\n"
         f"Print the visitor badge from VMS when the guest arrives.\n"
     )
@@ -472,7 +485,7 @@ async def notify_host_overdue(
         f"Company:          {visitor.company_name}\n"
         f"Planned departure:{_fmt_dt(visit.planned_departure)}\n"
         f"Checked in at:    {_fmt_dt(visit.actual_arrival)}\n"
-        f"Access area:      {_area_text(visit)}\n"
+        f"Access area:      {await _area_text(db, visit)}\n"
         f"Visit ID:         {visit.id}\n\n"
         f"Please check the visitor out in VMS once they have left.\n"
         f"You will receive this reminder daily until the visitor is checked out.\n"
@@ -506,7 +519,7 @@ async def notify_manager_overdue_escalation(
         f"Host:             {host.full_name if host else '—'}\n"
         f"Planned departure:{_fmt_dt(visit.planned_departure)}\n"
         f"Checked in at:    {_fmt_dt(visit.actual_arrival)}\n"
-        f"Access area:      {_area_text(visit)}\n"
+        f"Access area:      {await _area_text(db, visit)}\n"
         f"Visit ID:         {visit.id}\n\n"
         f"Please follow up with the Host to confirm the visitor has left and "
         f"check them out in VMS.\n"
@@ -547,7 +560,7 @@ async def maybe_dispatch_visit_notifications(
         return []
 
     smtp_cfg = await _load_smtp_config(db)
-    subj, body = _format_training_email(visit, visitor, host)
+    subj, body = _format_training_email(visit, visitor, host, await _area_text(db, visit))
     if await _send_email(cfg=smtp_cfg, to=training_email, subject=subj, body=body):
         return ["training"]
     return ["training[skipped]"]

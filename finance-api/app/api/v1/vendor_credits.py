@@ -108,6 +108,9 @@ async def create_vendor_credit(payload: VendorCreditCreate, user: CurrentUser,
 async def list_vendor_credits(user: CurrentUser,
                               status: str | None = Query(default=None),
                               vendor_id: uuid.UUID | None = Query(default=None),
+                              q: str | None = Query(
+                                  default=None, max_length=100,
+                                  description="Vendor name or credit number (ours or the vendor's), part of it"),
                               sort: str | None = Query(
                                   default=None,
                                   description="Key of crud.vendor_credit.VENDOR_CREDIT_SORTABLE; "
@@ -119,7 +122,8 @@ async def list_vendor_credits(user: CurrentUser,
     """Paged with limit/offset; `total` is the full count for the pager."""
     try:
         items, total = await crud.get_all(db, status=status, vendor_id=vendor_id,
-                                          sort=sort, dir=dir, limit=limit, offset=offset)
+                                          sort=sort, dir=dir, limit=limit, offset=offset,
+                                          search=q)
     except crud.UnknownSortKey as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     return VendorCreditListResponse(items=await _named(db, items), total=total)
@@ -260,6 +264,17 @@ async def approve_vendor_credit(credit_id: uuid.UUID, body: VendorCreditReview,
                                 db: AsyncSession = Depends(get_db)):
     credit = await _load_for_update(db, credit_id)
     uid, name = await _actor(db, user)
+    # ISS-0239 (Cassie, 2026-12-04): the person who recorded a credit cannot
+    # approve it — another holder of Manage Vendor Credits must, as PAY-003
+    # keeps a PA's creator from paying it. System Admin is exempt. Reject and
+    # void are not limited. Only a credit still awaiting review is checked, so
+    # approving one in another status still gets the usual 409.
+    if (credit.status == crud.PENDING_REVIEW and credit.uploaded_by == uid
+            and user.get("role") != "system_admin"):
+        raise HTTPException(
+            status_code=403,
+            detail="You recorded this credit, so another person with Manage Vendor "
+                   "Credits must approve it.")
     try:
         credit = await crud.approve(db, credit, reviewed_by=uid,
                                     reviewed_by_name=name, note=body.note)

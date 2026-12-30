@@ -12,6 +12,7 @@ from typing import Literal
 
 from urllib.parse import quote
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, UploadFile, status
 from sqlalchemy import select
 
@@ -24,7 +25,6 @@ from app.models.user_mirror import User
 from app.models.visit import Visit, VisitStatus
 from app.models.visitor import Visitor
 from app.models.vms_config import VmsConfig
-from app.models.approval_event_mirror import ApprovalEvent
 from app.schemas.visit import (
     ApprovalNote,
     VisitCheckOut,
@@ -162,22 +162,15 @@ async def get_visit(
     resp = items[0].model_copy(update={"can_manage": _can_manage(row, meta, host_dept)})
     if row.approval_status in ("returned", "rejected"):
         resp = resp.model_copy(update={"approval_note": await _latest_approval_note(db, row.id)})
+    if reason := await approval_svc.why_not_submitted(db, row):
+        resp = resp.model_copy(update={"approval_submit_error": reason})
     return resp
 
 
 async def _latest_approval_note(db, visit_id: uuid.UUID) -> ApprovalNote | None:
     """The approver's comment on the most recent return / reject, so the Host
     sees what to fix without hunting through the approval history."""
-    ev = (await db.execute(
-        select(ApprovalEvent)
-        .where(
-            ApprovalEvent.document_type == "vms_visit",
-            ApprovalEvent.document_id == visit_id,
-            ApprovalEvent.action.in_(("return", "reject")),
-        )
-        .order_by(ApprovalEvent.created_at.desc())
-        .limit(1)
-    )).scalar_one_or_none()
+    ev = await approval_svc.latest_decision(db, visit_id, ("return", "reject"))
     if ev is None:
         return None
     actor = (await db.execute(select(User.full_name).where(User.id == ev.actor_id))).scalar_one_or_none()
@@ -386,7 +379,7 @@ async def submit_visit(
         if error:
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=f"Could not send the visit for approval: {error}. Please try again.",
+                detail=f"Could not send the visit for approval. {error.rstrip('.')}. Please try again.",
             )
 
     await audit_crud.log_event(
@@ -585,6 +578,14 @@ async def visit_action(
     """
     action = (payload or {}).get("action")
     comment = (payload or {}).get("comment")
+    # The approval step shown on the approver's page (ISS-0450).
+    expected_step = (payload or {}).get("expected_step")
+    if expected_step is not None and (isinstance(expected_step, bool)
+                                      or not isinstance(expected_step, int)):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="expected_step must be a whole number",
+        )
     if action not in ("approve", "reject", "return"):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -597,14 +598,28 @@ async def visit_action(
 
     meta = await load_request_meta(db, user, request)
 
+    status_before = (row.approval_status, row.approval_step_idx)
     try:
         result = await approval_svc.run_action(
             visit_id, action=action, bearer_token=token, comment=comment,
+            expected_step=expected_step,
         )
+    except httpx.TimeoutException as e:
+        # The engine shares this database: if the visit moved while we waited,
+        # the action went through and only the answer was slow (ISS-0452 C4).
+        await db.refresh(row)
+        if (row.approval_status, row.approval_step_idx) == status_before:
+            raise HTTPException(
+                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                detail=approval_svc.TIMEOUT_TEXT,
+            ) from e
+        result = {"new_status": row.approval_status, "recovered_after_timeout": True}
     except Exception as e:
+        refused = approval_svc.engine_refusal_status(e)
         raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"approval-api action failed: {e}",
+            status_code=refused or status.HTTP_502_BAD_GATEWAY,
+            detail=(approval_svc.plain_error(e) if refused else
+                    f"This action could not be completed. {approval_svc.plain_error(e)}"),
         ) from e
 
     # approval-api wrote the new approval_status (and possibly user-facing

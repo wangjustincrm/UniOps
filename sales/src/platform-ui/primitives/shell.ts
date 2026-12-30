@@ -17,7 +17,10 @@ export type BadgeProps = ComponentProps<typeof ShellBadge>
 // The shell's tints with text dark enough to read on them (WCAG AA 4.5:1, step 6): its warning (2.9:1), success
 // (3.3:1), danger (4.0:1) and neutral (4.0:1) text are too light on their own backgrounds. A wrapper, not a fork;
 // the shell's own colours are for its owners to change (reported 2026-11-19).
-const READABLE = { neutral: 'text-neutral-600', warning: 'text-warning-800', success: 'text-success-800', danger: 'text-danger-700', info: '', dark: '' } as const
+// A tone not named here (the shell has more since 2026-12) keeps the shell's own text.
+const READABLE: Partial<Record<NonNullable<BadgeProps['variant']>, string>> = {
+  neutral: 'text-neutral-600', warning: 'text-warning-800', success: 'text-success-800', danger: 'text-danger-700',
+}
 
 export function Badge(props: BadgeProps) {
   return createElement(ShellBadge, { ...props, className: cn(READABLE[props.variant ?? 'neutral'], props.className) })

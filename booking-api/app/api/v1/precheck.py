@@ -23,7 +23,7 @@ from sqlalchemy import select
 from app.core.plant_time import plant_tz
 from app.core.deps import SessionDep
 from app.core.permissions import CurrentUser
-from app.crud.config import get_or_create_config
+from app.crud.config import effective_rules, get_or_create_config
 from app.models.room import MeetingRoom
 from app.models.user_mirror import User
 from app.schemas.booking import BookingSlimOut
@@ -50,7 +50,7 @@ class PrecheckIn(BaseModel):
     @model_validator(mode="after")
     def _validate_window(self) -> "PrecheckIn":
         if self.ends_at <= self.starts_at:
-            raise ValueError("ends_at must be after starts_at")
+            raise ValueError("The end time must be after the start time.")
         return self
 
 
@@ -117,7 +117,7 @@ async def precheck_booking(
 
     if body.series is not None:
         config = await get_or_create_config(db)
-        cfg_rules: dict = config.rules or {}
+        cfg_rules: dict = effective_rules(config.rules)
         advance_days = cfg_rules.get("advance_days", 30)
         try:
             occurrences, _truncated = expand_series(
@@ -162,7 +162,7 @@ async def precheck_booking(
         # cfg_rules is already loaded if body.series was set; fetch once otherwise.
         if body.series is None:
             config = await get_or_create_config(db)
-            cfg_rules: dict = config.rules or {}
+            cfg_rules: dict = effective_rules(config.rules)
 
         suggest_result = await suggest(
             db,

@@ -21,6 +21,8 @@ export interface ApprovalItem {
   href: string
   requester_name: string
   dept_name: string
+  /** The step the document waits at; a decision sends it as expected_step (ISS-0450). */
+  approval_step_idx?: number
 }
 
 export interface BudgetGroupRow {
@@ -31,6 +33,8 @@ export interface BudgetGroupRow {
   actual_spent: number
   available: number
   utilisation_pct: number
+  /** Over-budget cost center × account lines in this group (BDASH-003). */
+  over_accounts?: number
 }
 
 export interface BudgetOverview {

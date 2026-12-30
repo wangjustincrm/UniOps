@@ -54,6 +54,32 @@ async def get_current_user(
 CurrentUserDep = Annotated[dict, Depends(get_current_user)]
 
 
+async def get_user_or_epms_service(
+    creds: Annotated[HTTPAuthorizationCredentials, Depends(_bearer)],
+) -> dict:
+    """A user's access token, or epms-api's own service token.
+
+    Only for Regenerate PDF: after an Approval Workflows save, epms-api files
+    the PDF of every claim the edit approved (PORTAL.md WF-P-009 (e),
+    ISS-0420). The admin who saved may not be allowed to read those claims,
+    so epms-api calls as itself. No other service and no other token type.
+    """
+    try:
+        payload = jwt.decode(creds.credentials, settings.jwt_secret_key,
+                             algorithms=[settings.jwt_algorithm])
+    except JWTError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+    if payload.get("type") == "service":
+        if (payload.get("service") == "epms" and payload.get("sub") == "service:epms"
+                and "exp" in payload):
+            return payload
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+    return _decode_token(creds.credentials)
+
+
+UserOrEpmsServiceDep = Annotated[dict, Depends(get_user_or_epms_service)]
+
+
 def require_roles(*roles: str):
     async def _check(user: CurrentUserDep) -> dict:
         if user.get("role") not in roles:

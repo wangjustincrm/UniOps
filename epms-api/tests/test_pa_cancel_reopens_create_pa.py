@@ -75,7 +75,7 @@ async def _seed(test_engine, *, other_pa_status=None):
 
 def _fake_delegate(test_engine, new_status):
     """approval-api stand-in: flips the PA the way the engine's reject does."""
-    async def _fake(doc_type, doc_id, action, comment, token):
+    async def _fake(doc_type, doc_id, action, comment, token, expected_step=None):
         factory = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
         async with factory() as db:
             await db.execute(update(PaymentApplication)

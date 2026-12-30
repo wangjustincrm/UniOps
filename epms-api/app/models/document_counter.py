@@ -5,7 +5,7 @@ deleted: INV-2026-0653 and INV-2026-0618 were each issued to two (0618: three)
 different invoices on 2026-10-07/08/13, and Finance — which keeps the number
 as the AP row's reference — then showed a deleted invoice's payable under the
 live invoice's number. A prefix listed here never goes backwards
-(crud._numbering.next_number_never_reused).
+(uniops_numbering.next_number).
 """
 from sqlalchemy import Integer, String
 from sqlalchemy.orm import Mapped, mapped_column

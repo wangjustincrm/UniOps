@@ -49,8 +49,7 @@ async def _seed(db, steps=2):
 
 
 async def _open_approve_tasks(db, doc_id):
-    # By type: submit leaves the revise task open (the next approve closes it),
-    # as it always has — not what these tests are about.
+    # By type: these tests are about who approves, not the requester's tasks.
     return (await db.execute(sa.select(Task).where(
         Task.document_id == doc_id, Task.is_completed.is_(False),
         Task.type == "approve_pa"))).scalars().all()

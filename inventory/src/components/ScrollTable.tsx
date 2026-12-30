@@ -9,12 +9,16 @@
 //
 // Usage:
 //   <ScrollTable>
-//     <table className="min-w-full text-sm">
-//       <thead className={stickyHeadCls}>…</thead>
+//     <Table fit density="compact" className="min-w-full">
+//
+// The box is also the sideways scroller, inside its own card, which is what a
+// fit table (ISS-0322) needs on a narrow window — so no TableScroll inside it.
+//       <THead>…</THead>
 //       …
 //   </ScrollTable>
 import type { HTMLAttributes } from 'react'
 import { cn } from '@/lib/utils'
+import { cardClass } from '@uniops/shell'
 
 /** Height cap: the viewport minus the app header, tab bar, page padding and
  *  pager — erring small so the whole box fits once the page is scrolled to it. */
@@ -23,15 +27,9 @@ export const scrollTableMaxH = 'max-h-[calc(100vh-12rem)]'
 export function ScrollTable({ className, children, ...rest }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div {...rest}
-      className={cn('overflow-auto rounded-lg border border-neutral-200 bg-white', scrollTableMaxH, className)}>
+      className={cn(cn(cardClass({ inset: true }), 'overflow-auto'), scrollTableMaxH, className)}>
       {children}
     </div>
   )
 }
 
-/** For the <thead> of a ScrollTable: the whole header block (every row, every
- *  wrapped line) sticks together. Opaque background so rows don't show
- *  through; the inset shadow stands in for the bottom border, which
- *  border-collapse would otherwise leave behind with the scrolled rows. */
-export const stickyHeadCls =
-  'sticky top-0 z-10 bg-neutral-50 text-xs uppercase tracking-wide text-neutral-500 shadow-[inset_0_-1px_0_var(--color-neutral-200)]'

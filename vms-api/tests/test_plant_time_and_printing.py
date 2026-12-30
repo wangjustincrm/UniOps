@@ -39,7 +39,7 @@ def test_registration_emails_show_plant_time_not_utc():
     )
     visitor = SimpleNamespace(first_name="Ada", last_name="Lovelace", company_name="AE Co.")
     for build in (notifications_svc._format_training_email, notifications_svc._format_ppe_email):
-        _subject, body = build(visit, visitor, None)
+        _subject, body = build(visit, visitor, None, "Laboratory")
         assert "Visit date:     2026-NOV-11" in body
         assert "2026-NOV-11 20:30 EST" in body
         assert "+00:00" not in body

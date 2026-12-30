@@ -138,12 +138,12 @@ class _LineLike(Protocol):
     demand_forecast: Decimal
     opening_stock: Decimal
     capacity_gap: bool
-    # Minimum lot size (mrp11): how much of this month was already covered
-    # by an earlier batch's surplus. It is part of what is AVAILABLE to the
-    # month, so the sheet must add it the same way the on-screen matrix
+    # Minimum lot size (mrp11): the whole surplus of earlier batches on hand
+    # for this month, used or not (ISS-0408). It is part of what is AVAILABLE
+    # to the month, so the sheet must add it the same way the on-screen matrix
     # does -- the two are mirrored implementations and a divergence here
     # shows up as an export that contradicts the screen.
-    carry_in_qty: Decimal
+    carry_in_available_qty: Decimal
 
 
 def _scaled(value: Decimal, unit: str) -> float:
@@ -276,7 +276,7 @@ def build_mps_matrix_workbook(
             seen.add(line.demand_month)
             demand[month_key] = demand.get(month_key, Decimal("0")) + line.demand_forecast
             available[month_key] = (available.get(month_key, Decimal("0"))
-                                    + line.opening_stock + line.carry_in_qty)
+                                    + line.opening_stock + line.carry_in_available_qty)
 
     wb = Workbook()
     ws = wb.active

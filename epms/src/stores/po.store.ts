@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { ProcurementType, PrLineItem, Currency } from '@/types'
+import { todayISO } from '@/lib/utils'   // the plant's date, not UTC (ISS-0448)
 
 export type PoStatus =
   | 'draft'
@@ -156,7 +157,7 @@ const DEMO_POS: PoRecord[] = [
     type: 1,
     lineItems: [
       li('1', 'Steel Sheet 2mm', 500, 'kg', 180, 'MAT-001'),
-      li('2', 'Aluminium Profile', 200, 'kg', 275, 'MAT-002'),
+      li('2', 'Aluminum Profile', 200, 'kg', 275, 'MAT-002'),
     ],
     subtotal: 145000,
     taxRate: 0,
@@ -213,7 +214,7 @@ export const usePoStore = create<PoState>()((set, get) => ({
       ...data,
       id: crypto.randomUUID(),
       number: nextPoNumber(data.vendorPoid),
-      createdAt: new Date().toISOString().slice(0, 10),
+      createdAt: todayISO(),
     }
     set((s) => ({ pos: [newPo, ...s.pos] }))
     return newPo

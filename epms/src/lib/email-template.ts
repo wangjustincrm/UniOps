@@ -1,6 +1,8 @@
 import type { ApiPo } from '@/services/po'
 import type { CompanyConfig } from '@/services/config'
-import { formatAmount, formatDate, formatUnitPrice } from '@/lib/utils'
+// Printed / e-mailed: the format these documents always had, not the screen
+// money rule of ISS-0307 (PDFs and e-mails are not changed).
+import { formatAmountForPrint as formatAmount, formatDate, formatUnitPriceForPrint as formatUnitPrice } from '@/lib/utils'
 
 export interface EmailVars {
   po_number: string
@@ -47,10 +49,35 @@ export function buildEmailVars(
   }
 }
 
+// {po_number} is the form the Admin page documents; {{po_number}} (the old
+// "Reset to default" text, possibly saved by an admin) is read the same, so it
+// no longer prints "{PO-…}" (ISS-0452).
+const TEMPLATE_VAR = /\{\{\s*(\w+)\s*\}\}|\{(\w+)\}/g
+
+/** Fill a PO email template. A variable the system does not know is left out
+ *  of the text, never printed as "{name}"; templateUnknownVars() names it so
+ *  the composer can say so (ISS-0452). */
 export function renderTemplate(template: string, vars: EmailVars): string {
-  return template.replace(/\{(\w+)\}/g, (_, key) => {
-    return (vars as unknown as Record<string, string>)[key] ?? `{${key}}`
+  return template.replace(TEMPLATE_VAR, (_, a: string | undefined, b: string | undefined) => {
+    return (vars as unknown as Record<string, string>)[(a ?? b) as string] ?? ''
   })
+}
+
+const KNOWN_VARS = new Set<string>([
+  'po_number', 'po_date', 'vendor_name', 'vendor_email', 'expected_delivery', 'delivery_address',
+  'line_items', 'subtotal', 'tax', 'total', 'company_name', 'sender_name',
+] satisfies (keyof EmailVars)[])
+
+/** The variables in `template` that renderTemplate cannot fill, once each, as written ("{po_numbr}"). */
+export function templateUnknownVars(...templates: string[]): string[] {
+  const out = new Set<string>()
+  for (const t of templates) {
+    for (const m of t.matchAll(TEMPLATE_VAR)) {
+      const key = (m[1] ?? m[2]) as string
+      if (!KNOWN_VARS.has(key)) out.add(`{${key}}`)
+    }
+  }
+  return [...out]
 }
 
 export const TEMPLATE_VARIABLE_DOCS: Array<{ variable: string; description: string }> = [

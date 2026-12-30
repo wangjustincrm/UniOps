@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown } from 'lucide-react'
-import { cn } from '@/lib/utils'
 
+import { Button, Input, MenuItem } from '@uniops/shell'
 export interface ComboOption { value: string; label: string; hint?: string | null; search?: string }
 
 /** Type-to-search picker over a list the page already holds. Portalled so the panel's edge does not clip it. */
@@ -40,32 +40,31 @@ export function Combobox({ options, value, onChange, disabled, label, placeholde
 
   return (
     <>
-      <button ref={trigger} type="button" aria-label={label} disabled={disabled}
+      <Button variant="secondary" size="md" ref={trigger} type="button" aria-label={label} disabled={disabled}
         onClick={() => { setRect(trigger.current?.getBoundingClientRect() ?? null); setOpen((o) => !o) }}
-        className="mt-1 flex h-10 w-full items-center justify-between rounded-lg border border-neutral-200 bg-white px-3 text-left text-sm text-neutral-700 disabled:opacity-50">
+        className="mt-1 w-full justify-between">
         <span className="truncate">{selected?.label ?? ''}</span>
-        <ChevronDown className="h-4 w-4 shrink-0 text-neutral-400" />
-      </button>
+        <ChevronDown className="h-4 w-4 shrink-0 text-fg-muted" />
+      </Button>
       {open && rect && createPortal(
         <div ref={pop} style={{ position: 'fixed', top: rect.bottom + 4, right: window.innerWidth - rect.right, width: Math.max(rect.width, 300) }}
-          className="z-[60] rounded-lg border border-neutral-200 bg-white shadow-lg">
-          <input autoFocus value={q} placeholder={placeholder} onChange={(e) => setQ(e.target.value)}
+          className="z-[60] rounded-lg border border-line bg-surface shadow-lg">
+          <Input inputSize="sm" autoFocus value={q} placeholder={placeholder} onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Escape') setOpen(false)
               if (e.key === 'Enter' && filtered[0]) pick(filtered[0].value)
             }}
-            className="m-2 h-8 w-[calc(100%-1rem)] rounded border border-neutral-300 px-2 text-sm focus:border-primary-400 focus:outline-none" />
+            className="m-2 w-[calc(100%-1rem)]" />
           <ul className="max-h-72 overflow-y-auto pb-1">
             {filtered.map((o) => (
               <li key={o.value}>
-                <button type="button" onClick={() => pick(o.value)}
-                  className={cn('block w-full px-3 py-1.5 text-left text-sm hover:bg-neutral-50', o.value === value && 'bg-[#E9F3F3]')}>
-                  <span className="block truncate text-neutral-800">{o.label}</span>
-                  {o.hint && <span className="block truncate text-xs text-neutral-400">{o.hint}</span>}
-                </button>
+                <MenuItem active={o.value === value} onClick={() => pick(o.value)} className="block py-1.5">
+                  <span className="block truncate text-fg">{o.label}</span>
+                  {o.hint && <span className="block truncate text-xs text-fg-muted">{o.hint}</span>}
+                </MenuItem>
               </li>
             ))}
-            {filtered.length === 0 && <li className="px-3 py-2 text-sm text-neutral-400">No match</li>}
+            {filtered.length === 0 && <li className="px-3 py-2 text-sm text-fg-muted">No match</li>}
           </ul>
         </div>,
         document.body,

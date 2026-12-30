@@ -33,13 +33,12 @@
 import { useEffect, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, Download, HelpCircle, Loader2, Search } from 'lucide-react'
-import { SortTh, sortParams, useSort, useSortableRows } from '@uniops/shell'
+import { AlertTriangle, CheckCircle2, Download, HelpCircle, Search } from 'lucide-react'
+import { Button, ChoiceCard, Input, SortTh, TBody, THead, Table, Td, Th, Tr, sortParams, useSort, useSortableRows, Badge, ClampText, TableScroll, LoadingState, Pagination } from '@uniops/shell'
 import { useAuthStore } from '@/store/auth'
 import { financeApi } from '@/lib/api'
-import { cn, formatDate, formatDateTime } from '@/lib/utils'
+import { cn, formatAmount, formatDate, formatDateTime } from '@/lib/utils'
 import { PortalChromeLayout } from '@/components/layout/PortalChromeLayout'
-import { ListPager } from '@/components/ListPager'
 import { BillInvoices, billPurchaseOrders, invoicesCsv, type BillInvoice } from '@/components/ap/BillInvoices'
 
 const BILL_PAGE_SIZE = 100
@@ -118,11 +117,12 @@ interface MissingResp {
 
 const UNDATED = 'undated'
 
-function money(v: string | null | undefined) {
+// "CA$1,234.00": the currency before the number (ISS-0307).
+function money(v: string | null | undefined, ccy?: string | null) {
   if (v === null || v === undefined) return '—'
   const n = Number(v)
   if (!Number.isFinite(n)) return '—'
-  return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return formatAmount(n, ccy || 'CAD')
 }
 function csvEscape(v: unknown) {
   const s = v === null || v === undefined ? '' : String(v)
@@ -251,14 +251,15 @@ export default function ApCashFlowPage() {
       <div className="mx-auto max-w-7xl">
         {summary?.mirror && (
           <div className={cn(
-            'mb-4 flex flex-wrap items-center gap-2 rounded-lg border px-4 py-2.5 text-sm',
+            // Icon stays beside the text: no wrap, the text column shrinks instead.
+            'mb-4 flex items-start gap-2 rounded-lg border px-4 py-2.5 text-sm',
             summary.mirror.tie_out_ok === false
-              ? 'border-danger-200 bg-danger-50 text-danger-900'
-              : 'border-neutral-200 bg-neutral-50 text-neutral-600')}>
+              ? 'border-danger-line bg-danger-soft text-danger-fg'
+              : 'border-line bg-surface-subtle text-fg-secondary')}>
             {summary.mirror.tie_out_ok === false
-              ? <AlertTriangle className="h-4 w-4 shrink-0" />
-              : <CheckCircle2 className="h-4 w-4 shrink-0 text-[#085E5E]" />}
-            <span>
+              ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              : <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary-700" />}
+            <span className="min-w-0 flex-1">
               Only NC bills whose invoice is on an <strong>approved EPMS PA</strong> are counted;
               a reversal and the bill it reverses (same supplier and invoice number, netting
               to zero) are left out. Invoice and due dates are the <strong>EPMS invoice&rsquo;s</strong>,
@@ -273,152 +274,149 @@ export default function ApCashFlowPage() {
         )}
 
         {loadingSummary && !summary ? (
-          <div className="py-10 text-center"><Loader2 className="mx-auto h-5 w-5 animate-spin text-neutral-400" /></div>
+          <LoadingState className="py-10" />
         ) : (
           <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {(summary?.currencies ?? []).map((c) => (
-              <button key={c.currency} onClick={() => { setCurrency(c.currency); setBucket(null) }}
-                      className={cn('rounded-lg border p-3 text-left transition-colors',
-                                    currency === c.currency
-                                      ? 'border-[#085E5E] bg-primary-50/60'
-                                      : 'border-neutral-200 hover:bg-neutral-50')}>
+              <ChoiceCard key={c.currency} selected={currency === c.currency} onClick={() => { setCurrency(c.currency); setBucket(null) }}
+                      className="items-stretch gap-0 rounded-lg p-3">
                 <span className="font-mono text-sm font-semibold">{c.currency}</span>
                 <dl className="mt-2 space-y-1 text-xs">
                   {/* The forecast figure comes first because it is the only one
                       that answers "how much cash do we need". */}
                   <div className="flex justify-between gap-2">
-                    <dt className="text-neutral-500">Coming due</dt>
-                    <dd className="font-mono tabular-nums font-semibold text-[#085E5E]">{money(c.forward)}</dd>
+                    <dt className="text-fg-muted">Coming due</dt>
+                    <dd className="font-mono tabular-nums font-semibold text-primary-700">{money(c.forward, c.currency)}</dd>
                   </div>
                   <div className="flex justify-between gap-2">
-                    <dt className="text-neutral-500">Already overdue</dt>
-                    <dd className="font-mono tabular-nums text-amber-700">{money(c.overdue)}</dd>
+                    <dt className="text-fg-muted">Already overdue</dt>
+                    <dd className="font-mono tabular-nums text-warning-fg">{money(c.overdue, c.currency)}</dd>
                   </div>
-                  <div className="flex justify-between gap-2 border-t border-neutral-200 pt-1">
-                    <dt className="text-neutral-400">No payment term</dt>
-                    <dd className="font-mono tabular-nums text-neutral-400">{money(c.undated)}</dd>
+                  <div className="flex justify-between gap-2 border-t border-line pt-1">
+                    <dt className="text-fg-muted">No payment term</dt>
+                    <dd className="font-mono tabular-nums text-fg-muted">{money(c.undated, c.currency)}</dd>
                   </div>
                 </dl>
-                <p className="mt-1.5 text-[11px] text-neutral-400">
-                  {money(c.total)} open in total
+                <p className="mt-1.5 text-2xs text-fg-muted">
+                  {money(c.total, c.currency)} open in total
                 </p>
-              </button>
+              </ChoiceCard>
             ))}
           </div>
         )}
 
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <span className="text-sm text-neutral-500">
+          <span className="text-sm text-fg-muted">
             {currency} · as of {formatDate(summary?.as_of)}
           </span>
           {selected && (
-            <button onClick={clearSelection}
-                    className="rounded-lg border border-neutral-300 px-2.5 py-1 text-xs text-neutral-600 hover:bg-neutral-50">
+            <Button variant="secondary" size="xs" onClick={clearSelection}
+                   >
               Clear selection
-            </button>
+            </Button>
           )}
           <div className="relative ml-auto">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
-            <input type="search" value={searchQ} onChange={(e) => setSearchQ(e.target.value)}
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
+            <Input type="search" value={searchQ} onChange={(e) => setSearchQ(e.target.value)}
                    placeholder="Search AP, invoice, supplier, PA, claim"
                    aria-label="Search AP number, invoice number, supplier or employee, PA number or claim number"
-                   className="w-72 rounded-lg border border-neutral-300 py-1.5 pl-8 pr-2.5 text-sm" />
+                   className="w-72 pl-8 pr-2.5" />
           </div>
-          <button onClick={exportCsv}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-sm text-neutral-700 hover:bg-neutral-50">
+          <Button variant="secondary" size="sm" onClick={exportCsv}
+                 >
             <Download className="h-4 w-4" /> Export CSV
-          </button>
+          </Button>
         </div>
 
         <div className="grid gap-5 lg:grid-cols-2">
           <div className="min-w-0">
-            <h3 className="mb-1 text-sm font-semibold text-neutral-800">Coming due</h3>
-            <p className="mb-2 text-[11px] leading-relaxed text-neutral-500">
+            <h3 className="mb-1 text-sm font-semibold text-fg">Coming due</h3>
+            <p className="mb-2 text-2xs leading-relaxed text-fg-muted">
               Cumulative is the answer to &ldquo;how much cash do we need by then&rdquo; — each row
               includes everything above it.
             </p>
-            <div className="overflow-x-auto rounded-lg border border-neutral-200">
-              <table className="w-full min-w-[420px] text-sm">
-                <thead>
-                  <tr className="border-b border-neutral-100 bg-neutral-50 text-xs text-neutral-500">
-                    <th className="px-3 py-2 text-left font-medium">Horizon</th>
-                    <th className="px-3 py-2 text-right font-medium">Bills</th>
-                    <th className="px-3 py-2 text-right font-medium">Amount</th>
-                    <th className="px-3 py-2 text-right font-medium">Cumulative</th>
-                  </tr>
-                </thead>
-                <tbody>
+            <TableScroll scroll="x" bare className="rounded-lg border border-line">
+              <Table density="compact" fit className="min-w-[420px]">
+                <THead>
+                  <Tr>
+                    <Th>Horizon</Th>
+                    <Th align="right">Bills</Th>
+                    <Th align="right">Amount</Th>
+                    <Th align="right">Cumulative</Th>
+                  </Tr>
+                </THead>
+                <TBody>
                   {forwardCumulative.every((b) => b.bills === 0) ? (
-                    <tr><td colSpan={4} className="px-3 py-6 text-center text-neutral-400">
+                    <Tr><Td align="center" colSpan={4} className="text-fg-muted">
                       Nothing dated and not yet due in {currency}.
-                    </td></tr>
+                    </Td></Tr>
                   ) : forwardCumulative.filter((b) => b.bills > 0).map((b) => (
-                    <tr key={b.key}
+                    <Tr key={b.key}
                         onClick={() => pickBucket(b.key)}
-                        className={cn('cursor-pointer border-t border-neutral-100 hover:bg-neutral-50/60',
+                        className={cn('cursor-pointer border-t border-line-subtle hover:bg-surface-subtle/60',
                                       bucket === b.key && !supplier && 'bg-primary-50/60')}>
-                      <td className="px-3 py-2">
+                      <Td>
                         {b.label}
                         {b.first_due && (
-                          <div className="text-[11px] text-neutral-400">
+                          <div className="text-2xs text-fg-muted">
                             {day(b.first_due)} – {day(b.last_due)}
                           </div>
                         )}
-                      </td>
-                      <td className={cell}>{b.bills}</td>
-                      <td className={cell}>{money(b.amount)}</td>
-                      <td className={cn(cell, 'font-semibold text-[#085E5E]')}>
-                        {money(String(b.cumulative))}
-                      </td>
-                    </tr>
+                      </Td>
+                      <Td className={cell}>{b.bills}</Td>
+                      <Td className={cell}>{money(b.amount, currency)}</Td>
+                      <Td className={cn(cell, 'font-semibold text-primary-700')}>
+                        {money(String(b.cumulative), currency)}
+                      </Td>
+                    </Tr>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </TBody>
+              </Table>
+            </TableScroll>
           </div>
 
           <div className="min-w-0">
-            <h3 className="mb-1 text-sm font-semibold text-neutral-800">Already overdue</h3>
-            <p className="mb-2 text-[11px] leading-relaxed text-neutral-500">
+            <h3 className="mb-1 text-sm font-semibold text-fg">Already overdue</h3>
+            <p className="mb-2 text-2xs leading-relaxed text-fg-muted">
               Aged, and kept out of the forecast above. The oldest band is mostly the stale
               tail NC can no longer clear — judge it on{' '}
-              <a href="/finance/ap-ledger-health" className="text-[#085E5E] hover:underline">
+              <a href="/finance/ap-ledger-health" className="text-primary-700 hover:underline">
                 AP Subledger Health</a> and anything set aside there stops appearing here.
             </p>
-            <div className="overflow-x-auto rounded-lg border border-neutral-200">
-              <table className="w-full min-w-[420px] text-sm">
-                <thead>
-                  <tr className="border-b border-neutral-100 bg-neutral-50 text-xs text-neutral-500">
-                    <th className="px-3 py-2 text-left font-medium">Age</th>
-                    <th className="px-3 py-2 text-right font-medium">Bills</th>
-                    <th className="px-3 py-2 text-right font-medium">Amount</th>
-                  </tr>
-                </thead>
-                <tbody>
+            <TableScroll scroll="x" bare className="rounded-lg border border-line">
+              <Table density="compact" fit className="min-w-[420px]">
+                <THead>
+                  <Tr>
+                    <Th>Age</Th>
+                    <Th align="right">Bills</Th>
+                    <Th align="right">Amount</Th>
+                  </Tr>
+                </THead>
+                <TBody>
                   {overdue.every((b) => b.bills === 0) ? (
-                    <tr><td colSpan={3} className="px-3 py-6 text-center text-neutral-400">
+                    <Tr><Td align="center" colSpan={3} className="text-fg-muted">
                       Nothing overdue in {currency}.
-                    </td></tr>
+                    </Td></Tr>
                   ) : overdue.filter((b) => b.bills > 0).map((b) => (
-                    <tr key={b.key}
+                    <Tr key={b.key}
                         onClick={() => pickBucket(b.key)}
-                        className={cn('cursor-pointer border-t border-neutral-100 hover:bg-neutral-50/60',
+                        className={cn('cursor-pointer border-t border-line-subtle hover:bg-surface-subtle/60',
                                       bucket === b.key && !supplier && 'bg-primary-50/60')}>
-                      <td className="px-3 py-2">
+                      <Td>
                         {b.label}
                         {b.first_due && (
-                          <div className="text-[11px] text-neutral-400">
+                          <div className="text-2xs text-fg-muted">
                             due {day(b.first_due)} – {day(b.last_due)}
                           </div>
                         )}
-                      </td>
-                      <td className={cell}>{b.bills}</td>
-                      <td className={cn(cell, 'font-semibold text-amber-700')}>{money(b.amount)}</td>
-                    </tr>
+                      </Td>
+                      <Td className={cell}>{b.bills}</Td>
+                      <Td className={cn(cell, 'font-semibold text-warning-fg')}>{money(b.amount, currency)}</Td>
+                    </Tr>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </TBody>
+              </Table>
+            </TableScroll>
           </div>
         </div>
 
@@ -427,28 +425,28 @@ export default function ApCashFlowPage() {
             {/* Sits directly under whatever was clicked, not at the foot of
                 the page: a detail table three screens below the selection
                 reads as "clicking did nothing". */}
-            <h3 className="mb-2 text-sm font-semibold text-neutral-800">
+            <h3 className="mb-2 text-sm font-semibold text-fg">
               {supplier
                 ? <>{supplier.name ?? supplier.code}
-                    <span className="ml-1.5 font-mono text-xs font-normal text-neutral-400">
+                    <span className="ml-1.5 font-mono text-xs font-normal text-fg-muted">
                       {supplier.code}</span></>
                 : bucket ? row?.buckets.find((b) => b.key === bucket)?.label
                 : `All ${currency} bills`}
               {searching && (
-                <span className="ml-1.5 font-normal text-neutral-500">
+                <span className="ml-1.5 font-normal text-fg-muted">
                   matching &ldquo;{debouncedQ}&rdquo;</span>
               )}
-              <span className="ml-2 font-normal text-neutral-500">
-                {items?.total ?? 0} bills · {money(items?.amount)} {currency}
+              <span className="ml-2 font-normal text-fg-muted">
+                {items?.total ?? 0} bills · {money(items?.amount, currency)}
               </span>
-              <span className="ml-2 text-xs font-normal text-neutral-400">
+              <span className="ml-2 text-xs font-normal text-fg-muted">
                 every document behind that figure
               </span>
             </h3>
-            <div className="overflow-x-auto rounded-lg border border-neutral-200">
-              <table className="w-full min-w-[900px] text-sm">
-                <thead>
-                  <tr className="border-b border-neutral-100 bg-neutral-50 text-xs text-neutral-500">
+            <TableScroll scroll="x" bare className="rounded-lg border border-line">
+              <Table density="compact" fit className="min-w-[900px]">
+                <THead>
+                  <Tr>
                     <SortTh label="AP no." sortKey="bill_no" sort={billSort} onSort={onBillSort} className="px-3 py-2 font-medium text-left" />
                     <SortTh label="Supplier" sortKey="supplier" sort={billSort} onSort={onBillSort} className="px-3 py-2 font-medium text-left" />
                     <SortTh label="Invoice no." sortKey="invoice_no" sort={billSort} onSort={onBillSort} className="px-3 py-2 font-medium text-left" />
@@ -458,45 +456,45 @@ export default function ApCashFlowPage() {
                     <SortTh label="Term" sortKey="payment_terms" sort={billSort} onSort={onBillSort} className="px-3 py-2 font-medium text-left" />
                     <SortTh label="Due" sortKey="due_date" sort={billSort} onSort={onBillSort} className="px-3 py-2 font-medium text-left" />
                     <SortTh label="Open" sortKey="open_bal" sort={billSort} onSort={onBillSort} align="right" className="px-3 py-2 font-medium" />
-                  </tr>
-                </thead>
-                <tbody>
+                  </Tr>
+                </THead>
+                <TBody>
                   {loadingItems && !items ? (
-                    <tr><td colSpan={9} className="px-3 py-8 text-center">
-                      <Loader2 className="mx-auto h-5 w-5 animate-spin text-neutral-400" /></td></tr>
+                    <Tr><Td align="center" colSpan={9}>
+                      <LoadingState className="py-0" /></Td></Tr>
                   ) : itemsError ? (
                     // A failed request must never read as "nothing here".
-                    <tr><td colSpan={9} className="px-3 py-8 text-center text-danger-700">
+                    <Tr><Td align="center" colSpan={9} className="text-danger-fg">
                       Could not load these bills: {String((itemsError as Error).message ?? itemsError)}
-                    </td></tr>
+                    </Td></Tr>
                   ) : (items?.items.length ?? 0) === 0 ? (
-                    <tr><td colSpan={9} className="px-3 py-8 text-center text-neutral-400">
-                      {searching ? 'No bill matches the search.' : 'Nothing in this bucket.'}</td></tr>
+                    <Tr><Td align="center" colSpan={9} className="text-fg-muted">
+                      {searching ? 'No bill matches the search.' : 'Nothing in this bucket.'}</Td></Tr>
                   ) : items!.items.map((r) => (
-                    <tr key={r.doc_key} className="border-t border-neutral-100 hover:bg-neutral-50/60">
-                      <td className="px-3 py-2 font-mono text-xs">
+                    <Tr key={r.doc_key} className="hover:bg-surface-subtle/60">
+                      <Td className="whitespace-nowrap font-mono text-xs">
                         {r.bill_no ?? (
-                          <span className="rounded bg-neutral-200 px-1.5 py-0.5 font-sans text-[10px] font-semibold text-neutral-600">
+                          <Badge size="sm" className="font-sans">
                             {DOC_KIND_LABEL[r.doc_kind]}
-                          </span>
+                          </Badge>
                         )}
-                      </td>
-                      <td className="px-3 py-2">
-                        <div className="text-neutral-800">{r.supplier_name ?? '—'}</div>
-                        <div className="font-mono text-[11px] text-neutral-400">{r.supplier_code ?? '—'}</div>
-                      </td>
-                      <td className="px-3 py-2 font-mono text-xs text-neutral-600"><BillInvoices invoices={r.invoices} /></td>
-                      <td className="px-3 py-2 font-mono text-xs text-neutral-500">{billPurchaseOrders(r.invoices).join(', ') || '—'}</td>
-                      <td className="px-3 py-2 font-mono text-xs text-neutral-500">{r.pa_numbers.join(', ') || '—'}</td>
-                      <td className="whitespace-nowrap px-3 py-2 text-xs text-neutral-600">
+                      </Td>
+                      <Td>
+                        <ClampText className="min-w-40 text-fg">{r.supplier_name ?? '—'}</ClampText>
+                        <div className="font-mono text-2xs text-fg-muted">{r.supplier_code ?? '—'}</div>
+                      </Td>
+                      <Td className="font-mono text-xs text-fg-secondary"><BillInvoices invoices={r.invoices} currency={r.currency} /></Td>
+                      <Td className="font-mono text-xs text-fg-muted">{billPurchaseOrders(r.invoices).join(', ') || '—'}</Td>
+                      <Td className="font-mono text-xs text-fg-muted">{r.pa_numbers.join(', ') || '—'}</Td>
+                      <Td className="whitespace-nowrap text-xs text-fg-secondary">
                         {day(r.invoice_date)}
                         {r.doc_kind === 'bill' && r.bill_date && r.bill_date !== r.invoice_date && (
-                          <div className="text-[11px] text-neutral-400" title="NC bill date — when the payable was keyed in NC">
+                          <div className="text-2xs text-fg-muted" title="NC bill date — when the payable was keyed in NC">
                             NC {day(r.bill_date)}
                           </div>
                         )}
-                      </td>
-                      <td className="px-3 py-2 text-xs text-neutral-500">
+                      </Td>
+                      <Td className="text-xs text-fg-muted">
                         {r.due_from === 'invoice' ? (
                           <span title="Days from invoice date to the EPMS invoice due date">
                             {r.term_days !== null ? `${r.term_days}d` : '—'}
@@ -504,27 +502,27 @@ export default function ApCashFlowPage() {
                         ) : (
                           <>
                             {r.payment_terms ?? '—'}
-                            {r.term_days !== null && <span className="text-neutral-400"> ({r.term_days}d)</span>}
+                            {r.term_days !== null && <span className="text-fg-muted"> ({r.term_days}d)</span>}
                           </>
                         )}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2 text-xs">
+                      </Td>
+                      <Td className="whitespace-nowrap text-xs">
                         {day(r.due_date)}
                         {r.days_to_due !== null && (
-                          <span className={cn('ml-1.5 text-[11px]',
-                                              r.days_to_due < 0 ? 'text-amber-700' : 'text-neutral-400')}>
+                          <span className={cn('ml-1.5 text-2xs',
+                                              r.days_to_due < 0 ? 'text-warning-fg' : 'text-fg-muted')}>
                             {r.days_to_due < 0 ? `${-r.days_to_due}d late` : `in ${r.days_to_due}d`}
                           </span>
                         )}
-                      </td>
-                      <td className={cn(cell, 'font-semibold')}>{money(r.open_bal)}</td>
-                    </tr>
+                      </Td>
+                      <Td className={cn(cell, 'font-semibold')}>{money(r.open_bal, r.currency)}</Td>
+                    </Tr>
                   ))}
-                </tbody>
-              </table>
-            </div>
-            <ListPager page={billPage} pageSize={BILL_PAGE_SIZE} total={items?.total ?? 0}
-                       noun="bills" onPage={setBillPage} />
+                </TBody>
+              </Table>
+            </TableScroll>
+            <Pagination page={billPage} pageSize={BILL_PAGE_SIZE} total={items?.total ?? 0}
+                        noun="bills" onPageChange={setBillPage} className="mt-3" />
           </div>
         )}
 
@@ -532,11 +530,11 @@ export default function ApCashFlowPage() {
             and the fix for each row is one click in EPMS. */}
         {undated && undated.bills > 0 && (
           <div className="mt-6">
-            <h3 className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-neutral-800">
-              <HelpCircle className="h-4 w-4 text-neutral-400" />
-              No payment term on file — {money(undated.amount)} {currency} the forecast cannot place
+            <h3 className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-fg">
+              <HelpCircle className="h-4 w-4 text-fg-muted" />
+              No payment term on file — {money(undated.amount, currency)} the forecast cannot place
             </h3>
-            <p className="mb-2 max-w-3xl text-[11px] leading-relaxed text-neutral-500">
+            <p className="mb-2 max-w-3xl text-2xs leading-relaxed text-fg-muted">
               NC bills these suppliers, but we hold no payment term for them, so there is no
               due date to calculate. They are excluded from both tables above rather than
               defaulted to Net 30.{' '}
@@ -549,9 +547,9 @@ export default function ApCashFlowPage() {
                 <>
                   <strong>{missing.largest_single_date.bills} of these bills are all dated{' '}
                   {day(missing.largest_single_date.bill_date)}</strong> and carry{' '}
-                  {money(missing.largest_single_date.amount)} — that is an opening-balance load,
+                  {money(missing.largest_single_date.amount, currency)} — that is an opening-balance load,
                   not suppliers waiting to be set up. Judge those on{' '}
-                  <a href="/finance/ap-ledger-health" className="text-[#085E5E] hover:underline">
+                  <a href="/finance/ap-ledger-health" className="text-primary-700 hover:underline">
                     AP Subledger Health</a> instead. For the rest,{' '}
                   <strong>create the vendor record</strong> (EPMS &rsquo;Vendors&rsquo; → From ERP) or set
                   the term on the one that exists, and the balance moves into the forecast.
@@ -564,62 +562,63 @@ export default function ApCashFlowPage() {
                 </>
               )}
             </p>
-            <div className="overflow-x-auto rounded-lg border border-neutral-200">
-              <table className="w-full min-w-[720px] text-sm">
-                <thead>
-                  <tr className="border-b border-neutral-100 bg-neutral-50 text-xs text-neutral-500">
+            <TableScroll scroll="x" bare className="rounded-lg border border-line">
+              <Table density="compact" fit className="min-w-[720px]">
+                <THead>
+                  <Tr>
                     <SortTh label="Supplier" sortKey="supplier" sort={missingSort.sort} onSort={missingSort.onSort} className="px-3 py-2 font-medium text-left" />
                     <SortTh label="What is missing" sortKey="reason" sort={missingSort.sort} onSort={missingSort.onSort} className="px-3 py-2 font-medium text-left" />
                     <SortTh label="Bills" sortKey="bills" sort={missingSort.sort} onSort={missingSort.onSort} align="right" className="px-3 py-2 font-medium" />
                     <SortTh label="Open balance" sortKey="amount" sort={missingSort.sort} onSort={missingSort.onSort} align="right" className="px-3 py-2 font-medium" />
                     <SortTh label="Bills dated" sortKey="dated" sort={missingSort.sort} onSort={missingSort.onSort} className="px-3 py-2 font-medium text-left" />
-                    <th className="px-3 py-2 text-left font-medium"></th>
-                  </tr>
-                </thead>
-                <tbody>
+                    <Th pin="end"></Th>
+                  </Tr>
+                </THead>
+                <TBody>
                   {(missing?.items.length ?? 0) === 0 ? (
-                    <tr><td colSpan={6} className="px-3 py-6 text-center text-neutral-400">
+                    <Tr><Td align="center" colSpan={6} className="text-fg-muted">
                       Loading…
-                    </td></tr>
+                    </Td></Tr>
                   ) : missingSort.rows.map((r) => (
-                    <tr key={(r.supplier_code ?? '') + r.currency}
+                    <Tr key={(r.supplier_code ?? '') + r.currency}
                         onClick={() => {
                           if (!r.supplier_code) return
                           const same = supplier?.code === r.supplier_code
                           setBucket(same ? null : UNDATED)
                           setSupplier(same ? null : { code: r.supplier_code, name: r.supplier_name })
                         }}
-                        className={cn('border-t border-neutral-100',
-                                      r.supplier_code && 'cursor-pointer hover:bg-neutral-50/60',
+                        className={cn('border-t border-line-subtle',
+                                      r.supplier_code && 'cursor-pointer hover:bg-surface-subtle/60',
                                       supplier?.code === r.supplier_code && 'bg-primary-50/60')}>
-                      <td className="px-3 py-2">
-                        <div className="text-neutral-800">{r.supplier_name ?? '—'}</div>
-                        <div className="font-mono text-[11px] text-neutral-400">{r.supplier_code ?? '—'}</div>
-                      </td>
-                      <td className="px-3 py-2 text-xs">
+                      <Td>
+                        <ClampText className="min-w-40 text-fg">{r.supplier_name ?? '—'}</ClampText>
+                        <div className="font-mono text-2xs text-fg-muted">{r.supplier_code ?? '—'}</div>
+                      </Td>
+                      <Td className="text-xs">
                         {r.reason === 'no_vendor_record' ? (
-                          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                          <Badge variant="warning" size="sm">
                             no vendor record
-                          </span>
+                          </Badge>
                         ) : (
-                          <span className="rounded bg-neutral-200 px-1.5 py-0.5 text-[10px] font-semibold text-neutral-600">
+                          <Badge size="sm">
                             term &ldquo;{r.payment_terms}&rdquo; not recognised
-                          </span>
+                          </Badge>
                         )}
-                      </td>
-                      <td className={cell}>{r.bills}</td>
-                      <td className={cn(cell, 'font-semibold')}>{money(r.amount)}</td>
-                      <td className="whitespace-nowrap px-3 py-2 text-xs text-neutral-500">
+                      </Td>
+                      <Td className={cell}>{r.bills}</Td>
+                      <Td className={cn(cell, 'font-semibold')}>{money(r.amount, r.currency)}</Td>
+                      <Td className="whitespace-nowrap text-xs text-fg-muted">
                         {day(r.oldest_bill)} – {day(r.newest_bill)}
-                      </td>
-                      <td className="px-3 py-2 text-xs font-medium text-[#085E5E]">
+                      </Td>
+                      <Td pin="end" className={cn('whitespace-nowrap text-xs font-medium text-primary-700',
+                                              supplier?.code === r.supplier_code && 'bg-primary-50')}>
                         {r.supplier_code && 'Show bills'}
-                      </td>
-                    </tr>
+                      </Td>
+                    </Tr>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </TBody>
+              </Table>
+            </TableScroll>
           </div>
         )}
 

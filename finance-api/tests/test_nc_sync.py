@@ -451,7 +451,7 @@ async def test_worker_failure_marks_failed_and_rolls_back(db_session):
 
 
 def _token(role="system_admin", sub=None):
-    return jwt.encode({"sub": str(sub or uuid.uuid4()), "role": role,
+    return jwt.encode({"type": "access", "sub": str(sub or uuid.uuid4()), "role": role,
                        "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
                       app_settings.jwt_secret_key, algorithm=app_settings.jwt_algorithm)
 

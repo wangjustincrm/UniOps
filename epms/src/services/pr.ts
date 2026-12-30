@@ -1,3 +1,4 @@
+import type { DocActionBody } from '@uniops/shell'
 import { api, fetchAllPages } from '@/lib/api'
 import type { WorkflowNodeDef, CurrentStep } from '@/types'
 import type { ReminderResponse } from './reminder'
@@ -119,13 +120,9 @@ export interface UpdatePrBody {
   line_items?: Omit<ApiPrLineItem, 'id' | 'line_total'>[]
 }
 
-export interface PrActionBody {
-  action: PrAction
-  comment?: string
-  // approve / return / reject: the step the decision is for — the server
-  // refuses it once the PR has moved past that step (ISS-0079).
-  expected_step?: number
-}
+// approve / return / reject carry expected_step, the step the decision is for —
+// the server refuses it once the PR has moved past that step (ISS-0079).
+export type PrActionBody = DocActionBody<PrAction>
 
 export interface PrFilters {
   // Server-side column sort (GET … ?sort=<key>&dir=asc|desc); omitted = API default order.
@@ -168,6 +165,8 @@ export interface ApiEvent {
   kind: ApprovalEventKind
   /** Why the step was skipped, marker stripped; set only when kind is skipped. */
   skip_reason?: string | null
+  /** Rebuilt by the PMS history import (its actor was reconstructed), ISS-0273. */
+  reconstructed?: boolean
 }
 
 export const prService = {
@@ -176,6 +175,10 @@ export const prService = {
 
   listAll: (filters?: Omit<PrFilters, 'page' | 'page_size'>): Promise<PrListResponse> =>
     fetchAllPages((page, page_size) => prService.list({ ...filters, page, page_size })),
+
+  /** Who raised the PRs the caller may see (the Requester filter, ISS-0387). */
+  requesters: () =>
+    api.get<{ id: string; full_name: string }[]>('/pr/requesters'),
 
   get: (id: string) =>
     api.get<ApiPr>(`/pr/${id}`),

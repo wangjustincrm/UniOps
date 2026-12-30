@@ -12,6 +12,7 @@ this file covers everything vms-api owns.
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import httpx
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -85,7 +86,7 @@ def test_sync_leaves_pending_approval_alone_when_engine_still_running():
 # ── End-to-end through the visits API (uses stubbed submit) ────────────────-
 
 async def _make_visitor(client) -> str:
-    resp = await client.post("/api/v1/visitors", json={
+    resp = await client.post("/api/v1/visitors", json={"id_verified": True,  # a badge prints only for verified visitors (VMS-CI-005, ISS-0449)
         "first_name": "Approval",
         "last_name":  f"Test{uuid.uuid4().hex[:4]}",
         "company_name": "ApprovalCo",
@@ -350,3 +351,59 @@ async def test_non_admin_cannot_manage_zones(requester):
     _, client = requester
     assert (await client.post("/api/v1/admin/zones", json={"name": "X"})).status_code == 403
     assert (await client.get("/api/v1/admin/zones")).status_code == 403
+
+
+# ── Messages when the engine refuses or fails (ISS-0356) ─────────────────────
+
+def _http_error(status: int, **resp):
+    import httpx
+    request = httpx.Request("POST", "http://approval-api:8000/approval/v1/approvals/vms_visit/1/action")
+    response = httpx.Response(status, request=request, **resp)
+    try:
+        response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        return exc
+
+
+_NO_MANAGER = ("Cannot route approval: your department has no active Department Manager "
+               "configured.")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("exc,expected", [
+    (_http_error(500, text="Internal Server Error"), "approval service is not available"),
+    (_http_error(422, json={"detail": _NO_MANAGER}), _NO_MANAGER),
+    (_http_error(422, json={"detail": [{"loc": ["body"]}]}), "approval service is not available"),
+    (RuntimeError("connection to approval-api:8000 refused"), "approval service is not available"),
+])
+async def test_engine_errors_are_shown_in_plain_words(
+    test_engine, requester, zone_managers, monkeypatch, exc, expected,
+):
+    """The page used to show "Server error '500 …' for url 'http://approval-api…'"."""
+    from app.services import approval as approval_svc
+
+    async def _fail(*_a, **_k):
+        raise exc
+
+    manager = await make_user(test_engine, role="requester")
+    await zone_managers("warehouse", [manager.id])
+    user, client = requester
+    visitor = await _make_visitor(client)
+    payload = _payload(visitor, str(user.id), area="warehouse")
+
+    monkeypatch.setattr(approval_svc, "submit_for_approval", _fail)
+    created = (await client.post("/api/v1/visits", json=payload)).json()
+    assert created["approval_status"] == "draft"
+    resubmit = await client.post(f"/api/v1/visits/{created['id']}/submit")
+    assert resubmit.status_code == 502
+    monkeypatch.setattr(approval_svc, "run_action", _fail)
+    action = await client.post(f"/api/v1/visits/{created['id']}/action", json={"action": "approve"})
+    # A refusal the engine explains keeps its own status, so the page re-reads
+    # the visit instead of reporting an outage (ISS-0450); anything else is 502.
+    refused = isinstance(exc, httpx.HTTPStatusError) and expected == _NO_MANAGER
+    assert action.status_code == (422 if refused else 502)
+
+    for text in (created["approval_submit_error"], resubmit.json()["detail"], action.json()["detail"]):
+        assert expected in text
+        for raw in ("http", "approval-api", "Server error", "{", ".."):
+            assert raw not in text

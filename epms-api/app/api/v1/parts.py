@@ -2,6 +2,7 @@
 import csv
 import io
 import uuid
+from decimal import Decimal, InvalidOperation
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, status
@@ -39,6 +40,8 @@ async def list_parts(
     supplier: str | None = Query(default=None),
     search: str | None = Query(default=None),
     active_only: bool = False,
+    # The Parts Catalog's status filter (§3.5 "Filter by … active status").
+    inactive_only: bool = False,
     sort: str | None = Query(default=None, description="Key of crud.part.PART_SORTABLE; unknown -> 422"),
     dir: Literal["asc", "desc"] = Query(default="asc"),
     page: int = Query(default=1, ge=1),
@@ -50,6 +53,7 @@ async def list_parts(
         supplier=supplier,
         search=search,
         active_only=active_only,
+        inactive_only=inactive_only,
         sort=sort,
         dir=dir,
         page=page,
@@ -125,30 +129,68 @@ async def delete_part(part_id: uuid.UUID, db: SessionDep, _: AdminDep):
 
 # ── CSV import ─────────────────────────────────────────────────────────────────
 
+# The names the Parts Catalog page lists, next to the exported ones (ISS-0385).
+_CSV_ALIASES = {
+    "supplierPartNo": "supplier_part_no",
+    "supplierItemId": "supplier_item_id",
+    "unitPrice": "unit_price",
+}
+
+
+def _csv_price(raw: str) -> Decimal | None:
+    """Unit Price of one row: a number, 0 or more (PRD 3.5). Empty (or no
+    unitPrice column) is None: an existing part keeps its price, a new one
+    gets 0 (ISS-0412 ③)."""
+    if not raw:
+        return None
+    try:
+        price = Decimal(raw)
+    except InvalidOperation:
+        price = None
+    if price is None or not price.is_finite():
+        raise ValueError(f'Unit Price must be a number, got "{raw}".')
+    if price < 0:
+        raise ValueError(f'Unit Price must be 0 or more, got "{raw}".')
+    return price
+
+
 @router.post("/import", response_model=PartImportResult)
 async def import_parts(file: UploadFile, db: SessionDep, _: AdminDep):
-    """Upsert parts from a CSV file (BOM-safe UTF-8)."""
+    """Upsert parts from a CSV file (BOM-safe UTF-8). A row that cannot be
+    imported is left out and named in `errors`; the others are imported."""
     raw = await file.read()
     text = raw.decode("utf-8-sig")
     reader = csv.DictReader(io.StringIO(text))
+    if reader.fieldnames:
+        names = [(n or "").strip() for n in reader.fieldnames]
+        reader.fieldnames = [_CSV_ALIASES.get(n, n) for n in names]
     rows: list[PartCsvRow] = []
     parse_errors: list[str] = []
 
     for i, row in enumerate(reader, start=2):
+        cell = lambda name: (row.get(name) or "").strip()  # noqa: E731
+        code = cell("code")
+        where = f"Row {i} ({code})" if code else f"Row {i}"
         try:
+            if not code:
+                raise ValueError("Part Code is empty.")
+            # PRD 3.5: "Supplier Part No remains a required field and a CSV
+            # column" — as on the Add Part form (ISS-0412 ④).
+            if not cell("supplier_part_no"):
+                raise ValueError("Supplier Part No is empty.")
             rows.append(PartCsvRow(
-                code=row.get("code", "").strip(),
-                category=row.get("category", "").strip(),
-                name=row.get("name", "").strip(),
-                description=row.get("description", "").strip() or None,
-                supplier=row.get("supplier", "").strip(),
-                supplier_part_no=row.get("supplier_part_no", "").strip(),
-                supplier_item_id=row.get("supplier_item_id", "").strip() or None,
-                unit_price=row.get("unit_price", "0").strip() or "0",
-                unit=row.get("unit", "").strip(),
+                code=code,
+                category=cell("category"),
+                name=cell("name"),
+                description=cell("description") or None,
+                supplier=cell("supplier"),
+                supplier_part_no=cell("supplier_part_no"),
+                supplier_item_id=cell("supplier_item_id") or None,
+                unit_price=_csv_price(cell("unit_price")),
+                unit=cell("unit"),
             ))
-        except Exception as exc:
-            parse_errors.append(f"Row {i}: {exc}")
+        except ValueError as exc:
+            parse_errors.append(f"{where}: {exc}")
 
     result = await part_crud.import_from_csv(db, rows)
     result.errors = parse_errors + result.errors

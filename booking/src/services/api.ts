@@ -7,6 +7,7 @@
  * All paths here must include /api/v1 explicitly.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { httpError } from '@uniops/shell'
 import { api, getToken } from '@/lib/api'
 import { todayISO } from '@/lib/utils'
 import type {
@@ -260,6 +261,9 @@ export function useCreateBooking() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['booking-mine'] })
       qc.invalidateQueries({ queryKey: ['booking-rooms'] })
+      // The room page reads 'booking-room' (singular): its Schedule and
+      // "Next meeting" stayed old after a booking until Refresh (ISS-0452 C).
+      qc.invalidateQueries({ queryKey: ['booking-room'] })
       qc.invalidateQueries({ queryKey: ['booking-rooms-availability'] })
       qc.invalidateQueries({ queryKey: ['booking-day-summary'] })
     },
@@ -272,7 +276,9 @@ export function useUpdateBooking(id: string | undefined) {
     mutationFn: (payload) => bookingService.update(id!, payload),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['booking-mine'] })
-      qc.invalidateQueries({ queryKey: ['booking-room', id] })
+      // `id` is the booking's, not the room's: re-read every room page.
+      qc.invalidateQueries({ queryKey: ['booking-room'] })
+      qc.invalidateQueries({ queryKey: ['booking-rooms'] })
       qc.invalidateQueries({ queryKey: ['booking-day-summary'] })
     },
   })
@@ -284,6 +290,8 @@ export function useUpdateSeries(seriesId: string | undefined) {
     mutationFn: (payload) => bookingService.updateSeries(seriesId!, payload),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['booking-mine'] })
+      qc.invalidateQueries({ queryKey: ['booking-room'] })
+      qc.invalidateQueries({ queryKey: ['booking-rooms'] })
       qc.invalidateQueries({ queryKey: ['booking-day-summary'] })
     },
   })
@@ -296,6 +304,9 @@ export function useCancelBooking() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['booking-mine'] })
       qc.invalidateQueries({ queryKey: ['booking-rooms'] })
+      // The room page reads 'booking-room' (singular): its Schedule and
+      // "Next meeting" stayed old after a booking until Refresh (ISS-0452 C).
+      qc.invalidateQueries({ queryKey: ['booking-room'] })
       qc.invalidateQueries({ queryKey: ['booking-rooms-availability'] })
       qc.invalidateQueries({ queryKey: ['booking-day-summary'] })
     },
@@ -305,6 +316,8 @@ export function useCancelBooking() {
 export function usePrecheckBooking() {
   return useMutation<PrecheckOut, Error, PrecheckIn>({
     mutationFn: (payload) => bookingService.precheck(payload),
+    // A check, not an action: the open tabs need not re-read (ISS-0452 C).
+    meta: { tabRefresh: false },
   })
 }
 
@@ -349,7 +362,7 @@ export async function uploadRoomImage(file: File, docId: string): Promise<string
   })
   if (!resp.ok) {
     const err = await resp.json().catch(() => ({ detail: resp.statusText }))
-    throw new Error(err.detail ?? `Upload failed: HTTP ${resp.status}`)
+    throw httpError(resp.status, err.detail, `Upload failed: HTTP ${resp.status}`)
   }
   const data: { id: string } = await resp.json()
   return data.id
@@ -369,7 +382,7 @@ async function postMultipart<T>(path: string, formData: FormData): Promise<T> {
   })
   if (!resp.ok) {
     const err = await resp.json().catch(() => ({ detail: resp.statusText }))
-    throw new Error(err.detail ?? `HTTP ${resp.status}`)
+    throw httpError(resp.status, err.detail, `HTTP ${resp.status}`)
   }
   return resp.json()
 }
@@ -382,7 +395,7 @@ async function fetchBlob(path: string): Promise<Blob> {
   })
   if (!resp.ok) {
     const err = await resp.json().catch(() => ({ detail: resp.statusText }))
-    throw new Error(err.detail ?? `HTTP ${resp.status}`)
+    throw httpError(resp.status, err.detail, `HTTP ${resp.status}`)
   }
   return resp.blob()
 }
@@ -534,7 +547,12 @@ export function useAdminForceCancel() {
   const qc = useQueryClient()
   return useMutation<{ cancelled: number }, Error, { id: string; series?: boolean }>({
     mutationFn: ({ id, series }) => adminBookingService.forceCancel(id, series),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin-bookings'] }) },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin-bookings'] })
+      qc.invalidateQueries({ queryKey: ['booking-room'] })
+      qc.invalidateQueries({ queryKey: ['booking-rooms'] })
+      qc.invalidateQueries({ queryKey: ['booking-mine'] })
+    },
   })
 }
 

@@ -23,7 +23,8 @@ Who gets what:
   one digest per Department Manager listing their lines;
 - within the hour, a line that crossed UP into the over-budget level → one
   email per person to the Department Manager, every Finance Manager and the
-  department's GM or OPM (company_config.dept_gm_opm_mapping);
+  department's GM or OPM (Portal → Approval Routing, approval_dept_routing;
+  a department with no routing row: neither — BCFG-008);
 - a department with no Department Manager → the Finance Manager(s) instead
   (developer's choice — the page names no one else).
 
@@ -47,7 +48,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.plant_time import plant_today
@@ -204,7 +205,11 @@ async def _recipients(db: AsyncSession, cfg, crossings: list[Crossing]) -> dict[
                 User.id.in_(dm_ids), User.is_active.is_(True)))).all():
             if dept is not None:
                 managers_by_dept.setdefault(dept, set()).add(uid)
-    gm_opm = cfg.dept_gm_opm_mapping or {}
+    # ISS-0389: the GM/OPM mapping is the one Approval Routing maintains
+    # (approval_dept_routing). company_config.dept_gm_opm_mapping is a frozen
+    # snapshot nobody writes any more. BCFG-008: no mapping → neither.
+    gm_opm = {str(d): post for d, post in (await db.execute(text(
+        "SELECT dept_id, gm_or_opm FROM approval_dept_routing"))).all()}
 
     out: dict[uuid.UUID, list[Crossing]] = {}
     for c in crossings:

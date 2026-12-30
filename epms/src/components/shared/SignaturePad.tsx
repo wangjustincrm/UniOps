@@ -13,6 +13,7 @@
  * the ink would come out a fraction of its intended size.
  */
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { Button } from '@uniops/shell'
 
 export interface SignaturePadHandle {
   isEmpty(): boolean
@@ -85,7 +86,8 @@ export const SignaturePad = forwardRef<SignaturePadHandle, SignaturePadProps>(
       ctx.lineWidth = 2
       ctx.lineCap = 'round'
       ctx.lineJoin = 'round'
-      ctx.strokeStyle = '#111827'
+      // Canvas needs a concrete colour, so read the ink from the fg token.
+      ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--color-fg').trim() || 'black'
     }, [])
 
     const setEmptyState = (value: boolean) => {
@@ -173,7 +175,7 @@ export const SignaturePad = forwardRef<SignaturePadHandle, SignaturePadProps>(
         <canvas
           ref={canvasRef}
           style={{ height, touchAction: 'none' }}
-          className="w-full rounded-lg border border-dashed border-neutral-300 bg-white"
+          className="w-full rounded-lg border border-dashed border-line-strong bg-surface"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={endStroke}
@@ -181,17 +183,18 @@ export const SignaturePad = forwardRef<SignaturePadHandle, SignaturePadProps>(
           onPointerCancel={endStroke}
         />
         <div className="flex items-center justify-between">
-          <p className="text-xs text-neutral-400">
+          <p className="text-xs text-fg-muted">
             {empty ? 'Sign inside the box above.' : 'Looks right? Save it below.'}
           </p>
-          <button
+          <Button
             type="button"
+            variant="subtle"
+            size="xs"
             onClick={clear}
             disabled={empty}
-            className="text-xs font-medium text-neutral-500 hover:text-neutral-700 disabled:opacity-40"
           >
             Clear
-          </button>
+          </Button>
         </div>
       </div>
     )

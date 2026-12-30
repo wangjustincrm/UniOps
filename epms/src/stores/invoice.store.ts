@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { Currency } from '@/types'
+import { addDaysISO, todayISO } from '@/lib/utils'
 
 export type InvoiceStatus =
   | 'unmatched'     // uploaded, not yet linked to a PO
@@ -7,7 +8,9 @@ export type InvoiceStatus =
   | 'exception'     // linked to PO but variance exceeds threshold
   | 'match_review'  // matched with variance, awaiting AP/Finance review
   | 'approved'      // approved for payment application
+  | 'partially_paid' // a prepayment carrying it was paid (INV-009)
   | 'paid'          // paid
+  | 'cancelled'
 
 export interface InvoiceRecord {
   id: string
@@ -75,11 +78,8 @@ const daysAgo = (n: number) => {
   d.setDate(d.getDate() - n)
   return d.toISOString()
 }
-const dateStr = (n: number) => {
-  const d = new Date()
-  d.setDate(d.getDate() - n)
-  return d.toISOString().slice(0, 10)
-}
+// The plant's date n days back (calendar arithmetic, ISS-0448).
+const dateStr = (n: number) => addDaysISO(todayISO(), -n)
 
 const DEMO_INVOICES: InvoiceRecord[] = [
   {

@@ -16,4 +16,4 @@ export const syncApi = {
 }
 
 export type { WmsSyncStatus } from './freshness'
-export { freshness, relativeAge } from './freshness'
+export { freshness } from './freshness'

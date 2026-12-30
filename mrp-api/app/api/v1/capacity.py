@@ -177,6 +177,35 @@ async def _get_exception_or_404(db: SessionDep, exception_id: uuid.UUID) -> MrpC
 
 _KNOWN_CONSTRAINT_TYPES = ("max_output_qty", "max_sku_count", "min_output_qty")
 
+# Plain-word names for error messages, the same as the Capacity page shows
+# (mrp/src/pages/capacity/capacityApi.ts). A message quoting "max_output_qty"
+# or "scope_type='factory'" meant nothing to a planner (ISS-0420).
+_CONSTRAINT_LABEL = {
+    "max_output_qty": "Max output / week",
+    "max_sku_count": "Max SKUs / week",
+    "min_output_qty": "Minimum lot size",
+}
+_SCOPE_LABEL = {"factory": "Factory", "product": "Product", "product_family": "Product Family", "line": "Line"}
+_MONTHS = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
+
+
+def _day(d: date) -> str:
+    """2026-NOV-12, the date format every page uses."""
+    return f"{d.year:04d}-{_MONTHS[d.month - 1]}-{d.day:02d}"
+
+
+def _window(start: date, end: date | None) -> str:
+    return f"{_day(start)} to {_day(end)}" if end else f"from {_day(start)}, no end date"
+
+
+def _qty(v: Decimal) -> str:
+    return f"{Decimal(v).normalize():,f}"
+
+
+def _scope_text(scope_type: str, scope_ref: str | None) -> str:
+    label = _SCOPE_LABEL.get(scope_type, scope_type)
+    return f"{label} {scope_ref}" if scope_ref else label
+
 # `product` joined the list when minimum lot sizes became per-product. The
 # other two have always been schema-level allowances with no resolver behind
 # them; they stay accepted so nothing that was storable stops being storable.
@@ -191,12 +220,12 @@ def _validate_scope(scope_type: str, scope_ref: str | None) -> None:
     if scope_type not in _KNOWN_SCOPE_TYPES:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"unknown scope_type {scope_type!r}; must be one of {_KNOWN_SCOPE_TYPES}",
+            detail=f'Unknown scope "{scope_type}". Use Factory, Product, Product Family or Line.',
         )
     if scope_type == "product" and not (scope_ref or "").strip():
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="a product-scoped rule needs scope_ref set to the material code",
+            detail="A Product rule needs the product's material code.",
         )
 
 
@@ -240,10 +269,10 @@ async def _validate_product_min_lot(
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=(
-                    f"minimum lot size {limit_value} exceeds the factory max_output_qty "
-                    f"{other.limit_value} for the weeks they overlap "
-                    f"({other.effective_from}–{other.effective_to or 'open-ended'}); no "
-                    f"single week could ever produce this lot"
+                    f"The minimum lot size {_qty(limit_value)} is larger than the factory's "
+                    f"Max output / week of {_qty(other.limit_value)} "
+                    f"({_window(other.effective_from, other.effective_to)}). "
+                    f"No single week could ever produce this lot."
                 ),
             )
 
@@ -262,7 +291,10 @@ def _validate_constraint_type(constraint_type: str) -> None:
     if constraint_type not in _KNOWN_CONSTRAINT_TYPES:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"unknown constraint_type {constraint_type!r}; must be one of {_KNOWN_CONSTRAINT_TYPES}",
+            detail=(
+                f'Unknown constraint "{constraint_type}". '
+                f"Use Max output / week, Max SKUs / week or Minimum lot size."
+            ),
         )
 
 
@@ -310,11 +342,10 @@ async def _validate_min_max(
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=(
-                    f"min_output_qty {min_val} would exceed max_output_qty {max_val} "
-                    f"for scope_type={scope_type!r} scope_ref={scope_ref!r} during their "
-                    f"overlapping effective window (this rule "
-                    f"{effective_from}–{effective_to or 'open-ended'}, conflicting "
-                    f"rule {other.effective_from}–{other.effective_to or 'open-ended'})"
+                    f"{_scope_text(scope_type, scope_ref)}: the minimum lot size {_qty(min_val)} "
+                    f"would be larger than the Max output / week of {_qty(max_val)} on the dates "
+                    f"both rules apply (this rule: {_window(effective_from, effective_to)}; "
+                    f"other rule: {_window(other.effective_from, other.effective_to)})."
                 ),
             )
 
@@ -415,9 +446,9 @@ async def create_exception(body: CapacityExceptionCreate, db: SessionDep, _: Wri
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                f"a capacity exception already exists for week_start={body.week_start} "
-                f"scope_type={body.scope_type} scope_ref={body.scope_ref!r} "
-                f"constraint_type={body.constraint_type}"
+                f"An exception already exists for the week of {_day(body.week_start)} "
+                f"({_scope_text(body.scope_type, body.scope_ref)}, "
+                f"{_CONSTRAINT_LABEL.get(body.constraint_type, body.constraint_type)})."
             ),
         ) from exc
     await db.refresh(row)
@@ -438,8 +469,7 @@ async def update_exception(exception_id: uuid.UUID, body: CapacityExceptionUpdat
         await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="updating this exception would collide with an existing "
-                   "(week_start, scope_type, scope_ref, constraint_type)",
+            detail="Another exception already exists for the same week, scope and constraint.",
         ) from exc
     await db.refresh(row)
     return row

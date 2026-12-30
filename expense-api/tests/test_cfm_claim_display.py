@@ -70,7 +70,7 @@ async def test_detail_resolves_the_form_answers(test_engine):
     assert body["form_fields"] == [
         {"label": "Event Name", "value": "[TEST-Claude] R1 CFM-A event"},
         {"label": "Attendees", "value": "5"},
-        {"label": "Event Date", "value": "2026-11-10"},
+        {"label": "Event Date", "value": "2026-NOV-10"},   # UI-DATE-002 (ISS-0404)
         {"label": "Category", "value": "Conference"},
         {"label": "Details", "value": "[TEST] details text"},
     ]
@@ -114,3 +114,26 @@ async def test_task_inbox_card_is_titled_by_the_form(test_engine, role, status, 
     assert card["task_type"] == task_type
     assert card["title"] == "[TEST] 测试表单"
     assert "{" not in card["title"]
+
+
+@pytest.mark.asyncio
+async def test_only_a_date_field_is_shown_as_a_date(test_engine):
+    """ISS-0404 point 8: a date answer reads 2026-NOV-12 on the claim and in the
+    PDF (both print cfm_form's answers). A text that looks like a date, an
+    unfinished or odd value and an answer whose field is gone stay as typed."""
+    from app.services.claim_pdf import cfm_form
+
+    async with db_module.AsyncSessionLocal() as db:
+        db.add(CustomFormDefinition(code="T404", name="Dates", workflow_key="cfm_t404", field_schema=[
+            {"name": "d", "label": "Date", "field_type": "date"},
+            {"name": "empty", "label": "Empty", "field_type": "date"},
+            {"name": "odd", "label": "Odd", "field_type": "date"},
+            {"name": "t", "label": "Text", "field_type": "text"},
+        ]))
+        await db.flush()
+        _, fields = await cfm_form(db, ExpenseClaim(claim_type="CFM_T404", notes=json.dumps({
+            "d": "2026-11-12", "empty": "", "odd": "next week", "t": "2026-11-12",
+            "gone": "2026-11-12"})))
+        await db.rollback()
+    assert fields == [("Date", "2026-NOV-12"), ("Empty", ""), ("Odd", "next week"),
+                      ("Text", "2026-11-12"), ("gone", "2026-11-12")]

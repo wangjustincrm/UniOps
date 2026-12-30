@@ -38,7 +38,7 @@ from app.models.pa import PaymentApplication
 from app.models.pa_po_link import PaPoLink
 from app.models.payment import PaymentRecord
 from app.crud import vendor_credit as vendor_credit_crud
-from app.services import budget_client
+from app.services import budget_client, fx_rates
 from app.schemas.payment_execute import PaymentExecuteRequest, PaymentExecuteResponse
 from app.services.posting import emit_event
 
@@ -124,6 +124,36 @@ async def _sod_enabled(db: AsyncSession, rule_code: str) -> bool:
         select(SodRule).where(SodRule.rule_code == rule_code)
     )).scalar_one_or_none()
     return bool(rule and rule.enabled)
+
+
+MSG_OWN_PA = "You created this PA — another payment officer must pay it."
+MSG_OWN_CLAIM = "This is your own expense claim — another payment officer must pay it."
+
+
+async def self_payment_reason(db: AsyncSession, payer_id: uuid.UUID,
+                              doc_kind: str, doc_id: uuid.UUID) -> str | None:
+    """Why `payer_id` may not pay this document under self_payment, or None.
+
+    The same check execute_payment runs, asked before the click: pages and
+    task lists use it so a button or a task is offered only when the payment
+    would be accepted (ISS-0451)."""
+    if doc_kind in ("pa", "pa_dir"):
+        owner = (await db.execute(
+            select(PaymentApplication.created_by).where(PaymentApplication.id == doc_id)
+        )).scalar_one_or_none()
+        message = MSG_OWN_PA
+    elif doc_kind == "expense":
+        owner = (await db.execute(
+            select(ExpenseClaim.employee_id).where(ExpenseClaim.id == doc_id)
+        )).scalar_one_or_none()
+        message = MSG_OWN_CLAIM
+    else:
+        return None
+    try:
+        await _check_self_payment(db, payer_id, owner, message)
+    except PaymentPermissionError as exc:
+        return str(exc)
+    return None
 
 
 async def _check_self_payment(db: AsyncSession, payer_id: uuid.UUID,
@@ -267,17 +297,19 @@ async def _stamp_account_codes(db: AsyncSession, lines: list[dict]) -> list[dict
 
 
 async def _stamp_fx(db: AsyncSession, lines: list[dict], as_of: date) -> list[dict]:
-    """A3 (FIN-CASH-003): lock the FX rate on non-CAD lines from exchange_rates
-    effective on the business date. No rate found → fx_rate stays 1 (surfaces
-    on the A5 FX exception list — never blocks the posting)."""
-    from app.crud.bank import rate_on
+    """A3 (FIN-CASH-003): lock the FX rate on non-CAD lines — the rate the
+    Exchange Rates page shows for the business date (fx_rates.rate_for: RMB is
+    CNY, at most 7 days old — FIN-FX-01/04, ISS-0377). No rate found → fx_rate
+    stays 1 and the document appears under "Postings without a rate" on that
+    page (FIN-FX-05); it never blocks the posting."""
     cache: dict[str, Decimal | None] = {}
     for ln in lines:
         ccy = ln.get("currency", "CAD")
         if ccy == "CAD":
             continue
         if ccy not in cache:
-            cache[ccy] = await rate_on(db, ccy, as_of)
+            hit = await fx_rates.rate_for(db, ccy, as_of)
+            cache[ccy] = hit.rate if hit else None
         if cache[ccy] is not None:
             ln.setdefault("fx_rate", cache[ccy])
     return lines
@@ -550,8 +582,7 @@ async def execute(db: AsyncSession, req: PaymentExecuteRequest, user: dict,
         )).scalar_one_or_none()
         if pa is None:
             raise LookupError("Payment application not found")
-        await _check_self_payment(db, recorded_by, pa.created_by,
-                                  "You created this PA — another payment officer must pay it.")
+        await _check_self_payment(db, recorded_by, pa.created_by, MSG_OWN_PA)
         if pa.status != "approved":
             raise ValueError(f"Cannot pay PA in status '{pa.status}'")
         await _refuse_second_payment(db, "pa_id", pa.id, pa.pa_number)
@@ -685,8 +716,7 @@ async def execute(db: AsyncSession, req: PaymentExecuteRequest, user: dict,
     )).scalar_one_or_none()
     if claim is None:
         raise LookupError("Expense claim not found")
-    await _check_self_payment(db, recorded_by, claim.employee_id,
-                              "This is your own expense claim — another payment officer must pay it.")
+    await _check_self_payment(db, recorded_by, claim.employee_id, MSG_OWN_CLAIM)
     if claim.claim_type in NON_PAYABLE_CLAIM_TYPES:
         raise ValueError("Travel Applications are not payable")
     if claim.status != "approved":

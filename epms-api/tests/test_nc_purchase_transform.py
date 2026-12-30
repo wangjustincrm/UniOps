@@ -339,3 +339,15 @@ def test_watermark_clamp_is_inert_without_a_watermark_or_a_stamp():
     # nothing to hold at, so the run advances as before rather than freezing.
     assert clamp_watermark_for_skipped([_o("PO-A")], {"PO-A"},
                                        "2026-09-05 09:00:00", None) == "2026-09-05 09:00:00"
+
+
+def test_received_qty_ignores_an_arrival_that_is_not_mirrored():
+    """The reader fetches arrival LINES by order, headers only when approved. A
+    line whose header is absent becomes no GR, so it must not count as received
+    either (PO-057-2610-01: 12,510 shown for 6,300 delivered)."""
+    raw = _raw()
+    raw["arrival_lines"].append({**raw["arrival_lines"][0], "pk_arriveorder_b": "AL9",
+                                 "pk_arriveorder": "A-NOT-APPROVED"})
+    r = transform(raw, VEND)
+    assert r["order_lines"][0]["received_qty"] == Decimal("19000")
+    assert [g["nc_source_pk"] for g in r["grs"]] == ["A1:O1"]

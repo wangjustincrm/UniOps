@@ -14,6 +14,10 @@ _TOTALS_TOLERANCE = Decimal("0.01")
 
 # ── Line item (EXP) ───────────────────────────────────────────────────────────
 
+# OA.md 2.2, and the size of expense_line_items.description.
+MAX_LINE_DESCRIPTION = 200
+
+
 class LineItemCreate(BaseModel):
     # Edit only: the id of the saved line this one is, so the line keeps its id
     # (and its scanned receipt) across the delete-and-reinsert in update_claim.
@@ -42,6 +46,16 @@ class LineItemCreate(BaseModel):
     @property
     def is_period(self) -> bool:
         return self.period_from is not None
+
+    @model_validator(mode="after")
+    def _description_fits(self):
+        """Say so here: the column refuses it as a 500, which the browser shows
+        only as "Failed to fetch" (ISS-0404)."""
+        if len(self.description) > MAX_LINE_DESCRIPTION:
+            raise ValueError(
+                f"line {self.line_number}: the description is {len(self.description)} characters "
+                f"long, at most {MAX_LINE_DESCRIPTION} are allowed")
+        return self
 
     @model_validator(mode="after")
     def _period_line_is_whole(self):
@@ -255,6 +269,10 @@ class ExpenseActionRequest(BaseModel):
     # answer than a validation error for a verb that does exist.
     action: Literal["submit", "approve", "reject", "return", "recall", "cancel", "pay"]
     comment: Optional[str] = None
+    # approve / return / reject: the approval step shown on the caller's page.
+    # The engine refuses the decision once the document has moved past it, so
+    # a dialog left open on an old page never decides the next step (ISS-0450).
+    expected_step: Optional[int] = None
 
 
 class PaymentRecordRequest(BaseModel):
@@ -344,6 +362,8 @@ class ExpenseClaimListItem(BaseModel):
     # Stamped per row by list_expenses — the list page renders its delete
     # affordance from this and holds no permission logic of its own.
     can_delete: bool = False
+    # Same for the Cancel button (draft / returned claims, ISS-0327).
+    can_cancel: bool = False
 
 
 class ExpenseClaimListResponse(BaseModel):

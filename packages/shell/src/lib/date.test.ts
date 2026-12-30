@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   displayTimeZone, formatDate, formatDateTime, formatTime, isoDateInZone, loadDisplayTimeZone,
   setDisplayTimeZone, timeZoneAbbrev, todayISO, wallClockToISO,
+  addDaysISO, elapsedMs, formatAgo, formatDuration, formatTimeRange, formatWeekday, formatWhen,
+  plantDaysBetween, plantDaysSince,
 } from './date'
 
 afterEach(() => {
@@ -110,5 +112,84 @@ describe('loadDisplayTimeZone', () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline') }))
     await loadDisplayTimeZone('/x')
     expect(displayTimeZone()).toBe('America/Toronto')
+  })
+})
+
+describe('moments, durations and day counts (ISS-0448)', () => {
+  // 2026-DEC-22 16:30 EST
+  const now = new Date('2026-12-22T21:30:00Z')
+
+  it('formatWhen: time only today, date and time on another day', () => {
+    expect(formatWhen('2026-12-22T19:00:00Z', now)).toBe('14:00')
+    expect(formatWhen('2026-12-25T19:00:00Z', now)).toBe('2026-DEC-25 14:00')
+    // 01:00 UTC on 23 Dec is still 22 Dec 20:00 at the plant
+    expect(formatWhen('2026-12-23T01:00:00Z', now)).toBe('20:00')
+    expect(formatWhen('2026-12-21T19:00:00Z', now)).toBe('2026-DEC-21 14:00')
+    expect(formatWhen('2026-12-25', now)).toBe('2026-DEC-25')
+    expect(formatWhen(null, now)).toBe('—')
+  })
+
+  it('formatTimeRange adds the end date only when the end is another day', () => {
+    expect(formatTimeRange('2026-12-22T19:00:00Z', '2026-12-22T20:30:00Z', now)).toBe('14:00–15:30')
+    expect(formatTimeRange('2026-12-25T19:00:00Z', '2026-12-25T20:30:00Z', now)).toBe('2026-DEC-25 14:00–15:30')
+    expect(formatTimeRange('2026-12-25T03:00:00Z', '2026-12-25T07:00:00Z', now)).toBe('2026-DEC-24 22:00–2026-DEC-25 02:00')
+  })
+
+  it('formatDuration is a length of time, never a date', () => {
+    expect(formatDuration(45 * 60_000)).toBe('45 min')
+    expect(formatDuration(0)).toBe('0 min')
+    expect(formatDuration((3 * 60 + 20) * 60_000)).toBe('3 h 20 min')
+    expect(formatDuration(3 * 3_600_000)).toBe('3 h')
+    expect(formatDuration((2 * 24 + 4) * 3_600_000 + 59 * 60_000)).toBe('2 d 4 h')
+    expect(formatDuration(54 * 86_400_000)).toBe('54 d')
+    expect(formatDuration(-1)).toBe('—')
+    expect(formatDuration(null)).toBe('—')
+    expect(formatDuration(NaN)).toBe('—')
+    expect(formatDuration(elapsedMs('2026-12-22T19:10:00Z', now))).toBe('2 h 20 min')
+  })
+
+  it('counts plant calendar days, not 24-hour periods (UI-DATE-003)', () => {
+    // started yesterday 17:00 EST → 1 today at 16:30, though under 24 h
+    expect(plantDaysSince('2026-12-21T22:00:00Z', now)).toBe(1)
+    // started today 00:05 → 0
+    expect(plantDaysSince('2026-12-22T05:05:00Z', now)).toBe(0)
+    // 03:00 UTC on 22 Dec is 21 Dec 22:00 at the plant → 1
+    expect(plantDaysSince('2026-12-22T03:00:00Z', now)).toBe(1)
+    expect(plantDaysSince('2026-12-12', now)).toBe(10)
+    expect(plantDaysSince('2026-12-30', now)).toBe(0)
+    expect(plantDaysBetween('2026-12-30', now)).toBe(-8)
+    expect(plantDaysSince(null, now)).toBeNull()
+    // across the DST change a calendar day is still one day
+    expect(plantDaysBetween('2026-11-01', '2026-11-02')).toBe(1)
+  })
+
+  it('formatAgo has one style', () => {
+    expect(formatAgo('2026-12-22T21:29:40Z', now)).toBe('just now')
+    expect(formatAgo('2026-12-22T21:31:00Z', now)).toBe('just now')
+    expect(formatAgo('2026-12-22T21:24:00Z', now)).toBe('6 min ago')
+    expect(formatAgo('2026-12-22T18:00:00Z', now)).toBe('3 h ago')
+    expect(formatAgo('2026-12-21T22:00:00Z', now)).toBe('23 h ago')
+    expect(formatAgo('2026-12-21T21:00:00Z', now)).toBe('1 day ago')
+    expect(formatAgo('2026-12-20T01:00:00Z', now)).toBe('3 days ago')   // 19 Dec 20:00 plant
+    expect(formatAgo('2025-12-22T21:30:00Z', now)).toBe('365 days ago')
+    expect(formatAgo('2026-12-22', now)).toBe('today')
+    expect(formatAgo('2026-12-21', now)).toBe('1 day ago')
+    expect(formatAgo('2026-12-22 14:00:00', now)).toBe('2 h ago')       // plant wall clock
+    expect(formatAgo('', now)).toBe('—')
+    expect(formatAgo('garbage', now)).toBe('—')
+  })
+
+  it('formatWeekday is the plant day', () => {
+    expect(formatWeekday('2026-12-25')).toBe('Friday')
+    expect(formatWeekday('2026-12-26T03:00:00Z')).toBe('Friday')   // 25 Dec 22:00 EST
+    expect(formatWeekday(null)).toBe('')
+  })
+
+  it('addDaysISO is calendar arithmetic', () => {
+    expect(addDaysISO('2026-10-19', 30)).toBe('2026-11-18')
+    expect(addDaysISO('2026-12-31', 1)).toBe('2027-01-01')
+    expect(addDaysISO('2026-03-01', -1)).toBe('2026-02-28')
+    expect(addDaysISO('2026-11-01', 1)).toBe('2026-11-02')
+    expect(addDaysISO('', 3)).toBe('')
   })
 })

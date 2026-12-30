@@ -27,6 +27,8 @@ import uuid
 
 from psycopg2.extras import register_uuid
 
+from app.services.task_titles import task_title
+
 # uuid.UUID -> Postgres uuid. service.py registers this too, but this module is
 # also reached on its own (the failed-run path opens its own connection), and an
 # unregistered adapter fails at INSERT time with "can't adapt type 'UUID'".
@@ -53,6 +55,21 @@ FAILURE_TASK = "resolve_nc_sync_error"
 #: open at a time — a broken NC connection breaks every run, and one task per
 #: hourly attempt would bury the inbox.
 RUN_FAILURE_KEY = "NC SYNC"
+
+#: `document_number` prefix of a held-arrival task. The other tasks here are
+#: keyed by an NC ORDER number and close when that order is mirrored; this one
+#: is about an arrival on an order that is mirrored already, so it needs a key
+#: of its own and its own closing rule.
+HELD_ARRIVAL_PREFIX = "GR "
+
+#: `document_number` prefix of a deleted-arrival task. Raised once, in the run
+#: that cancels the receipt, and closed by a person (Mark Done): what is left to
+#: decide is about money, and nothing the sync reads later settles it.
+DELETED_ARRIVAL_PREFIX = "DELETED GR "
+
+#: `nc_purchase_refetch_requests.reason` of the request that keeps an order
+#: with a held arrival in every run until the arrival is mirrored.
+HELD_ARRIVAL_REASON = "arrival_held_hand_made_gr"
 
 _TITLE_MAX = 255          # tasks.title is varchar(255)
 _NUMBER_MAX = 40          # tasks.document_number is varchar(40)
@@ -112,8 +129,8 @@ def _vendor_gap_text(gap) -> tuple[str, str]:
     code = gap.get("supplier_code") or "(none)"
     name = gap.get("supplier_name")
     who = f"{code} ({name})" if name else code
-    title = (f"NC order {number} was not imported — ERP supplier {who} "
-             f"has no vendor in EPMS")
+    title = task_title("Import ERP Vendor", number, f"ERP supplier {who} "
+                       f"has no vendor in EPMS")
     lines = [
         f"The NC purchase sync skipped {number}: its ERP supplier {who} has no "
         f"matching vendor in EPMS, so the order cannot be mirrored.",
@@ -138,7 +155,7 @@ def _vendor_gap_text(gap) -> tuple[str, str]:
 
 
 def _collision_text(number) -> tuple[str, str]:
-    title = f"NC order {number} was not imported — no free document number"
+    title = task_title("Resolve NC Sync Error", number, "no free document number")
     body = (
         f"The NC purchase sync skipped {number}: every candidate document number "
         f"({number}, {number}-2, {number}-3, ...) is already held by another "
@@ -152,8 +169,65 @@ def _collision_text(number) -> tuple[str, str]:
     return title, body
 
 
+def held_arrival_key(arrival_number) -> str:
+    return f"{HELD_ARRIVAL_PREFIX}{arrival_number}"[:_NUMBER_MAX]
+
+
+def _held_arrival_text(held) -> tuple[str, str]:
+    po, arrival = held["po_number"], held["arrival"]
+    hand_made = ", ".join(held["hand_made"])
+    title = task_title("Resolve NC Sync Error", po,
+                       f"NC arrival {arrival} not mirrored: a receipt was recorded by hand")
+    body = (
+        f"NC has arrival {arrival} on {po}, which already has an invoice. The "
+        f"sync did not mirror it, because {po} carries a goods receipt recorded "
+        f"in EPMS by hand for the same order line ({hand_made}). If that receipt "
+        "is this same delivery, mirroring the arrival would count the goods "
+        "twice.\n\n"
+        f"Fix: an order mirrored from NC takes its receipts from NC only, and a "
+        f"receipt can no longer be recorded for one by hand. Cancel or delete "
+        f"{hand_made} (Data Maintenance -> Goods Receipts); the next sync then "
+        f"mirrors {arrival} and recounts the received quantity.\n\n"
+        "The sync re-reads this order on every run. This task closes on its own "
+        "once the arrival is mirrored."
+    )
+    return title, body
+
+
+def deleted_arrival_key(gr_number) -> str:
+    return f"{DELETED_ARRIVAL_PREFIX}{gr_number}"[:_NUMBER_MAX]
+
+
+def _deleted_arrival_text(item) -> tuple[str, str]:
+    po, gr = item["po_number"], item["gr_number"]
+    title = task_title("Resolve NC Sync Error", po,
+                       f"receipt {gr} was deleted in NC after payment started")
+    lines = [
+        f"NC has deleted arrival {gr} on {po}. The sync cancelled the goods "
+        "receipt in EPMS and recounted the received quantity.", ""]
+    if item["paid_invoices"]:
+        lines.append(f"- {', '.join(item['paid_invoices'])}: already in payment and "
+                     "matched to this receipt. The invoice still shows it.")
+    if item["unreceived_pas"]:
+        lines.append(f"- {', '.join(item['unreceived_pas'])}: {po} now has no goods "
+                     "received at all.")
+    lines += ["", "Fix: ask the warehouse whether the goods arrived. If they did, "
+                  "the arrival has to be booked in NC again; the next sync brings it "
+                  "over. If they did not, stop the payment or recover it from the "
+                  "vendor. Then Mark Done — this task does not close on its own."]
+    return title, "\n".join(lines)
+
+
+def _arrival_is_mirrored(cur, arrival_number) -> bool:
+    """`title` carries the ERP arrival number even when `number` was suffixed."""
+    cur.execute("select 1 from goods_receipts where source='nc' and title=%s limit 1",
+                (arrival_number,))
+    return cur.fetchone() is not None
+
+
 def record_import_errors(cur, run_id, *, vendor_gaps, collision_numbers,
-                         in_scope_numbers, created_by) -> dict:
+                         in_scope_numbers, created_by, held_arrivals=None,
+                         deleted_arrivals=None) -> dict:
     """Raise/refresh a task per order this run could not import, and close the
     ones whose order has since arrived (or left NC). Returns counters."""
     opened = 0
@@ -180,12 +254,42 @@ def record_import_errors(cur, run_id, *, vendor_gaps, collision_numbers,
             cur, existing, task_type=FAILURE_TASK, number=number, title=title,
             description=body, run_id=run_id, created_by=created_by)
 
+    held_now: set = set()
+    for held in held_arrivals or []:
+        key = held_arrival_key(held["arrival"])
+        if key in held_now:
+            continue
+        held_now.add(key)
+        title, body = _held_arrival_text(held)
+        opened += _upsert_task(
+            cur, existing, task_type=FAILURE_TASK, number=key, title=title,
+            description=body, run_id=run_id, created_by=created_by)
+
+    for item in deleted_arrivals or []:
+        if not (item["paid_invoices"] or item["unreceived_pas"]):
+            continue        # nothing was paid on it: the cancelled GR says it all
+        title, body = _deleted_arrival_text(item)
+        opened += _upsert_task(
+            cur, existing, task_type=FAILURE_TASK,
+            number=deleted_arrival_key(item["gr_number"]), title=title,
+            description=body, run_id=run_id, created_by=created_by)
+
     # Close on evidence. `in_scope_numbers` is None when the reader did not
     # report a scope set (a stubbed fetch in tests) — an empty set there would
     # mean "NC lists nothing" and retire every open task.
     resolved = []
     for number, task_id in _open_tasks(cur, (VENDOR_TASK, FAILURE_TASK)).items():
-        if number == RUN_FAILURE_KEY:
+        if number == RUN_FAILURE_KEY or number.startswith(DELETED_ARRIVAL_PREFIX):
+            continue
+        if number.startswith(HELD_ARRIVAL_PREFIX):
+            # Keyed by an ARRIVAL number, which is in no order scope set and is
+            # no PO number — the two tests below would both misread it. Closed
+            # only by the arrival reaching the mirror; a task whose order NC has
+            # dropped stays for a person to close (Mark Done), since nothing
+            # will ever re-read it.
+            if number not in held_now and _arrival_is_mirrored(
+                    cur, number[len(HELD_ARRIVAL_PREFIX):]):
+                resolved.append(task_id)
             continue
         gone = in_scope_numbers is not None and number not in in_scope_numbers
         if gone or _is_mirrored(cur, number):
@@ -205,7 +309,7 @@ def record_run_failure(cur, run_id, message, created_by) -> None:
         "This task closes on its own after the next successful run."
     )
     _upsert_task(cur, existing, task_type=FAILURE_TASK, number=RUN_FAILURE_KEY,
-                 title="NC purchase sync run failed", description=body,
+                 title=task_title("Resolve NC Sync Error", None, "NC purchase sync run failed"), description=body,
                  run_id=run_id, created_by=created_by, priority="urgent")
 
 

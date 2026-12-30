@@ -30,6 +30,9 @@ class ApprovalItem(BaseModel):
     href: str
     requester_name: str = ""
     dept_name: str = ""
+    # The approval step the document waits at — a one-click decision sends it
+    # back as expected_step, so it is refused once the document moved on (ISS-0450).
+    approval_step_idx: int = 0
 
 
 class BudgetGroupRow(BaseModel):
@@ -40,6 +43,9 @@ class BudgetGroupRow(BaseModel):
     actual_spent: Decimal
     available: Decimal
     utilisation_pct: float
+    # Cost center × account lines in this group that are over budget (red
+    # threshold reached, or spend with no budget) — BDASH-003's alert.
+    over_accounts: int = 0
 
 
 class BudgetOverview(BaseModel):

@@ -109,10 +109,8 @@ export interface ApiReceipt {
 //
 // invoice_ref (fix round 1, Important 2): the linked invoice's human
 // reference, resolved server-side (LEFT joined — most rows have none until
-// `reconciled`). Same "never render a bare id" rule as agreement_number:
-// fall back to `invoice_id.slice(0, 8)` only when this is null, matching the
-// `x_number ?? x_id.slice(0, 8)` convention used throughout
-// InvoiceDetailPage.tsx for PO/agreement references.
+// `reconciled`). Same "never render an id" rule as agreement_number: when
+// this is null the page shows the Shell docRef "(no number)" (ISS-0452).
 //
 // attachment_count (whole-branch review I2): how many photos/proof files are
 // on this receipt, counted server-side in the same query as the row (see

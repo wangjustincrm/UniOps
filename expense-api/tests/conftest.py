@@ -23,6 +23,7 @@ import app.models.approval_event_mirror  # noqa: F401
 import app.models.company_config_mirror  # noqa: F401
 import app.models.task_mirror           # noqa: F401
 import app.models.admin_audit_log       # noqa: F401
+import app.models.number_counter        # noqa: F401
 import app.models.posting_mirror        # noqa: F401
 import app.db.base as db_module
 from app.core.config import settings

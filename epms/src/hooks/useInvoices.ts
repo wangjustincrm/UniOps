@@ -114,8 +114,10 @@ export function useInvoiceStatusCounts() {
   })
 }
 
+// A count the server has not answered yet stays undefined (ISS-0455 C1): the
+// page shows a loading bar there, and 0 only when the server said 0.
 function combineCounts(results: { data?: { total: number } }[]) {
-  const [all, unmatched, exception, matched, paid] = results.map((r) => r.data?.total ?? 0)
+  const [all, unmatched, exception, matched, paid] = results.map((r) => r.data?.total)
   return { all, unmatched, exception, matched, paid }
 }
 
@@ -196,7 +198,7 @@ export function useInvoiceHistory(id: string, enabled = true) {
   })
 }
 
-export type UnmatchScope = 'po' | 'gr' | 'direct'
+export type UnmatchScope = 'po' | 'gr' | 'direct' | 'agreement'
 
 export function useUnmatchInvoice() {
   const qc = useQueryClient()
@@ -204,6 +206,7 @@ export function useUnmatchInvoice() {
     mutationFn: ({ id, scope, reason }: { id: string; scope: UnmatchScope; reason: string }) =>
       scope === 'po' ? invoiceService.unmatchPo(id, reason)
         : scope === 'direct' ? invoiceService.unmatchDirect(id, reason)
+        : scope === 'agreement' ? invoiceService.unmatchAgreement(id, reason)
         : invoiceService.unmatchGr(id, reason),
     onSuccess: () => {
       // ['invoices'] prefix-matches the detail query AND ['invoices', id,
@@ -213,6 +216,9 @@ export function useUnmatchInvoice() {
       qc.invalidateQueries({ queryKey: ['invoices'] })
       qc.invalidateQueries({ queryKey: ['tasks'] })
       qc.invalidateQueries({ queryKey: ['pos'] })
+      // Unmatch Agreement hands the billing period / receipts back and changes
+      // the agreement's consumed amount.
+      qc.invalidateQueries({ queryKey: ['agreements'] })
     },
   })
 }

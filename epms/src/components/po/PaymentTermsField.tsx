@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { cn } from '@/lib/utils'
 import { MAX_NET_DAYS, PRESET_PAYMENT_TERMS, customDaysToTerms, isPresetTerms, netDays } from '@/lib/paymentTerms'
 
+import { Input, Select } from '@uniops/shell'
 const CUSTOM = '__custom__'
 
 /**
@@ -28,13 +28,12 @@ export function PaymentTermsField({ value, onChange, hint, invalid }: {
     else { setMode(CUSTOM); setDays(String(netDays(value) ?? '')); setError(null) }
   }, [value])
 
-  const inputCls = 'h-10 w-full rounded-lg border px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-600'
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex gap-2">
-        <select
+        <Select
           aria-label="Payment terms"
-          className={cn(inputCls, invalid || error ? 'border-danger-400' : 'border-neutral-300')}
+          className="w-full" error={!!(invalid || error)}
           value={mode}
           onChange={(e) => {
             const v = e.target.value
@@ -45,12 +44,12 @@ export function PaymentTermsField({ value, onChange, hint, invalid }: {
           {!mode && <option value="">Select…</option>}
           {PRESET_PAYMENT_TERMS.map(({ value: v, label }) => <option key={v} value={v}>{label}</option>)}
           <option value={CUSTOM}>Custom (Net N days)…</option>
-        </select>
+        </Select>
         {mode === CUSTOM && (
           <div className="relative w-32 shrink-0">
-            <input
+            <Input
               type="number" min={1} max={MAX_NET_DAYS} step={1} inputMode="numeric" aria-label="Net days"
-              className={cn(inputCls, 'pr-11', error ? 'border-danger-400' : 'border-neutral-300')}
+              error={!!error} className="flex flex-col gap-1.5 gap-2 Payment terms pr-11"
               value={days}
               placeholder="21"
               onChange={(e) => {
@@ -59,12 +58,12 @@ export function PaymentTermsField({ value, onChange, hint, invalid }: {
                 if ('terms' in r) { setError(null); onChange(r.terms) } else { setError(r.error); onChange('') }
               }}
             />
-            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-neutral-400">days</span>
+            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-fg-muted">days</span>
           </div>
         )}
       </div>
-      {error ? <p className="text-xs text-danger-600">{error}</p>
-        : hint ? <p className="text-xs text-neutral-400">{hint}</p> : null}
+      {error ? <p className="text-xs text-danger-fg">{error}</p>
+        : hint ? <p className="text-xs text-fg-muted">{hint}</p> : null}
     </div>
   )
 }

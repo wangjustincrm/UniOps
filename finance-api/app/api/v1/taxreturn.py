@@ -2,7 +2,11 @@
 
 ITC (input tax credits) come from posting_lines with line_role='sales_tax'
 (debit) — emitted by AP accrual (vendor invoices) and expense_paid (employee
-expenses). Output tax (sales) comes from line_role='output_tax' (credit),
+expenses) — net of the credits on that role, which are the accrual reversals
+written when a posted AP invoice is voided (FIN-AP-03, crud/ap_accrual
+reverse_invoice_accrual). ISS-0426: ITC used to sum the debits only, so a
+voided invoice's tax stayed in ITC. The reversal counts in the period it is
+written in, like every other posting event. Output tax (sales) comes from line_role='output_tax' (credit),
 emitted by AR revenue recognition. Both are grouped by tax_code within a fiscal
 period. Net tax = output − ITC (negative = refund/credit). Uncoded lines
 (tax_code NULL) are listed as exceptions to be coded before filing.
@@ -33,7 +37,7 @@ _PERIOD_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 
 async def _tax_rows(db: AsyncSession, period: str, line_role: str, side):
     """(tax_code, summed amount) for `line_role` lines in the period. `side` is
-    PostingLine.debit (ITC) or PostingLine.credit (output tax)."""
+    the amount of a line: debit − credit (ITC) or PostingLine.credit (output tax)."""
     q = (
         select(PostingLine.tax_code, func.coalesce(func.sum(side), 0))
         .join(PostingEvent, PostingLine.event_id == PostingEvent.id)
@@ -45,7 +49,8 @@ async def _tax_rows(db: AsyncSession, period: str, line_role: str, side):
 
 
 async def _itc_rows(db: AsyncSession, period: str):
-    return await _tax_rows(db, period, "sales_tax", PostingLine.debit)
+    # Net of reversals (ISS-0426): a voided invoice's reversal credits sales_tax.
+    return await _tax_rows(db, period, "sales_tax", PostingLine.debit - PostingLine.credit)
 
 
 async def _output_rows(db: AsyncSession, period: str):

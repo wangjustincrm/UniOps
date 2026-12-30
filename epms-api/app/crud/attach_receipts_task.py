@@ -29,6 +29,7 @@ from app.models.agreement import PurchaseAgreement
 from app.models.invoice import Invoice
 from app.models.pa import PaymentApplication
 from app.models.task import Task
+from app.services.task_titles import task_title
 
 TASK_TYPE = "attach_receipts"
 _LIVE_INVOICE_STATUSES = ("matched", "approved")
@@ -93,7 +94,7 @@ def _build_task(inv: Invoice, agr: PurchaseAgreement,
         document_number=inv.internal_ref,
         assigned_role=role,
         assigned_user_id=assignee_id,
-        title=f"Attach receipts to invoice {inv.internal_ref} — {agr.number}",
+        title=task_title("Attach Invoice Receipts", inv.internal_ref, agr.number),
         description=(
             f"Invoice {inv.internal_ref} has been matched to agreement {agr.number} "
             f"({agr.title}) but has no receipt evidence yet. Open the invoice's "

@@ -1,17 +1,31 @@
 import { useMemo } from 'react'
 import type { ChildSchema } from '@/services/adminApi'
 
+import { Trash2 } from 'lucide-react'
+import { fieldLabel } from '@/lib/labels'
+import { cn } from '@/lib/utils'
+import { Button, IconButton, Input, Select, TBody, TFoot, THead, Table, Td, Th, Tr, TableScroll } from '@uniops/shell'
 export interface LineRow { id?: string; [k: string]: unknown }
 
 interface Props {
   child: ChildSchema
   rows: LineRow[]
   onChange: (rows: LineRow[]) => void
+  /** An enum option as words; the stored code when not given. */
+  optionLabel?: (field: string, code: string) => string
 }
 
 const dec = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
 
-export function LineItemsEditor({ child, rows, onChange }: Props) {
+/** Narrow number boxes, a wide description: every column fits the window, no
+ *  sideways scroll (ISS-0441). */
+function colWidth(f: { name: string; type: string }): string {
+  if (f.name === 'description') return 'min-w-[11rem]'
+  if (f.name === 'unit' || f.type === 'number') return 'min-w-[3.5rem]'
+  return f.type === 'decimal' ? 'min-w-[4.5rem]' : 'min-w-[5.5rem]'
+}
+
+export function LineItemsEditor({ child, rows, onChange, optionLabel = (_, code) => code }: Props) {
   const editable = child.fields.filter((f) => f.editable)
   const qtyField = child.qty_field ?? 'qty'
   const priceField = child.price_field ?? 'unit_price'
@@ -29,63 +43,63 @@ export function LineItemsEditor({ child, rows, onChange }: Props) {
     () => rows.reduce((s, r) => s + lineTotal(r), 0), [rows, qtyField, priceField])
 
   return (
-    <div className="rounded-lg border border-neutral-200">
-      <div className="flex items-center justify-between border-b border-neutral-100 px-3 py-2">
+    <div className="rounded-lg border border-line">
+      <div className="flex items-center justify-between border-b border-line-subtle px-3 py-2">
         <span className="text-sm font-medium">{child.table_label}</span>
         {allowAdd && (
-          <button type="button" onClick={addRow}
-            className="rounded bg-primary-600 px-2 py-1 text-xs font-semibold text-white hover:bg-primary-700">+ Add row</button>
+          <Button size="xs" type="button" onClick={addRow}
+           >+ Add row</Button>
         )}
       </div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-xs text-neutral-500">
-              {editable.map((f) => <th key={f.name} className="px-2 py-1">{f.label}</th>)}
-              <th className="px-2 py-1">Line Total</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
+      <TableScroll scroll="x" bare>
+        <Table fit density="compact">
+          <THead>
+            <Tr>
+              {editable.map((f) => <Th key={f.name}>{fieldLabel(f)}</Th>)}
+              <Th>Line Total</Th>
+              <Th pin="end" />
+            </Tr>
+          </THead>
+          <TBody>
             {rows.map((r, i) => (
-              <tr key={r.id ?? `new-${i}`} className="border-t border-neutral-100">
+              <Tr key={r.id ?? `new-${i}`}>
                 {editable.map((f) => (
-                  <td key={f.name} className="px-1 py-1">
+                  <Td key={f.name}>
                     {f.type === 'enum' && f.options ? (
-                      <select value={r[f.name] == null ? '' : String(r[f.name])}
+                      <Select selectSize="sm" value={r[f.name] == null ? '' : String(r[f.name])}
                         onChange={(e) => set(i, f.name, e.target.value)}
-                        className="h-8 w-full min-w-[6rem] rounded border border-neutral-300 px-1">
+                        className={cn('w-full', colWidth(f))}>
                         {r[f.name] == null && <option value="" />}
-                        {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
-                      </select>
+                        {f.options.map((o) => <option key={o} value={o}>{optionLabel(f.name, o)}</option>)}
+                      </Select>
                     ) : (
-                      <input value={r[f.name] == null ? '' : String(r[f.name])}
+                      <Input inputSize="sm" value={r[f.name] == null ? '' : String(r[f.name])}
                         onChange={(e) => set(i, f.name, e.target.value)}
-                        className="h-8 w-full min-w-[6rem] rounded border border-neutral-300 px-2" />
+                        className={cn('w-full', colWidth(f))} />
                     )}
-                  </td>
+                  </Td>
                 ))}
-                <td className="px-2 py-1 tabular-nums">{lineTotal(r).toFixed(2)}</td>
-                <td className="px-1 py-1">
-                  <button type="button" onClick={() => delRow(i)}
-                    className="rounded px-2 py-1 text-xs text-red-600 hover:bg-red-50">Delete</button>
-                </td>
-              </tr>
+                <Td className="tabular-nums">{lineTotal(r).toFixed(2)}</Td>
+                <Td pin="end">
+                  <IconButton type="button" variant="danger-ghost" size="icon-xs" label="Remove line" onClick={() => delRow(i)}
+                    icon={<Trash2 className="h-3.5 w-3.5" />} />
+                </Td>
+              </Tr>
             ))}
             {rows.length === 0 && (
-              <tr><td colSpan={editable.length + 2} className="px-3 py-3 text-center text-xs text-neutral-400">No line items</td></tr>
+              <Tr><Td align="center" colSpan={editable.length + 2} className="text-xs text-fg-muted">No line items</Td></Tr>
             )}
-          </tbody>
-          <tfoot>
-            <tr className="border-t border-neutral-200 font-medium">
-              <td colSpan={editable.length} className="px-2 py-2 text-right">Subtotal (preview)</td>
-              <td className="px-2 py-2 tabular-nums">{subtotal.toFixed(2)}</td>
-              <td />
-            </tr>
-          </tfoot>
-        </table>
-      </div>
-      <p className="px-3 py-1 text-[11px] text-neutral-400">{child.note ?? 'Server recomputes line totals, subtotal, tax and total on save.'}</p>
+          </TBody>
+          <TFoot>
+            <Tr className="font-medium">
+              <Td align="right" colSpan={editable.length}>Subtotal (preview)</Td>
+              <Td className="tabular-nums">{subtotal.toFixed(2)}</Td>
+              <Td />
+            </Tr>
+          </TFoot>
+        </Table>
+      </TableScroll>
+      <p className="px-3 py-1 text-2xs text-fg-muted">{child.note ?? 'Server recomputes line totals, subtotal, tax and total on save.'}</p>
     </div>
   )
 }

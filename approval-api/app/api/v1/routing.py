@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import CurrentUser
 from app.crud.engine import _resync_document, resync_inflight_approvals
+from app.crud.workflow_realign import realign_after_workflow_change
 from app.db.base import get_db
 from app.models.routing import CROSS_DEPT_GM_OR_OPM
 
@@ -38,7 +39,12 @@ async def _resync_after_config_change(db: AsyncSession) -> dict:
     try:
         result = await resync_inflight_approvals(db)
         await db.commit()
-        return {"resynced": len(result["resynced"]), "errors": len(result["errors"])}
+        # The page shows these numbers (ISS-0364): a document the re-sync could
+        # only warn about has no approver to go to, so it did not move.
+        stuck = sum(1 for r in result["resynced"]
+                    if all(a.startswith("WARN") for a in r["actions"]))
+        return {"resynced": len(result["resynced"]) - stuck, "errors": len(result["errors"]),
+                **({"unassigned": stuck} if stuck else {})}
     except Exception as exc:
         await db.rollback()
         _log.warning("routing config saved but in-flight resync failed: %s: %s",
@@ -88,7 +94,7 @@ async def get_routing(db: AsyncSession = Depends(get_db), _: CurrentUser = ...):
 @router.put("")
 async def put_routing(body: dict, db: AsyncSession = Depends(get_db), user: CurrentUser = ...):
     if user.get("role") != "system_admin":
-        raise HTTPException(status_code=403, detail="system_admin only")
+        raise HTTPException(status_code=403, detail="Only a System Admin can do this.")
 
     departments = body.get("departments") or []
     backups = body.get("backups") or {}
@@ -189,13 +195,50 @@ async def resync_inflight(db: AsyncSession = Depends(get_db), user: CurrentUser 
     only touches documents that are actually out of sync. system_admin only.
     """
     if user.get("role") != "system_admin":
-        raise HTTPException(status_code=403, detail="system_admin only")
+        raise HTTPException(status_code=403, detail="Only a System Admin can do this.")
     result = await resync_inflight_approvals(db)
     await db.commit()
     # `resynced` / `errors` are the per-document detail lists — the ** spread of
     # `result` always overwrote the counts that used to be computed here, so
     # callers have only ever seen the lists. Say so instead of pretending.
     return result
+
+
+@router.post("/realign-workflows")
+async def realign_workflows(body: dict | None = None, db: AsyncSession = Depends(get_db),
+                            user: CurrentUser = ...):
+    """Carry in-flight documents over to edited approval workflows.
+
+    Moves every in-flight document from the chains it is aligned to (kept by
+    approval-api, see WorkflowSnapshot) onto the chains configured now. Called
+    by epms-api right after an Approval Workflows save; idempotent, so calling
+    it again after an outage is how a missed realignment is caught up.
+
+    `{"dry_run": true, "new_defs": {...}}` previews a save: the proposed
+    workflows are applied in this transaction only and everything is rolled
+    back. See app/crud/workflow_realign.py for the rules.
+
+    Not system_admin-gated, same as resync-over-budget: the workflows are saved
+    by whoever holds `admin_panel` — checked by epms-api — and the JWT carries
+    only the primary role. It takes no "old chain" from the caller, so it can
+    only bring documents in line with workflows an authorised user saved.
+    """
+    body = body or {}
+    dry_run = bool(body.get("dry_run"))
+    new_defs = body.get("new_defs") if dry_run else None
+    if dry_run and not isinstance(new_defs, dict):
+        raise HTTPException(status_code=422, detail="new_defs (object) required for dry_run")
+    try:
+        result = await realign_after_workflow_change(
+            db, uuid.UUID(str(user["sub"])), new_defs=new_defs)
+    except Exception:
+        await db.rollback()
+        raise
+    if dry_run:
+        await db.rollback()
+    else:
+        await db.commit()
+    return {**result, "dry_run": dry_run}
 
 
 @router.post("/resync-over-budget")
@@ -222,7 +265,7 @@ async def resync_document(body: dict, db: AsyncSession = Depends(get_db), user: 
     resync-inflight). Used after an admin corrects a document's Requester so the
     department-derived approvers follow. system_admin only."""
     if user.get("role") != "system_admin":
-        raise HTTPException(status_code=403, detail="system_admin only")
+        raise HTTPException(status_code=403, detail="Only a System Admin can do this.")
     doc_type = body.get("doc_type")
     doc_id = body.get("doc_id")
     if not doc_type or not doc_id:
