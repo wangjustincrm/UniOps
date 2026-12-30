@@ -509,12 +509,23 @@ async def cancel_visit(
             detail="Cannot cancel a visit you did not book or host",
         )
 
-    if row.status not in (VisitStatus.confirmed, VisitStatus.pending_approval):
+    if row.status not in CANCELLABLE_STATUSES:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Cannot cancel a visit in status '{row.status.value}'",
         )
+    return VisitResponse.model_validate(await cancel_visit_row(db, row, meta, token))
 
+
+# Visits that can still be cancelled: the visitor has not arrived.
+CANCELLABLE_STATUSES = (VisitStatus.confirmed, VisitStatus.pending_approval)
+
+
+async def cancel_visit_row(db, row: Visit, meta, token: str, *, notes: str | None = None) -> Visit:
+    """Cancel a visit the caller may manage and that is still cancellable:
+    the approval in flight, its open tasks, the Host's email, the audit row.
+    Used by POST /visits/{id}/cancel and when a Host removes a confirmed
+    invitation row (app.api.v1.invitations)."""
     before = audit_crud.snapshot(row)
 
     # If approval is in flight, cancel it in approval-api first. The engine
@@ -554,8 +565,9 @@ async def cancel_visit(
         user_agent=meta.user_agent,
         old_value=before,
         new_value=audit_crud.snapshot(row),
+        notes=notes,
     )
-    return VisitResponse.model_validate(row)
+    return row
 
 
 # ── Approval action (approve / reject / return) ─────────────────────────────-

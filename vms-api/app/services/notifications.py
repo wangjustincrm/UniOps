@@ -216,13 +216,19 @@ async def _format_ppe_request_email(
     visit: Visit,
     visitor: Visitor,
     host: User | None,
+    group_count: int | None = None,
 ) -> tuple[str, str]:
     """Janitor PPE prep email — one block per visitor on the appointment.
 
     Fires after the visit is approved (or immediately for visits that don't
     need approval). The body lists the exact gear the Host requested for
     each person so the Janitor can pre-stage everything in one trip.
+
+    `group_count`: one email for an invitation's visitors on one day (the
+    invitation has no per-visitor sizes, only the Host's note).
     """
+    if group_count is not None:
+        return await _format_invitation_ppe_email(db, visit, host, group_count)
     req = visit.ppe_requested or {}
     items = req.get("items") or []
 
@@ -283,12 +289,33 @@ async def _format_ppe_request_email(
     return subject, body
 
 
+async def _format_invitation_ppe_email(
+    db: AsyncSession, visit: Visit, host: User | None, group_count: int,
+) -> tuple[str, str]:
+    """Fixed subject (nothing typed goes into it); plain-text body."""
+    people = f"{group_count} visitor{'' if group_count == 1 else 's'}"
+    notes = ((visit.ppe_requested or {}).get("notes") or "").strip()
+    subject = f"VMS — PPE prep needed for {people} ({fmt_date(visit.visit_date)})"
+    body = (
+        f"Visitors invited by the Host were confirmed and the Host requested PPE.\n\n"
+        f"Visit date:     {fmt_date(visit.visit_date)}\n"
+        f"Visitors:       {group_count}\n"
+        f"Planned arrival:{_fmt_dt(visit.planned_arrival)}\n"
+        f"Access area:    {await _area_text(db, visit)}\n"
+        f"Host:           {host.full_name if host else '—'}\n"
+        + (f"\nHost notes: {notes}\n" if notes else "")
+        + "\nPlease pre-stage the gear before the visitors' planned arrival.\n"
+    )
+    return subject, body
+
+
 async def notify_janitor_ppe_request(
     db: AsyncSession,
     *,
     visit: Visit,
     visitor: Visitor,
     host: User | None,
+    group_count: int | None = None,
 ) -> bool:
     """Send the PPE-prep email to the configured Janitor contact.
 
@@ -317,11 +344,11 @@ async def notify_janitor_ppe_request(
 
     await open_ppe_prep_task(
         db, visit=visit, visitor=visitor,
-        janitor_id=await _user_id_for_email(db, ppe_email),
+        janitor_id=await _user_id_for_email(db, ppe_email), group_count=group_count,
     )
 
     smtp_cfg = await _load_smtp_config(db)
-    subj, body = await _format_ppe_request_email(db, visit, visitor, host)
+    subj, body = await _format_ppe_request_email(db, visit, visitor, host, group_count)
     return await _send_email(cfg=smtp_cfg, to=ppe_email, subject=subj, body=body)
 
 
@@ -629,3 +656,72 @@ async def notify_invitation_link(db: AsyncSession, *, invitation, host: User | N
         await _send_email(cfg=smtp_cfg, to=host.email,
                           subject=INVITATION_HOST_COPY_SUBJECT, body=copy)
     return sent
+
+
+SEND_BACK_SUBJECT = "VMS — Please check your visitor list"
+SEND_BACK_HOST_COPY_SUBJECT = "VMS — Copy of your request to check the visitor list"
+ROWS_ADDED_SUBJECT = "VMS — Visitors added to your invitation"
+
+
+def _format_send_back_email(inv, *, host_name: str, note: str, url: str) -> str:
+    return "\n".join([
+        f"Hello {inv.contact_name},",
+        "",
+        f"{host_name} has looked at the visitor list for {inv.company_or_event} "
+        f"and asks you to check it. Their note:",
+        "",
+        note,
+        "",
+        "Please open the same link as before to change or remove your rows, or "
+        "to add the ones that are missing:",
+        "",
+        url,
+        "",
+        "Rows your host has already confirmed cannot be changed on the form; "
+        "please contact your host about those.",
+        "",
+    ])
+
+
+async def notify_invitation_send_back(db: AsyncSession, *, invitation, host: User | None,
+                                      url: str, note: str) -> bool:
+    """Ask the contact to fix the list (the Host's note as plain text, the same
+    link), with a copy to the Host. True when the contact's email was handed
+    to SMTP."""
+    host_name = host.full_name if host else "Your host"
+    body = _format_send_back_email(invitation, host_name=host_name, note=note, url=url)
+    smtp_cfg = await _load_smtp_config(db)
+    sent = await _send_email(cfg=smtp_cfg, to=invitation.contact_email,
+                             subject=SEND_BACK_SUBJECT, body=body)
+    if host and host.email:
+        copy = (f"This is a copy of the email sent to {invitation.contact_name} "
+                f"<{invitation.contact_email}>.\n\n{body}")
+        await _send_email(cfg=smtp_cfg, to=host.email,
+                          subject=SEND_BACK_HOST_COPY_SUBJECT, body=copy)
+    return sent
+
+
+async def notify_host_rows_added(db: AsyncSession, *, invitation, host: User | None,
+                                 waiting: int, url: str, interval_minutes: int) -> bool:
+    """Tell the Host that visitors were added on the registration form. The
+    caller throttles it (app.services.invitations.rows_email_due)."""
+    if host is None or not host.email:
+        return False
+    days = (fmt_date(invitation.start_date) if invitation.start_date == invitation.end_date
+            else f"{fmt_date(invitation.start_date)} to {fmt_date(invitation.end_date)}")
+    body = "\n".join([
+        f"Hello {host.full_name},",
+        "",
+        f"Visitors were added to your invitation for {invitation.company_or_event} ({days}).",
+        f"Waiting for your review: {waiting}",
+        "",
+        "Open the invitation to review the list, then confirm it (or remove rows, "
+        "or send it back to the contact):",
+        "",
+        url,
+        "",
+        f"You get at most one of these emails every {interval_minutes} minutes per invitation.",
+        "",
+    ])
+    smtp_cfg = await _load_smtp_config(db)
+    return await _send_email(cfg=smtp_cfg, to=host.email, subject=ROWS_ADDED_SUBJECT, body=body)

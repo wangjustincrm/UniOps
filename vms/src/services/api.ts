@@ -89,6 +89,8 @@ export interface Visit {
   zone_approver_ids: string[]
   ppe_requested: PpeRequest | null
   ppe_notified_at: string | null
+  /** The invitation this visit was made from, if any. */
+  invitation_id?: string | null
   created_at: string
   updated_at: string
   // Populated by list endpoints + visit detail; null on responses that

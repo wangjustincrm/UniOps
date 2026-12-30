@@ -29,7 +29,7 @@ PUBLIC_FIELDS = {
 }
 PUBLIC_ENTRY_FIELDS = {
     "id", "first_name", "last_name", "company_name", "job_title", "phone", "email",
-    "visitor_type", "visit_date", "is_late",
+    "visitor_type", "visit_date", "is_late", "status",
 }
 GMP_ANSWERS = {"fever_cough": "no", "open_wounds": "no",
                "contact_infectious": "no", "food_allergens": "no"}
@@ -451,10 +451,10 @@ async def test_second_browser_sees_and_touches_none_of_the_first_browsers_rows(r
         assert (await first.delete(entry_id)).status_code == 200
         assert (await first.form()).json()["entries"] == []
 
-    # The Host still sees every row.
+    # The Host still sees every row, removed ones with their status.
     inv_id = (await client.get("/api/v1/invitations")).json()["items"][0]["id"]
     rows = (await client.get(f"/api/v1/invitations/{inv_id}")).json()["entries"]
-    assert [r["first_name"] for r in rows] == ["Bob"]
+    assert [(r["first_name"], r["status"]) for r in rows] == [("Alicia", "removed"), ("Bob", "submitted")]
 
 
 async def test_bad_or_oversized_key_header_is_ignored(requester, sent_emails):
@@ -498,7 +498,7 @@ async def test_public_add_edit_remove_rows(requester, test_engine, sent_emails):
         assert resp.status_code == 200 and resp.json()["entries"] == []
         # A removed row cannot be changed again, even with its key.
         assert (await b.put(entry_id)).status_code == 404
-    assert (await client.get(f"/api/v1/invitations/{body['id']}")).json()["entries"] == []
+    assert [r["status"] for r in (await client.get(f"/api/v1/invitations/{body['id']}")).json()["entries"]] == ["removed"]
 
 
 async def test_public_row_of_another_invitation_is_not_reachable(requester, sent_emails):
@@ -809,3 +809,537 @@ async def test_public_endpoints_need_no_login_and_host_endpoints_do(requester, s
 def test_expiry_for_uses_plant_day():
     inv = Invitation(end_date=date(2027, 3, 13))        # DST starts 2027-03-14 in Toronto
     assert svc.expiry_for(inv) == plant_day_start(date(2027, 3, 14))
+
+
+# ── Slice B: the Host confirms rows into visits ─────────────────────────────-
+
+from contextlib import aclosing  # noqa: E402
+
+from app.models.health_declaration import HealthDeclaration  # noqa: E402
+from app.models.visit import Visit  # noqa: E402
+from app.services import approval as approval_svc  # noqa: E402
+
+
+@pytest.fixture
+def approval_calls(monkeypatch):
+    """Count every hand-off to approval-api (submit or prepare-and-submit)."""
+    calls: list[str] = []
+    orig_prepare = approval_svc.prepare_and_submit
+
+    async def _prepare(db, row, token):
+        calls.append(str(row.id))
+        return await orig_prepare(db, row, token)
+
+    monkeypatch.setattr(approval_svc, "prepare_and_submit", _prepare)
+    return calls
+
+
+async def _visits_of(test_engine, inv_id) -> list[Visit]:
+    async with _factory(test_engine)() as db:
+        return list((await db.execute(
+            select(Visit).where(Visit.invitation_id == uuid.UUID(str(inv_id))).order_by(Visit.visit_date)
+        )).scalars().all())
+
+
+async def _entries_of(test_engine, inv_id) -> list[InvitationEntry]:
+    async with _factory(test_engine)() as db:
+        return list((await db.execute(
+            select(InvitationEntry).where(InvitationEntry.invitation_id == uuid.UUID(str(inv_id)))
+            .order_by(InvitationEntry.created_at)
+        )).scalars().all())
+
+
+async def _with_rows(client, n: int = 2, **inv_over) -> tuple[dict, str, Browser, AsyncClient]:
+    body, token = await _create(client, **inv_over)
+    pc = public_client()
+    b = Browser(pc, token)
+    for i in range(n):
+        resp = await b.add(first_name=f"V{i}", visit_date=(plant_today() + timedelta(days=i)).isoformat(),
+                           **({"health_answers": GMP_ANSWERS} if inv_over.get("access_area") == "production_gmp" else {}))
+        assert resp.status_code == 201, resp.text
+    return body, token, b, pc
+
+
+async def test_confirm_list_makes_one_confirmed_visit_per_row_without_approval(
+        requester, test_engine, sent_emails, approval_calls, zone_managers):
+    user, client = requester
+    manager = await make_user(test_engine, role="requester")
+    # Even a zone with managers: the invitation is the approval.
+    await zone_managers("office", [manager.id])
+    body, _, b, pc = await _with_rows(client, 3)
+    async with aclosing(pc):
+        resp = await client.post(f"/api/v1/invitations/{body['id']}/confirm")
+    assert resp.status_code == 200, resp.text
+    got = resp.json()
+    assert got["list_confirmed_at"] is not None
+    assert [e["status"] for e in got["entries"]] == ["confirmed"] * 3
+    visits = await _visits_of(test_engine, body["id"])
+    assert len(visits) == 3
+    assert approval_calls == []
+    for v, e, i in zip(visits, got["entries"], range(3)):
+        assert v.status.value == "confirmed"
+        assert v.approval_status is None and v.host_notified_at is not None
+        assert v.additional_visitor_ids == []
+        assert v.host_id == user.id and v.access_area == "office" and v.visit_purpose.value == "audit"
+        assert v.visit_date == plant_today() + timedelta(days=i)
+        assert v.ppe_requested == {"items": [], "notes": "Safety shoes"}
+        assert str(v.id) == e["visit_id"]
+        # 09:00 and 17:00 plant time on the row's day.
+        arr = v.planned_arrival.astimezone(plant_day_start(v.visit_date).tzinfo)
+        assert (arr.date(), arr.hour, arr.minute) == (v.visit_date, 9, 0)
+        dep = v.planned_departure.astimezone(plant_day_start(v.visit_date).tzinfo)
+        assert (dep.hour, dep.minute) == (17, 0)
+    # The visit page links back to the invitation.
+    detail = (await client.get(f"/api/v1/visits/{visits[0].id}")).json()
+    assert detail["invitation_id"] == body["id"]
+    assert detail["status"] == "confirmed"
+
+
+async def test_admission_counterpart_a_booked_visit_does_go_to_approval(
+        requester, test_engine, approval_calls, zone_managers):
+    """The approval counter above is not blind: a visit booked by hand for the
+    same zone (with managers) is handed to approval-api."""
+    user, client = requester
+    manager = await make_user(test_engine, role="requester")
+    await zone_managers("office", [manager.id])
+    async with _factory(test_engine)() as db:
+        v = Visitor(first_name="Hand", last_name="Booked", company_name="X", visitor_type="other")
+        db.add(v)
+        await db.commit()
+    today = plant_today()
+    resp = await client.post("/api/v1/visits", json={
+        "visitor_id": str(v.id), "host_id": str(user.id), "visit_date": today.isoformat(),
+        "planned_arrival": plant_day_start(today).isoformat(), "visit_purpose": "meeting",
+        "access_area": "office",
+    })
+    assert resp.status_code == 201, resp.text
+    assert len(approval_calls) == 1
+
+
+async def test_confirm_creates_a_new_visitor_even_with_the_same_email(requester, test_engine, sent_emails):
+    _, client = requester
+    async with _factory(test_engine)() as db:
+        old = Visitor(first_name="Vera", last_name="Visitor", company_name="Acme",
+                      email="same@acme.example", visitor_type="auditor",
+                      safety_training_confirmed_at=datetime.now(timezone.utc))
+        db.add(old)
+        await db.commit()
+    body, token = await _create(client)
+    async with public_client() as pc:
+        b = Browser(pc, token)
+        assert (await b.add(email="same@acme.example")).status_code == 201
+        assert (await b.add(email="SAME@acme.example", first_name="Vera")).status_code == 201
+    assert (await client.post(f"/api/v1/invitations/{body['id']}/confirm")).status_code == 200
+    visits = await _visits_of(test_engine, body["id"])
+    ids = {v.visitor_id for v in visits}
+    assert len(ids) == 2 and old.id not in ids
+    async with _factory(test_engine)() as db:
+        made = (await db.execute(select(Visitor).where(Visitor.id.in_(ids)))).scalars().all()
+    assert all(m.safety_training_confirmed_at is None for m in made)
+    assert {m.email.lower() for m in made} == {"same@acme.example"}
+
+
+async def test_double_confirm_makes_no_second_visit(requester, test_engine, sent_emails):
+    _, client = requester
+    body, _, b, pc = await _with_rows(client, 2)
+    async with aclosing(pc):
+        first = await client.post(f"/api/v1/invitations/{body['id']}/confirm")
+        second = await client.post(f"/api/v1/invitations/{body['id']}/confirm")
+    assert first.status_code == 200 and second.status_code == 200
+    assert len(await _visits_of(test_engine, body["id"])) == 2
+    # A row confirmed already: the per-row confirm refuses, still no new visit.
+    entry_id = first.json()["entries"][0]["id"]
+    resp = await client.post(f"/api/v1/invitations/{body['id']}/entries/{entry_id}/confirm")
+    assert resp.status_code == 409
+    assert len(await _visits_of(test_engine, body["id"])) == 2
+    confirms = await _audit_rows(test_engine, entity_id=uuid.UUID(body["id"]),
+                                 action_type="invitation.confirm_list")
+    assert len(confirms) == 1
+
+
+async def test_two_hosts_confirming_at_once_make_one_visit_per_row(requester, test_engine, sent_emails):
+    import asyncio
+
+    user, client = requester
+    body, _, b, pc = await _with_rows(client, 3)
+    other = authed_client(make_token(user.id, user.role))
+    async with aclosing(pc), other:
+        r1, r2 = await asyncio.gather(
+            client.post(f"/api/v1/invitations/{body['id']}/confirm"),
+            other.post(f"/api/v1/invitations/{body['id']}/confirm"),
+        )
+    assert r1.status_code == 200 and r2.status_code == 200
+    assert len(await _visits_of(test_engine, body["id"])) == 3
+
+
+async def test_late_row_is_confirmed_on_its_own(requester, test_engine, sent_emails):
+    _, client = requester
+    body, _, b, pc = await _with_rows(client, 1)
+    async with aclosing(pc):
+        assert (await client.post(f"/api/v1/invitations/{body['id']}/confirm")).status_code == 200
+        late = (await b.add(first_name="Late")).json()["entries"]
+        late_row = next(e for e in late if e["first_name"] == "Late")
+        assert late_row["is_late"] is True and late_row["status"] == "submitted"
+        resp = await client.post(f"/api/v1/invitations/{body['id']}/entries/{late_row['id']}/confirm")
+    assert resp.status_code == 200, resp.text
+    rows = {e["first_name"]: e for e in resp.json()["entries"]}
+    assert rows["Late"]["status"] == "confirmed" and rows["Late"]["visit_id"]
+    assert len(await _visits_of(test_engine, body["id"])) == 2
+
+
+async def test_only_who_may_manage_confirms(test_engine, requester, sent_emails):
+    _, client = requester
+    body, _, b, pc = await _with_rows(client, 1)
+    stranger = await make_user(test_engine, role="requester")
+    auditor_user = await make_user(test_engine, role="auditor")
+    async with aclosing(pc), authed_client(make_token(stranger.id, stranger.role)) as sc, \
+            authed_client(make_token(auditor_user.id, auditor_user.role)) as ac:
+        assert (await sc.post(f"/api/v1/invitations/{body['id']}/confirm")).status_code == 404
+        assert (await ac.post(f"/api/v1/invitations/{body['id']}/confirm")).status_code == 403
+        assert (await ac.post(f"/api/v1/invitations/{body['id']}/send-back",
+                              json={"note": "x"})).status_code == 403
+    assert await _visits_of(test_engine, body["id"]) == []
+    # Admission: the Host.
+    assert (await client.post(f"/api/v1/invitations/{body['id']}/confirm")).status_code == 200
+    assert len(await _visits_of(test_engine, body["id"])) == 1
+
+
+async def test_cancelled_invitation_confirms_nothing(requester, test_engine, sent_emails):
+    _, client = requester
+    body, _, b, pc = await _with_rows(client, 1)
+    await pc.aclose()
+    assert (await client.post(f"/api/v1/invitations/{body['id']}/cancel")).status_code == 200
+    assert (await client.post(f"/api/v1/invitations/{body['id']}/confirm")).status_code == 409
+    assert await _visits_of(test_engine, body["id"]) == []
+
+
+async def test_host_removes_a_row_before_confirm(requester, test_engine, sent_emails):
+    _, client = requester
+    body, _, b, pc = await _with_rows(client, 2)
+    async with aclosing(pc):
+        rows = (await client.get(f"/api/v1/invitations/{body['id']}")).json()["entries"]
+        resp = await client.post(f"/api/v1/invitations/{body['id']}/entries/{rows[0]['id']}/remove",
+                                 json={"reason": "Not coming"})
+        assert resp.status_code == 200, resp.text
+        got = {e["id"]: e for e in resp.json()["entries"]}
+        assert got[rows[0]["id"]]["status"] == "removed"
+        assert got[rows[0]["id"]]["removed_reason"] == "Not coming"
+        assert resp.json()["entry_count"] == 1
+        # Twice: refused.
+        assert (await client.post(f"/api/v1/invitations/{body['id']}/entries/{rows[0]['id']}/remove",
+                                  json={})).status_code == 409
+        # The contact no longer sees it.
+        assert [e["id"] for e in (await b.form()).json()["entries"]] == [rows[1]["id"]]
+        # Confirm turns only the remaining row into a visit.
+        assert (await client.post(f"/api/v1/invitations/{body['id']}/confirm")).status_code == 200
+    assert len(await _visits_of(test_engine, body["id"])) == 1
+
+
+async def test_host_removes_a_confirmed_row_and_its_visit_is_cancelled(requester, test_engine, sent_emails):
+    _, client = requester
+    body, _, b, pc = await _with_rows(client, 2)
+    async with aclosing(pc):
+        rows = (await client.post(f"/api/v1/invitations/{body['id']}/confirm")).json()["entries"]
+    resp = await client.post(f"/api/v1/invitations/{body['id']}/entries/{rows[0]['id']}/remove", json={})
+    assert resp.status_code == 200, resp.text
+    visits = {str(v.id): v for v in await _visits_of(test_engine, body["id"])}
+    assert visits[rows[0]["visit_id"]].status.value == "cancelled"
+    assert visits[rows[1]["visit_id"]].status.value == "confirmed"
+    cancels = await _audit_rows(test_engine, entity_id=uuid.UUID(rows[0]["visit_id"]),
+                                action_type="visit.cancel")
+    assert len(cancels) == 1
+    # A checked-in visitor's row cannot be removed (its visit is not cancelled).
+    async with _factory(test_engine)() as db:
+        await db.execute(update(Visit).where(Visit.id == uuid.UUID(rows[1]["visit_id"]))
+                         .values(status="checked_in"))
+        await db.commit()
+    resp = await client.post(f"/api/v1/invitations/{body['id']}/entries/{rows[1]['id']}/remove", json={})
+    assert resp.status_code == 409
+    visits = {str(v.id): v for v in await _visits_of(test_engine, body["id"])}
+    assert visits[rows[1]["visit_id"]].status.value == "checked_in"
+
+
+async def test_gmp_answers_become_the_visit_declaration(requester, test_engine, sent_emails):
+    _, client = requester
+    body, token = await _create(client, access_area="production_gmp")
+    async with public_client() as pc:
+        b = Browser(pc, token)
+        assert (await b.add(first_name="Ok", health_answers=GMP_ANSWERS)).status_code == 201
+        assert (await b.add(first_name="Sick", health_answers={**GMP_ANSWERS, "fever_cough": "yes"})).status_code == 201
+    rows = (await client.post(f"/api/v1/invitations/{body['id']}/confirm")).json()["entries"]
+    by_name = {r["first_name"]: r for r in rows}
+    async with _factory(test_engine)() as db:
+        for name, expected in (("Ok", "passed"), ("Sick", "failed")):
+            visit = (await db.execute(select(Visit).where(
+                Visit.id == uuid.UUID(by_name[name]["visit_id"])))).scalar_one()
+            decl = (await db.execute(select(HealthDeclaration).where(
+                HealthDeclaration.visit_id == visit.id))).scalar_one()
+            assert decl.visitor_id == visit.visitor_id
+            assert decl.result.value == expected
+            assert visit.health_decl_status.value == expected
+            assert decl.signature is None
+            assert decl.questionnaire_data["filled_by"] == "invitation_contact"
+            assert {a["id"]: a["answer"] for a in decl.questionnaire_data["answers"]} == (
+                GMP_ANSWERS if name == "Ok" else {**GMP_ANSWERS, "fever_cough": "yes"})
+    decl_audit = await _audit_rows(test_engine, entity_id=uuid.UUID(by_name["Sick"]["visit_id"]),
+                                   action_type="health_decl.submit")
+    assert len(decl_audit) == 1 and "result=failed" in decl_audit[0].notes
+
+
+async def test_non_gmp_rows_file_no_declaration(requester, test_engine, sent_emails):
+    _, client = requester
+    body, _, b, pc = await _with_rows(client, 1)
+    async with aclosing(pc):
+        rows = (await client.post(f"/api/v1/invitations/{body['id']}/confirm")).json()["entries"]
+    async with _factory(test_engine)() as db:
+        n = (await db.execute(select(func.count()).select_from(HealthDeclaration).where(
+            HealthDeclaration.visit_id == uuid.UUID(rows[0]["visit_id"])))).scalar_one()
+    assert n == 0
+
+
+async def test_public_form_cannot_change_a_confirmed_row(requester, test_engine, sent_emails):
+    _, client = requester
+    body, _, b, pc = await _with_rows(client, 2)
+    async with aclosing(pc):
+        rows = (await client.get(f"/api/v1/invitations/{body['id']}")).json()["entries"]
+        await client.post(f"/api/v1/invitations/{body['id']}/entries/{rows[0]['id']}/confirm")
+        form = (await b.form()).json()
+        status_by_id = {e["id"]: e["status"] for e in form["entries"]}
+        assert status_by_id == {rows[0]["id"]: "confirmed", rows[1]["id"]: "submitted"}
+        # Denial: the confirmed row (its key holder gets a clear 409).
+        assert (await b.put(rows[0]["id"], last_name="Changed")).status_code == 409
+        assert (await b.delete(rows[0]["id"])).status_code == 409
+        # Admission: the row still waiting can be changed and removed.
+        assert (await b.put(rows[1]["id"], last_name="Changed")).status_code == 200
+        assert (await b.delete(rows[1]["id"])).status_code == 200
+        # Without the key a confirmed row is the same 404 as any other.
+        other = Browser(pc, b.token)
+        assert (await other.put(rows[0]["id"])).status_code == 404
+    entries = {str(e.id): e for e in await _entries_of(test_engine, body["id"])}
+    assert entries[rows[0]["id"]].last_name == "Visitor"
+    assert entries[rows[0]["id"]].status == "confirmed"
+
+
+async def test_send_back_emails_contact_and_host(requester, test_engine, sent_emails):
+    user, client = requester
+    body, _, b, pc = await _with_rows(client, 1)
+    sent_emails.clear()
+    async with aclosing(pc):
+        # Denial: an empty note.
+        assert (await client.post(f"/api/v1/invitations/{body['id']}/send-back",
+                                  json={"note": "   "})).status_code == 422
+        assert sent_emails == []
+        resp = await client.post(f"/api/v1/invitations/{body['id']}/send-back",
+                                 json={"note": "Please add <b>job titles</b>\r\nBcc: x@y.z"})
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["email_sent"] is True
+        # The rows stay editable.
+        entry_id = (await b.form()).json()["entries"][0]["id"]
+        assert (await b.put(entry_id, job_title="Lead")).status_code == 200
+    assert [m["to"] for m in sent_emails] == ["carla@acme.example", user.email]
+    assert sent_emails[0]["subject"] == notifications_svc.SEND_BACK_SUBJECT
+    assert sent_emails[1]["subject"] == notifications_svc.SEND_BACK_HOST_COPY_SUBJECT
+    assert "Please add <b>job titles</b>" in sent_emails[0]["body"]
+    assert body["registration_url"] in sent_emails[0]["body"]
+    for m in sent_emails:
+        assert "job" not in m["subject"]
+    rows = await _audit_rows(test_engine, entity_id=uuid.UUID(body["id"]), action_type="invitation.send_back")
+    assert len(rows) == 1 and "job titles" in rows[0].notes
+
+
+async def test_host_is_emailed_when_rows_are_added_at_most_every_interval(requester, test_engine, sent_emails):
+    user, client = requester
+    body, token = await _create(client)
+    sent_emails.clear()
+    async with public_client() as pc:
+        b = Browser(pc, token)
+        for i in range(3):
+            assert (await b.add(first_name=f"G{i}")).status_code == 201
+        host_mails = [m for m in sent_emails if m["subject"] == notifications_svc.ROWS_ADDED_SUBJECT]
+        assert len(host_mails) == 1 and host_mails[0]["to"] == user.email
+        assert f"/invitations/{body['id']}" in host_mails[0]["body"]
+        # After the interval, the next row sends one more.
+        async with _factory(test_engine)() as db:
+            await db.execute(update(Invitation).where(Invitation.id == uuid.UUID(body["id"])).values(
+                rows_notified_at=datetime.now(timezone.utc) - svc.ROWS_EMAIL_INTERVAL - timedelta(seconds=1)))
+            await db.commit()
+        assert (await b.add(first_name="G3")).status_code == 201
+    host_mails = [m for m in sent_emails if m["subject"] == notifications_svc.ROWS_ADDED_SUBJECT]
+    assert len(host_mails) == 2
+    assert "Waiting for your review: 4" in host_mails[1]["body"]
+
+
+async def test_confirm_and_remove_are_audited(requester, test_engine, sent_emails):
+    user, client = requester
+    body, _, b, pc = await _with_rows(client, 2)
+    async with aclosing(pc):
+        rows = (await client.post(f"/api/v1/invitations/{body['id']}/confirm")).json()["entries"]
+    await client.post(f"/api/v1/invitations/{body['id']}/entries/{rows[0]['id']}/remove",
+                      json={"reason": "Sick"})
+    inv_rows = await _audit_rows(test_engine, entity_id=uuid.UUID(body["id"]))
+    assert [r.action_type for r in inv_rows] == ["invitation.create", "invitation.confirm_list"]
+    entry_rows = await _audit_rows(test_engine, entity_id=uuid.UUID(rows[0]["id"]))
+    assert [r.action_type for r in entry_rows] == [
+        "invitation.entry.add", "invitation.entry.confirm", "invitation.entry.remove",
+    ]
+    assert all(r.user_id == user.id for r in entry_rows[1:])
+    visit_rows = await _audit_rows(test_engine, entity_id=uuid.UUID(rows[0]["visit_id"]))
+    assert [r.action_type for r in visit_rows] == ["visit.create", "visit.cancel"]
+    assert "no approval" in visit_rows[0].notes
+    visits = await _visits_of(test_engine, body["id"])
+    made = await _audit_rows(test_engine, entity_id=visits[0].visitor_id, action_type="visitor.create")
+    assert len(made) == 1
+    for r in inv_rows + entry_rows:
+        for snap in (r.old_value or {}, r.new_value or {}):
+            assert "token" not in snap and "edit_key_hash" not in snap
+
+
+# ── Slice B follow-up: PPE once per invitation day; cancel cascades ─────────-
+
+from app.models.task_mirror import Task  # noqa: E402
+from app.models.vms_config import VmsConfig  # noqa: E402
+
+PPE_SUBJECT_START = "VMS — PPE prep needed for"
+
+
+@pytest.fixture
+async def janitor(test_engine):
+    """A Janitor PPE contact in VMS settings for one test, put back afterwards."""
+    user = await make_user(test_engine, role="requester")
+    async with _factory(test_engine)() as db:
+        cfg = (await db.execute(select(VmsConfig).limit(1))).scalar_one()
+        old = cfg.notification_contacts
+        cfg.notification_contacts = {**(old or {}), "ppe_email": user.email}
+        await db.commit()
+    yield user
+    async with _factory(test_engine)() as db:
+        cfg = (await db.execute(select(VmsConfig).limit(1))).scalar_one()
+        cfg.notification_contacts = old
+        await db.commit()
+
+
+async def _ppe_tasks(test_engine, janitor_id) -> list[Task]:
+    async with _factory(test_engine)() as db:
+        return list((await db.execute(select(Task).where(
+            Task.type == "prepare_ppe", Task.assigned_user_id == janitor_id))).scalars().all())
+
+
+def _ppe_mails(sent, to):
+    return [m for m in sent if m["to"] == to and m["subject"].startswith(PPE_SUBJECT_START)]
+
+
+async def test_ppe_one_request_per_invitation_day(requester, test_engine, sent_emails, janitor):
+    _, client = requester
+    body, token = await _create(client)
+    today, tomorrow = plant_today(), plant_today() + timedelta(days=1)
+    async with public_client() as pc:
+        b = Browser(pc, token)
+        for name, day in (("A", today), ("B", today), ("C", today), ("D", tomorrow)):
+            assert (await b.add(first_name=name, visit_date=day.isoformat())).status_code == 201
+        assert (await client.post(f"/api/v1/invitations/{body['id']}/confirm")).status_code == 200
+        mails = _ppe_mails(sent_emails, janitor.email)
+        # Two days → two requests; three visitors today → one of them, saying 3.
+        assert len(mails) == 2
+        assert any("3 visitors" in m["subject"] and "Visitors:       3" in m["body"] for m in mails)
+        assert any("1 visitor " in m["subject"] for m in mails)
+        tasks = await _ppe_tasks(test_engine, janitor.id)
+        assert len(tasks) == 2 and {t.title.split(" on ")[0] for t in tasks} == {
+            "Prepare PPE — 3 visitors", "Prepare PPE — 1 visitor"}
+        visits = await _visits_of(test_engine, body["id"])
+        assert all(v.ppe_notified_at is not None for v in visits)
+
+        # A late row on the same day: nothing new.
+        late = (await b.add(first_name="Late", visit_date=today.isoformat())).json()["entries"]
+        late_id = next(e["id"] for e in late if e["first_name"] == "Late")
+        assert (await client.post(
+            f"/api/v1/invitations/{body['id']}/entries/{late_id}/confirm")).status_code == 200
+    assert len(_ppe_mails(sent_emails, janitor.email)) == 2
+    assert len(await _ppe_tasks(test_engine, janitor.id)) == 2
+    visits = await _visits_of(test_engine, body["id"])
+    assert len(visits) == 5 and all(v.ppe_notified_at is not None for v in visits)
+    audit = await _audit_rows(test_engine, entity_id=uuid.UUID(body["id"]),
+                              action_type="invitation.ppe_request")
+    assert len(audit) == 2
+
+
+async def test_ppe_late_row_on_a_new_day_gets_its_own_request(requester, test_engine, sent_emails, janitor):
+    _, client = requester
+    body, token = await _create(client)
+    async with public_client() as pc:
+        b = Browser(pc, token)
+        assert (await b.add(first_name="A")).status_code == 201
+        await client.post(f"/api/v1/invitations/{body['id']}/confirm")
+        other_day = (plant_today() + timedelta(days=2)).isoformat()
+        late = (await b.add(first_name="Late", visit_date=other_day)).json()["entries"]
+        late_id = next(e["id"] for e in late if e["first_name"] == "Late")
+        await client.post(f"/api/v1/invitations/{body['id']}/entries/{late_id}/confirm")
+    assert len(_ppe_mails(sent_emails, janitor.email)) == 2
+    assert len(await _ppe_tasks(test_engine, janitor.id)) == 2
+
+
+async def test_ppe_hand_booked_visit_keeps_one_request_per_visit(requester, test_engine, sent_emails, janitor):
+    """Admission: a visit booked by hand still sends its own request, with the
+    per-visitor sizes, as before."""
+    user, client = requester
+    async with _factory(test_engine)() as db:
+        v = Visitor(first_name="Hand", last_name="Booked", company_name="X", visitor_type="other")
+        db.add(v)
+        await db.commit()
+    today = plant_today()
+    resp = await client.post("/api/v1/visits", json={
+        "visitor_id": str(v.id), "host_id": str(user.id), "visit_date": today.isoformat(),
+        "planned_arrival": plant_day_start(today).isoformat(), "visit_purpose": "meeting",
+        "access_area": "office",
+        "ppe_requested": {"items": [{"visitor_id": str(v.id), "clothing_size": "L", "footwear": "shoe_covers"}]},
+    })
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["ppe_notified_at"] is not None
+    mails = _ppe_mails(sent_emails, janitor.email)
+    assert len(mails) == 1 and "Hand Booked" in mails[0]["subject"]
+    assert "Clothing" in mails[0]["body"] or "L" in mails[0]["body"]
+    tasks = await _ppe_tasks(test_engine, janitor.id)
+    assert len(tasks) == 1 and tasks[0].title.startswith("Prepare PPE — Hand Booked")
+
+
+async def test_ppe_not_needed_sends_nothing(requester, test_engine, sent_emails, janitor):
+    _, client = requester
+    body, _, b, pc = await _with_rows(client, 2, ppe_needed=False)
+    async with aclosing(pc):
+        assert (await client.post(f"/api/v1/invitations/{body['id']}/confirm")).status_code == 200
+    assert _ppe_mails(sent_emails, janitor.email) == []
+    assert await _ppe_tasks(test_engine, janitor.id) == []
+
+
+async def test_cancel_invitation_cancels_visits_not_yet_arrived(requester, test_engine, sent_emails):
+    _, client = requester
+    body, _, b, pc = await _with_rows(client, 3)
+    async with aclosing(pc):
+        rows = (await client.post(f"/api/v1/invitations/{body['id']}/confirm")).json()["entries"]
+    on_site, gone = uuid.UUID(rows[1]["visit_id"]), uuid.UUID(rows[2]["visit_id"])
+    async with _factory(test_engine)() as db:
+        await db.execute(update(Visit).where(Visit.id == on_site).values(status="checked_in"))
+        await db.execute(update(Visit).where(Visit.id == gone).values(status="checked_out"))
+        await db.commit()
+    resp = await client.post(f"/api/v1/invitations/{body['id']}/cancel")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "cancelled"
+    assert resp.json()["visits_cancelled"] == 1 and resp.json()["visits_left"] == 2
+    status_by_id = {v.id: v.status.value for v in await _visits_of(test_engine, body["id"])}
+    assert status_by_id == {uuid.UUID(rows[0]["visit_id"]): "cancelled", on_site: "checked_in",
+                            gone: "checked_out"}
+    cancels = await _audit_rows(test_engine, entity_id=uuid.UUID(rows[0]["visit_id"]),
+                                action_type="visit.cancel")
+    assert len(cancels) == 1 and f"invitation {body['id']} cancelled" in cancels[0].notes
+    for vid in (on_site, gone):
+        assert await _audit_rows(test_engine, entity_id=vid, action_type="visit.cancel") == []
+    inv_audit = await _audit_rows(test_engine, entity_id=uuid.UUID(body["id"]),
+                                  action_type="invitation.cancel")
+    assert "1 visit(s) cancelled; 2 left" in inv_audit[0].notes
+
+
+async def test_cancel_invitation_without_visits_still_works(requester, test_engine, sent_emails):
+    _, client = requester
+    body, _ = await _create(client)
+    resp = await client.post(f"/api/v1/invitations/{body['id']}/cancel")
+    assert resp.status_code == 200
+    assert resp.json()["visits_cancelled"] == 0 and resp.json()["visits_left"] == 0

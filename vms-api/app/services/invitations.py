@@ -22,8 +22,14 @@ from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.plant_time import plant_day_start
-from app.models.invitation import EntryStatus, Invitation, InvitationEntry, InvitationStatus
+from app.core.plant_time import plant_day_start, plant_tz
+from app.models.invitation import (
+    LIVE_ENTRY_STATUSES,
+    EntryStatus,
+    Invitation,
+    InvitationEntry,
+    InvitationStatus,
+)
 from app.models.user_mirror import User
 from app.services import area_rules
 from app.services.health_questions import get_template
@@ -105,13 +111,13 @@ def key_hashes(header: str | None) -> set[str]:
 
 
 async def own_entries(db: AsyncSession, invitation_id: uuid.UUID, hashes: set[str]) -> list[InvitationEntry]:
-    """The caller's own live rows: those whose key they sent."""
+    """The caller's own live rows (waiting or confirmed): those whose key they sent."""
     if not hashes:
         return []
     return list((await db.execute(
         select(InvitationEntry)
         .where(InvitationEntry.invitation_id == invitation_id,
-               InvitationEntry.status == EntryStatus.submitted.value,
+               InvitationEntry.status.in_(LIVE_ENTRY_STATUSES),
                InvitationEntry.edit_key_hash.in_(hashes))
         .order_by(InvitationEntry.visit_date, InvitationEntry.created_at, InvitationEntry.id)
     )).scalars().all())
@@ -121,7 +127,7 @@ async def live_count(db: AsyncSession, invitation_id: uuid.UUID) -> int:
     return (await db.execute(
         select(func.count()).select_from(InvitationEntry).where(
             InvitationEntry.invitation_id == invitation_id,
-            InvitationEntry.status == EntryStatus.submitted.value,
+            InvitationEntry.status.in_(LIVE_ENTRY_STATUSES),
         )
     )).scalar_one()
 
@@ -177,12 +183,71 @@ def can_manage(inv: Invitation, meta, host_dept: uuid.UUID | None) -> bool:
 # ── Rows ────────────────────────────────────────────────────────────────────-
 
 async def live_entries(db: AsyncSession, invitation_id: uuid.UUID) -> list[InvitationEntry]:
+    """Rows on the list: waiting for the Host or confirmed."""
     return list((await db.execute(
         select(InvitationEntry)
         .where(InvitationEntry.invitation_id == invitation_id,
-               InvitationEntry.status == EntryStatus.submitted.value)
+               InvitationEntry.status.in_(LIVE_ENTRY_STATUSES))
         .order_by(InvitationEntry.visit_date, InvitationEntry.created_at, InvitationEntry.id)
     )).scalars().all())
+
+
+async def all_entries(db: AsyncSession, invitation_id: uuid.UUID) -> list[InvitationEntry]:
+    """Every row, removed ones included: what the Host's detail page lists."""
+    return list((await db.execute(
+        select(InvitationEntry)
+        .where(InvitationEntry.invitation_id == invitation_id)
+        .order_by(InvitationEntry.visit_date, InvitationEntry.created_at, InvitationEntry.id)
+    )).scalars().all())
+
+
+async def waiting_count(db: AsyncSession, invitation_id: uuid.UUID) -> int:
+    """Rows the Host has not confirmed or removed yet."""
+    return (await db.execute(
+        select(func.count()).select_from(InvitationEntry).where(
+            InvitationEntry.invitation_id == invitation_id,
+            InvitationEntry.status == EntryStatus.submitted.value,
+        )
+    )).scalar_one()
+
+
+def health_declaration_from(entry: InvitationEntry, template: dict) -> list[dict] | None:
+    """The row's health answers as `[{id, answer}]` for the health declaration
+    crud, or None when the row has none or they no longer answer exactly the
+    current template's questions (Admin changed the questions after the row
+    was entered): then nothing is filed and the declaration is taken on
+    arrival, as for any visit."""
+    answers = (entry.health_answers or {}).get("answers")
+    if not answers:
+        return None
+    ids = {q.get("id") for q in template.get("questions", [])}
+    if set(answers) != ids:
+        return None
+    return [{"id": qid, "answer": answers[qid]} for qid in sorted(ids)]
+
+
+def planned_times(inv: Invitation, day) -> tuple[datetime, datetime | None]:
+    """The invitation's arrival / departure wall-clock times on `day`, at the
+    plant (the invitation's times are plant time, like the booking page's)."""
+    tz = plant_tz()
+    arrival = datetime.combine(day, inv.arrival_time, tzinfo=tz)
+    departure = (datetime.combine(day, inv.departure_time, tzinfo=tz)
+                 if inv.departure_time is not None else None)
+    return arrival, departure
+
+
+# The Host gets at most one "visitors were added" email per invitation in this
+# window, so a group of 20 rows entered together sends one email, not 20.
+ROWS_EMAIL_INTERVAL = timedelta(minutes=15)
+
+
+def rows_email_due(inv: Invitation, now: datetime) -> bool:
+    return inv.rows_notified_at is None or now - inv.rows_notified_at >= ROWS_EMAIL_INTERVAL
+
+
+def host_url(inv: Invitation) -> str:
+    """The invitation's page in VMS (login needed)."""
+    return f"{settings.VMS_PUBLIC_URL.rstrip('/')}/invitations/{inv.id}"
 
 
 async def entry_counts(db: AsyncSession, ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
@@ -191,7 +256,7 @@ async def entry_counts(db: AsyncSession, ids: list[uuid.UUID]) -> dict[uuid.UUID
     rows = (await db.execute(
         select(InvitationEntry.invitation_id, func.count())
         .where(InvitationEntry.invitation_id.in_(ids),
-               InvitationEntry.status == EntryStatus.submitted.value)
+               InvitationEntry.status.in_(LIVE_ENTRY_STATUSES))
         .group_by(InvitationEntry.invitation_id)
     )).all()
     return {inv_id: n for inv_id, n in rows}

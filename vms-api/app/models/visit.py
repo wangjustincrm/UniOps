@@ -194,8 +194,8 @@ class Visit(UUIDPrimaryKey, TimestampMixin, Base):
         DateTime(timezone=True), nullable=True
     )  # 4h-overdue escalation to dept manager (VMS-CO-011)
 
-    # The invitation this visit was made from (vms_invitations). Nothing sets
-    # it yet: turning invitation rows into visits is a later slice.
+    # The invitation this visit was made from (vms_invitations): set when the
+    # Host confirms an invitation row (one visit per row).
     invitation_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("vms_invitations.id", ondelete="SET NULL"),

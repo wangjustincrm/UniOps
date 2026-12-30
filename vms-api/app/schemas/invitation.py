@@ -95,6 +95,9 @@ class EntryResponse(BaseModel):
     health_answers: dict | None
     is_late: bool
     status: str
+    # Confirmed rows: the visit the row became.
+    visit_id: uuid.UUID | None = None
+    removed_reason: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -126,19 +129,42 @@ class InvitationResponse(BaseModel):
     updated_at: datetime
 
     host_name: str | None = None
+    # Rows on the list (waiting or confirmed; removed rows do not count).
     entry_count: int = 0
-    # Detail only.
+    # Detail only: every row, removed ones included (with their status).
     entries: list[EntryResponse] | None = None
     can_manage: bool | None = None
     # While open: the registration link (the QR code encodes the same).
     registration_url: str | None = None
     # Whether the contact (and the Host's copy) email was handed to SMTP.
     email_sent: bool | None = None
+    # Cancel only: visits cancelled with the invitation, and visits left as
+    # they are because the visitor already arrived (or was marked no-show).
+    visits_cancelled: int | None = None
+    visits_left: int | None = None
 
 
 class InvitationListResponse(BaseModel):
     items: list[InvitationResponse]
     total: int
+
+
+class EntryRemove(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class SendBack(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    note: str = Field(min_length=1, max_length=2000)
+
+    @model_validator(mode="after")
+    def _not_blank(self):
+        if not self.note.strip():
+            raise ValueError("Please write what the contact should fix")
+        return self
 
 
 # ── Public form ─────────────────────────────────────────────────────────────-
@@ -181,6 +207,9 @@ class PublicEntry(BaseModel):
     visitor_type: VisitorType
     visit_date: date
     is_late: bool
+    # "submitted" (can still be changed) or "confirmed" (the Host confirmed
+    # it: read-only on the form).
+    status: str
 
 
 class PublicForm(BaseModel):

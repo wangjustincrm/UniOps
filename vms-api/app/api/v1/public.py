@@ -22,10 +22,17 @@ Rules:
     phone, other people's rows or how many there are, health answers (not
     even the caller's own), other invitations, or any other VMS data;
   - rows can be added, changed or removed while the invitation is open;
+  - a row the Host has confirmed (it became a visit) is shown as confirmed
+    and is read-only: changing or removing it answers 409 to whoever holds
+    its key (they already see the row, so the 409 reveals nothing; without
+    the key it is the same 404 as any other row);
+  - adding a row emails the Host, at most once per ROWS_EMAIL_INTERVAL per
+    invitation;
   - a row is never matched to an existing visitor record;
   - every change is written to the VMS audit log, as the public form actor.
 """
 import uuid
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import ValidationError
@@ -34,7 +41,7 @@ from sqlalchemy import select
 from app.core.deps import SessionDep
 from app.core.public_guard import enforce
 from app.crud import audit as audit_crud
-from app.models.invitation import EntryStatus, Invitation, InvitationEntry
+from app.models.invitation import LIVE_ENTRY_STATUSES, EntryStatus, Invitation, InvitationEntry
 from app.models.user_mirror import User
 from app.schemas.invitation import (
     MAX_ENTRIES,
@@ -45,6 +52,7 @@ from app.schemas.invitation import (
 )
 from app.services import area_rules
 from app.services import invitations as svc
+from app.services import notifications as notifications_svc
 
 router = APIRouter(prefix="/public/invitations", tags=["public"])
 
@@ -52,6 +60,7 @@ KEYS_HEADER = "x-row-keys"
 _NOT_FOUND = "This registration link is not valid or has expired. Please ask your host for a new one."
 _ROW_NOT_FOUND = "Row not found"
 _CLOSED = "This registration is closed. Please contact your host."
+_CONFIRMED = "Your host has already confirmed this visitor, so it can no longer be changed here. Please contact your host."
 _MAX_BODY = 16 * 1024
 
 
@@ -89,7 +98,9 @@ async def _read_entry(request: Request) -> dict:
 
 
 async def _own_entry(db, inv: Invitation, entry_id: str, hashes: set[str]) -> InvitationEntry:
-    """The row, if it is on this invitation, live, and the caller sent its key."""
+    """The row, if it is on this invitation, live, and the caller sent its key,
+    locked against the Host confirming it at the same moment. A confirmed row
+    answers 409: it can no longer be changed here."""
     try:
         eid = uuid.UUID(entry_id)
     except ValueError:
@@ -100,12 +111,14 @@ async def _own_entry(db, inv: Invitation, entry_id: str, hashes: set[str]) -> In
             select(InvitationEntry).where(
                 InvitationEntry.id == eid,
                 InvitationEntry.invitation_id == inv.id,
-                InvitationEntry.status == EntryStatus.submitted.value,
+                InvitationEntry.status.in_(LIVE_ENTRY_STATUSES),
                 InvitationEntry.edit_key_hash.in_(hashes),
-            )
+            ).with_for_update()
         )).scalar_one_or_none()
     if row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_ROW_NOT_FOUND)
+    if row.status != EntryStatus.submitted.value:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_CONFIRMED)
     return row
 
 
@@ -137,7 +150,7 @@ def _public_entry(e: InvitationEntry) -> PublicEntry:
     return PublicEntry(
         id=e.id, first_name=e.first_name, last_name=e.last_name, company_name=e.company_name,
         job_title=e.job_title, phone=e.phone, email=e.email, visitor_type=e.visitor_type,
-        visit_date=e.visit_date, is_late=e.is_late,
+        visit_date=e.visit_date, is_late=e.is_late, status=e.status,
     )
 
 
@@ -176,8 +189,10 @@ async def add_entry(token: str, request: Request, db: SessionDep):
     applies, template = await svc.health_questions_for(db, inv)
     answers = svc.check_entry(inv, data, applies, template)
 
-    # Lock the invitation row so two submits cannot both take the last place.
-    await db.execute(select(Invitation.id).where(Invitation.id == inv.id).with_for_update())
+    # Lock the invitation row so two submits cannot both take the last place,
+    # and re-read it (list confirmed? Host emailed lately?) under the lock.
+    await db.execute(select(Invitation).where(Invitation.id == inv.id).with_for_update()
+                     .execution_options(populate_existing=True))
     if await svc.live_count(db, inv.id) >= MAX_ENTRIES:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -195,7 +210,25 @@ async def add_entry(token: str, request: Request, db: SessionDep):
     db.add(entry)
     await db.flush()
     await _audit(db, request, ip, "invitation.entry.add", entry)
+    await _tell_host_rows_added(db, inv)
     return await _form(db, inv, _keys(request) | {key_hash}, edit_key=key)
+
+
+async def _tell_host_rows_added(db, inv: Invitation) -> None:
+    """Email the Host that visitors were added: at most once per
+    ROWS_EMAIL_INTERVAL per invitation (the invitation row is locked)."""
+    now = datetime.now(timezone.utc)
+    if not svc.rows_email_due(inv, now):
+        return
+    host = (await db.execute(select(User).where(User.id == inv.host_id))).scalar_one_or_none()
+    sent = await notifications_svc.notify_host_rows_added(
+        db, invitation=inv, host=host, waiting=await svc.waiting_count(db, inv.id),
+        url=svc.host_url(inv),
+        interval_minutes=int(svc.ROWS_EMAIL_INTERVAL.total_seconds() // 60),
+    )
+    if sent:
+        inv.rows_notified_at = now
+        await db.flush()
 
 
 @router.put("/{token}/entries/{entry_id}", response_model=PublicForm)

@@ -126,7 +126,7 @@ function FormBody({ token, form, onChange }: { token: string; form: PublicForm; 
         </dl>
         <p className="mt-3 text-sm text-fg-secondary">
           {form.is_open
-            ? 'Please add one row for each person who will come. You can change or remove the rows you added until your host confirms the list.'
+            ? 'Please add one row for each person who will come. You can change or remove the rows you added until your host confirms them; confirmed visitors are marked and can no longer be changed here.'
             : 'This registration is closed. Please contact your host if something needs to change.'}
         </p>
       </Card>
@@ -156,7 +156,11 @@ function FormBody({ token, form, onChange }: { token: string; form: PublicForm; 
                 </p>
                 <p className="text-xs text-fg-muted">{formatDate(e.visit_date)}{e.is_late ? ' · added late' : ''}</p>
               </div>
-              {form.is_open && (
+              {e.status === 'confirmed' ? (
+                <p className="flex items-center gap-1 text-xs font-medium text-success-fg">
+                  <CheckCircle2 aria-hidden className="h-3.5 w-3.5" />Confirmed by your host
+                </p>
+              ) : form.is_open && (
                 <div className="flex gap-2">
                   <Button variant="secondary" size="sm" type="button" disabled={busy}
                     onClick={() => { setEditing({ id: e.id, data: toInput(e, form) }); setNotice(null) }}>

@@ -5,6 +5,11 @@ import { formatDate } from '@/lib/utils'
 import { isRecordId, type AccessArea, type Page, type VisitorType, type VisitPurpose } from '@/services/api'
 
 export type InvitationStatus = 'open' | 'closed' | 'cancelled'
+export type EntryStatus = 'submitted' | 'confirmed' | 'removed'
+
+export const ENTRY_STATUS_LABEL: Record<EntryStatus, string> = {
+  submitted: 'Waiting for review', confirmed: 'Confirmed', removed: 'Removed',
+}
 
 export interface InvitationEntry {
   id: string
@@ -18,7 +23,10 @@ export interface InvitationEntry {
   visit_date: string
   health_answers: { version?: number; answers?: Record<string, string> } | null
   is_late: boolean
-  status: 'submitted' | 'removed'
+  status: EntryStatus
+  /** Confirmed rows: the visit the row became. */
+  visit_id?: string | null
+  removed_reason?: string | null
   created_at: string
   updated_at: string
 }
@@ -54,6 +62,9 @@ export interface Invitation {
   /** Detail only, while open: the registration link (the QR code encodes the same). */
   registration_url?: string | null
   email_sent?: boolean | null
+  /** Cancel only: visits cancelled with it, and visits left because the visitor had already arrived. */
+  visits_cancelled?: number | null
+  visits_left?: number | null
 }
 
 export interface CreateInvitationPayload {
@@ -128,6 +139,43 @@ export function useInvitationAction(id: string | undefined, action: 'cancel' | '
       qc.invalidateQueries({ queryKey: ['vms-invitations'] })
     },
   })
+}
+
+function useInvitationMutation<V>(path: (v: V) => string, body: (v: V) => unknown) {
+  const qc = useQueryClient()
+  return useMutation<Invitation, Error, V>({
+    mutationFn: (v) => api.post<Invitation>(path(v), body(v)),
+    onSuccess: (inv) => {
+      qc.setQueryData(['vms-invitation', inv.id], inv)
+      qc.invalidateQueries({ queryKey: ['vms-invitations'] })
+      // Confirm / remove make or cancel visits.
+      qc.invalidateQueries({ queryKey: ['vms-visits'] })
+      qc.invalidateQueries({ queryKey: ['vms-visit'] })
+    },
+  })
+}
+
+/** Confirm every row still waiting: each becomes a confirmed visit. */
+export function useConfirmInvitationList(id: string | undefined) {
+  return useInvitationMutation<void>(() => `/api/v1/invitations/${id}/confirm`, () => ({}))
+}
+
+/** Confirm one row (e.g. a late visitor). */
+export function useConfirmInvitationEntry(id: string | undefined) {
+  return useInvitationMutation<string>((entryId) => `/api/v1/invitations/${id}/entries/${entryId}/confirm`, () => ({}))
+}
+
+/** Remove a row; a confirmed row's visit is cancelled. */
+export function useRemoveInvitationEntry(id: string | undefined) {
+  return useInvitationMutation<{ entryId: string; reason?: string }>(
+    ({ entryId }) => `/api/v1/invitations/${id}/entries/${entryId}/remove`,
+    ({ reason }) => ({ reason: reason?.trim() || null }),
+  )
+}
+
+/** Email the contact a note asking them to fix the list. */
+export function useSendBackInvitation(id: string | undefined) {
+  return useInvitationMutation<string>(() => `/api/v1/invitations/${id}/send-back`, (note) => ({ note }))
 }
 
 /** "2027-JAN-04" or "2027-JAN-04 – 2027-JAN-08" (bare dates, never shifted). */

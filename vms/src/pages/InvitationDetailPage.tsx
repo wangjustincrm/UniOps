@@ -1,20 +1,27 @@
 import { useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { QRCodeSVG } from 'qrcode.react'
 import { AlertCircle, ArrowLeft, Calendar, Link2, Users } from 'lucide-react'
 import {
   Badge, Button, Card, CardContent, CardHeader, CardTitle, DetailBackButton, DetailHeader, DocAction, Input,
-  TBody, THead, Table, TableScroll, Td, Th, Tr, docTabTitle, formatDateTime, useConfirmDialog,
+  RowAction, TBody, THead, Table, TableActions, TableScroll, Td, Th, Tr, docTabTitle, formatDateTime,
+  useConfirmDialog,
 } from '@uniops/shell'
 import { BackLink, useDocTabTitle } from '@/components/BackLink'
+import { NoteDialog } from '@/components/NoteDialog'
 import { AccessAreaBadge } from '@/components/StatusBadge'
 import { InvitationStatusBadge } from '@/components/InvitationStatusBadge'
 import { PURPOSES, visitorTypeLabel, zoneName } from '@/lib/visitOptions'
 import { formatDate } from '@/lib/utils'
 import { useAreaRules } from '@/services/api'
 import {
-  dateRange, useInvitation, useInvitationAction, type InvitationEntry,
+  ENTRY_STATUS_LABEL, dateRange, useConfirmInvitationEntry, useConfirmInvitationList, useInvitation,
+  useInvitationAction, useRemoveInvitationEntry, useSendBackInvitation, type EntryStatus, type InvitationEntry,
 } from '@/services/invitations'
+
+const ENTRY_STATUS_VARIANT: Record<EntryStatus, 'warning' | 'success' | 'neutral'> = {
+  submitted: 'warning', confirmed: 'success', removed: 'neutral',
+}
 
 const hhmm = (t: string | null) => (t ? t.slice(0, 5) : '—')
 
@@ -33,8 +40,14 @@ export default function InvitationDetailPage() {
   const cancel = useInvitationAction(invitationId, 'cancel')
   const regenerate = useInvitationAction(invitationId, 'regenerate-link')
   const resend = useInvitationAction(invitationId, 'resend')
+  const confirmList = useConfirmInvitationList(invitationId)
+  const confirmEntry = useConfirmInvitationEntry(invitationId)
+  const removeEntry = useRemoveInvitationEntry(invitationId)
+  const sendBack = useSendBackInvitation(invitationId)
   const dlg = useConfirmDialog()
   const [copied, setCopied] = useState(false)
+  const [sendingBack, setSendingBack] = useState(false)
+  const [removing, setRemoving] = useState<InvitationEntry | null>(null)
 
   if (isLoading) return <p className="text-sm text-fg-muted">Loading…</p>
   if (error || !inv) {
@@ -56,11 +69,17 @@ export default function InvitationDetailPage() {
   const url = inv.registration_url ?? null
   const manage = !!inv.can_manage && open
   const entries = inv.entries ?? []
+  const waiting = entries.filter((e) => e.status === 'submitted').length
+  const onList = entries.filter((e) => e.status !== 'removed').length
+  // One request at a time on this page: a second click cannot start another.
+  const busy = cancel.isPending || regenerate.isPending || resend.isPending || confirmList.isPending
+    || confirmEntry.isPending || removeEntry.isPending || sendBack.isPending
   const actionError = cancel.error?.message ?? regenerate.error?.message ?? resend.error?.message
+    ?? confirmList.error?.message ?? confirmEntry.error?.message
 
   const onCancel = () => dlg.ask({
     title: 'Cancel invitation', tone: 'danger',
-    message: 'Cancel this invitation? The registration link and its QR code stop working at once.',
+    message: 'Cancel this invitation? The registration link and its QR code stop working at once, and the confirmed visits of visitors who have not arrived yet are cancelled too. Visitors already on site or checked out keep their visits.',
     confirmLabel: 'Cancel invitation', cancelLabel: 'Keep it',
     onConfirm: () => cancel.mutate(),
   })
@@ -75,6 +94,12 @@ export default function InvitationDetailPage() {
     message: `The same link is emailed again to ${inv.contact_email}, with a copy to the Host. Printed QR codes keep working.`,
     confirmLabel: 'Send again', cancelLabel: 'Do not send',
     onConfirm: () => resend.mutate(),
+  })
+  const onConfirmList = () => dlg.ask({
+    title: 'Confirm the list',
+    message: `Confirm ${waiting} visitor${waiting === 1 ? '' : 's'}? Each one gets a confirmed visit on their day, with no further approval. Visitors added later are marked Late and are confirmed one by one.`,
+    confirmLabel: 'Confirm list', cancelLabel: 'Not yet',
+    onConfirm: () => confirmList.mutate(),
   })
   const copy = async () => {
     if (!url) return
@@ -98,18 +123,33 @@ export default function InvitationDetailPage() {
           </>}
           subtitle={`${dateRange(inv)} · ${hhmm(inv.arrival_time)}–${hhmm(inv.departure_time)} · Host: ${inv.host_name ?? '—'}`}
           actions={manage ? <>
-            <DocAction action="send" onClick={onResend} disabled={resend.isPending} loading={resend.isPending}>
+            {waiting > 0 && (
+              <DocAction action="confirm" onClick={onConfirmList} disabled={busy} loading={confirmList.isPending}>
+                Confirm list ({waiting})
+              </DocAction>
+            )}
+            <DocAction action="return" onClick={() => { sendBack.reset(); setSendingBack(true) }} disabled={busy}
+              loading={sendBack.isPending}>
+              Send back
+            </DocAction>
+            <DocAction action="send" onClick={onResend} disabled={busy} loading={resend.isPending}>
               Resend to contact
             </DocAction>
-            <DocAction action="refresh" onClick={onNewLink} disabled={regenerate.isPending} loading={regenerate.isPending}>
+            <DocAction action="refresh" onClick={onNewLink} disabled={busy} loading={regenerate.isPending}>
               Get a new link
             </DocAction>
-            <DocAction action="cancel" onClick={onCancel} disabled={cancel.isPending} loading={cancel.isPending}>
+            <DocAction action="cancel" onClick={onCancel} disabled={busy} loading={cancel.isPending}>
               Cancel invitation
             </DocAction>
           </> : undefined}
           error={actionError}
         >
+          {inv.visits_cancelled != null && (
+            <p className="rounded-md border border-line bg-surface-subtle px-3 py-2 text-sm text-fg-secondary">
+              {inv.visits_cancelled} visit{inv.visits_cancelled === 1 ? '' : 's'} cancelled with the invitation.
+              {!!inv.visits_left && ` ${inv.visits_left} visit${inv.visits_left === 1 ? ' was' : 's were'} left as ${inv.visits_left === 1 ? 'it was' : 'they were'}: the visitor had already arrived or was marked no-show.`}
+            </p>
+          )}
           {inv.email_sent === false && (
             <p className="rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-sm text-warning-fg">
               The email could not be sent (no mail server set up). Copy the link below and send it yourself.
@@ -157,25 +197,35 @@ export default function InvitationDetailPage() {
         </div>
 
         <Card inset className="mt-4 overflow-hidden">
-          <CardHeader><CardTitle icon={<Users className="h-4 w-4" />}>Visitors entered ({entries.length})</CardTitle></CardHeader>
+          <CardHeader><CardTitle icon={<Users className="h-4 w-4" />}>Visitors entered ({onList})</CardTitle></CardHeader>
           <TableScroll scroll="x" bare>
             <Table density="compact" fit className="min-w-full divide-y divide-line">
               <THead>
                 <Tr>
-                  <Th>Name</Th><Th>Company</Th><Th className="hidden md:table-cell">Job title</Th>
+                  <Th>Name</Th><Th>Status</Th><Th>Company</Th><Th className="hidden md:table-cell">Job title</Th>
                   <Th className="hidden md:table-cell">Phone</Th><Th className="hidden lg:table-cell">Email</Th>
                   <Th>Type</Th><Th>Date</Th><Th>Health</Th>
+                  {manage && <Th><span className="sr-only">Actions</span></Th>}
                 </Tr>
               </THead>
               <TBody className="text-sm">
                 {entries.length === 0 && (
-                  <Tr><Td align="center" colSpan={8} className="text-fg-muted">No visitors entered yet.</Td></Tr>
+                  <Tr><Td align="center" colSpan={manage ? 10 : 9} className="text-fg-muted">No visitors entered yet.</Td></Tr>
                 )}
                 {entries.map((e) => (
-                  <Tr key={e.id}>
+                  <Tr key={e.id} className={e.status === 'removed' ? 'text-fg-muted' : undefined}>
                     <Td>
-                      {e.first_name} {e.last_name}
+                      <span className={e.status === 'removed' ? 'line-through' : undefined}>{e.first_name} {e.last_name}</span>
                       {e.is_late && <Badge size="sm" variant="warning" className="ml-2">Late</Badge>}
+                    </Td>
+                    <Td className="whitespace-nowrap">
+                      <Badge size="sm" variant={ENTRY_STATUS_VARIANT[e.status]}>{ENTRY_STATUS_LABEL[e.status]}</Badge>
+                      {e.status === 'confirmed' && e.visit_id && (
+                        <Link to={`/${e.visit_id}`} className="ml-2 text-xs text-primary-700 hover:underline">Open visit</Link>
+                      )}
+                      {e.status === 'removed' && e.removed_reason && (
+                        <span className="ml-2 text-xs" title={e.removed_reason}>({e.removed_reason})</span>
+                      )}
                     </Td>
                     <Td className="text-fg-secondary">{e.company_name || '—'}</Td>
                     <Td className="hidden md:table-cell text-fg-secondary">{e.job_title ?? '—'}</Td>
@@ -184,6 +234,25 @@ export default function InvitationDetailPage() {
                     <Td className="text-fg-secondary">{visitorTypeLabel(e.visitor_type)}</Td>
                     <Td className="whitespace-nowrap text-fg-secondary">{formatDate(e.visit_date)}</Td>
                     <Td className="text-fg-secondary">{healthText(e)}</Td>
+                    {manage && (
+                      <Td>
+                        {e.status !== 'removed' && (
+                          <TableActions>
+                            {e.status === 'submitted' && (
+                              <RowAction action="confirm" disabled={busy}
+                                loading={confirmEntry.isPending && confirmEntry.variables === e.id}
+                                onClick={() => confirmEntry.mutate(e.id)}>
+                                Confirm
+                              </RowAction>
+                            )}
+                            <RowAction action="delete" disabled={busy}
+                              onClick={() => { removeEntry.reset(); setRemoving(e) }}>
+                              Remove
+                            </RowAction>
+                          </TableActions>
+                        )}
+                      </Td>
+                    )}
                   </Tr>
                 ))}
               </TBody>
@@ -191,6 +260,38 @@ export default function InvitationDetailPage() {
           </TableScroll>
         </Card>
       </div>
+
+      {sendingBack && (
+        <NoteDialog
+          title="Send the list back"
+          message={`${inv.contact_email} gets your note and the same link by email (a copy goes to the Host), and can then fix the rows not yet confirmed.`}
+          confirmLabel="Send back"
+          placeholder="What should the contact fix? (required)"
+          required
+          maxLength={2000}
+          busy={sendBack.isPending}
+          error={sendBack.error?.message}
+          onClose={() => setSendingBack(false)}
+          onConfirm={(note) => sendBack.mutate(note, { onSuccess: () => setSendingBack(false) })}
+        />
+      )}
+      {removing && (
+        <NoteDialog
+          title="Remove visitor"
+          message={removing.status === 'confirmed'
+            ? `Remove ${removing.first_name} ${removing.last_name}? Their visit is cancelled too.`
+            : `Remove ${removing.first_name} ${removing.last_name} from the list?`}
+          confirmLabel="Remove"
+          placeholder="Reason (optional)"
+          maxLength={500}
+          busy={removeEntry.isPending}
+          error={removeEntry.error?.message}
+          onClose={() => setRemoving(null)}
+          onConfirm={(reason) => removeEntry.mutate(
+            { entryId: removing.id, reason }, { onSuccess: () => setRemoving(null) },
+          )}
+        />
+      )}
 
       {/* Printed: the QR code poster only (Print QR code). */}
       {url && open && (

@@ -17,6 +17,8 @@ export interface PublicEntry {
   visitor_type: VisitorType
   visit_date: string
   is_late: boolean
+  /** "confirmed": the host confirmed this visitor; it can no longer be changed here. */
+  status: 'submitted' | 'confirmed'
 }
 
 export interface PublicForm {
@@ -35,7 +37,7 @@ export interface PublicForm {
   edit_key: string | null
 }
 
-export type PublicEntryInput = Omit<PublicEntry, 'id' | 'is_late'> & {
+export type PublicEntryInput = Omit<PublicEntry, 'id' | 'is_late' | 'status'> & {
   /** GMP-grade zones: an answer to every question. Never sent back by the server. */
   health_answers: Record<string, 'yes' | 'no'> | null
 }

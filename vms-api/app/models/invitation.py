@@ -3,9 +3,10 @@
 VMS phase 1 (review board "Final version 1.0", Dec 30). The Host enters only
 the visit details; a registration link (and the same link as a QR code) goes
 to the contact, who enters one row per visitor on a public form with no login.
-Rows stay rows in this slice: nothing here creates a Visitor or a Visit, and a
-row is never matched to an existing `vms_visitors` record (an earlier
-prototype matched by email and gave one person's training to another).
+When the Host confirms a row it becomes a NEW `vms_visitors` record and one
+Visit (app.api.v1.invitations). A row is never matched to an existing visitor
+record (an earlier prototype matched by email and gave one person's training
+to another).
 
 The link's `token` is stored so the Host can always show the link and its QR
 code (see app.services.invitations for why that is acceptable). It stops
@@ -46,8 +47,13 @@ class InvitationStatus(str, enum.Enum):
 
 
 class EntryStatus(str, enum.Enum):
-    submitted = "submitted"
-    removed = "removed"
+    submitted = "submitted"   # entered on the form, waiting for the Host
+    confirmed = "confirmed"   # the Host confirmed it: it has its own Visit
+    removed = "removed"       # removed by the contact or the Host
+
+
+# Rows that count: on the list and towards the row limit.
+LIVE_ENTRY_STATUSES = (EntryStatus.submitted.value, EntryStatus.confirmed.value)
 
 
 class Invitation(UUIDPrimaryKey, TimestampMixin, Base):
@@ -90,9 +96,12 @@ class Invitation(UUIDPrimaryKey, TimestampMixin, Base):
         String(20), nullable=False, default=InvitationStatus.open.value,
         server_default=InvitationStatus.open.value, index=True,
     )
-    # When the Host confirmed the list (a later slice sets it). Rows added
-    # after it are marked late.
+    # When the Host first confirmed the list. Rows added after it are marked late.
     list_confirmed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    # When the Host was last emailed that rows were added (throttled).
+    rows_notified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True,
     )
 
@@ -129,3 +138,10 @@ class InvitationEntry(UUIDPrimaryKey, TimestampMixin, Base):
         String(20), nullable=False, default=EntryStatus.submitted.value,
         server_default=EntryStatus.submitted.value,
     )
+    # The visit this row became when the Host confirmed it (one per row).
+    visit_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("vms_visits.id", ondelete="SET NULL"),
+        nullable=True, unique=True,
+    )
+    # The Host's optional reason when they removed the row.
+    removed_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)

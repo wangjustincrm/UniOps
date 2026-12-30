@@ -296,9 +296,31 @@ modules:
         every printed QR code stop working (use it only if the link reached
         the wrong people), as they do when the invitation is cancelled and
         after its last day. The Host sees every row entered on the
-        invitation. Confirming the list and turning rows into visits come
-        in a later release; until then a visitor still needs a visit booked as
-        today (New Visit).
+        invitation, with its status: waiting for review, confirmed or removed.
+      - >-
+        Confirming (VMS → Invitations → open it): "Confirm list" turns every
+        row still waiting into a confirmed visit, one per visitor on the day
+        the row names, at the invitation's times, zone and purpose, with no
+        manager approval. Each row becomes a new visitor record; it is never
+        matched to someone already in VMS with the same email or name. For a
+        GMP-grade zone the answers the contact gave become that visitor's
+        health declaration (a failing answer shows as Failed, and the badge
+        does not print). Rows added after the list was confirmed are marked
+        Late and are confirmed one by one with Confirm on the row; each row
+        links to its visit, and the visit links back to the invitation. A
+        confirmed row can no longer be changed or removed on the registration
+        form. The Host can Remove a row (with an optional reason) before or
+        after confirming; removing a confirmed row cancels its visit, unless
+        the visitor has already checked in. "Send back" emails the contact a
+        note from the Host with the same link (copy to the Host) so they can
+        fix the rows not yet confirmed. The Host gets an email when visitors
+        are added, at most one every 15 minutes per invitation. When the
+        invitation needs PPE, the Janitor gets one PPE request (email and
+        "Prepare PPE" task) per visit day, saying how many visitors come that
+        day; visitors confirmed later for the same day add no second request.
+        Cancelling an invitation also cancels the visits of its visitors who
+        have not arrived yet; visits of visitors already on site, checked out
+        or marked no-show are left as they are, and the page says how many.
 
   - key: finance
     label: Finance

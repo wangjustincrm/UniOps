@@ -123,6 +123,8 @@ class VisitResponse(BaseModel):
     visit_title: str
     zone_approver_ids: list[uuid.UUID] = []
     host_notified_at: datetime | None
+    # The invitation this visit was made from, if any.
+    invitation_id: uuid.UUID | None = None
 
     created_at: datetime
     updated_at: datetime

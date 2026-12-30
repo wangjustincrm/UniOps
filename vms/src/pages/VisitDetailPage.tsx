@@ -246,10 +246,18 @@ export default function VisitDetailPage() {
           <Row label="Host"     value={host?.full_name ?? '—'} />
           <Row label="Health declaration" value={visit.health_decl_status ? healthDeclLabel(visit.health_decl_status) : '—'} />
           <Row label="Vehicle plate" value={visit.vehicle_plate ?? '—'} />
+          {visit.invitation_id && (
+            <Row label="Invitation" value={
+              <Link to={`/invitations/${visit.invitation_id}`} className="text-primary-700 hover:underline">
+                Open the invitation
+              </Link>
+            } />
+          )}
         </InfoCard>
       </div>
 
-      {visit.ppe_requested && visit.ppe_requested.items.length > 0 && (
+      {/* An invitation's visit has the Host's PPE note but no per-visitor sizes. */}
+      {visit.ppe_requested && (visit.ppe_requested.items.length > 0 || visit.ppe_requested.notes) && (
         <InfoCard title="PPE requested by Host" icon={<HardHat className="h-4 w-4" />} className="mt-4">
           {visit.ppe_requested.items.map((item) => {
             const allVisitors = [visitor, ...visit.additional_visitors].filter(

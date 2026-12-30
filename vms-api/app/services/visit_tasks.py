@@ -131,8 +131,24 @@ async def open_check_out_task(
 
 async def open_ppe_prep_task(
     db: AsyncSession, *, visit: Visit, visitor: Visitor, janitor_id: uuid.UUID | None,
+    group_count: int | None = None,
 ) -> Task | None:
-    """PPE 备货 —— 给配置的 Janitor 派「按清单备好装备」。"""
+    """PPE 备货 —— 给配置的 Janitor 派「按清单备好装备」。
+
+    `group_count`: an invitation's visitors on one day (one task for the day,
+    anchored on that day's first visit); None for a visit booked by hand."""
+    if group_count is not None:
+        people = f"{group_count} visitor{'' if group_count == 1 else 's'}"
+        return await _ensure(
+            db, task_type=TASK_PREPARE_PPE, visit=visit, visitor=visitor,
+            assigned_user_id=janitor_id, assigned_role="vms_ppe_contact",
+            title=f"Prepare PPE — {people} on {fmt_date(visit.visit_date)}",
+            description=(
+                f"PPE was requested for {people} of an invitation on "
+                f"{fmt_date(visit.visit_date)}. Please pre-stage the gear before "
+                f"their planned arrival."
+            ),
+        )
     return await _ensure(
         db, task_type=TASK_PREPARE_PPE, visit=visit, visitor=visitor,
         assigned_user_id=janitor_id, assigned_role="vms_ppe_contact",

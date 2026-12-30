@@ -7,6 +7,10 @@
     POST   /invitations/{id}/cancel           cancel; the link stops working
     POST   /invitations/{id}/regenerate-link  new link, the old one stops working
     POST   /invitations/{id}/resend           email the same link to the contact again
+    POST   /invitations/{id}/confirm          confirm every waiting row: one visitor + one visit each
+    POST   /invitations/{id}/entries/{entry_id}/confirm  confirm one row (e.g. a late one)
+    POST   /invitations/{id}/entries/{entry_id}/remove   remove a row; cancels its visit if confirmed
+    POST   /invitations/{id}/send-back        email the contact a note asking to fix the list
 
 No approval: the Host's invitation is the approval (phase 1 decision). The
 detail shows the link (and so its QR code) while the invitation is open; the
@@ -20,21 +24,35 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from sqlalchemy import func, select
 
-from app.core.deps import CurrentUserPayload, SessionDep
+from app.api.v1.visits import CANCELLABLE_STATUSES, cancel_visit_row
+from app.core.deps import BearerToken, CurrentUserPayload, SessionDep
 from app.core.list_sort import apply_sort
 from app.core.plant_time import plant_today
 from app.core.request_meta import load_request_meta
 from app.crud import audit as audit_crud
-from app.models.invitation import Invitation, InvitationStatus
+from app.crud import health_decl as health_crud
+from app.crud import visit as visit_crud
+from app.models.invitation import (
+    LIVE_ENTRY_STATUSES,
+    EntryStatus,
+    Invitation,
+    InvitationEntry,
+    InvitationStatus,
+)
 from app.models.user_mirror import User
+from app.models.visit import Visit, VisitStatus
+from app.models.visitor import Visitor
 from app.schemas.invitation import (
+    EntryRemove,
     EntryResponse,
     InvitationCreate,
     InvitationListResponse,
     InvitationResponse,
     InvitationUpdate,
+    SendBack,
     _check_range,
 )
+from app.schemas.visit import PpeRequest, VisitCreate
 from app.services import area_rules
 from app.services import invitations as svc
 from app.services import notifications as notifications_svc
@@ -94,11 +112,11 @@ def _require_open(inv: Invitation) -> None:
 
 
 async def _detail(db, inv: Invitation, may: bool, **extra) -> InvitationResponse:
-    entries = await svc.live_entries(db, inv.id)
+    entries = await svc.all_entries(db, inv.id)
     names = await _host_names(db, [inv.host_id])
     return InvitationResponse.model_validate(inv).model_copy(update={
         "host_name": names.get(inv.host_id),
-        "entry_count": len(entries),
+        "entry_count": sum(e.status in LIVE_ENTRY_STATUSES for e in entries),
         "entries": [EntryResponse.model_validate(e) for e in entries],
         "can_manage": may,
         "registration_url": svc.registration_url(inv) if svc.is_open(inv) else None,
@@ -265,9 +283,14 @@ async def update_invitation(invitation_id: uuid.UUID, payload: InvitationUpdate,
 
 @router.post("/{invitation_id}/cancel", response_model=InvitationResponse)
 async def cancel_invitation(invitation_id: uuid.UUID, request: Request, db: SessionDep,
-                            user: CurrentUserPayload):
+                            user: CurrentUserPayload, token: BearerToken):
+    """Cancel the invitation. Its visits whose visitor has not arrived yet
+    (confirmed / pending approval) are cancelled too, the way
+    POST /visits/{id}/cancel does it; visits already checked in, checked out
+    or marked no-show are left as they are and counted in the response."""
     meta = await load_request_meta(db, user, request)
     inv, may = await _load_for(db, invitation_id, meta, manage=True)
+    await _lock_invitation(db, inv)
     if inv.status == InvitationStatus.cancelled.value:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT,
                             detail="This invitation is already cancelled")
@@ -277,8 +300,19 @@ async def cancel_invitation(invitation_id: uuid.UUID, request: Request, db: Sess
     # token no longer matches anything either.
     svc.issue_token(inv)
     await db.flush()
-    await _audit(db, meta, "invitation.cancel", inv, before=before)
-    return await _detail(db, inv, may)
+    visits = list((await db.execute(
+        select(Visit).where(Visit.invitation_id == inv.id).order_by(Visit.visit_date, Visit.id)
+        .with_for_update()
+    )).scalars().all())
+    cancelled = [v for v in visits if v.status in CANCELLABLE_STATUSES]
+    left = [v for v in visits if v.status not in CANCELLABLE_STATUSES
+            and v.status != VisitStatus.cancelled]
+    for v in cancelled:
+        await cancel_visit_row(db, v, meta, token, notes=f"invitation {inv.id} cancelled")
+    await _audit(db, meta, "invitation.cancel", inv, before=before,
+                 notes=f"{len(cancelled)} visit(s) cancelled; {len(left)} left as they are "
+                       f"(visitor already arrived or marked no-show)")
+    return await _detail(db, inv, may, visits_cancelled=len(cancelled), visits_left=len(left))
 
 
 @router.post("/{invitation_id}/regenerate-link", response_model=InvitationResponse)
@@ -305,4 +339,274 @@ async def resend_invitation(invitation_id: uuid.UUID, request: Request, db: Sess
     sent = await _send_link(db, inv, resent=True)
     await _audit(db, meta, "invitation.resend", inv, before=before,
                  notes="link emailed again" if sent else "email not sent (no SMTP)")
+    return await _detail(db, inv, may, email_sent=sent)
+
+
+# ── Confirm rows → visits ───────────────────────────────────────────────────-
+#
+# Each confirmed row becomes a NEW visitor record (never matched to an
+# existing one by email or name) and one confirmed Visit for that person on
+# the row's day. No approval: the Host's invitation is the approval, so
+# approval-api is never called and the visit is confirmed at once, exactly as
+# a visit booked for a zone without managers (visits.submit_visit).
+#
+# Two Hosts (or a double click) cannot turn a row into two visits: the
+# invitation row is locked first, then the rows, and only rows still
+# `submitted` under that lock are confirmed. The public form locks a row
+# before changing it, so it cannot edit a row being confirmed.
+
+async def _lock_invitation(db, inv: Invitation) -> None:
+    await db.execute(select(Invitation).where(Invitation.id == inv.id).with_for_update()
+                     .execution_options(populate_existing=True))
+
+
+async def _confirm_entry(db, meta, inv: Invitation, entry: InvitationEntry, *,
+                         health: tuple[bool, dict]) -> Visit:
+    """Turn one `submitted` row (locked by the caller) into a visitor and a
+    confirmed visit. Writes the audit rows."""
+    visitor = Visitor(
+        first_name=entry.first_name, last_name=entry.last_name,
+        company_name=entry.company_name or "", job_title=entry.job_title,
+        phone=entry.phone, email=entry.email, visitor_type=entry.visitor_type,
+    )
+    db.add(visitor)
+    await db.flush()
+    await audit_crud.log_event(
+        db, user_id=meta.user_id, user_name=meta.user_name, action_type="visitor.create",
+        entity_type="visitor", entity_id=visitor.id, ip_address=meta.ip_address,
+        user_agent=meta.user_agent, new_value=audit_crud.snapshot(visitor),
+        notes=f"from invitation {inv.id}, row {entry.id}",
+    )
+
+    arrival, departure = svc.planned_times(inv, entry.visit_date)
+    payload = VisitCreate(
+        visitor_id=visitor.id, host_id=inv.host_id, visit_date=entry.visit_date,
+        planned_arrival=arrival, planned_departure=departure,
+        visit_purpose=inv.visit_purpose, access_area=inv.access_area,
+        ppe_requested=PpeRequest(items=[], notes=inv.ppe_notes) if inv.ppe_needed else None,
+    )
+    visit = await visit_crud.create_visit(db, payload, created_by=meta.user_id)
+    visit.invitation_id = inv.id
+    visit.status = VisitStatus.confirmed
+    visit.approval_status = None
+    visit.host_notified_at = datetime.now(timezone.utc)  # no approval-result email
+    await db.flush()
+    # The Janitor's PPE request goes once per invitation day (_ppe_for_days),
+    # not once per visit.
+    notes = [f"from invitation {inv.id}, row {entry.id}; no approval: the invitation is the approval"]
+
+    applies, template = health
+    answers = svc.health_declaration_from(entry, template) if applies else None
+    if applies and answers is None:
+        notes.append("health answers do not match the current questions: declaration left for arrival")
+    await audit_crud.log_event(
+        db, user_id=meta.user_id, user_name=meta.user_name, action_type="visit.create",
+        entity_type="visit", entity_id=visit.id, ip_address=meta.ip_address,
+        user_agent=meta.user_agent, new_value=audit_crud.snapshot(visit), notes="; ".join(notes),
+    )
+
+    if answers is not None:
+        before = audit_crud.snapshot(visit)
+        baked = health_crud.snapshot_answers(template, answers)
+        result = health_crud.compute_result(template["questions"], baked)
+        decl = await health_crud.submit_declaration(
+            db, visit=visit, visitor_id=visitor.id,
+            questionnaire_data={
+                "template_version": template.get("version", 1),
+                "answers": baked,
+                "computed_result": result.value,
+                # Entered by the invitation's contact on the registration form.
+                "filled_by": "invitation_contact",
+                "invitation_entry_id": str(entry.id),
+            },
+            result=result, signature=None, safety_training_confirmed=False,
+        )
+        await audit_crud.log_event(
+            db, user_id=meta.user_id, user_name=meta.user_name, action_type="health_decl.submit",
+            entity_type="visit", entity_id=visit.id, ip_address=meta.ip_address,
+            user_agent=meta.user_agent, old_value=before,
+            new_value={**audit_crud.snapshot(visit), "declaration": health_crud.declaration_record(decl)},
+            notes=(f"result={result.value}; answers entered by the contact "
+                   f"{inv.contact_name} on the registration form (row {entry.id})"),
+        )
+
+    before = svc.snapshot(entry)
+    entry.status = EntryStatus.confirmed.value
+    entry.visit_id = visit.id
+    await db.flush()
+    await _audit_entry(db, meta, "invitation.entry.confirm", entry, before=before,
+                       notes=f"visit {visit.id}")
+    return visit
+
+
+async def _ppe_for_days(db, meta, inv: Invitation, days) -> None:
+    """The Janitor's PPE request for an invitation: one email and one "Prepare
+    PPE" task per visit day, not one per visitor. "Already sent" is the day's
+    own visits: once any visit of this invitation on that day has
+    `ppe_notified_at`, later confirms that day (a late row) send nothing and
+    their visits take the same timestamp. The task hangs on the day's first
+    visit still expected, so a retry after a failed email finds the same open
+    task instead of opening a second one."""
+    for day in sorted(days):
+        day_visits = list((await db.execute(
+            select(Visit).where(Visit.invitation_id == inv.id, Visit.visit_date == day)
+            .order_by(Visit.created_at, Visit.id)
+        )).scalars().all())
+        expected = [v for v in day_visits if v.ppe_requested and v.status in CANCELLABLE_STATUSES]
+        if not expected:
+            continue
+        sent_at = next((v.ppe_notified_at for v in day_visits if v.ppe_notified_at is not None), None)
+        if sent_at is None:
+            anchor = expected[0]
+            visitor = (await db.execute(
+                select(Visitor).where(Visitor.id == anchor.visitor_id))).scalar_one()
+            host = (await db.execute(select(User).where(User.id == inv.host_id))).scalar_one_or_none()
+            if not await notifications_svc.notify_janitor_ppe_request(
+                db, visit=anchor, visitor=visitor, host=host, group_count=len(expected),
+            ):
+                continue
+            sent_at = datetime.now(timezone.utc)
+            await audit_crud.log_event(
+                db, user_id=meta.user_id, user_name=meta.user_name, action_type="invitation.ppe_request",
+                entity_type="invitation", entity_id=inv.id, ip_address=meta.ip_address,
+                user_agent=meta.user_agent,
+                notes=f"PPE request emailed to the Janitor for {day.isoformat()}: "
+                      f"{len(expected)} visitor(s); task on visit {anchor.id}",
+            )
+        for v in expected:
+            if v.ppe_notified_at is None:
+                v.ppe_notified_at = sent_at
+        await db.flush()
+
+
+async def _audit_entry(db, meta, action: str, entry: InvitationEntry, *, before=None,
+                       notes=None) -> None:
+    await audit_crud.log_event(
+        db, user_id=meta.user_id, user_name=meta.user_name, action_type=action,
+        entity_type="invitation_entry", entity_id=entry.id, ip_address=meta.ip_address,
+        user_agent=meta.user_agent, old_value=before, new_value=svc.snapshot(entry),
+        notes=notes if notes else f"invitation {entry.invitation_id}",
+    )
+
+
+async def _locked_entry(db, inv: Invitation, entry_id: uuid.UUID) -> InvitationEntry:
+    entry = (await db.execute(
+        select(InvitationEntry)
+        .where(InvitationEntry.id == entry_id, InvitationEntry.invitation_id == inv.id)
+        .with_for_update().execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+    if entry is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Row not found")
+    return entry
+
+
+@router.post("/{invitation_id}/confirm", response_model=InvitationResponse)
+async def confirm_list(invitation_id: uuid.UUID, request: Request, db: SessionDep,
+                       user: CurrentUserPayload):
+    """Confirm every row still waiting: one visitor and one confirmed visit
+    each. Rows already confirmed are left as they are, so a second click (or a
+    second Host) changes nothing."""
+    meta = await load_request_meta(db, user, request)
+    inv, may = await _load_for(db, invitation_id, meta, manage=True)
+    await _lock_invitation(db, inv)
+    _require_open(inv)
+    rows = list((await db.execute(
+        select(InvitationEntry)
+        .where(InvitationEntry.invitation_id == inv.id,
+               InvitationEntry.status == EntryStatus.submitted.value)
+        .order_by(InvitationEntry.visit_date, InvitationEntry.created_at, InvitationEntry.id)
+        .with_for_update().execution_options(populate_existing=True)
+    )).scalars().all())
+    if not rows:
+        return await _detail(db, inv, may)
+    await _require_active_zone(db, inv.access_area)
+    health = await svc.health_questions_for(db, inv)
+    before = svc.snapshot(inv)
+    days = set()
+    for entry in rows:
+        days.add((await _confirm_entry(db, meta, inv, entry, health=health)).visit_date)
+    await _ppe_for_days(db, meta, inv, days)
+    if inv.list_confirmed_at is None:
+        inv.list_confirmed_at = datetime.now(timezone.utc)
+    await db.flush()
+    await _audit(db, meta, "invitation.confirm_list", inv, before=before,
+                 notes=f"{len(rows)} row(s) confirmed")
+    return await _detail(db, inv, may)
+
+
+@router.post("/{invitation_id}/entries/{entry_id}/confirm", response_model=InvitationResponse)
+async def confirm_entry(invitation_id: uuid.UUID, entry_id: uuid.UUID, request: Request,
+                        db: SessionDep, user: CurrentUserPayload):
+    """Confirm one row, e.g. a late visitor added after the list was confirmed."""
+    meta = await load_request_meta(db, user, request)
+    inv, may = await _load_for(db, invitation_id, meta, manage=True)
+    await _lock_invitation(db, inv)
+    _require_open(inv)
+    entry = await _locked_entry(db, inv, entry_id)
+    if entry.status != EntryStatus.submitted.value:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail=f"This row is already {entry.status}")
+    await _require_active_zone(db, inv.access_area)
+    visit = await _confirm_entry(db, meta, inv, entry, health=await svc.health_questions_for(db, inv))
+    await _ppe_for_days(db, meta, inv, {visit.visit_date})
+    return await _detail(db, inv, may)
+
+
+@router.post("/{invitation_id}/entries/{entry_id}/remove", response_model=InvitationResponse)
+async def remove_entry(invitation_id: uuid.UUID, entry_id: uuid.UUID, payload: EntryRemove,
+                       request: Request, db: SessionDep, user: CurrentUserPayload,
+                       token: BearerToken):
+    """Take a row off the list, before or after it was confirmed. A confirmed
+    row's visit is cancelled the way POST /visits/{id}/cancel does it, as long
+    as the visitor has not checked in."""
+    meta = await load_request_meta(db, user, request)
+    inv, may = await _load_for(db, invitation_id, meta, manage=True)
+    await _lock_invitation(db, inv)
+    _require_open(inv)
+    entry = await _locked_entry(db, inv, entry_id)
+    if entry.status == EntryStatus.removed.value:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail="This row is already removed")
+    reason = (payload.reason or "").strip() or None
+    visit = None
+    if entry.status == EntryStatus.confirmed.value and entry.visit_id is not None:
+        visit = await visit_crud.get_visit(db, entry.visit_id)
+        if visit is not None and visit.status not in (*CANCELLABLE_STATUSES, VisitStatus.cancelled):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"This visitor's visit is already {visit.status.value.replace('_', ' ')}, "
+                       "so the row cannot be removed",
+            )
+    before = svc.snapshot(entry)
+    cancelled = visit is not None and visit.status in CANCELLABLE_STATUSES
+    if cancelled:
+        await cancel_visit_row(db, visit, meta, token,
+                               notes=f"row removed from invitation {inv.id}"
+                                     + (f": {reason}" if reason else ""))
+    entry.status = EntryStatus.removed.value
+    entry.removed_reason = reason
+    await db.flush()
+    await _audit_entry(db, meta, "invitation.entry.remove", entry, before=before,
+                       notes=f"invitation {inv.id}; removed by the Host"
+                             + (f"; visit {visit.id} cancelled" if cancelled else ""))
+    return await _detail(db, inv, may)
+
+
+# ── Send back ───────────────────────────────────────────────────────────────-
+
+@router.post("/{invitation_id}/send-back", response_model=InvitationResponse)
+async def send_back(invitation_id: uuid.UUID, payload: SendBack, request: Request,
+                    db: SessionDep, user: CurrentUserPayload):
+    """Ask the contact to fix the list: the Host's note and the same link by
+    email (copy to the Host). Rows not yet confirmed stay editable."""
+    meta = await load_request_meta(db, user, request)
+    inv, may = await _load_for(db, invitation_id, meta, manage=True)
+    _require_open(inv)
+    note = payload.note.strip()
+    host = (await db.execute(select(User).where(User.id == inv.host_id))).scalar_one_or_none()
+    sent = await notifications_svc.notify_invitation_send_back(
+        db, invitation=inv, host=host, url=svc.registration_url(inv), note=note,
+    )
+    await _audit(db, meta, "invitation.send_back", inv,
+                 notes=f"note: {note}" + ("" if sent else " (email not sent: no SMTP)"))
     return await _detail(db, inv, may, email_sent=sent)
